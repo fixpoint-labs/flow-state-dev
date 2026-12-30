@@ -91,7 +91,7 @@ Import from `@flow-state-dev/core`.
 |---|---|
 | `BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput>` | What the block factories return, the type of `typeof draftReply`. Parameters and defaults: [Blocks](./blocks.md). |
 | `BlockKind` | `"handler" \| "generator" \| "evaluator" \| "sequencer" \| "router"`, the type of `block.kind`. |
-| `BlockContext<...>` | The type of `ctx` inside `execute`. The state, resources and targets parameters default to open records or maps, so a typed `ctx` from any block is assignable to plain `BlockContext`, whatever state, resources, targets or capabilities the block declared. Parameters and defaults: [Blocks](./blocks.md). |
+| `BlockContext<...>` | The type of `ctx` inside `execute`. The state, resources and targets parameters default to open records or maps, so a typed `ctx` from any block is assignable to plain `BlockContext`, whatever state, resources, targets or mixins the block declared. Parameters and defaults: [Blocks](./blocks.md). |
 | `BlockResult<TOutput>` | The result of running a block, a union on `status`. Its four values: [Blocks](./blocks.md). |
 
 A helper that several blocks call with their own `ctx` takes the plain type. No cast is needed:
@@ -111,10 +111,37 @@ Import from `@flow-state-dev/core`.
 
 | Helper | Resolves to | Pass it |
 |---|---|---|
-| `StateOf<T>` | The output side of `T.stateSchema` when `T` has one. When `T` is itself a Zod schema, its output side. Otherwise `never`. | A resource, a resource collection, a scope config, or a Zod schema. |
+| `StateOf<T>` | The output side of `T.stateSchema` when `T` has one. When `T` is itself a Zod schema, its output side. Otherwise `never`. | A Zod schema, or a plain object with a `stateSchema` such as a scope config. A definition returned by `defineResource` or `defineResourceCollection` gives `any`, so pass its schema. |
 | `ContextOf<T, Kind>` | The handle for `Kind`, over `StateOf<T>`. `"resource"` (the default) gives `ResourceContext`, `"session"` gives `SessionScopeHandle`, `"request"` gives `RequestScopeHandle`, `"user"` gives `UserScopeHandle`, `"org"` gives `OrgScopeHandle`. The state falls back to `JsonObject` when `StateOf<T>` is not an object. | The same, plus a kind string. |
 | `ResourceContext<TState>` | The handle behind `ctx.resources.<name>`. Its members: [Resources](./resources.md). | A state type that extends `JsonObject`. |
+| `ResourceCollectionRef<TState, TScope>` | The handle behind `ctx.resources.<name>` for a collection. `TState` is the entries' state and `TScope` the scope the definition names, as in `ResourceCollectionRef<{ title: string; internalNotes: string }, "session">`. | A state type, and a scope. |
+| `NamedSessionResourceRef<TState>` | A single resource in another session, as `ctx.resources.at({ session }).<name>` hands it out: the resource handle's methods, each returning a promise, and `readState()` in place of `state`. From `@flow-state-dev/core/types`, with `NamedSessionResources` and `NamedSessionRegistry`, the types of what `at` returns. | A state type. |
 | `ClientDataOf<T>` | What a resource shows the client. `Pick` of the state for `client.expose`, `Omit` for `client.exclude`, the awaited return type of `client.data`, otherwise the whole state. `never` for anything that is not a defined resource or collection. | A resource or collection, `typeof artifacts`. |
+
+A helper that takes a handle as a parameter names it with `ContextOf` of the state schema. Export the schema beside the resource:
+
+```ts title="src/flows/support/resources/ticket-notes.ts"
+import { defineResource } from "@flow-state-dev/core";
+import { z } from "zod";
+
+export const ticketNotesSchema = z.object({ notes: z.array(z.string()).default([]) });
+
+export const ticketNotes = defineResource({ scope: "session", stateSchema: ticketNotesSchema });
+```
+
+```ts title="src/lib/add-note.ts"
+import type { ContextOf } from "@flow-state-dev/core";
+import type { ticketNotesSchema } from "../flows/support/resources/ticket-notes";
+
+// Takes the handle a block reads at ctx.resources.ticketNotes.
+export function addNote(notes: ContextOf<typeof ticketNotesSchema>, note: string) {
+  return notes.pushState("notes", note);
+}
+```
+
+A block that declares `resources: { ticketNotes }` calls `addNote(ctx.resources.ticketNotes, note)` with no cast. `ContextOf<typeof schema, "session">` types a helper that takes `ctx.session` the same way, for a block whose `sessionStateSchema` is that schema.
+
+A block needs none of these for its own `ctx`. `ctx.resources.<name>` takes its state type from the `stateSchema` passed to `defineResource` or `defineResourceCollection`. A resource the block declares conditionally is optional when read by property, and `ctx.resources.get(name)` returns the typed handle, or throws when the resource is absent. `ctx.targets.<name>` is typed the same way from `targetStateSchemas`, including a target declared under a computed name: `targetStateSchemas: { [name]: schema }` types `ctx.targets[name]` with that schema's state.
 
 How a resource shows its state to the client: [Resources](./resources.md).
 
@@ -215,7 +242,7 @@ Defaults, the no-schema cases and `requiresConfig`: [Flows](./flows.md).
 | Helper | Resolves to | Pass it | Import from |
 |---|---|---|---|
 | `ViewOutput<TView>` | `BlockOutput<TView["block"]>`, what the view answers. | A view definition. | `@flow-state-dev/core` |
-| `ViewInput<TView>` | `BlockInput<TView["block"]>`. | The same. | `@flow-state-dev/core` |
+| `ViewInput<TView>` | The input side of the view's block's `inputSchema`: what a caller sends, before the schema applies defaults. A field with a default is optional. | The same. | `@flow-state-dev/core` |
 | `ViewElement<TBlock>` | The element type of a block whose output is a list, else `never`. It types a keyed view's `key(entry)`. | A block. | `@flow-state-dev/core` |
 | `ViewValueOf<TRef>` | `ViewOutput<TView>` for a `ViewRef<TView>`, else `unknown`. | A `ViewRef`, made by `viewRef<TView>(flow, view)`. | `@flow-state-dev/client` |
 | `ViewInputOf<TRef>` | `ViewInput<TView>` for a `ViewRef<TView>`, else `unknown`. | The same. | `@flow-state-dev/client` |
@@ -224,7 +251,7 @@ Defaults, the no-schema cases and `requiresConfig`: [Flows](./flows.md).
 
 What a view's block must declare, and how a keyed view uses `ViewElement`: [Views](./views.md).
 
-## Composition, capabilities and kits
+## Composition, mixins and kits
 
 Import all of these from `@flow-state-dev/core`, except `SchemaInput` and `SchemaOutput`.
 
@@ -232,36 +259,38 @@ Import all of these from `@flow-state-dev/core`, except `SchemaInput` and `Schem
 |---|---|---|
 | `ParallelStepOutput<TStep>` | The output type of one step in a sequencer's `.parallel({...})`. What each step contributes: [Sequencer methods](./sequencer-methods.md). | One parallel step. |
 | `FactoryConfig<TFactory>` | The parameter type of a block factory function. | `typeof createDraftReply`. |
-| `InferCapabilities<TUses>` | The helper namespaces `ctx.cap` carries, from the capabilities in a `uses` array. | A `uses` tuple. |
-| `ConfigArgOf<Self>` | The argument of a capability's `.config()` call. | A defined capability. |
+| `InferMixinFns<TUses>` | The helper namespaces `ctx.fns` carries, from the mixins in a `uses` array. | A `uses` tuple. |
+| `ConfigArgOf<Self>` | The config half of a mixin's `.with()` argument. `never` when it declares no `config`. | A defined mixin. |
+| `WithArg<Self, Names, Presets>` | The whole `.with()` argument: config input and preset overrides. | A mixin, its preset names and its presets. |
+| `ConfigCarried` | The marker every `.with()` result carries. Type-only. | Nothing. |
 | `SlotValue<S>` | What a kit's `install` receives for a slot. Its shape per slot kind: [Kits and slots](./kits.md). | A slot declaration. |
 | `SchemaInput<T>` and `SchemaOutput<T>` | `T["_input"]` and `T["_output"]` of a Zod type. `never` for anything else. Import from `@flow-state-dev/core/types`. | A Zod schema. |
 
 ### What `uses` reflects into `ctx`
 
-A block's `ctx` is typed from the capabilities listed directly in its `uses`, from their top-level fields. `InferCapabilities` gives only the `ctx.cap` entry; the block's own types pick up the others without a helper.
+A block's `ctx` is typed from the mixins listed directly in its `uses`, from their top-level fields. `InferMixinFns` gives only the `ctx.fns` entry; the block's own types pick up the others without a helper.
 
-| Capability field | Appears as |
+| Mixin field | Appears as |
 |---|---|
 | `sessionStateSchema` | `ctx.session.state` |
 | `resources` | `ctx.resources.<key>` |
 | `targetStateSchemas` | `ctx.targets.<key>` |
 | `sequencerStateSchema` | `ctx.sequencer.state` |
 | `stateSchema` | `ctx.self.state` |
-| `fns` | `ctx.cap.<name>` |
+| `fns` | `ctx.fns.<name>` |
 
-The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.presets()`, `.config()` and either chain. The `ctx.cap` namespace is the intersection over the listed capabilities, keyed by `name`.
+The type-only fields `sessionStateType`, `resourcesType`, `targetStatesType`, `sequencerStateType` and `stateSchemaType` override the type their matching field gives. They carry no runtime value, and setting one without its schema or map is a compile error. They survive `.with()`, chained or not. The `ctx.fns` namespace is the intersection over the listed mixins, keyed by `name`.
 
 Limits:
 
-- A block state schema (`stateSchema`, `sequencerStateSchema`) supplied only through a preset or a config resolver merges at runtime and adds nothing to the types. Declare it at the capability's top level to type it. A scope state schema supplied there has no effect: see [What each part installs](./capabilities.md#what-each-part-installs).
+- A block state schema (`stateSchema`, `sequencerStateSchema`) supplied only through a preset or a config resolver merges at runtime and adds nothing to the types. Declare it at the mixin's top level to type it. A scope state schema supplied there has no effect: see [What each part installs](./mixins.md#what-each-part-installs).
 - Request, user and org state are never reflected.
-- A dependency's schemas install at runtime, including its `fns`, and contribute nothing to the block's types. Redeclare them on the outer capability to type them.
-- A dynamic entry contributes nothing: `InferCapabilities` of a dynamic-only list is `{}`.
-- A capability with no `fns` types as `Record<string, never>` at `ctx.cap.<name>`, but at runtime no such key exists and reading it gives `undefined`.
+- A dependency's schemas install at runtime, including its `fns`, and contribute nothing to the block's types. Redeclare them on the outer mixin to type them.
+- A dynamic entry contributes nothing: `InferMixinFns` of a dynamic-only list is `{}`.
+- A mixin with no `fns` types as `Record<string, never>` at `ctx.fns.<name>`, but at runtime no such key exists and reading it gives `undefined`.
 - A sequencer's `ctx` is not typed from its `uses`. Handler, generator, router and evaluator are.
 
-Everything else about capabilities, including what `.config()` refuses: [Capabilities](./capabilities.md).
+Everything else about mixins, including what `.with()` refuses: [Mixins](./mixins.md).
 
 ## In React
 

@@ -9,33 +9,40 @@ import FolderTree from "./figures/the-folder-tree.svg";
 
 # The workforce folder
 
-A team of workers is files in one folder, `workforce/`: the workers, the instructions and documents they read, the capabilities and tools they can use, the packages they hold. A worker is a named agent a user talks to. The app reads the folder when it starts, except the text of documents in `references/`, which each request reads from the file.
+A team of workers is files in one folder, `workforce/`: the workers, the instructions and documents they read, the mixins and tools they can use, the packages they hold. A worker is a named agent a user talks to. The app reads the folder when it starts.
 
 Where a file sits decides who gets it. A reference or skill in a team's folder reaches that team's workers, and one in the `org/` folder reaches every worker on every team. You hand a worker something by putting the file where that worker can see it, with no registration and no config line. A team is then a folder you review in a pull request and deploy with the app.
 
-<Figure svg={FolderTree} caption="Each folder under workforce/ and what it becomes" description={"Two columns of eight rows each. On the left, inside one box labelled workforce, in your repo, eight paths: teams/support/workers/lead/WORKER.md, which is highlighted as where you start, then teams/support/TEAM.md, teams/support/references/, teams/support/resources/, teams/support/packages/, teams/support/skills/, flows/workers/ and blocks/, and org/. An arrow labelled becomes runs from each path to a box on the right, in the app. The boxes read: a worker, support.lead; instructions every support worker is told; read-only documents, read from the file; documents workers write, and capabilities; instructions and tools a worker holds; skills every support worker holds; worker flows, and tools any worker may name; workers, documents, skills and packages for every team."} />
+<Figure svg={FolderTree} caption="Each folder under workforce/ and what it becomes" description={"Two columns of eight rows each. On the left, inside one box labelled workforce, in your repo, eight paths: teams/support/workers/lead/WORKER.md, which is highlighted as where you start, then teams/support/TEAM.md, teams/support/references/, teams/support/resources/, teams/support/packages/, teams/support/skills/, flows/workers/ and blocks/, and org/. An arrow labelled becomes runs from each path to a box on the right, in the app. The boxes read: a worker, support.lead; instructions every support worker is told; read-only documents, read from the file; documents workers write, and mixins; instructions and tools a worker holds; skills every support worker holds; worker flows, and tools any worker may name; workers, documents, skills and packages for every team."} />
 
 ## What you get
 
 - **A worker is a folder.** Add `teams/support/workers/lead/` with a `WORKER.md`, restart, and `support.lead` exists.
 - **Placement is the access rule for references and skills.** A reference or skill reaches every worker at the level it sits on, and nobody else. A writable document in `resources/` is different: every worker has it unless its file's `resources:` line narrows the list, wherever the document sits, and what a worker saves is one copy for the whole organization. A package sits at the same levels, and where it sits decides who may hold it. To reach more workers, move the file up the tree.
-- **A misplaced file stops the app.** The error names its path.
+- **A misplaced file is reported.** The app starts, and lists each file nothing reads. A file that fails to load stops it, by name.
 - **No wiring.** Workers, documents and packages need no line in your app's code. A code file needs `fsdev gen`, whose module the config passes to the kit once.
 
 ## Install it
 
-The folder is read by the workforce kit. List the kit in your app's config:
+The folder is read by the workforce kit. List the kit in your app's config, and name the folder that holds `workforce/`:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
   kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
-The kit reads `workforce/` beside the app and serves each worker flow in the tree, the built-in `agent` flow (the chat a user has with a worker, run on the model you pass as `agent.model`), and a `workforce-roster` flow (where each user's own hired and edited workers are kept). The smallest valid tree is one `WORKER.md` with a `description`.
+`folders` lists the places the kit looks, and `trusted` says which folder of yours it may read. Without `folders` the kit reads no files. It serves each worker flow in the tree, the built-in `agent` flow (the chat a user has with a worker, run on the model you pass as `agent.model`), and a `workforce-roster` flow (where each user's own hired and edited workers are kept). The smallest valid tree is one `WORKER.md` with a `description`.
+
+The kit reads a `workforce/` folder in every place you name, so a user's `~/.flow-state/` or an installed [plugin](../../build/plugins.md) can add workers to the same roster. The [reference](../../reference/workforce-folder.md#more-than-one-folder) says which wins when two name the same worker.
 
 ## Use it
 
@@ -45,13 +52,14 @@ workforce/
     support/
       TEAM.md                     instructions every support worker is told
       references/handbook.md      a document every support worker reads
-      resources/research.ts       a capability
+      resources/research.ts       a mixin
       packages/escalation/        PACKAGE.md, and blocks/ for its tools
       skills/<name>/SKILL.md      a skill every support worker holds
       blocks/<name>.ts            a tool every support worker may name
       workers/
         lead/
           WORKER.md               the worker support.lead
+          slots/<slot>.md         a line for one of its instruction slots
           blocks/                 tools for this worker alone
           references/  resources/  skills/  packages/   this worker's own
   org/
@@ -63,7 +71,7 @@ workforce/
   workforce.gen.ts                written by fsdev gen
 ```
 
-A worker, a team and the org each take their own `references/`, `resources/`, `skills/` and `packages/`. Capabilities, the `.ts` files in `resources/`, go at the team or org level only. Names are lowercase letters, digits and hyphens. The [Workforce folder reference](../../reference/workforce-folder.md) has the naming rules and says what each level takes and what is refused.
+A worker, a team and the org each take their own `references/`, `resources/`, `skills/` and `packages/`. Mixins, the `.ts` files in `resources/`, go at the team or org level only. Names are lowercase letters, digits and hyphens. The [Workforce folder reference](../../reference/workforce-folder.md) has the naming rules and says what each level takes and what is refused.
 
 ### Workers
 
@@ -95,13 +103,13 @@ Escalate anything customer-visible within 15 minutes.
 
 A reference is read-only: a worker reads the file as it is and can't change it. In `org/references/` every worker reads it, and in a worker's own `references/` only that worker does.
 
-A `resources/` folder holds two kinds of file. A `.md` file is a document a worker can write to: the file is the starting text, and what the worker saves outlives the turn. A `.ts` file is a capability, covered under Capabilities below. A name used in `references/` can't also be used in `resources/` at the same level. The [Workforce folder reference](../../reference/workforce-folder.md) says what happens on a clash.
+A `resources/` folder holds two kinds of file. A `.md` file is a document a worker can write to: the file is the starting text, and what the worker saves outlives the turn. A `.ts` file is a mixin, covered under Mixins below. A name used in `references/` can't also be used in `resources/` at the same level. The [Workforce folder reference](../../reference/workforce-folder.md) says what happens on a clash.
 
 Instructions for every turn go in the body of `TEAM.md`. Material a worker looks up goes in `references/`.
 
 ### Code
 
-Worker flows, blocks and capabilities are TypeScript files, `.ts` or `.tsx`. To add one, put the file in its folder and run:
+Worker flows, blocks and mixins are TypeScript files: `.ts`, `.tsx` or `.mts`. To add one, put the file in its folder and run:
 
 ```bash
 pnpm fsdev gen
@@ -112,27 +120,32 @@ It writes `workforce/workforce.gen.ts`, a file of static imports. Commit it. The
 Hand the generated module to the kit whole:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import * as generated from "./workforce/workforce.gen";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [workforce({ generated, agent: { model: "openai/gpt-6-luna" } })],
 });
 ```
 
-`fsdev gen` registers every `.ts` and `.tsx` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder, so keep tests elsewhere. The [Workforce folder reference](../../reference/workforce-folder.md) has the file-name rule.
+`fsdev gen` registers every `.ts` and `.tsx` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder, so keep tests elsewhere. It registers a `.mts` file too, and the generated file imports it as `.mjs`. A `.cts` file is not read: rename it to `.ts` or `.mts`. The [Workforce folder reference](../../reference/workforce-folder.md) has the file-name rule.
 
 A block in `blocks/` is a name a worker may use, not a grant. A worker calls it only when its `tools:` line lists it.
 
-### Capabilities
+### Mixins
 
-A capability bundles context, tools and resources a worker can carry, in presets that are on or off. A capability is a `.ts` file in the `resources/` folder of the org or of a team:
+A mixin bundles context, tools and resources a worker can carry, in presets that are on or off. A mixin is a `.ts` file in the `resources/` folder of the org or of a team:
 
 ```ts title="workforce/teams/support/resources/research.ts"
-import { defineCapability } from "@flow-state-dev/core";
+import { defineMixin } from "@flow-state-dev/core";
 
-export default defineCapability({
+export default defineMixin({
   name: "research",
   presets: {
     briefing: { context: ["This week: the desk is quiet, two shipments are late."] },
@@ -147,14 +160,14 @@ A worker picks presets in its `WORKER.md`:
 ```md title="workforce/teams/support/workers/lead/WORKER.md"
 ---
 description: Answers customers and files refunds.
-capabilities:
+mixins:
   research: [briefing]
 ---
 
 You are the support lead. Answer in a sentence or two, and say plainly when you don't know.
 ```
 
-The [`WORKER.md` reference](../../reference/worker-md.md) covers `capabilities:` and what a worker that names none gets. The [Workforce folder reference](../../reference/workforce-folder.md) covers how `fsdev gen` names a capability.
+The [`WORKER.md` reference](../../reference/worker-md.md) covers `mixins:` and what a worker that names none gets. The [Workforce folder reference](../../reference/workforce-folder.md) covers how `fsdev gen` names a mixin.
 
 ### Packages
 
@@ -168,15 +181,31 @@ The lookup order and the other holding rules are in the [Workforce folder refere
 
 ### What reads the folder, and when
 
-At startup the kit reads the whole folder. It refuses to start the app when something in the folder fails to load, and names every problem at once. The [Kits reference](../../reference/kits.md) lists the refusals and their messages.
+At startup the kit reads the whole folder. It refuses to start the app when something in the folder fails to load, and names every problem at once. A file nothing reads is only listed in the [install report](../../reference/kits.md#the-install-report). The [Kits reference](../../reference/kits.md#what-stops-an-app-from-starting) lists the refusals and their messages.
+
+### Lines from kits and plugins
+
+A worker can leave room for a kit or a plugin to add a short line to its instructions. Declare the slot in `WORKER.md`:
+
+```md title="workforce/teams/support/workers/lead/WORKER.md"
+---
+description: Answers customers and files refunds.
+instructionSlots:
+  policies: Policies your plugins add
+---
+
+You are the support lead.
+```
+
+A plugin that adds `slots/policies.md` at this worker's path puts its line under that heading, signed with the plugin's name. The [reference](../../reference/workforce-folder.md#instruction-slots) has the length limit and the other ways to fill one.
 
 ## Change it
 
-Edit the text of a reference and the next request reads it. Any other edit to a `WORKER.md`, `TEAM.md`, `resources/` document or package, or a new file, needs a restart. Add, rename or remove a code file, run `pnpm fsdev gen`, then restart.
+Edit a `WORKER.md`, `TEAM.md`, document, skill or package, or add a file, then restart. For a code file, run `pnpm fsdev gen`, then restart.
 
-Every `.ts` file in `flows/workers/`, a `blocks/` folder or a `resources/` folder counts as a declaration, so keep tests and fixtures out of them. A test such as `blocks/search-docs.test.ts` gets past startup, because `blocks/` is a place the kit reads, but `fsdev gen` refuses its name: block names are lowercase letters, digits and single hyphens.
+Every code file in `flows/workers/`, a `blocks/` folder or a `resources/` folder counts as a declaration, so keep tests and fixtures out of them. `fsdev gen` refuses a test such as `blocks/search-docs.test.ts`: block names are lowercase letters, digits and single hyphens.
 
-To keep the folder somewhere other than `workforce/`, give the kit `directory` and run `fsdev gen` with `--root`. The [Workforce reference](../../reference/workforce.md) covers `directory` and the [CLI reference](../../reference/cli.md) covers `--root`.
+To keep the folder somewhere else, name the folder that holds `workforce/` in `folders.scopes`, and give `fsdev gen` the `workforce/` folder itself with `--root`. The [CLI reference](../../reference/cli.md) covers `--root`.
 
 ## Next
 

@@ -16,9 +16,9 @@ import type { HeldRecord } from "./run-record";
  * retry pays for an agent turn that already did the work, so a transient store
  * error gets a few tries first.
  */
-export const HOLD_TRIES = 3;
+const HOLD_TRIES = 3;
 /** The wait before the second try; doubled before each one after. */
-export const HOLD_BACKOFF_MS = 200;
+const HOLD_BACKOFF_MS = 200;
 
 /** Run `operation` up to {@link HOLD_TRIES} times, backing off between tries. Rethrows the last failure. */
 export async function withHoldRetries<T>(operation: () => Promise<T>, retryable: (error: unknown) => boolean = () => true): Promise<T> {

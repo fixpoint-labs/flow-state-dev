@@ -14,19 +14,10 @@ import { createResponseEmitter } from "../src/host";
 import { NetworkError } from "../src/errors/flow-error";
 import { getResponseItems } from "../src/execution/internal/response";
 import {
-  applyBlockInputSeam,
-  applyBlockOutputSeam,
-  applyNormalizedErrorSeam,
-  emitActionLifecycleSeam,
-  emitGeneratorLifecycleSeam,
-  NOOP_INTERNAL_EXECUTION_SEAMS
-} from "../src/execution/internal/seams";
-import {
   createExecutionLogContext,
   summarizeForLog
 } from "../src/execution/logging";
 import { createExecutionMetadata } from "../src/execution/types";
-import { FlowError } from "../src/errors/flow-error";
 
 async function createCtx(requestId: string) {
   const block = handler({
@@ -94,77 +85,6 @@ describe("execution internals", () => {
     ).toEqual([{ id: "x" }]);
   });
 
-  it("applies internal seam helpers and lifecycle seam hooks", async () => {
-    const metadata = {
-      requestId: "req_1",
-      actionName: "run",
-      flowKind: "flow",
-      userId: "user_1"
-    };
-
-    expect(
-      applyBlockInputSeam(
-        {
-          // The seam is generic over the block's input; this one is only ever handed a number.
-          interceptBlockInput: <T>(input: T) => ((input as number) + 1) as T
-        },
-        1,
-        metadata
-      )
-    ).toBe(2);
-
-    expect(
-      applyBlockOutputSeam(
-        {
-          interceptBlockOutput: <T>(output: T) => ((output as number) + 2) as T
-        },
-        1,
-        metadata
-      )
-    ).toBe(3);
-
-    const baseError = new FlowError("x", {
-      code: "base",
-      retryable: false
-    });
-    const intercepted = applyNormalizedErrorSeam(
-      {
-        interceptNormalizedError: () =>
-          new FlowError("intercepted", {
-            code: "overridden",
-            retryable: false
-          })
-      },
-      baseError,
-      metadata
-    );
-
-    expect(intercepted.code).toBe("overridden");
-    expect(applyNormalizedErrorSeam(NOOP_INTERNAL_EXECUTION_SEAMS, baseError, metadata)).toBe(baseError);
-
-    const stages: string[] = [];
-    await emitGeneratorLifecycleSeam(
-      {
-        onGeneratorLifecycle: (stage) => {
-          stages.push(stage);
-        }
-      },
-      "before_execute",
-      metadata
-    );
-    await emitActionLifecycleSeam(
-      {
-        onActionLifecycle: (stage) => {
-          stages.push(stage);
-        }
-      },
-      "completed",
-      metadata
-    );
-
-    expect(stages).toEqual(["before_execute", "completed"]);
-  });
-
   it("summarizes long log payloads and builds stable log context", async () => {
     const summary = summarizeForLog({
       payload: "x".repeat(400)
@@ -222,7 +142,7 @@ describe("execution internals", () => {
     expect(unknownUserMetadata.userId).toBe("unknown_user");
   });
 
-  it("dispatches all block kinds through executeBlock and emits generator lifecycle seams", async () => {
+  it("dispatches all block kinds through executeBlock", async () => {
     const ctx = await createCtx("req_execute");
 
     const h = handler({
@@ -249,19 +169,8 @@ describe("execution internals", () => {
     const sResult = await executeBlock({ block: s, input: 1, ctx });
     expect(sResult.output).toBe(3);
 
-    const lifecycle: string[] = [];
-    const gResult = await executeBlock({
-      block: g,
-      input: "in",
-      ctx,
-      internalSeams: {
-        onGeneratorLifecycle: (stage) => {
-          lifecycle.push(stage);
-        }
-      }
-    });
+    const gResult = await executeBlock({ block: g, input: "in", ctx });
     expect(gResult.output).toBe("ok");
-    expect(lifecycle).toEqual(["before_execute", "after_execute"]);
 
     const gFail = generator({
       name: "g-fail",
@@ -270,18 +179,8 @@ describe("execution internals", () => {
       model: "model-fail",
       prompt: "prompt"
     });
-    const gFailResult = await executeBlock({
-      block: gFail,
-      input: "in",
-      ctx,
-      internalSeams: {
-        onGeneratorLifecycle: (stage) => {
-          lifecycle.push(stage);
-        }
-      }
-    });
+    const gFailResult = await executeBlock({ block: gFail, input: "in", ctx });
     expect(gFailResult.error).toBeDefined();
-    expect(lifecycle).toContain("errored");
   });
 
   it("handles executeBlock unknown kind and uses block-level retry policies", async () => {

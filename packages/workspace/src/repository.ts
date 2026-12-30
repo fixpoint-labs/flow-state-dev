@@ -144,7 +144,7 @@ export function readCredentialHelpers(dir: string): Array<readonly [string, stri
 }
 
 /** Read {@link FetchPins} for `repo`. Anything unreadable pins nothing. */
-export function readFetchPins(repo: string): FetchPins {
+function readFetchPins(repo: string): FetchPins {
   const read = (args: string[]): string => readAtStart(repo, args);
   const remotes = new Map<string, string>();
   for (const line of read(["remote", "-v"]).split("\n")) {

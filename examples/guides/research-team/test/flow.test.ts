@@ -15,7 +15,7 @@ function completedTaskIds(items: Item[]): Set<string> {
   const done = new Set<string>();
   for (const item of items) {
     if (item.type !== "data" || item.dataType !== "task-change") continue;
-    if (item.value?.task?.status === "completed") done.add(item.value.task.id);
+    if (item.value?.task?.status === "done") done.add(item.value.task.id);
   }
   return done;
 }

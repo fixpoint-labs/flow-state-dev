@@ -53,7 +53,7 @@ Structural items ignore `itemVisibility` for visibility resolution. `itemVisibil
 
 ### External items — what the user sees
 
-**`message`** is the primary content item. Generators emit these automatically; any block can call `ctx.emit.message()`. Messages enter LLM history so future model calls know what was said. This is the item type you'll work with most. A handler-emitted message may carry `metadata` (`ctx.emit.message(text, { metadata })`): structured data for a client, opaque to the engine and never part of history. The emitting package owns its keys and exports their reader, as orchestration's `parseNotice` does for a task notice's line.
+**`message`** is the primary content item. Generators emit these automatically; any block can call `ctx.emit.message()`. Messages enter LLM history so future model calls know what was said. This is the item type you'll work with most. A handler-emitted message may carry `metadata` (`ctx.emit.message(text, { metadata })`): structured data for a client, opaque to the engine and never part of history. The emitting package owns its keys and exports their reader, as orchestration's `parseNotice` does for a task notice's line. A generator's reply that the model stopped short carries `finishReason`: `"length"` (it reached `maxTokens`) or `"content-filter"` (the provider's filter stopped it), stamped from the last step's finish on a reply with text. It is absent on a normal reply and never sent to a model. A reply the provider cut off (finish reason `interrupted`) is not a reply: the generator's model call fails or is retried.
 
 **`reasoning`** holds chain-of-thought output when a model produces thinking. Rendered as a collapsible block in the UI. Goes into LLM history.
 
@@ -67,7 +67,7 @@ Structural items ignore `itemVisibility` for visibility resolution. `itemVisibil
 
 **`status`** is a transient progress update — "Searching the web...", "Running analysis...". Streams to the client but is never persisted. Backed by a request-scoped single slot: the latest `emit.status` value wins, and the UI renders it as a single in-flight indicator (falling back to "Thinking..." when the slot is empty). Emit declaratively via `activeStatusMessage` on any block config, or imperatively via `ctx.emit.status()` — see [Status slot semantics](#status-slot-semantics).
 
-**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`.
+**`state_change`** records that a state mutation happened. In production it's transient; the client uses it to know something changed so it can update its view. In development it's persisted to support the devtool state timeline. The framework suppresses emission when the proposed write is structurally equal to the current state (no-op guard) and when the mutation only touches keys marked `transientSlot()` on a sequencer's `stateSchema`. A session, user or org `state_change` carries only the fields that scope's `client.expose` lists, the same list client data reads: a value delta keeps exposed keys, and a field-addressed change (`push`, a record write or delete, `patchState(key, updater)`) on an unexposed field keeps its operation and loses its `path` and `delta`. This holds for every caller, `?include=trace` included; the DevTool reads full state from the debug routes.
 
 **`resource_change`** records that a resource was created, updated, or deleted. A notification — the real state lives in the resource store. Transient by default.
 
@@ -154,11 +154,13 @@ The Postgres shape sidesteps a write-amplification pathology that affected long-
 
 **A running request's items are readable while it runs, on every adapter** (FIX-1735). The runtime writes the record when the request starts and when it settles; in between, `persistItems` is the only write its items get, so every adapter — the in-memory one included — puts them on what `get` and `list({ withItems })` return. Every adapter unions what it is handed into what it holds, by id (memory and filesystem merge onto the record, SQLite and Postgres upsert), so a call with part of the log never drops the rest. What it persists is what the settled record will hold: transient items and ephemeral content are left out, and nothing is persisted until the run has settled which record it holds (an item emitted before that is persisted the moment it has). The request-store conformance suite pins the read-while-running case.
 
-**A settled status is never read ahead of the items it settled with** (FIX-1749). Before each terminal write (`completed`, `incomplete`, `suspended`, `aborted`, `interrupted`, `failed`), the runtime hands the store the durable items the record settles with through `persistItems` and waits on `flushItems`, then writes the status. This matters on SQLite and Postgres, whose `set` drops `items`: without it, a request's last items (a block's closing `block_trace`, which carries the action's output) reached the store only through the emitter's `item.done` hook, which fires after the event's `onEvent` and so could land after the status. The guarantee covers the items present at settlement. Anything emitted after the terminal write, by `request.onFinished` or other post-terminal hooks, is outside it. A setup failure on a record the run does not yet hold writes the record first and its items straight after, since items cannot be put on a record another request may still win.
+**A settled status is never read ahead of the items it settled with** (FIX-1749). Before each terminal write (`completed`, `incomplete`, `suspended`, `aborted`, `interrupted`, `failed`), the runtime hands the store the durable items the record settles with through `persistItems` and waits on `flushItems`, then writes the status. This matters on SQLite and Postgres, whose `set` drops `items`: without it, a request's last items (a block's closing `block_trace`, which carries the action's output) reached the store only through the emitter's `item.done` hook, which fires after the event's `onEvent` and so could land after the status. The guarantee covers the items present at settlement. Anything emitted after the terminal write, by a `requestFinished` fill or other post-terminal hooks, is outside it. A setup failure on a record the run does not yet hold writes the record first and its items straight after, since items cannot be put on a record another request may still win.
 
 ### Streaming-text contract (FIX-479)
 
 `content.delta` events are non-replayable. The events log only carries the durable boundaries — `item.added`, `content.added`, `content.done`, `item.done`. The running text accumulates into the in-flight `MessageItem.content[i].text` (and `ReasoningItem.summary[i].text`) on each delta and the items snapshot is checkpointed via `persistItems` at the store's natural cadence.
+
+A `content.added` on a part that already holds text replaces that part (FIX-3375). A model step that fails mid-answer and starts again sends one with the text the step started from, so every reader (client store, engine snapshot, `fsdev run`, text-to-speech) drops the half answer instead of appending to it.
 
 This means streaming text fits the same "transient × keyed" cell that other live-only updates occupy: the wire and live observers see every delta; the durable surface is the latest accumulated snapshot keyed by item id. Mid-stream reconnects via `Last-Event-ID` snap forward to the latest snapshot rather than replaying token-by-token; the eventual `item.done` payload supersedes with the authoritative final text. The trade-off is intentional — token-by-token disk persistence under concurrent worker streams serializes every delta behind a single per-request write queue and the request appears to lock up.
 
@@ -307,10 +309,6 @@ With `transient: false` (the default), this is the **keyed snapshot** pattern: o
 
 `PlanView` receives `{ item: DataItem }` and reads `item.value`. An unregistered data item renders nothing, never the JSON fallback. `renderers.component` is not an item slot: it holds the renderers a `suspension` item names with `render.component`.
 
-### Stored `component` items
-
-Sessions stored before structured content became data items can hold `{ type: "component", component, data, key? }`. The one read migration (`packages/engine/src/stores/legacy-component-items.ts`, applied by the change-bus wrapper every entry puts on the request store: `resolveStores`, `runAction`, `fsdev run` and `chat`) hands every such item back as `{ type: "data", dataType: component, value: data, key? }`, with the same status and key, from a record read and from the `item.added` and `item.done` events a replayed or resumed stream reads. A keyed item's id `item_component_keyed:<key>` reads back as `item_data_keyed:<key>`, the id a keyed data emit of that key gets, so a resumed request's next snapshot replaces it. Nothing above the request store reads the old shape, and nothing is rewritten in the store.
-
 ### Container ownership
 
 When a sequencer or router declares `container: { component: "my-container" }`, it emits a `ContainerItem` at execution start. Items emitted inside the container scope carry `ownedBy: containerBlockInstanceId`.
@@ -325,6 +323,8 @@ const { state, items, dataByKey } = useContainerItems(containerItem, session);
 ```
 
 Primary output types (`message`, `reasoning`, `status`, `error`) always render in the main stream even when owned by a container.
+
+A container that names no `component`, such as the one a coding harness writes for each sub-agent, renders nothing. Its items render in the main stream.
 
 ### Data vs native types
 
@@ -353,23 +353,25 @@ A conversation screen draws **lines**, not items. React's `conversationLines(ite
 
 The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub-agent and trace items out, container-owned items left to their container). Records that draw nothing (`state_change`, `resource_change`, `suspension_resume`, `continuation`) make no line.
 
-**A tool call that wrote a line is that line, not a step.** A `data` item written inside a tool call and keyed by that call's logical id (`${requestId}:${path}`, whose last segment is `tool[name][callId]`) stands for the call, and the call's `tool_output` draws no step. Workforce writes its conversation lines this way:
+**A tool call that wrote a line is that line, not a step.** A `data` item written inside a tool call and keyed by that call's logical id (`${requestId}:${path}`, the path ending at its `tool[name][callId]` segment) stands for the call. A tool that is a sequencer runs its steps under that segment, and a line one of them writes keys by the same id: the key is the call's, however deep the block that wrote it (`callLineKey` in workforce, `toolCallOf` in orchestration and `conversationLines` in react all cut the path there). The call's `tool_output` draws no step. Workforce writes its conversation lines this way:
 
 | `dataType` | Written by | Value |
 |---|---|---|
 | `workforce:received` | the message entry | `ReceivedMessageValue` |
-| `workforce:sent` | `sendMessage`, keyed by its call; refused sends too; a waited send is written again with its answer | `SentMessageValue` |
+| `workforce:sent` | `tell`, keyed by its call; refused tells too | `SentMessageValue` |
 | `workforce:task` | the conversation board's filing, keyed by the `createTask` call | `FiledTaskValue` |
 | `workforce:result` | the board's ending line for a task the conversation filed, keyed by the task | `TaskResultValue` |
 
 All four are client-only (`history: false`): the model reads the call and the board's message. Where a result line says a task's ending, the board's message saying it is the model's only (`{ client: false, history: true }`), so a client draws the ending once. A feed that names its item types (`itemTypes`) still receives such an item, so `conversationLines` drops every item whose `itemVisibility.client` is `false`.
 
-**The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), installed into an app as byte-equal copies, draw every line kind but the plain `user`/`assistant` ones:
+**The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), imported from `@flow-state-dev/ui/components/<file>` (or installed as copies by `fsdev ui add`), draw every line kind but the plain `user`/`assistant` ones:
 
 - `conversation-lines`: the `failed` line (Retry when `line.retryable` and the screen gives `retry`), the `stopped` line, the approval card for a `user_approval` suspension, and `CompactSteps`, a compact `toolGroupRenderer`; the default steps look is the `tool` item's `ToolGroup`. One `LineContext` carries what each screen supplies (names, pictures, what a click opens, Retry, whether it can answer), each field optional: outside a provider a line shows ids and opens nothing.
 - `workforce-lines`: `workforceLineRenderers` for the four `dataType`s above, for a registry's `data` slot (`data: { ...workforceLineRenderers, ...appRenderers.data }`), and `withBrief(Message)`, which folds a task's brief to one line.
 
 An app keeps only what is its own in its registry, built once at module level. `workforce/react` holds no line renderers.
+
+**An app that imports the registry components supplies their `@/` imports.** The registry files stay written against a shadcn app's aliases so `fsdev ui add` can install them, so an import of `@flow-state-dev/ui/components/<file>` resolves `@/lib/utils` (`cn`) and `@/components/ui/<name>` through the importing app's `@` alias (Vite `resolve.alias` and tsconfig `paths`), not through `packages/ui`. The app holds whichever of these primitives the components it imports reach: `badge`, `button`, `button-group`, `collapsible`, `command`, `dropdown-menu`, `hover-card`, `input-group`, `scroll-area`, `select`, `spinner`, `tooltip`. A missing one fails the build at the registry file's import, not at the app's. The app's stylesheet also adds `@source` for `packages/ui/registry/components`, since Tailwind scans only the app's own tree. Their package imports (`streamdown`, `lucide-react`, …) are `@flow-state-dev/ui`'s own dependencies.
 
 Each line has an `id` that stays the same as it changes, for a key. The return type is `ItemLine`, not `ConversationLine`: that name is workforce's coordinator line (`coordinator-lines.ts`), a different thing.
 
@@ -397,7 +399,7 @@ If a new type is genuinely needed:
 2. **Decide visibility** — which category? In `packages/contracts/src/items/resolve-visibility.ts`: if trace, add it to `TRACE_TYPES` (always `{ client: false, history: false }`); if conversational, add it to `CONVERSATIONAL_TYPES` so `item.itemVisibility` governs visibility. Structural types need no edit — anything not in `TRACE_TYPES` or `CONVERSATIONAL_TYPES` falls through to `STRUCTURAL_DEFAULT` (`{ client: true, history: false }`).
 3. **Add a registry row** to the table in this document — all columns required.
 4. **Set persistence** — `transient: true` at emission for stream-only items.
-5. **Define kitchen sink rendering** — register a built-in fallback in `ItemRenderer.ts`, add to `NON_RENDERABLE_TYPES`, or accept the JSON dev fallback. Don't leave it implicit.
+5. **Define Testbed rendering** — register a built-in fallback in `ItemRenderer.ts`, add to `NON_RENDERABLE_TYPES`, or accept the JSON dev fallback. Don't leave it implicit.
 6. **Define devtool rendering** — generic types fall through to the stream view; add a dedicated renderer if the type needs special treatment.
 7. **Write the rationale** in the PR — why can't an existing type do this?
 

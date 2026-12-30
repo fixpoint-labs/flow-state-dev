@@ -1,4 +1,3 @@
-// FIX-2624.
 /**
  * The names usage is reached by: its collection, the flow that writes it, and
  * that flow's view and Re-check. Import-free, so a browser bundle can name them.

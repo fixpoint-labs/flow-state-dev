@@ -199,12 +199,31 @@ their branches and forgets worktrees whose folder is gone. If the fetch fails, `
 nothing. It keeps a locked worktree (a running agent), anything with uncommitted changes or commits
 not in `origin/main`, a branch listed in `git config preview.branch`, and a branch or worktree path
 named in an `.orchestration/` handle cache, since a lifecycle reclaims its own. It never considers a
-worktree outside `.claude/worktrees/`: the run checkouts apps create under `.fsdev/` belong to those
+worktree outside `.claude/worktrees/`: the run checkouts apps create under `.flow-state/data/` belong to those
 apps. A squash-merged branch reads as unlanded and is kept, which is the safe direction.
 
 The `preview-mode` skill runs it while working on several features at once from a local-only
 `preview/<user>` branch. `.husky/pre-push` runs `scripts/check-preview-push.mjs`, which refuses to
 push a preview by name, or by its tip when that tip carries work no feature branch has.
+
+### Building the preview
+
+`pnpm wt:preview` (`fsdev worktrees .claude/worktrees --preview`, `buildPreview` in
+`@flow-state-dev/workspace`) is the one writer of `preview/<user>`, under a lock in the repository's
+git directory: a second caller is told who holds it and since when. It moves the primary checkout to
+the preview, resets it to a fresh fetch of `main` with `reset --keep`, and merges each in-flight
+branch (the `preview.branch` list, then each worktree under the root, less any whose work merged)
+with `--no-ff`. A branch is left out, and named, when it holds a commit made on the preview (it was
+cut from the preview, not from `main`), changes the lockfile (install owed; the tool never installs),
+has red checks at its tip, conflicts, or keeps the merged tree from booting
+(`apps/super-app/apps.mjs` → `PREVIEW_BOOTS`). It refuses to rebuild over a commit on the preview
+that no listed branch and no build made, and stops rather than overwrite an uncommitted edit.
+`pnpm wt:preview --status` reports the last build against the branches now.
+
+**While the primary sits on the preview, work lands by pull request only.** A local merge-landing
+merges into the branch the base names where it is checked out, and `main` isn't (`land.ts` refuses
+a base that isn't). Worktrees branch from `main`, never from the preview: Workstation cuts runs from
+the remote's default branch, and worker worktrees follow "Worktree branching" above.
 
 ## The epic-spec (canonical artifact)
 
@@ -435,7 +454,7 @@ others are missing:
    research. The spec for a bug is worth writing then, and what it carries is the
    reproduction shape and the regression seam.
 3. **It isn't really a bug** — *the worker decides,* before it builds. The "fix" is a new
-   capability, a new way to do a job something already does
+   mixin, a new way to do a job something already does
    ([`asking-for-decisions.md`](asking-for-decisions.md) → "When approving adds a way to do a
    job"), or it changes a contract other code depends on.
    Promote it — a feature must
@@ -912,6 +931,13 @@ Retained specs are historical intent, not proof of shipped behavior.
 `docs/architecture/*` remains the authority for current system behavior; implementation
 updates architecture and user documentation to reflect what actually ships.
 
+**Retire a spec once the system has moved past it.** Delete the directory when the
+functionality it decided has been removed or replaced by a different design, or was
+cancelled before it was built. Check that against the code, not a later spec's claim.
+Renames, a partial amendment, and a decision still cited as kept are not grounds. In the
+same change, repoint links from remaining files to a GitHub permalink at the last commit
+that had the directory. Git keeps the history.
+
 **Research predecessors before choosing a direction.** Search retained designs (and the
 evolution records older sets carry), then compare them against current code and
 architecture docs. `SPEC.md` → *What's already here* names each precise prior decision,
@@ -1146,7 +1172,7 @@ block, as `spec-poc` → "Publishing it" defines. A POC that changed nothing sti
 
 Some review threads don't converge because they aren't about direction at all — they turn
 on a **factual claim about how the system behaves**. *"A router can't do that."* *"The store
-won't preserve ordering there."* *"That capability doesn't compose with a sequencer's state."*
+won't preserve ordering there."* *"That mixin doesn't compose with a sequencer's state."*
 Prose can't settle a claim like that, so the thread flips: round one the spec looks right,
 round two the reviewer does, round three someone finds an angle that flips it back. Nothing
 in the loop above stops that, because the convergence budget bounds *how many rounds* we

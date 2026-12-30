@@ -145,7 +145,7 @@ scope reads and one view, never a per-session walk ([ER-5](../../epics/FIX-2683/
 | The DevTeam host's `projectSetupView` (`teams/devteam/host.mts`) and `mcpCredentialsAdapter`, `statusOf`, `MCP_CREDENTIALS_PATH` (`teams/devteam/mcp-credentials.mts`), which Shift Manager reads on every Lab | **Moved** into `defineProjectBlocks` ([D3](DECISIONS.md#d3)) |
 | workforce's `projects/mcp-credentials.ts` (the keys collection, `mcpCredentialProblem`) and `projects/project-coordinator.ts` | **Extended** by the route and the view; no parallel module |
 | [FIX-2615](https://linear.app/fixpoint-labs/issue/FIX-2615)'s open epic spec ([#5010](https://github.com/fixpoint-labs/flow-state-dev/pull/5010)): connectors, and a key route planned for the Teammates lab | **Converges**: connector names now; FIX-2645's Teammates lab imports this route ([D3](DECISIONS.md#d3)) |
-| [FIX-2409](../FIX-2409/SPEC.md)'s "moving around costs no reads"; [FIX-1662 PLAN S3](../FIX-1662/PLAN.md)'s one snapshot | **Retired** for these screens by the epic's [D2](../../epics/FIX-2683/DECISIONS.md#d2); a count and its list still come from one answer |
+| [FIX-2409](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2409/SPEC.md)'s "moving around costs no reads"; [FIX-1662 PLAN S3](../FIX-1662/PLAN.md)'s one snapshot | **Retired** for these screens by the epic's [D2](../../epics/FIX-2683/DECISIONS.md#d2); a count and its list still come from one answer |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|

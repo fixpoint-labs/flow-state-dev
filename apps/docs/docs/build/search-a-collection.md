@@ -45,7 +45,6 @@ import { search } from "./tools/search";
 
 export default defineFlow({
   kind: "support",
-  requireUser: true,
   resources: { notes: ticketNotes },
   actions: {
     findNotes: search.searchResources,

@@ -4,25 +4,24 @@
  * a marked turn is offered the rule tools, and a rule tool refuses on any
  * other.
  *
- * An allowlist, set on each door a user's message comes through: the
- * agent flow's public `run` action and the coordinator's round-0 post. Every
+ * An allowlist, set on each worker flow's door (`respond`) by Workforce's
+ * `requestStarted` fill ({@link markUserTurnFill}). Every
  * other entry point (a task turn, a coordinator's post to a delegate, a
- * delegate's answer reaching a coordinator, a task-ended notice, a
- * workstream's open) never sets it, so an entry point added later is safe by
+ * delegate's answer reaching a coordinator, a task-ended notice) never
+ * sets it, so an entry point added later is safe by
  * default. Kept in request state, which only the server writes and a resumed
  * request keeps.
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { messageTurnStateSchema, newChainId, sessionUserLinesOf, startTurnAtHop, USER_LINES_STATE } from "../messages/hop";
+import { messageTurnStateSchema, newChainId, sessionUserLinesOf, startTurnAtHop, turnStarted, USER_LINES_STATE } from "../messages/hop";
+import { RESPOND_ACTION } from "../worker-door";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
-
-/** The request-state field the mark is kept in. */
-export const USER_TURN_STATE = "workforceUserTurn";
+import { USER_TURN_STATE } from "./user-turn-read";
 
 /** The request state the mark is kept in. */
-export const userTurnStateSchema = z.object({ [USER_TURN_STATE]: z.boolean().optional() }).merge(messageTurnStateSchema);
+const userTurnStateSchema = z.object({ [USER_TURN_STATE]: z.boolean().optional() }).merge(messageTurnStateSchema);
 
 // FIX-1989 D2; FIX-2106; FIX-2238.
 /**
@@ -53,18 +52,24 @@ export async function markUserTurn(ctx: BlockContext): Promise<void> {
   }));
 }
 
-/** Whether this request is a turn a user's own message started. */
-export function isUserTurn(ctx: BlockContext): boolean {
-  return ctx.request.state[USER_TURN_STATE] === true;
-}
-
-/** {@link markUserTurn} as a step, for a door whose message passes through untouched. */
-export const markUserTurnStep = handler({
+/**
+ * {@link markUserTurn} on every worker flow's door: Workforce's
+ * `requestStarted` fill, which the kit puts on every flow that spreads
+ * `installation.session()`. It marks a request on the flow's door,
+ * `respond`: hire refuses a worker flow whose one door isn't `respond`
+ * (`doorProblem`), so no door can be missed and no internal entry is marked.
+ * An agent flow built with no installation taps it on its own door. A
+ * request that resumes keeps the mark it was given and is not counted again.
+ */
+export const markUserTurnFill = handler({
   name: "workforce-mark-user-turn",
-  inputSchema: z.unknown(),
+  inputSchema: z.object({ actionName: z.string() }).passthrough(),
   outputSchema: z.object({}),
   requestStateSchema: userTurnStateSchema,
-  execute: async (_input, ctx) => {
+  execute: async ({ actionName }, ctx) => {
+    if (actionName !== RESPOND_ACTION) return {};
+    // Started at its hop already: this request was marked before it resumed.
+    if (turnStarted(ctx)) return {};
     await markUserTurn(ctx);
     return {};
   }

@@ -7,15 +7,12 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
 import { z, type ZodTypeAny } from "zod";
 import type { DebateRawOutput } from "../schemas";
-
-export type SynthesizerInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
 
 export interface CreateSynthesizeOptions {
   name: string;
@@ -23,7 +20,7 @@ export interface CreateSynthesizeOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: SynthesizerInstructions;
+  instructions?: InstructionsSlot<any>;
   model?: string;
   itemVisibility?: ItemVisibility;
 }
@@ -74,8 +71,8 @@ export function createSynthesize(opts: CreateSynthesizeOptions) {
     model: opts.model ?? "intent/synthesize",
     outputSchema: opts.outputSchema ?? z.string(),
     ...(opts.context !== undefined ? { context: opts.context } : {}),
-    ...(opts.uses ? { uses: opts.uses as any } : {}),
-    ...(opts.tools !== undefined ? { tools: opts.tools as any } : {}),
+    ...(opts.uses ? { uses: opts.uses } : {}),
+    ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     itemVisibility: opts.itemVisibility ?? { client: true, history: true },
     prompt: [opts.instructions, buildBasePrompt],
     user: (input: unknown) => {

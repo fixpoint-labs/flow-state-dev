@@ -1,8 +1,8 @@
 // FIX-413; FIX-556.
 /**
  * Visual renderer for `BlockValue` outputs. Every surface that
- * shows a block's output — the inline trace tree, the right-pane block
- * detail, and the per-item detail view — routes through this component
+ * shows a block's output — the inline trace tree and per-item detail — routes
+ * through this component
  * so the kind discrimination (`inline` / `ref` / `structure` / `omitted`) is rendered
  * the same way everywhere.
  *

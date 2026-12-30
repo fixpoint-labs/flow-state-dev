@@ -68,7 +68,7 @@ async function host(options: { declareResource?: boolean } = {}) {
     name: "claim-one",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await ledger(ctx);
       const task = await tasks.claim("worker-1");
@@ -80,7 +80,7 @@ async function host(options: { declareResource?: boolean } = {}) {
     name: "settle-as-worker",
     inputSchema: z.object({ taskId: z.string(), claim: z.unknown(), fail: z.boolean().optional() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await ledger(ctx);
       const options = { ifAllowed: true, claim: input.claim as TaskClaimTicket };
@@ -175,7 +175,7 @@ describe("taskToolActions — the set", () => {
       const taskId = await h.file();
       await h.act(`updateTask_${h.id}`, { id: taskId, priority: 3 });
       const stored = await h.row(taskId);
-      expect(stored?.status).toBe("pending");
+      expect(stored?.status).toBe("queued");
       expect(stored?.attempts ?? 0).toBe(0);
     } finally {
       await h.dispose();
@@ -185,7 +185,7 @@ describe("taskToolActions — the set", () => {
 
 describe("taskToolActions — each verb on a row an earlier request filed", () => {
   it("reaches the ledger when the flow does not declare the collection", async () => {
-    // Each action composes the board's capability, which installs the
+    // Each action composes the board's mixin, which installs the
     // collection. Without it a filed row lands somewhere a later request
     // cannot find it, and the next action answers `task_not_found`.
     const h = await host({ declareResource: false });
@@ -219,10 +219,10 @@ describe("taskToolActions — each verb on a row an earlier request filed", () =
       expect((await h.act(`updateTask_${h.id}`, { id: a, assignee: "someone" })).output).toEqual({ ok: true });
       expect((await h.row(a))?.assignee).toBe("someone");
 
-      expect((await h.act(`updateTask_${h.id}`, { id: a, status: "held" })).output).toEqual({ ok: true });
-      expect((await h.row(a))?.status).toBe("held");
-      expect((await h.act(`updateTask_${h.id}`, { id: a, status: "pending" })).output).toEqual({ ok: true });
-      expect((await h.row(a))?.status).toBe("pending");
+      expect((await h.act(`updateTask_${h.id}`, { id: a, status: "waiting" })).output).toEqual({ ok: true });
+      expect((await h.row(a))?.status).toBe("waiting");
+      expect((await h.act(`updateTask_${h.id}`, { id: a, status: "queued" })).output).toEqual({ ok: true });
+      expect((await h.row(a))?.status).toBe("queued");
     } finally {
       await h.dispose();
     }
@@ -233,7 +233,7 @@ describe("taskToolActions — each verb on a row an earlier request filed", () =
     try {
       const taskId = await h.file("read me");
       const read = await h.act(`getTask_${h.id}`, { id: taskId });
-      expect(read.output).toMatchObject({ ok: true, task: { id: taskId, goal: "read me", status: "pending" } });
+      expect(read.output).toMatchObject({ ok: true, task: { id: taskId, goal: "read me", status: "queued" } });
     } finally {
       await h.dispose();
     }
@@ -302,7 +302,7 @@ describe("taskToolActions — an action against a row a worker holds (BR-25, FIX
       const taskId = await h.file();
       const claim = (await h.act("claimOne", {})).output as TaskClaimTicket;
       expect(claim.taskId).toBe(taskId);
-      expect((await h.row(taskId))?.status).toBe("in_progress");
+      expect((await h.row(taskId))?.status).toBe("running");
 
       const cancelled = await h.act(`updateTask_${h.id}`, { id: taskId, status: "cancelled" });
       expect(cancelled.output).toEqual({ ok: true });
@@ -324,11 +324,11 @@ describe("taskToolActions — an action against a row a worker holds (BR-25, FIX
       const claim = (await h.act("claimOne", {})).output as TaskClaimTicket;
       const reassigned = await h.act(`updateTask_${h.id}`, { id: taskId, assignee: "someone-else" });
       expect(reassigned.output).toMatchObject({ ok: false, error: expect.stringMatching(/^field_locked_after_start: assignee/) });
-      const held = await h.act(`updateTask_${h.id}`, { id: taskId, status: "held" });
+      const held = await h.act(`updateTask_${h.id}`, { id: taskId, status: "waiting" });
       expect(held.output).toMatchObject({ ok: false, error: expect.stringMatching(/^field_locked_after_start: a hold or a release/) });
-      expect((await h.row(taskId))?.status).toBe("in_progress");
+      expect((await h.row(taskId))?.status).toBe("running");
       expect((await h.act("settleAsWorker", { taskId, claim })).output).toEqual({ outcome: "recorded" });
-      expect(await h.row(taskId)).toMatchObject({ status: "completed", output: "worker's result" });
+      expect(await h.row(taskId)).toMatchObject({ status: "done", output: "worker's result" });
     } finally {
       await h.dispose();
     }

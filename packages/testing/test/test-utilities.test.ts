@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, defineResource, generator, handler, router, sequencer } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, defineResource, generator, handler, router, sequencer } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import {
@@ -11,8 +11,10 @@ import {
   snapshotTrace
 } from "../src";
 
+// The engine parses an action's input asynchronously; a block's own input, synchronously.
 const passthroughSchema = {
-  safeParse: (input: unknown) => ({ success: true as const, data: input })
+  safeParse: (input: unknown) => ({ success: true as const, data: input }),
+  safeParseAsync: async (input: unknown) => ({ success: true as const, data: input })
 };
 
 describe("testing utilities", () => {
@@ -37,8 +39,8 @@ describe("testing utilities", () => {
     expect(result.stateChanges.some((change) => change.operation === "incState")).toBe(true);
   });
 
-  it("fills missing scope fields from a child handler and its capability", async () => {
-    const pins = defineCapability({
+  it("fills missing scope fields from a child handler and its mixin", async () => {
+    const pins = defineMixin({
       name: "pins",
       userStateSchema: z.object({ pinned: z.array(z.string()).default([]) })
     });
@@ -123,7 +125,6 @@ describe("testing utilities", () => {
   it("testFlow executes one flow action end-to-end", async () => {
     const flow = defineFlow({
       kind: "test-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -162,7 +163,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "generator-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -217,7 +217,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "default-flow",
-      requireUser: true,
       actions: {
         run: {
           inputSchema: passthroughSchema as any,
@@ -253,7 +252,6 @@ describe("testing utilities", () => {
 
     const flow = defineFlow({
       kind: "stateful-flow",
-      requireUser: true,
       actions: { run: counter }
     })();
 

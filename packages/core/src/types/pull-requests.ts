@@ -37,6 +37,15 @@ import { planKeySegment } from "./harness-plan";
 /** Accessor key AND storage prefix for the pull-request rows. */
 export const OBSERVED_PULL_REQUESTS = "observed-pull-requests" as const;
 
+// FIX-3008.
+/**
+ * The event a pull request's merge or close is named by, keyed by its
+ * {@link pullRequestKey}: what a task's wait on its pull request and a review
+ * of work on one are ended by, and what a followed pull request's close says
+ * it is.
+ */
+export const PULL_REQUEST_EVENT = "pull-request" as const;
+
 /**
  * How a row was found.
  *
@@ -46,7 +55,9 @@ export const OBSERVED_PULL_REQUESTS = "observed-pull-requests" as const;
  * A `tool` sighting upgrades a `branch` row, so a branch check that wins the
  * race does not hide the turn that opened it.
  */
-export type PullRequestSource = "tool" | "branch";
+export type PullRequestSource = z.infer<typeof pullRequestSourceSchema>;
+/** Runtime validator for {@link PullRequestSource}. */
+const pullRequestSourceSchema = z.enum(["tool", "branch"]);
 
 // BP-023.
 /**
@@ -78,7 +89,7 @@ export const observedPullRequestStateSchema = z.object({
   /** The request that opened it. A read key. */
   requestId: z.string().nullable().default(null),
   /** How it was found. See {@link PullRequestSource}. */
-  source: z.enum(["tool", "branch"]).nullable().default(null),
+  source: pullRequestSourceSchema.nullable().default(null),
   /** Epoch millis it was first recorded. */
   firstSeenAt: z.number().nullable().default(null),
 });
@@ -236,7 +247,7 @@ const GH_CREATE_TEXT = /(?:^|\s)(?:--title|-t|--body|-b)(?:\s+|=)(?:'[^']*'|"(?:
  * A pull request's web link. `/pull/new/<branch>` (the link `git push`
  * prints) is not a pull request, and its next segment is not a number.
  */
-const PULL_LINK = /https?:\/\/([A-Za-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?![\d])/g;
+const PULL_LINK = /https?:\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?![\d])/g;
 
 /** A flag's value in a command line: `--title 'x'`, `--title="x"`, `-t x`. */
 function flagValue(command: string, flags: readonly string[]): string | null {

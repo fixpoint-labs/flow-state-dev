@@ -192,6 +192,26 @@ describe("search tool factory", () => {
     );
   });
 
+  it("uses the config's maxResults and topic when the model leaves them out", async () => {
+    const { exaAdapter } = (await import("../src/search/providers")) as any;
+    const tool = search({ keys: { exa: "k" }, maxResults: 12, topic: "news" });
+    await runForTest(tool, { query: "test" } as any, {} as any);
+    expect(exaAdapter.search).toHaveBeenLastCalledWith(
+      "test",
+      expect.objectContaining({ maxResults: 12, topic: "news" })
+    );
+  });
+
+  it("lets the model's maxResults and topic win over the config's", async () => {
+    const { exaAdapter } = (await import("../src/search/providers")) as any;
+    const tool = search({ keys: { exa: "k" }, maxResults: 12, topic: "news" });
+    await runForTest(tool, { query: "test", maxResults: 2, topic: "general" }, {} as any);
+    expect(exaAdapter.search).toHaveBeenLastCalledWith(
+      "test",
+      expect.objectContaining({ maxResults: 2, topic: "general" })
+    );
+  });
+
   it("does not expose tier to the model by default (config-only)", async () => {
     const { exaAdapter } = (await import("../src/search/providers")) as any;
     const tool = search({ keys: { exa: "k" } });

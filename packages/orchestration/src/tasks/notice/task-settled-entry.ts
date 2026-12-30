@@ -1,4 +1,3 @@
-// FIX-2078; FIX-2123; FIX-2136; FIX-2149.
 /**
  * The `onTaskSettled` internal entry: how the session that filed a
  * task hears it end, on any flow that hands rows out, with Workforce or
@@ -44,33 +43,20 @@ import type { TaskCollectionRef } from "../collection/types";
 import { readCommittedTask } from "../collection/read-committed";
 import { decideTake, requestStates } from "../helpers/request-states";
 import { cancelledDependents, clearNotice, deferredNoticePatch, isNoticeOwed, noticeTakenBy, type TaskNotice } from "./task-notice";
-import { filerResolver, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
+import { TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
 import { delegatingBoardsOf, payBoardDebts, settlePassWake, type BoardDebts } from "./pass";
 import { requestHostOf } from "@flow-state-dev/core/internal";
-
-/** A notice, as `onTaskSettled` and a flow's block take it. */
-export const taskSettledInputSchema = z
-  .object({
-    boardId: z.string().min(1),
-    taskId: z.string().min(1),
-    attempt: z.number().int().nonnegative(),
-    ending: z.enum(["completed", "errored", "retried", "cancelled"]),
-    output: z.unknown().optional(),
-    error: z.string().optional(),
-    question: z.string().optional(),
-    waitedOn: z.literal(true).optional(),
-    /** On a failure or a cancel: the dependents its ending cancelled that share its filer (D2). */
-    cancelled: z.array(z.string()).optional()
-  })
-  .strict();
-
-/** A notice, as a flow's block takes it. */
-export type TaskSettledInput = z.infer<typeof taskSettledInputSchema>;
+import { taskSettledHook, taskSettledInputSchema, taskSettledValue, taskSettledValueSchema, type TaskSettledInput, type TaskSettledValue } from "./points";
 
 /** What `onTaskSettled` takes: a notice, or nothing (a wake: pay what is owed). */
 const entryInputSchema = z.union([taskSettledInputSchema, z.object({}).strict()]);
 
-const admittedSchema = z.object({ owed: z.boolean(), notice: taskSettledInputSchema.optional() });
+const admittedSchema = z.object({
+  owed: z.boolean(),
+  notice: taskSettledInputSchema.optional(),
+  /** Set with an owed notice: the value `taskSettled` is raised with. */
+  settled: taskSettledValueSchema.optional()
+});
 
 /** What {@link taskSettledEntry} is built from. */
 export interface TaskSettledEntryOptions {
@@ -93,7 +79,6 @@ export interface TaskSettledEntryOptions {
   readonly defer?: (ctx: BlockContext, notice: TaskSettledInput) => Promise<boolean>;
 }
 
-// FIX-2123.
 /**
  * Whether a request of this session is running its own work now, neither
  * parked nor ended, as the engine records it ({@link requestStates}).
@@ -103,12 +88,11 @@ async function isRunning(ctx: BlockContext, requestId: string): Promise<boolean>
   return (await requestStates(ctx, [requestId]))?.[requestId] === "running";
 }
 
-/** The running session's board a notice names, at this session's partition. */
+/** The running session's board a notice names. */
 async function boardOf(ctx: BlockContext, boardId: string) {
   return (await delegatingBoardsOf(ctx, boardId)).find((board) => board.ref.collectionId === boardId);
 }
 
-// FIX-2136; FIX-2080 D2.
 /**
  * A failure's or a cancel's notice, naming every dependent its ending
  * cancelled. The request that wrote the ending cascades over the
@@ -134,11 +118,11 @@ export async function withCascadeNamed(
     // What it cancelled before failing is named below; the rest waits for the next touch.
   }
   const { cancelled: _sent, ...rest } = notice;
-  const named = cancelledDependents(row, board.ref.list(), filerResolver(board.delivery, board.ref.partition));
+  await board.ref.loadCancelledBy?.(row.id);
+  const named = cancelledDependents(row, board.ref.list());
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }
 
-// FIX-2123.
 /**
  * Take `notice` for the running request, in one conditional write,
  * so a wait's drop and this delivery can't both go through: the notice with
@@ -166,7 +150,6 @@ async function takeFor(
   return withCascadeNamed(board, row, notice);
 }
 
-// FIX-2159.
 /**
  * Take an owed notice in the running request, in its name, the way
  * `onTaskSettled` takes one before its block runs: through the row's take
@@ -207,16 +190,15 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
     outputSchema: admittedSchema,
     execute: async (input, ctx) => {
       if (!("taskId" in input)) {
-        // A wake: pay every delegating ledger this flow declares, at this
-        // session's partition. A scan of each, which is fine at a session's
+        // A wake: pay every delegating ledger this flow declares, this
+        // session's own board of each. A scan of each, which is fine at a session's
         // scale; Workforce's board runs its own pass entry instead.
         const wake = await requestHostOf(ctx)?.wakes?.read(TASK_SETTLED_ENTRY);
         let nextDue: BoardDebts["nextDue"];
         for (const { ref, delivery } of await delegatingBoardsOf(ctx)) {
           const debts = await payBoardDebts(ctx, ref, {
             ...(delivery.noticeEntry !== undefined ? { noticeEntry: delivery.noticeEntry } : {}),
-            ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {}),
-            filerOf: filerResolver(delivery, ref.partition)
+            ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {})
           });
           if (debts.nextDue !== undefined) nextDue = nextDue === undefined ? debts.nextDue : Math.min(nextDue, debts.nextDue);
         }
@@ -231,12 +213,12 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       // Not now: left owed, for the pass to send again, with the time it was
       // turned away, so its age (which ends it as undeliverable) counts from
       // then. Turned away while the request that filed the task is running
-      // too (FIX-2123), not while it is parked: a wait in it reads the ending
+      // too, not while it is parked: a wait in it reads the ending
       // first, and that request sends what is still owed as it ends (at a park, the pass does).
       const own = ctx.request.identity.id;
       const filing = row.filer?.requestId;
       const busy = options.defer !== undefined && (await options.defer(ctx, notice));
-      // Turned away for the filing request is recorded as such (FIX-2149): its
+      // Turned away for the filing request is recorded as such: its
       // pass sends the notice past its backoff once that request parks or ends.
       const heldFor = !busy && filing !== undefined && filing !== own && (await isRunning(ctx, filing)) ? filing : undefined;
       const notNow = async (whileRunning?: string) => {
@@ -249,7 +231,11 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       // away, so the notice doesn't age out while it is delivered.
       if (taken === "busy") return notNow();
       if (taken === "gone") return { owed: false };
-      return { owed: true, notice: taken };
+      return {
+        owed: true,
+        notice: taken,
+        settled: taskSettledValue({ notice: taken, task: row, boardId: notice.boardId, session: ctx.session.identity.id })
+      };
     }
   });
 
@@ -266,8 +252,29 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
     }
   });
 
+  /**
+   * The `taskSettled` point, after the notice is taken and before the flow's
+   * block: the block acknowledges inside itself on some flows, and a fill must
+   * run before that, so a failed fill leaves the notice owed. A `.handler()`,
+   * not `taskSettledHook.block`, so any failed fill fails the step however
+   * many fills the kits add (the default block logs and goes on when there
+   * are several). Named, so `.at("task-settled")` reaches this placement.
+   */
+  const settledPoint = taskSettledHook.handler({
+    name: "task-settled",
+    execute: async (settled, _ctx, { fills, hook }) => {
+      for (const fill of fills) await hook(fill, settled);
+      return settled;
+    }
+  });
+
   const block = sequencer({ name: "on-task-settled", inputSchema: entryInputSchema })
     .step(admit)
+    .tapIf(
+      (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
+      (admitted: z.infer<typeof admittedSchema>) => admitted.settled as TaskSettledValue,
+      settledPoint
+    )
     .tapIf(
       (admitted: z.infer<typeof admittedSchema>) => admitted.owed,
       (admitted: z.infer<typeof admittedSchema>) => admitted.notice as TaskSettledInput,

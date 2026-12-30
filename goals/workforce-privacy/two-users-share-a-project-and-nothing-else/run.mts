@@ -1,21 +1,20 @@
 /**
- * Goal check: two users each run a private roster and share a project through
- * workstreams they own (FIX-1797, the closure of epic FIX-1786). See goal.md.
+ * Goal check: two users each run a private roster and share a project, and
+ * reach nothing else of each other's (FIX-1797, the closure of epic FIX-1786). See goal.md.
  *
  * A thin orchestrator over one commit. Today it builds the milestone
- * (FIX-1805): Shift Manager's DevTeam install served from the commit, Alice and
- * Bob through the shipped clients with their own bearers and in their own
- * browser contexts, m1 to m5 on a fresh store, then the same steps under the
+ * (FIX-1805): the DevTeam install served from the commit, Alice and
+ * Bob through the shipped clients with their own bearers, m1 to m5 on a fresh store, then the same steps under the
  * control `org-scoped-workers` on another, and the report.
  *
  * The final run adds its parts beside the milestone's, each in its own module
  * and each named in {@link FINAL_PARTS}: legs a to c (`legs`), the leg-b
- * controls, the pre-epic baseline, J1, part 3's manifest and part 4's seam
+ * controls, J1, part 3's manifest and part 4's seam
  * assertions. They share `install.mts` (the served commit and its people),
  * `people.mts` (the shipped clients), `controls/patches.mts`, `record.mts` and
  * `report.mts`.
  *
- * Run:    PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers GOAL_ONLY=milestone pnpm tsx goals/workforce-privacy/two-users-share-a-project-and-nothing-else/run.mts
+ * Run:    GOAL_ONLY=milestone pnpm tsx goals/workforce-privacy/two-users-share-a-project-and-nothing-else/run.mts
  * Rerun on another commit (QR-15): add GOAL_COMMIT=<sha>; the commit is served from its own worktree.
  * Parts:  GOAL_ONLY=milestone (both runs), milestone-plain, milestone-org-scoped-workers
  */
@@ -24,11 +23,8 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalTmpDir, runGoal } from "../../lib/index.mts";
-import { launchChromium } from "../../lib/playwright.mts";
-import { buildShiftManagerPages } from "../../lib/shift-manager.mts";
-import { noDelegateCheck, noFollowUp, noRosterCheck, orgScopedWorkers, probeOrgScopedWorkers, unpartitioned, type ModulePatch, profileOf, scratchProfile, secondOrg, SECOND_ORG } from "./controls/patches.mts";
+import { noDelegateCheck, noRosterCheck, orgScopedWorkers, probeOrgScopedWorkers, unpartitioned, type ModulePatch, profileOf, scratchProfile, secondOrg, SECOND_ORG } from "./controls/patches.mts";
 import { checkoutFor, Install, storesDir, type Checkout } from "./install.mts";
-import { baselineLegs } from "./baseline.mts";
 import { legC, legsAB, type LegControl, type LegOptions } from "./legs.mts";
 import { milestone, type MilestoneControl } from "./milestone.mts";
 import { loadShipped, type Person } from "./people.mts";
@@ -37,19 +33,16 @@ import { writeReport, type StepsRun } from "./report.mts";
 
 const MILESTONE_PARTS = ["milestone-plain", "milestone-org-scoped-workers"] as const;
 /**
- * The final run's parts. `baseline` serves the pre-epic commit (set
- * GOAL_COMMIT) and runs legs a to c plainly; it must fail a at a1/a2, b at
- * b1/b2 and c at c2. J1 and parts 3 and 4 run outside this script and are
+ * The final run's parts. J1 and parts 3 and 4 run outside this script and are
  * graded in the closure's verdict table.
  */
-const FINAL_PARTS = ["legs", "unpartitioned", "no-follow-up", "no-delegate-check", "no-roster-check", "org-scoped-workers-c", "baseline"] as const;
+const FINAL_PARTS = ["legs", "unpartitioned", "no-delegate-check", "no-roster-check", "org-scoped-workers-c"] as const;
 
 /** Unset runs every part built so far: the milestone, until the final run lands. */
 const ONLY = (process.env.GOAL_ONLY || "milestone").split(",").map((s) => s.trim()).filter(Boolean).flatMap((s) => (s === "milestone" ? [...MILESTONE_PARTS] : [s]));
 const MODEL_KEYS = ["AI_GATEWAY_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"];
 
 const SCRATCH = goalTmpDir("closure-fix-1797");
-const SHOTS = join(SCRATCH, "screenshots");
 const say = (s: string) => console.error(`[closure ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
 await runGoal(async (failures) => {
@@ -76,10 +69,9 @@ await runGoal(async (failures) => {
   const removeLater: Array<() => void> = [() => checkout.remove()];
   const runs: StepsRun[] = [];
   const controls: Array<{ control: string; ok: boolean; line: string }> = [];
-  let chromium = "not launched";
   let model = "the install's default";
   try {
-    const shipped = await loadShipped(checkout.root, { tolerateMissing: ONLY.includes("baseline") });
+    const shipped = await loadShipped(checkout.root);
     const host = (await import(pathToFileURL(join(profileOf(checkout.root), "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }> };
     const users = host.LAB_USERS;
     if (users?.owner === undefined || users.member === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner and member");
@@ -89,19 +81,14 @@ await runGoal(async (failures) => {
       alice2: { label: "Alice (second org)", userId: users.owner.userId, bearer: SECOND_ORG.bearer },
     };
     setup.push(`Alice is the DevTeam owner \`${people.alice.userId}\`, Bob its second member \`${people.bob.userId}\`, each with their own bearer; Alice's second org \`${SECOND_ORG.orgId}\` comes from the \`second-org\` patch, since the install has no second-org principal`);
-    const pages = await timed("build Shift Manager's pages", () => buildShiftManagerPages(join(SCRATCH, "pages"), join(checkout.root, "packages", "shift-manager")));
     const second = scratchProfile(checkout.root, RUN_STAMP.replace(/\D/g, "").slice(-6), [secondOrg]);
     removeLater.push(() => second.remove());
     const shippedConfig = join(profileOf(checkout.root), "fsdev.config.mts");
-    const browser = await launchChromium().catch((error) => {
-      throw new Error(`blocked (QR-6): no Chromium starts: ${messageOf(error)}`);
-    });
-    chromium = browser.version();
     try {
       const runMilestone = async (label: string, control: MilestoneControl, env: Record<string, string>, patches: string[]) => {
-        const record = new RunRecord(label, SHOTS);
+        const record = new RunRecord(label);
         const store = join(storesDir(SCRATCH, label), "devteam.sqlite");
-        const install = new Install(browser, shipped, checkout, { pages, scratch: SCRATCH, store, record });
+        const install = new Install(shipped, checkout, { scratch: SCRATCH, store, record });
         const run: StepsRun = { label, record, patches: [...patches, second.diff], stores: [{ file: store.slice(SCRATCH.length + 1), steps: "m1 to m4 (boot 1), m5 (boot 2)" }], ms: 0 };
         const t = Date.now();
         try {
@@ -151,15 +138,15 @@ await runGoal(async (failures) => {
 
       // ---- the final run ----
       const runLegs = async (label: string, legs: Array<(o: LegOptions) => Promise<unknown>>, control: LegControl, patch: ModulePatch | undefined, only?: string[]) => {
-        const record = new RunRecord(label, SHOTS);
+        const record = new RunRecord(label);
         const run: StepsRun = { label, record, patches: [...(patch === undefined ? [] : [patch.diff]), second.diff], stores: [], ms: 0, legNotes: [] };
         const t = Date.now();
         for (const [i, leg] of legs.entries()) {
           const store = join(storesDir(SCRATCH, `${label}-${i}`), "devteam.sqlite");
-          const install = new Install(browser, shipped, checkout, { pages, scratch: SCRATCH, store, record });
-          run.stores.push({ file: store.slice(SCRATCH.length + 1), steps: leg === legsAB ? "a1 to b7" : "c1 to c6" });
+          const install = new Install(shipped, checkout, { scratch: SCRATCH, store, record });
+          run.stores.push({ file: store.slice(SCRATCH.length + 1), steps: leg === legsAB ? "a1 to a5, b1, b4, b6, b7" : "c1 to c6" });
           try {
-            const facts = (await leg({ install, browser, record, store, people, configs: { first: shippedConfig, second: second.config }, env: patch?.env ?? {}, control, ...(only === undefined ? {} : { only: new Set(only) }), say })) as { notes: string[] };
+            const facts = (await leg({ install, record, store, people, configs: { first: shippedConfig, second: second.config }, env: patch?.env ?? {}, control, ...(only === undefined ? {} : { only: new Set(only) }), say })) as { notes: string[] };
             run.legNotes!.push(JSON.stringify(facts));
           } catch (error) {
             record.fail(leg === legsAB ? "legs-ab" : "leg-c", (error as Error).stack?.slice(0, 1500) ?? String(error));
@@ -205,35 +192,10 @@ await runGoal(async (failures) => {
         for (const red of run.record.reds()) failures.push(`${red.id} ${red.verdict}: ${red.notes.filter((n) => /^(FAIL|NOT RUN|BLOCKED)/.test(n)).join(" / ")}`);
       }
       if (ONLY.includes("unpartitioned")) await control("unpartitioned", () => unpartitioned(checkout.root, SCRATCH), [legsAB], "b4", ["b4"]);
-      if (ONLY.includes("no-follow-up")) await control("no-follow-up", () => noFollowUp(checkout.root, SCRATCH), [legsAB], "b5", ["b5"]);
       if (ONLY.includes("no-delegate-check")) await control("no-delegate-check", () => noDelegateCheck(checkout.root, SCRATCH), [legsAB], "b6", ["b1", "b6"]);
       if (ONLY.includes("no-roster-check")) await control("no-roster-check", () => noRosterCheck(checkout.root, SCRATCH), [legC], "c4", ["c4"]);
       if (ONLY.includes("org-scoped-workers-c")) await control("org-scoped-workers", () => orgScopedWorkers(checkout.root), [legC], "c2", ["c2"]);
-      if (ONLY.includes("baseline")) {
-        say(`the pre-epic baseline on ${checkout.describe}`);
-        const record = new RunRecord("baseline", SHOTS);
-        const store = join(storesDir(SCRATCH, "baseline"), "devteam.sqlite");
-        const install = new Install(browser, shipped, checkout, { pages, scratch: SCRATCH, store, record });
-        const run: StepsRun = { label: "baseline", record, patches: [], stores: [{ file: store.slice(SCRATCH.length + 1), steps: "a1, a2, b1, b2, c2" }], ms: 0 };
-        const t = Date.now();
-        try {
-          await baselineLegs({ install, browser, record, people, config: shippedConfig, say });
-        } catch (error) {
-          record.fail("reach", (error as Error).stack?.slice(0, 1500) ?? String(error));
-          await install.stop().catch(() => undefined);
-        }
-        run.ms = Date.now() - t;
-        runs.push(run);
-        const want = { a: ["a1", "a2"], b: ["b1", "b2"], c: ["c2"] };
-        for (const [leg, steps] of Object.entries(want)) {
-          const ok = steps.some((s) => record.verdict(s) === "FAIL") && (leg !== "c" || record.verdict("c-setup") !== "FAIL");
-          const line = `leg ${leg}: ${steps.map((s) => `${s} ${record.verdict(s) ?? "missing"}: ${(record.steps.get(s)?.notes ?? []).join(" / ").slice(0, 300)}`).join("; ")}${leg === "c" && record.verdict("c-setup") === "FAIL" ? ` (failed at setup: ${(record.steps.get("c-setup")?.notes ?? []).join(" / ")})` : ""}`;
-          controls.push({ control: `baseline leg ${leg}`, ok, line });
-          if (!ok) failures.push(`baseline ${line}`);
-        }
-      }
     } finally {
-      await browser.close();
       // Read while the checkout is still there.
       model = modelOf(checkout.root, runs.find((x) => x.facts?.standard !== undefined)?.facts?.standard?.id);
     }
@@ -262,7 +224,6 @@ await runGoal(async (failures) => {
     merges,
     model,
     provider: provider.map((k) => k.replace(/_API_KEY$/, "")).join(" / "),
-    chromium,
     runs,
     controls,
     setup,

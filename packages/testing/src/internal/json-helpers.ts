@@ -25,14 +25,14 @@ export function toJsonObject(value: Record<string, unknown>): JsonObject {
   return out;
 }
 
-/** Map each entry through `asRecord` + `toJsonObject`. */
+/** Map each entry through `asRecord`, typed as a `JsonObject`. */
 export function toJsonObjectRecord(
   value: Record<string, unknown>
 ): Record<string, JsonObject> {
   const out: Record<string, JsonObject> = {};
 
   for (const [key, entry] of Object.entries(value)) {
-    out[key] = toJsonObject(asRecord(entry));
+    out[key] = asRecord(entry) as JsonObject;
   }
 
   return out;

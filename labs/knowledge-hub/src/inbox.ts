@@ -51,14 +51,9 @@ export const inboxRecordSchema = z.object({
    * caller-supplied). Doubles as the flow session id the capture ran under; the
    * FIX-883 sweeper groups inbox rows by this field directly, and loads the
    * session's state (the topic description) by the same id when it wants it.
-   *
-   * `.nullable().default(null)` for the same BP-030 reason as `status` below:
-   * a record captured before `conversationId` existed (FIX-882) stays readable —
-   * it reads back as an ungrouped `null` rather than failing `listInbox` / the
-   * sweeper. New captures always carry a real id (`logActivity` requires it on
-   * input).
+   * Every capture carries one (`logActivity` requires it on input).
    */
-  conversationId: z.string().nullable().default(null),
+  conversationId: z.string(),
   /** Server-stamped ISO wall-clock capture time (mailroom). */
   capturedAt: z.string(),
   /**
@@ -71,7 +66,7 @@ export const inboxRecordSchema = z.object({
   /**
    * Sweep lifecycle. FIX-882 only ever writes "pending"; "swept" is declared
    * now so the FIX-883 sweeper can transition records without a schema
-   * migration (BP-030).
+   * change.
    */
   status: z.enum(["pending", "swept"]).default("pending"),
   /**

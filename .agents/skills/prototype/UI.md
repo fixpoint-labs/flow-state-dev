@@ -2,12 +2,12 @@
 
 Generate **several radically different UI variants** on a single route, switchable from a floating bottom bar. The user flips between variants in the browser, picks one (or steals bits from each), then throws the rest away.
 
-If the question is about logic / block / capability / state shape rather than what something looks like — wrong branch. Use [LOGIC.md](LOGIC.md).
+If the question is about logic / block / mixin / state shape rather than what something looks like — wrong branch. Use [LOGIC.md](LOGIC.md).
 
 ## When this is the right shape
 
 - "What should this devtool panel look like?"
-- "Try a few layouts for the kitchen-sink dashboard."
+- "Try a few layouts for the testbed dashboard."
 - "How should this new item type render in the stream?"
 - "What would the per-flow status indicator look like?"
 - Any time the user would otherwise spend an afternoon picking between three mental mockups.
@@ -17,9 +17,9 @@ If the question is about logic / block / capability / state shape rather than wh
 Pick the host based on what's being prototyped:
 
 - **Devtool changes** (`fsdev dev` UI, request inspector, item explorer) → `apps/devtool/src/_prototypes/<name>/`. The devtool app is the source of `@flow-state-dev/devtool`; variants here only land in production once they're deliberately promoted.
-- **Kitchen-sink pages or item-type renderers** → `apps/kitchen-sink/components/_prototypes/<name>/` for components, or `apps/kitchen-sink/app/_prototypes/<name>/page.tsx` for whole pages.
-- **`@flow-state-dev/react` renderer components** → host the variants in kitchen-sink against real flow output (use a kitchen-sink flow that emits the item type you're rendering). Don't prototype renderer changes in isolation — they're worth nothing without real items in the stream.
-- **`@flow-state-dev/ui` registry components** → same as react renderers — host in kitchen-sink against real usage.
+- **Testbed pages or item-type renderers** → `apps/testbed/components/_prototypes/<name>/` for components, or `apps/testbed/app/_prototypes/<name>/page.tsx` for whole pages.
+- **`@flow-state-dev/react` renderer components** → host the variants in testbed against real flow output (use a testbed flow that emits the item type you're rendering). Don't prototype renderer changes in isolation — they're worth nothing without real items in the stream.
+- **`@flow-state-dev/ui` registry components** → same as react renderers — host in testbed against real usage.
 
 ## Two sub-shapes — strongly prefer sub-shape A
 
@@ -29,13 +29,13 @@ A UI prototype is much easier to judge when it's **butting up against the rest o
 
 The route already exists. Variants render **on the same route**, gated by a `?variant=` URL search param. The existing data, flow execution, item stream, layout chrome — all stay. Only the rendered subtree being prototyped swaps. This is the default; pick it unless there's a specific reason not to.
 
-If the prototype is for something that doesn't yet have a page but would naturally live inside one (a new section of the devtool, a new card on a kitchen-sink dashboard, a new step indicator on the request panel) — that's still sub-shape A. Mount the variants inside the host page.
+If the prototype is for something that doesn't yet have a page but would naturally live inside one (a new section of the devtool, a new card on a testbed dashboard, a new step indicator on the request panel) — that's still sub-shape A. Mount the variants inside the host page.
 
 ### Sub-shape B — a new page (last resort)
 
 Only use this when the thing being prototyped genuinely has no existing page to live inside — e.g. an entirely new top-level surface, or a flow that can't be embedded anywhere sensible.
 
-Create a throwaway route under `apps/<host>/.../_prototypes/<name>/`, following whatever routing convention the app uses (Next.js App Router for kitchen-sink, Vite for devtool). Name it so it's obviously a prototype — `_prototypes/` already signals that, but keep the route segment recognisable.
+Create a throwaway route under `apps/<host>/.../_prototypes/<name>/`, following whatever routing convention the app uses (Next.js App Router for testbed, Vite for devtool). Name it so it's obviously a prototype — `_prototypes/` already signals that, but keep the route segment recognisable.
 
 Before committing to sub-shape B, sanity-check: is there really no existing page this could be embedded in? An empty route hides design problems that a populated one would expose.
 
@@ -58,7 +58,7 @@ Works whether the user is here to push back or not.
 Draft each variant. Hold each one to:
 
 - The page's purpose and the data it has access to (real items from `useSession` / `useRequest`, real `block_output` provenance, real `state_change` events).
-- The host app's component library and styling system (shadcn/Tailwind in kitchen-sink and devtool — match it).
+- The host app's component library and styling system (shadcn/Tailwind in testbed and devtool — match it).
 - A clear exported component name: `VariantA`, `VariantB`, `VariantC`.
 
 Variants must be **structurally different** — different layout, different information hierarchy, different primary affordance, not just different colours. Three slightly-tweaked card grids isn't a UI prototype, it's wallpaper. If two drafts come out too similar, redo one with explicit "do not use a card grid" guidance.
@@ -70,7 +70,7 @@ For renderer prototypes specifically: each variant should differ in *how it surf
 Create a single switcher on the route. Pseudo-code (adapt to the host's framework):
 
 ```tsx
-// apps/kitchen-sink/app/.../page.tsx (Next.js App Router)
+// apps/testbed/app/.../page.tsx (Next.js App Router)
 "use client";
 import { useSearchParams } from "next/navigation";
 
@@ -136,5 +136,5 @@ Don't leave variant components or the switcher lying around. They rot fast and c
 - **Variants that differ only in colour or copy.** That's a tweak, not a prototype. Real variants disagree about structure.
 - **Sharing too much code between variants.** A shared `<Header>` is fine; a shared `<Layout>` defeats the point. Each variant must be free to throw out the layout.
 - **Wiring variants to real mutations.** Read-only prototypes are fine. If a variant needs to dispatch an action, point it at a stub or seed state via `--seed-session` rather than letting it write to a real session. The question is "what should this look like," not "does the backend work."
-- **Prototyping renderers against fake items.** If you hand-construct items inside the variant to demo it, the variant doesn't survive contact with real flow output (real provenance, real `block_output` cardinality, real interleaved item types). Always render against items produced by an actual `fsdev run` or a kitchen-sink flow execution.
+- **Prototyping renderers against fake items.** If you hand-construct items inside the variant to demo it, the variant doesn't survive contact with real flow output (real provenance, real `block_output` cardinality, real interleaved item types). Always render against items produced by an actual `fsdev run` or a testbed flow execution.
 - **Promoting the prototype directly to production.** The variant code was written under prototype constraints (no tests, minimal accessibility, fake error states). Rewrite it properly when you fold it in, run it through `tdd` for any added logic, and follow BP-007 for doc comments.

@@ -1,25 +1,21 @@
-// FIX-914.
 /**
  * The model-facing **load tool** for a per-generator skill binding.
  *
- * Installed by `presets({ dynamicActivation: true })`. When the model calls it,
+ * Installed by `with({ dynamicActivation: true })`. When the model calls it,
  * the tool appends an `inline` activation to the binding's
  * {@link ActivationLocation} so the reader injects the skill's body on the next
  * step of the *same* execution. It runs as a child block of the generator, so
  * for the block-state default it writes the generator's own state via
  * `ctx.parent` (the child→ancestor handle).
  *
- * It is named `loadSkill` (distinct from the v1 dispatch router `runSkill` in
- * `run-skill-tool.ts`) because it does one thing — load an inline skill's body.
- * `fork` / `pattern` skills are dispatch routes, not context injections, and
- * stay on the v1 router. A binding rejects fork/pattern skills from `allowed`
- * at build time; this tool rejects them again at call time as a backstop.
+ * It is named `loadSkill` because it does one thing — load an inline skill's
+ * body.
  */
 
 import { z } from "zod";
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { activeSkillStateSchema } from "./active-skill-state";
+import { activeSkillStateSchema, inlineActivationOutputSchema } from "./active-skill-state";
 import {
   appendActivation,
   type ActivationLocation,
@@ -48,12 +44,6 @@ const inputSchema = z.object({
     ),
 });
 
-const outputSchema = z.object({
-  skill: z.string(),
-  mode: z.literal("inline"),
-  message: z.string(),
-});
-
 export interface LoadSkillToolOptions {
   /** Resource registry key for the skills collection. */
   collectionKey: string;
@@ -70,7 +60,6 @@ export interface LoadSkillToolOptions {
    * generator, so it sees the same flow config the binding reader does.
    */
   initialSkills?: InitialSkillsSource;
-  // FIX-817.
   /**
    * Whether the ambient catalog listing reaches this generator's prompt —
    * the binding's `catalogContext` preset, which ships on.
@@ -110,7 +99,7 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       "Load a named skill's instructions into your context for the rest of this turn. " +
       whereTheNamesAre(opts.catalogInContext !== false),
     inputSchema,
-    outputSchema,
+    outputSchema: inlineActivationOutputSchema,
     parentStateSchema: activeSkillStateSchema,
     execute: async (input, ctx) => {
       validateSkillName(input.name);
@@ -134,8 +123,8 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       const manifest = await collection.getOptional(skillManifestKey(input.name));
       if (!manifest) {
         // The loadable set, not every enabled skill: this line tells the
-        // model what to ask for next, so listing a fork/pattern skill or one
-        // outside `allowed` would send it straight into the next refusal.
+        // model what to ask for next, so listing a skill outside `allowed`
+        // would send it straight into the next refusal.
         const loadable = await listLoadableInlineSkills(collection, { allowed: allowedSet });
         const available = loadable.map((s) => s.name).join(", ") || "(none)";
         throw new Error(`Unknown skill "${input.name}". Available: ${available}`);
@@ -144,14 +133,6 @@ export function createLoadSkillTool(opts: LoadSkillToolOptions) {
       if (manifest.state.disableModelInvocation) {
         throw new Error(
           `Skill "${input.name}" has \`disable-model-invocation: true\` and cannot be loaded by the agent`,
-        );
-      }
-
-      const mode = manifest.state.contextMode ?? "inline";
-      if (mode !== "inline") {
-        throw new Error(
-          `Skill "${input.name}" is a ${mode}-mode skill and cannot be loaded inline. ` +
-            `Fork/pattern skills dispatch through the runSkill router, not the binding load tool.`,
         );
       }
 

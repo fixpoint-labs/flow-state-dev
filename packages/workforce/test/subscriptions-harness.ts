@@ -6,14 +6,14 @@
  * as a model would, with no model), and a GitHub service flow that routes
  * events. Two workers run on it: `eng.follower`, and `eng.watcher`, another
  * worker of the same user. Two scripted generators sit on it too: `chat` uses
- * the routines capability, `chat-plain` doesn't. The routines' providers are
+ * the routines mixin, `chat-plain` doesn't. The routines' providers are
  * the GitHub one, given to `hireWorkforce` as an app gives them.
  *
  * `route(event)` is what an ingestion does: it runs the service flow's routing
  * entry as the service, then each owner run it names, through the host
  * (`routeServiceEvent`), and waits for them and the messages they send.
  */
-import { defineFlow, generator, handler } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, utility } from "@flow-state-dev/core";
 import type { BlockContext, FlowInstance, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { routeServiceEvent } from "@flow-state-dev/engine/internal";
 import { runAction } from "@flow-state-dev/engine";
@@ -24,6 +24,8 @@ import { WORKER_MESSAGES_PATTERN } from "../src/messages/log-row";
 import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
+import { filingTaskBoard, steerTurnEntry } from "../src";
+import { waitExternally } from "@flow-state-dev/orchestration/task-board";
 import {
   SUBSCRIPTION_CURSORS_PATTERN,
   SUBSCRIPTIONS_PATTERN,
@@ -34,13 +36,13 @@ import {
 } from "../src/subscriptions";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { defineSubscriptionServiceFlow, followPullRequest, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
-import { createRoutinesCapability } from "../src/routines";
+import { createRoutinesMixin } from "../src/routines";
 import { workerRoutineVerbs } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, ORG, SCHEDULER_SECRET, type BoardHostOptions } from "./conversation-board-harness";
-import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled/collection";
+import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../src/subscriptions/keys";
 
@@ -56,7 +58,7 @@ function readableBy(userId: string, thread: string): boolean {
  * What a polled provider has: the events it would return, by their own time,
  * and every poll it answered (who asked, for which thread, from when).
  */
-export const pollTimeline: { events: SubscriptionEvent[]; calls: Array<{ userId: string; thread: string; since?: number; etags: boolean }>; incomplete?: boolean; overlapMs?: number } = {
+export const pollTimeline: { events: SubscriptionEvent[]; calls: Array<{ userId: string; thread: string; since?: number; etags: boolean }>; incomplete?: boolean; overlapMs?: number; failWith?: string } = {
   events: [],
   calls: []
 };
@@ -78,6 +80,7 @@ export const github: SubscriptionProvider = {
   async poll(thread, cursor, ctx) {
     const userId = (ctx.session.identity as { userId: string }).userId;
     pollTimeline.calls.push({ userId, thread, ...(cursor.since === undefined ? {} : { since: cursor.since }), etags: cursor.etags !== undefined });
+    if (pollTimeline.failWith !== undefined) throw new Error(pollTimeline.failWith);
     const now = Date.now();
     // A provider whose times are coarser than the mark reads back past it by `overlapMs`: repeats the fire must absorb.
     const from = cursor.since === undefined ? undefined : cursor.since - (pollTimeline.overlapMs ?? 0);
@@ -97,6 +100,9 @@ function memoryScheduleIndex(): ScheduleIndex & { entries: Map<string, ScheduleI
     entries,
     async upsert(entry) {
       entries.set(id(entry), { ...entry });
+    },
+    async ensure(entry) {
+      if (!entries.has(id(entry))) entries.set(id(entry), { ...entry });
     },
     async remove(entry) {
       entries.delete(id(entry));
@@ -121,7 +127,16 @@ type Relay = {
   readonly tried: Array<{ sessionId: string; outcome: unknown }>;
 };
 
-function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower) {
+// FIX-2990.
+/** What a follower that keeps the closes it hears did: each close it kept, by session, and each session a message ran a turn in. */
+type CloseKeeper = {
+  readonly kept: Array<{ sessionId: string; closes: { event: string; key: string; outcome?: string } }>;
+  readonly turns: string[];
+  /** Each keep fails, as a read GitHub can't answer does. */
+  readonly throws?: true;
+};
+
+function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower, keeper?: CloseKeeper) {
   const tools = workerRoutineVerbs(installation);
   // A block in any flow publishing: the test's way onto `publishEvent` with no model. Its input is passed on as given.
   const publish =
@@ -152,8 +167,20 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
             return "";
           }
         });
-  // A worker's turn on a model: one with the routines capability, one without.
-  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesCapability(installation), ...(internal === undefined ? [] : [internal.capability])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
+  // A message's turn that only counts itself, for a follower that keeps the closes it hears.
+  const countedTurn =
+    keeper === undefined
+      ? undefined
+      : handler({
+          name: "follower-counted-turn",
+          inputSchema: z.unknown(),
+          execute: (_received, ctx) => {
+            keeper.turns.push(ctx.session.identity.id);
+            return "";
+          }
+        });
+  // A worker's turn on a model: one with the routines mixin, one without.
+  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesMixin(installation), ...(internal === undefined ? [] : [internal.mixin])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
   const chatPlain = generator({ name: "follower-chat-plain", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, user: (input) => input.message, itemVisibility: { client: true, history: true } });
   // A coding session's follower, as a host hands harness-manager one (FIX-2535 D2).
   const follower = followerOf?.(installation) ?? followPullRequest({ providers: [github], installation });
@@ -175,10 +202,18 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         const number = Number(opened[1]);
         const url = `https://github.com/acme/api/pull/${number}`;
         // `[run-task:<id>]`: the run works that task, as harness-manager hands the follower a run's task.
-        const runTask = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        // `[run-task:own]`: the task this session works, as its state names it.
+        const named = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        const runTask = named === "own" ? ((ctx.session.state as { taskId?: string }).taskId ?? undefined) : named;
         await follower(ctx as never, { host: "github.com", owner: "acme", name: "api", number, url, key: `github.com/acme/api/${number}`, state: "open" } as never, runTask === undefined ? undefined : { taskId: runTask });
       }
       if (input.message.includes("[hold]")) await hold;
+      // `[wait-pr]`: the task's turn ends waiting on a pull request, as a coding run's does.
+      if (input.message.includes("[wait-pr]")) {
+        const board = await filingTaskBoard(ctx as never);
+        const waited = await waitExternally(ctx as never, board!.tasks, { prompt: "Waiting for its pull request.", events: [{ event: "pull-request", key: "github.com/acme/api/413" }] });
+        if (!waited.ok) throw new Error(waited.reason);
+      }
       if (input.message.includes("[fail]")) throw new Error("the task failed");
       return "ok";
     }
@@ -199,8 +234,26 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
       ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
     },
     // No turn: a message lands as its items and nothing runs, so no model is asked. With a relay, the turn passes it on.
-    internal: { actions: { [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({ installation, flowKind: "follower", ...(relayTurn === undefined ? {} : { turn: relayTurn }) }) } },
-    task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+    internal: {
+      actions: {
+        [MESSAGE_RECEIVED_ENTRY]: messageReceivedEntry({
+          installation,
+          flowKind: "follower",
+          ...(relayTurn === undefined ? {} : { turn: relayTurn }),
+          ...(countedTurn === undefined ? {} : { turn: countedTurn }),
+          ...(keeper === undefined ? {} : {
+                onClosed: {
+                  run: async (ctx, closes) => {
+                    if (keeper.throws === true) throw new Error("GitHub couldn't be asked");
+                    keeper.kept.push({ sessionId: ctx.session.identity.id, closes });
+                  }
+                }
+              })
+        }),
+        onTaskSteered: steerTurnEntry({ name: "follower-steer-turn", turn: door })
+      }
+    },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
   });
 }
 
@@ -213,8 +266,12 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   poll?: { everyMinutes?: number };
   /** The app's own screens on the GitHub provider: its custom functions and its interest model. */
   screens?: SubscriptionScreens;
+  /** The GitHub provider's check on what it delivers. */
+  outsideText?: SubscriptionProvider["outsideText"];
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
+  /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
+  keepsCloses?: true | "throws";
   /** The follower flow isolates its users' state (`isolateUserState`). */
   isolatedFollower?: boolean;
   /** The service flow itself, in place of the one built from `service` (GitHub's own flow); its kind must be `github-service`. */
@@ -233,10 +290,14 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   let host: InboundTransportHost | undefined;
   const index = options.poll === undefined ? undefined : memoryScheduleIndex();
   const poll = index === undefined ? undefined : { index, ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }) };
-  const provider: SubscriptionProvider = options.screens === undefined ? github : { ...github, screens: options.screens };
+  const provider: SubscriptionProvider =
+    options.screens === undefined && options.outsideText === undefined
+      ? github
+      : { ...github, ...(options.screens === undefined ? {} : { screens: options.screens }), ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }) };
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
+  const keeper: CloseKeeper | undefined = options.keepsCloses === undefined ? undefined : { kept: [], turns: [], ...(options.keepsCloses === "throws" ? { throws: true } : {}) };
   let internal: InternalServiceFlow | undefined;
   const internalOf = (installation: WorkerInstallation) => {
     if (options.internal === undefined) return undefined;
@@ -262,8 +323,9 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     standard,
     // A coordinator's conversation keeps event routines too (its routine actions).
     coordinatorRoutines: options.coordinatorRoutines ?? true,
-    flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
+    flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower, keeper), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
     plainFlowsOf: (installation): Record<string, FlowInstance> => ({
+      ...(options.plainFlowsOf?.(installation) ?? {}),
       ...(internalOf(installation) === undefined ? {} : { "internal-service": internalOf(installation)!.flow }),
       "github-service":
         options.serviceFlow?.(installation) ??
@@ -477,6 +539,13 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   /** The service's messages that landed in `sessionId`, as the model reads them. */
   const heard = async (sessionId: string) => (await board.messages(sessionId)).filter((m) => m.text.startsWith("From service:")).map((m) => m.text);
 
+  /** The lines `sessionId`'s conversation shows about outside text that was flagged or couldn't be checked. */
+  const outsideNotices = async (sessionId: string) => {
+    const requests = await (await board.state.getRuntime()).stores.request.list({ sessionId, withItems: true });
+    const items = requests.flatMap((request) => (request as unknown as { items?: Array<Record<string, any>> }).items ?? []);
+    return items.filter((item) => item.type === "data" && item.dataType === utility.OUTSIDE_TEXT_NOTICE).map((item) => item.value as utility.OutsideTextNotice);
+  };
+
   /** `userId`'s subscription entries, from the store. */
   const subscriptionRows = async (userId: string) => {
     const runtime = await board.state.getRuntime();
@@ -512,9 +581,12 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     routeBeside,
     publish,
     relayed: relay?.tried ?? [],
+    closesKept: keeper?.kept ?? [],
+    messageTurns: keeper?.turns ?? [],
     holdFirstDispatch,
     failFirstTake,
     heard,
+    outsideNotices,
     subscriptionRows,
     cursorOf,
     serviceRows,

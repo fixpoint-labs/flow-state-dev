@@ -81,12 +81,11 @@ export interface CodexAgentHandle extends HarnessRunHandle {
   failureMessage: string | null;
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link CodexAgentHandle}.
  *
- * The extension's own two fields default to `null` for the same reason the
- * neutral schema's four do: a handle persisted before they existed still parses.
+ * The extension's own two fields are required: a handle without them is
+ * refused, never filled in.
  */
 export const codexAgentHandleSchema = harnessRunHandleSchema.extend({
   source: z.literal(CODEX_SOURCE),
@@ -99,9 +98,8 @@ export const codexAgentHandleSchema = harnessRunHandleSchema.extend({
       outputTokens: z.number(),
       reasoningOutputTokens: z.number(),
     })
-    .nullable()
-    .default(null),
-  failureMessage: z.string().nullable().default(null),
+    .nullable(),
+  failureMessage: z.string().nullable(),
 });
 
 // ---------------------------------------------------------------------------
@@ -154,7 +152,8 @@ export type CodexThreadItem =
   | { id: string; type: "todo_list"; items: Array<{ text: string; completed: boolean }> }
   | { id: string; type: "error"; message: string }
   // Anything the tested wire gains that this package does not know. Kept in the
-  // union so translation has a branch to fall into rather than a cast (BP-030).
+  // union so translation has a branch to fall into rather than a cast: the
+  // wire is experimental and drifts.
   | { id: string; type: string };
 
 /** Codex's per-turn token report, in the wire's own snake_case spelling. */
@@ -184,6 +183,9 @@ export type CodexThreadEvent =
 // ---------------------------------------------------------------------------
 
 // BP-031.
+/** How hard a Codex run thinks, as the SDK names the levels. */
+export type CodexEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
+
 /**
  * The SDK's `ThreadOptions`, forwarded verbatim and typed locally.
  *
@@ -197,15 +199,7 @@ export interface CodexThreadOptions {
   threadSource?: string;
   sandboxMode?: "read-only" | "workspace-write" | "danger-full-access";
   skipGitRepoCheck?: boolean;
-  modelReasoningEffort?:
-    | "minimal"
-    | "low"
-    | "medium"
-    | "high"
-    | "xhigh"
-    | "max"
-    | "ultra"
-    | "persistent";
+  modelReasoningEffort?: CodexEffort;
   networkAccessEnabled?: boolean;
   webSearchMode?: "disabled" | "cached" | "live";
   webSearchEnabled?: boolean;
@@ -217,7 +211,8 @@ export interface CodexThreadOptions {
  * The SDK's `CodexOptions`, forwarded verbatim to the client constructor.
  *
  * Leave `env` unset and the CLI process inherits the server's **entire**
- * `process.env`, every secret in it included. Setting it REPLACES that
+ * `process.env`, every secret in it included but the keys for direct model
+ * calls (core's `DIRECT_API_KEY_NAMES`), which no value here hands over. Setting it REPLACES that
  * environment rather than adding to it — the SDK's own rule. To pass only
  * named variables, use `harnessEnv` from `@flow-state-dev/core/harness`, exactly as
  * for the Claude Code adapter's `env`.
@@ -268,6 +263,16 @@ export interface ResolvedCodexClient {
  */
 export type ResolveCodexClient = (
   ctx: BlockContext<any, any, any, any, any, any, any, any, any>,
+  // FIX-2997.
+  /**
+   * What this run asks of the client, when it asks anything: its level's
+   * config laid over the client's own (a contained run's /tmp exclusion), or
+   * the run's own raw `--config` overrides added after the client's (the
+   * block's `runConfig`, such as a permission profile). Hand it to
+   * `createDefaultResolveCodexClient`: a client built any other way gets no
+   * run. Absent, the client as it is.
+   */
+  overrides?: Pick<CodexClientOptions, "config" | "configOverrides">,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;
 
 // ---------------------------------------------------------------------------
@@ -302,4 +307,5 @@ export type CodexTranslatedEvent =
   | { kind: "notice"; message: string }
   | { kind: "error"; message: string; code?: string; details?: Record<string, unknown> }
   | { kind: "turn_completed"; usage: CodexRunUsage | null }
-  | { kind: "turn_failed"; message: string };
+  | { kind: "turn_failed"; message: string }
+  | { kind: "plan_list"; items: Array<{ title: string | null; status: string | null }> };

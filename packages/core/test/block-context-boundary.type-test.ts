@@ -5,7 +5,7 @@
  *
  * 1. **`stores` is absent, and `flow` admits exactly one member.** The whole
  *    injection seam rests on that premise — if the store layer or the whole flow
- *    instance ever became public, a capability could reach past the claim and
+ *    instance ever became public, a mixin could reach past the claim and
  *    dispatch gates and every guarantee the seam makes about identity would be
  *    bypassable without a cast. The premise used to be asserted by a probe no
  *    type-checker visited, which meant it could go stale silently. A directive

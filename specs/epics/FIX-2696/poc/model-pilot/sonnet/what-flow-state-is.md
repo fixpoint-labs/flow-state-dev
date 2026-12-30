@@ -43,7 +43,7 @@ A kit is a feature you install with one line. `workforce` gives the app its team
 
 A kit can carry:
 
-- **Flows.** What it serves. Its resources, views and capabilities ride on those flows.
+- **Flows.** What it serves. Its resources, views and mixins ride on those flows.
 - **A folder in your repo.** Workforce reads worker files from `workforce/`. The kit scaffolds starter files there once, and from then on you own them. A file in that folder the kit can't use stops the app from starting, with the file named.
 - **Slots.** Typed places that other kits fill. Workforce has a slot for worker flows. `harnesses` fills it with a coding worker, and workforce never learns that `harnesses` exists.
 

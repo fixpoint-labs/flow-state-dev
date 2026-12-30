@@ -19,8 +19,8 @@ import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore, S
 import { terminalAtMs } from "../stores/request-ended-at";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
-import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import { principalOwns, withRequestOrg } from "../context/principal";
+import { ownsRecord, resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
+import { principalOwns } from "../context/principal";
 import type { SessionCreateRefusedError } from "../context/session-birth";
 import type { ResolvedPrincipal } from "../transports/types";
 import { ownerKeyAdmits } from "../resources/owner-private";
@@ -32,14 +32,21 @@ import { resourceStorageKeys } from "../resources/storage-keys";
 import { normalizeResourceState } from "../resources/normalize-resource-state";
 import { sortItemsChronologically } from "../utils/sort";
 import { resolveRequestReplayCursor } from "../streaming/resume";
+import { isRequestPublicReentryAllowed } from "./public-reentry";
 
 export const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8"
 };
 
+/**
+ * Headers on every SSE response. `no-transform` and `x-accel-buffering: no`
+ * keep CDN and Nginx-style proxies (Vercel's edge among them) from buffering
+ * or compressing the stream.
+ */
 export const SSE_HEADERS = {
   "content-type": "text/event-stream; charset=utf-8",
-  "cache-control": "no-cache",
+  "cache-control": "no-cache, no-transform",
+  "x-accel-buffering": "no",
   connection: "keep-alive"
 };
 
@@ -195,16 +202,14 @@ export function unknownRequestStreamResponse(
   return new Response("", { status: 200, headers: SSE_HEADERS });
 }
 
-// BP-030.
 /**
  * Whether the caller may act on `record` through a request-control route
  * (retry, continue, resume, abort). With a principal, the record must be that
  * principal's in the caller's tenant (`principalOwns`: user, organization
- * and tenant, exact). A record written before organizations were stamped
- * takes its session's organization first (`withRequestOrg`), so its
- * owner keeps it and nobody else gains it. Without a principal, nothing in the
- * app authenticates, so there is no user to compare and the tenant is the only
- * boundary.
+ * and tenant, exact, so a record with no organization is no one's; the route
+ * guard has already told its owner it needs migrating). Without one, nothing
+ * in the app authenticates, so there is no user to compare and the tenant is
+ * the only boundary.
  *
  * Another user's or another tenant's request is answered as a missing one
  * ({@link unknownRequestResponse}), and each handler asks this before any
@@ -217,14 +222,71 @@ export function unknownRequestStreamResponse(
  * handler runs, with the same answer. This is the handler's own check, and the
  * only one of the two that compares the tenant.
  */
-export async function callerReachesRequest(
-  stores: Pick<StoreRegistry, "session">,
-  record: Pick<RequestRecord, "userId" | "orgId" | "tenantId" | "sessionId" | "createdAt">,
+export function callerReachesRequest(
+  record: Pick<RequestRecord, "userId" | "orgId" | "tenantId">,
   tenantId: string | undefined,
   principal: ResolvedPrincipal | undefined
-): Promise<boolean> {
+): boolean {
   if (principal === undefined) return tenantMatches(record.tenantId, tenantId);
-  return principalOwns(await withRequestOrg(stores, record), { userId: principal.userId, orgId: principal.orgId, tenantId });
+  return principalOwns(record, { userId: principal.userId, orgId: principal.orgId, tenantId });
+}
+
+/**
+ * The `409 migration-required` for a request record stored before
+ * organizations were required, or `undefined` for one that names its
+ * organization. Each request route asks it after
+ * {@link callerReachesRequest}: where some flow authenticates, the route guard
+ * has refused such a record already, but where nothing does the guard checks
+ * nothing, and this is the refusal. Its session's organization is never read
+ * for it: nothing says which incarnation of the session wrote it.
+ */
+export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
+  return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+// FIX-999.
+/**
+ * The stored request that retry, continue or resume would run again, or the
+ * answer to send instead.
+ *
+ * Another caller's request, one that `ownedBy` doesn't own, and one that is
+ * not open to public re-entry all answer as a missing one does. They are
+ * refused here, before any answer that says the request is real. What is open
+ * is an allow-list (`public-reentry.ts`): these routes hand the handler input
+ * the caller chose, so a source nobody thought to name is refused. A webhook's
+ * is refused because its handler is reachable only behind signature
+ * verification.
+ */
+export async function loadReentrableRequest(
+  requestId: string,
+  from: {
+    readonly stores: Pick<StoreRegistry, "request">;
+    readonly tenantId?: string;
+    readonly principal?: ResolvedPrincipal;
+    /** The host's `publicReentrySources`. Absent: only the built-in sources are open. */
+    readonly publicReentrySources?: readonly string[];
+    /** The flow the route names, where a request of another flow's answers as a missing one. */
+    readonly ownedBy?: FlowInstance;
+  }
+): Promise<RequestRecord | Response> {
+  const record = await from.stores.request.get(requestId);
+  if (
+    record === undefined ||
+    (from.ownedBy !== undefined && !ownsRecord(from.ownedBy, record)) ||
+    !callerReachesRequest(record, from.tenantId, from.principal) ||
+    !isRequestPublicReentryAllowed(record, from.publicReentrySources)
+  ) {
+    return unknownRequestResponse(requestId);
+  }
+  return unattributedRequestResponse(record) ?? record;
+}
+
+/** The `409 migration-required` body for a record with no organization. */
+export function unattributedOrgResponse(): Response {
+  return jsonResponse(409, {
+    error: "migration-required",
+    message: new UnattributedOrgError("this route").message
+  });
 }
 
 /**
@@ -263,11 +325,6 @@ export async function loadCheckedSession(
   if (session === undefined || !isCheckedSession(checked, session)) return undefined;
   return session;
 }
-
-// `extractBareTopic` now lives in core alongside `getPatternPrefix` /
-// `resolveCollectionKey` (its inverse). Re-exported here so existing route
-// importers keep resolving it from this module.
-export { extractBareTopic } from "@flow-state-dev/core/types";
 
 export function asObject(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== "object" || value === null) {
@@ -379,7 +436,7 @@ export function parseClientDataFilter(value: string | null): ClientDataFilter | 
   return parsed;
 }
 
-export function shouldIncludeClientData(
+function shouldIncludeClientData(
   filter: ClientDataFilter | undefined,
   scope: ClientDataScope,
   name: string
@@ -553,7 +610,7 @@ export async function buildResourceSnapshot(options: {
  * client-hidden item of a named type only while trace observability is on.
  *
  * The one filter behind both the session snapshot (`GET /sessions/:id/state`)
- * and the session stream (`GET /sessions/:id/stream`), so a live view and a
+ * and the session changes read (`GET /sessions/:id/changes`), so a live view and a
  * reload show the same set.
  *
  * @param items One request record's `items`, as the store returned them.
@@ -601,7 +658,7 @@ export function sortItems(items: OutputItem[] | undefined): OutputItem[] {
   return sortItemsChronologically(items);
 }
 
-export function requestStatusEventType(status: RequestRecord["status"]): RequestStatusEvent["type"] {
+function requestStatusEventType(status: RequestRecord["status"]): RequestStatusEvent["type"] {
   if (status === "completed") {
     return "request.completed";
   }
@@ -752,17 +809,19 @@ export async function parseJsonBody(request: Request): Promise<Record<string, un
  * One outcome per refusal: an owner this process cannot resolve is the same
  * `404 Unknown flow` the route always returned for an unregistered kind, and
  * ambiguous legacy history is a `409 migration-required` so an operator sees
- * the cutover they owe rather than a missing flow. No route resolves a
- * record's flow by its stored kind on its own.
+ * the cutover they owe rather than a missing flow. A record with no
+ * organization gets that `409` too, and it is checked first, since such a
+ * record can still name its flow. No route resolves a record's flow by its
+ * stored kind on its own.
  */
 export function resolveOwnerFlow(
   registry: Pick<FlowRegistry, "get" | "list">,
-  record: OwnedRecord
+  record: OwnedRecord & OrgAttributedRecord
 ): { flow: FlowInstance; denied?: undefined } | { flow?: undefined; denied: Response } {
-  const owner = resolveRecordOwner(registry, record);
-  if (owner.ok) return { flow: owner.flow };
   const refused = refuseUnattributedRecord(registry, record);
   if (refused !== undefined) return { denied: refused };
+  const owner = resolveRecordOwner(registry, record);
+  if (owner.ok) return { flow: owner.flow };
   return {
     denied: jsonResponse(404, { error: `Unknown flow "${record.flowId ?? record.flowKind}"` })
   };
@@ -795,11 +854,6 @@ export function refuseUnattributedRecord(
   if (!owner.ok && owner.reason === "migration-required") {
     return jsonResponse(409, { error: "migration-required", message: owner.detail });
   }
-  if (!isOrgAttributed(record)) {
-    return jsonResponse(409, {
-      error: "migration-required",
-      message: new UnattributedOrgError("this route").message
-    });
-  }
+  if (!isOrgAttributed(record)) return unattributedOrgResponse();
   return undefined;
 }

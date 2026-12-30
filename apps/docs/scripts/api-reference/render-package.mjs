@@ -178,8 +178,14 @@ if (job.entries.length === 1) {
     sections.push({ subpath, reflection: mod });
   }
 }
+// A package that publishes a root entry must export something from it. One that publishes
+// subpaths only (`@flow-state-dev/app`: `./host` and `./kit`) must export something from one.
 const root = sections.find((s) => s.subpath === ".");
-if (!root || !(root.reflection.children?.length > 0)) fail("its root entry exports nothing TypeDoc can read.");
+if (job.entries.some((e) => e.subpath === ".")) {
+  if (!root || !(root.reflection.children?.length > 0)) fail("its root entry exports nothing TypeDoc can read.");
+} else if (!sections.some((s) => s.reflection.children?.length > 0)) {
+  fail("none of its subpath entries exports anything TypeDoc can read.");
+}
 
 /** Whether a reflection carries a doc comment on itself or on any of its signatures. */
 const documented = (r) =>

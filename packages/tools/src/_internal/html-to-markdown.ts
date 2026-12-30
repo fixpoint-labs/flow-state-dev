@@ -14,7 +14,7 @@ export interface ParsedPage {
   wordCount: number;
 }
 
-export function htmlToMarkdown(html: string, _url: string): ParsedPage {
+export function htmlToMarkdown(html: string): ParsedPage {
   const { document } = parseHTML(html);
 
   const reader = new Readability(document as any);

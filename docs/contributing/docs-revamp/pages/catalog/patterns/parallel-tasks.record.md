@@ -33,6 +33,8 @@ Skipped: K-20 is kept in the sitemap, and the page was already at `parallel-task
 - After revise round 1, page sha256 1d528c9d8455: exit 0.
 - After the loop (review): link pass. Repointed links that led to old-site pages or to pages outside the sitemap: `./overview.md` to `./index.md`. Every link on the page now resolves to a sitemap page. No prose or example changed. Page sha256 c5feb52a9bf0.
 
+- After the release docs pass for 2026-12-07, page sha256 056949827a75: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 a2fe6ac8584e, and the 10 Reference row(s) pass 6 moved.
@@ -40,6 +42,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 9: Retry section: `onSubTaskError` decides what happens once a sub-task has run out of attempts (row 9 repeats it: onSubTaskError applies only after attempts run out). Untrue: True only for "skip". With onSubTaskError "fail", the board's error recorder writes the failure (which re-queues a task that still has attempts) and then rethrows on every failed attempt, so the first failure aborts the run even when the sub-task had attempts left. It does not wait for attempts to run out. (/home/user/flow-state-dev/packages/orchestration/src/task-board/blocks/record-result.ts:559-561 (rethrow when onError === "fail", no check of remaining attempts); /home/user/flow-state-dev/packages/patterns/src/parallelTasks/index.ts:120,142 (onSubTaskError is passed straight to the board as onError)) The row is recorded corrected.
 - Reference row 2: Config reference comment: the worker "Receives TaskWorkerInput: { taskId, goal, input, attempts, feedback, metadata }". Row 2 also lists the TaskWorkerInput fields the worker receives. Untrue: The list is incomplete. TaskWorkerInput also carries title, context, attachments, deps (dependency outputs keyed by task id), steers, followUpOf, sealed and priorWork. `parallelTasks` fills `input` with the sub-task goal string. (/home/user/flow-state-dev/packages/orchestration/src/tasks/workers/types.ts:39-128; /home/user/flow-state-dev/packages/patterns/src/shared/planning-entry.ts:140) The row is recorded corrected.
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 056949827a75): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

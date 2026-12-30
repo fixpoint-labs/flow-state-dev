@@ -13,7 +13,7 @@ goal hits: 14 · e2e test hits: 10 · rows: 25
   goal  goals/kitchen-sink-talk/keeps-both-sides-across-a-reload/
   goal  goals/workforce-channels/a-fresh-host-wakes-its-member-agents/
   goal  goals/workforce-conventions/a-channel-holds-the-work-a-seat-drains/
-  goal  goals/workforce-conventions/capabilities-come-from-files-alone/
+  goal  goals/workforce-conventions/mixins-come-from-files-alone/
   goal  goals/workforce-conventions/code-comes-from-files-alone/
   goal  goals/workforce-conventions/durable-hire-survives-redeploy/
   goal  goals/workforce-packages/a-held-package-reaches-one-worker/

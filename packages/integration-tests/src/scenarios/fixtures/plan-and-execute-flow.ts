@@ -24,7 +24,6 @@ const pipeline = sequencer({ name: "pae-pipeline", inputSchema })
 
 const planAndExecuteFlow = defineFlow({
   kind: "test-pae",
-  requireUser: true,
   actions: {
     run: {
       inputSchema,

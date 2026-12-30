@@ -40,7 +40,7 @@ The "mount" is `/api/flows`. Every path below is relative to it unless it starts
 
 Columns for the page: method, path, body or query, response. Status codes beyond the success one are in section 5.
 
-### 2.1 Flows and capabilities
+### 2.1 Flows and mixins
 
 | Method | Path | Takes | Answers | Source |
 |---|---|---|---|---|
@@ -168,6 +168,7 @@ Gated. Read-only inspection of a session's resources, for the DevTool.
 
 | Method | Path | Answers | Source |
 |---|---|---|---|
+| GET | `/api/flows/debug/storage` | `200 { storage: { kind, bytes, location? } \| null }`: the store's own size reading (`StoreRegistry.storageSize`); `null` for a store that can't measure itself (in memory). Host route: authentication only, no session | `dbr:` `handleDebugStorage`; `test/debug-storage-route.test.ts` [test] |
 | GET | `/api/flows/sessions/:sessionId/debug/resources` | the resource tree | `dbr:` `handleDebugListResources`; `rt:` debug entries |
 | GET | `/api/flows/sessions/:sessionId/debug/suspensions` | `200 { suspensions }`; query `status`, `flowKind`, `userId`, `limit` | `dbr:200-225`; `cl:684-690` |
 | GET | `/api/flows/sessions/:sessionId/debug/resources/:ref/items` | a collection's items; query `limit`, `cursor`, `topic` | `cl:692-697` |
@@ -386,7 +387,7 @@ These rows left `http-api.md`; the facts above stay true and feed the named page
 
 | # | Fact | Source |
 |---|------|--------|
-| 6.4a | The framework sets `cache-control: no-cache, no-transform` and `x-accel-buffering: no` on the live stream a `POST` returns (action, resume, answer, continue). The plain `GET` streams carry `cache-control: no-cache` and `connection: keep-alive` and no `x-accel-buffering`. The Vercel adapter adds `no-cache, no-transform` and `x-accel-buffering: no` to every SSE response it wraps. | `ar:332-345`; `rr:250-259`; `ru:39-43`; `vch:23-27`, `:72-83` |
+| 6.4a | The framework sets `cache-control: no-cache, no-transform`, `x-accel-buffering: no` and `connection: keep-alive` on every SSE response: the live stream a `POST` returns (action, resume, answer, continue) and the `GET` streams alike. | `ru` (`SSE_HEADERS`) |
 | 6.4b | A proxy in front of `/api/flows/` must not buffer or cache responses and must keep idle connections open longer than the longest run. nginx directives the Docker guide uses: `proxy_buffering off` (no response buffering), `proxy_cache off` (no caching of the stream), `proxy_read_timeout 86400s` and `proxy_send_timeout 86400s` (idle limits), `proxy_http_version 1.1`. Caddy: `reverse_proxy` with `flush_interval -1`. The heartbeat (15 seconds by default) keeps a connection from looking idle. | `ddock:285-370` [doc, the guide's own config; the framework does not read these] |
 | 6.4c | Symptom: a stream that arrives all at once at the end means something in the path (a proxy, a CDN, a load balancer) is buffering. | `ddock:` "SSE stream buffers behind nginx" [doc] |
 | 6.4d | The guide has nginx `add_header X-Accel-Buffering no;` in the location. That header added by nginx on its own response does nothing for nginx's own buffering; the framework sets it on the upstream response, and nginx honours it from there on the POST streams only. Do not carry the guide's explanation ("tells downstream proxies"). `proxy_buffering off` is what covers the GET streams. | `ar:339-340`; `ru:39-43` [source]; flagged for the page: state only the directives |

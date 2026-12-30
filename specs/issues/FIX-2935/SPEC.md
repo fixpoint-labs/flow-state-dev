@@ -35,7 +35,7 @@ in the workspace package.**
   which would put two principals in one tree (D3).
 - **Workspace.** A projection session helper lifted from `projection-setup.ts`: hydrate the
   mounts, hand back the place's root, flush with diagnostics. `createBashBlocks`,
-  `createBashTool` and `createClaudeCodeWorkspaceCapability` call it.
+  `createBashTool` and `createClaudeCodeWorkspaceMixin` call it.
 - **tools.** `WorkspaceScope` is replaced by the workspace package's `ScopeName` where they
   mean the same thing; `FileEntryState` is replaced by `ProjectedEntryState`.
 - Changesets for workspace (minor) and tools (patch or minor, by what changes on its surface).

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The send's own dispatch of a worker message (`from: "sendMessage"`) can be
+// The send's own dispatch of a worker message (`from: "tell"`) can be
 // made to throw, so only the sending session's pass can land it (FIX-2271).
 const fault = vi.hoisted(() => ({ throwFastPath: false }));
 vi.mock("@flow-state-dev/core/internal", async (original) => {
@@ -11,7 +11,7 @@ vi.mock("@flow-state-dev/core/internal", async (original) => {
   return {
     ...actual,
     dispatchThroughSeam: (ctx: never, spec: { action: string; from?: string }) =>
-      spec.action === "onMessageReceived" && spec.from === "sendMessage" && fault.throwFastPath
+      spec.action === "onMessageReceived" && spec.from === "tell" && fault.throwFastPath
         ? Promise.reject(new Error("the connection dropped"))
         : actual.dispatchThroughSeam(ctx, spec as never)
   };
@@ -22,8 +22,6 @@ import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import { runAction } from "@flow-state-dev/engine";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { callerMetadata } from "../src/conversation-board/ledger";
-import { owedReports } from "../src/conversation-board/report-owed";
 import {
   createErrorReporter,
   defineErrorHistoryCollection,
@@ -50,7 +48,16 @@ const SECRET = "sk-live-abcdefghijklmnop1234";
 type Prompted = { kind: "draft" | "file" | "comment"; prompt: string; trackerTools: boolean };
 
 /** How the stand-in answers beyond a clean run: a filing that fails `fileFails` times, a comment with no result. */
-type StandIn = { closed?: boolean; trailer?: boolean; fileFails?: number; commentUnreadable?: boolean; draftThrows?: number; draftTitle?: string };
+type StandIn = {
+  closed?: boolean;
+  trailer?: boolean;
+  fileFails?: number;
+  commentUnreadable?: boolean;
+  draftThrows?: number;
+  draftTitle?: string;
+  /** Each run's draft title and filed issue, in turn, for reports that must differ: past the list, the defaults. */
+  turns?: Array<{ title: string; identifier: string }>;
+};
 
 /**
  * A harness that answers like one: a JSON draft, a filed issue, or a comment
@@ -59,6 +66,8 @@ type StandIn = { closed?: boolean; trailer?: boolean; fileFails?: number; commen
 function standInHarness(prompts: Prompted[], options: StandIn = {}) {
   let fileFails = options.fileFails ?? 0;
   let draftThrows = options.draftThrows ?? 0;
+  let drafts = 0;
+  let files = 0;
   return (feeds: { mcpTools?: unknown }) =>
     handler({
       name: "stand-in-harness",
@@ -72,11 +81,13 @@ function standInHarness(prompts: Prompted[], options: StandIn = {}) {
         }
         const failsNow = kind === "file" && fileFails > 0 ? (fileFails -= 1, true) : false;
         const unreadable = failsNow || (kind === "comment" && options.commentUnreadable === true);
+        const turn = kind === "draft" ? options.turns?.[drafts++] : kind === "file" && !failsNow ? options.turns?.[files++] : undefined;
+        const identifier = turn?.identifier ?? "FIX-9";
         const json =
           kind === "draft"
-            ? { title: options.draftTitle ?? "Coordinator fails on a project with no repository", summary: "It throws.", stepsToReproduce: ["Send it work"], expected: "It works", actual: "It throws", suspectedCause: "No repo check", questions: ["Which team?"] }
+            ? { title: turn?.title ?? options.draftTitle ?? "Coordinator fails on a project with no repository", summary: "It throws.", stepsToReproduce: ["Send it work"], expected: "It works", actual: "It throws", suspectedCause: "No repo check", questions: ["Which team?"] }
             : kind === "file"
-              ? { url: "https://tracker.example/FIX-9", identifier: "FIX-9" }
+              ? { url: `https://tracker.example/${identifier}`, identifier }
               : { closed: options.closed === true };
         const fenced = "```json\n" + JSON.stringify(json) + "\n```";
         // A harness that says something after its draft, as a checkout's own instructions can make it.
@@ -88,7 +99,7 @@ function standInHarness(prompts: Prompted[], options: StandIn = {}) {
             : fenced;
         return {
           source: "stand-in",
-          status: "completed",
+          status: "done",
           sessionId: null,
           url: null,
           dispatchedAt: Date.now(),
@@ -172,7 +183,7 @@ async function openLab(
   options: Partial<ErrorReporterOptions> & StandIn & { agentAnswer?: ReturnType<typeof mockGenerator>; hostRun?: (run: ErrorReporterHost["run"]) => ErrorReporterHost["run"] } = {}
 ): Promise<Lab> {
   const prompts: Prompted[] = [];
-  const { agentAnswer, closed, trailer, fileFails, commentUnreadable, draftThrows, draftTitle, hostRun, ...reporterOptions } = options;
+  const { agentAnswer, closed, trailer, fileFails, commentUnreadable, draftThrows, draftTitle, turns, hostRun, ...reporterOptions } = options;
   const reporter = createErrorReporter({
     worker: "error-reporter",
     operator: { userId: OPERATOR, orgId: ORG },
@@ -194,7 +205,7 @@ async function openLab(
       [ERROR_REPORTER_FLOW]: defineErrorReporterFlow({
         reporter,
         installation,
-        harness: standInHarness(prompts, { closed, trailer, fileFails, commentUnreadable, draftThrows, draftTitle }),
+        harness: standInHarness(prompts, { closed, trailer, fileFails, commentUnreadable, draftThrows, draftTitle, turns }),
         mcpTools: trackerTools,
         agent: { catalog: { searchResources: resourceSearchTools().searchResources, readResourceContent: readResourceContentTool() } }
       })
@@ -742,6 +753,139 @@ describe("reading the history", () => {
     expect((await lab.readHistory(OPERATOR, hit!.uri)).content).toContain("req_held_1");
   });
 
+  // A failure back after its issue closed reuses the report's id. A day of the earlier report must still read as
+  // that report: an operator checking what was filed before would otherwise see the new issue on the old days.
+  it("shows a reopened report's earlier days with the earlier report's own title, count, status and issue", async () => {
+    const turns = [
+      { title: "Cache misses pile up under load", identifier: "FIX-9" },
+      { title: "Cache misses are back after the fix", identifier: "FIX-12" }
+    ];
+    const lab = await openLab({ preview: { autoFile: ["request"] }, limits: { commentEveryMs: 0 }, closed: true, turns });
+    await lab.breaks("cache miss storm");
+    await lab.breaks("cache miss storm");
+    await lab.breaks("cache miss storm");
+    const hits = await lab.searchHistory(OPERATOR, { query: "error report", prefix: `error-history/${today()}` });
+    expect(hits).toHaveLength(2);
+    expect(new Set(hits.map((h) => hashOf(h.uri))).size).toBe(2);
+    const contents = await Promise.all(hits.map(async (h) => (await lab.readHistory(OPERATOR, h.uri)).content!));
+    const earlier = contents.find((c) => c.includes(`# ${turns[0]!.title}`))!;
+    const later = contents.find((c) => c.includes(`# ${turns[1]!.title}`))!;
+    expect(earlier).toBeDefined();
+    expect(earlier).toContain("Error report, issue closed.");
+    expect(earlier).toContain("Seen 2 time(s)");
+    expect(earlier).toContain("Issue: FIX-9 https://tracker.example/FIX-9");
+    expect(earlier).not.toContain("FIX-12");
+    expect(later).toBeDefined();
+    expect(later).toContain("Error report, filed.");
+    expect(later).toContain("Seen 1 time(s)");
+    expect(later).toContain("Issue: FIX-12 https://tracker.example/FIX-12");
+    expect(later).not.toContain("FIX-9");
+  });
+
+  // An earlier report kept no list of its users: the current report's users must not be let into it, and a user
+  // of it reads only their own words, never the drafted title, the issue or another user's failure.
+  it("shows a user an earlier report only from their own failures that day, and nothing the operator alone reads", async () => {
+    const turns = [
+      { title: "Cache misses pile up under load", identifier: "FIX-9" },
+      { title: "Cache misses are back after the fix", identifier: "FIX-12" }
+    ];
+    const lab = await openLab({ preview: { autoFile: ["request"] }, limits: { commentEveryMs: 0 }, closed: true, turns });
+    await lab.breaks("cache miss storm", "alice");
+    await lab.breaks("cache miss storm", "alice");
+    await lab.breaks("cache miss storm", "bob");
+    const operator = await lab.searchHistory(OPERATOR, { query: "error report", prefix: `error-history/${today()}` });
+    const contents = await Promise.all(operator.map(async (h) => ({ uri: h.uri, content: (await lab.readHistory(OPERATOR, h.uri)).content! })));
+    const earlier = contents.find((c) => c.content.includes(`# ${turns[0]!.title}`))!;
+    const later = contents.find((c) => c.content.includes(`# ${turns[1]!.title}`))!;
+    expect(earlier).toBeDefined();
+    expect(later).toBeDefined();
+
+    // Bob failed only after the reopening: the earlier report is not his, by search or by its path.
+    const bob = await lab.searchHistory("bob", { query: "error report", prefix: `error-history/${today()}` });
+    expect(bob.map((h) => hashOf(h.uri))).toEqual([hashOf(later.uri)]);
+    const refused = await lab.readHistory("bob", earlier.uri);
+    const unknown = await lab.readHistory("bob", `org/error-history/${today()}/no-such-report-zz9`);
+    expect(refused.content).toBeUndefined();
+    expect(refused.error?.replace(earlier.uri, "<uri>")).toBe(unknown.error?.replace(`org/error-history/${today()}/no-such-report-zz9`, "<uri>"));
+
+    // Alice failed only before it: she reads the earlier report in her own words, and not the later one.
+    const alice = await lab.searchHistory("alice", { query: "error report", prefix: `error-history/${today()}` });
+    expect(alice.map((h) => hashOf(h.uri))).toEqual([hashOf(earlier.uri)]);
+    const own = (await lab.readHistory("alice", alice[0]!.uri)).content!;
+    expect(own).toContain("cache miss storm");
+    expect(own).toContain("Seen 2 time(s)");
+    for (const operatorOnly of [turns[0]!.title, "FIX-9", "tracker.example", "user bob"]) expect(own).not.toContain(operatorOnly);
+  });
+
+  // History written before reports kept their earlier selves: the entries alone still tell the earlier report apart.
+  it("still tells an earlier report's days apart when the report and its entries predate keeping them", async () => {
+    const lab = await openLab({ preview: { autoFile: ["request"] }, limits: { commentEveryMs: 0 }, closed: true, turns: [{ title: "Cache misses pile up under load", identifier: "FIX-9" }, { title: "Cache misses are back after the fix", identifier: "FIX-12" }] });
+    await lab.breaks("cache miss storm");
+    await lab.breaks("cache miss storm");
+    await lab.breaks("cache miss storm");
+    const runtime = await lab.host.state.getRuntime();
+    for (const [key, value] of Object.entries(await runtime.stores.resourceState.getByPrefix("org", ORG, "error-reports/"))) {
+      const state = ((value as { state?: unknown }).state ?? value) as Record<string, unknown>;
+      if (Array.isArray(state.entries)) {
+        const entries = (state.entries as Array<Record<string, unknown>>).map(({ since: _since, ...e }) => e);
+        await runtime.stores.resourceState.set("org", ORG, key, { ...state, entries }, "any");
+      } else if (state.earlier !== undefined) {
+        const { earlier: _earlier, ...report } = state;
+        await runtime.stores.resourceState.set("org", ORG, key, report, "any");
+      }
+    }
+    const hits = await lab.searchHistory(OPERATOR, { query: "error report", prefix: `error-history/${today()}` });
+    expect(hits).toHaveLength(2);
+    const contents = await Promise.all(hits.map(async (h) => (await lab.readHistory(OPERATOR, h.uri)).content!));
+    const earlier = contents.find((c) => !c.includes("FIX-12"))!;
+    expect(earlier).toBeDefined();
+    expect(earlier).toContain("Error report, issue closed.");
+    expect(earlier).toContain("Seen 2 time(s)");
+    expect(earlier).toContain("Issue: FIX-9 https://tracker.example/FIX-9");
+  });
+
+  // A task's failed requests are held until it ends, so one can land on the day before its report started. Once that
+  // report has been replaced, the request's day must still read as the report its task went to, not the new one.
+  it("shows a held request from the day before as the earlier report its task went to", async () => {
+    const turns = [
+      { title: "Tasker gives up on large repositories", identifier: "FIX-9" },
+      { title: "Tasker gives up again after the fix", identifier: "FIX-12" }
+    ];
+    const lab = await openLab({ preview: { autoFile: ["task"] }, limits: { commentEveryMs: 0 }, closed: true, turns });
+    const now = Date.now();
+    const yesterday = new Date(now - 24 * 60 * 60_000).toISOString().slice(0, 10);
+    const ending = (taskId: string) => ({ kind: "task", at: Date.now(), taskId, boardId: "board_a", attempt: 1, error: "eng.tasker gave up", userId: "alice", orgId: ORG, assignee: "eng.tasker" });
+    await lab.intake({ ...requestOccurrence("req_held_late", "the step timed out", now - 24 * 60 * 60_000), kind: "held", taskId: "task_a" });
+    await lab.intake(ending("task_a"));
+    await lab.intake(ending("task_b"));
+    await lab.intake(ending("task_c"));
+    expect((await lab.rows())[0]).toMatchObject({ status: "filed", issue: { identifier: "FIX-12" } });
+    const [hit, ...more] = await lab.searchHistory(OPERATOR, { query: "error report", prefix: `error-history/${yesterday}` });
+    expect(more).toEqual([]);
+    const read = (await lab.readHistory(OPERATOR, hit!.uri)).content!;
+    expect(read).toContain("req_held_late");
+    expect(read).toContain(`# ${turns[0]!.title}`);
+    expect(read).toContain("Issue: FIX-9 https://tracker.example/FIX-9");
+    expect(read).not.toContain("FIX-12");
+  });
+
+  // A storm report is never replaced, and a late failure (an old task's ending) lands on it with a time before
+  // the storm began. It is still that storm's: an earlier report it never had must not appear.
+  it("keeps a late failure on a storm report in that storm's record", async () => {
+    const lab = await openLab({ limits: { newPerWindow: 1 } });
+    const now = Date.now();
+    await lab.intake(requestOccurrence("req_alpha", "alpha broke", now));
+    await lab.intake(requestOccurrence("req_beta", "beta broke", now));
+    await lab.intake(requestOccurrence("req_gamma", "gamma broke", now - 60_000));
+    expect((await lab.rows()).filter((r) => r.kind === "storm")).toHaveLength(1);
+    const hits = await lab.searchHistory(OPERATOR, { query: "error report", prefix: `error-history/${today()}` });
+    const contents = await Promise.all(hits.map(async (h) => (await lab.readHistory(OPERATOR, h.uri)).content!));
+    const storm = contents.filter((c) => c.includes("req_beta") || c.includes("req_gamma"));
+    expect(storm).toHaveLength(1);
+    expect(storm[0]).toContain("req_beta");
+    expect(storm[0]).toContain("req_gamma");
+  });
+
   it("links the operator to a waiting report's Inbox item, and a user who failed the same way to nothing they can't open", async () => {
     const lab = await openLab({ inboxLink });
     await lab.breaks("disk is full");
@@ -935,12 +1079,12 @@ describe("text others wrote, in the Markdown about a report", () => {
   it("keeps a task's goal as text where the waiting line and the preview's question say where the report came from", async () => {
     const lab = await openLab({ inboxLink });
     const conv = await lab.host.conversation("alice");
-    const added = await lab.host.act("alice", conv, "createTask_tasks", { goal: `${WRITTEN} [fail]`, assignee: "eng.tasker" });
+    const added = await lab.host.act("alice", conv, "createTask_tasks", { goal: `${WRITTEN}\n[fail]`, assignee: "eng.tasker" });
     expect(added.error, messageOf(added.error)).toBeUndefined();
     await lab.host.settled();
     await lab.reporter.idle();
     await lab.host.settled();
-    // The goal's first 80 characters, which here are `WRITTEN` whole.
+    // The task's title, derived from the goal's first line: `WRITTEN` whole, at 80 characters.
     const from = `a failed task (${LITERAL})`;
     const waiting = (await lab.conversationLines()).filter((line) => line.startsWith("Waiting in your Inbox"));
     expect(waiting).toHaveLength(1);
@@ -1077,7 +1221,7 @@ describe("drafting, filing and commenting", () => {
 describe("a task that ended errored", () => {
   /** A failed request in a task's session, as the engine's final event reports it. */
   const failedIn = (lab: Lab, sessionId: string, requestId: string) => {
-    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "work", sessionId, userId: "alice" });
+    lab.reporter.capture({ final: true, error: { message: "eng.tasker could not do it" }, requestId, flowKind: "tasker", actionName: "onTaskReceived", sessionId, userId: "alice" });
     return lab.reporter.idle();
   };
 
@@ -1089,9 +1233,7 @@ describe("a task that ended errored", () => {
     await lab.host.settled();
     await lab.reporter.idle();
     await lab.host.settled();
-    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "errored");
-    // The ledger row's owed mark is cleared once the reporter took it.
-    expect(owedReports(task!)).toEqual([]);
+    const [task] = (await lab.host.rows("alice")).filter((t) => t.status === "failed");
     const rows = await lab.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: "task", status: "previewing", task: { assignee: "eng.tasker" } });
@@ -1263,14 +1405,14 @@ describe("asked what it reported", () => {
 });
 
 describe("a message the reporter sends", () => {
-  // The reporter offers sendMessage like any agent worker. Its session's board
+  // The reporter offers tell like any agent worker. Its session's board
   // pass is what sends a message again whose own dispatch failed; without the
   // pass the message is lost and nobody is told (FIX-2271).
   it("is sent again by the reporter's pass when its own dispatch throws, and lands once", async () => {
     fault.throwFastPath = true;
     const agentAnswer = mockGenerator({
       script: [
-        { toolCalls: [{ toolCallId: "m1", toolName: "sendMessage", args: { to: "lead", text: "Is the board down for you too?" } }] },
+        { toolCalls: [{ toolCallId: "m1", toolName: "tell", args: { to: "lead", text: "Is the board down for you too?" } }] },
         { text: "Asked the lead." }
       ]
     });
@@ -1293,35 +1435,7 @@ describe("a message the reporter sends", () => {
   }, 30_000);
 });
 
-describe("the ledger's owed report", () => {
-  const legacyTask = { id: "t1", attempts: 2, metadata: {} } as never;
-
-  it("is read off a task stored before FIX-2078 only: nothing writes one now", () => {
-    expect(owedReports(legacyTask)).toEqual([]);
-    const stored = { id: "t1", attempts: 2, metadata: { "reportOwed:2": { attempt: 2, error: "x" } } } as never;
-    expect(owedReports(stored)).toEqual([{ key: "reportOwed:2", marker: { attempt: 2, error: "x" } }]);
-  });
-
-  it("stored before FIX-2078 is sent on the board's next touch and dropped once no reporter will take it", async () => {
-    const host = bootBoardHost();
-    open = host;
-    const conv = await host.conversation("alice");
-    await host.act("alice", conv, "createTask_tasks", { goal: "doomed [fail]", assignee: "eng.tasker" });
-    await host.settled();
-    const filing = await host.filingOf("alice", conv);
-    const [failed] = (await host.rows("alice")).filter((r) => r.status === "errored");
-    const { partition: _p, ...stored } = failed!;
-    await host.writeRow("alice", filing, { ...(stored as never), metadata: { ...(stored.metadata ?? {}), "reportOwed:1": { attempt: 1, error: "x" } } } as never);
-    await host.act("alice", conv, "listTasks_tasks", {});
-    await host.settled();
-    const after = (await host.rows("alice")).find((r) => r.id === failed!.id)!;
-    expect(owedReports(after)).toEqual([]);
-  });
-
-  it("can't be forged or cleared by a caller's metadata", () => {
-    expect(callerMetadata({ "reportOwed:1": { attempt: 1, error: "x" }, keep: 1 })).toEqual({ keep: 1 });
-  });
-
+describe("a failed task's report", () => {
   it("is dropped in a Lab with no reporter", async () => {
     const host = bootBoardHost();
     open = host;
@@ -1329,7 +1443,6 @@ describe("the ledger's owed report", () => {
     await host.act("alice", conv, "createTask_tasks", { goal: "doomed [fail]", assignee: "eng.tasker" });
     await host.settled();
     const ledger = await host.rows("alice");
-    expect(ledger.some((r) => r.status === "errored")).toBe(true);
-    expect(ledger.every((r) => owedReports(r).length === 0)).toBe(true);
+    expect(ledger.some((r) => r.status === "failed")).toBe(true);
   });
 });

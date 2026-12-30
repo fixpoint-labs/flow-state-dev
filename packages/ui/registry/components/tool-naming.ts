@@ -200,20 +200,25 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
   },
   updateTask: () => "Update a task",
   listTasks: () => "Look over the tasks",
-  holdTaskForUser: () => "Ask you a question",
-  suspendForUser: (args) => {
-    const kind = textOf(args, "kind");
-    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : "Ask for your answer";
-    const title = textOf(args, "title");
+  askUser: (args) => {
+    const questions = Array.isArray(args.questions) ? args.questions : [];
+    const first = asFields(questions[0]);
+    const kind = textOf(first, "kind");
+    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : questions.length > 1 ? `Ask you ${questions.length} questions` : "Ask you a question";
+    const title = textOf(first, "title");
     return title === undefined ? asks : `${asks}: ${title}`;
   },
-  sendMessage: (args) => {
+  tell: (args) => {
     const to = args.to;
     if (typeof to === "string" && to.trim() !== "") return `Message ${to.trim()}`;
     const target = asFields(to);
     if (typeof target.task === "string") return "Message the worker on a task";
     if (typeof target.session === "string") return "Message a conversation";
     return "Send a message";
+  },
+  askSession: (args) => {
+    const to = textOf(args, "to");
+    return to === undefined ? "Ask a teammate" : `Ask ${to}`;
   },
   reportProgress: (args) => {
     const note = textOf(args, "statusNote");
@@ -259,6 +264,22 @@ export function toolOutcome(toolName: string, output: unknown): ToolOutcome {
   return "ok";
 }
 
+const PLAN_LIST_TOOLS = new Set(["todo_list", "updatetodos"]);
+
+function planItemCount(record: Fields): number | undefined {
+  const items = record.items ?? record.todos;
+  return Array.isArray(items) ? items.length : undefined;
+}
+
+/** Names a whole-list harness plan update, not the wire tool name. */
+function planToolSubject(toolName: string, args: unknown): ToolSubject | undefined {
+  const lower = toolName.toLowerCase();
+  if (!PLAN_LIST_TOOLS.has(lower)) return undefined;
+  const count = planItemCount(asFields(args));
+  if (count === undefined) return { text: "Update the plan", code: false };
+  return { text: count === 0 ? "Clear the plan" : `Update the plan (${count} steps)`, code: false };
+}
+
 /**
  * Names what a call did, so a run of calls to one tool reads as distinct steps:
  * the command a shell ran, the file a read opened, the pattern a grep sought.
@@ -276,6 +297,8 @@ export function toolSubject(toolName: string, args: unknown, output?: unknown): 
     const result = output === undefined || output === null ? undefined : asFields(output);
     return { text: clip(work(asFields(args), result)), code: false };
   }
+  const plan = planToolSubject(toolName, args);
+  if (plan !== undefined) return plan;
   if (args === null || typeof args !== "object") return undefined;
   const record = args as Record<string, unknown>;
   const lower = toolName.toLowerCase();
@@ -294,6 +317,12 @@ export function toolSubject(toolName: string, args: unknown, output?: unknown): 
     if (line === undefined) return undefined;
     // A here-document's first line names only the program it feeds (`python3 - <<'EOF'`): say what it does.
     return heredocSubject(line) ?? { text: clip(line), code: true };
+  }
+
+  // A harness's skill call carries the skill it opened: the step names the skill, not the tool.
+  if (lower === "skill") {
+    const skill = typeof record.skill === "string" ? record.skill.trim() : "";
+    return skill === "" ? undefined : { text: clip(`Used skill ${skill}`), code: false };
   }
 
   // Codex reports a file change as the list of files it touched: an edit, as the other harnesses name theirs.

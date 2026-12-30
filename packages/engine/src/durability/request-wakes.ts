@@ -21,11 +21,12 @@
  */
 import type { RequestWakes, WakeSettleResult, WakeView } from "@flow-state-dev/core/internal";
 import { logRuntimeEvent, type RuntimeLogger } from "../execution/logging";
+import { isTerminalStartRefusal } from "../execution/terminal-refusal";
 import { resolveSessionStorageKey } from "../stores/scope-keys";
 import type { SessionStore, WakeRecord, WakeStore } from "../stores/types";
 import { dispatchInternalAs } from "./dispatch-internal";
-import { resolveSessionKind, type BirthWindow } from "../context/session-kind";
 import type { InboundTransportHost } from "../transports/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type Listener = (dueAt: number) => void;
 
@@ -54,32 +55,79 @@ export function noteWakeOwed(store: WakeStore, dueAt: number): void {
  * the internal entry it names, in its session, as its owner, the way the
  * dispatch seam starts a dispatched request. Resolves once the host accepted
  * it; rejects when the host refused or failed to. `onStarted` receives the
- * run's completion and a way to abort it, so a host that closes its stores can
- * wait for it, for a while. `window` is the host's queued grace, which bounds
- * where a session from before kinds finds its birth request.
+ * run's completion, the wake's clear on a refusal included, and a way to abort
+ * it, so a host that closes its stores can wait for both, for a while.
+ *
+ * A run refused at its start for good ({@link isTerminalStartRefusal}) clears
+ * the wake it fired, at the version the fire read, and says so once: its
+ * session will refuse every run, so its pass, the only thing that clears the
+ * wake, never runs. A debt owed since the fire keeps its wake. So does one
+ * fired inside its fence (`landBy`), however late its run ends: it fires once
+ * more, past the fence, and is cleared then, so a writer landing its debt
+ * late can't lose its wake.
  */
+// FIX-2849: the terminal-refusal clear.
 export async function fireWakeThrough(
-  host: Pick<InboundTransportHost, "dispatch" | "stores">,
+  host: Pick<InboundTransportHost, "dispatch" | "stores" | "logger">,
   wake: WakeRecord,
-  onStarted?: (run: { finished: Promise<unknown>; abort(): void }) => void,
-  window: BirthWindow = {}
+  onStarted?: (run: { finished: Promise<unknown>; abort(): void }) => void
 ): Promise<void> {
   const controller = new AbortController();
-  // FIX-2942: a wake stores no principal kind of its own; it runs as its
-  // session's owner, with the kind that session was born with (a machine's
-  // when the session is gone), and no resolver identity.
-  const session = await host.stores.session.get(resolveSessionStorageKey(wake.sessionId, wake.tenantId));
-  const kind = session === undefined ? "machine" : await resolveSessionKind(host.stores, session, window);
+  // Decided as the fire starts, the moment the refused run reads its board:
+  // a run that read it inside the fence may have missed a debt landing late,
+  // however long it takes to end.
+  const firedInsideFence = Date.now() < wake.landBy;
+  // FIX-2942: a wake runs as its session's owner, with the resolver identity
+  // its row is kept under: its writers', since a wake is kept per resolver.
+  // Only that resolver's writers owe the row, so the turn holds it for the
+  // whole turn, and reads and settles that row (`createRequestWakes`). A wake
+  // stored before the field names none, and admits no own-resolver session.
   const handle = dispatchInternalAs(host, {
     flowKind: wake.flowKind,
     entry: wake.entry,
     input: {},
     sessionId: wake.sessionId,
-    as: { userId: wake.userId, orgId: wake.orgId, ...(wake.tenantId !== undefined ? { tenantId: wake.tenantId } : {}), kind },
+    as: {
+      userId: wake.userId,
+      orgId: wake.orgId,
+      ...(wake.tenantId !== undefined ? { tenantId: wake.tenantId } : {}),
+      ...(wake.resolvedBy !== undefined ? { resolvedBy: wake.resolvedBy } : {})
+    },
     metadata: { wake: { entry: wake.entry, dueAt: wake.dueAt } },
     signal: controller.signal
   });
-  onStarted?.({ finished: handle.finished, abort: () => controller.abort() });
+  // Never rejects: a refusal's clear (or its failure) is logged here.
+  const cleanup = handle.finished.then(undefined, async (error: unknown) => {
+    const store = host.stores.wakes;
+    if (!isTerminalStartRefusal(error) || store === undefined) return;
+    try {
+      // Inside its fence, a writer that owed this wake may still be landing
+      // its debt: the wake is kept until the fence, as a pass's settle keeps
+      // it, and the fire past it, refused again, clears it.
+      if (firedInsideFence) {
+        const kept = await store.get(wake);
+        // `move` keeps the version, so this is the wake as the fire left it.
+        if (kept !== null && kept.version === wake.version && kept.dueAt < wake.landBy) await store.move(wake, wake.version, wake.landBy);
+        return;
+      }
+      if (!(await store.clear(wake, wake.version))) return;
+      logRuntimeEvent(host.logger, "warn", "[flow-state] a wake's run was refused for good, so the wake was cleared", {
+        sessionId: wake.sessionId,
+        entry: wake.entry,
+        error: (error as Error).message
+      });
+    } catch (clearError) {
+      logRuntimeEvent(host.logger, "warn", "[flow-state] a wake whose run was refused for good couldn't be cleared: it fires again", {
+        sessionId: wake.sessionId,
+        entry: wake.entry,
+        error: errorText(clearError)
+      });
+    }
+  });
+  // The run's completion as a host waits for it: the run, then the clear its
+  // refusal starts, so a host closing its stores doesn't cut the clear off and
+  // leave the wake to fire on the next host.
+  onStarted?.({ finished: cleanup.then(() => handle.finished), abort: () => controller.abort() });
   if (handle.accepted !== undefined) await handle.accepted;
 }
 
@@ -151,8 +199,13 @@ export async function probeWakes(
 export type RequestWakesInputs = {
   store: WakeStore;
   sessions: Pick<SessionStore, "get">;
-  /** The running request's server-derived identity. */
-  identity: { userId: string; tenantId: string | undefined; orgId: string; sessionId: string };
+  /**
+   * The running request's server-derived identity. `resolvedBy` is its
+   * principal's resolver identity (`Principal.resolvedBy`): the wakes it owes
+   * are kept under it, and the wake it reads and settles is its own
+   * resolver's (the one that fired it, for a woken run). Absent, it holds none.
+   */
+  identity: { userId: string; tenantId: string | undefined; orgId: string; sessionId: string; resolvedBy?: string };
   /** The running flow instance's id: the address the request's own session's wakes fire on. */
   flowId: string;
   /** How long a write this request owes may take to land: its lease. */
@@ -169,7 +222,8 @@ export function createRequestWakes(inputs: RequestWakesInputs): RequestWakes {
   const keyOf = (sessionId: string, entry: string) => ({
     ...(tenant !== undefined ? { tenantId: tenant } : {}),
     sessionId,
-    entry
+    entry,
+    ...(identity.resolvedBy !== undefined ? { resolvedBy: identity.resolvedBy } : {})
   });
 
   /** The flow `sessionId` runs on, when it is a session this request may reach. */
@@ -234,8 +288,14 @@ export function createRequestWakes(inputs: RequestWakesInputs): RequestWakes {
  * owed now rather than at its backoff. A wake's entry pays only what is due,
  * so a wake fired early costs one pass and moves itself on.
  *
- * One read per entry the session's flow declares and one write per wake kept
- * there that is due later; nothing else is read. The write is an `owe` from
+ * A wake is kept per resolver identity, and a pass reads and settles the
+ * wake of the resolver it runs under, so what the request held is under its
+ * own resolver identity or under none (a pass the sweeper fired from a wake
+ * no resolver owed). Those are the wakes brought forward; a wake under
+ * another resolver fires at its own due time, and any pass pays what is due.
+ *
+ * One read per entry the session's flow declares and resolver identity, and
+ * one write per wake kept there that is due later; nothing else is read. The write is an `owe` from
  * the wake just read: it keeps the earlier due time and bumps the version, so
  * a pass that read the wake before this write and settles it after finds it
  * changed (`stale`) and leaves it due now, rather than moving it back to its
@@ -247,17 +307,25 @@ export function createRequestWakes(inputs: RequestWakesInputs): RequestWakes {
  */
 export async function bringSessionWakesForward(
   store: WakeStore,
-  session: { readonly tenantId?: string | null; readonly sessionId: string },
+  session: { readonly tenantId?: string | null; readonly sessionId: string; readonly resolvedBy?: string | null },
   entries: readonly string[],
   now: number
 ): Promise<void> {
   const tenant = session.tenantId != null && session.tenantId.length > 0 ? session.tenantId : undefined;
+  const resolvers = session.resolvedBy != null ? [undefined, session.resolvedBy] : [undefined];
   for (const entry of entries) {
-    const key = { ...(tenant !== undefined ? { tenantId: tenant } : {}), sessionId: session.sessionId, entry };
-    const wake = await store.get(key);
-    if (wake === null || wake.dueAt <= now) continue;
-    const { version: _version, createdAt: _createdAt, updatedAt: _updatedAt, ...owed } = wake;
-    const kept = await store.owe({ ...owed, dueAt: now });
-    noteWakeOwed(store, kept.dueAt);
+    for (const resolvedBy of resolvers) {
+      const key = {
+        ...(tenant !== undefined ? { tenantId: tenant } : {}),
+        sessionId: session.sessionId,
+        entry,
+        ...(resolvedBy !== undefined ? { resolvedBy } : {})
+      };
+      const wake = await store.get(key);
+      if (wake === null || wake.dueAt <= now) continue;
+      const { version: _version, createdAt: _createdAt, updatedAt: _updatedAt, ...owed } = wake;
+      const kept = await store.owe({ ...owed, dueAt: now });
+      noteWakeOwed(store, kept.dueAt);
+    }
   }
 }

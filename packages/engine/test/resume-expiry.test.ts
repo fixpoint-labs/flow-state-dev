@@ -4,7 +4,7 @@
  * expired) the moment it is resumed, regardless of sweeper cadence or whether
  * retention is configured.
  */
-import { defineFlow, handler, sequencer } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { createFlowRegistry } from "../src";
@@ -53,6 +53,7 @@ async function seedSuspended(
     flowKind: "resume-exp",
     actionName: "go",
     userId: "u1",
+    orgId: DEFAULT_ORG_ID,
     source: "http",
     sessionId: "s1",
     status: "suspended",
@@ -70,6 +71,7 @@ async function seedSuspended(
     actionName: "go",
     userId: "u1",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "Approve?",
     status: "pending",
     blockInstanceId: "b1",
@@ -103,9 +105,7 @@ function resumeCtx(
     host: {} as never,
     registry,
     stores,
-    durabilityProvider: provider,
-    seams: {} as never,
-    requestContext: {} as never
+    durabilityProvider: provider
   };
 }
 

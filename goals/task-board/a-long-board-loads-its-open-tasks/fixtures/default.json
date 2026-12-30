@@ -1,0 +1,7 @@
+{
+  "boards": [
+    { "name": "long-history", "finished": 10000, "open": 20 },
+    { "name": "wide-open", "finished": 100, "open": 2000 }
+  ],
+  "page": 50
+}

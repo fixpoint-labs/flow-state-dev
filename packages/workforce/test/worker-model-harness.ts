@@ -27,6 +27,8 @@ import {
   type StoreRegistry
 } from "@flow-state-dev/engine";
 import { createClient } from "@flow-state-dev/client";
+import { workerMessagesResources } from "../src/messages/message-log";
+import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { createWorkforceClient } from "../src/workers/client";
 import { createWorkerHireBlocks } from "../src/workers/hire-blocks";
 import { createWorkerInstallation, type WorkerInstallation } from "../src/workers/installation";
@@ -64,16 +66,23 @@ export const ledger = document("ledger");
 export const teamNotes = sharedResource("team-notes/*", { text: z.string() });
 
 /** Two standard workers, one per worker flow, the way the loader reads them. */
-export function standardWorkers(overrides: { researcherBody?: string } = {}): WorkerManifest[] {
+export function standardWorkers(
+  overrides: { researcherBody?: string; researcherMixins?: Record<string, string[]>; plannerTools?: string[] } = {}
+): WorkerManifest[] {
   return [
     {
       id: "researcher",
-      declared: { flow: FIXTURE, description: "Finds things out.", tone: "formal" },
+      declared: {
+        flow: FIXTURE,
+        description: "Finds things out.",
+        tone: "formal",
+        mixins: overrides.researcherMixins ?? { routines: ["tools"] }
+      },
       body: overrides.researcherBody ?? "Research carefully.",
       teamInstructions: "We cite sources.",
       skills: [skill("cite")]
     },
-    { id: "planner", declared: { flow: OTHER, description: "Plans." }, body: "Plan the week.", skills: [] }
+    { id: "planner", declared: { flow: OTHER, description: "Plans.", tools: overrides.plannerTools ?? ["search"] }, body: "Plan the week.", skills: [] }
   ];
 }
 
@@ -88,6 +97,10 @@ export type TurnAnswer = {
   instructions: string | null;
   teamInstructions: string | null;
   tone: string;
+  /** The mixins and presets the worker picks, as its flow parsed them. */
+  mixins: Record<string, string[]>;
+  /** The worker's `tools:` line, or `null` when it writes none. */
+  tools: string[] | null;
   skills: string[];
   /** Each skill's `SKILL.md`, in the order of `skills`. */
   skillMds: string[];
@@ -107,13 +120,19 @@ export type HostOptions = {
   showSettings?: string[];
   /** `fixture-worker` declares no `tone`: a host older (or newer) than the rows it reads. */
   withoutTone?: boolean;
+  /** `OTHER` answers only inside a task, as a coder's flow does. */
+  taskSessionsOnly?: boolean;
 };
 
 export type Host = ReturnType<typeof bootHost>;
 
+/** A worker's `mixins:` pick and `tools:` line, as the agent flow takes them. */
+const mixins = z.record(z.string(), z.array(z.string())).default({});
+const tools = z.array(z.string()).optional();
+
 const doorInput = z.object({ message: z.string() }).strict();
 
-function workerFlow(flow: string, installation: WorkerInstallation, withoutTone = false) {
+function workerFlow(flow: string, installation: WorkerInstallation, withoutTone = false, taskSessionsOnly = false) {
   const door = handler({
     name: `${flow}-run`,
     inputSchema: doorInput,
@@ -138,6 +157,8 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
         instructions: (config.instructions as string | undefined) ?? null,
         teamInstructions: (config.teamInstructions as string | undefined) ?? null,
         tone: String(config.tone),
+        mixins: (config.mixins as Record<string, string[]> | undefined) ?? {},
+        tools: (config.tools as string[] | undefined) ?? null,
         skills: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.name),
         skillMds: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.skillMd),
         handbook: worker.reaches("handbook"),
@@ -166,16 +187,17 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
   return defineFlow({
     kind: flow,
     configSchema: withoutTone
-      ? workerConfigSchema().extend({ apiToken: z.string().optional() })
-      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional() }),
+      ? workerConfigSchema().extend({ apiToken: z.string().optional(), mixins, tools })
+      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional(), mixins, tools }),
     session: installation.session(),
-    resources: { ...installation.resources, handbook, ledger, teamNotes },
+    resources: { ...installation.resources, handbook, ledger, teamNotes, ...(taskSessionsOnly ? workerMessagesResources : {}) },
+    ...(taskSessionsOnly ? { internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: flow, hears: "task-sessions" }) } } } : {}),
     actions: {
       respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message }
     },
     // The gate lets every task through: what is under test is the child's
     // birth, which happens before any gate runs.
-    task: { actions: { work: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
+    task: { actions: { onTaskReceived: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
   });
 }
 
@@ -193,7 +215,7 @@ function filerFlow() {
         block: dispatcher({
           name: "filer-send",
           type: "task",
-          action: "work",
+          action: "onTaskReceived",
           flowKind: FIXTURE,
           session: "per-task",
           state: lookup.state
@@ -213,7 +235,7 @@ export function bootHost(stores: StoreRegistry, options: HostOptions = {}) {
     ...(options.skills !== undefined ? { skills: options.skills } : {})
   });
   const fixture = workerFlow(FIXTURE, installation, options.withoutTone === true);
-  const other = workerFlow(OTHER, installation);
+  const other = workerFlow(OTHER, installation, false, options.taskSessionsOnly === true);
   flows = {
     [FIXTURE]:
       options.standardOnly === true || options.showSettings !== undefined

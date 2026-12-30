@@ -12,9 +12,9 @@ A changeset exists for one reader: somebody who has installed a published `@flow
 
 | Change | Changeset? |
 |---|---|
-| Public API, capability, block, CLI command, hook, env var, or config key a consumer calls — added, changed, or removed | Yes |
+| Public API, mixin, block, CLI command, hook, env var, or config key a consumer calls — added, changed, or removed | Yes |
 | Behavior a consumer can observe from outside the package: return value, emitted item, error message they key off, default that shifts | Yes |
-| Anything scoped to a private package — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `packages/thought-fabric-core`, `plugins/*`, `goals` | No |
+| Anything scoped to a private package — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `packages/thought-fabric-core`, `plugins/*`, `integrations/*/*`, `goals` | No |
 | Internal refactor, test-only change, internal helper, infra, docs-site edit, type tightening behind a public surface | No |
 | Workflow file, lint config, repo-root tooling, agent skills | No |
 
@@ -67,7 +67,9 @@ Packages are at `0.x.y`. Changesets has no built-in pre-1.0 mode — a `major` a
 
 "New capability" is not the test; "can this break somebody" is. This paragraph is the authoritative answer for the pre-1.0 bump choice — `AGENTS.md` defers to it.
 
-If you genuinely believe a breaking change warrants `major`, raise it in the PR and a maintainer will decide.
+A peer dependency on another workspace package is written `workspace:>=0.0.0`. With `workspace:*` or `workspace:^`, a `minor` of that package leaves the range, and Changesets majors the dependent with no note saying so. CI fails a pending release that takes a published package to 1.0.0 or later.
+
+A breaking change is a `minor`. Going to 1.0 is a maintainer's decision, made by changing that check.
 
 This matches the [Vercel AI SDK contributing guide](https://github.com/vercel/ai/blob/main/CONTRIBUTING.md)'s pre-1.0 rule: contributors stay on `patch` and maintainers decide when a non-`patch` bump is warranted.
 

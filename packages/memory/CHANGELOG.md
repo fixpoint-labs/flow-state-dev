@@ -1,5 +1,118 @@
 # @flow-state-dev/memory
 
+## 0.4.0
+
+### Minor Changes
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- bf9e441: `system()`'s mixin records each answer itself, through a default-on `capture` preset (FIX-3134).
+
+  - **`capture` fills `answerCompleted`** with `mem.captureFromItems`. List `mem.mixin` on the block that declares `answerCompleted` (Workforce's agent flow does) and memory reads and records; no separate capture step.
+  - **Breaking for hand-built flows:** a block that lists `mem.mixin` with capture on and does not declare `answerCompleted` is refused as the flow is built, naming memory and the point. On a generator, list `mem.mixin.with({ capture: false })`, and list memory on the sequencer that declares the point with its prompt presets off: `mem.mixin.with({ digest: false, working: false, recall: false })`, then `.hook(answerCompleted, { alongside: true })` where `.sideChain(mem.captureFromItems)` was.
+  - `.with({ capture: false })` turns the write half off. `createMemoryMixin` has no `capture` preset and places on any block. `mem.capture` and `mem.captureFromItems` stay, for a flow's own steps.
+
+  Docs: _Memory_ and the Memory reference show capture riding the mixin, the hand-built flow's two listings, and `capture: false`.
+
+### Patch Changes
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 06716a5: Removes unused public API (FIX-3099).
+
+  - **`MemoryProvider` and the `formatContext` alias are removed.** Nothing accepted the interface, and `formatContext` was the same function as `contextFormatter`. Use `memorySystem.contextFormatter` (FIX-3099).
+  - **The recall-strategy registry is removed.** `resolveStrategy`, `BuiltInStrategyName` and `ResolveStrategyOptions` are gone, and `tool.strategy` takes a `RetrievalStrategy` object only (the `'llm-filter'` name is no longer accepted). Omit it for the built-in, or pass `createLlmFilterStrategy({ model })` (FIX-3099).
+  - **`createLlmFilterStrategy`'s `exactPhrasePassThrough` is removed.** Nothing set it; the exact-phrase pass-through is always on (FIX-3099).
+  - **Unused memory tunables are removed.** `system()` no longer takes `consolidationModel`, `pruneModel` or `maxAssistantChars`, and `workingMemoryObserve` / `workingMemoryCapture` no longer take `maxExtractPerTurn`. Consolidation and prune run on `model`; `captureFromItems` keeps 500 characters of assistant text; the observer extracts up to 3 items a turn (FIX-3099).
+
+### Patch Changes
+
+- 76c5d59: Memory capture's bookkeeping is steadier without semantic memory (FIX-3099).
+
+  - **The observer prompt leaves out a message with no text.** A message made only of file parts (a handler's `ctx.emit.message([{ type: "file", ... }])`) reached the `memory/observe` prompt as its serialized content parts, base64 data included. It is now left out.
+  - **Without semantic memory, `memory/tick` no longer resets the consolidation counters.** It reset `episodicWritesSinceLastConsolidation`, `evictedPersistentSinceLastConsolidation` and `lastConsolidationTurn` in the `memorySystem` session state, though nothing reads them when there is no semantic tier to consolidate into. They now keep counting, as the DevTool's resource view shows. A system that later turns semantic memory on for the same session starts with the counts carried, so its first consolidation can run at the first eligible turn. `memory/tick` declares only the `workingMemory` resource now.
+
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [73b98c3]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+
 ## 0.2.3
 
 ### Patch Changes

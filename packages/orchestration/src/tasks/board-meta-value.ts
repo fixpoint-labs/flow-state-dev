@@ -11,11 +11,11 @@
 /** A board's rows by status, as the end of a pass counts them, and the failure retries it granted. */
 export type TaskBoardCounts = {
   total: number;
-  pending: number;
-  in_progress: number;
-  held: number;
-  completed: number;
-  errored: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  failed: number;
   cancelled: number;
   retries?: number;
 };

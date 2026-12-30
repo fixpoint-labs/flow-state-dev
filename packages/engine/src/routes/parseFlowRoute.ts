@@ -21,7 +21,7 @@ export type ParsedFlowRoute =
   | { kind: "list_session_requests"; sessionId: string }
   | { kind: "list_session_children"; sessionId: string }
   | { kind: "get_session_state"; sessionId: string }
-  | { kind: "session_stream"; sessionId: string }
+  | { kind: "session_changes"; sessionId: string }
   | { kind: "create_session"; flowKind: string }
   | { kind: "delete_session"; sessionId: string }
   | { kind: "patch_session_metadata"; sessionId: string }
@@ -37,6 +37,8 @@ export type ParsedFlowRoute =
   | { kind: "list_interrupted_requests"; userId: string }
   | { kind: "get_resource_content"; sessionId: string; ref: string }
   | { kind: "get_collection_item_content"; sessionId: string; ref: string; topic: string }
+  | { kind: "get_resource_file"; sessionId: string; ref: string }
+  | { kind: "get_collection_item_file"; sessionId: string; ref: string; topic: string }
   | { kind: "create_collection_item"; sessionId: string; ref: string }
   | { kind: "update_resource_content"; sessionId: string; ref: string; topic: string }
   | { kind: "delete_collection_item"; sessionId: string; ref: string; topic: string }
@@ -47,6 +49,11 @@ export type ParsedFlowRoute =
   | { kind: "resume_suspension"; flowKind: string; requestId: string }
   | { kind: "answer_suspension"; flowKind: string; requestId: string }
   | { kind: "request_status"; flowKind: string; requestId: string }
+  | { kind: "debug_storage" }
+  | { kind: "debug_list_stored" }
+  | { kind: "debug_list_stored_records"; flowKind: string; ref: string }
+  | { kind: "debug_get_stored_record"; flowKind: string; ref: string }
+  | { kind: "debug_get_stored_content"; flowKind: string; ref: string }
   | { kind: "debug_list_resources"; sessionId: string }
   | { kind: "debug_list_suspensions"; sessionId: string }
   | { kind: "debug_list_collection_items"; sessionId: string; ref: string }

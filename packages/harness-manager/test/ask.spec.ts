@@ -5,10 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { ASK_MARKER_DIR, askMarkerPath, isAskMarkerPath, readAskMarker } from "../src/ask";
+import { RUN_FILES_EXCLUDE_RULE } from "../src/run-files";
+import { replyFolderPath } from "../src/replies";
 
 describe("the marker — inside the checkout, gitignored, and per run", () => {
   it("derives a path INSIDE the checkout, under this attempt's and this run's own name", () => {
@@ -26,17 +28,22 @@ describe("the marker — inside the checkout, gitignored, and per run", () => {
     expect(askMarkerPath(checkout, 1, 1)).not.toBe(askMarkerPath(checkout, 1, 2));
   });
 
-  it("is IGNORED by this repository's own .gitignore", () => {
+  // FIX-3177: no repository carries a rule for it any more; the host writes this one (epic FIX-3165 D6).
+  it("is IGNORED by the line the host writes into info/exclude, as the reply drafts are", () => {
     // The guarantee that a question never rides into the product PR is
-    // coupled to that entry staying accurate. Narrow the pattern or rename the
+    // coupled to that line staying accurate. Narrow the pattern or rename the
     // directory and this fails rather than leaking the question text into a diff.
-    const derived = askMarkerPath(process.cwd(), 1, 1);
-    const ignored = execFileSync("git", ["check-ignore", derived], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    expect(ignored.trim()).toBe(derived);
+    const repo = mkdtempSync(join(tmpdir(), "harness-exclude-"));
+    try {
+      execFileSync("git", ["init", "-q", repo]);
+      writeFileSync(join(repo, ".git", "info", "exclude"), `${RUN_FILES_EXCLUDE_RULE}\n`);
+      for (const derived of [askMarkerPath(repo, 1, 1), join(replyFolderPath(repo, 1, 1), "a.md")]) {
+        const ignored = execFileSync("git", ["check-ignore", "--no-index", derived], { cwd: repo, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+        expect(ignored.trim()).toBe(derived);
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("reads only THIS run's file, so an earlier run's marker cannot fake a question", async () => {
@@ -68,6 +75,36 @@ describe("the marker — inside the checkout, gitignored, and per run", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // The marker is in a checkout the run controls: a link there could put any
+  // file the host can read into the question a person is shown.
+  it("refuses a marker that is a link, and reads nothing through it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-marker-"));
+    try {
+      writeFileSync(join(dir, "host-secret"), "host-secret");
+      const path = askMarkerPath(dir, 1, 1);
+      mkdirSync(dirname(path), { recursive: true });
+      symlinkSync(join(dir, "host-secret"), path);
+      await expect(readAskMarker(dir, 1, 1)).rejects.toThrow("is a link or not a regular file");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a marker whose folder is a link out of the checkout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-marker-"));
+    const outside = mkdtempSync(join(tmpdir(), "harness-marker-outside-"));
+    try {
+      writeFileSync(join(outside, "1-1.md"), "host-secret");
+      const path = askMarkerPath(dir, 1, 1);
+      mkdirSync(dirname(dirname(path)), { recursive: true });
+      symlinkSync(outside, dirname(path));
+      await expect(readAskMarker(dir, 1, 1)).rejects.toThrow("reached through a link out of the checkout");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("classifying a tracked path as a marker", () => {
@@ -82,10 +119,10 @@ describe("classifying a tracked path as a marker", () => {
   });
 
   it("accepts the index's own spelling on a case-folding checkout", () => {
-    // Git resolves `.FSDEV/ask/1-1.md` and `.fsdev/ask/1-1.md` to ONE file
-    // where the filesystem folds case, so `ls-files` can hand back a spelling
-    // the run never used — and it is the file the run is about to collide with.
-    expect(isAskMarkerPath(".FSDEV/ask/1-1.md")).toBe(true);
+    // Git resolves `.FLOW-STATE/.../ASK/1-1.md` and the lower-case path to ONE
+    // file where the filesystem folds case, so `ls-files` can hand back a
+    // spelling the run never used — and it is the file the run is about to collide with.
+    expect(isAskMarkerPath(at("1-1.md").toUpperCase().replace(/\.MD$/, ".md"))).toBe(true);
   });
 
   it("rejects a neighbour a run could never write", () => {

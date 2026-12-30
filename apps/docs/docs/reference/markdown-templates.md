@@ -85,7 +85,7 @@ Nothing outside the variables below is in scope.
 | In | Variable | What it is |
 | --- | --- | --- |
 | Prompt file | `input` | The generator's typed input, the value a TypeScript `prompt` function receives. |
-| Prompt file | `ctx` | The block context: `ctx.request`, `ctx.session` and `ctx.user`, each with `.state`; `ctx.resources.<name>`; `ctx.cap.<name>`. |
+| Prompt file | `ctx` | The block context: `ctx.request`, `ctx.session` and `ctx.user`, each with `.state`; `ctx.resources.<name>`; `ctx.fns.<name>`. |
 | Prompt file | `config` | The resolved generator configuration, read-only. |
 | Resource template | `state` | The resource's current state. Nested objects and arrays are readable. |
 
@@ -93,7 +93,7 @@ A value that is a Promise is awaited before it prints. A resource template has n
 
 | `config` field | Value |
 | --- | --- |
-| `config.context` | The aggregated context, `Record<string, string>` keyed by XML tag name: the generator's `context:` slot plus every capability's contribution. A template reads it and cannot add to it. |
+| `config.context` | The aggregated context, `Record<string, string>` keyed by XML tag name: the generator's `context:` slot plus every mixin's contribution. A template reads it and cannot add to it. |
 | `config.model` | The resolved model id, not the frontmatter value. |
 | `config.intent` | The frontmatter `intent`. |
 | `config.tools` | Resolved tool names. |

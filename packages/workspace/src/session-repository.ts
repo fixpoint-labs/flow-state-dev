@@ -1,7 +1,7 @@
 /**
  * A run source for a host whose sessions each work in one repository: the
  * repository a session field names, which the server wrote when the session
- * opened (workforce's `sessionFields`, carried down every hand-over), so a run
+ * opened (an open field in workforce's `sessionFields` slot, carried down every hand-over), so a run
  * finds its repository from the session it runs in, never from a task's input
  * or a request body.
  *

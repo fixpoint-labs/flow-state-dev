@@ -24,8 +24,8 @@ remains is mostly about level: two of the three pages slide into Reference mater
    Fix: "Remove `harnesses` and workforce runs without the coding worker. Neither kit's config changes." Keep it only if that is true. Otherwise cut both clauses.
 
 3. what-flow-state-is.md:46 and :69, terms used before they are introduced
-   Quote: "Its resources, views and capabilities ride on those flows." / "the items it produced"
-   Why: four framework terms (resources, views, capabilities, items) appear without a definition, and "ride on" is vague. A reader can't act on this line.
+   Quote: "Its resources, views and mixins ride on those flows." / "the items it produced"
+   Why: four framework terms (resources, views, mixins, items) appear without a definition, and "ride on" is vague. A reader can't act on this line.
    Fix: cut line 46's second sentence. At :69, say "the messages and results it produced".
 
 4. what-flow-state-is.md:19, :113, figure footer, and frontmatter description, repetition

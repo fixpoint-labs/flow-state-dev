@@ -127,7 +127,7 @@ function helperFlow(installation: WorkerInstallation, heard: Heard[], hangs: Map
     session: installation.session(),
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "helper-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "helper-task", turn: door }) } }
   });
 }
 
@@ -152,7 +152,7 @@ function taskingFlow(installation: WorkerInstallation, flow: "tasker" | "allroun
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     // Takes a conversation's tasks, as the delegate check requires (FIX-1842).
-    task: { actions: { work: workerTaskEntry({ name: `${flow}-task`, turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: `${flow}-task`, turn: door }) } }
   });
 }
 
@@ -186,7 +186,7 @@ export type HostOptions = {
   standard?: WorkerManifest[];
   /** The judgment turn's scripted model. Omitted, a judgment turn has no script and fails. */
   judgment?: MockGeneratorInstance;
-  /** The options the judgment turn is built with: the agent worker flow's catalog and capabilities. */
+  /** The options the judgment turn is built with: the agent worker flow's catalog and mixins. */
   agent?: CoordinatorFlowOptions["agent"];
   /** How long a round waits for its answers. */
   roundDeadlineMs?: number;
@@ -240,7 +240,8 @@ export function bootHost(options: HostOptions = {}) {
   const blocks = createWorkerHireBlocks(installation);
   const rosterFlow = defineWorkerRosterFlow(installation, {
     hire: { inputSchema: blocks.hire.inputSchema, block: blocks.hire },
-    fire: { inputSchema: blocks.fire.inputSchema, block: blocks.fire }
+    fire: { inputSchema: blocks.fire.inputSchema, block: blocks.fire },
+    edit: { inputSchema: blocks.edit.inputSchema, block: blocks.edit }
   });
 
   const instances: Record<string, FlowInstance> = {
@@ -341,7 +342,7 @@ export function bootHost(options: HostOptions = {}) {
       const running = (await runtime.stores.request.list({})).find(
         (request) =>
           request.status === "in_progress" &&
-          request.actionName === "work" &&
+          request.actionName === "onTaskReceived" &&
           heard.some((h) => h.worker === worker && h.sessionId === request.sessionId)
       );
       if (running !== undefined) {
@@ -379,9 +380,11 @@ export function bootHost(options: HostOptions = {}) {
    */
   const routedRows = async (userId: string): Promise<any[]> => {
     const runtime = await state.getRuntime();
-    const entries = await runtime.stores.resourceState.getByPrefix("user", `${userId}:~org:${ORG}`, "tasks/");
-    return Object.values(entries)
-      .map((value) => value.state as any)
+    const found: any[] = [];
+    for (const record of await runtime.stores.session.list({ userId, orgId: ORG, parentage: "all" } as never)) {
+      found.push(...Object.values(await runtime.stores.resourceState.getByPrefix("session", record.id, "tasks/")).map((value) => value.state as any));
+    }
+    return found
       .filter((row) => typeof row?.sealed?.messageRequestId === "string")
       .sort((a, b) => a.createdAt - b.createdAt);
   };

@@ -112,7 +112,7 @@ Pick the surface that matches the behaviour being verified:
 
 | Surface | When to reach for it |
 |---|---|
-| Co-located `*.spec.ts` next to `foo.ts` with `createTestHarness` from `@flow-state-dev/testing` | Default. Block / pattern / capability unit-style behaviour. Fastest loop. |
+| Co-located `*.spec.ts` next to `foo.ts` with `createTestHarness` from `@flow-state-dev/testing` | Default. Block / pattern / mixin unit-style behaviour. Fastest loop. |
 | `fsdev block <path>` invocation in a test | When the block has zero dependencies and you want a one-shot JSON-in / JSON-out assertion. Useful for handler / utility-generator regression tests. |
 | Full `fsdev run` with NDJSON capture | When the behaviour only emerges from a real flow execution (sequencer composition + state scope + multiple actions). Verify against parsed NDJSON. |
 | `packages/integration-tests/` (Tier 1) | When the behaviour spans multiple packages — e.g. server emits, client receives, react renders correctly. |

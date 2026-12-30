@@ -1,0 +1,105 @@
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, what the file conventions share. Chosen: one walk with a reader per convention. Instead of: one loader for every convention. It comes down to the next convention: a pattern and a reader, where the single loader gets a new case beside all the others. The price: a reader that needs a neighbouring file asks for it by path, where the single loader sees the whole tree. A tie: authors write the same files either way. Locks in a walk that knows only paths, patterns and scope order. Flips if a convention cannot be read one file at a time."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="418"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
+    <text class="t-q" x="32" y="52">What do the file conventions share?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">One walk, a reader per convention</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">One loader for every convention</text>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">THE NEXT</text>
+    <text class="t-lbl" x="32" y="169">CONVENTION</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">A pattern and a reader</text>
+    <text class="t-s" x="248" y="179">nothing else changes</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">A new case in the loader</text>
+    <text class="t-s" x="612" y="179">beside every other convention</text>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="220">A READER THAT</text>
+    <text class="t-lbl" x="32" y="233">NEEDS A NEIGHBOUR</text>
+    <text class="mark minus" x="228" y="222">−</text>
+    <text class="t-b" x="248" y="221">Asks for it by path</text>
+    <text class="t-s" x="248" y="239">the walk hands one file at a time</text>
+    <text class="mark plus" x="592" y="222">+</text>
+    <text class="t-b" x="612" y="221">Sees the whole tree</text>
+    <text class="t-s" x="612" y="239">it already holds every file</text>
+    <line class="row" x1="16" y1="254" x2="924" y2="254"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="278">WHAT AN AUTHOR</text>
+    <text class="t-lbl" x="32" y="291">WRITES</text>
+    <text class="mark tie" x="228" y="280">=</text>
+    <text class="t-b" x="248" y="279">The same files</text>
+    <text class="t-s" x="248" y="297">WORKER.md, SKILL.md, TEAM.md</text>
+    <text class="mark tie" x="592" y="280">=</text>
+    <text class="t-b" x="612" y="279">The same files</text>
+    <text class="t-s" x="612" y="297">the convention does not change</text>
+    <line class="row" x1="16" y1="312" x2="924" y2="312"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="349">LOCKS IN</text>
+    <text class="t-b" x="32" y="369">The walk knows only paths, patterns, scope order</text>
+    <text class="t-s" x="32" y="387">a reader never lists a folder</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="349">FLIPS IF</text>
+    <text class="t-b" x="494" y="369">A convention cannot be read one file at a time</text>
+    <text class="t-s" x="494" y="387">then that reader gets its folder, not a file</text>
+  </g>
+</svg>

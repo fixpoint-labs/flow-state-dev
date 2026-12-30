@@ -1,6 +1,6 @@
 /**
  * The history summary's session resource: its state schema and its
- * definition, apart from the capability and fold that write it
+ * definition, apart from the mixin and fold that write it
  * (`history-summary.ts`), so a browser screen can import the definition it
  * reads without the blocks. A leaf: it imports zod and the resource builder
  * only. `historySummaryResource` is exported from `@flow-state-dev/core/types`
@@ -33,8 +33,28 @@ export const historySummaryStateSchema = z.object({
   complete: z.boolean().default(true),
   /** Folds written. */
   folds: z.number().int().default(0),
-  /** Folds tried, written or failed. A turn out of view with none tried: the fold step is missing. */
+  /**
+   * Folds written, by why each ran: the turn trigger (`turns`), the token
+   * budget (`tokens`), a compact after an answer overflowed the model's
+   * window (`overflow`), or a compact on request (`manual`).
+   */
+  foldsBy: z
+    .object({
+      turns: z.number().int().default(0),
+      tokens: z.number().int().default(0),
+      overflow: z.number().int().default(0),
+      manual: z.number().int().default(0),
+    })
+    .default({}),
+  /** Folds tried, written or failed. */
   attempts: z.number().int().default(0),
+  /**
+   * A fold step has run in this conversation, whether or not it folded. A turn
+   * out of view with none run: the fold step is missing. One that ran and found
+   * nothing due can still meet a full window: a turn that waited resumes with
+   * its fold's first result, while other turns filled the window.
+   */
+  foldStepRan: z.boolean().default(false),
 });
 
 export type HistorySummaryState = z.infer<typeof historySummaryStateSchema>;
@@ -47,7 +67,7 @@ export const HISTORY_SUMMARY_NAME = "historySummary";
 
 /**
  * The summary's session resource under `name`: one per conversation, however
- * many generators install the capability. Public, so a screen can label its
+ * many generators install the mixin. Public, so a screen can label its
  * divider "earlier turns summarized".
  */
 export const historySummaryResourceNamed = (name: string) =>
@@ -57,7 +77,7 @@ export const historySummaryResourceNamed = (name: string) =>
     stateSchema: historySummaryStateSchema,
     default: HISTORY_SUMMARY_DEFAULT,
     writable: true,
-    client: { expose: ["throughRequestId", "complete", "folds"] },
+    client: { expose: ["throughRequestId", "complete", "folds", "foldsBy"] },
   });
 
 /**
@@ -65,6 +85,7 @@ export const historySummaryResourceNamed = (name: string) =>
  * every `historySummary(...)` without a `name` installs, so a screen reads the
  * same one (`useResource(historySummaryResource, { sessionId })`). Its public
  * face is the mark (`throughRequestId`), whether the summary is whole
- * (`complete`) and how many folds it took; never the summary's words.
+ * (`complete`) and how many folds it took, by why each ran; never the
+ * summary's words.
  */
 export const historySummaryResource = historySummaryResourceNamed(HISTORY_SUMMARY_NAME);

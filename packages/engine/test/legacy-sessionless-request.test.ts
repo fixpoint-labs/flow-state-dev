@@ -143,9 +143,7 @@ describe("a request recorded with no session", () => {
         host: { continueRequest: h.cont } as never,
         registry: h.registry,
         stores: h.stores,
-        durabilityProvider: h.provider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: h.provider
       }
     );
     expect(response.status).toBe(409);

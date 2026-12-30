@@ -48,7 +48,7 @@ You can query the graph with the `memory/connect` tool, or through recall.
 - **The `memory/connect` tool** answers connection questions directly. Give it one entity to get everything connected to it, or two entities to get the path between them ("what links our NVDA exposure to Taiwan?"). It returns the connecting edges, or an empty list when there is no path. With relations off, it returns an error result instead of throwing: "The relations graph is not enabled for this memory. Enable the relations tier to use connect."
 - **Recall** follows connections when relations is on. If a search query names an entity that has edges, up to 10 of those edges, within two hops, are added to the candidates the agent sees.
 
-Handlers reach the graph through `ctx.cap.memory`. The [memory reference](../../reference/memory.md) lists `connections`, `relate` and `egoGraph`.
+Handlers reach the graph through `ctx.fns.memory`. The [memory reference](../../reference/memory.md) lists `connections`, `relate` and `egoGraph`.
 
 ## Who decides the relation types
 

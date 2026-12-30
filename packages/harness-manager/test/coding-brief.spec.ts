@@ -22,7 +22,7 @@ const run = {
   ctx: {},
   task: { title: "Add a greeting", goal: "Add a line that says hi to README.md.", context: "CONTEXT-TOKEN: the README is in the root." },
   answers: [],
-  askMarkerPath: "/work/row-1/.fsdev/ask/q.md",
+  askMarkerPath: "/work/row-1/run-files/ask/q.md",
 } as unknown as PromptRunContext;
 
 describe("a coding run's brief", () => {
@@ -35,6 +35,8 @@ describe("a coding run's brief", () => {
     expect(at("INSTRUCTIONS-TOKEN")).toBeGreaterThan(at("CONTEXT-TOKEN"));
     expect(at("# Where and how to work")).toBeGreaterThan(at("INSTRUCTIONS-TOKEN"));
     expect(brief).toContain("Work in /work/row-1, on branch fsd/row-1.");
+    // Landing takes the given branch: a run that commits on one it names leaves it empty.
+    expect(brief).toContain("Commit on fsd/row-1: don't create or switch branches.");
     expect(brief).toContain("attempt 2");
     expect(codingBrief({ ...run, branch: "" } as PromptRunContext, {})).toContain("Work in /work/row-1.\n");
   });

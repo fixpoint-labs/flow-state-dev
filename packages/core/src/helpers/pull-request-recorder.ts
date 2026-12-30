@@ -47,6 +47,7 @@ import {
   type PullRequestRecordedCallback,
   type PullRequestRule,
 } from "../types/pull-requests";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** Options for {@link recordPullRequests} and {@link pullRequestRecorder}. */
 export interface RecordPullRequestsOptions {
@@ -107,7 +108,7 @@ export function pullRequestRecordedOf(response: unknown): PullRequestRecordedCal
 /**
  * Resolves once every write this request's recorder has started has
  * finished; at once when the request has no recorder. A host writer that runs
- * at the end of a request (the branch check, in a request `onFinished` hook,
+ * at the end of a request (the branch check, in a `requestFinished` fill,
  * which runs before the recorder stops) awaits it first, so it reads the
  * recorder's rows rather than racing them.
  */
@@ -136,7 +137,7 @@ export function followRecordedPullRequests(ctx: BlockContext, follower: PullRequ
     try {
       await follower(ctx, pr, run);
     } catch (err) {
-      note(ctx, `The pull request ${pr.url} is not being followed: ${err instanceof Error ? err.message : String(err)}`);
+      note(ctx, `The pull request ${pr.url} is not being followed: ${errorText(err)}`);
     }
   };
   whenPullRequestRecorded(response, follow);
@@ -186,7 +187,7 @@ export function recordPullRequests(ctx: PullRequestRecorderContext, options: Rec
     read.add(item.id);
     writes = writes.then(() =>
       writePullRequests(collection, refs, { source: "tool", requestId, onRecorded: pullRequestRecordedOf(response) }).catch((err: unknown) => {
-        note(ctx, `A pull request was not recorded: ${err instanceof Error ? err.message : String(err)}`);
+        note(ctx, `A pull request was not recorded: ${errorText(err)}`);
       }),
     );
   };

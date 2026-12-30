@@ -1,6 +1,6 @@
 /**
  * Digest memory helpers — pure operations on the digest resource and its
- * source stores. Used by the guard handler and (via the capability surface)
+ * source stores. Used by the guard handler and (via the mixin surface)
  * by consumers that want to read or check digest staleness directly.
  */
 

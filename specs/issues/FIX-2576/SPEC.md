@@ -1,4 +1,4 @@
-# FIX-2576 · A block's or capability's scope-state defaults apply at runtime, not only the flow's
+# FIX-2576 · A block's or mixin's scope-state defaults apply at runtime, not only the flow's
 
 **Spec** · [Decisions](DECISIONS.md)
 
@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **writes a block with `sessionStateSchema: z.object({ count: z.number().default(0) })` and reads `ctx.session.state.count` on a new session** | `undefined`, though the type says `number` | `0` |
-| **uses a capability that defaults a session field, such as the skills capability's `activeSkills`** | `undefined` until something writes it, unless the flow restates the field | The capability's default |
+| **uses a mixin that defaults a session field, such as the skills mixin's `activeSkills`** | `undefined` until something writes it, unless the flow restates the field | The mixin's default |
 | **puts two blocks in one flow that default the same field differently** | One wins silently at the type level, and nothing applies at runtime | `defineFlow` throws, naming the field and both blocks |
 | **runs two flows on one server that type a shared `user.state` field as a string and a number** | Not detected; one flow reads a value the other wrote | The server refuses to start, naming the field and both flows |
 | **hires a manager or coordinator worker on their own flow** | `hireWorkforce` refuses until the flow spreads the board's session shape into its schema | No refusal; the board's blocks bring their own defaults |
@@ -18,21 +18,21 @@ upgrade, and only when two declarations really disagree.
 
 ## The goal, and how we'll know it's met
 
-**A field that a block or capability a flow uses declares with a default reads as that default on
+**A field that a block or mixin a flow uses declares with a default reads as that default on
 every scope-state read, with no restating on the flow; declarations that disagree are refused
 before anything runs.**
 
 | Is it the right goal? | |
 |---|---|
-| **The real need** | The issue: "A block's declared state works on its own, and a flow no longer has to copy fields from the blocks it uses." The epic's leg c cell `types.fresh-session-default` asks for a fresh session that reads "one declared only by a block or capability the flow uses" ([FIX-2564](https://github.com/fixpoint-labs/flow-state-dev/pull/4772)) |
+| **The real need** | The issue: "A block's declared state works on its own, and a flow no longer has to copy fields from the blocks it uses." The epic's leg c cell `types.fresh-session-default` asks for a fresh session that reads "one declared only by a block or mixin the flow uses" ([FIX-2564](https://github.com/fixpoint-labs/flow-state-dev/pull/4772)) |
 | **Smaller, and rejected** | #4788's variant C: keep the flow-only fill and make `hireWorkforce`'s refusal general ("restate the block's field"). The refusal is honest, but the block still does not work on its own, and every adopter copies fields |
 | **Bigger, and not this issue's** | Request scope; schemas a preset contributes; `client.expose` and `client.derived` naming a field only a block declares; a process-wide registry ([D1](DECISIONS.md#d1)) |
-| **Not done if** | One of the seven reads still fills from the flow's own schema (a `/state` or session-list read that drops the block default) · only `sessionStateSchema` is covered, not the user and org ones · a capability-declared field is not filled · a conflict is refused without both declarers named · two flows sharing a block are refused · the chat-agent conflict is passed by loosening the rule instead of fixing the line |
+| **Not done if** | One of the seven reads still fills from the flow's own schema (a `/state` or session-list read that drops the block default) · only `sessionStateSchema` is covered, not the user and org ones · a mixin-declared field is not filled · a conflict is refused without both declarers named · two flows sharing a block are refused · the chat-agent conflict is passed by loosening the rule instead of fixing the line |
 
 ```mermaid
 flowchart LR
-  I["a flow · block and capability declare defaults · fresh session"] --> R["a real request · the engine's load path · and the state route"]
-  R -->|"block and capability defaults read · seven reads use the merged schema"| P["PASS"]
+  I["a flow · block and mixin declare defaults · fresh session"] --> R["a real request · the engine's load path · and the state route"]
+  R -->|"block and mixin defaults read · seven reads use the merged schema"| P["PASS"]
   X["two blocks disagree · two flows disagree on user"] -->|"defineFlow and server start refuse · both named"| P
   C["control · main at 3dad421f0"] -.-> R
   R -.->|"under the control"| F["FAIL · block field reads undefined · census 7 direct"]
@@ -43,10 +43,10 @@ block's field is `undefined` and every read passes the flow's own schema.
 
 | How we verify | |
 |---|---|
-| **Goal check** | `packages/engine/test/scope-state-defaults.test.ts` gains flow-level cases run through `createFlowState` and a real action on in-memory stores: a block's session default, a capability's session default, a block's user and org default, on a fresh record and on a stored one that lacks the field, read in the handler and from `GET /sessions/:id/state`. Beside it, refusal cases: two blocks with different defaults, two with different types, identical declarations (no refusal), the same blocks in two flows (no refusal), two flows on one server typing `user.state.theme` differently. The [census](poc/read-sites/census.mjs) run with `--after`. The epic's leg c cell `types.fresh-session-default`. Every kitchen-sink flow defines, and the coordinator's `activeSkills` reads its default on a fresh session |
+| **Goal check** | `packages/engine/test/scope-state-defaults.test.ts` gains flow-level cases run through `createFlowState` and a real action on in-memory stores: a block's session default, a mixin's session default, a block's user and org default, on a fresh record and on a stored one that lacks the field, read in the handler and from `GET /sessions/:id/state`. Beside it, refusal cases: two blocks with different defaults, two with different types, identical declarations (no refusal), the same blocks in two flows (no refusal), two flows on one server typing `user.state.theme` differently. The [census](poc/read-sites/census.mjs) run with `--after`. The epic's leg c cell `types.fresh-session-default`. Every kitchen-sink flow defines, and the coordinator's `activeSkills` reads its default on a fresh session |
 | **Signal** | The engine tests pass; the census exits 0 with 0 direct passes; `defineFlow` errors name the field path and both declarers |
-| **Anti-game** | The fill is reached through the engine, not called directly. A capability case is required: a capability's schema is merged and then dropped on the built block today, so a walk over `block.config` alone passes a block-only test. The route read is required, or a fix in one closure passes |
-| **Control that must fail** | `main` at `3dad421f0`: the block and capability cases read `undefined`, and the census reports 7 calls, 7 direct. The census's own controls are run: `--control` plants a direct call and it is counted; `--control-totality` plants a mention it can't parse and the run exits 2 |
+| **Anti-game** | The fill is reached through the engine, not called directly. A mixin case is required: a mixin's schema is merged and then dropped on the built block today, so a walk over `block.config` alone passes a block-only test. The route read is required, or a fix in one closure passes |
+| **Control that must fail** | `main` at `3dad421f0`: the block and mixin cases read `undefined`, and the census reports 7 calls, 7 direct. The census's own controls are run: `--control` plants a direct call and it is counted; `--control-totality` plants a mention it can't parse and the run exits 2 |
 
 ## What changes
 
@@ -85,7 +85,7 @@ declare the field once on the flow.
 **Docs:** update `apps/docs/docs/fundamentals/state-and-scopes.md` → *Schema bubbling* (block
 declarations now fill defaults; the "only the flow's own `stateSchema`" paragraph and the
 restate advice go; add the two refusals) and → *Creating sessions* (defaults from every
-declaration the flow reaches); a line in `fundamentals/capabilities.md` beside the
+declaration the flow reaches); a line in `fundamentals/mixins.md` beside the
 `sessionStateSchema` row; `docs/architecture/state-and-scopes.md`'s defaults paragraph; the workforce README (the
 `sessionStateShape` lines) and `workforce/delegating-work.md`, where a manager flow is told to
 spread it. No new page.
@@ -104,8 +104,8 @@ spread it. No new page.
 |---|---|
 | The fill, `applyScopeStateDefaults`, and its seven reads in the engine (three load closures, three in the state route, one in the session list) — [census](poc/read-sites/census.mjs) | **Builds on.** The job is "fill a scope record's defaults"; there is one way, and this changes only its schema argument. This is not a second way |
 | `walkBlockGraph`, read by `collectRequiredFlowConfig` and `collectBlockResources` in `defineFlow` | **Builds on.** The same reachable closure, tool edge included, a third reader |
-| `mergeTargetsInto` in `core/src/capability/merge.ts`: same name, different schema → error | **The precedent** for refusing instead of merging silently |
-| `extendSchema` in the same file: a block's capability schemas, last-wins, shallow | **Beside it.** Its runtime result is never read (one write site, no reader), so the walk's merge becomes the one applied merge. The FIX-2457 × FIX-2554 seam row asks the runtime merge to match it; for non-conflicting fields it does, and where they differ the walk refuses ([D2](DECISIONS.md#d2)) |
+| `mergeTargetsInto` in `core/src/mixin/merge.ts`: same name, different schema → error | **The precedent** for refusing instead of merging silently |
+| `extendSchema` in the same file: a block's mixin schemas, last-wins, shallow | **Beside it.** Its runtime result is never read (one write site, no reader), so the walk's merge becomes the one applied merge. The FIX-2457 × FIX-2554 seam row asks the runtime merge to match it; for non-conflicting fields it does, and where they differ the walk refuses ([D2](DECISIONS.md#d2)) |
 | `workerFlowProblems` → `roleStateProblem` in `workforce/src/worker-flow-contract.ts`: refuses a hire whose flow doesn't default a role's session fields | **Retired.** The board's blocks bring the defaults |
 | Mechanism rows | **`flow`, `scope`.** Searched `mechanisms.yaml` for state, schema, default and merge; no row does this job, so none is added |
 | FIX-2554 ([#4770](https://github.com/fixpoint-labs/flow-state-dev/pull/4770), merged; direct route, no retained spec) | **Amended.** Its fill stays; its "only the flow's own `stateSchema` counts" rule and its hire refusal go |
@@ -129,7 +129,7 @@ and two refusals arrive.
 
 ## Sign off
 
-**[The goal](#the-goal-and-how-well-know-its-met):** a block's or capability's default reads on
+**[The goal](#the-goal-and-how-well-know-its-met):** a block's or mixin's default reads on
 every scope read, with no restating, and disagreements are refused first. If wrong: adopters keep
 copying fields into flows, and the leg c cell stays red.
 

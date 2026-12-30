@@ -31,13 +31,13 @@ function worktree() {
   git(repo, "commit", "-q", "--allow-empty", "-m", "base");
   const base = git(repo, "rev-parse", "HEAD");
   const path = join(root, "state home", "it's here");
-  git(repo, "worktree", "add", "-q", "-b", "kitchen-sink/claude-code-session/s1", path, "HEAD");
+  git(repo, "worktree", "add", "-q", "-b", "testbed/claude-code-session/s1", path, "HEAD");
   for (const subject of ["first change", "second change"]) {
     writeFileSync(join(path, `${subject}.txt`), subject);
     git(path, "add", ".");
     git(path, "commit", "-q", "-m", subject);
   }
-  return { repo, base, path, branch: "kitchen-sink/claude-code-session/s1" };
+  return { repo, base, path, branch: "testbed/claude-code-session/s1" };
 }
 
 describe("where a run's work went", () => {
@@ -52,7 +52,7 @@ describe("where a run's work went", () => {
 
   it("reads a task's output the same way", () => {
     const { repo, base, path, branch } = worktree();
-    const place = workPlace({ issue: "t1", answer: "done", branch, commits: 2, commitsVerified: true, baseCommit: base, path, judged: false, review: null })!;
+    const place = workPlace({ issue: "t1", answer: "done", branch, commits: 2, commitsVerified: true, baseCommit: base, path, review: null })!;
     expect(place).toMatchObject({ branch, path, baseCommit: base, commits: 2 });
     // `git switch` from the repository, once the run's checkout lets the branch go.
     git(repo, "worktree", "remove", "--force", path);

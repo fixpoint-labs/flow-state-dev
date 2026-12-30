@@ -169,13 +169,13 @@ function agentFlow(mode: Mode, opts: { kind?: string; handOffTo?: string } = {})
     inputSchema: z.object({ tag: z.string() }),
     outputSchema: z.null(),
     resources,
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx: any) => {
       const link = await readLink(ctx);
       if (link === null) throw new Error("unbound session: no worker link");
       const name = await loadWorker(ctx, link);
       await record(ctx, `door-${input.tag}`, "door", name);
-      await ctx.cap.poc_board.addTask({ id: input.tag, goal: input.tag, assignee: "work", input: { workerId: link } });
+      await ctx.fns.poc_board.addTask({ id: input.tag, goal: input.tag, assignee: "work", input: { workerId: link } });
       return null;
     },
   });

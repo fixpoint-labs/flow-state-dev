@@ -2,7 +2,7 @@
 // @flow-state-dev/example-knowledge-base — reference-app barrel.
 //
 // A frozen reference app, not a published package: an OKF v0.1 interchange
-// adapter + a thin knowledgeBase capability over the resource graph, exposed
+// adapter + a thin knowledgeBase mixin over the resource graph, exposed
 // through the example flow in `./flow`. The living successor is the Knowledge
 // Hub lab (`labs/knowledge-hub`), where OKF may later graduate to a package.
 // ---------------------------------------------------------------------------
@@ -13,7 +13,7 @@ export {
   conceptIdFromPath,
   type ConceptState,
 } from "./concepts";
-export { createKnowledgeBaseCapability } from "./capability";
+export { createKnowledgeBaseMixin } from "./mixin";
 export {
   parseOkfBundle,
   importOkf,

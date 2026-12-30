@@ -1,7 +1,7 @@
 ---
 title: SKILL.md and skills options
 type: reference
-description: "Every SKILL.md frontmatter field, the folder and naming rules, the options of the skills library, capability and activator, and what decides that a skill matches."
+description: "Every SKILL.md frontmatter field, the folder and naming rules, the options of the skills library, mixin and activator, and what decides that a skill matches."
 ---
 
 # SKILL.md and skills options
@@ -21,27 +21,33 @@ Confirm which charge the customer means, check whether it is a duplicate or came
 ```
 
 ```ts title="src/flows/support/skills.ts"
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  createSkillsLibrary,
-  readSkillsDirectory,
-} from "@flow-state-dev/orchestration";
+import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { createSkillsLibrary, skillsFromFiles } from "@flow-state-dev/orchestration";
 
-export const { skills: initialSkills, errors } = await readSkillsDirectory(
-  path.resolve("src/skills"),
+const dir = path.resolve("src/skills");
+await openRoot(dir, "skills folder");
+const { files, refused } = await listFiles(dir);
+for (const { error } of refused) console.warn(error.message);
+
+export const { skills: initialSkills, errors } = skillsFromFiles(
+  await Promise.all(
+    files.map(async (file) => ({ path: file, content: await readFile(path.join(dir, file), "utf8") })),
+  ),
 );
 for (const { name, error } of errors) console.warn(`skill "${name}":`, error.message);
 
 export const skills = createSkillsLibrary({ initialSkills });
 ```
 
-All imports on this page come from `@flow-state-dev/orchestration`.
+`listFiles` and `openRoot` come from `@flow-state-dev/engine/folder`. The other imports on this page come from `@flow-state-dev/orchestration`.
 
 ## Frontmatter fields
 
 The file starts with `---` as its first characters, YAML settings, a closing `---` line, then the body. A leading blank line or byte-order mark, a missing closing fence or an empty block throws ``SKILL.md must begin with YAML frontmatter (--- delimited) including a `description` ``. The skill's name is its folder name.
 
-`parseSkillMd(text)` returns `{ state, body, warnings }`. A wrong type for most fields returns a warning and drops the field. An error throws. `readSkillsDirectory` keeps errors and discards warnings, so call `parseSkillMd` yourself to see them.
+`parseSkillMd(text)` returns `{ state, body, warnings }`. A wrong type for most fields returns a warning and drops the field. An error throws. `skillsFromFiles` keeps errors and discards warnings, so call `parseSkillMd` yourself to see them.
 
 | Key | Type | Rule | Bad value |
 | --- | --- | --- | --- |
@@ -67,33 +73,34 @@ When a skill activates, its body is added to the prompt inside `<active_skill na
 
 | Token | Becomes |
 | --- | --- |
-| `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` | `/workspace/<prefix>/<skill name>`, where `prefix` is the collection's `prefix`. That path exists only when a bash capability mounts the collection. |
-| `$ARGUMENTS` | The activation's input: the text after `/<name> ` for a slash, the `input` the model passed to the load tool or `runSkill`, the input the classifier returned for a classifier match. Empty for a keyword or evaluator match, and for a skill in `active`. |
+| `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` | `/workspace/<prefix>/<skill name>`, where `prefix` is the collection's `prefix`. That path exists only when a bash mixin mounts the collection. |
+| `$ARGUMENTS` | The activation's input: the text after `/<name> ` for a slash, the `input` the model passed to the load tool, the input the classifier returned for a classifier match. Empty for a keyword or evaluator match, and for a skill in `active`. |
 | `$1` to `$9` | The whitespace-split words of that input. A missing word is empty. |
 
-A skill whose stored `SKILL.md` sets `disable-model-invocation: true`, or a `context` other than `inline`, renders nothing even when it is listed in `active`. Only an edited stored copy can have a `context` other than `inline`: the parser always resets it.
+A skill whose stored `SKILL.md` sets `disable-model-invocation: true` renders nothing even when it is listed in `active`.
 
 ## Folder rules
 
-`readSkillsDirectory(root, { include?, exclude?, ignore? })` returns `{ skills, errors }`. It is async and Node-only. A skill is `{ name, skillMd, files? }`, and `files` are `{ path, content }`. It reads only the direct children of `root`, as `<root>/<skill>/SKILL.md`.
+`skillsFromFiles(files)` returns `{ skills, errors }`. Each file is `{ path, content }`, with `path` relative to the skills folder, such as `refund-request/SKILL.md`. It reads no disk. A skill is `{ name, skillMd, files? }`.
 
 | Case | Result |
 | --- | --- |
-| `root` missing or unreadable | Throws `Failed to read skills directory "<root>": <reason>` |
-| One skill fails | Added to `errors`; the others load |
-| A child that is a regular file, or any other entry that is not a folder or a symlink | Skipped, no error |
-| Folder name breaks the naming rules (`.git`, `Bad`, `node_modules`) | One error per folder, unless named in `exclude` or `ignore` |
-| Child is a symlink, to a folder or a file | Error `Symlinked skill folder "<name>" — ignored for safety`, even when `include` or `exclude` would have left it out |
-| `SKILL.md` is a symlink | Error `Symlinked SKILL.md in "<name>/" — ignored for safety` |
-| `SKILL.md` absent | Error `Missing SKILL.md in "<name>/"` |
-| `SKILL.md` unreadable, or a directory | Error `SKILL.md in "<name>/" could not be read: <reason>` |
+| A file directly in the skills folder | Passed over |
+| One skill fails to build | Added to `errors` as `{ name, error }`; the others load |
+| Folder name breaks the naming rules | An error for that folder |
+| No `SKILL.md` | Error `Missing SKILL.md in "<name>/"` |
 | Frontmatter does not parse, or `name:` differs from the folder | The parse error |
-| A symlink inside the folder, at any depth | Skipped silently |
-| `include: [names]` | Only those folders |
-| `exclude: [names]` | Those folders are skipped |
-| `ignore: [names]` | Exact file and folder names, at any depth, added to the defaults `.DS_Store` and `Thumbs.db`. Not globs: `"*.swp"` matches nothing. |
 
-Every file under the folder other than the root `SKILL.md` is a supporting file, at any depth, read as UTF-8 and stored by its `/`-separated path. `scripts/`, `references/` and `assets/` are conventional names, and no layout is required. A `..` segment in a path throws. Do not name a supporting file `SKILL.md` in a subfolder: the collection lists it as a skill named after its folder, and it cannot be loaded.
+Every file in a skill's folder other than its root `SKILL.md` is a supporting file, at any depth, stored by its `/`-separated path. `scripts/`, `references/` and `assets/` are conventional names, and no layout is required. Do not name a supporting file `SKILL.md` in a subfolder: the collection lists it as a skill named after its folder, and it cannot be loaded.
+
+To list a folder, use `@flow-state-dev/engine/folder`:
+
+| Call | Does |
+| --- | --- |
+| `openRoot(dir, what)` | Throws when `dir` is missing, unreadable or a symlink |
+| `listFiles(dir)` | Returns `{ files, refused }`: every file under `dir` by relative path. A symlink or an unreadable entry is in `refused`, not `files`. `.DS_Store` and `Thumbs.db` are left out |
+
+To skip a skill, filter `files` before you read them.
 
 ## Which names are refused?
 
@@ -111,34 +118,33 @@ A name is checked in this order, and the first failure is the error. The same ru
 
 Where the refusal shows up:
 
-- `readSkillsDirectory`: an entry in `errors`.
+- `skillsFromFiles`: an entry in `errors`.
 - A `name:` key: `parseSkillMd` throws.
 - Seeding a bundled skill: the skill is skipped, with `console.warn("[skills] skipped initial skill: ...")`.
 - `createSkillsLibrary`: the bundled skill is left out, so `with({ active: ["BadName"] })` fails as an unknown skill.
-- The load tool and `runSkill`: the naming error comes back instead of "Unknown skill".
+- The load tool: the naming error comes back instead of "Unknown skill".
 - The slash tier: no error. The message does not match and falls through.
 
 ## Stored skills
 
-A skill folder is read when your code calls `readSkillsDirectory`. In a running app each skill becomes a copy in a resource collection, and the model reads the copy.
+A skill folder is read when your code reads it. In a running app each skill becomes a copy in a resource collection, and the model reads the copy.
 
 | | |
 | --- | --- |
 | Owner | Whoever holds the collection's scope: the org by default, one user at `scope: "user"`, one session at `"session"`. An edit to a copy is that holder's own. |
-| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode`, `keywords` and `seededAt`. |
+| Visible to | Everyone in that scope. On a [store that persists](../concepts/persistence.md) copies survive a restart. A client can read, create, update and delete entries. Its snapshot carries `description`, `disableModelInvocation` and, when present, `allowedTools`, `contextMode` (`"inline"`, when the file sets `context`), `keywords` and `seededAt`. |
 | Stored | One key per file: `skills/<name>/SKILL.md` and `skills/<name>/<path>`, with `skills` the `prefix`. With `partitionBy`, `skills/<partition>/<name>/...`. |
 | How many | One set per scope holder, per partition, and per flow copy under `flowIsolation`. No cap unless `maxInstances` is set. |
 
-Seeding writes the bundled skills into a collection on its first use, once per collection per process: the first render of a binding, the first call of the load tool or `runSkill`, the activator's seed step, or the first read by the `discover` tool's skills source. It never puts back a skill a holder deleted and never removes a file the source dropped. A skill added to the source is copied the next time seeding runs. It leaves an edited copy alone, with one exception: a skill already seeded is written again from the source when its stored `contextMode` is set and is not `inline`, or when the source `SKILL.md` declares a `context` that differs from the stored `contextMode`. A later change to the folder on disk does not reach a collection that already holds the skill.
+Seeding writes the bundled skills into a collection on its first use, once per collection per process: the first render of a binding, the first call of the load tool, the activator's seed step, or the first read by the `discover` tool's skills source. The collection records the name of every skill it has seeded, and seeding never writes a recorded name again. So it leaves an edited copy alone, never puts back a skill a holder deleted, and never removes a file the source dropped. A skill added to the source is copied the next time seeding runs. A later change to the folder on disk does not reach a collection that already holds the skill; `refreshSeededSkills` is the call that rewrites one.
 
 | Call | Does |
 | --- | --- |
 | `refreshSeededSkills(collection, sources)` | For each name present in the collection, writes the source and deletes every file in that skill's folder the source lacks. A file the holder added there is lost. A deleted skill is skipped. Returns `{ refreshed, skipped, removed, failed }`. |
-| `importSkillsDirectory(root, collection, { overwrite })` | Reads a folder and writes each skill into a collection. A name already there is skipped and reported as `{ name, reason: "already exists" }`; `overwrite: true` replaces it. Returns `{ imported, skipped, errors }`. Does not delete dropped files. |
 
 ## Library options
 
-`createSkillsLibrary(options?)` returns a capability named `skills`. Install it once with `uses: [skills]` and bind it to a generator with `skills.with({ ... })`.
+`createSkillsLibrary(options?)` returns a mixin named `skills`. Install it once with `uses: [skills]` and bind it to a generator with `skills.with({ ... })`.
 
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -182,26 +188,9 @@ A generator that declares `tools:` gets exactly what it names, except that `load
 
 Skills render before every tool-loop step, so a skill the load tool writes appears on the next step of the same turn. The output begins `The following skills are active. Follow their instructions for the rest of this turn.` and is empty when nothing renders. A skill named in `active` and in `activeState` renders once. An activation is stored as `{ name, mode: "inline", input?, activatedAt, source? }`, with `source` one of `slash`, `keyword`, `classifier` or `manual-override`.
 
-`loadSkill` takes `{ name, input? }` and returns `{ skill, mode, message }`. It refuses, as the tool's error: a name that fails the naming rules, a collection not registered on the block, a name outside `allowed` (`Skill "<name>" is not in this generator's allowed set. Allowed: a, b`), `Unknown skill "<name>". Available: a, b`, a skill with `disable-model-invocation: true`, and a skill whose stored `context` is not `inline`.
+`loadSkill` takes `{ name, input? }` and returns `{ skill, mode, message }`. It refuses, as the tool's error: a name that fails the naming rules, a collection not registered on the block, a name outside `allowed` (`Skill "<name>" is not in this generator's allowed set. Allowed: a, b`), `Unknown skill "<name>". Available: a, b`, and a skill with `disable-model-invocation: true`.
 
 `skillsManifestSource({ collectionKey = "skills", allowed?, initialSkills? })` lists the loadable skills to the `discover` tool, which tells a worker what is in scope for it, with the description as each skill's `purpose`. Pass it the same `allowed` the binding has.
-
-## Capability options
-
-`createSkillsCapability(options?)` is the session-wide form, also named `skills`. Prefer `createSkillsLibrary`: the capability has no `partitionBy`, `flowIsolation` or function-form `initialSkills`. Using both on one generator fails the build on the duplicate `skills` collection key.
-
-| Option | Type | Default | What it does |
-| --- | --- | --- | --- |
-| `collection` | `string` | `"skills"` | Resource key. |
-| `catalog` | tool map | `{}` | Tools the `tools` preset registers. |
-| `initialSkills` | `InitialSkill[]` | none | Seeded on the first `runSkill` call and the listing's first render. No function form. |
-| `scope` | resource scope | `"org"` | Collection scope. |
-| `collectionConfig` | `{ maxInstances?, prefix? }` | none | No `flowIsolation` or `partitionBy` here. |
-| `itemVisibility` | visibility or list | none | Limits it to blocks with a matching `itemVisibility`. |
-
-The `tools`, `context` (renders matched skill bodies; no skill appears without it) and `runSkill` (the `runSkill` tool, with a listing of every enabled skill) presets are on by default. Drop one with `.with({ runSkill: false })`. `.with()` and `.presets()` each replace the overrides the other set. Matches are written to a session state field `activeSkills`, which every generator in the session reads. The capability does not clear it between turns; an activator in front of the generator replaces it each turn.
-
-A generator with its own `tools:` list gets only those, so it does not receive `runSkill`; `loadSkill` from the library is always delivered. `runSkill` takes `{ name, input? }`. It refuses a name that fails the naming rules, `Unknown skill "<name>". Available: ...` and a skill with `disable-model-invocation: true`.
 
 ## Activator options
 
@@ -237,7 +226,7 @@ A skill can match only if its `<name>/SKILL.md` is in the collection, it is in t
 | 3 Classifier | The model returns the skill with a confidence at or above `confidenceThreshold`. It sees up to `maxSkillsInClassifier` skills as `- <name>: <description>`, with `when_to_use` on the next line, and may return several matches with an input each. Matches outside the allowed set or disabled are dropped. | One call |
 | 3 Evaluator | The model picks one skill. See below. | One call |
 
-Skills also become active outside the activator: `with({ active })` on every step, `loadSkill` when the model calls it, `runSkill` when the model calls it, and a worker's `skills.active`.
+Skills also become active outside the activator: `with({ active })` on every step, `loadSkill` when the model calls it, and a worker's `skills.active`.
 
 ### Evaluator tier
 
@@ -268,7 +257,7 @@ export const activator = createSkillActivator({
 
 ## Worker skills
 
-A worker's skills come from `SKILL.md` folders at three levels (the org, the team, the worker), and its `skills:` block in `WORKER.md` or a hire sets which are always in context, whether the model gets the load tool, and whether the classifier tier runs. The worker's tiers are slash, which always runs, and the classifier when enabled; there is no keyword tier.
+A worker's skills come from `SKILL.md` folders at three levels (the org, the team, the worker), in the folder or plugin its `WORKER.md` is in, and its `skills:` block in `WORKER.md` or a hire sets which are always in context, whether the model gets the load tool, and whether the classifier tier runs. The worker's tiers are slash, which always runs, and the classifier when enabled; there is no keyword tier.
 
 - Folder levels, and the refusal of the same name at two levels: [The workforce folder](./workforce-folder.md).
 - Skill-set assembly, the `defineAgentWorkerFlow({ skills })` collision and per-user copies: [Workforce](./workforce.md).

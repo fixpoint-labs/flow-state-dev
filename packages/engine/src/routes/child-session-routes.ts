@@ -24,11 +24,12 @@
  * current writers, not a filter this route applies — a second writer would be
  * returned here, which is correct and must not read as a bug.
  */
+import type { ChildSessionStatus, ChildSessionSummary } from "@flow-state-dev/contracts/types/child-session";
 import type { RequestStatus } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { RequestRecord, RequestStore, SessionRecord, StoreRegistry } from "../stores/types";
 import { toBareSessionId } from "../stores/scope-keys";
-import { jsonResponse, loadCheckedSession, unknownSessionResponse } from "./route-utils";
+import { jsonResponse, loadCheckedSession, refuseUnattributedRecord, unknownSessionResponse } from "./route-utils";
 import { DEFAULT_MAX_CHILD_SESSION_LIST_LIMIT } from "../runtime-config";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
@@ -106,8 +107,8 @@ function isLiveWhenMostRecent(
   return (LIVE_WHEN_MOST_RECENT as readonly RequestStatus[]).includes(status);
 }
 
-/**
- * What a row says about the job's runs — **not** about the state of the work
+/*
+ * What a row's `ChildSessionStatus` says about the job's runs — **not** about the state of the work
  * itself. Where a job is backed by a task, the task's own lifecycle is the
  * richer and more authoritative account, and a UI showing both must pick one
  * rather than merging them.
@@ -124,12 +125,6 @@ function isLiveWhenMostRecent(
  * `active` (most recent, so continuable) or superseded and ignored, so it can
  * never be the emitted value.
  */
-export type ChildSessionStatus =
-  | "active"
-  | "completed"
-  | "failed"
-  | "incomplete"
-  | "aborted";
 
 /**
  * What is left of `RequestStatus` once {@link isLiveWhenMostRecent} has had its
@@ -165,31 +160,13 @@ export const TERMINAL_WIRE_STATUS: Record<
   aborted: "aborted"
 };
 
-/** One background job, as this route reports it. */
-export type ChildSessionSummary = {
-  /** Bare child session id — the address for hop 2. */
-  id: string;
-  /** Bare id of the conversation this job hangs off. */
-  parentSessionId: string;
-  createdAt: number;
-  updatedAt: number;
-  /**
-   * The flow instance that owns the child — the exact id a cross-instance
-   * dispatch resolved. Absent on a child written before owners were stamped.
-   */
-  flowId?: string;
-  /** The key the child was derived from. Written by the dispatch seam. */
-  topic?: string;
-  /** The entry the child was dispatched for, as `<type>:<target>`. Written by the dispatch seam. */
-  coordinate?: string;
-  /**
-   * Absent when the job has no run under the parent's owner / org / tenant
-   * at all — absence is not a status and is deliberately not defaulted to
-   * anything. The child's own flowKind is not part of that identity: a
-   * cross-flow child still reports the status of the run the parent started.
-   */
-  status?: ChildSessionStatus;
-};
+/*
+ * A row's `status` (on `ChildSessionSummary`) is absent when the job has no run
+ * under the parent's owner / org / tenant at all — absence is not a status and
+ * is deliberately not defaulted to anything. The child's own flowKind is not
+ * part of that identity: a cross-flow child still reports the status of the
+ * run the parent started.
+ */
 
 type ChildSessionRouteContext = {
   registry: FlowRegistry;
@@ -399,7 +376,6 @@ export async function resolveActiveDispatchRuns(
   return active;
 }
 
-// BP-030.
 /**
  * Project the two labels the dispatch seam stamps onto the row.
  *
@@ -410,9 +386,9 @@ export async function resolveActiveDispatchRuns(
  * issue's to build.
  *
  * Both stay optional on the wire, and the guard is `== null` rather than a
- * truthiness check: a child written before the fields existed reads
- * `undefined`, a store that nulls absent keys hands back `null`, and both mean
- * *unlabelled* — a row a UI shows without a name, never an error. An ordinary
+ * truthiness check: a store that nulls absent keys hands back `null`, which
+ * means *unlabelled* as `undefined` does — a row a UI shows without a name,
+ * never an error. An ordinary
  * child session that is not background work has neither, which is the same
  * signal a client needs to decide whether a row is labelable.
  *
@@ -469,6 +445,8 @@ export async function handleListSessionChildren(
     // absent.
     return unknownSessionResponse(route.sessionId);
   }
+  const unattributed = refuseUnattributedRecord(ctx.registry, parent);
+  if (unattributed !== undefined) return unattributed;
 
   const url = new URL(request.url);
   const maxLimit = ctx.maxListLimit ?? CHILD_LIST_MAX_LIMIT;

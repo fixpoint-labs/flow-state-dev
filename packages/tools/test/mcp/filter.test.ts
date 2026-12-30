@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { defaultMcpFilterTools, mcpRequestStateSchema } from "../../src/mcp/filter";
 import { MCP_TOOL_META, type MCPToolMeta } from "../../src/mcp/types";
-import type { CapabilityPresetCtx, GeneratorTool } from "@flow-state-dev/core";
+import type { MixinPresetCtx, GeneratorTool } from "@flow-state-dev/core";
 import { createTestContext } from "@flow-state-dev/testing";
 
 function makeTool(namespacedName: string, server?: string, originalName?: string): GeneratorTool {
@@ -14,7 +14,7 @@ function makeTool(namespacedName: string, server?: string, originalName?: string
 }
 
 /** A preset callback's ctx is a full block context, with `state` as the request's. */
-async function ctx(state: Record<string, unknown>): Promise<CapabilityPresetCtx> {
+async function ctx(state: Record<string, unknown>): Promise<MixinPresetCtx> {
   return (await createTestContext({ request: { state } })).ctx;
 }
 

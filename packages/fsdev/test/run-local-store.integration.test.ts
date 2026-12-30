@@ -9,7 +9,7 @@
  * Every check reads the store the run wrote, not the run's own report alone.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type StoreRegistry } from "@flow-state-dev/engine";
@@ -84,9 +84,9 @@ describe("no-config fsdev run: one local database, a stop held and reported", ()
     expect(waiting?.message).toBe('Publish "Q3 notes"?');
 
     // The stop is in the file `fsdev dev` serves, under the user it lists for.
-    expect(existsSync(join(workDir, ".fsdev/data/fsdev.db"))).toBe(true);
+    expect(existsSync(join(workDir, ".flow-state/data/fsdev/fsdev.db"))).toBe(true);
     const { request, stops } = await readBack(
-      createSQLiteStores({ filename: join(workDir, ".fsdev/data/fsdev.db") }),
+      createSQLiteStores({ filename: join(workDir, ".flow-state/data/fsdev/fsdev.db") }),
       waiting!.requestId,
     );
     expect(request?.status).toBe("suspended");
@@ -105,7 +105,7 @@ describe("no-config fsdev run: one local database, a stop held and reported", ()
     expect(stderrText).toMatch(/deadline fires only while a server runs on this store/);
   });
 
-  it("--store filesystem keeps the run's state as JSON files under .fsdev/data, and still holds the stop", async () => {
+  it("--store filesystem keeps the run's state as JSON files under .flow-state/data/fsdev, and still holds the stop", async () => {
     const result = await executeRunCommand("review", "submit", {
       cwd: fixtureDir,
       input: '{"title":"Q4 notes"}',
@@ -114,9 +114,9 @@ describe("no-config fsdev run: one local database, a stop held and reported", ()
 
     expect(process.exitCode).toBe(0);
     expect(result.suspended?.suspensionId).toMatch(/^susp/);
-    expect(existsSync(join(workDir, ".fsdev/data/fsdev.db"))).toBe(false);
+    expect(existsSync(join(workDir, ".flow-state/data/fsdev/fsdev.db"))).toBe(false);
     const { request, stops } = await readBack(
-      createFilesystemStores({ rootDir: join(workDir, ".fsdev/data"), developmentOnly: true }),
+      createFilesystemStores({ rootDir: join(workDir, ".flow-state/data/fsdev"), developmentOnly: true }),
       result.suspended!.requestId,
     );
     expect(request?.status).toBe("suspended");
@@ -159,5 +159,16 @@ describe("no-config fsdev run: one local database, a stop held and reported", ()
     }).catch((e) => e);
     expect(err).toBeInstanceOf(CliError);
     expect(err.exitCode).toBe(EXIT_INVALID_ARGS);
+  });
+});
+
+// Epic FIX-3165 ER-4: the old folder is refused by name and never read, so a run beside one
+// can't quietly start on an empty store while the old one sits there.
+describe("a working directory still holding .fsdev/", () => {
+  it("is refused at start, naming the folder, before anything is written", async () => {
+    mkdirSync(join(workDir, ".fsdev", "data"), { recursive: true });
+    const run = executeRunCommand("review", "submit", { cwd: fixtureDir, input: '{"title":"Q5 notes"}' });
+    await expect(run).rejects.toThrow(join(workDir, ".fsdev"));
+    expect(existsSync(join(workDir, ".flow-state"))).toBe(false);
   });
 });

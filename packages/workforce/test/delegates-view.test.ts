@@ -1,7 +1,7 @@
 /**
  * A conversation's delegates as a session view (`delegatesViewRef`), the way a
  * screen reads them live: the same records and the same per-delegate check
- * as the `listDelegates` action, read without the action's first-read write.
+ * as the `listDelegates` action.
  *
  * - it answers what the action answers, each delegate with what it does and takes;
  * - a read writes nothing: the session's list stays unwritten, and a `delegates: all`
@@ -45,13 +45,15 @@ describe("the delegates view", () => {
     ]);
   });
 
-  it("writes nothing: a read leaves the conversation's list unwritten, where the action's first read copies it in", async () => {
+  it("writes nothing: a read leaves the conversation's list unwritten, as the action's does", async () => {
     const host = bootHost();
     const id = await host.conversation("alice", "desk");
     await fsdOf(host, "alice").view(delegatesViewRef("coordinator"), {}, { sessionId: id });
     expect((await host.sessionState(id)).delegates).toBeNull();
-    // The control: the action pins it on the same first read.
     await host.act("alice", id, "listDelegates", {});
+    expect((await host.sessionState(id)).delegates).toBeNull();
+    // The control: a change writes it.
+    await host.act("alice", id, "removeDelegate", { worker: "eng.coder" });
     expect((await host.sessionState(id)).delegates).not.toBeNull();
   });
 
@@ -82,7 +84,7 @@ describe("the delegates view", () => {
   it("refuses another user's conversation, as the delegate actions do", async () => {
     const host = bootHost();
     const id = await host.conversation("alice", "desk");
-    await expect(fsdOf(host, "bob").view(delegatesViewRef("coordinator"), {}, { sessionId: id })).rejects.toThrow(/403|another user|not found|404/i);
+    await expect(fsdOf(host, "bob").view(delegatesViewRef("coordinator"), {}, { sessionId: id })).rejects.toMatchObject({ status: 404 });
     // The action refuses Bob's read the same way, at the session's binding.
     await expect(host.act("bob", id, "listDelegates", {})).rejects.toThrow(/belongs to another user/);
     // And Alice's own read still answers: the refusal is Bob's, not the view's.

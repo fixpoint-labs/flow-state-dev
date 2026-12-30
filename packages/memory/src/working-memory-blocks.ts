@@ -26,8 +26,6 @@ export interface WorkingMemoryObserveConfig extends WorkingMemoryBlockConfig {
   name?: string
   /** Model ID for the extraction LLM. Default: 'gpt-6-luna'. */
   model?: string
-  /** Maximum observations to extract per turn. Default: 3. */
-  maxExtractPerTurn?: number
 }
 
 /** Config for the bundled capture sequencer. */
@@ -71,7 +69,7 @@ export type Observations = z.infer<typeof observationsSchema>
  * the bundled `workingMemoryCapture` sequencer which wires both together.
  */
 export function workingMemoryObserve(config?: WorkingMemoryObserveConfig) {
-  const maxExtract = config?.maxExtractPerTurn ?? 3
+  const maxExtract = 3
 
   return generator({
     name: config?.name ?? 'workingMemory/observe',
@@ -261,7 +259,6 @@ export function workingMemoryCapture(config?: WorkingMemoryCaptureConfig) {
     capacity: config?.capacity,
     maxPinnedSlots: config?.maxPinnedSlots,
     decay: config?.decay,
-    maxExtractPerTurn: config?.maxExtractPerTurn,
   })
 
   const rememberBlock = workingMemoryRemember({

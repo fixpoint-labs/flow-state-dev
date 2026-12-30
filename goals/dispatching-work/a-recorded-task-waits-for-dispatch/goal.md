@@ -1,10 +1,10 @@
 # dispatching-work › it records a task without starting it, until something dispatches it
 
-**Issue:** FIX-1875 (epic FIX-1870). Its spec's goal: `specs/issues/FIX-1875/SPEC.md` → "The goal, and how we'll know it's met".
+**Issue:** FIX-1875 (epic FIX-1870). Its spec's goal: [`SPEC.md`, since removed](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1875/SPEC.md) → "The goal, and how we'll know it's met".
 
 **Outcome:** on a conversation's board, writing a task down never starts it, even with an owner named, however often the board is touched. A release (`updateTask` with `status: "pending"`) starts it when asked, and `createTask` starts a new task the same way (`createTask` until FIX-2083). Another conversation can't reach a task that isn't on its board.
 
-**Input:** a goal-local Lab (`lab/fsdev.config.mts` over the tree in `fixtures/workforce/`), the FIX-1817 Lab's shape: the real engine and a SQLite store, served over HTTP by Shift Manager's own command. Alice signs in with a verified bearer and acts through the shipped clients. `desk.lead` is a coordinator with two delegates, `desk.ops` and `desk.dev`, both on the built-in `agent` flow and the real model `openai/gpt-5.4-mini` through the AI Gateway. The coordinator's judgment turn, which each notice wakes, is scripted to note it. Held out, picked at run time: which delegate each task is for, and each task's words (a reference word and a subject). Every run records both forms: a task recorded for a delegate, and one recorded for nobody that gets its owner from the release.
+**Input:** a goal-local Lab (`lab/fsdev.config.mts` over the tree in `fixtures/workforce/`), the FIX-1817 Lab's shape: the real engine and a SQLite store, served over HTTP by `fsdev dev`. Alice signs in with a verified bearer and acts through the shipped clients. `desk.lead` is a coordinator with two delegates, `desk.ops` and `desk.dev`, both on the built-in `agent` flow and the real model `openai/gpt-5.4-mini` through the AI Gateway. The coordinator's judgment turn, which each notice wakes, is scripted to note it. Held out, picked at run time: which delegate each task is for, and each task's words (a reference word and a subject). Every run records both forms: a task recorded for a delegate, and one recorded for nobody that gets its owner from the release.
 
 **Signal:** each failure is tagged `<leg>:<assertion>`.
 
@@ -23,7 +23,7 @@
 
 **Controls:** a scratch patch to an Orchestration module, applied as the Lab loads it (`goals/lib/module-patch.mjs`), printed by the run, and refused when it never reached the code.
 
-- `GOAL_CONTROL=add-starts`: the task tools drop `createTask`'s `held` setting and file the row ready (`packages/orchestration/src/skills/task-tools-capability.ts`), so writing a task down for a delegate starts it, as before FIX-1875. Must fail **`rec:not-started`** (the task recorded for a delegate). `disp:ref-runs` goes red with it, for the same row: its dispatch finds it already started. The task recorded for nobody passes `rec:not-started` under the control too, since with two delegates nothing starts an ownerless row; that is why every run records both.
+- `GOAL_CONTROL=add-starts`: the task tools drop `createTask`'s `held` setting and file the row ready (`packages/orchestration/src/skills/task-tools-mixin.ts`), so writing a task down for a delegate starts it, as before FIX-1875. Must fail **`rec:not-started`** (the task recorded for a delegate). `disp:ref-runs` goes red with it (`alsoRed`), for the same row: its dispatch finds it already started. It prints `CONTROL HELD`. The task recorded for nobody passes `rec:not-started` under the control too, since with two delegates nothing starts an ownerless row; that is why every run records both.
 
 On `main` before FIX-1875 there is no `dispatchTask_tasks` action, so `disp:ref-runs` and `disp:new-runs` cannot pass there, and `addTask_tasks` for a delegate starts the task, which is what `add-starts` reproduces.
 

@@ -58,7 +58,7 @@ describe.each([
     await withTimeout(testBlock(board.drain, { input: undefined }), PROMPT_MS, "the drain with a held row");
     expect(attempts).toEqual([1]);
     const held = await collection.get("t");
-    expect(held).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(held).toMatchObject({ status: "waiting", attempts: 1 });
     const [hold] = openHolds(held!);
     expect(hold).toBeDefined();
 
@@ -67,6 +67,6 @@ describe.each([
     });
     await withTimeout(testBlock(board.drain, { input: undefined }), PROMPT_MS, "the drain after the answer");
     expect(attempts).toEqual([1, 1]);
-    expect(await collection.get("t")).toMatchObject({ status: "completed", attempts: 1, output: { answer: "the whole answer" } });
+    expect(await collection.get("t")).toMatchObject({ status: "done", attempts: 1, output: { answer: "the whole answer" } });
   }, 20_000);
 });

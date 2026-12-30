@@ -9,9 +9,8 @@
  * (`watchView`, on `client.live`): the view's answer names the topics it read.
  * A hire, fork, edit, reset or fire is a send addressed to the user's workers
  * collection, which the roster flow writes (`runBy`), and the organization a
- * worker's conversation is derived under is the roster flow's identity read. A
- * workstream's entry is read by scope with no session. No roster session is
- * found or made. A worker's sessions are listed by their readonly `workerId`
+ * worker's conversation is derived under is the roster flow's identity read.
+ * No roster session is found or made. A worker's sessions are listed by their readonly `workerId`
  * and created with it as initial state, which the worker flow's create check
  * confirms.
  *
@@ -31,12 +30,12 @@ import {
   deriveWorkerSessionId,
   type WorkerSessionCriteria
 } from "./derive-session-id";
-import { ownerSegment } from "@flow-state-dev/core/types";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { WORKSTREAMS_PATTERN, workstreamStorageKey, type WorkstreamAddress } from "../projects/workstream-ref";
 import {
+  DISABLED_TOOLS_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   ROSTER_FLOW,
+  SESSION_CLOSED_METADATA_KEY,
   SET_SESSION_FIELDS_ACTION,
   SET_WORK_PROJECT_ACTION,
   WORKER_ID_STATE_KEY,
@@ -46,10 +45,13 @@ import { RESPOND_ACTION } from "../worker-door";
 import { TURN_ACTIONS } from "./turn-actions";
 import { watchView } from "@flow-state-dev/client/internal";
 import { rosterView } from "./roster-view-ref";
+import type { RosterEntry } from "./roster-view";
+import { workerInstructionsView } from "./worker-instructions-view-ref";
+import type { WorkerInstructions } from "./worker-instructions";
 import { STANDING_RULES_ACTION } from "../standing-rules/keys";
 import { ADD_DELEGATE, REMOVE_DELEGATE } from "../delegates/delegate-keys";
 import type { StandingRulesActionInput, StandingRulesActionOutput } from "../standing-rules/rules-action";
-import type { SetWorkProjectOutput } from "../projects/work-project";
+import type { SetWorkProjectOutput } from "../project-work/work-project";
 
 /**
  * The slice of the one client a workforce client reads and writes through.
@@ -58,38 +60,7 @@ import type { SetWorkProjectOutput } from "../projects/work-project";
  */
 export type WorkforceClientSource = Pick<Client, "userId" | "flow" | "sessions" | "resource" | "view" | "subscribe">;
 
-/** One worker on a user's roster. */
-export type RosterEntry = {
-  /** The worker's id: what `ensureWorkerSession({ worker })` takes. */
-  id: string;
-  /** The flow it runs on, and the flow its sessions are created on. */
-  flow: string;
-  /** Whether it is a standard worker (from the installation's files) rather than the user's own. */
-  standard: boolean;
-  /** What it is for, or `null`. */
-  description: string | null;
-  /**
-   * Its display name, or `null` when it has none (a view shows its id): the
-   * user's own row's `name`, else a standard worker's file's `name:`. Display
-   * only; the id stays its address.
-   */
-  name: string | null;
-  /** Its team's display name, or `null` when the team has none or the worker has no team. */
-  teamName: string | null;
-  /** For one of the user's own workers forked from a standard one: that worker's id. `null` otherwise. */
-  forkedFrom: string | null;
-  /**
-   * A standard worker the user has edited: the row read is their own copy of
-   * it, under its id, until {@link WorkforceClient.reset}. `false` otherwise.
-   */
-  edited: boolean;
-  /**
-   * The settings its flow shows (`showSettings` where the app registers the
-   * flow), with the worker's values: a coding worker's `harness`, say. Only
-   * the keys the worker sets; `{}` when its flow shows none.
-   */
-  settings: Readonly<Record<string, unknown>>;
-};
+export type { RosterEntry };
 
 /**
  * A new worker of the user's own, as {@link WorkforceClient.hire} takes it:
@@ -117,7 +88,10 @@ export type EditWorkerInput = {
   name?: string | null;
   flow?: string;
   description?: string | null;
+  /** Replaces the core instructions of one of the user's own workers. Refused on a standard worker, whose core instructions are its file's. */
   instructions?: string | null;
+  /** What the user adds after the core instructions, read under their own heading; `null` or blank clears it. */
+  additionalInstructions?: string | null;
   skills?: string[];
   /** Replaces the stored settings whole. */
   settings?: Record<string, unknown>;
@@ -127,6 +101,14 @@ export type EditWorkerInput = {
    */
   settingsPatch?: Record<string, unknown>;
 };
+
+/** What {@link WorkforceClient.send} takes beside the message. */
+export interface WorkforceSendOptions {
+  /** Files the user uploaded for the line. */
+  attachments?: readonly FileContent[];
+  /** The task the line is sent from, for a door that takes one. */
+  taskId?: string;
+}
 
 /** A user's roster, and their sessions with each worker. */
 export interface WorkforceClient {
@@ -160,13 +142,12 @@ export interface WorkforceClient {
   watchRoster(onRoster: (entries: RosterEntry[]) => void, options?: { onError?: (error: unknown) => void }): () => void;
   /**
    * The user's session with the worker the criteria name, on the worker's
-   * current flow, or `undefined` when there is none. With `worker` alone, or
-   * with `projectId`, that is the session at the derived address
+   * current flow, or `undefined` when there is none. With `worker` alone,
+   * that is the session at the derived address
    * {@link ensureWorkerSession} creates, where another worker's message
    * lands: a session the user opened at any other id is not returned.
    * Otherwise the most recent match on the criteria's keys: a session that
-   * carries a criteria key the call doesn't name is not returned. With `workstreamId`, the one session the user's
-   * entry for that workstream names, or `undefined` while it names none.
+   * carries a criteria key the call doesn't name is not returned.
    * Throws when the worker isn't on the user's roster.
    */
   findWorkerSession(criteria: WorkerSessionCriteria): Promise<SessionSummary | undefined>;
@@ -174,9 +155,7 @@ export interface WorkforceClient {
    * What {@link findWorkerSession} returns, or a new session with the worker
    * when there is none, created on the worker's flow at an id derived from
    * the user, the organization, the flow and the criteria. Two calls at once
-   * get the same session. With `workstreamId` it never creates one: a
-   * workstream's open starts its lead's session, and until the entry names
-   * it this throws. With `taskId` it never creates one either: a task's
+   * get the same session. With `taskId` it never creates one: a task's
    * session is opened when its conversation's board hands it over, and until
    * then this throws. Nor with `filingSessionId`: a conversation's delegate
    * session is opened when the conversation hands it a post or a task, and
@@ -199,8 +178,8 @@ export interface WorkforceClient {
    * created. A later call replaces the project; tasks already filed keep the
    * one they were filed in. Rejects, storing nothing, for a project the user
    * isn't a member of (a private one: isn't theirs), and for a session that
-   * isn't the user's own conversation: the project coordinator's, a task's,
-   * a delegate's or a workstream lead's, or one running another worker.
+   * isn't the user's own conversation: a task's or a delegate's, or one
+   * running another worker.
    */
   setWorkProject(
     worker: string,
@@ -214,12 +193,36 @@ export interface WorkforceClient {
    * writes the app's session fields (the installation's `sessionFields`) once,
    * through the worker flow's `setSessionFields`, before this resolves; a
    * refused field rejects, naming it, and the session stays without it.
+   * With `disabledTools`, the model goes without the named tools in this
+   * session, for as long as it lives; the worker's other sessions keep them,
+   * and so do the app's own actions. The `agent` and `coordinator` flows
+   * follow it. An app's own worker flow ignores it unless it hands the
+   * session's `disabledTools` state to its generator. A name that matches no
+   * tool turns nothing off, and each turn logs a warning.
    * Throws when the worker isn't on the user's roster.
    */
-  startSession(worker: string, options?: { fields?: Record<string, unknown> }): Promise<SessionSummary>;
+  startSession(worker: string, options?: { fields?: Record<string, unknown>; disabledTools?: readonly string[] }): Promise<SessionSummary>;
+  // FIX-3168 D2.
+  /**
+   * Close the user's conversation `sessionId`: the worker sessions view marks
+   * it `closed`, for a screen to put away. It deletes nothing, stops no turn
+   * and no task, and {@link send} opens it again. The worker's default
+   * conversation can't be closed: the view never marks it.
+   */
+  closeSession(sessionId: string): Promise<void>;
+  /**
+   * Write the user's session fields on their own conversation `sessionId`,
+   * with no line sent, through its flow's `setSessionFields`, each once. The
+   * write waits for a turn in flight, so it never changes what that turn
+   * files, and this call waits with it, however long that turn runs. Resolves
+   * to what was written. A refused field rejects, naming why, and nothing is
+   * written.
+   */
+  setSessionFields(sessionId: string, fields: Record<string, unknown>): Promise<Record<string, unknown>>;
   /**
    * Send `message` to the user's session `sessionId` through the worker
-   * flow's door (`respond`), with any uploaded `attachments`. The client sets
+   * flow's door (`respond`), with any uploaded `attachments`. A session the
+   * user closed is opened again first, so it stays open when the send fails. The client sets
    * the send's request id before anything is awaited, so it is known before
    * the server answers and {@link stopTurns} can tell a line sent after a stop
    * began. Resolves once the server took the send, to `{ requestId }`: what a
@@ -235,12 +238,8 @@ export interface WorkforceClient {
    * would refuse the key, so it is left out there, and where the inventory
    * can't be read.
    */
-  send(sessionId: string, message: string, options?: { attachments?: readonly FileContent[]; taskId?: string }): Promise<{ requestId: string }>;
-  send(
-    sessionId: string,
-    message: string,
-    options: { attachments?: readonly FileContent[]; taskId?: string; stream: true }
-  ): Promise<Response>;
+  send(sessionId: string, message: string, options?: WorkforceSendOptions): Promise<{ requestId: string }>;
+  send(sessionId: string, message: string, options: WorkforceSendOptions & { stream: true }): Promise<Response>;
   // FIX-2776 D3.
   /**
    * Stop the one run `requestId` of session `sessionId`, through the flow the
@@ -312,6 +311,14 @@ export interface WorkforceClient {
    * isn't standard, or one the user hasn't edited.
    */
   reset(id: string): Promise<{ id: string }>;
+  /**
+   * A worker's instructions, for a form that edits them: its core
+   * instructions, the user's additional instructions, and whether the core
+   * ones are a standard worker's (`fixed`), which an edit can't replace.
+   * Read through the roster flow's `workerInstructions` view, with no
+   * session. Rejects for a worker that isn't on the user's roster.
+   */
+  instructions(id: string): Promise<WorkerInstructions>;
   /**
    * Fire one of the user's own workers, through the roster flow's `fire`. It
    * leaves the roster; its conversations stay readable, and a new turn there
@@ -402,29 +409,14 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     return found.flow;
   };
 
-  // FIX-2624.
-  /**
-   * The session the user's own entry for `workstream` names, or `null` when it
-   * names none or there is no entry. Read by scope with no session: a shared
-   * project's entries are the organization's, a private one's the user's.
-   */
-  const namedLeadSession = async (workstream: WorkstreamAddress): Promise<string | null> => {
-    const { value } = await fsd
-      .resource({ scope: workstream.project.visibility === "private" ? "user" : "org", pattern: WORKSTREAMS_PATTERN })
-      .entry(workstreamStorageKey(workstream, ownerSegment(userId)))
-      .read();
-    const sessionId = (value as { sessionId?: unknown } | null)?.sessionId;
-    return typeof sessionId === "string" ? sessionId : null;
-  };
-
   // FIX-1989.
   /**
    * Whether the criteria name a session the client opens itself: a worker's
-   * own conversation, or a project coordinator's for one project. Those live
-   * at one derived address, the one a worker's message lands in.
+   * own conversation, which lives at one derived address, the one a worker's
+   * message lands in.
    */
   const derivable = (criteria: WorkerSessionCriteria): boolean =>
-    criteria.taskId === undefined && criteria.filingSessionId === undefined && criteria.workstreamId === undefined;
+    criteria.taskId === undefined && criteria.filingSessionId === undefined;
 
   /**
    * The session at the criteria's derived address, or `undefined` while there
@@ -451,8 +443,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       flowKind: flow,
       userId,
       state: filter,
-      // A coordinator's delegate session, a workstream's lead and a task's
-      // session are each a dispatch run of the session that opened it. A
+      // A coordinator's delegate session and a task's session are each a
+      // dispatch run of the session that opened it. A
       // lookup naming none of those returned at the derived address above.
       include: "dispatch-runs"
     });
@@ -463,12 +455,7 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       if (Object.hasOwn(state, FILING_SESSION_STATE_KEY) && row.parentSessionId == null) return false;
       return carriesOnly(state, named);
     });
-    if (criteria.workstreamId === undefined) return mostRecent(matching);
-    // A workstream's entry names its lead's session, and is the one source of
-    // it: an open that stalled can leave another session linked to the same
-    // workstream, which is never handed out.
-    const leadSession = await namedLeadSession(criteria.workstreamId);
-    return leadSession === null ? undefined : matching.find((row) => row.id === leadSession);
+    return mostRecent(matching);
   };
 
   /** The turns this client sent, by session, newest last: a stop leaves the ones sent after it began. */
@@ -484,38 +471,37 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
   };
 
   /** Whether a flow's door takes a task, by flow, once read: the inventory changes only when a Lab boots. */
-  const takesTask = new Map<string, Promise<boolean>>();
+  const doors = new Map<string, Promise<boolean>>();
   /**
    * Whether the door of flow `flowKind` takes a `taskId`, by the worker
-   * inventory's row for it. `false` with no row, or when the inventory can't
-   * be read: the line then goes without the task, which a strict door would
-   * refuse. A failed read is not kept, so the next send reads again.
+   * inventory's row for it. Not with no row, or when the inventory can't be read: a strict door would refuse a key it doesn't
+   * declare. A failed read is not kept, so the next send reads again.
    */
   const doorTakesTask = (flowKind: string): Promise<boolean> => {
-    let pending = takesTask.get(flowKind);
+    let pending = doors.get(flowKind);
     if (pending === undefined) {
       pending = fsd
         .resource({ scope: "org", pattern: WORKER_INVENTORY_PATTERN })
         .listAll()
         .then((entries) =>
           entries.some((entry) => {
-            const value = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
-            return value?.kind === flowKind && value.doorTakesTask === true;
-          })
+            const flow = entry.value as { kind?: unknown; doorTakesTask?: unknown } | null;
+            return flow?.kind === flowKind && flow.doorTakesTask === true;
+          }),
         )
         .catch(() => {
-          takesTask.delete(flowKind);
+          doors.delete(flowKind);
           return false;
         });
-      takesTask.set(flowKind, pending);
+      doors.set(flowKind, pending);
     }
     return pending;
   };
 
-  /** Run one action in `sessionId` on `flow` and return its output, or reject with the reason it failed. */
-  const runIn = async (flow: string, sessionId: string, action: string, input: unknown): Promise<unknown> => {
+  /** Run one action in `sessionId` on `flow` and return its output, or reject with the reason it failed; `timeoutMs: null` waits with no limit. */
+  const runIn = async (flow: string, sessionId: string, action: string, input: unknown, timeoutMs: number | null = ACTION_TIMEOUT_MS): Promise<unknown> => {
     const started = await fsd.flow(flow).send(action, input, { sessionId });
-    const settled = await started.result({ pollMs: ACTION_POLL_MS, timeoutMs: ACTION_TIMEOUT_MS }).catch((error: unknown) => {
+    const settled = await started.result({ pollMs: ACTION_POLL_MS, ...(timeoutMs === null ? {} : { timeoutMs }) }).catch((error: unknown) => {
       if (error instanceof ClientHttpError && error.status === 0) throw new Error(`${action} did not finish in time.`);
       throw error;
     });
@@ -559,15 +545,6 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
             `delegate session is opened when the conversation hands it a post or a task, never by ensureWorkerSession.`
         );
       }
-      if (criteria.workstreamId !== undefined) {
-        // Only a workstream's open starts its lead's session and names it on
-        // the entry; one started here would be a second session nobody names.
-        const { project, id: workstream } = criteria.workstreamId;
-        throw new Error(
-          `Workstream "${workstream}" in project "${project.id}" has no lead session yet for "${criteria.worker}": ` +
-            `openWorkstream starts it.`
-        );
-      }
       const sessionId = await deriveWorkerSessionId({ userId, orgId, flow, criteria });
       try {
         return await fsd.flow(flow).createSession({
@@ -595,24 +572,38 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     },
     startSession: async (worker, startOptions) => {
       const flow = flowOf(await readRoster(), worker);
-      const created = await fsd.flow(flow).createSession({ state: { [WORKER_ID_STATE_KEY]: worker } });
+      const created = await fsd.flow(flow).createSession({
+        state: { [WORKER_ID_STATE_KEY]: worker, ...(startOptions?.disabledTools === undefined ? {} : { [DISABLED_TOOLS_STATE_KEY]: startOptions.disabledTools }) }
+      });
       const fields = startOptions?.fields;
       if (fields !== undefined && Object.keys(fields).length > 0) await runIn(flow, created.id, SET_SESSION_FIELDS_ACTION, { worker, fields });
       return created;
     },
+    closeSession: async (sessionId) => {
+      await sessions.updateMetadata(sessionId, { metadata: { [SESSION_CLOSED_METADATA_KEY]: true } });
+    },
+    setSessionFields: async (sessionId, fields) => {
+      // No clock: the write is held behind a turn in flight, and a caller that gave up could not stop it landing later.
+      const output = (await runIn(await flowOfSession(sessionId), sessionId, SET_SESSION_FIELDS_ACTION, { fields }, null)) as { fields: Record<string, unknown> };
+      return output.fields;
+    },
     send: (async (
       sessionId: string,
       message: string,
-      sendOptions: { attachments?: readonly FileContent[]; taskId?: string; stream?: true } = {}
+      sendOptions: WorkforceSendOptions & { stream?: true } = {}
     ) => {
       // Named before anything is awaited: a stop that begins after this call leaves the turn.
       const requestId = newRequestId();
       sentTurns.set(sessionId, [...(sentTurns.get(sessionId) ?? []), requestId].slice(-RUNNING_TURNS));
       const session = await sessions.get(sessionId);
+      // The metadata call merges, so opening it again writes a value.
+      if (session.metadata?.[SESSION_CLOSED_METADATA_KEY] === true) {
+        await sessions.updateMetadata(sessionId, { metadata: { [SESSION_CLOSED_METADATA_KEY]: false } });
+      }
       const flow = fsd.flow(session.flowId ?? session.flowKind);
       const attachments = [...(sendOptions.attachments ?? [])];
-      const taskId = sendOptions.taskId;
-      const input = taskId !== undefined && (await doorTakesTask(session.flowKind)) ? { message, taskId } : { message };
+      const { taskId } = sendOptions;
+      const input = { message, ...(taskId !== undefined && (await doorTakesTask(session.flowKind)) ? { taskId } : {}) };
       if (sendOptions.stream !== true) {
         // The server may answer another id for one another principal already holds: its answer names the request.
         const sent = await flow.send(RESPOND_ACTION, input, { sessionId, attachments, requestId });
@@ -672,7 +663,8 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     fork: (from, id) => rosterWrite<{ id: string; flow: string }>("fork", { from, id }),
     edit: (input) => rosterWrite<{ id: string; flow: string }>("edit", input),
     fire: (id) => rosterWrite<{ id: string }>("fire", { id }),
-    reset: (id) => rosterWrite<{ id: string }>("reset", { id })
+    reset: (id) => rosterWrite<{ id: string }>("reset", { id }),
+    instructions: async (id) => (await fsd.view(workerInstructionsView, { id })).value
   };
   return client;
 }

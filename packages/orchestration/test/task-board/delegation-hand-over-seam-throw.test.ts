@@ -98,17 +98,17 @@ describe("a delegation board whose seam throws once the claim is released", () =
       const first = await drain();
       expect(failBirth).toBe(false);
       expect(first.error).toBeUndefined();
-      expect(await rowNow()).toMatchObject({ status: "in_progress" });
+      expect(await rowNow()).toMatchObject({ status: "running" });
       expect(ran).toEqual([]);
 
       // Past the lease, a later drain claims the row again and the work runs.
       await new Promise((resolve) => setTimeout(resolve, MIN_LEASE_DURATION_MS + 200));
       const second = await drain();
       expect(second.error).toBeUndefined();
-      for (let i = 0; i < 200 && (await rowNow())?.status !== "completed"; i += 1) {
+      for (let i = 0; i < 200 && (await rowNow())?.status !== "done"; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      expect(await rowNow()).toMatchObject({ status: "completed", output: "Review done" });
+      expect(await rowNow()).toMatchObject({ status: "done", output: "Review done" });
       expect(ran).toHaveLength(1);
       expect(ran[0]).not.toBe(SESSION);
     } finally {

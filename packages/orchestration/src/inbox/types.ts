@@ -1,4 +1,3 @@
-// FIX-2133.
 /**
  * The Inbox's shapes: one item type over what holds a task for the user, its
  * holds, what a read hands the list, and the answer a hold takes.
@@ -7,8 +6,8 @@
 import type { SuspendForUserKind } from "@flow-state-dev/core/types";
 import type { TaskHold } from "../tasks/schema/hold";
 
-/** What a hold asks the user for: a task run's stop (`approval`, `review`, `input`) or a row's own (`question`, `confirm`). */
-export type InboxAskKind = SuspendForUserKind | "question" | "confirm";
+/** What a hold asks the user for: a task run's stop (`approval`, `review`, `input`) or a row's own (`question`, `approval`). */
+export type InboxAskKind = SuspendForUserKind | "question";
 
 /** Where a suspension hold's answer goes: the run's flow, its request and the stop. */
 export type SuspensionHoldSource = {
@@ -22,7 +21,7 @@ export type SuspensionHoldSource = {
 };
 
 /**
- * A hold kept on the task itself (a question or a confirm): answered
+ * A hold kept on the task itself (a question or an approval): answered
  * through the board's `updateTask` action, as the user, on the session that
  * holds the board.
  */
@@ -94,7 +93,7 @@ export type InboxTaskInput = {
   readonly updatedAt?: number | null;
   /** The run working it: the session and request its stop is in. */
   readonly run?: { readonly sessionId: string; readonly requestId: string } | null;
-  /** What holds it (`Task.holds`): its questions and confirms, and its run's stop for a person. */
+  /** What holds it (`Task.holds`): its questions and approvals, and its run's stop for a person. */
   readonly holds?: readonly TaskHold[] | null;
   /** Its steers, as far as the Inbox reads them: which hold each answers. A question is open while none carries its id. */
   readonly steers?: readonly { readonly id: string; readonly answers?: string }[] | null;
@@ -119,7 +118,6 @@ export type InboxSuspension<TDetail = unknown> = {
   readonly title?: string;
   /** When it was raised, epoch ms. */
   readonly since: number;
-  // FIX-2774.
   /** When it ends unanswered (its `expiresAt`), epoch ms: the hold's `due`. Absent when no deadline is set. */
   readonly due?: number;
   readonly detail?: TDetail;
@@ -127,16 +125,17 @@ export type InboxSuspension<TDetail = unknown> = {
 
 /** The answer each kind of hold takes. */
 export type InboxAnswerFor = {
-  /** A yes or a no, with what the approval's form carries. */
-  readonly approval: { readonly approved: boolean; readonly data?: unknown };
+  /**
+   * A yes or a no: with what a stop's form carries (`data`), or, for a task's
+   * own approval, a note kept with it (`note`).
+   */
+  readonly approval: { readonly approved: boolean; readonly data?: unknown; readonly note?: string };
   /** What the user gave, or that they skipped an optional one. */
   readonly input: { readonly value: unknown } | { readonly skipped: true };
   /** The user's verdict, or that they skipped an optional one. */
   readonly review: { readonly value: unknown } | { readonly skipped: true };
   /** The user's words. */
   readonly question: { readonly text: string };
-  /** Whether the user gives the go, with a note. */
-  readonly confirm: { readonly done: boolean; readonly note?: string };
 };
 
 /** The answer a hold of kind `K` takes. */

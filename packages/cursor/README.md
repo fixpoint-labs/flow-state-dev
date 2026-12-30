@@ -10,11 +10,8 @@ pnpm add @flow-state-dev/cursor @cursor/sdk@1.0.40
 import { cursorAgent } from "@flow-state-dev/cursor";
 
 const agent = cursorAgent({
-  cwd: (ctx) => workspacePathFor(ctx),
-  resume: (ctx) => storedAgentId(ctx),
-  onSession: (id, ctx) => storeAgentId(id, ctx),
+  cwd: () => "/work/acme-shop",
   model: "composer-2.5",
-  agent: { apiKey: process.env.CURSOR_API_KEY },
 });
 ```
 

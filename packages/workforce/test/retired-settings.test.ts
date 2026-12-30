@@ -1,8 +1,8 @@
 /**
- * A setting a worker flow retired (`retiredSettings`, BP-030): a worker stored
+ * A setting a worker flow retired (`retiredSettings`, BP-034): a worker stored
  * while the flow still took it reads without it, and runs; a hire or an edit
  * that names it is refused, by name, with nothing written. FIX-2877 D3 retires
- * Teammates' per-teammate `harness` this way.
+ * Workstation's per-teammate `harness` this way.
  *
  * The stored worker is written by a host whose flow still takes the setting,
  * then read by one on the same stores whose flow has retired it.
@@ -11,16 +11,17 @@ import { describe, expect, it } from "vitest";
 import { inMemoryStores } from "@flow-state-dev/engine";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
+import type { RetiredSetting } from "../src/workers/worker-flow";
 import { bootBoardHost, messageOf } from "./conversation-board-harness";
 
 const LOOKS = { icon: z.string().optional() };
 
 /** A host over `stores`; `retired` is the agent flow before (`false`) or after (`true`) it retired `harness`. */
-const host = (stores: ReturnType<typeof inMemoryStores>, retired: boolean) =>
+const host = (stores: ReturnType<typeof inMemoryStores>, retired: boolean, entry: string | RetiredSetting = "harness") =>
   bootBoardHost({
     stores,
     agent: { settings: retired ? LOOKS : { ...LOOKS, harness: z.string().optional() } } as never,
-    registration: { agent: retired ? { showSettings: ["icon"], retiredSettings: ["harness"] } : { showSettings: ["icon", "harness"] } },
+    registration: { agent: retired ? { showSettings: ["icon"], retiredSettings: [entry] } : { showSettings: ["icon", "harness"] } },
     agentAnswer: mockGenerator({ name: "agent-answer", script: [{ when: () => true, then: { text: "On it." } }] })
   });
 
@@ -81,5 +82,44 @@ describe("a setting the agent flow retired", () => {
     } finally {
       await after.dispose();
     }
+  });
+
+  // Workstation retires only the models that name an account: every other model is still a setting.
+  it("a setting retired for some of its values is refused for those alone", async () => {
+    const after = bootBoardHost({
+      stores: inMemoryStores(),
+      agent: { settings: { harness: z.string().optional() } } as never,
+      registration: { agent: { showSettings: ["harness"], retiredSettings: [{ name: "harness", drops: (value) => value === "codex" }] } },
+      agentAnswer: mockGenerator({ name: "agent-answer", script: [{ when: () => true, then: { text: "On it." } }] })
+    });
+    try {
+      const refused = await after.hire("alice", { id: "scribe", description: "Writes.", settings: { harness: "codex" } });
+      expect(messageOf(refused.error)).toContain('sets "harness", which flow "agent" no longer takes');
+      const hired = await after.hire("alice", { id: "scout", description: "Looks.", settings: { harness: "cursor" } });
+      expect(hired.error, messageOf(hired.error)).toBeUndefined();
+      expect((await after.client("alice").roster()).find((worker) => worker.id === "scout")?.settings).toEqual({ harness: "cursor" });
+    } finally {
+      await after.dispose();
+    }
+  });
+
+  // A stored value that still says something is never dropped untold.
+  it("a worker stored with a value its flow won't drop can't run, naming the setting, and one it drops still runs", async () => {
+    const stores = await storedBeforeRetirement();
+    const talk = async (drops: (value: unknown) => boolean) => {
+      const after = host(stores, true, { name: "harness", drops });
+      try {
+        const conv = await after.create("alice", "agent", { state: { workerId: "scout" } });
+        if (conv.body.session === undefined) return JSON.stringify(conv.body);
+        const turn = await after.act("alice", conv.body.session.id, "respond", { message: "hello" }, "agent");
+        return turn.error === undefined ? undefined : messageOf(turn.error);
+      } catch (refused) {
+        return messageOf(refused);
+      } finally {
+        await after.dispose();
+      }
+    };
+    expect(await talk((value) => value === "codex")).toBeUndefined();
+    expect(await talk((value) => value === "cursor")).toMatch(/Worker "scout" can't run: .*harness/);
   });
 });

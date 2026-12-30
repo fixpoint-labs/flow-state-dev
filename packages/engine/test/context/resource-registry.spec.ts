@@ -175,6 +175,9 @@ function makeCollectionConfig(
   };
 }
 
+/** The file callbacks, for a registry whose test saves no file. */
+const noFiles = { persistResourceFileKey: async () => {}, readResourceFileKey: async () => undefined };
+
 function makeRegistry(options: {
   configs?: Record<string, ResourceConfig | ResourceCollectionConfig>;
   initialState?: Record<string, JsonObject>;
@@ -200,6 +203,7 @@ function makeRegistry(options: {
     mutateResourceKey: providers.mutateResourceKey,
     deleteResourceKey: providers.deleteResourceKey,
     persistResourceContentKey: async (key, value) => { content[key] = value; },
+    ...noFiles,
     deleteResourceContentKey: async (key) => { delete content[key]; },
     onResourceChanged: options.onResourceChanged
   });
@@ -242,6 +246,7 @@ describe("concurrent resource writes", () => {
       mutateResourceKey: concurrentProviders.mutateResourceKey,
       deleteResourceKey: concurrentProviders.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {},
     });
 
@@ -271,6 +276,7 @@ describe("concurrent resource writes", () => {
       mutateResourceKey: concurrentProviders.mutateResourceKey,
       deleteResourceKey: concurrentProviders.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {},
     });
 
@@ -301,6 +307,7 @@ describe("concurrent resource writes", () => {
       mutateResourceKey: concurrentProviders.mutateResourceKey,
       deleteResourceKey: concurrentProviders.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {},
     });
 
@@ -621,6 +628,10 @@ describe("createScopeResourceRegistry — static resources", () => {
     // reaction to `contentUpdated` (FIX-843).
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith("doc", "updated", undefined, { contentWrite: true });
+    // A file is content too, and is heard the same way.
+    onChange.mockClear();
+    await ref.writeFile({ bytes: new Uint8Array([1]), mediaType: "image/png" });
+    expect(onChange.mock.calls).toEqual([["doc", "updated", undefined, { contentWrite: true }]]);
   });
 
   it("writeContent throws for read-only resources", async () => {
@@ -900,6 +911,7 @@ describe("delta-verb refusal against a rewriting schema (FIX-1269)", () => {
       persistResourceContentKey: async (key, value) => {
         content[key] = value;
       },
+      ...noFiles,
       deleteResourceContentKey: async (key) => {
         delete content[key];
       },
@@ -961,7 +973,7 @@ describe("delta-verb refusal against a rewriting schema (FIX-1269)", () => {
   describe.each(HANDLE_KINDS)("on a %s", (kind) => {
     it("refuses without writing when the schema fills a default the row lacks", async () => {
       const onChange = vi.fn();
-      // The legacy-row case (BP-030): `tier` joined the schema after this row
+      // An older row of the app's schema: `tier` joined the schema after this row
       // was written, so every parse of it adds the field back.
       const schema = z.object({ tier: z.string().default("free") }).passthrough();
       const { providers, ref, key } = await seedRefOfKind(
@@ -1306,6 +1318,7 @@ describe("createScopeResourceRegistry — collections", () => {
       mutateResourceKey: providers.mutateResourceKey,
       deleteResourceKey: providers.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {}
     });
 
@@ -1350,6 +1363,7 @@ describe("createScopeResourceRegistry — collections", () => {
       mutateResourceKey: providers.mutateResourceKey,
       deleteResourceKey: providers.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {}
     });
 
@@ -1545,6 +1559,7 @@ describe("createScopeResourceRegistry — lifecycle hooks", () => {
       mutateResourceKey: providers.mutateResourceKey,
       deleteResourceKey: providers.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {},
       onResourceChanged: onChange
     });
@@ -1590,6 +1605,7 @@ describe("createScopeResourceRegistry — lifecycle hooks", () => {
       mutateResourceKey: providers.mutateResourceKey,
       deleteResourceKey: providers.deleteResourceKey,
       persistResourceContentKey: async () => {},
+      ...noFiles,
       deleteResourceContentKey: async () => {},
       onResourceChanged: onChange
     });

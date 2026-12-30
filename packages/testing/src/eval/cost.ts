@@ -5,54 +5,31 @@
  * the cost of a judge call without the benchmark engine importing the eval scorer
  * and the scorer importing the benchmark engine — i.e. no import cycle.
  *
- * Pricing is approximate and benchmark-scoped: it exists to keep a running cost
- * estimate so a `maxCostUsd` budget guard can trip. Unknown models estimate to 0
- * rather than throwing, so an unpriced model never blocks a run.
+ * Prices come from core's `modelPricingEstimator`, the one estimator every cost
+ * figure in the framework reads: prompt and completion at their rates, cached
+ * prompt tokens at the cache read and cache write rates. This keeps a running
+ * estimate so a `maxCostUsd` budget guard can trip. Unknown models estimate to
+ * 0 rather than throwing, so an unpriced model never blocks a run.
  */
+import { findModelEntry, modelPricingEstimator } from "@flow-state-dev/core";
 import type { GeneratorModelUsage } from "@flow-state-dev/core/types";
 
-/** USD-per-1M-token rates for a model family. */
-interface ModelPrice {
-  /** Input/prompt tokens, USD per 1M. */
-  inputPer1M: number;
-  /** Output/completion tokens, USD per 1M. */
-  outputPer1M: number;
-}
+const estimator = modelPricingEstimator();
 
 /**
- * Substring-keyed price table (most-specific first). The first entry whose key
- * is a substring of the model id wins. Approximate; benchmark-scoped.
- */
-const PRICE_TABLE: Array<{ key: string; price: ModelPrice }> = [
-  { key: "gpt-6-luna", price: { inputPer1M: 0.1, outputPer1M: 0.5 } },
-  { key: "gpt-6.1-sol", price: { inputPer1M: 2.0, outputPer1M: 10.0 } },
-  { key: "gpt-6-sol", price: { inputPer1M: 2.0, outputPer1M: 10.0 } },
-  { key: "gpt-6-astra", price: { inputPer1M: 10.0, outputPer1M: 50.0 } },
-  { key: "claude-opus-5-5", price: { inputPer1M: 4.0, outputPer1M: 20.0 } },
-  { key: "claude-opus-5.5", price: { inputPer1M: 4.0, outputPer1M: 20.0 } },
-  { key: "claude-haiku-5-5", price: { inputPer1M: 0.1, outputPer1M: 0.5 } },
-  { key: "claude-haiku-5.5", price: { inputPer1M: 0.1, outputPer1M: 0.5 } },
-  { key: "claude-sonnet-5-5", price: { inputPer1M: 2.0, outputPer1M: 10.0 } },
-  { key: "claude-sonnet-5.5", price: { inputPer1M: 2.0, outputPer1M: 10.0 } },
-  { key: "gpt-5.4-mini", price: { inputPer1M: 0.2, outputPer1M: 0.8 } },
-  { key: "claude-haiku-4-5", price: { inputPer1M: 0.8, outputPer1M: 4.0 } },
-  { key: "claude-haiku", price: { inputPer1M: 0.8, outputPer1M: 4.0 } },
-  { key: "claude-sonnet-4-6", price: { inputPer1M: 3.0, outputPer1M: 15.0 } },
-  { key: "claude-sonnet", price: { inputPer1M: 3.0, outputPer1M: 15.0 } }
-];
-
-/**
- * Whether a model id matches an entry in the pricing table. Used to warn when a
- * cost budget is set but a model's spend would estimate to 0 (and so never trip
- * the budget).
+ * Whether core's model table prices a model id. Used to warn when a cost
+ * budget is set but a model's spend would estimate to 0 (and so never trip the
+ * budget).
  */
 export function isModelPriced(modelId: string): boolean {
-  return PRICE_TABLE.some((row) => modelId.includes(row.key));
+  return findModelEntry(modelId)?.pricing !== undefined;
 }
 
 /**
- * Estimates the USD cost of one generation from its token usage. Returns 0 for
- * unpriced models or when usage is absent — never throws.
+ * Estimates the USD cost of one generation from its token usage with core's
+ * `modelPricingEstimator`, so cache reads and writes are priced at cache rates.
+ * Absent cache counts read as 0. Returns 0 for unpriced models or when usage
+ * is absent — never throws.
  */
 export function estimateCostUsd(
   modelId: string,
@@ -62,21 +39,23 @@ export function estimateCostUsd(
     return 0;
   }
 
-  const entry = PRICE_TABLE.find((row) => modelId.includes(row.key));
-  if (entry === undefined) {
-    return 0;
-  }
-
-  return (
-    (usage.promptTokens / 1_000_000) * entry.price.inputPer1M +
-    (usage.completionTokens / 1_000_000) * entry.price.outputPer1M
+  return estimator.estimate(
+    {
+      prompt: usage.promptTokens,
+      completion: usage.completionTokens,
+      total: usage.totalTokens,
+      cacheReadTokens: usage.cacheReadInputTokens ?? 0,
+      cacheCreationTokens: usage.cacheCreationInputTokens ?? 0,
+    },
+    modelId
   );
 }
 
 /**
  * Best-effort cost estimate for a run: sums `modelUsage` across the emitted
- * `block_trace` items. Returns 0 when trace observability is off (no
- * `modelUsage` present), keeping cost a non-blocking estimate.
+ * `block_trace` items, cache tokens included. Returns 0 when trace
+ * observability is off (no `modelUsage` present), keeping cost a non-blocking
+ * estimate.
  */
 export function sumCostFromItems(items: readonly unknown[]): number {
   let total = 0;
@@ -88,10 +67,19 @@ export function sumCostFromItems(items: readonly unknown[]): number {
         promptTokens: number;
         completionTokens: number;
         totalTokens: number;
+        cacheReadTokens?: number;
+        cacheCreationTokens?: number;
       };
     };
     if (trace.type === "block_trace" && trace.modelUsage !== undefined) {
-      total += estimateCostUsd(trace.modelUsage.model, trace.modelUsage);
+      const usage = trace.modelUsage;
+      total += estimateCostUsd(usage.model, {
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        totalTokens: usage.totalTokens,
+        cacheReadInputTokens: usage.cacheReadTokens,
+        cacheCreationInputTokens: usage.cacheCreationTokens,
+      });
     }
   }
   return total;

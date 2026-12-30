@@ -1,0 +1,86 @@
+<svg viewBox="0 0 940 346" role="img" aria-label="Today a kit owns one folder through directory, its reader lists that folder, a stray file stops the app, and no other folder is read. After, a slot names a files pattern with a reader and an optional required flag; one walk per scope reads the scope root and its enabled plugins, the folder scope winning a shared key; the host&#x27;s readers of FIX-3165&#x27;s trust.json answer whether each root is trusted or enabled; and a stray file becomes a grouped line in the install report while required fills and reader errors still stop the install."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gonebox{ fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .compbox{ fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .outbox { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .plain  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+    .c-prose{ fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="346"/>
+
+  <g id="today">
+    <rect class="ask" x="16" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">TODAY</text>
+    <text class="t-q" x="32" y="52">One kit, one folder, listed by hand</text>
+    <rect class="plain" x="16" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="93">KIT</text>
+    <text class="t-b" x="32" y="110">defineKit({ directory: { path, read } })</text>
+    <text class="t-s" x="32" y="125">the kit owns exactly one folder</text>
+    <rect class="gonebox" x="16" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="159">READER</text>
+    <text class="t-b" x="32" y="176">read(folder) lists and claims the folder</text>
+    <text class="t-s" x="32" y="191">a walk of its own, one per convention</text>
+    <rect class="gonebox" x="16" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="225">A STRAY FILE</text>
+    <text class="t-b" x="32" y="242">unclaimed() stops the app</text>
+    <text class="t-s" x="32" y="257">a typo in a name is a failed start</text>
+    <rect class="plain" x="16" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="291">OTHER FOLDERS</text>
+    <text class="t-b" x="32" y="308">not read</text>
+    <text class="t-s" x="32" y="323">a second folder means copy and merge</text>
+  </g>
+
+  <g id="after">
+    <rect class="ask" x="478" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="494" y="32">AFTER</text>
+    <text class="t-q" x="494" y="52">Every slot, filled from every scope</text>
+    <rect class="inbox" x="478" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="93">SLOT</text>
+    <text class="t-b" x="494" y="110">slot.keyed(schema, { files, read, required })</text>
+    <text class="t-s" x="494" y="125">a pattern, matched under every allowed root</text>
+    <rect class="inbox" x="478" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="159">ONE WALK PER SCOPE</text>
+    <text class="t-b" x="494" y="176">the scope root and its enabled plugins/*</text>
+    <text class="t-s" x="494" y="191">user first, folder last; the folder wins a key</text>
+    <rect class="compbox" x="478" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-acc" x="494" y="225">THE GATE, FROM THE HOST</text>
+    <text class="t-b" x="494" y="242">trusted? enabled? asked once per root</text>
+    <text class="t-s" x="494" y="257">FIX-3165's trust.json; the hash add recorded</text>
+    <rect class="inbox" x="478" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="291">THE INSTALL REPORT</text>
+    <text class="t-b" x="494" y="308">a stray file is a line, grouped with a count</text>
+    <text class="t-s" x="494" y="323">required fills and reader errors still stop it</text>
+  </g>
+</svg>

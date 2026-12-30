@@ -4,7 +4,6 @@ import type {
   ContainerItem,
   DataItem,
   MessageItem,
-  OutputItem,
   ToolOutputItem,
 } from "@flow-state-dev/core/items";
 import { useContainerItems } from "@flow-state-dev/react";
@@ -24,9 +23,14 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Markdown from "react-markdown";
 import { useSessionItems } from "./session-items-context";
+import { EntryMarkdown } from "./entry-markdown";
 import { Shimmer } from "./shimmer";
+import {
+  extractToolCallSummary,
+  formatToolName,
+  type ToolCallSummary,
+} from "./tool-summaries";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -66,68 +70,8 @@ type DebateTurnPending = {
   stance: string;
 };
 
-type ToolCall = {
-  name: string;
-  query?: string;
-  /** Summarized output — first few result titles/URLs for search, truncated text for others. */
-  resultSummary?: string[];
-};
-
 type StepStatus = "complete" | "active" | "pending";
 
-/** Converts camelCase / kebab-case tool names to Title Case for display. */
-function formatToolName(name: string): string {
-  return name
-    .replace(/[-_]/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/** Extract a compact ToolCall record from a ToolOutputItem. */
-function toolCallFromOutput(tool: ToolOutputItem): ToolCall {
-  let query: string | undefined;
-  let resultSummary: string[] | undefined;
-  try {
-    const args = JSON.parse(tool.toolCall.arguments);
-    query = typeof args.query === "string" ? args.query : undefined;
-  } catch {
-    /* ignore */
-  }
-  try {
-    const out = tool.output;
-    if (typeof out === "string") {
-      const first = out.split("\n")[0]!.trim();
-      if (first) resultSummary = [first.slice(0, 120)];
-    } else if (Array.isArray(out)) {
-      resultSummary = out
-        .slice(0, 5)
-        .map((r: any) => {
-          if (typeof r === "string") return r.slice(0, 120);
-          const title = r.title ?? r.name ?? r.url ?? "";
-          const url = r.url ? ` — ${new URL(r.url).hostname}` : "";
-          return `${title}${url}`.slice(0, 120);
-        })
-        .filter(Boolean);
-    } else if (out && typeof out === "object") {
-      const results =
-        (out as any).results ?? (out as any).items ?? (out as any).data;
-      if (Array.isArray(results)) {
-        resultSummary = results
-          .slice(0, 5)
-          .map((r: any) => {
-            if (typeof r === "string") return r.slice(0, 120);
-            const title = r.title ?? r.name ?? r.url ?? "";
-            const url = r.url ? ` — ${new URL(r.url).hostname}` : "";
-            return `${title}${url}`.slice(0, 120);
-          })
-          .filter(Boolean);
-      }
-    }
-  } catch {
-    /* ignore parse errors */
-  }
-  return { name: tool.toolCall.name, query, resultSummary };
-}
 
 // ---------------------------------------------------------------------------
 // Main component
@@ -143,7 +87,7 @@ export function Debate({ item }: { item: ContainerItem }) {
   const allItems = useSessionItems();
   const { items: ownedItems } = useContainerItems(item, allItems);
 
-  const requestId = (item as OutputItem & { requestId?: string }).requestId;
+  const requestId = item.requestId;
 
   // Owned items are the canonical source; the request-id fallback exists
   // for the same reason it does on `evented-actors` — ownership doesn't
@@ -160,7 +104,7 @@ export function Debate({ item }: { item: ContainerItem }) {
     return allItems.filter(
       (i) =>
         requestId &&
-        (i as OutputItem & { requestId?: string }).requestId === requestId,
+        i.requestId === requestId,
     );
   }, [ownedItems, allItems, requestId]);
 
@@ -194,17 +138,17 @@ export function Debate({ item }: { item: ContainerItem }) {
     // researching..." row.
     //
     // Critically, debaters / judge / synthesizer in the same pattern
-    // can also have tools (kitchen-sink wires `uses` on every default
+    // can also have tools (testbed wires `uses` on every default
     // sub-block). Filtering by `agentName` keeps the research panel
     // tied to the moderator instead of attributing every nearby tool
     // call to it.
-    const toolsByRound = new Map<number, ToolCall[]>();
-    let pending: ToolCall[] = [];
+    const toolsByRound = new Map<number, ToolCallSummary[]>();
+    let pending: ToolCallSummary[] = [];
     for (const i of scopedItems) {
       if (i.type === "tool_output") {
         const tool = i as ToolOutputItem;
         if (tool.agentName && tool.agentName.endsWith("-moderator")) {
-          pending.push(toolCallFromOutput(tool));
+          pending.push(extractToolCallSummary(tool));
         }
         continue;
       }
@@ -386,7 +330,7 @@ export function Debate({ item }: { item: ContainerItem }) {
       status: StepStatus;
       turns: DebateTurn[];
       decision: DebateDecision | null;
-      tools: ToolCall[];
+      tools: ToolCallSummary[];
       inFlight: DebateTurnPending | null;
       verdict: DebateVerdict | null;
     };
@@ -813,9 +757,9 @@ function CollapsibleMarkdown({ label, text }: { label: string; text: string }) {
  * Compact research timeline showing tool calls the moderator made when
  * opening a round. Grouped by tool name; each group is collapsible.
  */
-function ResearchTimeline({ calls }: { calls: ToolCall[] }) {
+function ResearchTimeline({ calls }: { calls: ToolCallSummary[] }) {
   const groups = useMemo(() => {
-    const map = new Map<string, ToolCall[]>();
+    const map = new Map<string, ToolCallSummary[]>();
     for (const c of calls) {
       const arr = map.get(c.name) ?? [];
       arr.push(c);
@@ -872,7 +816,7 @@ function ResearchTimeline({ calls }: { calls: ToolCall[] }) {
   );
 }
 
-function ResearchCallItem({ call }: { call: ToolCall }) {
+function ResearchCallItem({ call }: { call: ToolCallSummary }) {
   const label = call.query ?? call.name;
   const hasResults = call.resultSummary && call.resultSummary.length > 0;
   if (!hasResults) {
@@ -936,41 +880,6 @@ function VerdictItem({ verdict }: { verdict: DebateVerdict }) {
           <EntryMarkdown text={verdict.reasoning} />
         </div>
       </details>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Markdown
-// ---------------------------------------------------------------------------
-
-const headingComponent = ({ children }: { children?: React.ReactNode }) => (
-  <p className="font-semibold">{children}</p>
-);
-
-function EntryMarkdown({ text }: { text: string }) {
-  return (
-    <div
-      className={cn(
-        "prose-none text-xs leading-snug text-muted-foreground",
-        "[&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:my-0.5",
-        "[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs",
-        "[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2",
-        "[&_blockquote]:border-l-2 [&_blockquote]:border-muted-foreground/30 [&_blockquote]:pl-2 [&_blockquote]:italic",
-      )}
-    >
-      <Markdown
-        components={{
-          h1: headingComponent,
-          h2: headingComponent,
-          h3: headingComponent,
-          h4: headingComponent,
-          h5: headingComponent,
-          h6: headingComponent,
-        }}
-      >
-        {text}
-      </Markdown>
     </div>
   );
 }

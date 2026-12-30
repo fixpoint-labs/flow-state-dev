@@ -161,9 +161,7 @@ describe("resume — a throwing onBackgroundWork hook (FIX-1095)", () => {
         host,
         registry,
         stores,
-        durabilityProvider: watchedProvider,
-        seams: {} as never,
-        requestContext: {} as never
+        durabilityProvider: watchedProvider
       }
     );
 

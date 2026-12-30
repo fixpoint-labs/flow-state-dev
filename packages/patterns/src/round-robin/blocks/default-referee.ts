@@ -7,6 +7,7 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
@@ -16,10 +17,7 @@ import {
   roundRobinStateSchema,
   type RoundRobinContributionsState,
 } from "../schemas";
-
-export type RefereeInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
+import { overallInstructions } from "../../shared/overall-instructions";
 
 export interface CreateRefereeOptions {
   name: string;
@@ -28,7 +26,7 @@ export interface CreateRefereeOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: RefereeInstructions;
+  instructions?: InstructionsSlot<any>;
   itemVisibility?: ItemVisibility;
   /** Accessor key used in the block's `resources:` map. Defaults to
    *  `"contributions"`. See `createInitContributions` for rationale. */
@@ -49,14 +47,7 @@ export function createReferee(opts: CreateRefereeOptions) {
     ...(opts.uses ? { uses: opts.uses } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     prompt: async (input, ctx) => {
-      const resolved = opts.instructions
-        ? typeof opts.instructions === "function"
-          ? await opts.instructions(input, ctx)
-          : opts.instructions
-        : null;
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(opts.instructions, input, ctx);
       return [
         "You are auditing a multi-agent debate for argument quality. Read",
         "the round's contributions and flag specific cases where a",

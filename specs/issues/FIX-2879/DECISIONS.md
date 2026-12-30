@@ -117,7 +117,7 @@ be stale or empty, and so wider than the person's.
   as an open-only field does ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/5607#discussion_r4667849231)).
   `plan`, when given, must parse as a boolean, or the whole request is refused the same way; it is stored but inert until FIX-2599, and `claude-code-plan` stays the plan-mode boundary. The model is checked again at claim (FIX-2878's rule); the picker is never trusted.
   FIX-2598 reads the same view.
-- **The one instruction** comes from the harness kit's capability, beside `READINESS_GUIDANCE`
+- **The one instruction** comes from the harness kit's mixin, beside `READINESS_GUIDANCE`
   and FIX-2877's default-coder line, and names the pick [D3](#d3)'s order resolves for this
   session, read for each turn. It is built from the server's label for the harness id, never from
   the stored string. It says: a coding task runs on that coder; don't ask which, and don't pick

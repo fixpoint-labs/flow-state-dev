@@ -155,4 +155,4 @@ A diff that changes a prompt, a schema, a commit projection, or a runtime output
 - No behavior change; no new participant; no commit-projection change.
 - No Agent-primitive adoption (`defineAgent`/`materializeAgent`) — that was deliberately ruled out for this deterministic flow.
 - No flow separation (portfolio → own flow) — the next step; it will reshape modules/resources.
-- No resource reorg or capability/formatter rework — separate later threads.
+- No resource reorg or mixin/formatter rework — separate later threads.

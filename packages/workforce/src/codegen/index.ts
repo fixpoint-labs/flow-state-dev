@@ -24,7 +24,6 @@
  */
 
 export {
-  CODE_SLOTS,
   WorkforceCodeError,
   discoverWorkforceCode,
   type CodeSlot,
@@ -36,18 +35,13 @@ export {
 export { type DiscoveredResourceModule } from "./discover-resource-modules";
 
 export {
-  BLOCKS_SLOT,
-  WORKER_BLOCK_SLOT_PATTERNS,
-  discoverWorkerBlocks,
   type DiscoveredWorkerBlock,
   type WorkerBlockDiscovery,
 } from "./discover-worker-blocks";
 
 export {
-  PACKAGE_BLOCK_SLOT_PATTERNS,
-  discoverPackageBlocks,
   type DiscoveredPackageBlock,
   type PackageBlockDiscovery,
 } from "./discover-package-blocks";
 
-export { GENERATED_FILE_NAME, renderWorkforceCode } from "./render";
+export { renderWorkforceCode } from "./render";

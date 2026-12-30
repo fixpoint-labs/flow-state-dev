@@ -164,7 +164,7 @@ Each point is something a reader can see, tied to `handleTicket`.
 - A **board** is not a sequencer: a sequencer's steps are fixed when you write the chain (or chosen by a router), and run inside one request; a board's tasks are rows that exist after the request is gone. For work that outlives the request, use a board or background work. `old-sc:15`. [page: one sentence; the neighbouring concept is Tasks and boards / Background work, linked by slug]
 - A **generator** that calls tools lets the model choose at run time which blocks run and how many times; in a sequencer or router, your code makes that choice. `old-blocks:124` ("Any block or sequence of blocks can be used as a tool"). [page: one sentence, link to Generators and tools; per "Say a thing once" skip if the Blocks page carries it]
 - A **flow** exposes a block as an action; a sequencer is the usual block to expose. `hc:78-91`. [page: one clause, link]
-- A **capability** or **kit** is not a way to join steps; a sequencer is. [verify: do not state; no fact sheet source. Drop.]
+- A **mixin** or **kit** is not a way to join steps; a sequencer is. [verify: do not state; no fact sheet source. Drop.]
 - Do not write "If you know" for this page unless the page plan calls for it: no existing page or doc comment claims a clash with an industry word here. [Plan note.] (Old overview line `old-ov:7`, "Most frameworks force a choice: Agent or Workflow", is positioning, not a behaviour; leave it.)
 
 ## 10. Stored parts: four questions each

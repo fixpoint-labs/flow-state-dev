@@ -14,7 +14,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { workerConfigSchema } from "../src/worker-config";
 import { workerDoor } from "./worker-door";
 import type { FlowInstance, InitialSkill } from "@flow-state-dev/core/types";
@@ -31,6 +31,7 @@ import {
 } from "../src/worker-default-layer";
 import { workerDate as rootWorkerDate } from "../src/index";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -48,7 +49,7 @@ function refusalOf(manifests: WorkerManifest[]): string {
   try {
     mintWorkers(manifests, { workerFlows: {} });
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }
@@ -174,8 +175,8 @@ describe("the date block", () => {
     expect(formatWorkerDate(now, "America/Los_Angeles")).toContain("Wednesday");
   });
 
-  it("joins a line an app's capability writes under `date`, inside the same block", async () => {
-    const userZone = defineCapability({
+  it("joins a line an app's mixin writes under `date`, inside the same block", async () => {
+    const userZone = defineMixin({
       name: "user-time-zone",
       presets: { defaults: { context: () => ({ date: "MARKER-APP-DATE-LINE" }) } },
     });
@@ -248,7 +249,7 @@ describe("the skills index", () => {
     expect(activated(runtime)).toEqual([]);
   });
 
-  // BP-030: a config written before the default flipped keeps what it set.
+  // A value the worker's file sets wins over `defaults`.
   it("keeps a worker's own `skills.activateTool: false`, whatever `defaults` says", async () => {
     const [worker] = hire([
       record({ id: "qa.tester", declared: { skills: { activateTool: false } }, body: "You test.", skills: [writeRegression] }),
@@ -350,13 +351,14 @@ describe("`defaults` in a worker's config", () => {
           workerPackages: z.array(z.any()).optional(),
           workerId: z.string().optional(),
           delegates: z.array(z.string()).default([]),
+          delegatesExcept: z.array(z.string()).optional(),
         }),
       );
       let message = "";
       try {
         hire([onCustom({})], { "request-triage": flow as never });
       } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
+        message = errorText(error);
       }
       expect(message).toContain('worker flow "request-triage"');
       expect(message).toContain("doesn't accept `defaults`");

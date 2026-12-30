@@ -10,11 +10,8 @@
 
 import { VoiceError } from "@flow-state-dev/core";
 
-const ALLOWED = ["mp3", "opus", "aac", "flac", "wav", "pcm"] as const;
-
-type OpenAIResponseFormat = (typeof ALLOWED)[number];
-
-const MIME: Record<OpenAIResponseFormat, string> = {
+/** MIME media type per OpenAI response format; its keys are the formats OpenAI TTS takes. */
+export const MEDIA_TYPES = {
   mp3: "audio/mpeg",
   opus: "audio/ogg; codecs=opus",
   aac: "audio/aac",
@@ -22,7 +19,9 @@ const MIME: Record<OpenAIResponseFormat, string> = {
   wav: "audio/wav",
   // OpenAI's PCM output is 24 kHz 16-bit little-endian mono.
   pcm: "audio/pcm;rate=24000",
-};
+} as const;
+
+type OpenAIResponseFormat = keyof typeof MEDIA_TYPES;
 
 /**
  * Validates and normalizes a caller-supplied output format. Returns `"mp3"`
@@ -31,17 +30,12 @@ const MIME: Record<OpenAIResponseFormat, string> = {
  */
 export function mapOutputFormat(format: string | undefined): OpenAIResponseFormat {
   if (format === undefined) return "mp3";
-  if ((ALLOWED as readonly string[]).includes(format)) {
+  if (Object.hasOwn(MEDIA_TYPES, format)) {
     return format as OpenAIResponseFormat;
   }
   throw new VoiceError({
     kind: "format_unsupported",
     provider: "openai",
-    message: `outputFormat "${format}" is not supported by OpenAI TTS. Allowed: ${ALLOWED.join(", ")}.`,
+    message: `outputFormat "${format}" is not supported by OpenAI TTS. Allowed: ${Object.keys(MEDIA_TYPES).join(", ")}.`,
   });
-}
-
-/** MIME media type for an OpenAI response format. */
-export function mediaTypeForFormat(format: OpenAIResponseFormat): string {
-  return MIME[format];
 }

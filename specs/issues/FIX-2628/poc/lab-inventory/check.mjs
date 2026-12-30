@@ -46,12 +46,12 @@ const FATES = {
   WORK_PROJECT_STATE_KEY: "project",
   WORKER_ID_STATE_KEY: "adapter",
   // host.mts
-  consultSessionsCapability: "install",
+  consultSessionsMixin: "install",
   createWorkerInstallation: "install",
   defineAgentWorkerFlow: "install",
   defineCoordinatorFlow: "install",
   hireWorkforce: "install",
-  projectSourceCapability: "project",
+  projectSourceMixin: "project",
   projectWorkspace: "project",
   readWorkforce: "install",
   // workforce/flows/projects.mts
@@ -63,7 +63,7 @@ const FATES = {
   messageReceivedEntry: "install",
   messageReceivedSchema: "install",
   projectChecks: "project",
-  projectWorkspaceCapability: "project",
+  projectWorkspaceMixin: "project",
   startOwedSteerTurn: "install",
   steerTurnEntry: "install",
   workerConfigSchema: "install",

@@ -11,7 +11,8 @@ import { describe, expect, it } from "vitest";
 import { defineFlow, generator, handler } from "@flow-state-dev/core";
 import { createFlowRegistry } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { defineSessionBoard, ROSTER_FLOW, workerFlow, type WorkerInstallation } from "../src/index";
+import { ROSTER_FLOW, workerFlow, type WorkerInstallation } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { createWorkerInstallation } from "../src/workers/installation";
 import { hireWorkforce } from "../src/workers/register";
 import { workerConfigSchema } from "../src/worker-config";
@@ -139,14 +140,14 @@ describe("hireWorkforce", () => {
   // it again after a crash or a lost dispatch (FIX-2240). A flow that offers
   // the tool with no pass would send each message once and lose the rest, so
   // the hire refuses it (FIX-2271).
-  it("refuses a worker flow that offers sendMessage with no dispatch pass, naming it, and hires it once it mounts the board's entries", () => {
+  it("refuses a worker flow that offers tell with no dispatch pass, naming it, and hires it once it mounts the board's entries", () => {
     const hire = (withPass: boolean) => {
       let flows: Record<string, unknown> = {};
       const made = createWorkerInstallation({
         standardWorkers: [{ id: "desk.ok", declared: { flow: "research" }, body: "Fine." }],
         workerFlows: () => flows as never
       });
-      const board = defineSessionBoard({ installation: made, flowKind: "chatty" });
+      const board = defineWorkerTaskBoard({ installation: made, flowKind: "chatty" });
       const turn = generator({ name: "chatty-answer", model: "openai/gpt-6-luna", inputSchema: door, prompt: "Answer.", user: (input: { message: string }) => input.message, uses: [board.messages] });
       const chatty = defineFlow({
         kind: "chatty",
@@ -154,12 +155,12 @@ describe("hireWorkforce", () => {
         session: { ...made.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
         resources: { ...made.resources, ...board.resources },
         actions: { respond: { userMessage: (i: { message: string }) => i.message, block: turn }, ...(withPass ? board.actions : {}) },
-        internal: { actions: withPass ? board.entries(turn) : hearsMessages(made, "chatty") }
+        internal: { actions: withPass ? board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) : hearsMessages(made, "chatty") }
       } as never);
       flows = { research: researchFlow(made), chatty: withPass ? { flow: chatty, roles: ["manager"] } : chatty };
       return () => hireWorkforce(made);
     };
-    expect(hire(false)).toThrow(/refused 1 worker flow[\s\S]*worker flow "chatty" offers "sendMessage" but has no "dispatch" pass[\s\S]*board\.entries\(turn\)/);
+    expect(hire(false)).toThrow(/refused 1 worker flow[\s\S]*worker flow "chatty" offers "tell" but has no "dispatch" pass[\s\S]*board\.entries\(turn\)/);
     expect(hire(true)).not.toThrow();
   });
 
@@ -173,7 +174,7 @@ describe("hireWorkforce", () => {
       standardWorkers: [{ id: "desk.ok", declared: { flow: "research" }, body: "Fine." }],
       workerFlows: () => flows as never
     });
-    const board = defineSessionBoard({ installation: made, flowKind: "manages" });
+    const board = defineWorkerTaskBoard({ installation: made, flowKind: "manages" });
     const turn = generator({ name: "manages-answer", model: "openai/gpt-6-luna", inputSchema: door, prompt: "Answer.", user: (input: { message: string }) => input.message, uses: [board.messages] });
     const manages = defineFlow({
       kind: "manages",
@@ -181,7 +182,7 @@ describe("hireWorkforce", () => {
       session: { ...made.session(undefined), serverOwned: [...board.serverOwned] },
       resources: { ...made.resources, ...board.resources },
       actions: { respond: { userMessage: (i: { message: string }) => i.message, block: turn }, ...board.actions },
-      internal: { actions: board.entries(turn) }
+      internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) }
     } as never);
     flows = { research: researchFlow(made), manages: { flow: manages, roles: ["manager"] } };
     expect(() => hireWorkforce(made)).not.toThrow();

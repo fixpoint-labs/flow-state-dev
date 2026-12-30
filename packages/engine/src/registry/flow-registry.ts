@@ -28,8 +28,8 @@
  * resource schemas, are validated against every other already-registered
  * flow's declarations. Resources are compared by name: two declarations meet
  * when one's storage key or pattern can reach the other's. Session scope is
- * checked because a flow reaches another flow's session copy of any
- * definition it declares, so one name must mean one shape.
+ * checked because a flow reaches any definition it declares in another
+ * flow's session, so one name must mean one shape.
  * The state schemas compared are the flow's merged ones (`scopeStateSchema`),
  * so a field a block declares counts, and they are held to the same rule
  * `defineFlow` holds one flow's declarations to: a field two flows type or
@@ -384,7 +384,7 @@ class InMemoryFlowRegistry implements FlowRegistry {
    * reach its own (`patternsReach`), so a collection at `files/*` meets a single
    * resource at `files/a` and a collection at `files/[id]`, since
    * `resolveCollectionKey` resolves both onto the same `ResourceStateStore`
-   * cells. A session copy has no isolation, so every session declaration
+   * cells. A session-scoped resource has no isolation, so every session declaration
    * reaches here.
    *
    * **The overlap it deliberately does NOT catch: same-kind instances with
@@ -584,17 +584,13 @@ function storageRef(
  *     independently of the flow-level flag. An isolated resource is namespaced
  *     by its flow's instance id and therefore cannot collide with another
  *     flow's, so it does not participate.
- *
- * Before this was fixed the resource half read `flow.user.resources` /
- * `flow.org.resources` — maps that no longer exist — so it
- * iterated `undefined` and collected nothing for either scope.
  */
 function collectScopeDeclaration(
   flow: FlowInstance,
   scope: ConflictScope
 ): ScopeDeclaration | undefined {
   // A session's state record belongs to the session's own flow, so only its
-  // resources are compared there; and a session copy has no isolation.
+  // resources are compared there; and a session-scoped resource has no isolation.
   const flowIsolatesScope =
     scope === "session" || (scope === "user" ? flow.isolateUserState : flow.isolateOrgState);
 
@@ -862,10 +858,10 @@ function admitIdentity(
   flowsById: ReadonlyMap<string, FlowInstance>
 ): FlowInstance {
   const declared = (input as { cardinality?: unknown }).cardinality;
-  // A structural singleton with no `id` at all — a hand-built literal from
-  // before ids were required, or a singleton definition handed over in place
-  // of an instance. Its identity is its kind, the same default `defineFlow`
-  // applies, so it is admitted under that id (BP-030). A collection with no id
+  // A structural singleton with no `id` at all — a hand-built literal, or a
+  // singleton definition handed over in place of an instance. Its identity is
+  // its kind, the same default `defineFlow` applies, so it is admitted under
+  // that id. A collection with no id
   // is a blueprint, not an instance, and refuses below; so does an empty or
   // non-string id.
   const singletonWithoutId =
@@ -942,12 +938,11 @@ function admitIdentity(
     });
   }
 
-  // BP-030: an instance written before the config bag existed carries no
-  // `config` at all, and is admitted on the ordinary path rather than the
-  // blueprint branch above — it has an id. The contract every block relies on
-  // is that `ctx.flow.config` is a value and never `undefined`, so the old
-  // shape is normalized here, where the registry already tolerates a missing
-  // `cardinality` for the same reason.
+  // A hand-built instance may carry no `config` at all, and is admitted on the
+  // ordinary path rather than the blueprint branch above — it has an id. The
+  // contract every block relies on is that `ctx.flow.config` is a value and
+  // never `undefined`, so it is filled here, where the registry already fills
+  // a missing `cardinality` for the same reason.
   const needsConfig = (flow as { config?: unknown }).config === undefined;
   if (needsConfig) {
     return { ...flow, cardinality, config: EMPTY_INSTANCE_CONFIG };

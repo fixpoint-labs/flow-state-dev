@@ -99,17 +99,17 @@ describe("fsdev run integration", () => {
     expect(errorEvent).toBeDefined();
   });
 
-  // A run a completion hook failed after the action answered reports the
+  // A run a request-end verdict failed after the action answered reports the
   // failure AND the answer: `output` is what the action returned, not null.
-  it("reports the action's answer on a run a completion hook failed", async () => {
-    const result = await executeRunCommand("throwing", "answerThenHookFails", {
+  it("reports the action's answer on a run a request-end verdict failed", async () => {
+    const result = await executeRunCommand("throwing", "answerThenEndFails", {
       input: '{"message": "test"}',
       cwd: fixturesDir,
       stores: createInMemoryStores(),
     });
 
     expect(result.success).toBe(false);
-    expect(result.error!.message).toContain("Intentional completion hook error");
+    expect(result.error!.message).toContain("Intentional request-end verdict");
     expect(result.output).toEqual({ ok: false, error: "already settled" });
     expect(process.exitCode).toBe(1);
     expect(parsedEvents().find((e) => e.type === "error")).toBeDefined();
@@ -750,7 +750,7 @@ describe("fsdev run with fsdev.config.ts", () => {
     const stashes = globalThis as unknown as ConfigStashes;
     expect(stashes.__fsdevTestStores).toBeDefined();
     // The run's session landed in the registry the config's adapter resolved —
-    // the in-miniature form of "CLI runs appear in the app's .fsdev/data".
+    // the in-miniature form of "CLI runs appear in the app's own data".
     const persisted = await stashes.__fsdevTestStores!.session.get("shared-sess");
     expect(persisted).toBeDefined();
   });

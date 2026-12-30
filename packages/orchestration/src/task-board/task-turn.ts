@@ -1,4 +1,3 @@
-// FIX-1817; BP-031; FIX-1816 BR-5a, FIX-1817 S1.
 /**
  * The one test of whether a turn is a task turn: a turn the receiving gate
  * serves, working the row a dispatch claimed.

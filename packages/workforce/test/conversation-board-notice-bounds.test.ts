@@ -146,7 +146,7 @@ describe("more notices than may wait on a conversation", () => {
       // notices: two wait, and the third is refused.
       afterModelCall: async (blockName) => {
         if (blockName !== "coordinator-judgment" || ++calls !== 1) return;
-        await until(async () => (await host.rows("alice")).filter((row) => row.status === "completed").length === 3);
+        await until(async () => (await host.rows("alice")).filter((row) => row.status === "done").length === 3);
         await sleep(200);
         waitingWhenHeld = (await noticeRequests(host, conv)).length;
       }

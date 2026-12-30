@@ -4,7 +4,7 @@
  * fills its container with the same nav + workspace + detail layout the
  * standalone `fsdev dev` shell renders.
  *
- * Embedded hosts (kitchen-sink, custom apps) typically pass
+ * Embedded hosts (testbed, custom apps) typically pass
  * `userIdControl="host"` so the panel doesn't expose its own userId editor.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,8 +37,8 @@ import { ActionBar } from "./components/workspace/action-bar";
 import { LiveSwitch } from "./components/workspace/live-switch";
 import { SessionContextPanel } from "./components/detail/session-context";
 import { TokenUsageSummary } from "./components/detail/token-usage-summary";
-import { ItemDetail } from "./components/detail/item-detail";
 import { FlowStateMark } from "./components/shared/flow-state-mark";
+import { StorageSizeReadout } from "./components/shared/storage-size";
 import { shortSessionId } from "./lib/utils";
 import { DEVTOOL_THEMES, THEME_ATTRIBUTE, useDevtoolTheme, type DevtoolTheme } from "./hooks/use-devtool-theme";
 
@@ -95,6 +95,8 @@ export type DevToolPanelProps = {
    * `readSessionAddress`). The server's ownership check still decides.
    */
   openSessionId?: string;
+  /** The theme the panel opens in until the viewer picks one in its header. Default `"night"`. */
+  defaultTheme?: DevtoolTheme;
 };
 
 export function DevToolPanel({
@@ -105,6 +107,7 @@ export function DevToolPanel({
   userIdControl = "internal",
   className,
   openSessionId,
+  defaultTheme,
 }: DevToolPanelProps) {
   const initialConfig = useMemo(() => ({ userId, bearerToken }), [userId, bearerToken]);
 
@@ -123,14 +126,14 @@ export function DevToolPanel({
           keyed on the visit — see `workspaceKey`. Debug toggles are the
           operator's preference and outlive every switch, so they stay out here.
         */}
-        <PanelContent className={className} />
+        <PanelContent className={className} defaultTheme={defaultTheme} />
       </DebugProvider>
     </DevToolProvider>
   );
 }
 
-function PanelContent({ className }: { className?: string }) {
-  const [theme, setTheme] = useDevtoolTheme();
+function PanelContent({ className, defaultTheme }: { className?: string; defaultTheme?: DevtoolTheme }) {
+  const [theme, setTheme] = useDevtoolTheme(defaultTheme);
   const {
     config,
     activeFlow,
@@ -144,6 +147,11 @@ function PanelContent({ className }: { className?: string }) {
   const [navExpanded, setNavExpanded] = useState(true);
   const [navWidth, setNavWidth] = useState(NAV_EXPANDED_WIDTH);
   const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH);
+  // In a page narrower than the three columns, as inside another app, the detail column opens narrower, so the stream
+  // isn't squeezed. Once mounted, not in the first render: a server-rendered page doesn't know the width.
+  useEffect(() => {
+    setDetailWidth(Math.min(DETAIL_DEFAULT_WIDTH, Math.max(DETAIL_MIN_WIDTH, window.innerWidth - MAIN_MIN_WIDTH - NAV_EXPANDED_WIDTH)));
+  }, []);
 
   // The session under the selected instance, and nothing else. The panel used
   // to fold in a second, locally-restored "sticky" session, which meant the
@@ -828,6 +836,18 @@ function PanelContent({ className }: { className?: string }) {
   // left behind: the ids come back, the visit does not.
   const workspaceKey = `${activeFlowId ?? "none"}:${effectiveSessionId ?? "none"}:${workspaceToken}`;
 
+  // Which workspace tab is open. Selection from Stream (or a ref badge) jumps
+  // to Trace so inline detail is visible; the Tabs remount with the workspace
+  // key, and a tab recorded under another key reads as Stream.
+  const [tabVisit, setTabVisit] = useState<{ key: string; tab: string }>({ key: "", tab: "stream" });
+  const activeTab = tabVisit.key === workspaceKey ? tabVisit.tab : "stream";
+  const revealSelectionInTrace = useCallback(() => {
+    setTabVisit((prev) => {
+      if (prev.key === workspaceKey && prev.tab === "trace") return prev;
+      return { key: workspaceKey, tab: "trace" };
+    });
+  }, [workspaceKey]);
+
   return (
     <TraceLookupProvider requestGroups={requestGroups}>
     <div className={rootClass} data-fs-theme={THEME_ATTRIBUTE[theme]}>
@@ -857,6 +877,7 @@ function PanelContent({ className }: { className?: string }) {
               {sessionAddressError}
             </p>
           )}
+          <StorageSizeReadout />
           <ThemeToggle theme={theme} onChange={setTheme} />
         </div>
       </header>
@@ -952,11 +973,15 @@ function PanelContent({ className }: { className?: string }) {
           inherits the same gap; if it needs ordering within one identity, it
           needs a fence of its own as well.
         */}
-        <SelectionProvider key={workspaceKey}>
+        <SelectionProvider key={workspaceKey} onSelectOutsideTrace={revealSelectionInTrace}>
         <InventoryProvider sessionId={effectiveSessionId}>
         {/* Main workspace */}
         <main className="flex min-w-0 min-h-0 flex-1 flex-col bg-fs-surface">
-          <Tabs defaultValue="stream" className="flex flex-1 flex-col min-h-0 gap-0">
+          <Tabs
+            value={activeTab}
+            onValueChange={(tab) => setTabVisit({ key: workspaceKey, tab })}
+            className="flex flex-1 flex-col min-h-0 gap-0"
+          >
             <div className="flex min-h-11 select-none items-end justify-between gap-4 border-b border-fs-ink/20 px-[18px]">
               <TabsList>
                 <TabsTrigger value="stream">Stream</TabsTrigger>
@@ -1057,7 +1082,6 @@ function PanelContent({ className }: { className?: string }) {
           <div className="flex-1 divide-y divide-fs-ink/20 [&>*]:px-4 [&>*]:py-3.5">
             <TokenUsageSummary requestGroups={requestGroups} />
             <SessionContextPanel sessionId={effectiveSessionId} refreshKey={stateRefreshKey} />
-            <ItemDetail />
           </div>
         </aside>
         </SelectionProvider>

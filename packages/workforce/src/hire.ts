@@ -35,6 +35,7 @@ import type {
   UserConfig
 } from "@flow-state-dev/core/types";
 import type { DeclaredResources } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import type { ZodTypeAny } from "zod";
 import {
   INSTRUCTIONS_KEY,
@@ -70,16 +71,16 @@ import {
   verifyWorkerReferenceWall
 } from "./worker-references";
 import { heldPackageProblems, resolveHeldPackages } from "./worker-packages";
-import { recordWorkerDescription } from "./worker-description";
 import { CONTRACT_KEYS, undeclaredSettings, workerFlowProblems } from "./worker-flow-contract";
-import { isWorkerFlowBuilder, needsProjectRemoved, type WorkerFlowBuilder } from "./workers/worker-flow";
+import { isWorkerFlowBuilder, needsProjectRemoved, retiredSetting, type RetiredSetting, type WorkerFlowBuilder } from "./workers/worker-flow";
 import { builtInRolesOf, type WorkerRole } from "./worker-roles";
 
 /**
  * The keys the factory itself reads. Everything else is the worker's settings.
  *
  * `name` is the worker's display name, for people only: views read it off the
- * worker's entries, and no worker flow is handed it.
+ * worker's entries, and no worker flow is handed it. `userSession` is the
+ * same: apps read it off the roster, and no flow acts on it.
  *
  * `resources`, `references` and `packages` join them rather than travelling to
  * the worker flow as settings: each is an instruction to THIS step about what to mint
@@ -91,6 +92,7 @@ const RESERVED_KEYS = [
   "flow",
   "description",
   "name",
+  "userSession",
   WORKER_RESOURCES_KEY,
   WORKER_REFERENCES_KEY,
   PACKAGES_KEY
@@ -111,7 +113,7 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * `workerFlow(...)` builder the installation builds on itself.
  *
  * `roles` is what the flow does beside taking a user's message on `respond`:
- * `contributor` (takes tasks on `work`), `manager` (runs its delegation board
+ * `contributor` (takes tasks on `onTaskReceived`), `manager` (runs its delegation board
  * on `dispatch`), `coordinator` (routes messages; the built-in coordinator's).
  * The hire checks each declared role's entries, and refuses a role's piece on
  * a flow that doesn't declare it. Omitted, a flow has no role beyond every
@@ -122,10 +124,11 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * the server. Omitted, none shows.
  *
  * `retiredSettings` names settings the flow no longer takes: a stored worker
- * that set one reads without it, and a hire or an edit naming one is refused.
+ * that set one reads without it, and a hire or an edit naming one is refused
+ * ({@link RetiredSetting} for one whose stored value may still matter).
  *
  * Whether the flow's tasks need a project, and what else they take, is the
- * flow's own: its `work` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
+ * flow's own: its `onTaskReceived` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
  */
 export type WorkerFlowEntry =
   | AnyFlowType
@@ -134,7 +137,7 @@ export type WorkerFlowEntry =
       standardOnly?: boolean;
       roles?: readonly WorkerRole[];
       showSettings?: readonly string[];
-      retiredSettings?: readonly string[];
+      retiredSettings?: readonly (string | RetiredSetting)[];
     }
   | WorkerFlowBuilder;
 
@@ -144,7 +147,7 @@ export type ResolvedWorkerFlow = {
   standardOnly: boolean;
   roles: readonly WorkerRole[];
   showSettings: readonly string[];
-  retiredSettings: readonly string[];
+  retiredSettings: readonly RetiredSetting[];
 };
 
 /**
@@ -163,7 +166,7 @@ export function resolveWorkerFlows(
   const all: Record<string, WorkerFlowEntry> = { [AGENT_FLOW]: builtInAgentWorkerFlow, ...workerFlows };
   const resolved: Record<string, ResolvedWorkerFlow> = {};
   for (const [name, entry] of Object.entries(all)) {
-    // FIX-2894; BP-030: a removed option is refused by name, never ignored.
+    // FIX-2894; BP-034: a removed option is refused by name, never ignored.
     if (typeof entry === "object" && entry !== null && Object.hasOwn(entry, "needsProject")) throw needsProjectRemoved(`Worker flow "${name}"`);
     if (isWorkerFlowBuilder(entry)) {
       throw new Error(
@@ -179,7 +182,7 @@ export function resolveWorkerFlows(
             standardOnly: entry.standardOnly === true,
             roles: entry.roles ?? builtInRolesOf(entry.flow) ?? [],
             showSettings: [...(entry.showSettings ?? [])],
-            retiredSettings: [...(entry.retiredSettings ?? [])]
+            retiredSettings: (entry.retiredSettings ?? []).map(retiredSetting)
           };
   }
   return resolved;
@@ -274,14 +277,6 @@ export function standardOnlyReason(flow: string, defaulted: boolean): string {
   );
 }
 
-/**
- * What {@link hireWorkforce} throws when every refusal came from a worker flow's own
- * minter (its `configSchema`), and none from the framework. The message is
- * the ordinary refusal; the type lets a runtime hire say the caller can
- * correct the settings and try again, which no framework refusal allows.
- */
-export class WorkerFlowRefusedHireError extends Error {}
-
 function hireRefusalMessage(refused: number, total: number, problems: readonly string[]): string {
   return (
     `hireWorkforce refused ${refused} of ${total} worker${total === 1 ? "" : "s"}; ` +
@@ -300,32 +295,11 @@ function hireRefusalMessage(refused: number, total: number, problems: readonly s
  * @returns The reasons, or the whole message when it isn't a hire refusal.
  */
 export function hireRefusalReasons(error: unknown, workerId: string): string[] {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   const [head, ...lines] = message.split("\n  - ");
   if (!head?.startsWith("hireWorkforce refused") || lines.length === 0) return [message];
   const prefix = `worker "${workerId}" — `;
   return lines.map((line) => (line.startsWith(prefix) ? line.slice(prefix.length) : line));
-}
-
-/**
- * What `hireWorkforce` throws for one record whose only fault is a flow it was
- * not passed — the same sentence, built without a hire.
- *
- * The roster's per-row check names a stored worker whose flow is gone before it
- * mints anything, and the boot report it feeds must not change wording because
- * of that. One builder for both is what keeps them saying the same thing.
- *
- * @param manifestId The record's id (a hired worker's address).
- * @param flow The flow it names.
- * @param workerFlows The app's worker flows, as passed to `hireWorkforce`.
- */
-export function missingWorkerFlowRefusal(
-  manifestId: string,
-  flow: string,
-  workerFlows: HireOptions["workerFlows"]
-): string {
-  const available = availableFlows(Object.keys(resolveWorkerFlows(workerFlows)));
-  return hireRefusalMessage(1, 1, [`worker "${manifestId}" — ${missingFlowReason(flow, available)}`]);
 }
 
 export interface HireOptions {
@@ -363,7 +337,7 @@ export interface HireOptions {
    * first match wins; the first two arrive here already collapsed by the
    * generated map, and this step is where the last hop happens.
    *
-   * Per worker and never installed on the worker flow: a flow's capabilities and
+   * Per worker and never installed on the worker flow: a flow's mixins and
    * resources are shared by every worker of it, so one worker's folder installed
    * there would change every sibling. That is why a block here may USE a store
    * the flow has and may not DECLARE one — see
@@ -510,10 +484,6 @@ function settingsOf(manifest: WorkerManifest): Record<string, unknown> {
   return settings;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Why one worker's own block registry cannot be used as written — every reason,
  * or an empty list.
@@ -634,8 +604,6 @@ export function mintWorkers(
   // contribute several reasons — two unresolved grants, two malformed entries —
   // and counting sentences is how `refused 2 of 1 worker` gets printed.
   const refusedWorkers = new Set<string>();
-  // The workers whose one refusal came from their worker flow's own minter.
-  const flowRefusedWorkers = new Set<string>();
   const seen = new Set<string>();
   const workerBlocks = options.workerBlocks ?? {};
   const packageBlocks = options.packageBlocks ?? {};
@@ -951,9 +919,6 @@ export function mintWorkers(
     }
     workerResources = wall.resources;
 
-    // True only while the worker flow's own minter runs, so the catch below can tell
-    // the flow's refusal (its `configSchema`) from a throw after it.
-    let minting = true;
     try {
       // Always a bag, so always admitted. The branch that stood here passed no
       // bag at all for a record that declared nothing — which is admission
@@ -965,7 +930,6 @@ export function mintWorkers(
         config: settings,
         ...(workerResources !== undefined ? { resources: workerResources } : {})
       });
-      minting = false;
 
       // The narrowing is checked on the worker that was BUILT, not on the map it
       // was built from. `defineFlow` merges the blocks' own declarations on top
@@ -1003,15 +967,11 @@ export function mintWorkers(
         continue;
       }
 
-      // Beside the worker, never in its settings: see `worker-description.ts`.
-      const description = manifest.declared.description;
-      if (typeof description === "string") recordWorkerDescription(worker, description);
       workers.push(worker);
     } catch (error) {
       // The flow's own refusal, with the worker's id in front of it. The flow
       // already met the contract, so this is about the worker's own settings.
-      refuse(messageOf(error));
-      if (minting) flowRefusedWorkers.add(manifest.id);
+      refuse(errorText(error));
     }
   }
 
@@ -1030,14 +990,7 @@ export function mintWorkers(
   // which happens in the loop above.
 
   if (problems.length > 0) {
-    const message = hireRefusalMessage(refusedWorkers.size, ordered.length, problems);
-    // Typed only when every refusal is a worker flow's own: one framework refusal in
-    // the roster and the whole error stays the framework's.
-    // A flow-refused worker contributes exactly one problem (the catch is its
-    // last step), so the counts match only when nothing else was refused.
-    throw problems.length === flowRefusedWorkers.size
-      ? new WorkerFlowRefusedHireError(message)
-      : new Error(message);
+    throw new Error(hireRefusalMessage(refusedWorkers.size, ordered.length, problems));
   }
 
   return workers;

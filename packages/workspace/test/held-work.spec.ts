@@ -641,17 +641,17 @@ describe("held work that disagrees with the record is refused, naming the field 
     await expectMismatch("base", { host: "machine-a", held });
   });
 
-  it("a rebuilt checkout whose repository no longer ignores the caller's directory is refused", async () => {
-    remote.commit("main", ".gitignore", ".env\nnode_modules/\n.fsdev\n");
-    const ignored = { dir: ".fsdev", rule: ".fsdev", why: "The run's questions are written there." };
+  // The host writes its rule into the rebuilt clone's info/exclude, but a .gitignore the run left outranks it.
+  it("a rebuilt checkout whose run un-ignored the caller's directory is refused", async () => {
+    const ignored = { dir: "run-files", rule: "/run-files", why: "The run's questions are written there." };
     const a = hostOn(rootA);
     const place = await a.provision(answer, { ...request(), ignored });
-    writeFileSync(join(place.cwd, ".gitignore"), ".env\nnode_modules/\n");
+    writeFileSync(join(place.cwd, ".gitignore"), "!/run-files\n");
     const held = (await a.checkpoint(place))!;
 
     const attempt = hostOn(rootB).provision(answer, { ...request({ host: a.hostId(), held }), ignored });
 
-    await expect(attempt).rejects.toThrow(/does not ignore the directory ".fsdev"/);
+    await expect(attempt).rejects.toThrow(/does not ignore the directory "run-files"/);
     expect(existsSync(join(rootB, ...PLACE, "checkout"))).toBe(false);
   });
 

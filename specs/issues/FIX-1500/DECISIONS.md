@@ -50,7 +50,7 @@ and the Goal 1 run waits for it. [D6](#d6) rests on the same trigger. Today the 
 (`apps/kitchen-sink/app/page.tsx:95`), which is the same statement about what it is for.
 
 **What this is not.** It is not a second hire path. The rail's action runs the sequence the
-`workforce` package already owns — the one behind `createSeatHireCapability`'s `hire` tool
+`workforce` package already owns — the one behind `createSeatHireMixin`'s `hire` tool
 ([FIX-1525](https://linear.app/fixpoint-labs/issue/FIX-1525)) — through a model-free export of
 it ([E1](#e1)). The stored contract stays [FIX-1475](https://linear.app/fixpoint-labs/issue/FIX-1475)'s:
 the roster collection, `create()` as the duplicate refusal, register-after-write, the
@@ -123,10 +123,10 @@ boot's reload all land in the same organization, and none of them has to be told
 <a name="e1"></a>
 - **E1 · The rail's hire door reuses the package's seat-hire sequence, through one additive,
   model-free export.** Today the package publishes that sequence only as catalog tools a model
-  calls: `hire` and `fire` are local handlers inside `createSeatHireCapability`, reachable
+  calls: `hire` and `fire` are local handlers inside `createSeatHireMixin`, reachable
   through no public API, so an action cannot mount them. The export is
   **`createSeatHireBlocks(options)`**, which returns the `hire` and `fire` handlers themselves;
-  the capability builds its tools from it and changes nothing else ([PLAN S1](PLAN.md#surfaces)).
+  the mixin builds its tools from it and changes nothing else ([PLAN S1](PLAN.md#surfaces)).
   Extracting workforce-admin's sequence instead, as this spec first planned, would add a third
   sequence beside one the owner already ratified in FIX-1525.
   **Visibility follows: a rail hire writes an org-visible roster row.** That is the owner's rule
@@ -199,7 +199,7 @@ they lost and each card's *Instead of* names them, so neither restates the reaso
 | A kitchen-sink server route holding the token and proxying the hire | An app-local API the invent-kill list names, and it does not even work: the hire lands in the token's organization while the rail reads its own session's, which is the empty-panel failure with an extra layer |
 | Widen `workforce-admin` to register unconditionally when no credential is set | Its resolver would be absent, so the stock body-reading resolver applies and `orgId` becomes caller-supplied — the *"caller-selected `orgId` without principal authorization"* kill, and a reversal of FIX-1475's deliberate fail-closed choice rather than an addition beside it |
 | Extract workforce-admin's sequence into the package for both doors | A third sequence while the package already owns one. It also writes **user-owned** rows under a nested key the browser roster does not list, so a seat hired that way would never appear in the rail ([Settled](#settled)) |
-| Mount the capability's `hire` tool as the action's block by reaching into the capability's preset internals | Internal API (`AGENTS.md` → code style rule 4). It works until the capability's internals move, and nothing tells the app when they do |
+| Mount the mixin's `hire` tool as the action's block by reaching into the mixin's preset internals | Internal API (`AGENTS.md` → code style rule 4). It works until the mixin's internals move, and nothing tells the app when they do |
 | A public `refresh` or version prop on `Roster` | Published API on a package other consumers hold, added for one caller, and not withdrawable. A remount costs nothing and is the host's to do ([D4](#d4)). Right the moment a **second** consumer needs the trigger |
 | Stand up the live inventory in kitchen-sink (D5's candidate A) | The largest option: a seat-writer flow and a boot door, a surface FIX-1475 priced as out of scope — and it still answers **no** for board names, which live in a channel action's output |
 | Publish a file-declared seat's instructions in this issue | No carrier exists; building one is FIX-1539's read model under another name |
@@ -222,12 +222,12 @@ named-organization amendment. Each of its legs has a planted control that was se
 |---|---|---|
 | No collection in `packages/workforce/src` serves the live inventory to a browser (C1) | **CONFIRMED** at authoring. Its subject, D3, moved to FIX-1539 | FIX-1539 inherits it as a starting fact |
 | A default deployment registers no operator hire door (C3) | **CONFIRMED**, and still true on re-run | [D1](#d1)'s rejected *"ship browse-only"* option does not quietly still work in a clean clone |
-| The durable-hire sequence exists at exactly one site (C2) | **No longer holds.** The tree has two: workforce-admin's handler and the capability's `hire` tool. The checker's re-run reports **zero**, because its predicate matches neither spelling | [E1](#e1) reuses the package's sequence instead of extracting one |
+| The durable-hire sequence exists at exactly one site (C2) | **No longer holds.** The tree has two: workforce-admin's handler and the mixin's `hire` tool. The checker's re-run reports **zero**, because its predicate matches neither spelling | [E1](#e1) reuses the package's sequence instead of extracting one |
 | A user-owned roster row is not returned by the browser roster read | **CONFIRMED by execution**: `packages/engine/test/hire-plane-fence.test.ts` → E4 and D pass | Why the rail cannot adopt workforce-admin's row shape |
 | The single-item roster read is gated by the collection's read declaration, returns only the exposed fields, and answers `200` with `null` for an absent seat | **Read, not executed**: `handleGetCollectionItemState`, `packages/engine/src/routes/resource-routes.ts:529`–`:627` | [E2](#e2)'s instructions read, and the *not published* state |
 | The hire sequence's `ctx.org` is the session's bound organization, and an action whose organization differs from its session's is refused | **CONFIRMED by execution** (N1, N2). The split control is refused with `Session … is bound to org globex but request supplied org kitchen-sink` (`packages/engine/src/context/createExecutionContext.ts:757`–`:759`). The earlier wording, *"including an unauthenticated session on the default one"*, was true of the binding and false of the hire, because the hire refuses that organization | [D1](#d1)'s "hire and read are one organization" |
 | One host-level resolver puts the rail, the seats and the boot's reload in one named organization. A rail hire is then read by the rail, listed by a seat's `discover`, reloaded after a restart, and released by an operator whose token names that organization | **CONFIRMED** (N1 to N5) | [D6](#d6), [E3](#e3) |
-| The capability's `fire` releases an address only when the registrar recorded it as roster-minted, provided the shared options route `unregister` through `isFromRoster` | **CONFIRMED** (N6). Without that guard, it released a registration the roster never made | FIX-1527's shared options object, [PLAN → Reuse](PLAN.md#reuse) |
+| The mixin's `fire` releases an address only when the registrar recorded it as roster-minted, provided the shared options route `unregister` through `isFromRoster` | **CONFIRMED** (N6). Without that guard, it released a registration the roster never made | FIX-1527's shared options object, [PLAN → Reuse](PLAN.md#reuse) |
 | The first named-organization boot over a store the shipped app wrote cannot open its channels | **CONFIRMED** (N8): `could not be opened — Request failed (403)` | PR-B's boot guard and V19. There is no upgrade step: the store is wiped ([H1](#h1)) |
 
 ## How it got here

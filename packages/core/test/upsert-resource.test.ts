@@ -44,6 +44,9 @@ function makeCollectionRef(initial: Record<string, NoteState> = {}): ResourceCol
     findBy: async () => {
       throw new Error("findBy is not used by upsertResource");
     },
+    findPage: async () => {
+      throw new Error("findPage is not used by upsertResource");
+    },
     upsert: async () => {
       throw new Error("not used: upsertResource writes through getOrCreate");
     },
@@ -119,6 +122,20 @@ describe("utility.upsertResource", () => {
 
     expect(block.kind).toBe("handler");
     expect(block.name).toBe("upsert-note");
+  });
+
+  it("names the missing collection when the configured key is absent", async () => {
+    const block = utility.upsertResource({
+      name: "upsert-note",
+      inputSchema: noteInputSchema,
+      collectionKey: "notes",
+      key: (input) => input.id,
+      state: (input) => ({ title: input.title, updatedAt: 0 }),
+    });
+
+    await expect(
+      runForTest(block, { id: "note-1", title: "Hello", body: "" }, createMockContext())
+    ).rejects.toThrow('upsertResource requires a resource collection at "notes"');
   });
 
   it("creates a new resource instance when it does not exist", async () => {

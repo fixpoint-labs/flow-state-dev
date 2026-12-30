@@ -29,7 +29,7 @@ function neverResolvesAModel(): never {
   );
 }
 
-const root = path.join(process.cwd(), ".fsdev");
+const root = path.join(process.cwd(), ".flow-state", "data", "app");
 const host = readHostOptionsFromEnv();
 
 export default createFlowState({

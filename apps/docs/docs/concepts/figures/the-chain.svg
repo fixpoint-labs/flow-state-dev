@@ -11,7 +11,7 @@
 <text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="354" y="70">harnesses</text>
 <rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="652" y="24" width="240" height="180"/>
 <text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="666" y="46">FILLS A SLOT</text>
-<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="666" y="70">claudeCode</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="666" y="70">your app</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="42" y="96" width="212" height="36"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="148" y="119" text-anchor="middle">workerFlows</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="354" y="96" width="212" height="36"/>
@@ -20,11 +20,11 @@
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="354" y="148" width="212" height="36"/>
 <text class="c on-hl" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="460" y="171" text-anchor="middle">harnesses</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="666" y="148" width="212" height="36"/>
-<text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="772" y="171" text-anchor="middle">Claude Code</text>
+<text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="772" y="171" text-anchor="middle">claudeCodeHarness()</text>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="352" y1="114" x2="256" y2="114" marker-end="url(#ah)"/>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="664" y1="166" x2="568" y2="166" marker-end="url(#ah)"/>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="28" y="228">It has never heard of</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="28" y="245">harnesses or claudeCode.</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="28" y="245">harnesses or your app.</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="340" y="228">It adds a coder flow to</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="340" y="245">workforce, and opens a</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="340" y="262">slot of its own.</text>

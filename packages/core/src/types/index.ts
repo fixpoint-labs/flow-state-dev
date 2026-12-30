@@ -24,7 +24,6 @@ export type {
   EmitMessageOptions,
   RetryPolicy,
   StateRef,
-  TargetRef,
   GeneratorModelResultPayload
 } from "./block";
 
@@ -63,7 +62,7 @@ export type {
 // FIX-2129.
 /** Waiting for a user: `ctx.suspendForUser`, its options and what it returns. */
 export { suspendForUserOn } from "./suspend-for-user";
-export type { ApprovalAnswer, UserAnswer, SuspendForUser, SuspendForUserCancelled, SuspendForUserContext, SuspendForUserOptions } from "./suspend-for-user";
+export type { ApprovalAnswer, UserAnswer, SuspendForUser, SuspendForUserCancelled, SuspendForUserContext, SuspendForUserOptions, SuspendForUserSkipped } from "./suspend-for-user";
 
 export {
   DISPATCH_TYPES,
@@ -101,10 +100,8 @@ export type {
   FlowInstance,
   FlowInstanceOptions,
   InstanceOwnerPin,
-  FlowToolContext,
   FlowType,
   FlowCardinality,
-  HookHandler,
   InferFlowBlockContext,
   CostEstimate,
   InferFlowStateMap,
@@ -113,11 +110,9 @@ export type {
   OrgConfig,
   RequestConfig,
   RetentionPolicy,
-  ScopeResourceConfig,
   SessionConfig,
   SessionLabel,
   SessionLabelInput,
-  ToolLifecycleEvent,
   ToolsConfig,
   UserConfig
 } from "./flow";
@@ -220,6 +215,7 @@ export type {
   CachingTtl,
   GeneratorModel,
   GeneratorModelCallOptions,
+  GeneratorModelTimeout,
   GeneratorModelLoopOptions,
   GeneratorModelResult,
   GeneratorModelSource,
@@ -229,6 +225,7 @@ export type {
   GeneratorModelUsage,
   GeneratorSearchConfig,
   GeneratorStepResult,
+  ModelAccount,
   ModelIdentity,
   ModelResolver,
   PrepareStepFn,
@@ -249,6 +246,7 @@ export type {
   EvaluatorOutput,
   EvaluatorQuestion,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreAnswer,
   ScoreQuestion
 } from "./evaluation";
@@ -269,8 +267,18 @@ export type {
   ResourceScope,
   AnyResourceRef,
   ResourceRef,
+  ResourceFile,
   ResourceRefOptions,
   ResourceRegistry,
+  NamedSessionRegistry,
+  NamedSessionResourceRef,
+  NamedSessionResources,
+  AcrossSessions,
+  AcrossSessionsCollection,
+  AcrossSessionsListQuery,
+  AcrossSessionsWhere,
+  AcrossSessionsPage,
+  AcrossSessionsEntry,
   ResourceCanWrite,
   ResourceRunBy,
   ResourceWriteCheck,
@@ -286,11 +294,15 @@ export type {
   EvictionPolicy,
   ResourceCollectionConfig,
   ResourceCollectionRef,
+  ResourceFindPage,
+  ResourceFoundPage,
 } from "./resource-collection";
 
 export {
   defineResourceCollection,
   isDefinedResourceCollection,
+} from "./resource-collection";
+export {
   resolveCollectionKey,
   normalizeResourcePath,
   matchesPattern,
@@ -300,7 +312,7 @@ export {
   extractPatternParams,
   encodeUserSegment,
   ownerSegment,
-} from "./resource-collection";
+} from "./collection-patterns";
 
 export type {
   DeclaredResourceIndex,
@@ -358,7 +370,6 @@ export type {
   Message,
   MessageLimit,
   MessageQuery,
-  MessageViews,
   OrgScopeHandle,
   RequestScopeHandle,
   ScopeIdentity,
@@ -414,8 +425,6 @@ export type { CASOptions, ScopeStateOps, StateContainer } from "./state";
 export type {
   InitialSkill,
   MatchedSkill,
-  RunSkillInput,
-  RunSkillOutput,
   Skill,
   SkillActivationSource,
   SkillContextMode,

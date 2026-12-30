@@ -18,6 +18,7 @@ import {
   parseRoleTaggedMarkdown,
   RoleTaggedMarkdownParseError,
 } from "../markdown/role-tagged";
+import { liquidPartialFs } from "../markdown/liquid-partial-fs";
 
 const MAX_TEMPLATE_LENGTH = 512 * 1024; // 512 KB
 const RENDER_LIMIT_MS = 5_000;
@@ -97,24 +98,6 @@ export function isResourceTemplate(value: unknown): value is ResourceTemplate {
 /** Pre-registered partials, keyed by name (filename without `.md`). */
 export type ResourceTemplatePartials = Record<string, string>;
 
-function makePartialFs(partials: ResourceTemplatePartials) {
-  const lookup = (filepath: string): string | undefined => {
-    const key = filepath.replace(/\.md$/, "");
-    return partials[key];
-  };
-  return {
-    sep: "/",
-    dirname: (_p: string) => "",
-    resolve: (_root: string, file: string, _ext: string) => file.replace(/\.md$/, ""),
-    contains: async () => true,
-    containsSync: () => true,
-    exists: async (p: string) => lookup(p) !== undefined,
-    existsSync: (p: string) => lookup(p) !== undefined,
-    readFile: async (p: string) => lookup(p) ?? "",
-    readFileSync: (p: string) => lookup(p) ?? "",
-  };
-}
-
 /**
  * Parse role-tagged Markdown into a ResourceTemplate (isomorphic).
  *
@@ -185,7 +168,7 @@ export function parseResourceTemplate(
 
   // Validate that the template compiles (catch Liquid syntax errors at parse time).
   const partials = options?.partials ?? {};
-  const partialFs = makePartialFs(partials);
+  const partialFs = liquidPartialFs(partials);
   try {
     const testEngine = new Liquid({
       extname: ".md",
@@ -227,7 +210,7 @@ export function renderResourceTemplate(
   options?: { partials?: ResourceTemplatePartials }
 ): string {
   const allPartials = options?.partials ?? template.partials ?? {};
-  const partialFs = makePartialFs(allPartials);
+  const partialFs = liquidPartialFs(allPartials);
 
   const engine = new Liquid({
     extname: ".md",

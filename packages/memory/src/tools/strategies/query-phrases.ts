@@ -7,7 +7,7 @@
  */
 
 /** Minimum word count for an exact-phrase match candidate. */
-export const EXACT_PHRASE_MIN_WORDS = 3
+const EXACT_PHRASE_MIN_WORDS = 3
 
 /**
  * Extract contiguous phrases of `EXACT_PHRASE_MIN_WORDS`+ words from the query.

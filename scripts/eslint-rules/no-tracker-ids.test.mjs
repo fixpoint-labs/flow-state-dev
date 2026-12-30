@@ -108,8 +108,8 @@ describe("the repo's eslint.config.mjs", () => {
     }
   });
 
-  it("covers the three roots that ship from outside src", async () => {
-    for (const file of ["packages/shift-manager/cli/bin.ts", "packages/cursor/runtime/child.mjs", "apps/devtool/src/App.tsx"]) {
+  it("covers the two roots that ship from outside src", async () => {
+    for (const file of ["packages/cursor/runtime/child.mjs", "apps/devtool/src/App.tsx"]) {
       assert.deepEqual(await level(file), [2], file);
     }
   });
@@ -121,7 +121,7 @@ describe("the repo's eslint.config.mjs", () => {
   });
 
   it("leaves out what never publishes, tests outside src, and unpublished apps", async () => {
-    for (const file of [...neverPublish.map((dir) => `packages/${dir}/src/a.ts`), "packages/core/test/a.test.ts", "apps/kitchen-sink/app/page.tsx"]) {
+    for (const file of [...neverPublish.map((dir) => `packages/${dir}/src/a.ts`), "packages/core/test/a.test.ts", "apps/testbed/app/page.tsx"]) {
       assert.equal(await level(file), undefined, file);
     }
   });

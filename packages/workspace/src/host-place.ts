@@ -4,17 +4,25 @@
  * The counterpart to `createMemoryPlace`: same three operations, same
  * contract, real files. It is what a run pointed at a working directory gets
  * projected into, and it executes nothing — a place is where files live, not
- * where commands run.
+ * where commands run. It can also `remove` a file, for a caller that edits a
+ * folder through it; a projection never does.
  */
 import { constants, lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Place } from "./types";
 import { normalizePath } from "./routing";
+import { isStrictlyInside } from "./worktree";
 
 export interface HostPlace extends Place {
   /** The absolute directory every projected path is resolved against. */
   readonly root: string;
+  /**
+   * Delete the file at `path`, checked as `read` and `write` check a path: a
+   * path outside the root, or a link at the leaf or on the way, is refused.
+   * Resolves `false` when there was no file to delete.
+   */
+  remove(path: string): Promise<boolean>;
 }
 
 /**
@@ -50,8 +58,7 @@ export function createHostPlace(root: string): HostPlace {
    */
   const within = (path: string): string => {
     const absolute = resolve(absoluteRoot, normalizePath(path));
-    const rel = relative(absoluteRoot, absolute);
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    if (!isStrictlyInside(absolute, absoluteRoot)) {
       throw new Error(`path escapes the workspace root: ${path}`);
     }
     contained(absolute, path);
@@ -210,6 +217,18 @@ export function createHostPlace(root: string): HostPlace {
       } finally {
         await handle.close();
       }
+    },
+    async remove(path) {
+      const absolute = within(path);
+      // `unlink` removes a link rather than what it points at, so a leaf
+      // swapped for one after `within` deletes only the planted link.
+      try {
+        await unlink(absolute);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+      }
+      return true;
     },
     async list(prefixes) {
       // Not caught: if the root itself is gone, the place is broken, and a

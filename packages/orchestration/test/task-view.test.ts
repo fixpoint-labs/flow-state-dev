@@ -1,12 +1,12 @@
-// FIX-2379.
+// FIX-2379, FIX-3301.
 /**
- * The task-row view (`taskView`): the one status and *waiting on
- * you* vocabulary every workforce app reads a row through.
+ * The task-row view (`taskView`): its status is the stored one, in the
+ * words apps show, and *waiting on you* is read from its holds.
  *
- * The bug it exists to remove is a row that waits on the user reading as
- * running (or held) because a screen mapped the stored status alone. So the
- * cases that matter are a non-terminal row with an open user hold, in each
- * status, and the same row once the hold is answered.
+ * The bug it exists to remove is a screen keeping its own mapping of stored
+ * words, and a row that waits on the user reading as anything else. So the
+ * cases that matter are each stored status read unchanged, and a waiting
+ * row with an open user hold against one waiting on something else.
  */
 import { describe, expect, it } from "vitest";
 import { inboxItems, suspensionHoldId, taskView, type TaskViewInput } from "../src/inbox";
@@ -30,58 +30,62 @@ const stop = (requestId: string, suspensionId: string, openedAt = 100): TaskHold
   ask: { kind: "review", prompt: "Review the run's changes", title: "Review" },
 });
 
+const children: TaskHold = {
+  id: "board:children",
+  actor: "system",
+  openedAt: 150,
+  source: { kind: "board" },
+  ask: { kind: "children", prompt: "Waits on work it filed." },
+};
+
 const row = (over: Partial<TaskViewInput> = {}): TaskViewInput => ({
   board: BOARD,
   id: "t1",
   title: "Fix the export",
   goal: "Fix the export button",
   assignee: "desk.coder",
-  status: "in_progress",
+  status: "running",
   ...over,
 });
 
-describe("taskView: one display state per row", () => {
-  it.each([
-    ["pending", "queued"],
-    ["held", "held"],
-    ["in_progress", "running"],
-    ["completed", "done"],
-    ["errored", "failed"],
-    ["cancelled", "cancelled"],
-  ] as const)("a %s row with nothing waiting reads %s", (status, state) => {
-    expect(taskView(row({ status })).state).toBe(state);
+describe("taskView: the stored status is the one a person sees", () => {
+  it.each(["queued", "running", "waiting", "done", "failed", "cancelled"] as const)("a %s row reads %s, with no mapping", (status) => {
+    expect(taskView(row({ status })).status).toBe(status);
   });
 
-  it("keeps a stored word it doesn't know on status, and reads it queued, never hidden", () => {
-    expect(taskView(row({ status: "paused" }))).toMatchObject({ status: "paused", state: "queued" });
+  it("keeps a stored word it doesn't know as stored, never hidden", () => {
+    expect(taskView(row({ status: "paused" }))).toMatchObject({ status: "paused" });
   });
 });
 
-describe("taskView: a row that waits on the user says so, whatever its status", () => {
-  it.each(["in_progress", "held", "pending"] as const)("a %s row holding a question reads waiting, with the question", (status) => {
-    const view = taskView(row({ status, holds: [question()] }));
-    expect(view.state).toBe("waiting");
+describe("taskView: waiting on you is read from the holds", () => {
+  it("a waiting row holding a question is waiting on you, with the question", () => {
+    const view = taskView(row({ status: "waiting", holds: [question()] }));
+    expect(view.status).toBe("waiting");
     expect(view.hold?.ask).toMatchObject({ kind: "question", prompt: "Which region?" });
   });
 
-  it("goes back to its status once the question is answered", () => {
+  it("a waiting row on its open children waits, but not on you", () => {
+    expect(taskView(row({ status: "waiting", holds: [children] }))).toMatchObject({ status: "waiting", hold: null, holds: [] });
+  });
+
+  it("is no longer waiting on you once the question is answered", () => {
     const answered = { holds: [question()], steers: [{ id: "st1", answers: "q1" }] };
-    expect(taskView(row({ status: "in_progress", ...answered })).state).toBe("running");
-    expect(taskView(row({ status: "held", ...answered })).state).toBe("held");
+    expect(taskView(row({ status: "queued", ...answered }))).toMatchObject({ status: "queued", hold: null });
   });
 
   it("does not wait on the user for a system hold", () => {
     const system: TaskHold = { ...question(), actor: "system" };
-    expect(taskView(row({ holds: [system] }))).toMatchObject({ state: "running", hold: null });
+    expect(taskView(row({ holds: [system] }))).toMatchObject({ status: "running", hold: null });
   });
 
   it("is terminal on a terminal row, whatever a stale hold says", () => {
-    const view = taskView(row({ status: "completed", holds: [question()] }));
-    expect(view).toMatchObject({ state: "done", hold: null, holds: [] });
+    const view = taskView(row({ status: "done", holds: [question()] }));
+    expect(view).toMatchObject({ status: "done", hold: null, holds: [] });
   });
 
   it("names the oldest open hold, and lists them all oldest first", () => {
-    const view = taskView(row({ run: { sessionId: "run_t1", requestId: "req_t1" }, holds: [question(), stop("req_t1", "sus_1", 100)] }));
+    const view = taskView(row({ status: "waiting", run: { sessionId: "run_t1", requestId: "req_t1" }, holds: [question(), stop("req_t1", "sus_1", 100)] }));
     expect(view.hold?.ask).toMatchObject({ kind: "review", title: "Review" });
     expect(view.holds.map((hold) => hold.id)).toEqual([suspensionHoldId("req_t1", "sus_1"), "q1"]);
   });
@@ -97,9 +101,8 @@ describe("taskView: a row that waits on the user says so, whatever its status", 
       suspensions: [{ sessionId: "run_t1", flowId: "coder", requestId: "req_t1", suspensionId: "sus_9", kind: "review", prompt: "Look?", since: 300, detail: { branch: "fix/export" } }],
       flowOf: () => "coder",
     });
-    expect(taskView(r).state).toBe("running");
+    expect(taskView(r).hold).toBeNull();
     const view = taskView(r, item!.holds);
-    expect(view.state).toBe("waiting");
     expect(view.hold).toMatchObject({ ask: { kind: "review", prompt: "Look?" }, answerable: true, detail: { branch: "fix/export" } });
   });
 });
@@ -118,7 +121,7 @@ describe("taskView: what else a screen draws", () => {
         },
       ],
     };
-    const view = taskView(row({ status: "completed", spend: spend as never, createdAt: 1, updatedAt: 4, startedAt: 2, completedAt: 3, error: null, statusNote: "done" }));
+    const view = taskView(row({ status: "done", spend: spend as never, createdAt: 1, updatedAt: 4, startedAt: 2, completedAt: 3, error: null, statusNote: "done" }));
     expect(view).toMatchObject({ harness: "claude-code", model: "opus", spend: { inputTokens: 10, outputTokens: 5, live: false }, statusNote: "done" });
     expect(view.times).toEqual({ createdAt: 1, updatedAt: 4, startedAt: 2, completedAt: 3 });
   });

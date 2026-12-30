@@ -16,7 +16,7 @@ The example is a support desk, a flow named `support`: a self-contained system i
 
 <Figure svg={FourScopes} caption="Four scopes, four separate records" description={"Four columns side by side, left to right: request, session, user and org. Request has a dashed outline, meaning it lasts one action run, and holds a field named tries. Session, user and org have hatched tops, meaning they outlive the request, and hold ticketCount, plan and licenses. Each column shows how to reach it from code, what it is for and what keys it: the request, the session id, the user within an organization, and the organization. An arrow labelled names runs from the session to the user and the org: a session names them and holds none of their state. None of the four boxes sits inside another."} />
 
-Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`.
+Request state is scratch space for one run, such as a retry count, `tries`. A second request cannot read what the first put there. A block declares it with `requestStateSchema`. The request's start time is also on `ctx`; see [Request metadata](../reference/blocks.md#request-metadata-on-ctx).
 
 ## Session first
 
@@ -43,7 +43,7 @@ export const countTicket = handler({
 
 `incState` adds to a number. `patchState` merges fields into the state instead. State is read-only on `ctx`; you change it through these calls. The next request with the same session id reads the count the last one left, and a new session starts again at `0`. [State operations](../reference/state-operations.md) lists every call and what it returns.
 
-A session belongs to one user in one organization, fixed when it is created.
+A session belongs to one user in one organization, fixed when it is created. A flow's `session.createCheck` can refuse a new session, or accept it and set fields over its starting state. [Creating a session](../reference/flows.md#creating-a-session) has the rules.
 
 ## State a user carries between conversations
 
@@ -81,7 +81,7 @@ Two users in one organization share the org record and nothing else. When Alice 
 
 ## What the browser may see
 
-The browser's client data never holds raw state. Only the fields you name in a scope's `client.expose` appear in it, so an internal score stays out by being left out. A change to an unexposed field can pass through the stream while a request runs, so `expose` is not a way to keep secrets. Request state cannot be exposed at all.
+The browser's client data never holds raw state. Only the fields you name in a scope's `client.expose` appear in it, so an internal score stays out by being left out. The stream of a running request follows the same list for session, user and org state. A change to an exposed field arrives with its new value. A change to any other field arrives as a bare notice, with no field name and no value, and a scope with no `expose` list streams no values at all. Request state and a block's own state never appear in client data, but `expose` does not cover them: their changes stream whole while a request runs, so keep secrets out of both.
 
 Exposure is set on the flow. `handleTicket`, the flow's action, is a sequencer that runs `countTicket` and `upgradePlan`, each in its own file beside the flow. The flow exposes `plan`:
 
@@ -120,7 +120,7 @@ Blocks on the server can read and write `score`. A value computed from state is 
 - **Typed state on the server.** `ctx.session.state.ticketCount` is a `number`, and writing a string to it is a compile error.
 - **A lifetime picked by where the field goes.** `tries` lasts one run, `ticketCount` one conversation, `plan` one customer and `licenses` one organization.
 - **No filtering code.** A customer in two organizations has two user records, so no block writes `where orgId = ...`.
-- **New fields need no migration.** A field added with a default reads that default on every record saved before it existed.
+- **A schema can change without a migration.** A field added with a default reads that default on every record saved before it existed. A stored value that does not fit its field reads as the field's default, or as absent when it has none, and the fields beside it are untouched. [State operations](../reference/state-operations.md#a-stored-value-that-fails-its-schema) has the cases.
 - **Client data holds only what you name.** Adding a field to a schema does not put it in `useClientData`. Only `expose` does.
 
 ## How it fits with the others

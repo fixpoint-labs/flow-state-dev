@@ -11,10 +11,7 @@
 import { handler } from "@flow-state-dev/core";
 import type { DefinedResource } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import {
-  eventActorsWorkspaceStateSchema,
-  type EventActorsWorkspaceState,
-} from "../schemas";
+import type { EventActorsWorkspaceState } from "../schemas";
 
 /**
  * State-only: writes the workspace resource and emits, returns nothing.
@@ -53,8 +50,6 @@ export function createAppendEntry(
         entries: [...state.entries, entry],
       });
 
-      const emissionCount = ctx.sequencer?.state.emissionCount ?? state.entries.length;
-
       ctx.emit.data(
         "rb-entry",
         {
@@ -62,11 +57,8 @@ export function createAppendEntry(
           topic: entryTopic,
           body: (entry as Record<string, unknown>).body,
         },
-        { key: `entry-${emissionCount}`, itemVisibility: { client: true, history: false } }
+        { key: `entry-${state.entries.length}`, itemVisibility: { client: true, history: false } }
       );
     },
   });
 }
-
-/** Re-export for parity with the workspace state schema users may want. */
-export { eventActorsWorkspaceStateSchema };

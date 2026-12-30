@@ -18,8 +18,16 @@ describe("cursorHarness", () => {
     const harness = cursorHarness();
     expect(harness.id).toBe("cursor");
     expect(harness.label).toBe("Cursor");
+    expect(harness.readsUnchecked).toBe(true);
     const block = harness.agent(feeds as never) as unknown as { config: { name: string } };
     expect(block.config.name).toBe("cursor");
     expect(harness.pass).toContain("CURSOR_API_KEY");
+  });
+
+  // FIX-2878. The block refuses `model` beside `agent.model`; the harness always names one.
+  it("builds a block when its options name the model in `agent`, fed a model or not", () => {
+    const harness = cursorHarness({ agent: { model: { id: "composer-2" } } });
+    expect(() => harness.agent({ ...feeds, model: () => "grok-5" } as never)).not.toThrow();
+    expect(() => harness.agent(feeds as never)).not.toThrow();
   });
 });

@@ -34,7 +34,7 @@ import { delegateRefSchema } from "../delegates/delegate-list";
 import { COORDINATOR_ROUTE } from "./coordinator-keys";
 
 /** How a decision found its delegates. */
-export const coordinatorRouteBySchema = z.enum([
+const coordinatorRouteBySchema = z.enum([
   "judgment",
   "held",
   "evaluated",
@@ -45,7 +45,7 @@ export const coordinatorRouteBySchema = z.enum([
 ]);
 
 /** Why best fit handed a post to the fallback or the coordinator's own turn. */
-export const bestFitReasonSchema = z.enum([
+const bestFitReasonSchema = z.enum([
   "coordinator",
   "below-floor",
   "no-confidence",

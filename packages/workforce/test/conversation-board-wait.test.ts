@@ -127,7 +127,7 @@ async function parkThenRelease(host: BoardHost, requestId: string, held: ReturnT
 describe("a waited-on task's ending resumes the turn that waits on it (V7)", { timeout: 30_000 }, () => {
   it("resumes the parked turn with the task as it ended, and wakes no other turn and lands no line", async () => {
     const judgment = waitingJudgment("Count licenses [hold:g]", (results) =>
-      results.includes('"status":"completed"') && results.includes("eng.tasker did: Count licenses")
+      results.includes('"status":"done"') && results.includes("eng.tasker did: Count licenses")
         ? "There are twelve."
         : `unexpected: ${results}`
     );
@@ -156,7 +156,7 @@ describe("a waited-on task's ending resumes the turn that waits on it (V7)", { t
       expect(turns.map((r) => r.id)).toEqual([waiting.requestId]);
 
       const [row] = await host.rows("alice");
-      expect(row).toMatchObject({ status: "completed" });
+      expect(row).toMatchObject({ status: "done" });
       expect(row!.resumeOwed ?? false).toBe(false);
     } finally {
       await host.dispose();
@@ -206,7 +206,7 @@ describe("a waited-on task's ending resumes the turn that waits on it (V7)", { t
         const conv = await host.conversation("alice", "lead");
         const waiting = await host.act("alice", conv, "respond", { message: "how many desks?" });
         await parkThenRelease(host, waiting.requestId!, held);
-        expect(await until(async () => (await host.rows("alice"))[0]?.status === "completed")).toBe(true);
+        expect(await until(async () => (await host.rows("alice"))[0]?.status === "done")).toBe(true);
         expect(await until(() => calls >= 1)).toBe(true);
 
         // Nothing touches the board: the pass's wake, moved to the resume's due
@@ -248,7 +248,7 @@ describe("a waited-on task's ending resumes the turn that waits on it (V7)", { t
       const conv = await host.conversation("alice", "lead");
       const waiting = await host.act("alice", conv, "respond", { message: "how many chairs?" });
       await parkThenRelease(host, waiting.requestId!, held);
-      expect(await until(async () => (await host.rows("alice"))[0]?.status === "completed")).toBe(true);
+      expect(await until(async () => (await host.rows("alice"))[0]?.status === "done")).toBe(true);
       await host.settled();
       const chairs = (await host.rows("alice"))[0]!.id;
       expect((await host.rows("alice"))[0]!.resumeOwed).toBe(true);
@@ -258,7 +258,7 @@ describe("a waited-on task's ending resumes the turn that waits on it (V7)", { t
       const filed = await host.act("alice", conv, "createTask_tasks", { goal: "Count tables", assignee: "eng.tasker" });
       expect(filed.error, messageOf(filed.error)).toBeUndefined();
       const tables = (filed.output as { taskId: string }).taskId;
-      expect(await until(async () => (await host.rows("alice")).find((r) => r.id === tables)?.status === "completed")).toBe(true);
+      expect(await until(async () => (await host.rows("alice")).find((r) => r.id === tables)?.status === "done")).toBe(true);
       await host.settled();
       lost.restore();
       const owedOn = async (id: string) =>
@@ -348,16 +348,16 @@ describe("a task session's turn that waits on a task it filed (FIX-2082)", { tim
       const conv = await host.conversation("alice", "boss");
       const filed = await host.act("alice", conv, "createTask_tasks", { goal: "Ship the release", assignee: "lead" });
       expect(filed.output).toMatchObject({ ok: true });
-      const shipped = async () => (await host.rows("alice")).find((row) => row.goal === "Ship the release")?.status === "completed";
+      const shipped = async () => (await host.rows("alice")).find((row) => row.goal === "Ship the release")?.status === "done";
       expect(await until(shipped, 10_000)).toBe(true);
       await host.settled();
 
       const rows = await host.rows("alice");
-      expect(rows.find((row) => row.goal === "Check the build")).toMatchObject({ status: "completed" });
+      expect(rows.find((row) => row.goal === "Check the build")).toMatchObject({ status: "done" });
       // lead answered its task from the task it waited on, in the turn that waited.
-      expect(rows.find((row) => row.goal === "Ship the release")).toMatchObject({ status: "completed", output: "The build is green." });
+      expect(rows.find((row) => row.goal === "Ship the release")).toMatchObject({ status: "done", output: "The build is green." });
       const read = seen.map((call) => toolResults(call.messages)).find((results) => results.includes('"task":'));
-      expect(read).toContain('"status":"completed"');
+      expect(read).toContain('"status":"done"');
       expect(read).not.toContain("wait_unavailable");
     } finally {
       await host.dispose();
@@ -386,7 +386,7 @@ describe("a wait beside the notice turn of the task it waits on (FIX-2123)", { t
         const since = toolResults(messages.slice(lastUser + 1));
         // The notice turn reads the ending as a getTask read of the completed task (FIX-2345).
         const last = JSON.stringify(messages.at(-1)?.content ?? "");
-        const ending = messages.at(-1)?.role === "tool" && last.includes('"toolName":"getTask"') && last.includes('"status":"completed"');
+        const ending = messages.at(-1)?.role === "tool" && last.includes('"toolName":"getTask"') && last.includes('"status":"done"');
         if (ending) {
           noticeTurns += 1;
           await noticeHeld;

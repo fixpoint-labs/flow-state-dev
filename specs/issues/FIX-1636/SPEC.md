@@ -28,7 +28,7 @@ installed copies. Every child's own test still passes, and the gap sweep files n
 |---|---|
 | **The real need** | The [epic's goal](../../epics/FIX-1635/SPEC.md#the-goal-and-how-well-know-its-met) on the assembled set: *"this is the only check that runs the release the way a consumer meets it"* (the issue) |
 | **Smaller, and rejected** | "Every child is Done and CI is green." The shared HTTP suite runs from `src` over workspace links, which is exactly how 0.1.1 passed every test and failed on its first import |
-| **Bigger, and not this issue's** | FIX-1665's cross-process id-reuse races · FIX-1658's pushed-wake capability · Workforce adopting queue delivery · first-hour DX · the Tier B leftovers |
+| **Bigger, and not this issue's** | FIX-1665's cross-process id-reuse races · FIX-1658's pushed-wake mixin · Workforce adopting queue delivery · first-hour DX · the Tier B leftovers |
 | **Not done if** | A case resolved a package from the repository instead of the install · a case was skipped, Redis included · the checks ran on different commits · a hole's case has no recorded failure on the commit before its fix · a finding is open |
 
 ```mermaid

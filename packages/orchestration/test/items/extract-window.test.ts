@@ -1,5 +1,5 @@
 /**
- * Tests for `extractTaskItems` / `extractTaskItemWindows` (FIX-480, reworked
+ * Tests for `extractTaskItems` / `attributeItemsToTasks` (FIX-480, reworked
  * for FIX-658).
  *
  * Since FIX-658 these delegate to the shared `@flow-state-dev/core/items`
@@ -14,7 +14,7 @@ import type { DataItem, MessageItem, OutputItem, SourceItem } from "@flow-state-
 import {
   extractTaskItems,
 } from "../../src/tasks";
-import { extractTaskItemWindows } from "../../src/tasks/items/extract-window";
+import { attributeItemsToTasks } from "@flow-state-dev/core/items";
 
 let counter = 0;
 function nextId(prefix: string): string {
@@ -107,7 +107,7 @@ function sourceItem(args: { ts: number; url: string; title?: string; taskId?: st
   };
 }
 
-describe("extractTaskItems / extractTaskItemWindows", () => {
+describe("extractTaskItems / attributeItemsToTasks", () => {
   it("single-task happy path: returns items emitted under the task", () => {
     const items: OutputItem[] = [
       taskChange({ collectionId: "c1", taskId: "t1", kind: "added", ts: 100 }),
@@ -235,7 +235,7 @@ describe("extractTaskItems / extractTaskItemWindows", () => {
     ]);
   });
 
-  it("extractTaskItemWindows: each item attributes to exactly one task (no duplication)", () => {
+  it("attributeItemsToTasks: each item attributes to exactly one task (no duplication)", () => {
     const items: OutputItem[] = [
       taskChange({ collectionId: "c1", taskId: "t1", kind: "claimed", ts: 100 }),
       taskChange({ collectionId: "c1", taskId: "t2", kind: "claimed", ts: 150 }),
@@ -244,7 +244,7 @@ describe("extractTaskItems / extractTaskItemWindows", () => {
       taskChange({ collectionId: "c1", taskId: "t2", kind: "completed", ts: 400 }),
     ];
 
-    const map = extractTaskItemWindows(items, "c1");
+    const map = attributeItemsToTasks(items, "c1");
     const total = [...map.values()].reduce((acc, b) => acc + b.length, 0);
     expect(total).toBe(1);
     expect(map.get("t1")).toHaveLength(1);

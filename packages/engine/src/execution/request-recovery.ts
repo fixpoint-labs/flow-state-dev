@@ -18,8 +18,8 @@ import { logRuntimeEvent, type RuntimeLogger, DEFAULT_RUNTIME_LOGGER } from "./l
 import { settledRecordFields } from "./request-action-result";
 import { runFrameworkAction } from "./runAction";
 import { resolveRecordOwner } from "../context/record-owner";
-import { principalKindOf } from "../context/principal";
 import { bringSessionWakesForward } from "../durability/request-wakes";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The heartbeat-age threshold {@link detectInterruptedRequests} applies when its
@@ -107,8 +107,8 @@ export async function detectInterruptedRequests(options: {
     (entry) =>
       (userId === undefined || entry.userId === userId) &&
       (ownedBy === undefined || ownedBy(entry)) &&
-      // `!= null` rather than truthiness: an entry from before this field
-      // existed has no `queuedAt` and is swept exactly as it was (BP-030).
+      // `== null` rather than truthiness (`0` is a valid instant): a claimed
+      // entry has no `queuedAt` and is swept on its heartbeat.
       (entry.queuedAt == null || sweepStartedAt - entry.queuedAt > queuedGraceMs)
   );
   const results: InterruptedRequestInfo[] = [];
@@ -119,11 +119,16 @@ export async function detectInterruptedRequests(options: {
     const wakes = stores.wakes;
     if (wakes === undefined || options.wakeEntriesOf === undefined || record.sessionId == null) return;
     try {
-      await bringSessionWakesForward(wakes, { tenantId: record.tenantId, sessionId: record.sessionId }, options.wakeEntriesOf(record), now);
+      await bringSessionWakesForward(
+        wakes,
+        { tenantId: record.tenantId, sessionId: record.sessionId, resolvedBy: record.resolvedBy },
+        options.wakeEntriesOf(record),
+        now
+      );
     } catch (error) {
       logRuntimeEvent(logger, "warn", "[flow-state] an interrupted request's session wakes weren't brought forward: they fire at their own due time", {
         requestId: record.id,
-        error: error instanceof Error ? error.message : String(error)
+        error: errorText(error)
       });
     }
   };
@@ -331,15 +336,11 @@ export async function retryRequest(
   });
 
   // Preserve the original request's transport provenance on retry so the
-  // RequestRecord chain is consistent. Falls back to "http" for records
-  // persisted before FIX-438.
-  const retrySource = entry?.source ?? originalRecord?.source ?? "http";
-  // FIX-2942: who the retry runs as is who the original ran as, read from its
-  // record, never a payload. The new id has no record of its own to say it,
-  // and its session's kind is not the request's (a machine's request can run
-  // in a person's session). A record from before the fields is a machine's,
-  // with no resolver (fail closed).
-  const retryPrincipalKind = principalKindOf(originalRecord?.principalKind);
+  // RequestRecord chain is consistent.
+  const retrySource = entry?.source ?? originalRecord?.source;
+  // FIX-2942: the retry's resolver is the original's, read from its record,
+  // never a payload. The new id has no record of its own to say it. A record
+  // from before the field names no resolver (fail closed).
   const retryResolvedBy = originalRecord?.resolvedBy ?? undefined;
 
   void runFrameworkAction({
@@ -352,7 +353,6 @@ export async function retryRequest(
     orgId: attributedOrgId,
     tenantId,
     source: retrySource,
-    principalKind: retryPrincipalKind,
     ...(retryResolvedBy !== undefined ? { resolvedBy: retryResolvedBy } : {}),
     // The person's files: the retry is their turn again, so its line, its
     // record and the model get the same references. Already the session's;
@@ -377,7 +377,7 @@ export async function retryRequest(
         newRequestId,
         flowKind,
         actionName,
-        error: error instanceof Error ? error.message : String(error)
+        error: errorText(error)
       });
     })
     .finally(() => {

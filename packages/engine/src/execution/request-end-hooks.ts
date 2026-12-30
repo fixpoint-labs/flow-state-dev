@@ -6,7 +6,7 @@
  * One registry per request, built beside the side-chain pool and attached to
  * every scope's context under `REQUEST_END_SEAM`, so a hook registered from any
  * block reaches the same list. `runActionInternal` runs the list once, after
- * the drain of what `onFinished` and `onErrored` started, on each terminal
+ * the drain of what `actionErrored` and `requestFinished` fills started, on each terminal
  * path, and on the suspension path before the request is recorded suspended.
  * A request with a hook still to run is one a host's shutdown waits for
  * ({@link drainRequestEnds}).
@@ -20,6 +20,7 @@ import {
 } from "@flow-state-dev/core/internal";
 import type { RuntimeLogger } from "./logging";
 import { logRuntimeEvent } from "./logging";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The engine's own key for the registry, so only the engine can run it. */
 const REQUEST_END_REGISTRY: unique symbol = Symbol("@flow-state-dev/engine/request-end-registry");
@@ -136,7 +137,7 @@ async function runHooks(
       logRuntimeEvent(logger, "warn", "[flow-state] a request-end hook failed", {
         requestId,
         status: ending.status,
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText(err)
       });
     }
   }

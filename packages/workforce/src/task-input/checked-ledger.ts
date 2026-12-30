@@ -3,7 +3,7 @@
  * Every write that puts input on a task, or moves it to another worker, goes
  * through the one filing check (`./filing-check`): the board's own guarded
  * writes, and the raw ledger handles a task session is handed
- * (`filingConversationBoard()`, `conversationLedgers()`), whose
+ * (`filingTaskBoard()`, `conversationLedgers()`), whose
  * `createTask`, `createTasks`, `patchSettings` and `setAssignee` are routed
  * here.
  *
@@ -16,7 +16,7 @@
  *   stamped for another declaration, is a filing for that flow (D2).
  * - **Where a worker's flow and declaration come from**: a
  *   {@link TaskInputSource}, one per installation, keyed by the objects that
- *   name it and nothing else: the installation, and each of its flows' `work`
+ *   name it and nothing else: the installation, and each of its flows' `onTaskReceived`
  *   doors ({@link registerTaskDoor}), in weak maps, so a dropped installation
  *   is never kept. The claim finds its source by its own door; a raw handle,
  *   by the source its session's request was noted with (when it resolved its
@@ -24,9 +24,10 @@
  *   write it can't check, `input_unchecked`.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { loadFilingTasks } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef, type TaskInit, type TaskSettingsPatch, type TaskWriteOutcome } from "@flow-state-dev/orchestration/tasks";
 import type { TaskInputSchema, TaskInputRecord } from "./declaration";
-import { checkFiling, FILLED_FOR, filledForOf, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
+import { checkFiling, FILLED_FOR, filledForOf, keptValues, stampMatches, type CheckedInput, type CheckedWorker } from "./filing-check";
 
 /** What the check reads about workers and flows, bound to one request. */
 export interface InputLookup {
@@ -35,7 +36,7 @@ export interface InputLookup {
    * record, or `undefined` when it names no worker this filer reaches now.
    */
   worker(assignee: string): Promise<CheckedWorker | undefined>;
-  /** The declaration flow `flow`'s `work` entry carries, or `undefined` for a flow that declares none. */
+  /** The declaration flow `flow`'s `onTaskReceived` entry carries, or `undefined` for a flow that declares none. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /**
    * Whether a task with `input` has a project to work in, for a declaration
@@ -47,13 +48,21 @@ export interface InputLookup {
   noProject(assignee: string): string;
   /** The board's own rewrite of an input before the parse; none leaves it. */
   rewrite?(input: TaskInputRecord): TaskInputRecord;
+  /** The write is a worker's own turn's, so what its flow has the user confirm waits on their yes. */
+  readonly byWorker?: boolean;
 }
 
 /**
  * The filing check for a task for `assignee` with `sent` as its input, on a
  * filing (no kept values), or `undefined` when its flow declares nothing.
  */
-export async function checkFiledInput(lookup: InputLookup, ctx: BlockContext, assignee: string, sent: unknown, anchor?: Task): Promise<CheckedInput | undefined> {
+export async function checkFiledInput(
+  lookup: InputLookup,
+  ctx: BlockContext,
+  assignee: string,
+  sent: unknown,
+  anchor?: Task
+): Promise<CheckedInput | undefined> {
   const worker = await lookup.worker(assignee);
   // A worker whose flow can't be read now is no open flow: what it takes is unknown, so nothing is filed.
   if (worker === undefined) throw unresolved(assignee);
@@ -66,7 +75,8 @@ export async function checkFiledInput(lookup: InputLookup, ctx: BlockContext, as
     sent,
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, anchor),
-    noProject: () => lookup.noProject(assignee)
+    noProject: () => lookup.noProject(assignee),
+    ...(lookup.byWorker === true ? { byWorker: { ...(anchor === undefined ? {} : { after: anchor }) } } : {})
   });
 }
 
@@ -165,7 +175,7 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
     return { ...patch, ...(unstamp ? { metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: null } } : {}), ifRevision };
   }
   // An edit within the flow the task was filled for keeps its server-owned
-  // values, read through `stored`; anything else is a filing for this flow (D2).
+  // values; anything else is a filing for this flow (D2).
   const priorFlow = task.assignee === undefined ? undefined : task.assignee === worker.id ? worker.flow : (await lookup.worker(task.assignee))?.flow;
   const edit = priorFlow === worker.flow && stampMatches(task, worker.flow, declaration);
   const kept = edit ? keptValues(declaration, task.input) : undefined;
@@ -178,17 +188,20 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
     ...(kept === undefined ? {} : { kept }),
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, task),
-    noProject: () => lookup.noProject(worker.id)
+    noProject: () => lookup.noProject(worker.id),
+    ...(lookup.byWorker === true ? { byWorker: { after: task } } : {})
   });
+  // An edit opens no question on a task, so one that would need the user's yes is a filing of its own.
+  if (checked.confirm !== undefined) {
+    throw new TaskWriteRefusedError(
+      "needs_a_yes",
+      `this change needs the user's yes: ${checked.confirm} An edit can't ask for it. File a new task with that input, which waits for their yes, and cancel this one. Nothing was changed.`,
+      task.id
+    );
+  }
   return { ...patch, input: checked.input, metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: checked.filledFor }, ifRevision };
 }
 
-/** The stored row's server-owned values, read through the declaration's `stored`. */
-function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
-  const raw = stored !== null && typeof stored === "object" && !Array.isArray(stored) ? (stored as TaskInputRecord) : {};
-  const read = declaration.stored === undefined ? raw : declaration.stored(raw);
-  return Object.fromEntries(declaration.serverOwned.filter((name) => Object.hasOwn(read, name)).map((name) => [name, read[name]]));
-}
 
 
 /**
@@ -196,7 +209,7 @@ function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRec
  * registered when it is created.
  */
 export interface TaskInputSource {
-  /** The declaration flow `flow`'s `work` entry carries. */
+  /** The declaration flow `flow`'s `onTaskReceived` entry carries. */
   declarationOf(flow: string): TaskInputSchema | undefined;
   /** The flow and declared configuration of a worker on the session user's roster. */
   workerOf(ctx: BlockContext, id: string): Promise<{ readonly flow: string; readonly config: Readonly<Record<string, unknown>> } | undefined>;
@@ -209,7 +222,7 @@ const byInstallation = new WeakMap<object, TaskInputSource>();
  * names it; two or more (a prebuilt flow given to both) name none on their own.
  */
 const byDoor = new WeakMap<object, Set<WeakRef<TaskInputSource>>>();
-/** The flow each installation registered a door under: the flow whose `work` entry it is. */
+/** The flow each installation registered a door under: the flow whose `onTaskReceived` entry it is. */
 const doorFlows = new WeakMap<object, WeakMap<TaskInputSource, string>>();
 
 /** The installations still alive that registered `door`, pruning the dropped ones. */
@@ -230,7 +243,7 @@ export function registerTaskInputSource(source: TaskInputSource, installation: o
   byInstallation.set(installation, source);
 }
 
-/** Register `door`, the `from` of one of an installation's flows' `work` entries, as that installation's. */
+/** Register `door`, the `from` of one of an installation's flows' `onTaskReceived` entries, as that installation's. */
 export function registerTaskDoor(door: object, source: TaskInputSource, flow: string): void {
   let flows = doorFlows.get(door);
   if (flows === undefined) doorFlows.set(door, (flows = new WeakMap()));
@@ -273,7 +286,7 @@ export function unregisterTaskDoor(door: object, source: TaskInputSource): void 
   doorFlows.get(door)?.delete(source);
 }
 
-/** The flow `door` is the `work` entry of, in `source`: the flow a claim behind it runs on. */
+/** The flow `door` is the `onTaskReceived` entry of, in `source`: the flow a claim behind it runs on. */
 export function flowOfDoor(door: object, source: TaskInputSource): string | undefined {
   return doorFlows.get(door)?.get(source);
 }
@@ -281,11 +294,6 @@ export function flowOfDoor(door: object, source: TaskInputSource): string | unde
 /** The source the running request's session was noted with; none when it was noted with none. */
 export function sourceOfSession(session: object): TaskInputSource | undefined {
   return bySession.get(session);
-}
-
-/** The source the running request's session runs on, as noted. */
-function sourceFor(ctx: BlockContext): TaskInputSource | undefined {
-  return sourceOfSession(ctx.session as object);
 }
 
 /** The project rule a raw handle reads: whether a task has a project to work in, given the stored task the write is about. */
@@ -314,7 +322,7 @@ function sourceLookup(ctx: BlockContext, source: TaskInputSource, project: Proje
  */
 export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project: ProjectRule): TaskCollectionRef {
   const lookup = (): InputLookup => {
-    const source = sourceFor(ctx);
+    const source = sourceOfSession(ctx.session);
     if (source === undefined) {
       throw new TaskWriteRefusedError(
         "input_unchecked",
@@ -330,6 +338,8 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
     return { ...write, metadata };
   };
   const checkInit = async (given: TaskInit): Promise<TaskInit> => {
+    // The checks read the board by id: a durable one reads the rows they name first.
+    await loadFilingTasks(ref, [given]);
     const init = withRootWorker(ref, unstamped(given));
     if (init.assignee === undefined) return init;
     // A follow-up's project is its root's, as the guarded board reads it.
@@ -354,7 +364,9 @@ export function checkedLedger(ctx: BlockContext, ref: TaskCollectionRef, project
         : checkedPatch(lookup(), ctx, ref, id, patch, (i, p) => ref.patchSettings(i, p));
     },
     // Every move of a task on the board is the checked edit, onto an open flow too: its stamp is cleared there.
-    setAssignee: async (id, assignee) =>
-      ref.get(id) === undefined ? ref.setAssignee(id, assignee) : checkedPatch(lookup(), ctx, ref, id, { assignee }, (i, p) => ref.patchSettings(i, p))
+    setAssignee: async (id, assignee) => {
+      await ref.load?.([id]);
+      return ref.get(id) === undefined ? ref.setAssignee(id, assignee) : checkedPatch(lookup(), ctx, ref, id, { assignee }, (i, p) => ref.patchSettings(i, p));
+    }
   };
 }

@@ -377,7 +377,7 @@ scope, noted in §8).
 All new blocks conform to BP-011 (handlers never call blocks; compose as sequencers), BP-012
 (`.tap()` for state-mutation-only, no `return input`), BP-014 (never echo input), BP-016 (strict
 generator outputs), BP-017 (typed `context:` slot), BP-019 (resources in a leaf), and the
-capability-over-plumbing model (single `tradingDesk` entry in every `uses`).
+mixin-over-plumbing model (single `tradingDesk` entry in every `uses`).
 
 ### 4.1 `seedSession` — freeze the portfolio onto state
 
@@ -394,14 +394,14 @@ await ctx.session.patchState({
 
 No new block — this is one more line in the existing handler.
 
-### 4.2 New capability preset: `portfolioContext` (`capability.ts`)
+### 4.2 New mixin preset: `portfolioContext` (`mixin.ts`)
 
 Add a preset modeled exactly on `valuationSpine` (reads session state, returns `null` to suppress
 the tag when absent). It needs no resource — it reads `ctx.session.state.portfolio` directly.
 A second tag carries the selected-account hint.
 
 ```ts
-// capability.ts — new preset inside presets: { ... }
+// mixin.ts — new preset inside presets: { ... }
 /** Live-portfolio context for the trader (P3) and PM (P5). Returns null to
  *  suppress the tag entirely when no portfolio was supplied — the run stays
  *  portfolio-blind exactly as today. Reads frozen session state, no resource. */
@@ -650,7 +650,7 @@ the generic renderer shows them). Confirm `ALL_MEMO_KEYS` includes the lens keys
 | `src/flows/trading-desk/flow-schema.ts` | Add `portfolio`, `selectedAccountIds` + sub-schemas to `analyzeInputSchema`. |
 | `src/flows/trading-desk/state.ts` | Add `portfolio`, `selectedAccountIds` to `sessionStateSchema` (import sub-schemas from flow-schema). |
 | `src/flows/trading-desk/flow.ts` | Freeze portfolio in `seedSession`; register `lensConvergenceResource`; insert `phase2bPipeline` between P2 and P3. |
-| `src/flows/trading-desk/capability.ts` | Add `portfolioContext` + `lensConvergence` presets; import `formatPortfolioContext`/`formatLensConvergence`/`lensConvergenceResource`. |
+| `src/flows/trading-desk/mixin.ts` | Add `portfolioContext` + `lensConvergence` presets; import `formatPortfolioContext`/`formatLensConvergence`/`lensConvergenceResource`. |
 | `src/flows/trading-desk/lib/format.ts` | Add `formatPortfolioContext(...)` and `formatLensConvergence(...)`. |
 | `src/flows/trading-desk/agents.ts` | Add 5 lens agents to `AGENTS`; `PHASE_2B_MEMO_KEYS`; `PHASE_GROUPS` `p2b` entry; include in `ALL_MEMO_KEYS`. |
 | `src/flows/trading-desk/resources.ts` | Add `portfolioFit` + `lensConvergence` to `memoStateSchema` (nullable+default). |
@@ -691,7 +691,7 @@ the generic renderer shows them). Confirm `ALL_MEMO_KEYS` includes the lens keys
      pack + convergence + `portfolioFit`-relative-to-notional-NAV all still run and are testable.
      This makes feature 5 (no hard dependency) and feature 4-without-real-portfolio shippable before
      3. Wire the real `portfolio` payload in a one-line follow-up once 3 lands.
-2. **Capability model + presets** (`capability.ts`) — exists today; this feature adds two presets.
+2. **Mixin model + presets** (`mixin.ts`) — exists today; this feature adds two presets.
 3. **Valuation spine** (`computeAndStoreSpine`, `valuationSpineResource`) — exists; the lens pack and
    PM read it. No change needed.
 4. **No FIX-702 / Layer-2 reorg dependency.** Build on today's phase-segmented structure (per the v2

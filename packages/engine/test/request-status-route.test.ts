@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineFlow } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow } from "@flow-state-dev/core";
 import { createInMemoryStores } from "../src/stores";
 import { createFlowRegistry } from "../src/registry/flow-registry";
 import { handleGetRequestStatus } from "../src/routes/request-status-routes";
@@ -59,6 +59,7 @@ describe("handleGetRequestStatus", () => {
         flowKind: "chat",
         actionName: "run",
         userId: "u",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "in_progress",
         startedAtMs: ts,
@@ -90,6 +91,7 @@ describe("handleGetRequestStatus", () => {
         flowKind: "chat",
         actionName: "run",
         userId: "u",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "in_progress",
         startedAtMs: startedAt,
@@ -106,6 +108,7 @@ describe("handleGetRequestStatus", () => {
       flowKind: "chat",
       actionName: "run",
       userId: "u",
+      orgId: DEFAULT_ORG_ID,
       source: "http",
       startedAt,
       lastHeartbeatAt: heartbeat
@@ -139,6 +142,7 @@ describe("handleGetRequestStatus", () => {
         flowKind: "chat",
         actionName: "run",
         userId: "u",
+        orgId: DEFAULT_ORG_ID,
         source: "http",
         status: "completed",
         startedAtMs: startedAt,
@@ -171,6 +175,7 @@ describe("handleGetRequestStatus", () => {
       flowKind: "chat",
       actionName: "run",
       userId: "u",
+      orgId: DEFAULT_ORG_ID,
       source: "http",
       startedAtMs: startedAt,
       state: {},

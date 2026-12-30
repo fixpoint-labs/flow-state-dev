@@ -43,6 +43,7 @@ import {
 } from "../../src/host";
 import type { FlowApiRouter } from "../../src/routes/createFlowApiRouter";
 import type { StoreRegistry } from "../../src/stores/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const QUEUED_REQUEST_ID = "req_abandoned";
 const ELEVEN_MINUTES_MS = 11 * 60_000;
@@ -97,7 +98,7 @@ function probeFlow(kind: string, seen: Seen) {
         seen.hasHost = true;
         seen.hasLiveness = host.livenessOf !== undefined;
       } catch (err) {
-        seen.error = err instanceof Error ? err.message : String(err);
+        seen.error = errorText(err);
       }
       return {};
     }

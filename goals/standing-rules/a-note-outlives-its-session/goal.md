@@ -4,7 +4,7 @@
 
 **Outcome:** A person tells a worker "from now on, do X" once. Every later conversation they have with that worker follows it, including after the server restarts, until they ask the worker to change or drop it, or edit it on the Rules page. Someone else talking to the same worker never gets it. When the list is full, a new note is refused where the person can see it, and nothing already on the list is lost.
 
-**Input:** DevTeam's Shift Manager install, served by its own command over a store the run owns, run twice: once with the Shift Coordinator (a `coordinator` worker) and once with the researcher (an ordinary `agent` worker). Alice and Bob are the install's owner and member (`LAB_USERS`), each with their own verified bearer. The notes are "From now on, start every reply with `Noted —`." and "From now on, end every reply with `— Shift Coordinator`.". Each later session asks something unrelated that the worker answers itself. Held out: swap the markers or the asks and a correct build still passes, since every check reads the markers from the run's constants.
+**Input:** the DevTeam install, served by `fsdev dev` over a store the run owns, run twice: once with the Shift Coordinator (a `coordinator` worker) and once with the researcher (an ordinary `agent` worker). Alice and Bob are the install's owner and member (`LAB_USERS`), each with their own verified bearer. The notes are "From now on, start every reply with `Noted —`." and "From now on, end every reply with `— Shift Coordinator`.". Each later session asks something unrelated that the worker answers itself. Held out: swap the markers or the asks and a correct build still passes, since every check reads the markers from the run's constants.
 
 **Signal:** each count is over 3 fresh sessions. A marker counts only at the very start or end of the reply, after markdown emphasis (`*`, `_`, backticks, quotes) and trailing punctuation are peeled off the two ends. Failures are tagged `[<worker>] <leg>`.
 
@@ -20,7 +20,7 @@
 
 **Run:** `pnpm tsx goals/standing-rules/a-note-outlives-its-session/run.mts` (`GOAL_WORKERS=researcher` or `shift-coordinator` runs one).
 
-**Controls:** `GOAL_CONTROL=no-rules-context` swaps `packages/workforce/src/standing-rules/rules-capability.ts`'s context entry for one that returns nothing, as the server loads it (`module-patch`), and fails at setup if the patch never reached the module. The tools still save the notes, so only a later session can tell. It must fail **next-session-follows**, and stops after **person-scoped**.
+**Controls:** `GOAL_CONTROL=no-rules-context` swaps `packages/workforce/src/standing-rules/rules-mixin.ts`'s context entry for one that returns nothing, as the server loads it (`module-patch`), and fails at setup if the patch never reached the module. The tools still save the notes, so only a later session can tell. It must fail **next-session-follows** (`<worker>:next-session-follows`, for each worker run), and stops after **person-scoped**.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

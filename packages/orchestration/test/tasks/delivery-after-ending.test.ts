@@ -18,13 +18,13 @@ describe("afterEnding", () => {
     const hooks = createDelivery(
       {} as BlockContext,
       {
-        legacyFiler: () => {
+        address: () => {
           throw new Error("filer lookup broke");
         }
       },
       { collectionId: "plans" }
     );
-    const row = { id: "t1" } as Task;
+    const row = { id: "t1", filer: { sessionId: "s_filer" } } as Task;
 
     await expect(hooks.afterEnding(row, [row], async () => {})).resolves.toBeUndefined();
 

@@ -156,6 +156,7 @@ describe("history across a turn the host died in", () => {
     sessionId: SESSION,
     userId: "alice",
     reason: "user_approval" as const,
+    allow: ["approve" as const, "reject" as const],
     message: "Approve?",
     status,
     blockInstanceId: "gen_1",

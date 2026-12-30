@@ -14,6 +14,7 @@ import type {
   PromptFileConfigView,
 } from "../../prompt/prompt-file";
 import type { CachingConfig } from "../../types/model";
+import type { MaybePromise } from "../../schema/common";
 
 /**
  * Post-resolution generator-config values exposed to PromptFile templates as
@@ -32,15 +33,23 @@ export interface PromptFileConfigMeta {
   providerOptions?: Record<string, unknown>;
 }
 
-type MaybePromise<TValue> = TValue | Promise<TValue>;
-
+/** Single prompt entry: a static string, a resolver function, or null/undefined (filtered out). */
 type PromptSlotEntry<TInput, TCtx = BlockContext> =
   | string
   | null
   | undefined
   | ((input: TInput, ctx: TCtx) => MaybePromise<string | null | undefined>);
 
-type PromptSlot<TInput = unknown, TCtx = BlockContext> =
+/**
+ * Prompt slot — accepts a single entry or an array. Array entries are resolved
+ * individually (functions called with input+ctx), nulls filtered, then joined
+ * with newlines. This lets patterns compose prompts declaratively:
+ *
+ * ```ts
+ * prompt: [instructions, basePrompt]
+ * ```
+ */
+export type PromptSlot<TInput = unknown, TCtx = BlockContext> =
   | PromptSlotEntry<TInput, TCtx>
   | PromptSlotEntry<TInput, TCtx>[];
 

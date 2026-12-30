@@ -57,9 +57,9 @@ Generic, framework-agnostic components. No dependency on `@flow-state-dev/*`.
 | `info-card` | Generative-UI info card: title, optional image, fact rows. Pairs with `emitInfoCard` |
 | `link-card` | Generative-UI link card: rich preview for an external URL. Pairs with `emitLinkCard` |
 | `approval` | Polished Approve / Reject card for a `user_approval` suspension, with a button for each extra yes the stop offers (`data.approveOptions`). Its message is drawn as Markdown. Collapses to a receipt on resolve |
-| `review-hold` | A review waiting on you: **Accept** or **Ask for changes**. Pass a coding run's review (`review`: its commits on the branch, the checks the run's phase ran, drawn with `run-checks`, and the judge's verdict) and it draws that; without one it draws the stop's prompt. The prompt and the commit subjects are drawn as Markdown, each subject on one line. Draw `ReviewHold` from a task's hold with your own `answer`, or let `SuspensionCard` draw `ReviewSuspension` for a `kind: "review"` stop that takes the verdict. It sends only `{ verdict: "accepted" }` or `{ verdict: "revise", words }` |
+| `review-hold` | A review waiting on you: **Accept** or **Ask for changes**. Pass a coding run's review (`review`: what was asked, the run's report or summary, its commits on the branch, its pull requests, the project's checks, drawn with `run-checks`, and the files it changed, drawn with `run-changes`) and it draws that; without one it draws the stop's prompt. The prompt and the commit subjects are drawn as Markdown, each subject on one line. Draw `ReviewHold` from a task's hold with your own `answer`, or let `SuspensionCard` draw `ReviewSuspension` for a `kind: "review"` stop that takes the verdict. When the review offers ways to land the work, Accept is **Open a PR** and **Merge locally** instead. It sends one of three answers: `{ verdict: "accepted" }` for a plain accept; `{ verdict: "accepted", land }` for a landing, where `land` is `"pull-request"` or `"merge"`, plus `words` when the text box holds a note; or `{ verdict: "revise", words }` |
 | `harness-readiness` | Which coding harnesses can run on this machine: one chip per harness, `✓ Cursor`, `✗ Codex: Run \`codex login\``, `?` when its check got no answer, and a **Re-check**. Pass the rows harness-manager's readiness action answers, and a `recheck` that calls it with `{ refresh: true }` |
-| `task-actions` | An opened task's action row, drawn by its board status. While the task is open: **Cancel**, which asks once and then names the waiting tasks it took, **Release** on a held task, and a one-line **Steer** box if you pass `steer` (leave it off where your view already has a composer). Once it failed or was cancelled: **Retry**, plus one **Re-run on ‹label›** per `rerun` option. Each press shows busy, then its outcome or the board's refusal in its own words. Pass the row's `status` and orchestration's `inbox.board(at)` as `actions`; `onSettled` runs after every press so you can read the row again |
+| `task-actions` | An opened task's action row, drawn by its board status. While the task is open: **Cancel**, which asks once and then names the waiting tasks it took, **Release** on a task waiting on its release (pass `held`), and a one-line **Steer** box if you pass `steer` (leave it off where your view already has a composer). Once it failed or was cancelled: **Retry**, plus one **Re-run on ‹label›** per `rerun` option. Each press shows busy, then its outcome or the board's refusal in its own words. Pass the row's `status` and orchestration's `inbox.board(at)` as `actions`; `onSettled` runs after every press so you can read the row again |
 | `question` | Free-text answer card for a `user_input` suspension |
 | `selection` | Single (enum) or multi (array of enum) choice card for a `user_input` suspension |
 | `form` | Flat-object form card for a `user_input` suspension — one control per scalar/enum property |
@@ -129,7 +129,7 @@ import { TaskPlan } from "@/components/flow-state/task-plan";
 />
 ```
 
-Sections render in canonical order (`pending → in_progress → held → completed → errored`), empty sections hide, `cancelled` is hidden by default. Statuses outside the canonical six trail at the end with a humanized label, so pattern wrappers that emit extended states (`planning`, `replanning`, `reviewing`) still render. Pass `statusConfig` to customize their presentation.
+Sections render in canonical order (`queued → running → waiting → done → failed`), empty sections hide, `cancelled` is hidden by default. Statuses outside the canonical six trail at the end with a humanized label, so pattern wrappers that emit extended states (`planning`, `replanning`, `reviewing`) still render. Pass `statusConfig` to customize their presentation.
 
 `TaskPlan` reads its items from `useSessionItems()` by default; pass an explicit `items` prop when rendering outside that context (tests, replayed snapshots).
 
@@ -168,8 +168,6 @@ import { generativeRenderers } from "@flow-state-dev/ui/generative/renderers";
 ```
 
 Use `generativeTools.pick("info-card", "link-card")` (and the matching `generativeRenderers.pick(...)`) to ship a tighter palette — fewer tools yields better selection accuracy on smaller models.
-
-> **Migration (from the fused `generativeUI` object).** The previous single entrypoint `@flow-state-dev/ui/generative` exported one `generativeUI` object with `.tools()` / `.renderers()`. It is replaced by the two entrypoints above: `generativeUI.tools()` → `generativeTools()` (from `.../generative/tools`), `generativeUI.renderers()` → `generativeRenderers()` (from `.../generative/renderers`). This is what keeps the renderer surface free of the authoring runtime.
 
 #### Phase 1 starter shapes
 

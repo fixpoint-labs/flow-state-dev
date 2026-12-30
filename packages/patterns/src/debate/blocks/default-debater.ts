@@ -11,6 +11,7 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
@@ -20,10 +21,7 @@ import {
   debateStateSchema,
   type DebateContextSlot,
 } from "../schemas";
-
-export type DebaterInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
+import { overallInstructions } from "../../shared/overall-instructions";
 
 export interface CreateDebaterOptions {
   name: string;
@@ -36,7 +34,7 @@ export interface CreateDebaterOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: DebaterInstructions;
+  instructions?: InstructionsSlot<any>;
   itemVisibility?: ItemVisibility;
 }
 
@@ -75,12 +73,7 @@ export function createDebater(opts: CreateDebaterOptions) {
     ...(opts.uses ? { uses: opts.uses } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     prompt: async (input, ctx) => {
-      const resolved = typeof opts.instructions === "function"
-        ? await opts.instructions(input, ctx)
-        : opts.instructions;
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(opts.instructions, input, ctx);
       return [
         "You are participating in a structured debate.",
         `Your assigned position: ${opts.stance}`,

@@ -38,7 +38,7 @@ Verified against the shipped code on `main`:
 
 - `Agent` (`@flow-state-dev/core/types/agent.ts`) has **no `outputSchema`** field, and
   `materializeAgent` hardcodes `outputSchema: z.string()`. Registry Agents are string-output only.
-- `Agent.usesCapabilities` is a flat `string[]` — no preset/config surface.
+- `Agent.usesMixins` is a flat `string[]` — no preset/config surface.
 
 Trading-desk's participants are almost all **structured-output** (analysts → `thesisOutputSchema`,
 trader → `TradeProposal`, risk personas, PM → `portfolioDecision` + `portfolioFit`, the lens
@@ -89,7 +89,7 @@ structure makes adoption mostly imports — see §11.)
 
 **In scope** — the analysis pipeline only:
 
-- The 7 `phase-*/` folders, `agents.ts`, `capability.ts`, `providers/`, and the analysis-side
+- The 7 `phase-*/` folders, `agents.ts`, `mixin.ts`, `providers/`, and the analysis-side
   `lib/` + `*.prompt.md` files.
 
 **Out of scope — stays exactly where it is:**
@@ -116,7 +116,7 @@ structure makes adoption mostly imports — see §11.)
 labs/trading-desk/src/flows/trading-desk/
   flow.ts state.ts flow-schema.ts analyze-input.ts resources.ts   ← contract (UNCHANGED, at root)
   registry.ts          ← was agents.ts (AGENTS table + memo-key registries; still hand-rolled)
-  capability.ts        ← the shared tradingDesk "Skill" (unchanged)
+  mixin.ts        ← the shared tradingDesk "Skill" (unchanged)
 
   agents/              ← participants grouped by identity; each module exports its BUNDLED step
     _recipe/           ← defineAnalyst, createApproachGenerator, memo writer/setup factories
@@ -212,7 +212,7 @@ Even as a "move files" reorg, this is the only non-mechanical wiring. Today the 
 
 **Import direction inverts and must stay one-way:** orchestration imports agents; agents never
 import orchestration. (BP-019: keep it acyclic — the participant modules import their recipe + tools
-+ capability + the resource/schema leaves, never `orchestration/` or `flow.ts`.)
++ mixin + the resource/schema leaves, never `orchestration/` or `flow.ts`.)
 
 ---
 
@@ -234,7 +234,7 @@ A diff that changes any test assertion or any runtime output is a bug, not a mov
 
 | Risk | Mitigation |
 |------|------------|
-| **Import cycles** (BP-019) — the agents↔tools↔orchestration regraph can introduce cycles | One-way arrow (§7); participant modules import only recipe/tools/capability/leaves. Root typecheck + boundary check catches it. |
+| **Import cycles** (BP-019) — the agents↔tools↔orchestration regraph can introduce cycles | One-way arrow (§7); participant modules import only recipe/tools/mixin/leaves. Root typecheck + boundary check catches it. |
 | **Orchestration rewiring is the one place logic moves** | Keep `stages.ts` a literal relocation of the `phase-*/index.ts` bodies; `fsdev run` parity check (§8.4) before merge. |
 | **`prompts/` path resolution** — prompts are loaded by relative path via `loadPrompt` | Update every `loadPrompt("phase-N/...")` to the new `agents/<group>/...` path; grep for stragglers; the test suite + fsdev run exercise the prompt loads. |
 | **Doc churn** — `labs/trading-desk/CLAUDE.md` Layout + "Adding a…" guides reference the phase tree | Rewrite the CLAUDE.md Layout + guides as part of the PR (also overdue: it documents a `services/` folder that's actually `providers/` + `lib/`). |
@@ -257,6 +257,6 @@ A diff that changes any test assertion or any runtime output is a bug, not a mov
 Done this way, the eventual FIX-702 adoption is mostly imports + a constructor swap **if** the two
 gaps close: `registry.ts` → `createAgentRegistry([...])`; each `agents/<x>/` generator →
 `defineAgent({...})` (pending an optional structured `outputSchema` on `Agent`, §1); `*.prompt.md`
-`<system>` → a `definePersona` resource; `capability.ts` → `createWorkforceCapability` (pending a
+`<system>` → a `definePersona` resource; `mixin.ts` → `createWorkforceMixin` (pending a
 preset surface, §1). The structure is the down-payment; the primitives are the later step. The two
 gaps remain the blockers worth feeding back to the workforce maintainers.

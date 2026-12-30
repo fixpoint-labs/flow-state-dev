@@ -24,7 +24,7 @@
  * ## Where the work goes
  *
  * On the manager's own conversation's board (FIX-1794): a row filed there is
- * stored in that conversation's partition, at its user's scope, names its
+ * stored on that conversation's own board (its session's), names its
  * delegate by worker id, and is handed over at once to a task session of its
  * own on the delegate's flow. There is no board file, no board id, no drain,
  * and no map from a routing key to a worker: the row's assignee is the worker.
@@ -43,7 +43,7 @@
  */
 
 import { createModelResolver, type GeneratorTool } from "@flow-state-dev/core";
-import { encodeUserSegment, type GeneratorModel } from "@flow-state-dev/core/types";
+import type { GeneratorModel } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import {
@@ -54,11 +54,12 @@ import {
   type WorkerManifest,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import type { WorkforceFolder } from "@flow-state-dev/workforce/loader";
+import type { WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { actingAs, readTree, untilIdle, workforceTree } from "../../lib/index.mts";
+import { actingAs, readTree, untilIdle, workforceTree, workforceFolders } from "../../lib/index.mts";
+import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { BUILDER_KIND, defineBuilderWorkerFlow, workLineSchema, type WorkLine } from "./workforce/flows/workers/builder.mts";
 
 /** The authored tree — the one path this code names. Everything else is walked. */
@@ -87,8 +88,6 @@ function noteTool(): GeneratorTool {
 /** One model call of the manager's judgment turn: the tool names it was handed. */
 export interface JudgmentCall {
   tools: string[];
-  /** The probe's answer, when this call ran it. */
-  probed?: unknown;
 }
 
 /** A task row as the store holds it, with the partition it was filed in. */
@@ -127,16 +126,11 @@ export interface OpenLabOptions {
    * move, so a check reads the oracle off `roster` after open.
    */
   swapBuilders?: boolean;
-  /**
-   * Run `tool` once, on the first non-streamed judgment call that holds it,
-   * with `input(builderIds)`. The answer is that call's `probed`.
-   */
-  probe?: { tool: string; input: (builderIds: string[]) => unknown };
 }
 
 /** Everything a check needs to drive and observe one lab. */
 export interface Lab {
-  roster: WorkforceFolder;
+  roster: WorkforceRoster;
   /** The workers as hired, by id, with the flow each runs on. */
   hired: Record<string, string>;
   /** The manager's id, read off the tree rather than named. */
@@ -175,46 +169,31 @@ export interface Lab {
 
 /**
  * A model resolver that records the tool names each judgment call is handed,
- * runs `probe` once when one is set, and otherwise defers to `base`.
+ * and otherwise defers to `base`.
  */
 function observing(
   base: (modelId: string, blockName?: string, options?: unknown) => GeneratorModel,
   calls: JudgmentCall[],
-  probe?: { tool: string; args: unknown },
 ): (modelId: string, blockName?: string, options?: unknown) => GeneratorModel {
-  let ran = false;
   return (modelId, blockName, options) => {
     const model = base(modelId, blockName, options) as GeneratorModel & Record<string, any>;
     if (blockName !== COORDINATOR_JUDGMENT) return model;
-    const record = (opts: { tools?: unknown }): JudgmentCall => {
+    const record = (opts: { tools?: unknown }): void => {
       const tools = opts.tools;
       const names = Array.isArray(tools)
         ? tools.map((tool) => String((tool as { name?: unknown }).name))
         : Object.keys((tools ?? {}) as object);
-      const call: JudgmentCall = { tools: names };
-      calls.push(call);
-      return call;
-    };
-    const runProbe = async (armed: { tool: string; args: unknown }, tools: unknown, recorded: JudgmentCall) => {
-      if (ran || !Array.isArray(tools)) return;
-      const execute = (tools as Array<{ name?: unknown; execute?: (args: unknown) => Promise<unknown> }>).find(
-        (entry) => entry.name === armed.tool,
-      )?.execute;
-      if (execute === undefined) return;
-      ran = true;
-      recorded.probed = await execute(armed.args);
+      calls.push({ tools: names });
     };
     const wrapped: Record<string, unknown> = { ...model };
     // Every way a generator calls a model: the loop it runs itself, and the
-    // framework-owned steps, streamed or not. A probe runs on the non-streamed
-    // calls; a streamed call only records, so its return stays synchronous.
+    // framework-owned steps, streamed or not.
     for (const method of ["generate", "stream", "generateStep", "streamStep"] as const) {
       const invoke = model[method];
       if (typeof invoke !== "function") continue;
       wrapped[method] = (opts: any) => {
-        const recorded = record(opts);
-        if (probe === undefined || method === "stream" || method === "streamStep") return invoke.call(model, opts);
-        return runProbe(probe, opts.tools, recorded).then(() => invoke.call(model, opts));
+        record(opts);
+        return invoke.call(model, opts);
       };
     }
     return wrapped as unknown as GeneratorModel;
@@ -314,14 +293,12 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // One resolver: wrapped to observe judgment calls, keeping its own properties.
   const live = options.model === undefined ? undefined : createModelResolver();
   const base = live === undefined ? (modelId: string) => quietModel(modelId) : (live as unknown as (m: string, b?: string, o?: unknown) => GeneratorModel);
-  const probe =
-    options.probe === undefined ? undefined : { tool: options.probe.tool, args: options.probe.input(builderIds) };
-  const resolver = Object.assign(observing(base, judgmentCalls, probe), live ?? {});
+  const resolver = Object.assign(observing(base, judgmentCalls), live ?? {});
 
   // The kit's start refuses the WHOLE roster when any worker would be refused
   // on its turn, naming the worker. Nothing is registered partially.
   const state = createFlowState({
-    kits: [workforce({ directory })],
+    kits: [workforce()], folders: workforceFolders(directory),
     fill: { [workforce.slots.workerFlows]: { [COORDINATOR_FLOW]: coordinator, [BUILDER_KIND]: builder } },
     stores: { default: { primary: options.stores } },
     modelResolver: resolver,
@@ -380,17 +357,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       return String(listed.output?.filingSessionId);
     },
 
-    rows: async () => {
-      const entries = await runtime.stores.resourceState.getByPrefix(
-        "user",
-        `${LAB_USER_ID}:~org:${LAB_ORG_ID}`,
-        "tasks/",
-      );
-      return Object.entries(entries).map(([key, value]) => ({
-        ...((value as unknown as { state: Task }).state),
-        partition: key.split("/")[1]!,
-      }));
-    },
+    // Each session keeps its own board: the row's partition is the session whose board holds it.
+    rows: async () =>
+      (await sessionBoardRows<Task>(runtime.stores as never, LAB_USER_ID, LAB_ORG_ID)).map(({ board, ...row }) => ({ ...(row as Task), partition: board })),
 
     workLines: () => readWorkLines(options.outbox),
 
@@ -419,9 +388,9 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   };
 }
 
-/** A stored row's partition, as the board encodes the filing session into it. */
+/** A stored row's partition: the session whose board holds it, the filing session itself. */
 export function partitionOf(filingSessionId: string): string {
-  return encodeUserSegment(filingSessionId);
+  return filingSessionId;
 }
 
 /** Read the outbox back, one JSON line per finished task. */

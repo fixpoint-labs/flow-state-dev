@@ -19,7 +19,7 @@ adds time.
 
 | Issue | Route | Consumes | Delivers | Releases | Size |
 |---|---|---|---|---|---|
-| **FIX-XXX** mint + verified default | spec → impl PR | Today's verify helpers · FIX-1442 principal→org · [D2](DECISIONS.md#d2) [D3](DECISIONS.md#d3) | Mint route · verified-by-default · closed `list_flows` / `capabilities` · named escape · architecture + mint docs | Cutover · FIX-906 | Medium |
+| **FIX-XXX** mint + verified default | spec → impl PR | Today's verify helpers · FIX-1442 principal→org · [D2](DECISIONS.md#d2) [D3](DECISIONS.md#d3) | Mint route · verified-by-default · closed `list_flows` / `mixins` · named escape · architecture + mint docs | Cutover · FIX-906 | Medium |
 | **FIX-XXX** consumer + test cutover | spec → impl PR | The mint · [ER-5](BUSINESS-RULES.md) | Kitchen-sink, Devtool, docs examples, MCP / scheduled / voice / BullMQ, HTTP `goals/` and labs (including conductor and fsd-coding-skill), integration-tests' HTTP faces presenting Bearer | The proof (with leftover) | Large · the expensive part |
 | **FIX-XXX** CyberForce proof · required | spec → goal check | Mint · cutover · leftover reads | One real Lab call on the real path, asserted pass and 401 | The epic's wrap | Small |
 | **FIX-906** thin leftover | spec → impl PR | The mint · [ER-7](BUSINESS-RULES.md) | Principal on session/resource/read + `transcribe` · Next and `fsdev serve` parity | The proof (with cutover) | Medium |

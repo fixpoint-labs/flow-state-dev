@@ -33,20 +33,21 @@ import type {
   CreateBashToolOptions,
   CreateBashToolResult,
 } from "./types";
-import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { unscopedCollectionId, type ProjectedEntryState } from "@flow-state-dev/workspace";
 import {
-  TMP_DIR,
   createBashProjection,
   flushWithDiagnostics,
+  bashMountsOf,
   seedWorkspaceMarkers,
   refusalReason,
   warnUnsettled,
   type BashMount,
 } from "./projection-setup";
+import { TMP_DIR } from "./sandbox-place";
+import { withShellWarning } from "../outside-text";
 import { resolveSandbox } from "./resolve-sandbox";
 
-// All other adapters (just-bash, Vercel, Upstash) are loaded dynamically
+// All other adapters (just-bash, Vercel) are loaded dynamically
 // in resolveSandbox() to avoid bundlers like Turbopack tracing into
 // peer dependencies that may not be installed.
 
@@ -70,7 +71,12 @@ export async function createBashTool(
     persist = false,
     onBeforeCommand,
     onAfterCommand,
+    outsideText,
+    ctx,
   } = options;
+  if (outsideText !== undefined && ctx === undefined) {
+    throw new Error("[bash] outsideText needs ctx: pass the calling block's `ctx` to createBashTool with it.");
+  }
 
   // `scope` has no meaning here and cannot be given one. It picks a workspace
   // per run, per session, per user or per org, and every one of those is read
@@ -94,16 +100,14 @@ export async function createBashTool(
   //    sandbox. A collection whose pattern has no prefix cannot be routed to
   //    without guessing, so it is skipped loudly rather than made the default
   //    owner of every loose file.
-  const mounts: BashMount[] = [];
-  for (const [name, collection] of Object.entries(collections)) {
-    const prefix = getPatternPrefix(collection.pattern);
-    if (!prefix) {
-      console.warn(
-        `[bash] collection "${name}" has pattern "${collection.pattern}", which gives no directory to mount it at — skipped.`,
-      );
-      continue;
-    }
-    if (prefix === TMP_DIR) {
+  const mounts: BashMount[] = bashMountsOf(collections, undefined, undefined, (name, pattern, why) => {
+    if (why === "no-prefix") {
+      console.warn(`[bash] collection "${name}" has pattern "${pattern}", which gives no directory to mount it at — skipped.`);
+    } else if (why === "projected") {
+      console.warn(`[bash] collection "${name}" is a read-through projection, so it cannot be mounted into a directory — skipped.`);
+    } else if (why === "parameterized") {
+      console.warn(`[bash] collection "${name}" has parameterized pattern "${pattern}", whose entries cannot be addressed from a directory path — skipped.`);
+    } else {
       // Not a mount that fails to sync — a mount that DELETES. `tmp/` is the
       // run's scratch, so the place filters everything under it out of the
       // listing; hydrate would lay the entries down and baseline them, the
@@ -112,17 +116,15 @@ export async function createBashTool(
       console.warn(
         `[bash] collection "${name}" mounts at "${TMP_DIR}/", which is the run's scratch prefix and never syncs — skipped. Give it a different pattern.`,
       );
-      continue;
     }
-    mounts.push({
-      prefix,
-      collection,
-      // No execution context here, so no scope instance to name — see
-      // `unscopedCollectionId` for why that resolves toward arbitrating.
-      collectionId: unscopedCollectionId(collection),
-      writable: true,
-    });
-  }
+  }).map(({ prefix, collection, writable }) => ({
+    prefix,
+    collection,
+    // No execution context here, so no scope instance to name — see
+    // `unscopedCollectionId` for why that resolves toward arbitrating.
+    collectionId: unscopedCollectionId(collection),
+    writable,
+  }));
   const session = createBashProjection(sandbox, destination, mounts);
 
   // 3. Hydrate: resources → sandbox. The markers go down FIRST, so an empty
@@ -176,12 +178,8 @@ export async function createBashTool(
         // failed walk must not fail a command that succeeded.
         await flushWithDiagnostics(session, mounts, sandbox.hostMountSource);
 
-        if (onAfterCommand) {
-          const modified = onAfterCommand(cmd, result);
-          if (modified) return modified;
-        }
-
-        return result;
+        const answer = onAfterCommand?.(cmd, result) || result;
+        return ctx === undefined ? answer : withShellWarning(outsideText, ctx, cmd, answer);
       },
     }),
 

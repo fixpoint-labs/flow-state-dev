@@ -1,0 +1,7 @@
+{
+  "boards": [
+    { "name": "mid", "finished": 3333, "open": 7 },
+    { "name": "even", "finished": 500, "open": 500 }
+  ],
+  "page": 25
+}

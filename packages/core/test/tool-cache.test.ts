@@ -3,11 +3,8 @@
  * `canonicalizeToolArgs` helper.
  */
 import { describe, expect, it } from "vitest";
-import {
-  canonicalizeToolArgs,
-  createInMemoryToolCacheStore,
-  type ToolCacheEntry,
-} from "../src/index";
+import { canonicalizeToolArgs, type ToolCacheEntry } from "../src/index";
+import { createInMemoryToolCacheStore } from "../src/internal/index";
 
 function makeEntry(toolName: string, output: unknown): ToolCacheEntry {
   return { output, storedAt: Date.now(), toolName };
@@ -26,48 +23,16 @@ describe("createInMemoryToolCacheStore", () => {
     expect(store.get("k")).toBe(entry);
   });
 
-  it("evicts the least-recently used entry once maxEntries is exceeded", () => {
-    const store = createInMemoryToolCacheStore({ maxEntries: 3 });
-    store.set("a", makeEntry("t", 1));
-    store.set("b", makeEntry("t", 2));
-    store.set("c", makeEntry("t", 3));
-    store.set("d", makeEntry("t", 4));
-    // `a` is the oldest and should be evicted.
-    expect(store.size()).toBe(3);
-    expect(store.get("a")).toBeUndefined();
-    expect(store.get("b")).toBeDefined();
-    expect(store.get("c")).toBeDefined();
-    expect(store.get("d")).toBeDefined();
-  });
-
-  it("invalidate by exact key returns 1 and deletes the entry", () => {
+  it("evicts the least-recently used entry once 5000 entries are exceeded", () => {
     const store = createInMemoryToolCacheStore();
-    store.set("alpha", makeEntry("t", 1));
-    store.set("beta", makeEntry("t", 2));
-    expect(store.invalidate("alpha")).toBe(1);
-    expect(store.get("alpha")).toBeUndefined();
-    expect(store.get("beta")).toBeDefined();
-  });
-
-  it("invalidate by prefix returns count and deletes matching entries", () => {
-    const store = createInMemoryToolCacheStore();
-    store.set("tool:a:1", makeEntry("t", 1));
-    store.set("tool:a:2", makeEntry("t", 2));
-    store.set("tool:b:1", makeEntry("t", 3));
-    expect(store.invalidate("tool:a")).toBe(2);
-    expect(store.get("tool:a:1")).toBeUndefined();
-    expect(store.get("tool:a:2")).toBeUndefined();
-    expect(store.get("tool:b:1")).toBeDefined();
-  });
-
-  it("size() returns the current count", () => {
-    const store = createInMemoryToolCacheStore();
-    expect(store.size()).toBe(0);
-    store.set("a", makeEntry("t", 1));
-    store.set("b", makeEntry("t", 2));
-    expect(store.size()).toBe(2);
-    store.delete("a");
-    expect(store.size()).toBe(1);
+    for (let i = 0; i < 5000; i++) store.set(`k${i}`, makeEntry("t", i));
+    // Reading `k0` makes it the most recent, so `k1` is the oldest.
+    expect(store.get("k0")).toBeDefined();
+    store.set("k5000", makeEntry("t", 5000));
+    expect(store.get("k1")).toBeUndefined();
+    expect(store.get("k0")).toBeDefined();
+    expect(store.get("k2")).toBeDefined();
+    expect(store.get("k5000")).toBeDefined();
   });
 });
 

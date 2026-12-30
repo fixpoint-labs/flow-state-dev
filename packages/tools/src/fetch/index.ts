@@ -1,12 +1,17 @@
 import { handler } from "@flow-state-dev/core";
+import { withDeadline } from "@flow-state-dev/core/helpers";
 import {
   fetchInputSchema,
   fetchResultSchema,
   type FetchConfig,
-  type FetchInput,
   type FetchResult,
 } from "./types";
 import { resolveProvider } from "./resolver";
+import { deadlineFetchError } from "./errors";
+import { withPageWarning } from "./warning";
+
+/** One fetch's limit when the config sets none: what the built-in provider has always had. */
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
  * Creates a fetch tool for use in generator blocks.
@@ -14,6 +19,9 @@ import { resolveProvider } from "./resolver";
  * Always works — falls back to built-in fetch + readability.
  *
  * Provider priority: Firecrawl → Jina Reader → Built-in
+ *
+ * Every provider is bounded by `timeoutMs` (30s by default), and a person's
+ * stop reaches the request.
  */
 export function fetch(config: FetchConfig = {}) {
   return handler({
@@ -23,14 +31,24 @@ export function fetch(config: FetchConfig = {}) {
       "Use this to read the full content of a URL found via search or provided by the user.",
     inputSchema: fetchInputSchema,
     outputSchema: fetchResultSchema,
-    execute: async (input: FetchInput, ctx): Promise<FetchResult> => {
+    execute: async (input, ctx): Promise<FetchResult> => {
       const { adapter, apiKey } = resolveProvider(config);
-      return adapter.fetch(input.url, {
-        waitForJS: config.waitForJS ?? false,
-        apiKey,
-        signal: ctx.signal,
-        allowedHosts: config.allowedHosts,
-      });
+      const page = await withDeadline(
+        (signal) =>
+          adapter.fetch(input.url, {
+            waitForJS: config.waitForJS ?? false,
+            apiKey,
+            signal,
+            allowedHosts: config.allowedHosts,
+          }),
+        {
+          signal: ctx.signal,
+          timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          label: 'tool "fetch"',
+          onTimeout: (message) => deadlineFetchError(adapter.name, input.url, message),
+        },
+      );
+      return withPageWarning(config.outsideText, ctx, page);
     },
   });
 }

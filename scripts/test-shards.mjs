@@ -21,8 +21,7 @@ import { workspaceManifests } from "./workspace-members.mjs";
 const NAMED_SHARDS = [
   [
     "@flow-state-dev/fsdev", // 101
-    "@flow-state-dev/shift-manager", // 69
-    "@flow-state-dev/kitchen-sink", // 36
+    "@flow-state-dev/testbed", // 36
   ],
   [
     "@flow-state-dev/store-postgres", // 71
@@ -32,6 +31,9 @@ const NAMED_SHARDS = [
     "@flow-state-dev/orchestration", // 18
     "@flow-state-dev/store-sqlite", // 18
   ],
+  // The packages whose tests run the `flow-state` command, which refuses anything before Node 24:
+  // this shard runs on 24 and every other one on 22 (ci.yml's `test` job).
+  ["@flow-state-dev/workstation", "@flow-state-dev/workstation-desktop"],
 ];
 
 /** Every workspace member's package name, from the globs in pnpm-workspace.yaml. */

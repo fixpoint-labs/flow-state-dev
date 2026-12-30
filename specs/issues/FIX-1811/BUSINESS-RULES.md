@@ -31,7 +31,7 @@ The cases, written as rules. Each says what an author or the system does and wha
 
 | # | When | Then | Proved by |
 |---|---|---|---|
-| BR-13 | The original carries connectors, a model-output mapper, rescue handlers, declared resources, capabilities, a dispatch address, flow-config requirements or (a sequencer) a reported output schema | The copy carries all of them unchanged; resources and flow config still reach the flow through it | CI, one assertion per property |
+| BR-13 | The original carries connectors, a model-output mapper, rescue handlers, declared resources, mixins, a dispatch address, flow-config requirements or (a sequencer) a reported output schema | The copy carries all of them unchanged; resources and flow config still reach the flow through it | CI, one assertion per property |
 | BR-14 | `.as()` is chained with `.connectInput()`, `.mapModelOutput()` or `.rescue()`, in either order | Same result either way | CI |
 | BR-15 | `block.as({ name: "B" }).asTool()` in a sequencer step | The tool pill is named `B` | CI |
 | BR-16 | `block.asTool().as({ name: "B" })` | The wrapper's trace row is `B`; the pill keeps the original name. Documented, not refused | CI |
@@ -42,7 +42,7 @@ The cases, written as rules. Each says what an author or the system does and wha
 |---|---|---|---|
 | BR-17 | A catalog entry `hire: x.as({ name: "hire" })`, where `x`'s own name is different (Workforce's hire block; likewise `setWorkstreams: projects.setWorkstreams.as({ name: "setWorkstreams" })`) | Passes the key-equals-name check **under the new name** at startup, and a worker whose `tools:` names `hire` is offered it, with the new description. This is the drop-in FIX-1812 relies on. A worker's own folder or a held package registering a copy goes through the same check, unchanged | CI in workforce, on Workforce's real hire block · goal leg b |
 | BR-18 | A catalog entry whose key differs from the `.as()` name | Refused at startup with today's message, naming both spellings | CI in workforce |
-| BR-20 | A capability and the app's catalog both give one key, one of them an `.as()` copy | Refused as two different tools under one key, as today. Reuse one copy value in both places to share it | CI in workforce |
+| BR-20 | A mixin and the app's catalog both give one key, one of them an `.as()` copy | Refused as two different tools under one key, as today. Reuse one copy value in both places to share it | CI in workforce |
 
 BR-19 (registration from a worker's folder or a held package) is folded into BR-17; the ID is not reused.
 

@@ -33,6 +33,8 @@ Skipped: K-32 is kept in the sitemap, and the page was already at `crawl.md`.
 - After revise round 1, page sha256 ac9d1cc0187c: exit 0.
 - After revise round 2, page sha256 f6c92ae156e4: exit 0.
 
+- After the release docs pass for 2026-12-07, page sha256 81c319464ce0: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 4eb6ed50c155, and the 12 Reference row(s) pass 6 moved.
@@ -42,6 +44,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 9: Row 9: "exclude applied after include" Untrue: matchesPatterns checks excludes first and returns false on a match, then checks includes. The outcome is that exclude wins, but it is not applied after include. (packages/tools/src/crawl/providers/builtin.ts:189-196) The row is recorded corrected.
 - "Patterns use glob syntax matched against the URL path" (stated generally, with no provider caveat) Untrue: Glob matching is the built-in crawler only. Firecrawl receives the same strings unchanged as includePaths/excludePaths, which it treats as regex, so glob examples like `/docs/**` do not carry over. (packages/tools/src/crawl/providers/firecrawl.ts:32-39; builtin.ts:184-206)
 - Built-in steps 4-6: filter same-origin, "Apply include/exclude patterns", then add new URLs to the queue Untrue: Patterns are not applied when links are discovered. All same-origin links are queued, and the patterns are checked when a URL is dequeued, before it is fetched. The root URL is subject to them too, so a root that fails the include list yields zero pages. Links to hash-only variants are de-duplicated with the trailing-slash/hash normalization at dequeue. (packages/tools/src/crawl/providers/builtin.ts:76-91,126-132)
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 81c319464ce0): every line the pass added or changed was checked against packages/ by a read-only code reader, about 11 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

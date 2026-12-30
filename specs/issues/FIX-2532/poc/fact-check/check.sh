@@ -16,7 +16,7 @@ if [ "${FACT_CHECK_PLANT:-}" = 1 ]; then
 fi
 want=$(sort <<'LIST'
 orchestration/src/skills/steer-context.ts:1
-orchestration/src/skills/task-tools-capability.ts:2
+orchestration/src/skills/task-tools-mixin.ts:2
 orchestration/src/tasks/helpers/wait-on-task.ts:1
 workforce/src/conversation-board/held-task.ts:2
 workforce/src/conversation-board/routed-session.ts:1

@@ -76,7 +76,7 @@ describe("a dispatch target naming a schedule's session", () => {
         }
       }
       // The write prefix has the same gap at the same line, closed with it.
-      const write = writeSessionId({ scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW }, { userId: USER_ID, orgId: DEFAULT_ORG_ID });
+      const write = writeSessionId({ scope: "user", key: "pins", writer: DEFAULT_WRITE_FLOW, admittedBy: flow.id }, { userId: USER_ID, orgId: DEFAULT_ORG_ID });
       for (const born of [true, false]) {
         const result = await runAction({
           orgId: DEFAULT_ORG_ID,

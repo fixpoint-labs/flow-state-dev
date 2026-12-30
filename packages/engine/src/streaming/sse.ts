@@ -52,10 +52,3 @@ export function serializeSSEFrame(frame: SSEFrame): string {
   lines.push("");
   return `${lines.join("\n")}\n`;
 }
-
-/**
- * Serializes multiple SSE frames in order into one payload chunk.
- */
-export function serializeSSEFrames(frames: SSEFrame[]): string {
-  return frames.map((frame) => serializeSSEFrame(frame)).join("");
-}

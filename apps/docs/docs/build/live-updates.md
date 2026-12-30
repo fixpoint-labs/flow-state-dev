@@ -96,6 +96,6 @@ Each topic is checked when the connection opens, with the same check the matchin
 ## When not to use this
 
 - A session's own state, and its user's, organization's and resources: `useSession(sessionId, { live: true })` and the hooks built on it follow changes to that state for you, whichever session or process makes them.
-- A session's own messages as they land: `useSession(sessionId, { live: true })` or `fsd.sessions.stream`. Those carry the items themselves.
+- A session's own messages as they land: `useSession(sessionId, { live: true })`, `useSessionFeed(sessionId)`, or `sessionFeed(fsd, sessionId)` outside React. Those hand you the items themselves.
 - Code outside React: call `fsd.subscribe` directly (see the [client reference](../reference/client.md)).
 - A task board's changes: they are announced on the session that filed the task, wherever the change was made (see the [task board reference](../reference/task-board.md)).

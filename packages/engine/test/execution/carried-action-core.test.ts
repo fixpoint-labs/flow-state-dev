@@ -4,7 +4,7 @@
  * the dynamic schedule, whose handler block is produced at dispatch time by a
  * resolver and cannot be reached from the live flow definition. When
  * `resolvedActionCore` is present, the runtime runs that core directly and
- * never consults `flow.actions` / `resolveActionCore`, so the dispatched
+ * never consults `flow.actions` / `resolveEntry`, so the dispatched
  * `actionName` need not exist on the flow.
  */
 import { describe, expect, it } from "vitest";

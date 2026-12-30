@@ -1,6 +1,6 @@
 /**
  * Legs a, c and d against the goal-local Lab (`lab/fsdev.config.mts`), served
- * by Shift Manager's command: two people, each signed in with their own
+ * by `fsdev dev`: two people, each signed in with their own
  * verified bearer, acting over HTTP through the shipped clients loaded from
  * the checkout under test. It only acts, and returns what each action
  * answered; `run.mts` grades, reading the store file the Lab writes.
@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { ORG, PEOPLE } from "./lab/people.mts";
 import { requests } from "./store.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long leg a's delegate holds its answer, so the filing can be seen returning first. */
 const HOLD_MS = 2_500;
@@ -28,7 +29,6 @@ const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
 const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "interrupted"]);
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The shipped clients, as the checkout under test exports them. */
 export interface ScriptedClients {
@@ -80,7 +80,7 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
       const status = (error as { status?: unknown }).status;
-      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error), startedAt, endedAt: Date.now() };
+      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error), startedAt, endedAt: Date.now() };
     }
     let status = "timed-out";
     for (const until = Date.now() + 60_000; Date.now() < until; await sleep(25)) {
@@ -131,7 +131,7 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
       const found = await who.workforce.findWorkerSession(criteria);
       return { id: found?.id ?? null };
     } catch (error) {
-      return { id: null, error: messageOf(error) };
+      return { id: null, error: errorText(error) };
     }
   };
 
@@ -188,11 +188,11 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
     await quiet();
     // Assign, then release: an assign only records (FIX-1875).
     const reach = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", assignee: "desk.alpha" });
-    const reachRun = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "pending" });
+    const reachRun = await act(alice, "coordinator", c1, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "queued" });
     await quiet();
     // The second assigns its own task and releases it, and it runs for a while.
     const assign = await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", assignee: "desk.beta" });
-    await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "pending" });
+    await act(alice, "coordinator", c2, "updateTask_tasks", { id: taskIdOf(t2) ?? "none", status: "queued" });
     await sleep(1_000);
     // While it runs, the first conversation files another.
     const t3 = await act(alice, "coordinator", c1, "createTask_tasks", { goal: `Check the ${words.t3} links`, assignee: "desk.alpha" });

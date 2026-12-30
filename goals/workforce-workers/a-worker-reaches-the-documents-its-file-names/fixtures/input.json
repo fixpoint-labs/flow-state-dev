@@ -21,7 +21,7 @@
     }
   },
   "control": {
-    "dir": "typo",
+    "dir": "typo/workforce",
     "id": "engineering.typo",
     "ref": "hanbdook"
   }

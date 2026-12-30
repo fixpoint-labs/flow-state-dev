@@ -35,6 +35,8 @@ function Feed({
   mine = [],
   status,
   composer,
+  gapAboveLine,
+  follow,
 }: {
   lines: number;
   /** The lines, by index, that are the person's own: marked with {@link JumpToLatest.mine}. */
@@ -48,8 +50,10 @@ function Feed({
   resetKey?: string | null;
   /** A new value replaces the scrolling element itself, with the same content. */
   elementKey?: string;
+  gapAboveLine?: number;
+  follow?: boolean;
 }) {
-  feed = useJumpToLatest({ startAtEnd, resetKey });
+  feed = useJumpToLatest({ startAtEnd, resetKey, gapAboveLine, follow });
   const ref = feed.ref;
   return createElement(
     "div",
@@ -317,6 +321,16 @@ describe("sending a line", () => {
     expect(lineTop(1)).toBe(16);
   });
 
+  it("uses gapAboveLine when a header floats over the feed", async () => {
+    const gap = 64;
+    const { rerender } = await opened(20, { gapAboveLine: gap });
+    scrollTo(0);
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 21, mine: [20], gapAboveLine: gap }));
+    await settle();
+    expect(lineTop(20)).toBe(gap);
+  });
+
   it("brings up the new line, not one of the person's drawn before a feed that opens at its start mounted", async () => {
     const { rerender } = await opened(5, { startAtEnd: false, mine: [1] });
     await nextFrame();
@@ -405,6 +419,96 @@ describe("sending a line", () => {
     expect(screen.getByTestId("feed").style.paddingBottom).toBe("");
     expect(screen.getByTestId("feed").scrollTop).toBe(30 * LINE - VIEW);
     expect(moves.every((m) => m.behavior === "instant")).toBe(true);
+  });
+});
+
+describe("a feed that follows", () => {
+  const follow = true;
+  const el = () => screen.getByTestId("feed");
+  const END = (lines: number) => lines * LINE - VIEW;
+
+  it("stays at the end as lines arrive while the reader is there, at once and with no jump offered", async () => {
+    const { rerender } = await opened(20, { follow });
+    for (const lines of [21, 22, 30]) {
+      rerender(feedElement({ lines, follow }));
+      await settle();
+      expect(el().scrollTop).toBe(END(lines));
+    }
+    expect(moves.every((m) => m.behavior === "instant")).toBe(true);
+    expect(feed.atEnd).toBe(true);
+  });
+
+  it("leaves a reader who scrolled up where they are, however little they scrolled, and offers the jump", async () => {
+    const { rerender } = await opened(20, { follow });
+    // Still within the slack that counts as the end: up is up.
+    scrollTo(END(20) - 10);
+    rerender(feedElement({ lines: 23, follow }));
+    await settle();
+    expect(moves).toEqual([]);
+    expect(el().scrollTop).toBe(END(20) - 10);
+    expect(feed.atEnd).toBe(false);
+  });
+
+  it("lets go as the wheel turns up, before the browser has moved anything", async () => {
+    const { rerender } = await opened(20, { follow });
+    act(() => void el().dispatchEvent(new WheelEvent("wheel", { deltaY: -40 })));
+    rerender(feedElement({ lines: 21, follow }));
+    await settle();
+    expect(moves).toEqual([]);
+  });
+
+  it("follows again once the reader scrolls back down to the end, or jumps there", async () => {
+    const { rerender } = await opened(20, { follow });
+    scrollTo(100);
+    scrollTo(END(20));
+    rerender(feedElement({ lines: 21, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(21));
+    scrollTo(100);
+    act(() => feed.jump());
+    rerender(feedElement({ lines: 25, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(25));
+  });
+
+  it("raises a sent line and holds it while its reply is short, then follows once the reply passes the bottom edge", async () => {
+    const { rerender } = await opened(20, { follow });
+    scrollTo(0);
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 21, mine: [20], follow }));
+    await settle();
+    const risen = el().scrollTop;
+    rerender(feedElement({ lines: 22, mine: [20], follow }));
+    await settle();
+    expect(el().scrollTop).toBe(risen);
+    rerender(feedElement({ lines: 30, mine: [20], follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(30));
+  });
+
+  it("does not take what a press in the feed opens for new content: the view stays on it, and stops following", async () => {
+    const { rerender } = await opened(20, { follow });
+    fireEvent.click(screen.getByText("line 19"));
+    rerender(feedElement({ lines: 24, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(20));
+    await nextFrame();
+    await nextFrame();
+    expect(feed.atEnd).toBe(false);
+    rerender(feedElement({ lines: 25, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(20));
+  });
+
+  it("shows a line of the person's asked for by its key, and stays there as more arrives", async () => {
+    const { rerender } = await opened(20, { follow, mine: [5] });
+    act(() => feed.show("line 5"));
+    expect(moves.at(-1)?.behavior).toBe("smooth");
+    expect(nearTop(5)).toBe(true);
+    const at = el().scrollTop;
+    rerender(feedElement({ lines: 22, mine: [5], follow }));
+    await settle();
+    expect(el().scrollTop).toBe(at);
   });
 });
 

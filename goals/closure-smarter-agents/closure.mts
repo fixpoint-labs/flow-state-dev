@@ -14,24 +14,26 @@
  * - {@link askWorker}: one line to a worker's conversation over the public
  *   client, waited until every conversation of the person's goes quiet, and
  *   recorded as a {@link Turn}: the reply, the tool calls, the clock.
- * - {@link settledRunChecks}, {@link turnChecks}: the checks record a coder grader reads
- *   beside a reply (a settled run record's, or a harness session turn's); the fold
+ * - {@link settledRunChecks}: the checks record a coder grader reads beside a
+ *   reply (a settled run record's); the fold
  *   is read by `goals/lib/history.mts`'s `foldOf`, as `history-window` reads it.
  * - {@link runClosure}: the loop every app runs: 3 runs, each ask its app
- *   counts in, graded, written to the pass's sheet, and reported through
- *   `runGoal`.
+ *   counts in, graded, written to the pass's sheet, and reported as one
+ *   goal-DSL leg (`goals/lib/goal.mts`).
  */
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createClient, type SessionStateSnapshotResponse } from "@flow-state-dev/client";
+import { createClient } from "@flow-state-dev/client";
 import type { MessageItem, OutputItem, SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { harnessSessionStateSchema, runRecordStateSchema, type RunRecordState } from "@flow-state-dev/harness-manager";
-import { foldOf, goalTmpDir, sessionWindow, intentFreeEnv, onClosed, readTree, REPO_ROOT, refuseIfAnswering, runGoal, sleep, stopProcessGroup, type SessionReads } from "../lib/index.mts";
+import { runRecordStateSchema, type RunRecordState } from "@flow-state-dev/harness-manager";
+import { checkoutFor } from "../lib/checkout.mts";
+import { goal } from "../lib/goal.mts";
+import { foldOf, goalTmpDir, sessionWindow, intentFreeEnv, onClosed, readTree, refuseIfAnswering, sleep, stopProcessGroup, type SessionReads } from "../lib/index.mts";
 import {
   ASKS,
   cellsFor,
@@ -54,6 +56,7 @@ import {
 } from "./asks.mts";
 import { draw, type Draw } from "./fixtures.mts";
 import { claudeCodeSettings, closureModel, servedModel, type ClosureModel } from "./model.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export type Fsd = ReturnType<typeof createClient>;
 
@@ -90,32 +93,11 @@ export function closurePass(): ClosurePass {
   try {
     model = closureModel();
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorText(error));
     process.exit(2);
   }
   const commit = process.env.GOAL_COMMIT ?? (pass === "control" ? CONTROL_COMMIT : "");
-  return { pass, switches: pass !== "wrap", model, ...treeFor(commit) };
-}
-
-/** This checkout, or a commit's own tree and install, kept across runs (a commit's tree doesn't change). */
-function treeFor(commit: string): { root: string; describe: string; commit: string } {
-  const git = (...args: string[]) => execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" }).trim();
-  if (commit === "") {
-    const head = git("rev-parse", "HEAD");
-    return { root: REPO_ROOT, describe: `this checkout, \`${head.slice(0, 9)}\``, commit: head };
-  }
-  const sha = git("rev-parse", `${commit}^{commit}`);
-  const root = join(tmpdir(), "fsd-goal-closure-trees", sha.slice(0, 12));
-  if (!existsSync(join(root, "package.json"))) {
-    mkdirSync(root, { recursive: true });
-    execFileSync("sh", ["-c", `git -C "${REPO_ROOT}" archive --format=tar ${sha} | tar -x -C "${root}"`]);
-  }
-  if (!existsSync(join(root, "node_modules"))) {
-    console.error(`installing ${sha.slice(0, 9)} in ${root}`);
-    const installed = spawnSync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: root, encoding: "utf8", timeout: 900_000 });
-    if (installed.status !== 0) throw new Error(`setup: ${sha} did not install: ${(installed.stdout + installed.stderr).slice(-1500)}`);
-  }
-  return { root, describe: `\`${sha.slice(0, 9)}\` (GOAL_COMMIT=${commit}), its own tree and install`, commit: sha };
+  return { pass, switches: pass !== "wrap", model, ...checkoutFor(commit, "closure") };
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +310,7 @@ export async function heldSkills(tree: string, workerId: string): Promise<string
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled"]);
 
 /** Every message and tool item of a session, oldest first. */
-export async function itemsOf(fsd: Fsd, sessionId: string): Promise<OutputItem[]> {
+async function itemsOf(fsd: Fsd, sessionId: string): Promise<OutputItem[]> {
   const items: OutputItem[] = [];
   for (let offset = 0; ; ) {
     const page = await fsd.sessions.state(sessionId, { includeItems: true, itemTypes: ["message", "tool_output"], offset, limit: 100 });
@@ -375,7 +357,7 @@ async function answerWaiting(fsd: Fsd, user: string, named: Set<string>, own: Se
  * A request from before the ask (an app's seeded stop, an earlier ask's
  * leftover) is neither waited on nor answered.
  */
-export async function untilQuiet(fsd: Fsd, user: string, budgetMs: number, quietMs = 20_000, since = 0): Promise<void> {
+async function untilQuiet(fsd: Fsd, user: string, budgetMs: number, quietMs = 20_000, since = 0): Promise<void> {
   const named = new Set<string>();
   for (let waited = 0, quiet = 0; waited < budgetMs && quiet < quietMs; waited += 2_000) {
     const all = await fsd.sessions.list({ userId: user, include: "dispatch-runs" });
@@ -467,7 +449,7 @@ export function foldFillersPassed(sent: number, window: number | undefined): boo
 }
 
 /** A turn's items as a {@link Turn}: one request, the reply, and each tool call. */
-export function turnOf(items: readonly OutputItem[], askedAt: Date, answeredAt: Date): Turn {
+function turnOf(items: readonly OutputItem[], askedAt: Date, answeredAt: Date): Turn {
   const reply = items
     .filter((item): item is MessageItem => item.type === "message" && item.role === "assistant")
     .map((item) => item.content.map((part) => (part.type === "output_text" ? part.text : "")).join(""))
@@ -529,25 +511,6 @@ export async function settledRunChecks(dbFile: string, timeoutMs = CODER_SETTLE_
   }
 }
 
-/**
- * The checks a harness session's turn recorded (harness-manager's
- * `harnessSessionFlow` with `verify`, which Kitchen Sink's coding modes run),
- * normalized by {@link checksFrom}. Kitchen Sink keeps checks on the turn, not
- * on a run. The state route serves the session's exposed state (`turns`
- * among it) under `clientData.session`, read through harness-manager's own
- * schema, so a change to either shape fails here, not as a silent `null`.
- */
-export async function turnChecks(fsd: Fsd, sessionId: string, requestId: string): Promise<Turn["checks"]> {
-  return turnChecksOf(await fsd.sessions.state(sessionId), requestId);
-}
-
-/** {@link turnChecks} over a snapshot already read. */
-export function turnChecksOf(snapshot: SessionStateSnapshotResponse, requestId: string): Turn["checks"] {
-  const state = harnessSessionStateSchema.pick({ turns: true }).safeParse(snapshot.clientData.session ?? {});
-  if (!state.success) throw new Error(`setup: the session's state is not a harness session's: ${state.error.message}`);
-  return checksFrom(state.data.turns?.[requestId]?.checks);
-}
-
 /** A git repository at `dir` holding `files`, committed once on `main`: a project's repository or a working folder. */
 export function gitRepository(dir: string, files: Record<string, string>): string {
   for (const [path, text] of Object.entries(files)) {
@@ -563,11 +526,11 @@ export function gitRepository(dir: string, files: Record<string, string>): strin
 
 /**
  * A coder ask's project repository, a git checkout at `dir`: the draw's files, the coder ask's failing
- * check, the `.gitignore` line for `.fsdev/` a harness-manager run refuses to start without (it writes
- * its question under `.fsdev/ask/`), and on Haiku the project settings that set its Claude Code runs to Haiku.
+ * check, the `.gitignore` line for `.flow-state/data/` a harness-manager run refuses to start without (it writes
+ * its question under `.flow-state/data/harness-manager/ask/`), and on Haiku the project settings that set its Claude Code runs to Haiku.
  */
 export function coderRepository(dir: string, d: Draw, model: ClosureModel): string {
-  return gitRepository(dir, { ...d.files, [d.coder.file]: d.coder.script, ".gitignore": ".fsdev/\n", ...claudeCodeSettings(model) });
+  return gitRepository(dir, { ...d.files, [d.coder.file]: d.coder.script, ".gitignore": ".flow-state/data/\n", ...claudeCodeSettings(model) });
 }
 
 /** Run one action and hand back its output, or throw why it failed. */
@@ -651,7 +614,7 @@ export function sheetFile(pass: Pass, app: App): string {
 /**
  * Run `driver` for `GOAL_RUNS` runs (default 3): each run a fresh draw, its
  * files planted, the app served on a fresh store, every ask it counts in
- * recorded and graded. Each failure is tagged `<ask> · run <n>`. The sheet is
+ * recorded and graded. Each failure is tagged with its ask, and names its run. The sheet is
  * written for `verdict/run.mts`; the verdict line is this app's alone.
  */
 export async function runClosure(driver: AppDriver): Promise<void> {
@@ -659,52 +622,54 @@ export async function runClosure(driver: AppDriver): Promise<void> {
   const runs = Number(process.env.GOAL_RUNS ?? RUNS);
   const asks = asksFor(driver.app, p.pass);
   console.error(`closure · ${driver.app} · ${p.pass} pass · ${p.describe} · models ${p.model} · asks ${asks.join(", ")} · ${runs} run(s)`);
-  await runGoal(async (failures, tell) => {
-    const sheet: Sheet = {};
-    const notes: string[] = [];
-    for (let n = 1; n <= runs; n += 1) {
-      const d = draw();
-      const scratch = goalTmpDir(`closure-${driver.app}-${p.pass}-${n}`);
-      await planted(plantKey(driver.app, p.root), () => driver.plant(d, p, scratch), async () => {
-        // Its server is stopped by `planted`, however this ends.
-        const run = await driver.start(d, p, scratch);
-        for (const ask of asks) {
-          const record = run.asks[ask];
-          if (record === undefined) throw new Error(`setup: ${driver.app} has no driver for the ${ask} ask`);
-          const turn = await record(d);
-          const graded = GRADE[ask](turn, d, driver);
-          ((sheet[ask] ??= {})[driver.app] ??= []).push(graded);
-          for (const line of graded) failures.push(`${ask} · run ${n} · ${line}`);
-          notes.push(`${ask} run ${n}: ${graded.length === 0 ? "pass" : "FAIL"}`);
-          console.error(`[${driver.app} ${ask} run ${n}] ${graded.length === 0 ? "pass" : graded.join("; ")}\n  reply: ${JSON.stringify(turn.reply.slice(0, 400))}\n  tools: ${turn.tools.map((t) => t.name).join(", ")}`);
+  await goal(`closure-smarter-agents › ${driver.app}`, { model: p.model })
+    .it("every ask it counts in passes", async ({ fail, over, evidence }) => {
+      const sheet: Sheet = {};
+      const notes: string[] = [];
+      for (let n = 1; n <= runs; n += 1) {
+        const d = draw();
+        const scratch = goalTmpDir(`closure-${driver.app}-${p.pass}-${n}`);
+        await planted(plantKey(driver.app, p.root), () => driver.plant(d, p, scratch), async () => {
+          // Its server is stopped by `planted`, however this ends.
+          const run = await driver.start(d, p, scratch);
+          for (const ask of asks) {
+            const record = run.asks[ask];
+            if (record === undefined) throw new Error(`setup: ${driver.app} has no driver for the ${ask} ask`);
+            const turn = await record(d);
+            const graded = GRADE[ask](turn, d, driver);
+            ((sheet[ask] ??= {})[driver.app] ??= []).push(graded);
+            for (const line of graded) fail(ask, `run ${n} · ${line}`);
+            notes.push(`${ask} run ${n}: ${graded.length === 0 ? "pass" : "FAIL"}`);
+            console.error(`[${driver.app} ${ask} run ${n}] ${graded.length === 0 ? "pass" : graded.join("; ")}\n  reply: ${JSON.stringify(turn.reply.slice(0, 400))}\n  tools: ${turn.tools.map((t) => t.name).join(", ")}`);
+          }
+        }, driver.app);
+      }
+      over("asks graded", asks.flatMap((ask) => sheet[ask]?.[driver.app] ?? []));
+      // A run of a subset (`GOAL_ASKS`) replaces only the asks it graded in the pass's sheet.
+      // Each ask's results are stamped with the commit and models they ran on;
+      // an earlier result is kept only when it ran on this run's commit and
+      // models, so a sheet never carries another tree's or model's results
+      // under this run's name.
+      const file = sheetFile(p.pass, driver.app);
+      const before = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as SheetFile) : undefined;
+      const kept: Sheet = {};
+      const commits: Partial<Record<Ask, string>> = {};
+      const models: Partial<Record<Ask, ClosureModel>> = {};
+      for (const ask of ASKS) {
+        if (before?.sheet?.[ask] !== undefined && before.commits?.[ask] === p.commit && before.models?.[ask] === p.model) {
+          kept[ask] = before.sheet[ask];
+          commits[ask] = p.commit;
+          models[ask] = p.model;
         }
-      }, driver.app);
-    }
-    tell.over("asks graded", asks.flatMap((ask) => sheet[ask]?.[driver.app] ?? []));
-    // A run of a subset (`GOAL_ASKS`) replaces only the asks it graded in the pass's sheet.
-    // Each ask's results are stamped with the commit and models they ran on;
-    // an earlier result is kept only when it ran on this run's commit and
-    // models, so a sheet never carries another tree's or model's results
-    // under this run's name.
-    const file = sheetFile(p.pass, driver.app);
-    const before = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as SheetFile) : undefined;
-    const kept: Sheet = {};
-    const commits: Partial<Record<Ask, string>> = {};
-    const models: Partial<Record<Ask, ClosureModel>> = {};
-    for (const ask of ASKS) {
-      if (before?.sheet?.[ask] !== undefined && before.commits?.[ask] === p.commit && before.models?.[ask] === p.model) {
-        kept[ask] = before.sheet[ask];
+      }
+      for (const ask of asks) {
         commits[ask] = p.commit;
         models[ask] = p.model;
       }
-    }
-    for (const ask of asks) {
-      commits[ask] = p.commit;
-      models[ask] = p.model;
-    }
-    const written: SheetFile = { app: driver.app, pass: p.pass, tree: p.describe, at: new Date().toISOString(), commits, models, sheet: { ...kept, ...sheet } };
-    writeFileSync(file, JSON.stringify(written, null, 2));
-    const cells = asks.map((ask) => `${ask} ${(sheet[ask]?.[driver.app] ?? []).filter((r) => r.length === 0).length}/${runs}`);
-    return { failures, evidence: `${driver.app}, ${p.pass} pass on ${p.describe}, models ${p.model}: ${cells.join(", ")} (sheet ${sheetFile(p.pass, driver.app)})` };
-  });
+      const written: SheetFile = { app: driver.app, pass: p.pass, tree: p.describe, at: new Date().toISOString(), commits, models, sheet: { ...kept, ...sheet } };
+      writeFileSync(file, JSON.stringify(written, null, 2));
+      const cells = asks.map((ask) => `${ask} ${(sheet[ask]?.[driver.app] ?? []).filter((r) => r.length === 0).length}/${runs}`);
+      evidence(`${driver.app}, ${p.pass} pass on ${p.describe}, models ${p.model}: ${cells.join(", ")} (sheet ${sheetFile(p.pass, driver.app)})`);
+    })
+    .run();
 }

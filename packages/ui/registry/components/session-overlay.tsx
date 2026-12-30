@@ -16,7 +16,7 @@
  *
  * Both close the same way, with the close button, Esc, or a click on the
  * backdrop, and both give focus back to where it was before it went into the
- * overlay, when focus would otherwise be lost.
+ * overlay, when focus would otherwise be lost. A sheet takes focus as it opens only from what it covers.
  */
 import { useJumpToLatest, type JumpToLatest } from "@flow-state-dev/react";
 import { XIcon } from "lucide-react";
@@ -77,6 +77,8 @@ export interface SessionOverlayProps {
   meta?: ReactNode;
   /** Actions that stay put under the header while the feed scrolls. */
   toolbar?: ReactNode;
+  /** Controls in the header, before Close, such as a menu of what can be done to the session. */
+  actions?: ReactNode;
   onClose: () => void;
   /**
    * The opener's `useJumpToLatest`, when the opener also scrolls the feed after
@@ -93,7 +95,7 @@ export interface SessionOverlayProps {
 const STATUS_TONE = { neutral: "border border-border text-muted-foreground", info: "bg-info/15 text-info", success: "bg-success/15 text-success" } as const;
 
 /** One session over the thread, as a sheet or a modal. */
-export function SessionOverlay({ variant, docked = false, label, title, status, statusTone, statusIcon, icon, meta, toolbar, onClose, feed: shared, children, footer }: SessionOverlayProps) {
+export function SessionOverlay({ variant, docked = false, label, title, status, statusTone, statusIcon, icon, meta, toolbar, actions, onClose, feed: shared, children, footer }: SessionOverlayProps) {
   const { host } = useContext(OverlayHost);
   const own = useJumpToLatest();
   const feed = shared ?? own;
@@ -132,6 +134,8 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       }
     };
     if (modal) closeButton.current?.focus();
+    // What had focus is under the sheet now, so focus goes into the sheet. Beside it, such as on the card that opened it, it stays.
+    else if (host?.parentElement?.contains(opener)) node?.focus();
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("keydown", onKey, true);
     return () => {
@@ -143,7 +147,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       const lost = at === null || at === document.body || (node !== null && node.contains(at));
       if (lost) opener?.focus?.();
     };
-  }, [modal]);
+  }, [modal, host]);
 
   if (target === null) return null;
   return createPortal(
@@ -155,9 +159,10 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
       <section
         ref={section}
         role="dialog"
+        tabIndex={-1}
         aria-modal={modal ? "true" : undefined}
         aria-label={label}
-        className={`flex h-full w-full ${modal ? "max-w-[var(--thread-width,46rem)]" : "max-w-3xl"} min-h-0 flex-col overflow-hidden ${edge ? "border-l" : "rounded-xl border"} border-border bg-card shadow-lg`}
+        className={`flex h-full w-full ${modal ? "max-w-[var(--thread-width,46rem)]" : "max-w-3xl"} min-h-0 flex-col overflow-hidden ${edge ? "border-l" : "rounded-xl border"} border-border bg-card shadow-lg outline-none`}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex min-h-14 shrink-0 items-start gap-3 border-b border-border px-5 py-4">
@@ -168,7 +173,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
           ) : null}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <div className="min-w-0 text-base leading-6 font-semibold">{title}</div>
+              <div className="min-w-0 line-clamp-2 text-base leading-6 font-semibold">{title}</div>
               {status && statusTone !== undefined ? (
                 <span
                   data-overlay-status
@@ -186,6 +191,7 @@ export function SessionOverlay({ variant, docked = false, label, title, status, 
               {status}
             </span>
           ) : null}
+          {actions}
           <button
             ref={closeButton}
             type="button"

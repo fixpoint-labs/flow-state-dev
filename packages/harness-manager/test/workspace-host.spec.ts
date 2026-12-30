@@ -14,7 +14,7 @@
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
 import { afterAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -63,8 +63,9 @@ afterAll(() => {
  * - `where` — records the name of the directory it was handed, then finishes.
  * - `write-step` — confirms a coding session, writes `step-<n>.md` (n counts the
  *   steps), then finishes: what a steer's extra step leaves behind.
+ * - `git-dirs` — records the checkout and the git dirs it was fed, then finishes.
  */
-type Step = "write" | "write-ask" | "write-throw" | "switch-throw" | "dirty-side-throw" | "read" | "where" | "write-step";
+type Step = "write" | "write-ask" | "write-throw" | "switch-throw" | "dirty-side-throw" | "read" | "where" | "write-step" | "git-dirs";
 
 function stubHarness(script: Step[], seen: string[], switchSource: () => void) {
   return (feeds: HarnessFeeds): HarnessBlock =>
@@ -80,7 +81,9 @@ function stubHarness(script: Step[], seen: string[], switchSource: () => void) {
             ? readFileSync(join(cwd, "which.txt"), "utf8").trim()
             : step === "where"
               ? basename(cwd)
-              : step,
+              : step === "git-dirs"
+                ? JSON.stringify({ cwd, gitDirs: (await feeds.gitDirs?.(ctx as never)) ?? null })
+                : step,
         );
         if (step === "write-step") {
           await feeds.onSession("sess_steps", ctx as never);
@@ -236,9 +239,9 @@ function lab(options: {
     name: "host-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["host-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["host-board"];
       await tasks.createTask({
         id: TASK_ID,
         goal: "the feature",
@@ -254,7 +257,7 @@ function lab(options: {
     name: "host-steer",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -270,7 +273,7 @@ function lab(options: {
     name: "host-cancel",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -332,7 +335,7 @@ function lab(options: {
       const row = (await rt.stores.resourceState.get("org", ORG_ID, `${BOARD_ID}/${TASK_ID}`))?.state as
         | Task
         | undefined;
-      if (row !== undefined && row.status === "in_progress" && row.leaseUntil == null && openOwnHolds(row).length > 0) return row;
+      if (row !== undefined && row.status === "waiting" && row.leaseUntil == null && openOwnHolds(row).length > 0) return row;
       if (Date.now() > deadline) throw new Error(`timed out waiting for a held task; row is ${JSON.stringify(row)}`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
@@ -363,7 +366,7 @@ describe("a run's kept files are saved wherever the run stops", () => {
     const run = lab({ script: ["write"], source: "files" });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.collection.contents()["sandbox/notes.md"]).toBe("what the run wrote");
     expect((await run.record()).lastSave).toMatchObject({ conflicts: [], error: null });
@@ -377,7 +380,7 @@ describe("a run's kept files are saved wherever the run stops", () => {
     run.duringVerdict.push(() => run.act("steer"));
     await run.act("seed");
     await run.act("drain");
-    const done = await run.settled("completed");
+    const done = await run.settled("done");
 
     expect(run.seen).toEqual(["write-step", "write-step"]);
     expect(done.steers).toEqual([expect.objectContaining({ takenBy: 1 })]);
@@ -412,13 +415,13 @@ describe("a run's kept files are saved wherever the run stops", () => {
     await run.act("seed");
     run.collection.breakWrites();
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     expect((await run.record()).lastSave?.error).toMatch(/unavailable/);
     expect(run.collection.contents()).toEqual({});
 
     run.collection.mendWrites();
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
     expect(run.collection.contents()["sandbox/notes.md"]).toBe("what the run wrote");
   }, 60_000);
 
@@ -426,7 +429,7 @@ describe("a run's kept files are saved wherever the run stops", () => {
     const run = lab({ script: ["write-throw"], source: "files" });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("errored");
+    await run.settled("failed");
 
     expect(run.seen).toEqual(["write-throw"]);
     expect(run.collection.contents()["sandbox/notes.md"]).toBe("what the run wrote");
@@ -441,9 +444,9 @@ describe("the repository a run started on (BR-19)", () => {
     const run = lab({ script: ["switch-throw", "read"], source: "repo", maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.seen).toEqual(["switch-throw", "A"]);
     expect(await run.record()).toMatchObject({ remote: run.remoteA, baseRef: "main" });
@@ -455,9 +458,9 @@ describe("the repository a run started on (BR-19)", () => {
     const run = lab({ script: ["switch-throw", "read"], source: "mapped", maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.seen).toEqual(["switch-throw", "A"]);
     const record = await run.record();
@@ -465,6 +468,31 @@ describe("the repository a run started on (BR-19)", () => {
     // The run's branch is in the checkout itself, and the run worked in its checkout/ worktree.
     expect(execFileSync("git", ["branch", "--list", record.branch], { cwd: run.remoteA, encoding: "utf8" })).not.toBe("");
     expect(basename(record.workspacePath)).toBe("checkout");
+  }, 60_000);
+});
+
+describe("a run in a repository is fed its checkout's git dirs", () => {
+  // A sandboxed harness (Codex) writes only what it is told it may: without
+  // these, git in the worktree checkout cannot write its index or objects.
+  it.each(["repo", "mapped"] as const)("for a %s source: its own git dir, objects and its branch's folder, never the common dir or refs whole", async (source) => {
+    const run = lab({ script: ["git-dirs"], source });
+    await run.act("seed");
+    await run.act("drain");
+    await run.settled("done");
+
+    const { cwd, gitDirs } = JSON.parse(run.seen[0]!) as { cwd: string; gitDirs: string[] };
+    const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const common = realpathSync(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
+    // The branch the host named, read from the record rather than the checkout.
+    const folder = String((await run.record()).branch).split("/").slice(0, -1).join("/");
+    expect(folder).not.toBe("");
+    expect(gitDirs.slice(0, 4)).toEqual([
+      realpathSync(git("rev-parse", "--absolute-git-dir")),
+      join(common, "objects"),
+      join(common, "refs", "heads", folder),
+      join(common, "logs", "refs", "heads", folder),
+    ]);
+    for (const wide of [common, join(common, "refs"), join(common, "refs", "heads"), join(common, "logs")]) expect(gitDirs).not.toContain(wide);
   }, 60_000);
 });
 
@@ -476,9 +504,9 @@ describe("a run with no repository stays one", () => {
     const run = lab({ script: ["switch-throw", "where"], source: "files-then-repo", maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     await run.act("drain");
-    await run.settled("completed");
+    await run.settled("done");
 
     expect(run.seen).toEqual(["switch-throw", "workspace"]);
     expect(await run.record()).toMatchObject({ filesOnly: true, remote: null });
@@ -518,7 +546,7 @@ describe("a run that left its checkout on a side branch with uncommitted changes
     const run = lab({ script: ["dirty-side-throw"], source: "repo", maxAttempts: 2 });
     await run.act("seed");
     await run.act("drain");
-    await run.settled("pending");
+    await run.settled("queued");
     await run.act("drain");
     const row = await run.settled("cancelled");
 
@@ -543,7 +571,7 @@ describe("a host that sets up each fresh checkout", () => {
 
     await act("seed");
     await act("drain");
-    await settled("completed");
+    await settled("done");
 
     // Ran once, in the checkout the harness was then handed.
     const ran = readFileSync(log, "utf8").trim().split("\n");

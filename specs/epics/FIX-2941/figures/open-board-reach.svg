@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 416" role="img" aria-label="Q2, open: is a board in another session reached through its own typed capability, or through a new boards() helper? Recommended: extend the capability. Instead of: a new boards() helper. It comes down to the first row: extending keeps one way to use a board, ctx.cap.name, typed as today; the helper is a second door beside it, taking the name as a string. The price is the second row: extending grows the capability by two methods, at and acrossSessions, for each backing; the helper leaves the capability alone. Third row, a tie: reach across sessions is ctx.resources.at with a session either way. Locks in: the board's one door is its capability. Flips if: a real caller must reach a board its flow does not install."
+<svg viewBox="0 0 940 416" role="img" aria-label="Q2, open: is a board in another session reached through its own typed mixin, or through a new boards() helper? Recommended: extend the mixin. Instead of: a new boards() helper. It comes down to the first row: extending keeps one way to use a board, ctx.fns.name, typed as today; the helper is a second door beside it, taking the name as a string. The price is the second row: extending grows the mixin by two methods, at and acrossSessions, for each backing; the helper leaves the mixin alone. Third row, a tie: reach across sessions is ctx.resources.at with a session either way. Locks in: the board's one door is its mixin. Flips if: a real caller must reach a board its flow does not install."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -38,13 +38,13 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">Q2 · OPEN</text>
-    <text class="t-q" x="32" y="52">Is a board in another session reached through its typed capability, or a new helper?</text>
+    <text class="t-q" x="32" y="52">Is a board in another session reached through its typed mixin, or a new helper?</text>
   </g>
 
   <g id="options">
     <rect class="recd" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">RECOMMENDED</text>
-    <text class="t-h c-code" x="228" y="112">Extend the capability: ctx.cap.work.at()</text>
+    <text class="t-h c-code" x="228" y="112">Extend the mixin: ctx.fns.work.at()</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
     <text class="t-h c-lost" x="592" y="112">A new boards(ctx, name, { session })</text>
@@ -57,20 +57,20 @@
     <text class="t-lbl" x="32" y="169">A BOARD</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">One: ctx.cap.&lt;name&gt;</text>
+    <text class="t-b" x="248" y="161">One: ctx.fns.&lt;name&gt;</text>
     <text class="t-s" x="248" y="179">typed by name and task input, as today</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Two: the capability and boards()</text>
+    <text class="t-b" x="612" y="161">Two: the mixin and boards()</text>
     <text class="t-s" x="612" y="179">the helper takes the name as a string</text>
   </g>
 
   <g id="row-2">
     <text class="t-lbl" x="32" y="230">WHAT CHANGES</text>
     <text class="mark minus" x="228" y="236">−</text>
-    <text class="t-b" x="248" y="235">The capability grows two methods</text>
+    <text class="t-b" x="248" y="235">The mixin grows two methods</text>
     <text class="t-s" x="248" y="253">at() and acrossSessions(), for each backing</text>
     <text class="mark plus" x="592" y="236">+</text>
-    <text class="t-b" x="612" y="235">The capability is untouched</text>
+    <text class="t-b" x="612" y="235">The mixin is untouched</text>
     <text class="t-s" x="612" y="253">the helper wraps ctx.resources.at</text>
     <line class="row" x1="16" y1="264" x2="924" y2="264"/>
   </g>
@@ -90,7 +90,7 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="326" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="347">LOCKS IN</text>
-    <text class="t-b" x="32" y="367">A board's one door is its capability</text>
+    <text class="t-b" x="32" y="367">A board's one door is its mixin</text>
     <text class="t-s" x="32" y="385">any other definition reaches by resources.at</text>
   </g>
   <g id="flips-if">

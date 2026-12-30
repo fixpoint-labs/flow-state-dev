@@ -1,7 +1,7 @@
 // FIX-2873.
 /**
  * One stored list decides whose comments a coding run acts on, wired as
- * Teammates wires it: `githubTrustedReviewers({ operator })`, its follow on
+ * Workstation wires it: `githubTrustedReviewers({ operator })`, its follow on
  * the run's pull request, and `operatorGitHub({ reviewers })` declaring its
  * list screen, through the real routing and delivery, beside an ordinary
  * subscription that has no list screen.
@@ -28,7 +28,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { followPullRequest, GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers, operatorGitHub, type GitHubTrustedReviewers } from "../src";
+import { followPullRequest, GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers, normalizeGitHubEvent, operatorGitHub, type GitHubTrustedReviewers } from "../src";
 import { bootSubscriptionsHost, event, github } from "./subscriptions-harness";
 import { ORG } from "./conversation-board-harness";
 import { SUBSCRIPTION_INDEX_PATTERN, SUBSCRIPTIONS_PATTERN } from "../src/subscriptions";
@@ -60,7 +60,7 @@ afterAll(async () => {
   await new Promise((resolve) => api.close(resolve));
 });
 
-/** The reviewers as Teammates builds them, or under `empty-falls-back` with the fallback the decision rejects planted. */
+/** The reviewers as Workstation builds them, or under `empty-falls-back` with the fallback the decision rejects planted. */
 function reviewersOf(setting: string, plant?: Plant): GitHubTrustedReviewers {
   const reviewers = githubTrustedReviewers({ operator: "alice", judgeModel: "test/judge", holders: ["eng.lead"], env: { GITHUB_REVIEWERS: setting } });
   if (plant !== "empty-falls-back") return reviewers;
@@ -71,8 +71,8 @@ function reviewersOf(setting: string, plant?: Plant): GitHubTrustedReviewers {
   return { ...reviewers, read };
 }
 
-/** A host on Teammates' wiring: the follow, the provider's list screen, and the service with no `trustedBots` from the list. */
-function teammatesHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
+/** A host on Workstation's wiring: the follow, the provider's list screen, and the service with no `trustedBots` from the list. */
+function workstationHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
   const operator = operatorGitHub({ operator: "alice", token: "operator-token", apiUrl, reviewers });
   // The harness's provider (read access, `self`) with the screens `operatorGitHub` declares.
   const provider = { ...github, screens: operator.screens! };
@@ -87,7 +87,7 @@ function teammatesHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
   });
 }
 
-type Host = ReturnType<typeof teammatesHost>;
+type Host = ReturnType<typeof workstationHost>;
 
 /** Save the list as the tool's write leaves it: the stored row the document reads from then on. */
 async function save(host: Host, logins: string[]) {
@@ -103,9 +103,9 @@ function comment(id: string, role: "member" | "collaborator" | "outsider" | "bot
   return { text, event: event({ kind: "comment", threads: ["github:acme/api", `github:acme/api#${pr}`], text, sender: { id, name: id, role } }) };
 }
 
-describe("one stored list, on Teammates' wiring", () => {
+describe("one stored list, on Workstation's wiring", () => {
   it("defaults from GITHUB_REVIEWERS until saved; a save, even an empty one, wins on the next comment", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       const opened = await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -152,7 +152,7 @@ describe("one stored list, on Teammates' wiring", () => {
   });
 
   it("follows the run's pull request with the list screen first, outsiders taken, and bots handed to the list screen", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -174,10 +174,86 @@ describe("one stored list, on Teammates' wiring", () => {
   });
 });
 
+let runs = 0;
+/** A completed check run on #412, as GitHub sends it, normalized: run by `app`, its output written by the workflow. */
+function checkRun(conclusion: string, app = "github-actions") {
+  runs += 1;
+  const name = `ci-${runs}`;
+  const [normalized] = normalizeGitHubEvent({
+    eventType: "check_run",
+    payload: {
+      action: "completed",
+      repository: { id: 1, full_name: "acme/api", private: false },
+      sender: { login: `${app}[bot]`, type: "Bot" },
+      check_run: {
+        id: 900 + runs,
+        name,
+        status: "completed",
+        conclusion,
+        head_sha: "0123456789abcdef0123456789abcdef01234567",
+        html_url: `https://github.com/acme/api/runs/${900 + runs}`,
+        completed_at: "2026-11-05T10:00:00Z",
+        app: { slug: app, name: app },
+        output: { title: "WORKFLOW TITLE", summary: "WORKFLOW SUMMARY: push to main", text: "WORKFLOW TEXT" },
+        check_suite: { id: 3, head_branch: "rename" },
+        pull_requests: [{ number: 412, head: { ref: "rename", repo: { id: 1, url: "https://api.github.com/repos/acme/api", name: "api" } } }]
+      }
+    },
+    received: 1_000
+  });
+  return { name, event: normalized! };
+}
+
+// CI reaches a run by type: a check is the app's report on a commit, not a reviewer steering the run, and
+// the run hears only its name, outcome, commit and link. github-actions[bot] is never a reviewer: its
+// comments stay unheard.
+describe("CI on the run's pull request", () => {
+  it("delivers a failed check from any app with only its identity and outcome; drops passing checks", async () => {
+    const host = workstationHost(reviewersOf(SETTING));
+    try {
+      const run = await host.follower("alice");
+      await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      const said = async (e: { event: Parameters<Host["route"]>[0] }) => {
+        await host.route(e.event);
+        return (await host.heard(run)).join("\n");
+      };
+
+      const red = checkRun("failure");
+      const heard = await said(red);
+      expect(heard, "a failed github-actions check reaches the run").toContain(`Check ${red.name}: failure`);
+      expect(heard).toContain("conclusion: failure");
+      expect(heard).toContain("head: 0123456789abcdef0123456789abcdef01234567");
+      expect(heard).toContain(`https://github.com/acme/api/runs/`);
+      expect(heard, "nothing the workflow wrote").not.toMatch(/WORKFLOW/);
+
+      const vercel = checkRun("timed_out", "vercel");
+      expect(await said(vercel), "a failed check from another unlisted app reaches the run").toContain(`Check ${vercel.name}: timed_out`);
+
+      const green = checkRun("success");
+      expect(await said(green), "a passing check isn't delivered").not.toContain(`Check ${green.name}`);
+
+      asked.length = 0;
+      expect(await hears(host, run, comment("github-actions", "bot")), "a github-actions comment is dropped").toBe(false);
+      expect(await hears(host, run, comment("someapp", "bot")), "an unlisted bot's comment is dropped").toBe(false);
+      const review = event({ kind: "review", text: "review by unlisted bot", sender: { id: "someapp", name: "someapp", role: "bot" } });
+      await host.route(review);
+      expect((await host.heard(run)).some((m) => m.includes("review by unlisted bot")), "an unlisted bot's review is dropped").toBe(false);
+      expect(asked, "no permission call for a check or a bot").toEqual([]);
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
+const hears = async (host: Host, session: string, said: ReturnType<typeof comment>) => {
+  await host.route(said.event);
+  return (await host.heard(session)).some((m) => m.includes(said.text));
+};
+
 describe("controls: each planted regression breaks its signal", () => {
   /** A run following #412 and an ordinary subscription on #413, on the wiring with `plant`. */
   async function planted(plant: Plant, body: (host: Host, run: string, ordinary: string) => Promise<void>) {
-    const host = teammatesHost(reviewersOf(SETTING, plant), plant);
+    const host = workstationHost(reviewersOf(SETTING, plant), plant);
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -207,7 +283,7 @@ describe("controls: each planted regression breaks its signal", () => {
   });
 });
 
-// BP-030: Teammates' follows saved before the one list carry a fixed `allow` screen of their own and
+// Workstation's follows saved before the one list carry a fixed `allow` screen of their own and
 // no list screen, so the list never runs on them. A follow of that shape must not keep hearing a
 // user the operator has since removed from the list, nor skip the write check. A follow a host makes
 // today with the same screens is a supported shape, and must still be heard as it lists.
@@ -215,7 +291,7 @@ describe("the list's one source", () => {
   // The tool commits the list to the document's state, then writes the body as a copy. A crash
   // between the two must not leave the screen on the older body.
   it("screens with the committed state when the body write after it never landed", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");

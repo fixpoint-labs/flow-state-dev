@@ -178,7 +178,7 @@ specialist)
   failed. index:402-436, 497-503, 534-543.
 
 Also kept in the sequencer's control state: `iteration`, `currentSpecialist`, `done`,
-`currentTaskId`, `currentClaim`, and a legacy `currentAttempt`. schemas:69-78. Mechanism; none of it
+`currentTaskId` and `currentClaim`. schemas:51-58. Mechanism; none of it
 goes on the page.
 
 ## 9. Shown to the user while it runs
@@ -242,10 +242,9 @@ The existing example (existing page lines 33-72) is the page's one example. Chec
 - That the loop is resumable or retried after a crash, or lease-renewal behaviour. The code renews a
   claim on each iteration's record while a specialist runs (index:402-455) and stops it on
   completion, rescue or suspension (index:487-552, 619-621), and a late write from a superseded
-  attempt is declined (test:356-403). Reference-only mechanism. Do not put on the page.
+  attempt is declined (the test at the end of routedSpecialists.test.ts). Reference-only mechanism. Do not put on the page.
 - Anything about `Plan`.
 - That workspace writes are rolled back on failure (27).
-- Legacy checkpoint fields (`currentAttempt`): Upgrading or nothing.
 
 ## 13. Neighbour pages (links for Next)
 

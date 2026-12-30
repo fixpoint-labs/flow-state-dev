@@ -22,7 +22,7 @@ From `node specs/issues/FIX-1812/poc/sweep/sweep.mjs` on `028d3547`. The script'
 | `apps/kitchen-sink/lib/mailbox-post-control.ts` · `post-to-mailbox` | name the inline dispatcher directly (E2), or drop the entry if FIX-1786 removed the file (E4) |
 | `host.mts` · `createProject` (`.tapIf`), `setRepository` (`.tap`), `fire` (`.tap`) | keep: approval before the write |
 | `chief-of-staff.md`, `workforce/README.md` · `fire` | keep: approval tap |
-| `packages/workforce/src/mailbox-post-capability.ts` · `post-to-mailbox` | keep: signs, routes, maps |
+| `packages/workforce/src/mailbox-post-mixin.ts` · `post-to-mailbox` | keep: signs, routes, maps |
 | `packages/memory/src/tools/recall-tool.ts` · `memory/recall` | keep: stepIf and rescue |
 | `packages/orchestration/src/skills/delegation-surface.ts` · run-board tool | keep: two steps |
 | `packages/tools/src/bash/blocks.ts` · `bash`, `bash-read-file`, `bash-write-file` | keep: cold sandbox setup |

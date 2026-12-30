@@ -11,7 +11,7 @@ child spec and implementation must satisfy. Each says who owns it and where it's
 |---|---|---|---|
 | ER-1 | A reachable `/api/flows` deployment requires a verified principal on every route except mint | FIX-XXX engine | Engine tests · CyberForce |
 | ER-2 | Mint is the sole unauthenticated HTTP route the engine adds | FIX-XXX engine | Engine route table · the corpus checker's HTTP face |
-| ER-3 | `list_flows` and `capabilities` 401 without a principal and return the host-wide kind/capability list with one | FIX-XXX engine | Engine tests · [D2](DECISIONS.md#d2) |
+| ER-3 | `list_flows` and `mixins` 401 without a principal and return the host-wide kind/mixin list with one | FIX-XXX engine | Engine tests · [D2](DECISIONS.md#d2) |
 | ER-4 | A minted JWT is HS256, lives fifteen minutes by default, and carries host-asserted `sub` and `org` | FIX-XXX engine | Engine tests · [D3](DECISIONS.md#d3) |
 | ER-5 | Every named HTTP consumer presents a minted Bearer, or an explicit escape the node host still refuses to bind | FIX-XXX cutover | Cutover PR · consumer-corpus |
 | ER-6 | CyberForce reaches a gated route with a minted token and is refused without one | FIX-XXX proof | The proof's goal check |

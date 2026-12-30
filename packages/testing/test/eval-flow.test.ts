@@ -3,14 +3,15 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { evalFlow, exactMatch, contains } from "../src/eval";
 
+// The engine parses an action's input asynchronously; a block's own input, synchronously.
 const passthroughSchema = {
   safeParse: (input: unknown) => ({ success: true as const, data: input }),
+  safeParseAsync: async (input: unknown) => ({ success: true as const, data: input })
 };
 
 function createTestFlowInstance(): FlowInstance {
   return defineFlow({
     kind: "eval-test-flow",
-    requireUser: true,
     actions: {
       echo: {
         inputSchema: passthroughSchema as any,

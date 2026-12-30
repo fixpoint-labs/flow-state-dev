@@ -82,7 +82,7 @@ It comes down to the gate: inside the PR job, an expected fail blocks unrelated 
 - **Under the control, every row fails.** Probed on the published tarballs: core 0.4.0 carries 272
   tracker ids in its `.d.ts` and orchestration 0.5.0 ships `retired-shapes`. FIX-2457's probe
   shows a handler with state schemas alone already compiles on `main`, so `types.typed-handler`'s
-  fixture declares `uses: [cap]` (or declared targets). Its helper is one that stays public after
+  fixture declares `uses: [mixin]` (or declared targets). Its helper is one that stays public after
   FIX-2459 (`getOrCreateTaskCollection` on `./tasks`), not `payBoardDebts`, which moves to
   `orchestration/internal` where an adopter fixture may not reach. If it still compiles under the
   control, it is not admitted.

@@ -5,21 +5,27 @@
  * before the first run fails.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { localWorkspaceHost, type IgnoredDirectory } from "../src";
 import { git, tempDir } from "./git-fixtures";
 
-const IGNORED: IgnoredDirectory = { dir: ".fsdev/ask", rule: "**/.fsdev/", why: "A run writes files there." };
+const IGNORED: IgnoredDirectory = { dir: "run-files/ask", rule: "/run-files/", why: "A run writes files there." };
+/** A `.gitignore` line that outranks the host's `info/exclude` rule. */
+const UNIGNORE = "!/run-files/\n";
 
-/** A working repository with one commit, and `.fsdev/` ignored unless `ignore` is false. */
+/**
+ * A working repository with one commit and no ignore rule of its own: the host
+ * writes one. With `ignore` false, its committed `.gitignore` un-ignores the
+ * directory, which outranks `info/exclude`.
+ */
 function repository(ignore = true): string {
   const dir = tempDir("check");
   execFileSync("git", ["init", "-q", "-b", "main", dir]);
   writeFileSync(join(dir, "README.md"), "hello\n");
-  if (ignore) writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  if (!ignore) writeFileSync(join(dir, ".gitignore"), UNIGNORE);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "first");
   return dir;
@@ -35,7 +41,8 @@ function host(options: { listed?: string[]; allow?: string[] } = {}) {
 }
 
 describe("checkRepository", () => {
-  it("answers worktree for a listed repository that ignores the directory", async () => {
+  // FIX-3177: the host writes the rule, so a repository adds nothing (epic FIX-3165 D6).
+  it("answers worktree for a listed repository with no rule of its own, counting the host's", async () => {
     const repo = repository();
     await expect(host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED })).resolves.toEqual({
       usable: true,
@@ -48,22 +55,22 @@ describe("checkRepository", () => {
     await expect(host().checkRepository!(pathToFileURL(repo).href, { ignored: IGNORED })).resolves.toEqual({ usable: true, how: "clone" });
   });
 
-  it("refuses a repository that doesn't ignore the directory, naming the rule to add", async () => {
+  it("refuses a repository whose .gitignore un-ignores the directory, naming the host's rule", async () => {
     const repo = repository(false);
     const answer = await host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED });
     expect(answer.usable).toBe(false);
-    expect(answer).toMatchObject({ problem: expect.stringContaining("Add `**/.fsdev/`") });
+    expect(answer).toMatchObject({ problem: expect.stringContaining("writes `/run-files/` into its info/exclude") });
   });
 
   it("refuses a repository that tracks a file under the directory", async () => {
     const repo = repository(false);
-    mkdirSync(join(repo, ".fsdev", "ask"), { recursive: true });
-    writeFileSync(join(repo, ".fsdev", "ask", "kept.md"), "x");
+    mkdirSync(join(repo, "run-files", "ask"), { recursive: true });
+    writeFileSync(join(repo, "run-files", "ask", "kept.md"), "x");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "tracked");
-    writeFileSync(join(repo, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(repo, ".gitignore"), "");
     const answer = await host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED });
-    expect(answer).toMatchObject({ usable: false, problem: expect.stringContaining("already tracks files under .fsdev/ask") });
+    expect(answer).toMatchObject({ usable: false, problem: expect.stringContaining("already tracks files under run-files/ask") });
   });
 
   it("refuses a folder that is not a git repository", async () => {
@@ -98,17 +105,17 @@ describe("checkRepository", () => {
     expect(answer).toMatchObject({ usable: false, problem: expect.stringContaining("does not ignore the directory") });
   });
   // A run's checkout is cut from a commit, so a rule only in the working tree protects nothing there.
-  it("refuses a rule that is only in uncommitted changes, saying to commit it", async () => {
+  it("refuses a fix that is only in uncommitted changes, saying to commit it", async () => {
     const repo = repository(false);
-    writeFileSync(join(repo, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(repo, ".gitignore"), "");
     const answer = await host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED });
     expect(answer.usable).toBe(false);
     expect(answer).toMatchObject({ problem: expect.stringContaining("Commit the .gitignore change") });
   });
 
-  it("answers usable for a committed rule, whatever the working tree has done to it since", async () => {
+  it("answers usable for a committed .gitignore, whatever the working tree has done to it since", async () => {
     const repo = repository();
-    writeFileSync(join(repo, ".gitignore"), "");
+    writeFileSync(join(repo, ".gitignore"), UNIGNORE);
     await expect(host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED })).resolves.toEqual({
       usable: true,
       how: "worktree",
@@ -117,7 +124,7 @@ describe("checkRepository", () => {
 
   it("reads a committed rule as git does, an anchored one too", async () => {
     const repo = repository(false);
-    writeFileSync(join(repo, ".gitignore"), "/.fsdev/\n");
+    writeFileSync(join(repo, ".gitignore"), "/run-files/\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "rule");
     await expect(host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED })).resolves.toEqual({
@@ -129,7 +136,6 @@ describe("checkRepository", () => {
   it("refuses a repository with no commit yet, since a run's checkout is cut from one", async () => {
     const dir = tempDir("check-empty");
     execFileSync("git", ["init", "-q", "-b", "main", dir]);
-    writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
     const answer = await host({ listed: [dir] }).checkRepository!(dir, { ignored: IGNORED });
     expect(answer.usable).toBe(false);
     expect(answer).toMatchObject({ problem: expect.stringContaining("no commit yet") });
@@ -155,19 +161,19 @@ describe("checkRepository", () => {
     execFileSync("git", ["clone", "-q", "--bare", repository(false), bare]);
     await expect(host().checkRepository!(pathToFileURL(bare).href, { ignored: IGNORED })).resolves.toMatchObject({
       usable: false,
-      problem: expect.stringContaining("Add `**/.fsdev/`"),
+      problem: expect.stringContaining("un-ignores it"),
     });
     const good = tempDir("check-bare-good");
     execFileSync("git", ["clone", "-q", "--bare", repository(), good]);
     await expect(host().checkRepository!(pathToFileURL(good).href, { ignored: IGNORED })).resolves.toEqual({ usable: true, how: "clone" });
   });
 
-  // A worktree shares the repository's info/exclude; a clone starts without it.
-  it("counts a rule in info/exclude for a listed repository, and not for a clone", async () => {
-    const repo = repository(false);
-    writeFileSync(join(repo, ".git", "info", "exclude"), "**/.fsdev/\n");
+  // A worktree's rule goes in the repository's own info/exclude, a clone's in the clone's: both are counted, neither written by the check.
+  it("counts the host's rule for a listed repository and a clone alike, and writes nothing", async () => {
+    const repo = repository();
     await expect(host({ listed: [repo] }).checkRepository!(repo, { ignored: IGNORED })).resolves.toEqual({ usable: true, how: "worktree" });
-    await expect(host().checkRepository!(pathToFileURL(repo).href, { ignored: IGNORED })).resolves.toMatchObject({ usable: false });
+    await expect(host().checkRepository!(pathToFileURL(repo).href, { ignored: IGNORED })).resolves.toEqual({ usable: true, how: "clone" });
+    expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8")).not.toContain("/run-files/");
   });
 
   it("refuses a file:// URL naming a folder inside a repository, which a clone can't read", async () => {
@@ -195,7 +201,7 @@ describe("checkRepository", () => {
     // One that passes, and one whose rule is only uncommitted, so the working tree is read too.
     const good = repository();
     const uncommitted = repository(false);
-    writeFileSync(join(uncommitted, ".gitignore"), "**/.fsdev/\n");
+    writeFileSync(join(uncommitted, ".gitignore"), "");
     for (const repo of [good, uncommitted]) git(repo, "config", "core.fsmonitor", script);
     await expect(host().checkRepository!(pathToFileURL(good).href, { ignored: IGNORED })).resolves.toEqual({ usable: true, how: "clone" });
     await expect(host().checkRepository!(pathToFileURL(uncommitted).href, { ignored: IGNORED })).resolves.toMatchObject({ usable: false });

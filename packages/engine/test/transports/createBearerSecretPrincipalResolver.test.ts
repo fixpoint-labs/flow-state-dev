@@ -145,3 +145,19 @@ describe("createBearerSecretPrincipalResolver", () => {
     ).toThrow(/principal\.userId/);
   });
 });
+
+describe("createBearerSecretPrincipalResolver: message and requireBearer", () => {
+  it("refuses a wrong bearer with the given message", async () => {
+    const resolve = createBearerSecretPrincipalResolver({ secret: SECRET, principal: SYSTEM_PRINCIPAL, message: "Open the link it printed." });
+    await expect(Promise.resolve().then(() => resolve(buildContext("Bearer wrong-secret")))).rejects.toMatchObject({ status: 401, message: "Open the link it printed." });
+  });
+
+  it("refuses a missing bearer with 401 when one is required, and returns null by default", async () => {
+    const required = createBearerSecretPrincipalResolver({ secret: SECRET, principal: SYSTEM_PRINCIPAL, requireBearer: true, message: "Needs the bearer." });
+    await expect(Promise.resolve().then(() => required(buildContext()))).rejects.toMatchObject({ status: 401, message: "Needs the bearer." });
+    await expect(Promise.resolve().then(() => required(buildContext(`Basic ${SECRET}`)))).rejects.toMatchObject({ status: 401 });
+    const optional = createBearerSecretPrincipalResolver({ secret: SECRET, principal: SYSTEM_PRINCIPAL });
+    await expect(Promise.resolve(optional(buildContext()))).resolves.toBeNull();
+    await expect(Promise.resolve().then(() => optional(buildContext("Bearer wrong-secret")))).rejects.toMatchObject({ message: "Invalid scheduler secret." });
+  });
+});

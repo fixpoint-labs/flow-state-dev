@@ -136,7 +136,7 @@ Child 1 went first, then 2 to 5 in parallel, child 6 after 3; FIX-2070 is anothe
 |---|---|---|
 | The normalized event | `WebhookInboundEvent` (`core/src/types/webhooks.ts`) | **Extends:** the action's input schema over it |
 | Subscriptions | The message log (`workforce/src/messages/message-log.ts`) | **Reuses** a user-scoped `defineResourceCollection` |
-| `subscribe`, `unsubscribe` | `workforce/src/standing-rules/rules-capability.ts`; `matchTopic` (`patterns/src/eventActors/`) | **Reuses** the tool shape, and the matcher where it fits |
+| `subscribe`, `unsubscribe` | `workforce/src/standing-rules/rules-mixin.ts`; `matchTopic` (`patterns/src/eventActors/`) | **Reuses** the tool shape, and the matcher where it fits |
 | The screen chain | The router kind (`docs/architecture/blocks.md` ~392) | **Reuses** a sequencer ([D7](DECISIONS.md#d7)) |
 | Delivery | `sendMessage`'s `exempt` path (`send-message.ts` ~249) | **Extends** ([D9](DECISIONS.md#d9)) |
 | Polling | Static schedules, a system principal (`core/src/types/schedules.ts`) | **Reuses** per-user schedule rows (`workforce/src/schedules/scheduled-work.ts`, [D10](DECISIONS.md#d10)) |

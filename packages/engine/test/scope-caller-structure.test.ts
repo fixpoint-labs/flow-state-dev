@@ -40,14 +40,17 @@ describe("the no-session routes' caller", () => {
 
   it("projects a direct read through the session snapshot's builder, never a second projection", () => {
     // A direct call to resolveClientData defaults to the whole state, where the snapshot gates it.
-    for (const file of ["routes/scope-routes.ts", "resources/scope-address.ts"]) {
-      expect(read(file)).not.toMatch(/resolveClientData\(/);
-    }
+    // Only a collection entry, in the entries route, takes that projection directly.
+    expect(read("resources/scope-address.ts")).not.toMatch(/resolveClientData\(/);
+    const routes = read("routes/scope-routes.ts");
+    const entriesStart = routes.indexOf("export async function handleReadScopeEntries(");
+    const entriesEnd = routes.indexOf("export async function", entriesStart + 1);
+    expect(entriesStart).toBeGreaterThan(-1);
+    expect(routes.slice(entriesStart, entriesEnd)).toMatch(/resolveClientData\(/);
+    expect(routes.slice(0, entriesStart) + routes.slice(entriesEnd)).not.toMatch(/resolveClientData\(/);
     const address = read("resources/scope-address.ts");
     const project = address.slice(address.indexOf("export async function projectForClient"));
     expect(project.slice(0, project.indexOf("\n}\n"))).toContain("buildResourceSnapshot(");
-    expect(read("routes/scope-routes.ts")).toContain("projectForClient(address, state)");
-    // A collection entry: the session-addressed collection routes' own projection.
-    expect(read("routes/scope-routes.ts")).toContain('import { applyClientData } from "./resource-routes";');
+    expect(routes).toContain("projectForClient(address, state)");
   });
 });

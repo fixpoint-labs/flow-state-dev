@@ -76,6 +76,18 @@ export const webSearch = tools.search({ searchDepth: "advanced" });
 
 On Exa, `"advanced"` returns each page's full text in `content`. On Parallel, it returns longer excerpts. On Tavily, it selects Tavily's `advanced` retrieval depth, the same one `tier: "deep"` selects.
 
+## Result count and topic
+
+The model can pass `maxResults` and `topic` with each query. Set them in config to choose what a query gets when the model leaves them out. Without config, that is 5 results on the `general` topic.
+
+```ts title="src/flows/research/tools/news-search.ts"
+import { tools } from "@flow-state-dev/tools";
+
+export const newsSearch = tools.search({ maxResults: 10, topic: "news" });
+```
+
+`newsSearch` searches news for 10 results. A value the model passes in a call wins over yours. `topic: "news"` takes effect on Tavily and Serper; the other providers ignore it.
+
 ## Domain filters
 
 `includeDomains` is an allowlist: results come only from those domains. `excludeDomains` is a denylist. Only config sets them, so the model cannot set or change them from inside a tool call. Every provider applies them.

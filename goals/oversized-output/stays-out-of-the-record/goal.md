@@ -7,7 +7,7 @@
 **Anti-game:** the hollow pass reads what the emitter returned, or a mocked store, and so never sees what was written; or it resumes a flow whose later step ignores its input, so a placeholder passes as data. The check reads the SQLite store itself, and the step after the pause hashes what it receives, so only the real payload yields the expected digest.
 **Model:** n/a — handlers, `ctx.suspend()` and a sequencer; no LLM. Real path under test: the HTTP action and resume routes, the response emitter, the SQLite request store, same-request continuation.
 **Run:** `pnpm tsx goals/oversized-output/stays-out-of-the-record/run.mts`
-**Controls:** `GOAL_CONTROL=no-limit` sets the limit past the payload, and must FAIL on *no saved item contains the marker* (and *over 300 KiB*). `GOAL_CONTROL=replay-placeholder` rewrites each saved placeholder as a plain value before resuming, as a runtime that replayed the record as data would see it, and must FAIL on *the resumed request ends failed with RECORDED_VALUE_OMITTED*: the step flow completes on the placeholder instead.
+**Controls:** `GOAL_CONTROL=no-limit` sets the limit past the payload, and must FAIL on *no saved item contains the marker* and *over 300 KiB* (`step:marker`, `step:size`, `tool:marker`, `tool:size`; also red: `step:resumed`, `tool:resumed`, as with the whole value saved the resume computes from it). `GOAL_CONTROL=replay-placeholder` rewrites each saved placeholder as a plain value before resuming, as a runtime that replayed the record as data would see it, and must FAIL on *the resumed request ends failed with RECORDED_VALUE_OMITTED* (`step:resumed`, `tool:resumed`): the step and tool flows complete on the placeholder instead.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

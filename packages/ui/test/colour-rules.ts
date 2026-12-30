@@ -27,7 +27,7 @@ export const LITERAL = /#[0-9a-fA-F]{3,8}(?![0-9a-fA-F])|rgba?\([^)]*\)|hsla?\([
 const TRANSPARENT = /^#0{4}(?:0{4})?$/;
 
 /** The status tokens this registry adds beside the existing semantic ones. */
-export const STATUS_TOKENS = ["success", "warning", "info", "attention"] as const;
+const STATUS_TOKENS = ["success", "warning", "info", "attention"] as const;
 
 /**
  * Every semantic colour-token name a shadcn-style component could read. A

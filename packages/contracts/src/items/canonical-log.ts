@@ -25,25 +25,13 @@
  * collapse from the same truth.
  */
 import type { RuntimeItem } from "./internal";
-import { parseBlockInstanceId } from "../block-instance-id";
-
-/**
- * The logical id a `blockInstanceId` belongs to — `${requestId}:${path}`, the
- * attempt-independent prefix. Returns `undefined` for runtime-provenance items
- * (e.g. `runtime`) and any id that doesn't parse, which are never shadowed.
- */
-function logicalIdOf(blockInstanceId: string | undefined): string | undefined {
-  if (blockInstanceId === undefined) return undefined;
-  const parsed = parseBlockInstanceId(blockInstanceId);
-  if (parsed === undefined) return undefined;
-  return `${parsed.requestId}:${parsed.path}`;
-}
+import { logicalIdOfInstance } from "../helpers/logical-id";
 
 /** The leaf logical id a `suspension` item resolves to, preferring its own
  * carried `blockInstanceId` (the suspending leaf) over runtime provenance. */
 function suspensionLogicalId(item: RuntimeItem): string | undefined {
   const carried = (item as { blockInstanceId?: string }).blockInstanceId;
-  return logicalIdOf(carried ?? item.provenance?.blockInstanceId);
+  return logicalIdOfInstance(carried ?? item.provenance?.blockInstanceId);
 }
 
 // FIX-811; FIX-814.
@@ -123,7 +111,7 @@ export function collapseToCanonicalLog<T extends RuntimeItem>(items: readonly T[
   const traceCount = new Map<string, number>();
   for (const item of items) {
     if (item.type !== "block_trace") continue;
-    const logicalId = logicalIdOf(item.provenance?.blockInstanceId);
+    const logicalId = logicalIdOfInstance(item.provenance?.blockInstanceId);
     if (logicalId === undefined) continue;
     traceCount.set(logicalId, (traceCount.get(logicalId) ?? 0) + 1);
     const completed = item.status === "completed";
@@ -175,7 +163,7 @@ export function collapseToCanonicalLog<T extends RuntimeItem>(items: readonly T[
       provenance?: { blockInstanceId?: string };
       toolCall?: { callId?: string; stepNumber?: number };
     };
-    const logicalId = logicalIdOf(it.provenance?.blockInstanceId);
+    const logicalId = logicalIdOfInstance(it.provenance?.blockInstanceId);
     const callId = it.toolCall?.callId;
     if (logicalId === undefined || callId === undefined) return undefined;
     const step = it.toolCall?.stepNumber;
@@ -208,7 +196,7 @@ export function collapseToCanonicalLog<T extends RuntimeItem>(items: readonly T[
 
   return items.filter((item) => {
     if (item.type === "block_trace") {
-      const logicalId = logicalIdOf(item.provenance?.blockInstanceId);
+      const logicalId = logicalIdOfInstance(item.provenance?.blockInstanceId);
       if (logicalId === undefined) return true;
       const canonical = canonicalTrace.get(logicalId);
       return canonical === undefined || canonical.id === item.id;
@@ -231,7 +219,7 @@ export function collapseToCanonicalLog<T extends RuntimeItem>(items: readonly T[
     // collapse like the audit pair. They are never client/history-visible, so
     // retaining them cannot leak into a `GET`/`useSession` view.
     if (item.type === "generator_step") return true;
-    const logicalId = logicalIdOf(item.provenance?.blockInstanceId);
+    const logicalId = logicalIdOfInstance(item.provenance?.blockInstanceId);
     if (logicalId === undefined) return true;
     const boundary = supersededBefore.get(logicalId);
     return boundary === undefined || item.itemIndex >= boundary;

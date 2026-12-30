@@ -1,5 +1,74 @@
 # @flow-state-dev/next
 
+## 0.1.9
+
+### Patch Changes
+
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [cbd536e]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies
+- Updated dependencies [37bebff]
+- Updated dependencies [b184af8]
+- Updated dependencies [cd6ac04]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [0f58984]
+- Updated dependencies [09f5364]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [f2f4217]
+- Updated dependencies [b63162a]
+- Updated dependencies [dda56eb]
+- Updated dependencies [0fbd956]
+  - @flow-state-dev/engine@0.8.0
+
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [1bf85a9]
+- Updated dependencies [2a694b8]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [73aa85a]
+- Updated dependencies [f442cb5]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [73b98c3]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [c67075e]
+- Updated dependencies [572d549]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [409cd9f]
+- Updated dependencies [2f1597b]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [16e6852]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a6b090]
+- Updated dependencies [60ea736]
+- Updated dependencies [e6236d8]
+- Updated dependencies [096f58d]
+  - @flow-state-dev/engine@0.7.0
+
 ## 0.1.7
 
 ### Patch Changes

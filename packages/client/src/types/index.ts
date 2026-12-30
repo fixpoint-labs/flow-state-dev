@@ -15,10 +15,7 @@ import type {
   RequestStatus,
   RequestStatusEvent,
   RequestStreamEvent,
-  SessionItemEvent,
-  SessionMetadataChangedEvent,
-  SessionRunsChangedEvent,
-  SessionStreamEvent
+  SessionMetadataChangedEvent
 } from "@flow-state-dev/core/items";
 import type { PushCapability } from "@flow-state-dev/contracts";
 import type { FileContent, OutputItem } from "@flow-state-dev/core/items";
@@ -48,17 +45,27 @@ export type QueryValue = string | number | boolean | undefined;
  * or `0` when the client refused before sending anything (a missing id, a
  * request with no session to continue, a `wait` that timed out). `body` is
  * the server's parsed answer, or `{ error }` for a status-0 refusal.
+ *
+ * `message` is the server's own words when its answer has any: its `message`,
+ * else its `error`. A screen can show it as it is.
  */
 export class ClientHttpError extends Error {
   readonly status: number;
   readonly body: unknown;
 
-  constructor(message: string, options: { status: number; body: unknown }) {
-    super(message);
+  /** @param fallback What the error says when `body` carries no words of the server's. */
+  constructor(fallback: string, options: { status: number; body: unknown }) {
+    super(serverWords(options.body) ?? fallback);
     this.name = "ClientHttpError";
     this.status = options.status;
     this.body = options.body;
   }
+}
+
+/** What the server said in a refusal's `body`. Where it holds both, `error` is a code and `message` the words. */
+function serverWords(body: unknown): string | undefined {
+  const { message, error } = (body ?? {}) as { message?: unknown; error?: unknown };
+  return [message, error].find((text): text is string => typeof text === "string" && text !== "");
 }
 
 /**
@@ -242,14 +249,12 @@ export type SessionRequestSummary = {
   source?: string;
   status: RequestStatus;
   startedAtMs?: number;
-  // BP-030.
   /**
    * Where the turns this request read begin: the first past turn its history
    * window held, when earlier turns had fallen out of it. Draw a divider
    * before that request; the turns above it are out of the model's view (or,
    * on a flow with a history summary, in the summary). Absent when every
-   * earlier turn was in the window, and on servers that predate the field.
-   * Guard with `== null`.
+   * earlier turn was in the window. Guard with `== null`.
    */
   historyStart?: { requestId: string };
   // FIX-2853.
@@ -271,15 +276,13 @@ export type SessionRequestSummary = {
    * via the state endpoint. Present on responses that carry full records.
    */
   items?: OutputItem[];
-  // BP-030.
   /**
    * What the action came to, once the request has ended. See
    * {@link SessionRequestResult}.
    *
    * Absent while the request runs or is suspended, and on `aborted` or
    * `interrupted` requests. Absent on a `completed`, `incomplete` or `failed`
-   * request means no result was recorded (a server, or history, from before
-   * results were stored). Guard with `== null`.
+   * request means no result was recorded. Guard with `== null`.
    */
   result?: SessionRequestResult;
   createdAt: number;
@@ -547,73 +550,34 @@ export type RequestSSECallbacks = {
   onClose?: () => void;
 };
 
+export type {
+  DebugClientView,
+  DebugCollectionResource,
+  DebugCollectionResourcesResponse,
+  DebugResourceClientConfig,
+  DebugResourceEntry,
+  DebugResourcesResponse,
+  DebugStoredRecord,
+  DebugStoredRecordsResponse,
+  DebugStoredResource,
+  DebugStoredResourcesResponse,
+  DebugUndeclaredRecord
+} from "@flow-state-dev/contracts/types/debug-resources";
+
 /**
- * Per-entry projection result on the privileged debug surface — the same
- * shape `client.data` would have emitted (or a typed reason it didn't). See
- * `@flow-state-dev/engine` `debug-snapshot.ts` for the server-side producer.
+ * Response shape for the debug store-size endpoint. `storage` is `null` when
+ * the host's store can't measure itself (an in-memory store, or an adapter
+ * that doesn't report a size).
  */
-export type DebugClientView =
-  | { ok: true; value: unknown }
-  | {
-      ok: false;
-      reason: "no_client_data" | "state_read_false" | "threw";
-      error?: string;
-    }
-  | null;
-
-/** Snapshot of a resource's `client.*` config the panel renders next to each entry. */
-export type DebugResourceClientConfig = {
-  hasClient: boolean;
-  data: boolean;
-  stateRead: boolean;
-  contentRead: boolean;
-  prefetchWindow: number | null;
-};
-
-/** One row in the debug resource tree. */
-export type DebugResourceEntry = {
-  definitionId: string;
-  aliases: string[];
-  primaryName: string;
-  scope: "session" | "user" | "org";
-  isCollection: boolean;
-  state?: Record<string, unknown> | null;
-  clientView?: DebugClientView;
-  hasContent?: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient?: boolean;
-  collectionPattern?: string;
-  itemCount?: number;
-  itemCountTruncated?: boolean;
-  storagePrefix?: string;
-  clientConfig: DebugResourceClientConfig;
-  /**
-   * Whether the store will accept a write to this resource's state or content.
-   * **Absent when nothing makes it unwritable, and absent means writable** —
-   * the framework's default. A server that predates this sends neither this
-   * nor `llmWritable`, so treat absence as "not reported" rather than as
-   * `false`.
-   *
-   * **`false` is narrower than "immutable".** It refuses state and content
-   * writes through this definition. A collection still permits `create` and
-   * `delete`, and another flow holding its own definition of a shared org or
-   * user resource can still write the same underlying cell.
-   */
-  writable?: boolean;
-  /**
-   * Whether a model is offered a write tool for the resource. A different
-   * question from `writable`, and **opt-in** — most mutable resources leave it
-   * unset — so it never stands in for it. Absent when undeclared.
-   */
-  llmWritable?: boolean;
-};
-
-export type DebugResourcesResponse = {
-  sessionId: string;
-  flowKind: string;
-  generatedAt: string;
-  resources: DebugResourceEntry[];
+export type DebugStorageResponse = {
+  storage: {
+    /** The backend: `"sqlite"`, `"filesystem"`, `"postgres"`, or an adapter's own name. */
+    kind: string;
+    /** Bytes the store's files or tables take. */
+    bytes: number;
+    /** What was measured: a file or folder path, or a database name. */
+    location?: string;
+  } | null;
 };
 
 /** Response shape for the debug suspensions listing endpoint. */
@@ -629,75 +593,11 @@ export type ListDebugSuspensionsOptions = {
   limit?: number;
 };
 
-/** One item in a paginated collection debug listing. */
-export type DebugCollectionResource = {
-  topic: string;
-  storageKey: string;
-  state: Record<string, unknown> | null;
-  clientView: DebugClientView;
-  hasContent: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient: boolean;
-};
-
-export type DebugCollectionResourcesResponse = {
-  items: DebugCollectionResource[];
-  nextCursor: string | null;
-};
-
 /** Query options for the debug items endpoint. */
 export type ListDebugCollectionResourcesOptions = {
   limit?: number;
   cursor?: string | null;
-  /** Case-sensitive substring filter on the bare topic. */
+  /** Keeps the topics that contain this, in any case. */
   topic?: string;
 };
 
-/**
- * Handle returned by a session-stream connection.
- */
-export interface SessionStreamHandle {
-  /** Stop following the session: closes the connection and any pending reconnect. */
-  close(): void;
-  /** The server time of the last event heard, handed back as `since` on a reconnect. */
-  readonly lastAt?: number;
-  /** True once the client stopped for good: closed, or refused by the server. */
-  readonly stopped: boolean;
-}
-
-/**
- * Callback set for session-stream events.
- *
- * The stream starts a few seconds before `since`, so `onItem` can fire for an
- * item it already delivered, or one the snapshot that gave `since` already
- * held, and an item a request emits more than once under one id (a keyed
- * component) fires once per emission. Tell items apart by `requestId` and
- * `item.id` together and keep the copy that sorts later by
- * `compareItemOrder`.
- */
-export type SessionSSECallbacks = {
-  /** A finished item a request in the session kept, from any request. */
-  onItem?: (event: SessionItemEvent) => void;
-  /** The session's unfinished runs, on open and whenever the set changes. */
-  onRuns?: (event: SessionRunsChangedEvent) => void;
-  /** Every event, pings included. */
-  onEvent?: (event: SessionStreamEvent) => void;
-  /**
-   * The server refused the stream (401 or 403), does not have it (404, 501),
-   * cannot say who owns the session until it is migrated (409), or the session
-   * is gone. The client does not retry; the view carries on as it would
-   * without the stream.
-   */
-  onStop?: (reason: { status: number }) => void;
-  /**
-   * The connection dropped and the client will try again after its backoff.
-   * `attempt` counts the tries since the stream last delivered an event: 1 is
-   * the reconnect after an ordinary close, such as the server's own after 15
-   * minutes; 2 or more means a try has failed since. Until a connection
-   * delivers again, what the stream last said may no longer be current.
-   */
-  onReconnecting?: (event: { attempt: number }) => void;
-  /** An event the client could not parse. Connection drops are retried, not reported. */
-  onError?: (error: Error) => void;
-};

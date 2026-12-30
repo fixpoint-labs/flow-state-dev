@@ -2,8 +2,8 @@
 
 **Issue:** FIX-1496
 
-**Outcome:** Somebody posts one line in a workstream: Storefront's `feature`, which the EM leads.
-The EM reads the post and files one row on that workstream session's board, for the coder. The
+**Outcome:** Somebody posts one line to the EM, in the EM worker's own session.
+The EM reads the post and files one row on that session's board, for the coder. The
 coder wakes in a checkout of its own, runs a real coding agent from a prompt built out of its own
 files, and leaves its work at an address that still resolves when the run is over — work that
 satisfies an acceptance check the brief named before the run started, written by the requester and
@@ -23,8 +23,8 @@ convention file and in none of the lab's own code, before the run starts.
 
 **Signal:**
 
-1. Before anybody posts, the workstream session's board carries no row. After one post, the line
-   is the person's one line in the workstream session's transcript, and exactly one row exists on
+1. Before anybody posts, the EM session's board carries no row. After one post, the line
+   is the person's one line in the EM session's transcript, and exactly one row exists on
    that board, for the coder, naming the feature's issue and the implement phase.
 2. The board's dispatch record names the coder seat and never the reviewer seat, by the worker each child session names (`workerId`).
 3. The prompt the manager handed the agent carries all four held-out tokens.
@@ -97,11 +97,11 @@ seeded with the actual product is exactly the shape the rule is about.
 no dispatch" is equally true of a lab that never started. That happened once, on a run where the
 post entry was declared in the wrong action map, and both controls reported green.
 
-The three lab-driving controls file through the EM's own `file` door, on its own session's board,
-and run with no judge: what each guards (the harness, the hand-off, the done-condition) happens
-after the filing, and filing from a post takes a model turn. They stay free of inference.
+The three lab-driving controls file through the EM's own `file` door, on its own session's board:
+what each guards (the harness, the hand-off, the done-condition) happens after the filing, and
+filing from a post takes a model turn. They stay free of inference.
 
-**Model:** real — Claude Code's own, through the Agent SDK, for the coding run (requires a signed-in SDK); `openai/gpt-5.4-mini` for the EM's turn that files from the post, and `typesafe-ai/jev` as the judge, through the AI Gateway.
+**Model:** real — Claude Code's own, through the Agent SDK, for the coding run (requires a signed-in SDK); `openai/gpt-5.4-mini` for the EM's turn that files from the post, through the AI Gateway.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-ships-an-artifact-a-user-can-open/run.mts`
 
@@ -116,7 +116,7 @@ carries no `goal.md`, so the sweep walks past it; it is spelled `run.mts` so the
 
 ## What this establishes, and what it does not
 
-It establishes that a hired Workforce can take a request through a workstream and hand back a work
+It establishes that a hired Workforce can take a request through a conversation with its EM and hand back a work
 product a person can open and judge. It does **not** establish that the product is *good* — only
 that it satisfies the acceptance condition its requester wrote down, which is the strongest claim a
 machine can make here and is deliberately weaker than a human review. It does not establish anything

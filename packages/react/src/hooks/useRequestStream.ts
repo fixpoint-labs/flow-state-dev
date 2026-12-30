@@ -35,6 +35,7 @@ import type {
   RequestStatus,
   StatusItem
 } from "@flow-state-dev/core/items";
+import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
 import { useFlowContext } from "../context/FlowContext";
 import { useClient } from "../internal/useClient";
 
@@ -112,12 +113,9 @@ export type UseRequestStreamResult = {
   close: () => void;
 };
 
-/** The statuses a request ends on; `in_progress` and `suspended` haven't ended. */
-const ENDED: ReadonlySet<RequestStatus> = new Set<RequestStatus>(["completed", "failed", "aborted", "incomplete", "interrupted"]);
-
 /** The time of the status event `store`'s current status came from, when that status ended the request. */
 function endedAt(store: RequestStreamStore): number | undefined {
-  if (!ENDED.has(store.status)) return undefined;
+  if (!ENDED_REQUEST_STATUSES.has(store.status)) return undefined;
   for (let i = store.statusEvents.length - 1; i >= 0; i -= 1) {
     const event = store.statusEvents[i]!;
     if (event.status === store.status) return typeof event.ts === "number" ? event.ts : undefined;

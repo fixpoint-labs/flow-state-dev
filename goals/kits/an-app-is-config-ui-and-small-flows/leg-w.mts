@@ -15,11 +15,11 @@
  */
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { watchView } from "@flow-state-dev/client/internal";
-import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { listFlowRoutes } from "../../../packages/engine/src/routes/router.ts";
 import type { Tell } from "../../lib/index.mts";
-import { PINS_SEEN_VIEW, probeResources, PROBE_FLOW } from "./probe-flow.mts";
+import { appPins, PINS_SEEN_VIEW, probeResources, PROBE_FLOW } from "./probe-flow.mts";
 import type { Store, Version } from "./store.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Every route that isn't a read, by what it does to a user or org resource. */
 const CLASSES: Record<string, "action" | "content" | "no resource write"> = {
@@ -58,7 +58,7 @@ function contentWrites(api: string, sessionId: string, ref: string) {
   };
 }
 
-/** `w:routes` and `w:no-runby`, on the lab at `origin` as `user`. */
+/** `w:routes` and `w:no-runby`, on the probe host at `origin` as `user`. */
 export async function probeWrites(origin: string, user: string, store: Store, failures: string[], notes: string[], tell: Tell): Promise<void> {
   const api = `${origin}/api/flows`;
   const fsd = createClient({ userId: user, baseUrl: origin });
@@ -89,7 +89,7 @@ export async function probeWrites(origin: string, user: string, store: Store, fa
   const viaAction = await fsd
     .resource(probeResources.notes)
     .update(() => ({ text: "written with no runBy" }))
-    .then(() => "written", (error: unknown) => `refused: ${error instanceof Error ? error.message : String(error)}`);
+    .then(() => "written", (error: unknown) => `refused: ${errorText(error)}`);
   if (viaAction === "written") failures.push("w:no-runby: the action route wrote closure-notes, a user resource with no runBy");
   const viaContent = await contentWrites(api, sessionId, "noteBook").create();
   if (viaContent.status < 400) failures.push(`w:no-runby: a content route answered ${viaContent.status} for noteBook, a user collection with no runBy`);

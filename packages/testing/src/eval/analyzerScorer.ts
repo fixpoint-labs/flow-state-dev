@@ -9,6 +9,7 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { testBlock } from "../test-utilities/testBlock";
 import { sumCostFromItems } from "./cost";
 import type { Scorer, ScoreResult } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 // ---------------------------------------------------------------------------
 // Eval-specific analyzer output schema (includes per-criteria numeric scores)
@@ -178,7 +179,7 @@ export function analyzerScorer(config: AnalyzerScorerConfig): Scorer<unknown> {
           costUsd: sumCostFromItems(result.items),
         };
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
         return {
           score: 0,
           passed: false,

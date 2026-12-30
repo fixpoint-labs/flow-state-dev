@@ -1,0 +1,95 @@
+<svg viewBox="0 0 940 426" role="img" aria-label="D1, who names the folder an app&#x27;s data goes in. Chosen: the host, through dataDir of the working root and the app, handed to every writer. Instead of: each package naming data slash its own package name. It comes down to removing one app&#x27;s data: one folder against several. The price: every writer is handed the root; an engine used alone falls back to data slash app in its working directory. A tie: a coding run&#x27;s question files stay in the checkout under data slash harness-manager either way. Locks in: no package spells .flow-state. Flips if a package&#x27;s data must outlive its app."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="426"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Who names the folder an app&#x27;s data goes in?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The host, through dataDir(root, app)</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Each package, data/&lt;package&gt;/</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">REMOVING ONE</text>
+    <text class="t-lbl" x="32" y="169">APP&#x27;S DATA</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">One folder</text>
+    <text class="t-s" x="248" y="179">data/teammates/ holds store, blobs and runs</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Several folders</text>
+    <text class="t-s" x="612" y="179">engine, tools, orchestration each keep one</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="222">A PACKAGE USED</text>
+    <text class="t-lbl" x="32" y="235">WITHOUT A HOST</text>
+    <text class="mark minus" x="228" y="228">−</text>
+    <text class="t-b" x="248" y="227">Is handed the root</text>
+    <text class="t-s" x="248" y="245">alone, the engine falls back to data/app/ in its cwd</text>
+    <text class="mark plus" x="592" y="228">+</text>
+    <text class="t-b" x="612" y="227">Finds its own folder</text>
+    <text class="t-s" x="612" y="245">no argument to pass</text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="284">A RUN&#x27;S QUESTION</text>
+    <text class="t-lbl" x="32" y="297">FILES</text>
+    <text class="mark tie" x="228" y="290">=</text>
+    <text class="t-b" x="248" y="289">data/harness-manager/</text>
+    <text class="t-s" x="248" y="307">in the checkout, not the app&#x27;s folder</text>
+    <text class="mark tie" x="592" y="290">=</text>
+    <text class="t-b" x="612" y="289">data/harness-manager/</text>
+    <text class="t-s" x="612" y="307">the same, epic D3</text>
+    <line class="row" x1="16" y1="318" x2="924" y2="318"/>
+  </g>
+  <g id="locks">
+    <rect class="foot" x="16" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="357">LOCKS IN</text>
+    <text class="t-b" x="32" y="377">No package spells .flow-state</text>
+    <text class="t-s" x="32" y="395">the ER-1 check fails a hard-coded path</text>
+  </g>
+  <g id="flips">
+    <rect class="foot" x="478" y="336" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="357">FLIPS IF</text>
+    <text class="t-b" x="494" y="377">A package&#x27;s data must outlive its app</text>
+    <text class="t-s" x="494" y="395">then that package owns a folder of its own</text>
+  </g>
+</svg>

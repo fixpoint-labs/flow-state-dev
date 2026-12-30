@@ -2,13 +2,13 @@
  * The scratch patches (PLAN S3) the milestone uses: `second-org`, which adds
  * a bearer for Alice in a second organization, and the control
  * `org-scoped-workers`, which moves the worker collection to org scope.
- * The final run adds `unpartitioned`, `no-follow-up`, `no-delegate-check` and
+ * The final run adds `unpartitioned`, `no-delegate-check` and
  * `no-roster-check` here.
  *
  * Nothing here writes to the checkout under test, and nothing is committed:
  *
  * - A **profile patch** edits a copy of the DevTeam profile
- *   (`packages/shift-manager/teams/devteam/`), made beside the original so
+ *   (`goals/lib/devteam/`), made beside the original so
  *   every package and relative import resolves as it does for the shipped
  *   install. The copy is deleted when the run ends.
  * - A **module patch** edits one source module as the served process loads
@@ -22,10 +22,11 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, write
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { devteamDir } from "../../../lib/lab-server.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch as Rewrite } from "../../../lib/module-patch.mts";
 
 /** The DevTeam profile inside a checkout. */
-export const profileOf = (root: string) => join(root, "packages", "shift-manager", "teams", "devteam");
+export const profileOf = devteamDir;
 
 /** One edit to a scratch copy of the DevTeam profile. */
 export type ProfilePatch = { name: string; apply(profile: string): void };
@@ -174,17 +175,6 @@ const BOARD = "packages/workforce/src/conversation-board";
 /** `unpartitioned`: every conversation's board reads and writes one shared partition (b4 must fail). */
 export const unpartitioned = (root: string, scratch: string) =>
   codeControl(root, scratch, "unpartitioned", [{ module: `${BOARD}/ledger.ts`, from: "partition,(\\s*)immutableAssignee", to: 'partition: "unpartitioned",$1immutableAssignee' }]);
-
-/**
- * `no-follow-up`: a settled task owes its notice but none is ever sent (b5 must fail). Every send,
- * at the ending and from the pass a wake runs, reads the owed notices through Orchestration's
- * `owedNotices`, which the patch makes read none. (Workforce's own sender served only posts,
- * which FIX-2083 removed.)
- */
-export const noFollowUp = (root: string, scratch: string) =>
-  codeControl(root, scratch, "no-follow-up", [
-    { module: "packages/orchestration/src/tasks/notice/task-notice.ts", from: "const notices(?:: TaskNotice\\[\\])? = \\[\\];", to: "const notices = []; return notices;" },
-  ]);
 
 /** `no-delegate-check`: a conversation files tasks whether or not a delegate takes them (b6 must fail). */
 export const noDelegateCheck = (root: string, scratch: string) =>

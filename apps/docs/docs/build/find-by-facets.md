@@ -102,7 +102,6 @@ import { tickets } from "./resources/tickets";
 
 export default defineFlow({
   kind: "tickets",
-  requireUser: true,
   resources: tickets.resources,
   actions: {
     write: writeTicket,

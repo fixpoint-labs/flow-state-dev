@@ -26,6 +26,7 @@ import type { DurabilityRetentionConfig } from "./durability/durability-sweeper"
 import type { ErrorCaptureHandler } from "./errors/error-capture";
 import type { RequestHostConstructionInputs } from "./context/types";
 import type { PrincipalResolver } from "./transports/types";
+import type { HostDiskState } from "./blobs/host-disk";
 
 export interface RuntimeConfig {
   modelResolver?: ModelResolver;
@@ -37,6 +38,8 @@ export interface RuntimeConfig {
   voiceProvider?: VoiceProvider;
   /** Instance-level settings threaded onto every block as `ctx.settings`. */
   settings?: FlowStateSettings;
+  /** The app's data root, threaded onto every block as `ctx.dataRoot`. */
+  dataRoot?: string;
   logger?: RuntimeLogger;
   // FIX-406 6H.
   /** Tracing verbosity for observability snapshots. */
@@ -78,7 +81,7 @@ export interface RuntimeConfig {
   /**
    * Construction inputs for the request-host seam, forwarded to
    * `createExecutionContext`. A host that executes requests but wires
-   * none leaves capabilities unable to reach the runtime — `requireRequestHost`
+   * none leaves mixins unable to reach the runtime — `requireRequestHost`
    * then throws by name rather than failing as `undefined is not a function`.
    */
   requestHost?: RequestHostConstructionInputs;
@@ -90,6 +93,13 @@ export interface RuntimeConfig {
    * held once per registry never answers to another host's resolver.
    */
   hostResolver?: PrincipalResolver;
+  // FIX-367.
+  /**
+   * Whether the host keeps its disk between requests. Set by the router, never
+   * by an app: a block's saved file is refused by it as an upload is
+   * (`blobs/host-disk.ts`). A queue worker has no router to read it from.
+   */
+  hostDisk?: HostDiskState;
   // FIX-999.
   /**
    * Resolved queued grace, carried here because three shipped paths
@@ -222,6 +232,7 @@ export function createRuntimeConfig(options: RuntimeConfig): RuntimeConfig {
     modelResolver: options.modelResolver,
     voiceProvider: options.voiceProvider,
     settings: options.settings,
+    dataRoot: options.dataRoot,
     logger: options.logger,
     tracingLevel: options.tracingLevel,
     maxResponseBufferSize: options.maxResponseBufferSize,
@@ -275,7 +286,7 @@ export function assertMaxChildSessionListLimit(limit: number | undefined): void 
 }
 
 /** Stale-request sweeper cadence (ms) when the host configures none. */
-export const DEFAULT_STALE_SWEEP_INTERVAL_MS = 30_000;
+const DEFAULT_STALE_SWEEP_INTERVAL_MS = 30_000;
 /** Heartbeat-age threshold (ms) for the stale-request sweeper by default. */
 export const DEFAULT_STALE_SWEEP_THRESHOLD_MS = 60_000;
 

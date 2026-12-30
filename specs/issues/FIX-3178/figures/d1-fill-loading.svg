@@ -1,0 +1,82 @@
+<svg viewBox="0 0 940 364" role="img" aria-label="D1, when a plugin&#x27;s piece of the screen reaches the page. Chosen: each fill is built when the server starts and imported, all in parallel, after the view that lists them resolves. Instead of: bundling fills into the app&#x27;s page build. It comes down to adding a plugin: a restart against a page rebuild, which an installed app can&#x27;t do. The price: fills draw one view read after the page. Locks in: UiSlot shows a placeholder, then the fill; a fill can&#x27;t run before the page&#x27;s providers. Flips if a fill must run before the providers mount."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="364"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
+    <text class="t-q" x="32" y="52">When does a plugin&#x27;s piece of the screen reach the page?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">Built at start, imported after the view</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Bundled into the page&#x27;s own build</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">ADDING A PLUGIN</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">A restart, no rebuild</text>
+    <text class="t-s" x="248" y="179">its fill is built and listed at start</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Rebuild the page</text>
+    <text class="t-s" x="612" y="179">an installed app has no build step</text>
+  </g>
+  <g id="row-1">
+    <text class="t-lbl" x="32" y="222">FIRST PAINT</text>
+    <text class="mark minus" x="228" y="228">−</text>
+    <text class="t-b" x="248" y="227">Fills draw late</text>
+    <text class="t-s" x="248" y="245">one view read, then every import at once</text>
+    <text class="mark plus" x="592" y="228">+</text>
+    <text class="t-b" x="612" y="227">Drawn with the page</text>
+    <text class="t-s" x="612" y="245">no second request</text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+  <g id="locks">
+    <rect class="foot" x="16" y="274" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="295">LOCKS IN</text>
+    <text class="t-b" x="32" y="315">UiSlot shows a placeholder, then the fill</text>
+    <text class="t-s" x="32" y="333">a fill never runs before the page&#x27;s providers</text>
+  </g>
+  <g id="flips">
+    <rect class="foot" x="478" y="274" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="295">FLIPS IF</text>
+    <text class="t-b" x="494" y="315">A fill must run before providers mount</text>
+    <text class="t-s" x="494" y="333">the epic&#x27;s D4 condition</text>
+  </g>
+</svg>

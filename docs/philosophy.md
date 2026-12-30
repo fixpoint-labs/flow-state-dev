@@ -17,7 +17,7 @@ has failed.
 FSD is **infrastructure, not an application**. Every AI feature needs the same
 plumbing: call a model, stream the response, hold state, retry, render, resume.
 Teams rebuild it every time. FSD's reason to exist is to own that plumbing as
-composable primitives — five block kinds, capabilities, patterns — so app authors
+composable primitives — five block kinds, mixins, patterns — so app authors
 compose instead of rebuild.
 
 Everything below follows from that. The framework's value is what it *absorbs* for
@@ -93,7 +93,7 @@ coherence audit.
 
 ### 2. Composition over features
 
-FSD's power is that a few primitives — the five block kinds, capabilities, patterns
+FSD's power is that a few primitives — the five block kinds, mixins, patterns
 — compose into anything. So the first question for any capability is not "what
 feature do we add?" but "what composition of what exists already expresses this?"
 Most asks are compositions in disguise. Reserve a genuinely new primitive for what
@@ -111,7 +111,7 @@ improve how the framework operates. **Refine, don't accrete.**
 one thing, it names the one type both ways write, and the next variant likely to come. A
 split that names neither is a sorting rule, not a model, and it is not ready for a gate.
 
-*Derives:* BP-029 (compose over reimplement), the pattern and capability libraries,
+*Derives:* BP-029 (compose over reimplement), the pattern and mixin libraries,
 the necessity gate's refinement lens ("does this friction reveal a way to sharpen a
 primitive?").
 
@@ -136,7 +136,7 @@ duplicate route?", not "does anything call it?"
 And subtract as you go: a change that supersedes a path deletes it in the same
 change. Old and new side by side is how incoherence starts.
 
-*Derives:* BP-038 (build the least; subtract), BP-004 (public boundary first), the
+*Derives:* BP-038 (build the least; subtract), BP-043 (answer a review finding by subtracting first), BP-004 (public boundary first), the
 necessity gate, the simplification review.
 
 ### 4. The framework absorbs infrastructure, not knowledge
@@ -222,6 +222,39 @@ is the same: break it on purpose and confirm the signal changes.
 
 *Derives:* BP-003 (verification evidence), the two-kinds-of-test discipline.
 
+### 8. Untrusted input has its own path
+
+What listens to the outside world is not what trusts the user. A comment, a webhook
+delivery, a scheduled fire, a message from another system: each enters through a door
+of its own, and that door is where we judge what came in. It verifies the sender, looks
+at the content where content matters, and decides what the work it starts may touch.
+When the answer is "less than the owner could", the door says so with a mark the run
+carries, and every run it starts carries it too, through a wake or a dispatch, so the
+restriction can't be dropped on the way.
+
+The path that acts for a user stays plain. It carries the principal and the owner
+check, and it reads the marks the doors attached. It does not inspect content, and it
+does not grow its own special cases for where a run happened to start. BP-031 (under
+tenet 4) says no decision is made from input the caller controls; this tenet says where
+the judgment about untrusted input lives: at its door, not scattered along the trusted
+path.
+
+Mixing the two goes wrong in both directions. Guards scattered across the trusted path
+turn every access rule into a list of exceptions, one for each legitimate flow that
+happens to look unusual. And input that rides the trusted path unmarked borrows trust
+it never earned. Keep them apart, and each stays simple: one owner check everywhere,
+and one door per source that knows that source well enough to judge it.
+
+So when a new source of input arrives, the question is not "what extra rule do we add
+to the owner check" but "where is this input's own door, what does it check, and what
+mark does it hand the runs it starts?" If the door needs no mark, the input was trusted
+all along.
+
+*Derives:* the webhook delivery fence (`fenceNamedReach` and the delivery origin, in
+`docs/architecture/state-and-scopes.md`), webhook signature verification
+(`docs/architecture/webhook-transport.md`), and the owner comparison every door calls
+(`docs/architecture/authentication.md`).
+
 ---
 
 ## When tenets collide
@@ -253,7 +286,7 @@ The grounding has three tiers, each derived from the one above:
 
 1. **Philosophy** — the convictions above (what FSD is; the two failures).
 2. **Tenets** — the stable, enumerable rules of thought the convictions yield (the
-   seven above). Always in force.
+   eight above). Always in force.
 3. **Best practices** — the *situational* refinements of the tenets: concrete,
    testable guidance for a specific area. The volatile tier.
 

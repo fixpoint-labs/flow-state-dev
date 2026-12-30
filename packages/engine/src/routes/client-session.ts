@@ -78,8 +78,7 @@ function labelOf(label: SessionLabel | undefined, flowKind: string, id: string, 
   }
 }
 
-// BP-030.
-/** The visible fields of `state` that it holds. Absent or legacy state is empty. */
+/** The visible fields of `state` that it holds. Absent state is empty. */
 function visibleState(state: JsonObject | undefined, visible: ReadonlyArray<string>): JsonObject {
   const out: JsonObject = {};
   if (state == null) return out;

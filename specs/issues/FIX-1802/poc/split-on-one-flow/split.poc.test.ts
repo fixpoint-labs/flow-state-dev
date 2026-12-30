@@ -4,7 +4,7 @@
  * copies it into packages/orchestration/test for the run.
  *
  * One flow, `worker-poc`, stands in for any worker flow that carries the
- * filing capability (`agent`, the coordinator, an app's own `em`). It keeps a
+ * filing mixin (`agent`, the coordinator, an app's own `em`). It keeps a
  * board in each of its sessions and it works tasks, so a worker on it can file
  * for a worker on the same flow: the case FIX-1794's POC never ran, because it
  * used two flows. Two user-scoped ledgers stand in for two of D6's partitions
@@ -98,9 +98,9 @@ const fileTop = handler({
   name: "file-top",
   inputSchema: z.object({ id: z.string() }),
   outputSchema: z.null(),
-  uses: [topBoard.capability],
+  uses: [topBoard.mixin],
   execute: async (input, ctx: any) => {
-    await ctx.cap.top_board.addTask({ id: input.id, goal: input.id, assignee: "splitter", metadata: { conversation: sessionOf(ctx) } });
+    await ctx.fns.top_board.addTask({ id: input.id, goal: input.id, assignee: "splitter", metadata: { conversation: sessionOf(ctx) } });
     return null;
   },
 });
@@ -277,7 +277,7 @@ describe("FIX-1802 POC · the split on one worker flow", () => {
                 name: "probe",
                 inputSchema: z.object({}),
                 outputSchema: z.object({ replay: z.string(), forged: z.string(), status: z.string(), genuine: z.string(), after: z.string() }),
-                uses: [topBoard.capability],
+                uses: [topBoard.mixin],
                 execute: async (_i, ctx: any) => {
                   const top = await ledgerRef(ctx, TOP);
                   const replay = await top.complete("t1", {} as never, { claim: binding.ticket });

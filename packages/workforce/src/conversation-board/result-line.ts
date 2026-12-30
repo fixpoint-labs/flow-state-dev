@@ -11,6 +11,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { TaskNotice } from "@flow-state-dev/orchestration/tasks";
 import { TASK_RESULT_DATA_TYPE } from "../messages/keys";
 import type { TaskResultValue } from "../messages/line-values";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /**
  * The board's ending message's visibility when a result line says the same
@@ -35,7 +36,7 @@ export function resultLineOf(
   return {
     taskId: notice.taskId,
     ...(task.assignee === undefined ? {} : { from: task.assignee }),
-    title: task.title ?? task.goal,
+    title: taskTitle(task),
     text: said,
     ending
   };

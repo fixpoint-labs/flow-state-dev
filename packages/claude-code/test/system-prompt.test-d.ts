@@ -1,5 +1,5 @@
 /**
- * Compile-time check on `systemPrompt`: the block and the capability accept
+ * Compile-time check on `systemPrompt`: the block and the mixin accept
  * every prompt shape the Agent SDK takes, and refuse an object that is not one.
  *
  * The SDK is an optional peer, so its union is declared in this package
@@ -7,7 +7,7 @@
  * drops a shape a host is documented to pass, or widens to any object.
  */
 import { claudeCodeAgent } from "../src/sdk/agent";
-import { createClaudeCodeAgentCapability } from "../src/sdk/capability";
+import { createClaudeCodeAgentMixin } from "../src/sdk/mixin";
 
 claudeCodeAgent({ systemPrompt: "You are a narrow agent." });
 claudeCodeAgent({ systemPrompt: "" });
@@ -20,14 +20,14 @@ claudeCodeAgent({
 claudeCodeAgent({
   systemPrompt: { type: "preset", preset: "claude_code", excludeDynamicSections: true },
 });
-createClaudeCodeAgentCapability({
+createClaudeCodeAgentMixin({
   systemPrompt: { type: "preset", preset: "claude_code", append: "Commit your work." },
 });
-createClaudeCodeAgentCapability({ systemPrompt: "" });
+createClaudeCodeAgentMixin({ systemPrompt: "" });
 
 // @ts-expect-error -- not a prompt shape the SDK accepts
 claudeCodeAgent({ systemPrompt: { text: "You are a narrow agent." } });
 // @ts-expect-error -- the only preset is Claude Code's own
 claudeCodeAgent({ systemPrompt: { type: "preset", preset: "another" } });
 // @ts-expect-error -- `append` is text
-createClaudeCodeAgentCapability({ systemPrompt: { type: "preset", preset: "claude_code", append: 1 } });
+createClaudeCodeAgentMixin({ systemPrompt: { type: "preset", preset: "claude_code", append: 1 } });

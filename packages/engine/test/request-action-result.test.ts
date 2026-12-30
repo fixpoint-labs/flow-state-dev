@@ -8,6 +8,7 @@
  * this field exists to remove.
  */
 import { DEFAULT_ORG_ID, defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
+import { onRequestEnded } from "@flow-state-dev/core/internal";
 import type { FlowInstance, SuspensionRecord } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -21,15 +22,17 @@ const answer = { ok: false, error: "task is cancelled, which is terminal" };
 function oneAction(options: {
   execute: (input: unknown) => unknown;
   transient?: boolean;
-  onCompleted?: () => unknown;
-  flowOnCompleted?: () => unknown;
+  /** A `requestFinished` fill. */
+  finished?: () => unknown;
+  /** A request-end verdict the action's block registers, failing the request after it answered. */
+  endFails?: string;
 }) {
   return defineFlow({
     kind: `result-${Math.random().toString(16).slice(2)}`,
-    ...(options.flowOnCompleted !== undefined
+    ...(options.finished !== undefined
       ? {
           request: {
-            onCompleted: handler({ name: "flow-on-completed", execute: options.flowOnCompleted })
+            hooks: { requestFinished: [handler({ name: "finished-fill", execute: options.finished })] }
           }
         }
       : {}),
@@ -39,11 +42,12 @@ function oneAction(options: {
           name: "run",
           ...(options.transient === true ? { transient: true } : {}),
           inputSchema: z.object({}),
-          execute: (input) => options.execute(input)
-        }),
-        ...(options.onCompleted !== undefined
-          ? { onCompleted: handler({ name: "action-on-completed", execute: options.onCompleted }) }
-          : {})
+          execute: (input, ctx) => {
+            const endFails = options.endFails;
+            if (endFails !== undefined) onRequestEnded(ctx, () => ({ fail: new Error(endFails) }));
+            return options.execute(input);
+          }
+        })
       }
     }
   } as never)() as FlowInstance;
@@ -69,7 +73,7 @@ async function run(flow: FlowInstance, requestId: string, runtimeConfig: Record<
 describe("the request record's action result", () => {
   it("stores the action's own return value on completion, in the final write (BR-1)", async () => {
     const { record } = await run(
-      oneAction({ execute: () => answer, flowOnCompleted: () => ({ hook: "not the answer" }) }),
+      oneAction({ execute: () => answer, finished: () => ({ hook: "not the answer" }) }),
       "req_completed"
     );
     expect(record?.status).toBe("completed");
@@ -140,13 +144,11 @@ describe("the request record's action result", () => {
     expect(record?.result?.error).toEqual({ code: returned.error?.code, message: returned.error?.message });
   });
 
-  it("keeps the action's answer beside the hook's error when a completion hook fails the request (BR-4)", async () => {
+  it("keeps the action's answer beside the verdict's error when a request-end verdict fails the request (BR-4)", async () => {
     const { record, returned } = await run(
       oneAction({
         execute: () => answer,
-        onCompleted: () => {
-          throw new Error("notification hook failed");
-        }
+        endFails: "notification hook failed"
       }),
       "req_hook_fails"
     );
@@ -241,15 +243,15 @@ describe("the request record's action result", () => {
 
   // Storage is uncapped by design (D1): a large answer is still the answer,
   // and only a listing that opts into outputs pays to carry it.
-  // The record holds the action's answer, not what a completion hook later
+  // The record holds the action's answer, not what a requestFinished fill later
   // did to the object the action returned.
-  it("records the answer as the action returned it, before a completion hook mutates it (BR-1)", async () => {
+  it("records the answer as the action returned it, before a requestFinished fill mutates it (BR-1)", async () => {
     const returned = { ok: true, note: "as answered" };
     const hookFails = { ok: true, note: "as answered" };
     const { record } = await run(
       oneAction({
         execute: () => returned,
-        flowOnCompleted: () => {
+        finished: () => {
           returned.note = "changed by a hook";
         }
       }),
@@ -258,18 +260,19 @@ describe("the request record's action result", () => {
     expect(record?.status).toBe("completed");
     expect(record?.result).toEqual({ output: { ok: true, note: "as answered" } });
 
-    // The same holds when the mutating hook then fails the request.
+    // The same holds when the mutating fill then throws: it is reported, and
+    // the request keeps its ending and its answer.
     const failed = await run(
       oneAction({
         execute: () => hookFails,
-        onCompleted: () => {
+        finished: () => {
           hookFails.note = "changed by a hook";
           throw new Error("hook failed after mutating");
         }
       }),
       "req_hook_mutates_fails"
     );
-    expect(failed.record?.status).toBe("failed");
+    expect(failed.record?.status).toBe("completed");
     expect(failed.record?.result?.output).toEqual({ ok: true, note: "as answered" });
   });
 

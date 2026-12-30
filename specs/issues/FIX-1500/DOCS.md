@@ -30,7 +30,7 @@ including two arriving at once, with no lock of your own. Register the address, 
 registration fails, delete the row this call wrote so a failed hire leaves nothing behind.
 
 That sequence already ships: it is what the `hire` and `fire` catalog tools from
-`createSeatHireCapability` run. When a person, not a model, does the hiring — a button on a
+`createSeatHireMixin` run. When a person, not a model, does the hiring — a button on a
 screen — mount the same handlers as an action with `createSeatHireBlocks`:
 
 ```ts
@@ -56,7 +56,7 @@ defineFlow({
 });
 ```
 
-It takes the same options as `createSeatHireCapability` and returns `{ hire, fire }`, the same
+It takes the same options as `createSeatHireMixin` and returns `{ hire, fire }`, the same
 handlers the tools are. Declare both collections under those two keys, because the handlers read
 them from there. The action takes `{ seatId, flow, settings?, instructions? }` and returns
 `{ seatId, address, warning? }`.
@@ -147,7 +147,7 @@ API table row:
 
 | Export | What it does |
 |---|---|
-| `createSeatHireBlocks(options)` | Returns `{ hire, fire }`, the handlers behind `createSeatHireCapability`'s catalog tools, for mounting as actions. Same options, same inputs, outputs and refusals. The organization comes from the session; a body `orgId` is ignored. |
+| `createSeatHireBlocks(options)` | Returns `{ hire, fire }`, the handlers behind `createSeatHireMixin`'s catalog tools, for mounting as actions. Same options, same inputs, outputs and refusals. The organization comes from the session; a body `orgId` is ignored. |
 
 ---
 

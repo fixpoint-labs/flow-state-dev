@@ -1,20 +1,12 @@
 import type { ZodTypeAny } from "zod";
 import type { AuthenticationConfig } from "./auth";
 import type { BlockContext, BlockDefinition, DeclaredResourceEntry, RetryPolicy } from "./block";
-import type {
-  ResourceConfig,
-  ResourceRef
-} from "./resource";
-import type {
-  ResourceCollectionConfig,
-  ResourceCollectionRef
-} from "./resource-collection";
-import type { ProjectedResourceCollectionRef } from "./projected-resource-collection";
 import type { SchedulesConfig } from "./schedules";
 import type { ConcurrencyConfig } from "./concurrency";
 import type { WebhookConfig } from "./webhooks";
 import type { InternalEntry, TaskEntry } from "./dispatch";
 import { SESSION_REQUEST_END_HOOK, type SessionRequestEndHook } from "./request-end";
+import { SESSION_HOOK_FILLS, type SessionHookFills } from "../hooks/kit-fills";
 import type { CASOptions } from "./state";
 import type { TokenCounter } from "./tokens";
 import type { JsonObject, JsonValue } from "../schema/common";
@@ -23,15 +15,6 @@ import type { SessionCreateCheck } from "./session-create";
 import type { ResourceVisibilityRule } from "./resource-visibility";
 import type { ViewDefinition } from "./view";
 import type { FileContent } from "../items/content";
-
-/** Legacy scope-keyed config alias preserved for type-internal usage. */
-export type ScopeResourceConfig = ResourceConfig | ResourceCollectionConfig;
-
-/** Union of handle types that can appear in a resource registry. */
-export type AnyResourceHandle =
-  | ResourceRef<any>
-  | ResourceCollectionRef<any>
-  | ProjectedResourceCollectionRef<any>;
 
 /**
  * Scope-level client config. Declares what state crosses the
@@ -48,36 +31,11 @@ export type ScopeClientConfig<TState extends JsonObject = JsonObject> = {
   expose?: ReadonlyArray<keyof TState & string>;
 };
 
-export type HookHandler<TInput = unknown> = (
-  input: TInput,
-  ctx: BlockContext
-) => Promise<void> | void;
-
-export type ToolLifecycleEvent = {
-  toolName: string;
-  input: unknown;
-  output?: unknown;
-  error?: Error;
-  // FIX-610.
-  /**
-   * True when the tool's result was served from the per-tool memoization
-   * cache rather than executed against the upstream. Observers
-   * fire on the cache-hit path with the same `onToolStarted` /
-   * `onToolCompleted` ordering as a normal call so consumers can attribute
-   * downstream side-effects either way. `onToolErrored` never fires on
-   * the cache path — errors are never cached.
-   */
-  cached?: boolean;
-};
-
 export type ToolsConfig = {
   defaults?: {
     timeoutMs?: number;
     retry?: RetryPolicy;
   };
-  onToolStarted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolCompleted?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
-  onToolErrored?: HookHandler<ToolLifecycleEvent> | BlockDefinition<any, any>;
 };
 
 export interface ModelUsageEntry {
@@ -189,8 +147,12 @@ export type ActionCore<
    * contract, escape hatches like `z.unknown()`).
    */
   inputSchema?: TBlock["inputSchema"];
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
+  /**
+   * Fills for this action's lifecycle points: `actionErrored`, an ordered list
+   * of blocks run when the request fails, with `{ requestId, actionName, error }`.
+   * A fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").EntryHooksConfig;
   /**
    * The request's input as a `user` message item, written when the request
    * starts: the text alone, or the text with `metadata` the item carries for
@@ -403,6 +365,12 @@ export type SessionConfig = {
    * `SESSION_REQUEST_END_HOOK` in `./request-end`).
    */
   readonly [SESSION_REQUEST_END_HOOK]?: SessionRequestEndHook;
+  /**
+   * Framework-facing, not a flow-author field: the hook fills a kit put on
+   * every flow it serves (see `SESSION_HOOK_FILLS` in `../hooks/kit-fills`).
+   * `defineFlow` resolves them with the flow's own.
+   */
+  readonly [SESSION_HOOK_FILLS]?: SessionHookFills;
 };
 
 /** What {@link SessionConfig.label} is handed: the session as a reader sees it. */
@@ -418,11 +386,15 @@ export type SessionLabel = (session: SessionLabelInput) => string | undefined;
 
 export type RequestConfig = {
   stateSchema?: ZodTypeAny;
-  onStarted?: BlockDefinition<any, any>;
-  onCompleted?: BlockDefinition<any, any>;
-  onErrored?: BlockDefinition<any, any>;
-  onFinished?: BlockDefinition<any, any>;
-  onStepErrored?: BlockDefinition<any, any>;
+  /**
+   * Fills for the request's lifecycle points, each an ordered list of blocks:
+   * - `requestStarted`, before the action's block, with `{ requestId, actionName }`.
+   *   A fill that throws fails the request.
+   * - `requestFinished`, once the run has ended and its status is recorded,
+   *   with `{ requestId, actionName, status }` plus `output` or `error`. A
+   *   fill that throws is reported on the request's logger and the next runs.
+   */
+  hooks?: import("../hooks/lifecycle").RequestHooksConfig;
   // FIX-1131.
   /**
    * Heartbeat interval in milliseconds for the active request registry.
@@ -550,7 +522,7 @@ export type FlowDefinition<
   description?: string;
   /**
    * Instance cardinality — see {@link FlowCardinality}. Omitted means
-   * `"singleton"`. Definition-only: `rejectDefinitionOnlyOptions` refuses it
+   * `"singleton"`. Definition-only: `rejectNonInstanceOptions` refuses it
    * as an instance option.
    */
   cardinality?: FlowCardinality;
@@ -582,10 +554,10 @@ export type FlowDefinition<
    */
   configSchema?: TConfigSchema;
   /**
-   * Top-level shorthand for `authentication.requireUser`. When both are set,
-   * `authentication.requireUser` wins. Default: true.
+   * Refused: set `authentication: { requireUser }` instead. `defineFlow`
+   * throws on it.
    */
-  requireUser?: boolean;
+  requireUser?: never;
 
   /**
    * Per-flow authentication hook. The framework owns the resolution contract
@@ -730,17 +702,16 @@ export interface InstanceOwnerPin {
   userId?: string;
 }
 
+/**
+ * What a copy is minted with: its address, its settings and its own resources.
+ * Everything else is the definition's, and the mint refuses any other key by
+ * name (`rejectNonInstanceOptions` in `flow/defineFlow.ts`).
+ */
 export type FlowInstanceOptions<
-  TActions extends Record<string, ActionConfig> = Record<string, ActionConfig>,
-  TSession extends SessionConfig | undefined = SessionConfig | undefined,
-  TRequest extends RequestConfig | undefined = RequestConfig | undefined,
-  TUser extends UserConfig | undefined = UserConfig | undefined,
-  TOrg extends OrgConfig | undefined = OrgConfig | undefined,
   TResources extends Record<string, DeclaredResourceEntry> = Record<string, DeclaredResourceEntry>,
   TConfigSchema extends ZodTypeAny | undefined = undefined
 > = {
   id?: string;
-  kind?: string;
   // FIX-1331.
   /**
    * The settings this copy is created with, parsed against the definition's
@@ -749,35 +720,8 @@ export type FlowInstanceOptions<
    * field refuses.
    */
   config?: FlowConfigInput<TConfigSchema>;
-  requireUser?: boolean;
-  authentication?: AuthenticationConfig;
-  /**
-   * Per-instance action overrides, merged over the definition's. Each is a
-   * block, or `{ block, ... }`. An existing action's override is typed off that
-   * action (`TActions[K]`), so it keeps the block's input type the client was
-   * typed with; a new name takes any entry.
-   */
-  actions?: { [K in keyof TActions]?: TActions[K] | TActions[K]["block"] } & Record<string, ActionEntry>;
-  session?: TSession;
-  request?: TRequest;
-  user?: TUser;
-  org?: TOrg;
+  /** This copy's own `resources` map, used in place of the definition's. */
   resources?: TResources;
-  tools?: ToolsConfig;
-  voice?: VoiceConfig;
-  // `mcp`, `webhooks`, `schedules`, `cardinality` and `configSchema` are
-  // deliberately ABSENT — they are definition-only; see
-  // `rejectDefinitionOnlyOptions` in `flow/defineFlow.ts` (FIX-1048, FIX-1331).
-  tokenCounter?: TokenCounter;
-  costEstimator?: CostEstimator;
-  isolateUserState?: boolean;
-  isolateOrgState?: boolean;
-  /**
-   * Owner pin for this instance. Omitted, the instance stays shared.
-   * The registry's `register(flow, { pin })` is authoritative; this field is
-   * how a reload hands the pin to that call. See {@link InstanceOwnerPin}.
-   */
-  ownerPin?: InstanceOwnerPin;
 };
 
 export type FlowInstance<
@@ -842,7 +786,7 @@ export type FlowInstance<
   // FIX-688.
   /**
    * Accessor keys declared in the flow's OWN `resources` map passed to
-   * `defineFlow`, captured before block-tree/capability resources
+   * `defineFlow`, captured before block-tree/mixin resources
    * bubble up and merge into `resources`. The block-dispatch prefetch hook uses
    * this to distinguish flow-level declarations (no per-block load trigger)
    * from block-level ones.
@@ -851,7 +795,7 @@ export type FlowInstance<
   /**
    * Internal, read by the engine: the schema each scope's reads fill missing
    * defaults from. The flow's own `stateSchema` merged, at `defineFlow`, with
-   * every scope-state schema its reachable blocks and their capabilities
+   * every scope-state schema its reachable blocks and their mixins
    * declare; a scope nothing declares is absent. Writes still validate against
    * the flow's own `stateSchema`. Absent on an instance not built by
    * `defineFlow`, whose reads fall back to its own `stateSchema`.
@@ -861,6 +805,22 @@ export type FlowInstance<
     readonly user?: ZodTypeAny;
     readonly org?: ZodTypeAny;
   };
+  /**
+   * Internal, read by the engine: every hook fill the flow resolved at
+   * `defineFlow`, by block and point, in order. Absent on an instance not
+   * built by `defineFlow`, which runs no fills.
+   */
+  hookFills?: import("../hooks/resolve").HookFills;
+  /** Internal, read by the engine: for each placed hook block, the name of the block that places it, for a failed fill's report. */
+  hookPlacers?: ReadonlyMap<import("../types/block").BlockDefinition<any, any>, string>;
+  /** Internal, read by the engine: the kit fills on the session config this flow runs, as the resolvers joined them. */
+  joinedKitFills?: ReadonlySet<import("../kit/define-kit").HookSlotFill>;
+  /**
+   * Internal, read by the engine: the request and action lifecycle fills the
+   * flow resolved at `defineFlow`. Absent on an instance not built by
+   * `defineFlow`, which runs no fills.
+   */
+  lifecycleFills?: import("../hooks/lifecycle").LifecycleFills;
   /**
    * Owner pin for an owner-pinned instance. Absent on shared flows. See {@link InstanceOwnerPin}.
    */
@@ -922,9 +882,17 @@ export type FlowType<
   flowLevelResourceKeys: ReadonlySet<string>;
   /** Mirror of `FlowInstance.scopeStateSchemas`. */
   scopeStateSchemas?: FlowInstance["scopeStateSchemas"];
+  /** Mirror of `FlowInstance.hookFills`. */
+  hookFills?: FlowInstance["hookFills"];
+  /** Mirror of `FlowInstance.hookPlacers`. */
+  hookPlacers?: FlowInstance["hookPlacers"];
+  /** Mirror of `FlowInstance.joinedKitFills`. */
+  joinedKitFills?: FlowInstance["joinedKitFills"];
+  /** Mirror of `FlowInstance.lifecycleFills`. */
+  lifecycleFills?: FlowInstance["lifecycleFills"];
 
   (
-    options?: FlowInstanceOptions<TActions, TSession, TRequest, TUser, TOrg, TResources, TConfigSchema>
+    options?: FlowInstanceOptions<TResources, TConfigSchema>
   ): FlowInstance<
     TActions,
     TSession,
@@ -961,10 +929,3 @@ export type InferFlowBlockContext<TDefinition extends FlowDefinition> = BlockCon
 export type FlowActionInput<TAction extends ActionConfig> = TAction["block"]["inputSchema"]["_output"];
 
 export type FlowActionBlock<TAction extends ActionConfig> = TAction["block"];
-
-export type FlowToolContext<
-  TResources extends Record<string, AnyResourceHandle> = Record<string, AnyResourceHandle>
-> = {
-  resources?: TResources;
-  retry?: RetryPolicy;
-};

@@ -9,6 +9,7 @@
  * chain survives to the transcript.
  */
 import { FlowError } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Failure category surfaced in `error.details.errorType`.
@@ -144,6 +145,22 @@ export function transportFetchError(provider: string, url: string, cause: unknow
 }
 
 /**
+ * Build the `FlowError` thrown when the fetch tool's own limit passes: a
+ * transport timeout, retryable like one, whose message also names the tool and
+ * the limit (`deadline`, as `withDeadline` words it).
+ */
+export function deadlineFetchError(provider: string, url: string, deadline: string): FlowError {
+  return new FlowError(`${provider} fetch failed (timeout) for ${url}: ${deadline}`, {
+    code: "fetch_transport_error",
+    retryable: true,
+    details: {
+      errorType: "timeout" satisfies FetchErrorType,
+      url,
+    },
+  });
+}
+
+/**
  * Build the `FlowError` thrown when the network guard refuses a URL — a
  * non-public destination, a non-HTTP scheme, or embedded credentials.
  *
@@ -153,7 +170,7 @@ export function transportFetchError(provider: string, url: string, cause: unknow
  * a bare `Error` that consumers branching on that shape cannot classify.
  */
 export function blockedUrlFetchError(provider: string, url: string, cause: unknown): FlowError {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorText(cause);
   return new FlowError(`${provider} fetch blocked: ${message}`, {
     code: "fetch_blocked_url",
     retryable: false,
@@ -191,7 +208,7 @@ export function providerFetchError(provider: string, url: string, message: strin
  * providers' byte cap. Never retryable: the same page is the same size.
  */
 export function responseTooLargeFetchError(provider: string, url: string, cause: unknown): FlowError {
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorText(cause);
   return new FlowError(`${provider} fetch failed: ${message}`, {
     code: "fetch_response_too_large",
     retryable: false,

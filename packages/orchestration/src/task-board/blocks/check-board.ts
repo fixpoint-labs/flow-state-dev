@@ -1,4 +1,3 @@
-// FIX-621; FIX-2131.
 /**
  * Termination handler for the Task Board worker loop.
  *
@@ -9,17 +8,17 @@
  *
  * Modes:
  *
- * - `complete-or-blocked` (default): exit when no `pending` or
- *   `in_progress` tasks remain (`drained`), OR when no in-flight worker
- *   is active AND no `pending` task is claimable because every remaining
- *   pending has a non-`completed` dep (`blocked`). The blocked exit
- *   closes the dispatcher-deadlock class of bug where a `pending` task
- *   with an `errored` / `cancelled` dep keeps `inFlightCount` non-zero
+ * - `complete-or-blocked` (default): exit when no `queued` or
+ *   `running` tasks remain (`drained`), OR when no in-flight worker
+ *   is active AND no `queued` task is claimable because every remaining
+ *   queued one has a non-`done` dep (`blocked`). The blocked exit
+ *   closes the dispatcher-deadlock class of bug where a `queued` task
+ *   with a `failed` / `cancelled` dep keeps `inFlightCount` non-zero
  *   forever. A running row waiting on a person is not an active worker,
  *   so a board whose only open rows wait on a person exits
  *   `blocked` and leaves them as they are.
  *
- * - `complete`: exit only when no `pending` or `in_progress` tasks
+ * - `complete`: exit only when no `queued` or `running` tasks
  *   remain. Legacy default; preserves the spinning-poll behavior for
  *   boards that legitimately wait on an external pump to mark deps
  *   complete.
@@ -42,32 +41,19 @@ import {
   taskBoardWorkerStateSchema,
   type CheckBoardOutput,
 } from "../schemas";
-import { boardQuiescence } from "../quiescence";
-import type { RunsElsewhere } from "../shared";
+import { boardQuiescence, type BoardQuiescenceOptions } from "../quiescence";
 
-export interface CheckBoardOptions {
+/**
+ * The exit question's options, forwarded verbatim to `boardQuiescence` (the
+ * only thing that reads them), plus the block's name and collection.
+ */
+export interface CheckBoardOptions extends BoardQuiescenceOptions {
   name: string;
   collection: (ctx: BlockContext) => Promise<TaskCollectionRef>;
-  onIdle: "wait" | "complete" | "complete-or-blocked";
-  shouldExit?: (collection: TaskCollectionRef) => boolean;
-  // FIX-982.
-  /**
-   * Rows a child session is running. Forwarded verbatim to
-   * `boardQuiescence`, which is the only thing that reads it — this block
-   * keeps mapping the verdict straight onto its `reason` and holds no second
-   * opinion about what counts as in-flight.
-   */
-  runsElsewhere?: RunsElsewhere;
 }
 
-export function createCheckBoard(options: CheckBoardOptions) {
-  const {
-    name,
-    collection: collectionFactory,
-    onIdle,
-    shouldExit,
-    runsElsewhere,
-  } = options;
+export function createCheckTaskBoard(options: CheckBoardOptions) {
+  const { name, collection: collectionFactory, ...quiescence } = options;
 
   return handler({
     name,
@@ -81,14 +67,10 @@ export function createCheckBoard(options: CheckBoardOptions) {
       const collection = await collectionFactory(ctx);
       const claimed = ctx.sequencer!.state.lastClaimed;
 
-      // One classifier, shared with the worker's idle-wait predicate
-      // (FIX-990). Each terminal verdict is this block's exit `reason`
+      // One classifier, shared with the worker's idle-wait predicate.
+      // Each terminal verdict is this block's exit `reason`
       // verbatim, so the mapping carries no second opinion of its own.
-      const verdict = boardQuiescence(collection, {
-        onIdle,
-        ...(shouldExit !== undefined ? { shouldExit } : {}),
-        ...(runsElsewhere !== undefined ? { runsElsewhere } : {}),
-      });
+      const verdict = boardQuiescence(collection, quiescence);
       if (verdict !== "continue") return { shouldContinue: false, reason: verdict };
       return { shouldContinue: true, reason: claimed ? "claimed" : "idle" };
     },

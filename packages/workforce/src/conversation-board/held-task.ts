@@ -5,17 +5,12 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { TASK_ID_STATE_KEY } from "../workers/keys";
-import { boardAboveOf } from "./board-above";
+import { boardSessionFromBirthState, sessionTaskOf } from "./birth-state-board";
 import { FILED_PROJECT } from "./board-entries";
 import { filingProjectOf } from "./filing-session";
 import { conversationLedgerAt } from "./ledger";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
-
-function stringAt(ctx: BlockContext, key: string): string | undefined {
-  const value = ctx.session.state[key];
-  return typeof value === "string" ? value : undefined;
-}
+import { attemptOpen } from "@flow-state-dev/orchestration/internal";
 
 // FIX-2077; FIX-2083.
 /**
@@ -24,20 +19,20 @@ function stringAt(ctx: BlockContext, key: string): string | undefined {
  * minted, before the turn ran), or, in a request admitted for a waiting task
  * (a notice of its piece's ending), the row whose claim it holds. A
  * session runs one task at a time (a task session its task and follow-ups,
- * a delegate's ongoing session or a workstream's its routed tasks), so this is the
+ * a delegate's ongoing session or a session targeted by id its routed tasks), so this is the
  * one running now. None in a request that holds no task.
  */
-export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; partition: string } | undefined> {
-  const partition = boardAboveOf(ctx);
-  if (partition === undefined) return undefined;
-  const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
-  if (requestId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task; session: string } | undefined> {
+  const session = boardSessionFromBirthState(ctx);
+  if (session === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
+  const ref = await conversationLedgerAt(ctx, session);
   const claimed = currentWorkerClaim(ctx);
   const row = ref
-    ?.list({ status: "in_progress" })
+    ?.list({ status: ["queued", "running", "waiting"] })
+    .filter(attemptOpen)
     .find((task) => task.run?.requestId === requestId || (claimed?.collectionId === ref.collectionId && claimed.taskId === task.id));
-  return ref === undefined || row === undefined ? undefined : { ref, row, partition };
+  return ref === undefined || row === undefined ? undefined : { ref, row, session };
 }
 
 // FIX-2129; FIX-2083.
@@ -53,33 +48,26 @@ export async function claimedTask(ctx: BlockContext): Promise<{ ref: TaskCollect
  * turn there that works no task files plain tasks.
  */
 export async function pieceOwnerOf(ctx: BlockContext): Promise<string | undefined> {
-  return (await claimedTask(ctx))?.row.id ?? (await linkedTaskOf(ctx)) ?? stringAt(ctx, TASK_ID_STATE_KEY);
+  return (await claimedTask(ctx))?.row.id ?? (await linkedTaskOf(ctx)) ?? sessionTaskOf(ctx);
 }
 
 /** The row on the board above whose run link names the running request, in any status. */
 async function linkedTaskOf(ctx: BlockContext): Promise<string | undefined> {
-  const partition = boardAboveOf(ctx);
-  const requestId = (ctx as { request?: { identity?: { id?: string } } }).request?.identity?.id;
-  if (partition === undefined || requestId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+  const session = boardSessionFromBirthState(ctx);
+  if (session === undefined) return undefined;
+  const requestId = ctx.request.identity.id;
+  const ref = await conversationLedgerAt(ctx, session);
   return ref?.list().find((task) => task.run?.requestId === requestId)?.id;
 }
 
 // FIX-2161.
 /**
  * The project a task was stamped with when it was filed, in
- * `projectRef` form: `undefined` for a row filed with no project, and for a
- * row filed before rows carried the stamp (see {@link isStamped}).
+ * `projectRef` form: `undefined` for a row filed with no project.
  */
 export function filedProjectOf(row: Pick<Task, "metadata"> | undefined): string | undefined {
   const stamp = row?.metadata?.[FILED_PROJECT];
   return typeof stamp === "string" ? stamp : undefined;
-}
-
-// BP-030.
-/** Whether a task carries the project stamp, even an empty one: one filed before rows carried it doesn't. */
-export function isStamped(row: Pick<Task, "metadata"> | undefined): boolean {
-  return row?.metadata != null && Object.hasOwn(row.metadata, FILED_PROJECT);
 }
 
 /**

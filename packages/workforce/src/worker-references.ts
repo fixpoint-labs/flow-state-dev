@@ -344,7 +344,7 @@ const referenceCrossedWallMessage = (ref: string, workerId: string, flow: string
 // ---------------------------------------------------------------------------
 
 /** What {@link parseWorkerReferences} found: the refs named, or why it could not read them. */
-export interface ParsedWorkerReferences {
+interface ParsedWorkerReferences {
   /** One ref per entry, in file order. Absent when `problems` is non-empty. */
   refs?: string[];
   /** Every problem with the declaration. Collected, never thrown — the hire step owns the refusal. */
@@ -364,7 +364,7 @@ export interface ParsedWorkerReferences {
  * @param declared The value of the worker's {@link WORKER_REFERENCES_KEY} key, uninterpreted.
  * @returns The refs in file order, or every problem with the declaration.
  */
-export function parseWorkerReferences(declared: unknown): ParsedWorkerReferences {
+function parseWorkerReferences(declared: unknown): ParsedWorkerReferences {
   if (!Array.isArray(declared)) {
     return { problems: [malformedWorkerReferencesMessage(declared)] };
   }

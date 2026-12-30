@@ -1,7 +1,6 @@
 /**
  * Shared execution runtime types used by block and action orchestration paths.
  */
-import type { PrincipalKind } from "../context/principal";
 import type { FileContent, OutputItem } from "@flow-state-dev/core/items";
 import type {
   ActionCore,
@@ -11,7 +10,7 @@ import type {
   RetryPolicy
 } from "@flow-state-dev/core/types";
 import type { ExecutionContext } from "../context/types";
-import { NoSessionError } from "../context/no-session";
+import { runningSessionOf } from "@flow-state-dev/core/internal";
 import type { FlowError, FlowErrorScope } from "../errors/flow-error";
 import type { ResponseEmitter } from "../streaming/response-emitter";
 import type { StoreRegistry } from "../stores/types";
@@ -110,13 +109,6 @@ export type RunActionOptions<
    */
   source?: string;
   // FIX-2942.
-  /**
-   * The kind of the principal this run runs as, as its door set it
-   * (`Principal.kind`). Server-set, never a payload. Absent → the request
-   * record's, then the session's; a run that creates its session with none is
-   * a machine's, and reaches no other session.
-   */
-  principalKind?: PrincipalKind;
   /** The resolver identity that produced the principal (`Principal.resolvedBy`). Absent → none, which matches nothing. */
   resolvedBy?: string;
   // FIX-1707.
@@ -248,17 +240,6 @@ export type RunActionOptions<
   runtimeConfig: RuntimeConfig;
 };
 
-// FIX-2623.
-/** The run's session id, or none in a view that runs with no session. */
-function sessionIdOrNone(ctx: ExecuteBlockContext): string | undefined {
-  try {
-    return ctx.session.identity.id;
-  } catch (error) {
-    if (error instanceof NoSessionError) return undefined;
-    throw error;
-  }
-}
-
 /**
  * Builds execution metadata from context with optional caller overrides.
  */
@@ -275,7 +256,7 @@ export function createExecutionMetadata(
       ctx.user.identity.userId ??
       ctx.request.identity.userId ??
       "unknown_user",
-    sessionId: overrides.sessionId ?? sessionIdOrNone(ctx),
+    sessionId: overrides.sessionId ?? runningSessionOf(ctx)?.id,
     orgId: overrides.orgId ?? ctx.request.identity.orgId,
     blockName: overrides.blockName,
     blockKind: overrides.blockKind,

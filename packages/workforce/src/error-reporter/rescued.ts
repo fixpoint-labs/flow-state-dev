@@ -6,6 +6,7 @@
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "./keys";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 export async function reportRescuedFailure(
   ctx: BlockContext,
@@ -37,7 +38,7 @@ export async function reportRescuedFailure(
           actionName: failure.actionName,
           blockName: failure.blockName,
           ...(typeof code === "string" ? { code } : {}),
-          message: failure.error instanceof Error ? failure.error.message : String(failure.error)
+          message: errorText(failure.error)
         }
       },
       from: `${failure.blockName}-report`

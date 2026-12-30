@@ -34,7 +34,7 @@ The check reads the database's own query plan and the returned rows, not the SQL
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/sessions-reach/indexed-key-segments/` · no model · Postgres and SQLite · run by the implementer at completion · verdict in the implementation PR |
+| **Goal check** | `goals/sessions-reach/indexed-key-prefix/` · no model · Postgres and SQLite · run by the implementer at completion · verdict in the implementation PR |
 | **Signal** | For every prefix read (resource state and content, in both stores), `EXPLAIN` shows an index range on the key (the primary key in SQLite, the byte-order index in Postgres) and no scan of the scope's rows. The row sets equal today's and the filesystem store's, for prefixes that are empty, end in a multi-byte character, or hold `%` and `_` |
 | **Input** | One scope with 200,000 rows across 40 collection prefixes. A seed with other prefix lengths must pass too |
 | **Anti-game** | Don't assert on the SQL text. A query that names no function can still scan |

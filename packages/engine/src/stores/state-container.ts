@@ -38,14 +38,7 @@ import {
   type CASReread
 } from "./cas";
 import { withScopeLock } from "./scope-lock";
-
-function toRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return {};
-  }
-
-  return value as Record<string, unknown>;
-}
+import { asJsonObject } from "../utils/json-helpers";
 
 export class MemoryStateContainer<TState> implements StateContainer<TState> {
   private state: TState;
@@ -289,7 +282,7 @@ async function runCommutative<TState extends object>(
     // adapter that advertises no verb falls through to that function's
     // full-record `set` at the raw numeric version, so this branch is reached
     // by an ordinary lost version race against a LIVE record just as readily
-    // as by the missing record it used to name. Measured: a store with no
+    // as by a missing record. Measured: a store with no
     // delta verbs holding version 7 against a container at version 0 refused
     // three `deleteStateRecord` calls in a row, every `set` sent
     // `expectedVersion: 0`, and the record was there the whole time.
@@ -472,7 +465,7 @@ export function createScopeStateOps<TState extends object>(
         const next = {
           ...state
         } as Record<string, unknown>;
-        const currentRecord = toRecord(next[field]);
+        const currentRecord = asJsonObject(next[field]);
         next[field] = {
           ...currentRecord,
           [key]: value
@@ -499,7 +492,7 @@ export function createScopeStateOps<TState extends object>(
           ...state
         } as Record<string, unknown>;
         const currentRecord = {
-          ...toRecord(next[field])
+          ...asJsonObject(next[field])
         };
         delete currentRecord[key];
         next[field] = currentRecord;

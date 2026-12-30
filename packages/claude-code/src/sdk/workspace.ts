@@ -1,9 +1,8 @@
-// BP-011.
 /**
- * `createClaudeCodeWorkspaceCapability` — a coding run whose files are resources.
+ * `createClaudeCodeWorkspaceMixin` — a coding run whose files are resources.
  *
  * The agent block on its own is handed a directory and left there: whatever it
- * writes stays on that disk, and nothing carries it back. This capability
+ * writes stays on that disk, and nothing carries it back. This mixin
  * closes both ends. Before the run, every mounted resource collection is laid
  * into the directory; after it, what changed is reconciled back, and the paths
  * that could not be settled are written where the caller can read them.
@@ -13,10 +12,9 @@
  */
 import { mkdirSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
-import { getPatternPrefix, isParameterizedPattern } from "@flow-state-dev/core/types";
-import type { BlockContext, JsonObject, ResourceCollectionRef } from "@flow-state-dev/core/types";
-import type { HarnessResolver } from "@flow-state-dev/core/harness";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { harnessRunNamespace, type HarnessAccess, type HarnessResolver } from "@flow-state-dev/core/harness";
 import {
   collectionIdFor,
   createHostPlace,
@@ -25,10 +23,10 @@ import {
   type Mount,
   type ProjectionSession,
 } from "@flow-state-dev/workspace";
+import { mountsOf } from "@flow-state-dev/workspace/internal";
 import { z } from "zod";
 import {
   claudeCodeAgent,
-  runNamespace,
   type ClaudeCodeAgentOptions,
 } from "./agent";
 import { claudeCodeAgentHandleSchema } from "./types";
@@ -37,23 +35,13 @@ import { CLAUDE_CODE_WORKSPACE_OUTCOMES, claudeCodeWorkspaceResources, claudeCod
 /** A collection selection entry. A bare string is `{ key, writable: true }`. */
 export type ClaudeCodeWorkspaceCollectionSpec = string | { key: string; writable?: boolean };
 
-export interface ClaudeCodeWorkspaceCapabilityOptions
-  extends Omit<ClaudeCodeAgentOptions, "cwd"> {
+export interface ClaudeCodeWorkspaceMixinOptions
+  extends Omit<ClaudeCodeAgentOptions, "cwd" | "access"> {
   /**
-   * Where the projection lands on disk, resolved once per run.
-   *
-   * A resolver rather than a constant, and not merely by convention: two runs
-   * sharing one directory would each hydrate over the other's files and flush
-   * the result back. Give each run its own.
-   *
-   * **Handed the context and nothing else**, like `cwd`, `sandbox` and `resume`
-   * on the agent block, and for the same reason. This used to also receive the
-   * run's input — whose `prompt` is the one value a caller, or a model holding
-   * this capability's agent as a tool, controls. A host that could read it could
-   * be written, in ordinary-looking code, to put the run's workspace wherever
-   * the caller asked. `HarnessResolver` in `@flow-state-dev/core/types` carries
-   * the full argument; this is the same hazard `cwd` has, under a different
-   * name.
+   * Where the projection lands on disk, resolved once per run. Give each run
+   * its own: two runs sharing one would hydrate over each other's files.
+   * **Handed the context alone**, never the prompt, for the reason the agent's
+   * `cwd` is (see `HarnessResolver`).
    */
   root: HarnessResolver<string>;
   /**
@@ -63,62 +51,27 @@ export interface ClaudeCodeWorkspaceCapabilityOptions
   collections?: ClaudeCodeWorkspaceCollectionSpec[];
   /** Accessor keys to skip during auto-discovery. */
   exclude?: string[];
-  // BP-031.
   /**
-   * Confine the run to the workspace it was given. Default `true`.
-   *
-   * **This is the canonical explanation; everywhere else links here.** Three
-   * settings, answering different halves of the same question.
-   *
-   * `settingSources: []` stops the run reading its CONFIGURATION out of the
-   * workspace. A projected directory holds whatever the mounted collections
-   * hold, and in an application those are written by its users — so a
-   * `CLAUDE.md` or a `.claude/settings.json` among them is user input the run
-   * would otherwise obey.
-   *
-   * The sandbox settings are what constrain the run's WRITES. `cwd` is a
-   * working directory, not a fence: absolute paths still resolve, so the
-   * boundary has to be declared. `enabled: true` is the boundary, and
-   * `allowUnsandboxedCommands: false` closes the escape a command can ask for
-   * by itself.
-   *
-   * `filesystem.allowWrite` is ADDITIVE, not a fence — the SDK's own types
-   * call it "additional paths to allow writing within the sandbox", merged
-   * with the paths its permission rules already allow. Naming the root here
-   * adds it to what the run may write, which it needs because the root is not
-   * the process's own directory. It does not narrow anything, and reading it
-   * as the boundary would credit it with work `enabled` is doing.
-   *
-   * And `disallowedTools` takes away the tools that would move the run OUT of
-   * the workspace — see {@link RELOCATION_TOOLS}. A confined directory the run
-   * has already left is not a boundary.
-   *
-   * Setting `settingSources` or `sandbox` explicitly wins over the default —
-   * containment is a default, not a lock. `disallowedTools` merges instead, so
-   * a caller adding their own does not silently take the relocation ones away.
-   * `contain: false` turns all three off, which is what a trusted-workspace
-   * deployment wants and what nothing else should.
+   * How far the run reaches. Default `"contained"`: it writes inside the
+   * workspace only and loads no configuration from it, since mounted
+   * collections hold user-written files (a `CLAUDE.md` among them is user
+   * input). The level is the agent's mapping (`claudeCodeAccessOptions`) and
+   * wins over `sandbox`, `settingSources` and `disallowedTools`. `"full"` is
+   * for a trusted workspace only; `"read-only"` writes nothing.
    */
-  contain?: boolean;
+  access?: HarnessAccess;
   /** Block name. Default `"workspace-agent"`. */
   name?: string;
 }
 
 /**
- * Projections in flight, keyed by the id their chain is carrying.
+ * Projections in flight, keyed by the id their chain carries. Module-level
+ * because hydrate and flush are separate blocks and a projection is not
+ * serialisable.
  *
- * Module-level because hydrate and flush are separate blocks in one chain and
- * have nowhere else to meet, and a projection is not serialisable state.
- *
- * **Keyed by an id in SEQUENCER state, not by `runNamespace`.** That was the
- * first shape and it does not work: `runNamespace` identifies one block
- * INVOCATION — its `blockPath` comes from the block tree — so hydrate, the
- * agent, and flush each compute a different key and none of them finds what
- * the previous one left. The chain's own state is the thing all three steps
- * share, and it is per invocation of the chain, which is exactly the scope a
- * workspace has. The request id alone would be too coarse: a generator holding
- * this as a tool can call it several times in one request, and each call is a
- * separate workspace.
+ * **Keyed by an id in SEQUENCER state**: `harnessRunNamespace` differs per
+ * block, and the request id is too coarse when one request calls the tool
+ * twice.
  */
 const openWorkspaces = new Map<string, ProjectionSession>();
 
@@ -136,22 +89,10 @@ const workspaceSequencerState = z.object({
 let nextWorkspaceId = 0;
 
 
-/** Duck-type check: is this entry on `ctx.resources` a collection ref? */
-function isCollectionRef(value: unknown): value is ResourceCollectionRef<JsonObject> {
-  if (value === null || typeof value !== "object") return false;
-  return "pattern" in value && typeof value.pattern === "string" && "list" in value && typeof value.list === "function";
-}
-
-const normalizeSpec = (spec: ClaudeCodeWorkspaceCollectionSpec) =>
-  typeof spec === "string" ? { key: spec } : spec;
-
 /**
- * Every collection on the block context that can be mounted somewhere.
- *
- * Deliberately its own copy of the shape the bash tool discovers with, rather
- * than a shared helper: the two read different context surfaces today, and
- * converging them belongs with the change that touches both consumers. Named
- * here so that change knows where to look.
+ * Every collection on the block context that can be mounted somewhere:
+ * workspace's {@link mountsOf} (the rule the bash tool mounts by), less the
+ * run's own outcome log, each with its durable collection id.
  */
 function discoverMounts(
   ctx: Parameters<typeof principalFromContext>[0] & { resources?: Record<string, unknown> },
@@ -159,90 +100,36 @@ function discoverMounts(
   exclude?: string[],
 ): Mount[] {
   const principal = principalFromContext(ctx);
-  const excluded = new Set(exclude ?? []);
-  const wanted = explicit
-    ? new Map(explicit.map((s) => [normalizeSpec(s).key, normalizeSpec(s)]))
-    : undefined;
-  const mounts: Mount[] = [];
-  const bag = ctx.resources;
-  if (bag === undefined || typeof bag !== "object") return mounts;
-
-  for (const [key, value] of Object.entries(bag)) {
-    if (typeof value === "function") continue;
-    // The run's own outcome log is not part of its workspace. Projecting it
-    // would lay this run's conflicts into the directory as files, and the next
-    // flush would read them back as the run's work.
-    if (key === CLAUDE_CODE_WORKSPACE_OUTCOMES) continue;
-    if (wanted ? !wanted.has(key) : excluded.has(key)) continue;
-    if (!isCollectionRef(value)) continue;
-    // A projected collection answers the duck-type — it has a `pattern` and a
-    // `list` — and is not projectable through either. Its `list` is paged, so
-    // hydrate's `for (const entry of await list())` throws before the run
-    // starts, and it carries no mutators for a writable mount to flush
-    // through. The brand is what separates them; the shape does not.
-    if ("projected" in value && value.projected === true) {
+  return mountsOf(ctx.resources, explicit, exclude, (key, pattern, why) => {
+    if (why === "projected") {
       console.warn(
         `[workspace-agent] collection "${key}" is a read-through projection, so it cannot be mounted into a directory — skipped.`,
       );
-      continue;
-    }
-    const prefix = getPatternPrefix(value.pattern);
-    if (!prefix) continue;
-    // A parameterized pattern's prefix stops at the first parameter, so
-    // `data/[topic]/observations` mounts at `data` and its entries come back
-    // addressed as `react/observations`. Core requires an object key for those
-    // patterns, so the flush's `getOptional` throws on the string and the run
-    // finishes having saved nothing. Skipped until a mount can carry the
-    // parameters it would need to address them.
-    if (isParameterizedPattern(value.pattern)) {
+    } else if (why === "parameterized") {
       console.warn(
-        `[workspace-agent] collection "${key}" has parameterized pattern "${value.pattern}", whose entries cannot be addressed from a directory path — skipped.`,
+        `[workspace-agent] collection "${key}" has parameterized pattern "${pattern}", whose entries cannot be addressed from a directory path — skipped.`,
       );
-      continue;
     }
-    mounts.push({
-      prefix,
-      collection: value as unknown as Mount["collection"],
-      collectionId: collectionIdFor(value, principal),
-      writable: wanted?.get(key)?.writable ?? true,
-    });
-  }
-  return mounts;
+  })
+    // The run's own outcome log is not part of its workspace. Projecting it
+    // would lay this run's conflicts into the directory as files, and the next
+    // flush would read them back as the run's work.
+    .filter((mount) => mount.key !== CLAUDE_CODE_WORKSPACE_OUTCOMES)
+    .map((mount) => ({
+      prefix: mount.prefix,
+      collection: mount.collection as unknown as Mount["collection"],
+      collectionId: collectionIdFor(mount.collection, principal),
+      writable: mount.writable,
+    }));
 }
 
 /** Test entry point for mount discovery. */
 export { discoverMounts as discoverMountsForTest };
 
 /**
- * Tools that move a run out of the directory it was given.
- *
- * The SDK's worktree machinery relocates a run mid-flight, and only ever
- * because the MODEL asked for it. A projection that hydrated one directory and
- * flushes it afterwards would be reconciling a tree the run had already left —
- * nothing throws, the workspace is simply the wrong one.
- *
- * `disallowedTools` is the right lever rather than an allowlist: the SDK
- * documents it as removing the tools from the model's context entirely, so
- * they cannot be used "even if they would otherwise be allowed". An allowlist
- * would mean naming every tool a projected run may use, and silently removing
- * whatever the list forgot.
- */
-export const RELOCATION_TOOLS = ["EnterWorktree", "ExitWorktree"] as const;
-
-/**
- * A directory's physical path — symlinks resolved, created if it does not
- * exist yet.
- *
- * The agent resolves `cwd` through `realpath` before handing it to the SDK, so
- * a root that is a symlink means the process works in one path while anything
- * naming the unresolved spelling describes another. `filesystem.allowWrite`
- * naming the wrong one grants the run write access to a directory it is not
- * in, and grants nothing where it is — and macOS `/tmp` is a symlink, which
- * makes that the ordinary case there rather than an exotic one.
- *
- * Resolving here, once, is what keeps the three readers — the place, `cwd` and
- * the sandbox — on one answer. `realpath` needs the directory to exist, hence
- * the `mkdir`; `createHostPlace` would have made it a moment later anyway.
+ * A directory's physical path, symlinks resolved, created if missing. The
+ * place, `cwd` and the sandbox's `allowWrite` must name one spelling, or the
+ * sandbox grants write access where the run is not (macOS `/tmp` is a symlink).
  */
 function physicalPath(root: string): string {
   const absolute = resolve(root);
@@ -255,38 +142,20 @@ function physicalPath(root: string): string {
 }
 
 /**
- * The sandbox settings for a run working in `root`. See `contain`.
- *
- * `enabled` and `allowUnsandboxedCommands: false` are the constraint;
- * `allowWrite` adds the root to what the run may write, because the root is
- * not the directory the process itself is in. It is additive, not a fence.
- */
-export function claudeCodeContainmentSandbox(root: string) {
-  return {
-    enabled: true,
-    // A command asking to run unsandboxed is asking for the boundary to be
-    // lifted. Refusing here is what makes it a boundary rather than a default
-    // the run can talk its way out of.
-    allowUnsandboxedCommands: false,
-    filesystem: { allowWrite: [root] },
-  };
-}
-
-/**
- * Create the workspace-agent capability.
+ * Create the workspace-agent mixin.
  *
  * Every `claudeCodeAgent` option is forwarded except `cwd`, which this
- * capability owns: the directory is the projection's, and a caller setting it
+ * mixin owns: the directory is the projection's, and a caller setting it
  * would point the run at a tree the projection never filled.
  */
-export function createClaudeCodeWorkspaceCapability(
-  options: ClaudeCodeWorkspaceCapabilityOptions,
+export function createClaudeCodeWorkspaceMixin(
+  options: ClaudeCodeWorkspaceMixinOptions,
 ) {
   const {
     root: resolveRoot,
     collections,
     exclude,
-    contain = true,
+    access = "contained",
     name = "workspace-agent",
     ...agentOptions
   } = options;
@@ -295,7 +164,7 @@ export function createClaudeCodeWorkspaceCapability(
     const root = ctx.sequencer?.state.root;
     if (typeof root !== "string" || root === "") {
       throw new Error(
-        "[workspace-agent] no workspace is open for this run — the agent block ran without its hydrate step. It is only usable inside the sequencer this capability builds.",
+        "[workspace-agent] no workspace is open for this run — the agent block ran without its hydrate step. It is only usable inside the sequencer this mixin builds.",
       );
     }
     return root;
@@ -313,49 +182,34 @@ export function createClaudeCodeWorkspaceCapability(
         place: createHostPlace(root),
         mounts: discoverMounts(ctx, collections, exclude),
       });
-      const workspaceId = `${runNamespace(ctx)}#${nextWorkspaceId++}`;
+      const workspaceId = `${harnessRunNamespace(ctx)}#${nextWorkspaceId++}`;
       await ctx.sequencer!.patchState({
         workspaceId,
         root,
       });
       await session.hydrate();
-      // Registered only once hydrate has succeeded. `reconcile` is reached
-      // through the agent's `onErrored` and through the tap after it, and this
-      // step runs BEFORE both — so a projection registered ahead of a hydrate
-      // that throws is one nothing will ever come back for. On a long-lived
-      // server that is a projection and a baseline retained per failed
-      // attempt.
+      // Registered only after hydrate succeeds: nothing reconciles a hydrate
+      // that threw, so an earlier entry would leak.
       openWorkspaces.set(workspaceId, session);
     },
   });
 
   /**
-   * Reconcile the run's workspace, once.
-   *
-   * Called from two places — the flush tap on the way out, and the sequencer's
-   * `onErrored` when something threw — because a `.tap()` after a step does
-   * NOT run when that step fails. Without the second caller a failed run left
-   * its projection and baseline resident forever AND never carried its files
-   * back, which is the worse half: the run did work and the work went nowhere.
-   *
-   * The registry entry is the "already handled" flag. It is removed before the
-   * flush, so whichever caller arrives first does the work and the other
-   * returns immediately.
+   * Reconcile the run's workspace, once. Called from the flush tap and the
+   * agent's `blockErrored`, because a `.tap()` does not run when its step
+   * fails. The registry entry is the "already handled" flag: whichever caller
+   * arrives first does the work.
    */
   const reconcile = async (ctx: Pick<BlockContext, "sequencer" | "resources" | "emit">): Promise<void> => {
       const key = ctx.sequencer?.state.workspaceId;
       if (typeof key !== "string") return;
       const session = openWorkspaces.get(key);
       if (session === undefined) return;
-      // Removed before the flush, not after. A flush that throws still ends
-      // this run's ownership of the directory; leaving the entry would let a
-      // later block in the same run flush a projection whose place is gone.
+      // Removed before the flush: a throwing flush still ends ownership.
       openWorkspaces.delete(key);
 
-      // A directory that could not be read is reported rather than rethrown
-      // into a run that has otherwise finished its work: nothing was decided,
-      // and the run's files are still on disk. Any other failure is the run's
-      // work NOT reaching the store, and `flush` rethrows it.
+      // An unreadable directory is reported, not rethrown: nothing was
+      // decided and the files are still on disk. Other failures rethrow.
       const settled = await session.flush();
       if (!settled.readable) {
         await ctx.emit.status(
@@ -389,9 +243,7 @@ export function createClaudeCodeWorkspaceCapability(
           conflicts > 0
             ? `${conflicts} file(s) changed elsewhere while this run held them and were not overwritten`
             : null,
-          // The paths themselves, not just a count: the fix for a contested
-          // path is to stop two runs sharing it, and you cannot do that
-          // without knowing which one they share.
+          // The paths, not a count: the fix is to stop two runs sharing them.
           contested.length > 0
             ? `${contested.length} file(s) are being written by another run and were not overwritten: ${contested
                 .map((o) => o.path)
@@ -416,40 +268,18 @@ export function createClaudeCodeWorkspaceCapability(
 
   const agent = claudeCodeAgent({
     ...agentOptions,
-    // The failure path. A `.tap()` after a step does not run when that step
-    // throws, so this is the only hook that fires when the run itself fails —
-    // and a sequencer takes no lifecycle hooks, which is why it lives on the
-    // agent block rather than the chain. Composed with a caller's own hook
-    // rather than replacing it.
-    onErrored: async (error, ctx) => {
-      // `finally`, not a second statement. A reconcile that rejects — the
-      // content store is down, say — would otherwise exit this hook before the
-      // caller's ran, and the block runtime swallows hook errors to preserve
-      // the agent's own, so their cleanup is skipped with nothing said.
-      try {
-        await reconcile(ctx);
-      } finally {
-        await agentOptions.onErrored?.(error, ctx);
-      }
+    // The failure path: a `.tap()` does not run when its step throws, so the
+    // reconcile goes first in the agent's `blockErrored`, ahead of the caller's
+    // fills. A fill that throws is reported and the next one still runs.
+    hooks: {
+      ...agentOptions.hooks,
+      blockErrored: [flushWorkspace, ...(agentOptions.hooks?.blockErrored ?? [])],
     },
-    // Owned by this capability: the directory is the projection's, and it is
+    // Owned by this mixin: the directory is the projection's, and it is
     // read from the sequencer state that hydrate wrote.
     cwd: rootFor,
-    ...(contain
-      ? {
-          // An explicit setting wins. Containment is a default, not a lock.
-          settingSources: agentOptions.settingSources ?? [],
-          // Merged, not replaced: a caller disallowing tools of their own
-          // should not have to remember to re-add these, and re-adding them is
-          // what an override would silently make them responsible for.
-          disallowedTools: [
-            ...new Set([...(agentOptions.disallowedTools ?? []), ...RELOCATION_TOOLS]),
-          ],
-          sandbox:
-            agentOptions.sandbox ??
-            ((ctx) => claudeCodeContainmentSandbox(rootFor(ctx))),
-        }
-      : {}),
+    // The level is the agent's to hold: its mapping fences the run to `cwd`, the projection's root.
+    access: () => access,
   });
 
   const workspaceAgent = sequencer({
@@ -464,12 +294,8 @@ export function createClaudeCodeWorkspaceCapability(
     .step(agent)
     .tap(flushWorkspace);
 
-  return defineCapability({
+  return defineMixin({
     name,
-    // Declared HERE, not inherited from the blocks below. A capability's
-    // `tools` do not carry resource declarations up to the flow — see
-    // `./capability` for the full account of that seam.
-    resources: claudeCodeWorkspaceResources,
     presets: {
       tools: { tools: [workspaceAgent] },
       default: ["tools"],

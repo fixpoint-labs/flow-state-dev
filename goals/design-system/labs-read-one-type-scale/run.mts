@@ -1,78 +1,71 @@
 /**
- * Goal: in each of the three labs the feed and the composer read at the body
- * step, no text in the main views is below 12px, and one value in the design
- * system's type file changes that size in all three labs. See goal.md.
+ * Goal: in the Workstation the feed and the composer read at the body step, no
+ * text in the main views is below 12px, and one value in the design system's
+ * type file changes that size. See goal.md.
  *
- * Model-free, real browser, real labs. Each lab is copied to scratch, built by
+ * Model-free, real browser, real app. It is copied to scratch, built by
  * its own Vite config (Tailwind reads class names off the files on disk, so a
  * control's patch lands in the copy, never the checkout), served by its own
  * command on a fresh store with no model credential, seeded through its own
  * screens and actions, and read in headless Chromium:
  *
- *   Shift Manager      over the run-lab (scripted runs): Shift Coordinator, Tasks,
- *                      two tasks' Sessions, Inbox; day and night
- *   Teammates          Chief of Staff's conversation and panel with a coding task
- *                      on the scripted harness, that task's popup, a second
+ *   Workstation          Chief of Staff's conversation and panel on the scripted
+ *                      harness: one coding task accepted (its popup's Result,
+ *                      the conversation's result line unfolded) and one waiting
+ *                      for review (its popup, the Needs you card), each run
+ *                      ending in a report with sub-headings; a second
  *                      teammate's conversation; dark (its only theme)
- *   Claude Code-style  a session's main thread, its background task's sheet, a
- *                      Projects session's thread (its feed and composer) on the
- *                      scripted harness, a second session; light and dark
  *
  * Each lab is built twice from one copy: as written, and with its node_modules'
  * design system swapped for a copy whose `type.css` sets the body step to 17px.
  * One server per lab serves both: the second build's pages are routed in by
  * the browser, so the store and the seeded sessions are the same.
  *
- * Signals (each failure names its lab):
+ * Built on the goal DSL: each lab is a leg, so a signal's tag names its lab
+ * (`workstation:c`).
+ *
+ * Signals:
  *   a  every feed body and every composer computes to the body step (16px)
  *   b  no visible text is below 12px, except the glyphs the lint lets through
  *      (an aria-hidden element at a size a reasoned
  *      `eslint-disable-next-line fsd/no-hardcoded-text-size` line sets)
  *   c  with the type file's body step at 17px, every feed body and composer
  *      computes to 17px
+ *   d  (Workstation) no heading inside drawn Markdown computes larger than the
+ *      text around it; a card's title is no Markdown, so it is exempt
  *
  * Controls:
- *   GOAL_CONTROL=drop-import          Teammates' copy drops its type-file import:
- *                                     c must FAIL naming Teammates, and only it
- *   GOAL_CONTROL=drop-import:<lab>    the same for `shift-manager`, `teammates`
- *                                     or `claude-code-style`
+ *   GOAL_CONTROL=drop-import          Workstation's copy drops its type-file import:
+ *                                     must fail workstation:c, and only it
  *   GOAL_BASELINE=<git ref>           each lab's `src/` from that ref (one-time
  *                                     evidence: `main` before this change
  *                                     FAILS a and b in every lab)
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts
- *      GOAL_ONLY=<lab> reads one lab. Screenshots land in the scratch folder the run prints.
+ *      Screenshots land in the scratch folder the run prints.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { createClient } from "@flow-state-dev/client";
-import { taskActionName } from "@flow-state-dev/orchestration/inbox";
+import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { boardOf, startLab as startClaudeCodeStyle } from "../../claude-code-style-lab/lab.mts";
-import { startTeammates } from "../../teammates-lab/lab.mts";
-import { goalTmpDir, REPO_ROOT, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { openTeammate, startWorkstation } from "../../workstation-lab/lab.mts";
+import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { pickShift, startShiftManager } from "../../lib/shift-manager.mts";
 import { NO_MODEL } from "../../lib/task-signals.mts";
 
-type LabName = "shift-manager" | "teammates" | "claude-code-style";
+type LabName = "workstation";
 const LABS: Record<LabName, { name: string; dir: string }> = {
-  "shift-manager": { name: "Shift Manager", dir: repoPath("packages", "shift-manager") },
-  teammates: { name: "Teammates", dir: repoPath("labs", "teammates") },
-  "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
+  workstation: { name: "Workstation", dir: repoPath("packages", "workstation") },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const BASELINE = process.env.GOAL_BASELINE;
-const ONLY = process.env.GOAL_ONLY;
-const DROPPED: LabName | undefined =
-  CONTROL === "" ? undefined : CONTROL === "drop-import" ? "teammates" : (CONTROL.replace(/^drop-import:/, "") as LabName);
-if (CONTROL !== "" && (DROPPED === undefined || !(DROPPED in LABS) || !CONTROL.startsWith("drop-import"))) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: drop-import, ${Object.keys(LABS).map((l) => `drop-import:${l}`).join(", ")}`);
-  process.exit(2);
-}
+/** The lab whose copy a `drop-import` control drops the type file's import from. */
+const droppedBy = (control: string): LabName | undefined =>
+  control === "" ? undefined : "workstation";
 
 const SCRATCH = goalTmpDir("labs-read-one-type-scale");
 const SHOTS = join(SCRATCH, "shots");
@@ -86,18 +79,22 @@ const FLOOR = 12;
 const NODE_ENV_AT_LOAD = process.env.NODE_ENV;
 const say = (s: string) => console.error(`[type-scale] ${s}`);
 
-/** What a feed body is, in every lab: the registry's message, the labs' own entries and steps, the Shift Coordinator's prose. */
+/** What a feed body is, in every lab: the registry's message, and the app's own entries and steps. */
 const BODY = [
   "[data-testid=message]",
   "[data-line=received] > :not([data-part=label])",
-  "[data-look=summary-prose]",
   "[data-entry=user]",
   "[data-entry=assistant]",
   "[data-step=given]",
   "[data-step=said]",
+  // A coding run's report, wherever it is drawn: its prose parts (a check's line keeps its quiet meta beside it).
+  "[data-report-part=lead]",
+  "[data-report-part=changed]",
+  "[data-report-part=notes]",
+  "[data-report-part=extra]",
 ].join(", ");
 /** What a composer is, in every lab: the field a user types a turn into. */
-const COMPOSER = ["[data-look=composer-input]", 'textarea[aria-label^="Message "]', 'textarea[aria-label^="Steer"]'].join(", ");
+const COMPOSER = ["[data-look=composer-input]", 'textarea[aria-label^="Message "]', 'textarea[aria-label^="Steer"]', "textarea[data-composer]"].join(", ");
 
 // ---- the glyphs the lint lets through ----------------------------------------
 
@@ -142,10 +139,10 @@ function modulesWithBody17(lab: string, into: string): void {
 }
 
 /** A lab's scratch copy, its `src/` from `GOAL_BASELINE` when set, with a control's patch applied; built twice. */
-function buildLab(lab: LabName): { pages: string; pages17: string; src: string; diff: string[] } {
+function buildLab(lab: LabName, dropped: LabName | undefined): { pages: string; pages17: string; src: string; diff: string[] } {
   const from = LABS[lab].dir;
   const root = join(SCRATCH, lab, "source");
-  cpSync(from, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.fsdev)$/.test(src) });
+  cpSync(from, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   if (BASELINE !== undefined) {
     rmSync(join(root, "src"), { recursive: true, force: true });
     const archive = execFileSync("git", ["archive", BASELINE, `${relative(REPO_ROOT, from)}/src`], { cwd: REPO_ROOT, maxBuffer: 256 * 1024 * 1024 });
@@ -164,8 +161,10 @@ function buildLab(lab: LabName): { pages: string; pages17: string; src: string; 
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
   const diff: string[] = [];
-  if (DROPPED === lab) {
-    const styles = join(root, "src", "styles.css");
+  const styles = join(root, "src", "styles.css");
+  // Workstation's stylesheet names the registry it scans for classes from the repository's root.
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
+  if (dropped === lab) {
     const css = readFileSync(styles, "utf8");
     if (css.split(TYPE_IMPORT).length !== 2) throw new Error(`setup [${lab}]: the drop-import control has no "${TYPE_IMPORT.trim()}" line to remove in src/styles.css`);
     writeFileSync(styles, css.replace(TYPE_IMPORT, ""));
@@ -199,6 +198,8 @@ type Read = {
   texts: number;
   bodies: Array<{ el: string; dominant: number; chars: number }>;
   composers: Array<{ el: string; size: number }>;
+  /** Each heading drawn Markdown holds, its size and the size of the text it sits in. */
+  headings: Array<{ el: string; size: number; around: number; text: string }>;
 };
 
 /** Runs in the page: every visible text's computed size, and each feed body's and composer's. */
@@ -252,7 +253,16 @@ function readType(args: { body: string; composer: string; floor: number; excepti
   const composers = Array.from(document.querySelectorAll(args.composer))
     .filter(visible)
     .map((el) => ({ el: describe(el), size: parseFloat(getComputedStyle(el).fontSize) }));
-  return { small, allowed, texts, bodies, composers };
+  // A Markdown heading's size against the Markdown block it sits in (its parent's size, which the block sets).
+  const headings = Array.from(document.querySelectorAll("[data-streamdown^=heading]"))
+    .filter(visible)
+    .map((el) => ({
+      el: `${describe(el)} in ${describe(el.closest("[data-run-report], [data-step], section, [role=dialog]") ?? el.parentElement!)}`,
+      size: parseFloat(getComputedStyle(el).fontSize),
+      around: parseFloat(getComputedStyle(el.parentElement!).fontSize),
+      text: (el.textContent ?? "").trim().slice(0, 40),
+    }));
+  return { small, allowed, texts, bodies, composers, headings };
 }
 
 /**
@@ -298,7 +308,8 @@ async function settle(page: Page) {
 
 // ---- grading ---------------------------------------------------------------------
 
-type Graded = { failures: string[]; evidence: string[] };
+/** What a lab's leg grades with: its failures are tagged under the lab. */
+type Grader = Pick<LegContext, "fail" | "over" | "evidence">;
 
 /**
  * Every view in every variant: a and b on the pages as written, then c on the
@@ -310,8 +321,7 @@ async function gradeLab(
   built: { pages: string; pages17: string; src: string },
   views: View[],
   variants: Array<{ name: string; scheme: "light" | "dark"; prepare?: (page: Page) => Promise<void> }>,
-  out: Graded,
-  tell: { over<T>(name: string, values: readonly T[]): T[] },
+  { fail, over, evidence }: Grader,
   shots: string,
 ): Promise<void> {
   const name = LABS[lab].name;
@@ -328,6 +338,7 @@ async function gradeLab(
     const bodies: string[] = [];
     const composers: string[] = [];
     const glyphs: number[] = [];
+    const headings: string[] = [];
     for (const variant of variants) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: variant.scheme });
       const routed = want === 17 ? await routePages(context, built.pages, built.pages17) : undefined;
@@ -348,107 +359,115 @@ async function gradeLab(
           if (want === 16) {
             mkdirSync(shots, { recursive: true });
             await page.screenshot({ path: join(shots, `${lab}-${view.name.replace(/\W+/g, "-")}-${variant.name}.png`) });
-            tell.over(`b · ${name} visible texts`, Array.from({ length: r.texts }));
-            for (const s of r.small) out.failures.push(`b [${where}]: ${s.el} "${s.text}" is ${s.size}px, below ${FLOOR}px`);
+            over(`b · ${name} visible texts`, Array.from({ length: r.texts }));
+            for (const s of r.small) fail("b", `[${where}]: ${s.el} "${s.text}" is ${s.size}px, below ${FLOOR}px`);
           }
           for (const b of r.bodies) {
             bodies.push(`${view.name}:${b.el}`);
-            if (b.dominant !== want) out.failures.push(`${want === 16 ? "a" : "c"} [${where}]: feed body ${b.el}'s words are ${b.dominant}px, not the body step's ${want}px`);
+            if (b.dominant !== want) fail(want === 16 ? "a" : "c", `[${where}]: feed body ${b.el}'s words are ${b.dominant}px, not the body step's ${want}px`);
           }
           for (const c of r.composers) {
             composers.push(`${view.name}:${c.el}`);
-            if (c.size !== want) out.failures.push(`${want === 16 ? "a" : "c"} [${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
+            if (c.size !== want) fail(want === 16 ? "a" : "c", `[${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
           }
           if (want === 16) glyphs.push(...r.allowed.map((a) => a.size));
+          if (lab === "workstation") {
+            for (const h of r.headings) {
+              headings.push(`${view.name}:${h.text}`);
+              if (h.size > h.around) fail("d", `[${where}${want === 17 ? " · 17px" : ""}]: heading "${h.text}" (${h.el}) is ${h.size}px over its text's ${h.around}px`);
+            }
+          }
         }
       } finally {
         await context.close();
       }
     }
     const leg = want === 16 ? "a" : "c";
-    tell.over(`${leg} · ${name} feed bodies`, bodies);
-    tell.over(`${leg} · ${name} composers`, composers);
+    over(`${leg} · ${name} feed bodies`, bodies);
+    over(`${leg} · ${name} composers`, composers);
+    if (lab === "workstation") over(`d · ${name} Markdown headings (${pass})`, headings);
     const allowed = glyphs.length === 0 ? "" : `, ${glyphs.length} glyph(s) at ${[...new Set(glyphs)].join("/")}px let through by the lint's exceptions`;
-    out.evidence.push(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
+    evidence(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
   }
 }
 
 // ---- the labs ------------------------------------------------------------------------
 
-async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
-  const served = await startShiftManager({
-    scratch: SCRATCH,
-    label: "run-lab",
-    config: repoPath("packages", "shift-manager", "test", "fixtures", "run-lab", "fsdev.config.mts"),
-    pages: built.pages,
-    env: { SHIFT_MANAGER_SHIFT: "day", ...NO_MODEL },
-  });
-  try {
-    // Two tasks whose Sessions hold a message: the run-lab's scripted runs write one as they open.
-    const page = await browser.newPage();
-    await page.goto(`${served.origin}/tasks`);
-    await page.getByTestId("tasks-table").waitFor({ timeout: 30_000 });
-    const tasks: string[] = [];
-    for (let waited = 0; tasks.length < 2 && waited < 60_000; waited += 1_000) {
-      const listed = await page.locator("[data-testid=task-row][data-task-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task-id")!));
-      for (const id of listed) {
-        if (tasks.includes(id) || tasks.length >= 2) continue;
-        await page.locator(`[data-testid=task-row][data-task-id="${id}"]`).click();
-        const has = await page.locator("[data-testid=session-item] [data-testid=message]").first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
-        if (has) tasks.push(page.url().replace(served.origin, ""));
-        await page.goto(`${served.origin}/tasks`);
-        await page.getByTestId("tasks-table").waitFor();
-      }
-      if (tasks.length < 2) await sleep(1_000);
-    }
-    await page.close();
-    if (tasks.length < 2) throw new Error(`setup [Shift Manager]: found ${tasks.length} task(s) whose Session holds a message; the run-lab should give two`);
-    const open = (path: string, ready: (page: Page) => Promise<unknown>) => async (page: Page) => {
-      await page.goto(`${served.origin}${path}`);
-      await page.getByTestId("shell").waitFor({ timeout: 30_000 });
-      await ready(page);
-    };
-    const views: View[] = [
-      { name: "shift-coordinator", open: open("/shift-coordinator", (p) => p.waitForLoadState("networkidle")) },
-      { name: "tasks", open: open("/tasks", (p) => p.getByTestId("tasks-table").waitFor()) },
-      ...tasks.map((path, i) => ({ name: `task-${i + 1}`, open: open(path, (p) => p.locator("[data-testid=session-item] [data-testid=message]").first().waitFor()) })),
-      { name: "inbox", open: open("/inbox", (p) => p.waitForLoadState("networkidle")) },
-    ];
-    await gradeLab(browser, "shift-manager", built, views, [
-      { name: "day", scheme: "light" },
-      {
-        name: "night",
-        scheme: "dark",
-        prepare: async (page) => {
-          await page.goto(`${served.origin}/tasks`);
-          await pickShift(page, "night");
-        },
-      },
-    ], out, tell, SHOTS);
-  } finally {
-    await served.stop();
-  }
-}
+/**
+ * What the two coding tasks' runs end with: a report under the brief's headings, with a
+ * sub-heading in its lead and in What changed, so d has Markdown headings to read.
+ */
+const report = (lead: string, changed: string) =>
+  [
+    lead,
+    "",
+    "### Context",
+    "The README had grown section by section.",
+    "",
+    "## What changed",
+    changed,
+    "",
+    "### Sections",
+    "- Install comes before Usage.",
+    "",
+    "## Checks",
+    "- passed: git diff --check — clean",
+    "",
+    "## Worth knowing",
+    "- The README has no table of contents yet.",
+    "",
+    "## Next steps",
+    "Add a table of contents.",
+  ].join("\n");
+/** A coding task this goal files: its title, its report's What changed (what a view waits for), and the report. */
+const task = (title: string, lead: string, changed: string) => ({ title, changed, report: report(lead, changed) });
+const DONE = task("Tidy the README", "The README is in order.", "The README's lines now read top to bottom.");
+const WAITING = task("Order the README sections", "The sections are in order.", "The README's sections now follow the install path.");
 
-async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
-  const dir = join(SCRATCH, "teammates", "data");
+async function workstation(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
+  const dir = join(SCRATCH, "workstation", "data");
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
-  writeFileSync(join(workdir, ".gitignore"), ".fsdev/\n");
+  writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
   git("init", "-q", "-b", "main");
   git("add", ".");
   git("commit", "-q", "-m", "Start the README");
   const user = "u_type";
-  const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "1000", ...NO_MODEL }, workdir, built.pages);
+  // The scripted coder ends each run with the report this goal writes before it: a scratch patch, applied as the lab loads.
+  const final = join(dir, "final-message.md");
+  const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: \(run\) => scriptedReport\(run, reportsAs\),`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
+  const lab = await startWorkstation(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
   try {
     const fsd = createClient({ userId: user, baseUrl: lab.origin });
     const filer = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: filer.id });
     const flow = session.flowId ?? session.flowKind;
-    const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title: "Tidy the README", goal: "Put the README's lines in order.", assignee: "teammates.cursor" }, { sessionId: session.id });
-    await sent.wait({ timeoutMs: 60_000 });
+    // Two coding tasks: one accepted (its popup's Result, the conversation's result line), one left waiting for review.
+    type Task = InboxTaskInput & { run?: { sessionId: string } | null };
+    const tasks = async () => (await fsd.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as unknown as Task[];
+    const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
+    const file = async (title: string, report: string): Promise<Task> => {
+      writeFileSync(final, report);
+      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.cursor" }, { sessionId: session.id });
+      await sent.wait({ timeoutMs: 60_000 });
+      for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
+        const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);
+        if (held !== undefined) return held;
+      }
+      throw new Error(`setup [Workstation]: "${title}" never waited for its review`);
+    };
+    const done = await file(DONE.title, DONE.report);
+    const runFlow = (await fsd.sessions.get(done.run!.sessionId)).flowId ?? null;
+    const [item] = inboxItems({ rows: [{ ...done, board: session.id, holder: { sessionId: session.id, action: taskActionName("updateTask", "tasks") } }], suspensions: [], flowOf: (s) => (s === session.id ? flow : runFlow) });
+    const hold = item?.holds.find((h) => h.ask.kind === "review");
+    if (hold === undefined) throw new Error("setup [Workstation]: the Inbox reads no review to accept");
+    await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
+    for (const until = Date.now() + 60_000; (await tasks()).find((t) => t.title === DONE.title)?.status !== "done"; await sleep(500)) {
+      if (Date.now() > until) throw new Error(`setup [Workstation]: "${DONE.title}" never completed on its accept`);
+    }
+    await file(WAITING.title, WAITING.report);
     // A user's line in two conversations, sent from the composer. No model answers; the line stays.
     const page = await browser.newPage();
     page.setDefaultTimeout(20_000);
@@ -457,10 +476,11 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     await roster.first().waitFor({ timeout: 30_000 });
     const names = await roster.evaluateAll((els) => els.map((e) => e.getAttribute("data-worker") ?? ""));
     const second = names.find((n) => n !== filer.name);
-    if (second === undefined) throw new Error("setup [Teammates]: the roster lists no second teammate");
+    if (second === undefined) throw new Error("setup [Workstation]: the roster lists no second teammate");
     for (const who of [filer.name, second]) {
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
-      const box = page.locator(`textarea[aria-label="Message ${who}"]`);
+      await openTeammate(page, who);
+      // Its composer is named by a label element, not an aria-label.
+      const box = page.getByLabel(`Message ${who}`, { exact: true });
       await box.fill(`A note for ${who}: read the README before the next task, and say what is out of order.`);
       await box.press("Enter");
       await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
@@ -469,141 +489,51 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, o
     const conversation = (who: string) => async (page: Page) => {
       if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
       await page.keyboard.press("Escape");
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
+      await openTeammate(page, who);
       await page.locator("[data-entry=user]").first().waitFor();
     };
+    const panel = (page: Page) => page.locator(`aside[aria-label="${filer.name}'s panel"]`);
     const views: View[] = [
       {
+        // The conversation with the waiting task's review line, its pull request and checks read.
         name: "chief-of-staff",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator(`aside[aria-label="${filer.name}'s panel"]`).getByText("Tidy the README").first().waitFor();
+          await panel(page).getByText(WAITING.title).first().waitFor();
+          await page.locator('section[aria-label="Asks you"]').getByText(`Review: ${WAITING.title}`).first().waitFor({ timeout: 30_000 });
+          await page.locator('section[aria-label="Asks you"] [data-review-loading]').waitFor({ state: "detached", timeout: 30_000 });
         },
       },
       {
+        // The accepted task's result line, unfolded to its report.
+        name: "result-line",
+        open: async (page) => {
+          await conversation(filer.name)(page);
+          await page.locator("[data-line=result] button[aria-expanded=false]").first().click();
+          await page.locator("[data-line=result]").getByText(DONE.changed).first().waitFor({ timeout: 30_000 });
+        },
+      },
+      {
+        // The accepted task's popup, opened from its result line's title: its Result on top, its steps under it.
         name: "task-popup",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator(`aside[aria-label="${filer.name}'s panel"]`).getByText("Tidy the README").first().click();
-          await page.locator("[role=dialog] [data-step]").first().waitFor({ timeout: 60_000 });
+          await page.locator("[data-line=result] [data-part=label] button:not([aria-expanded])").first().click();
+          await page.locator("[role=dialog]").getByText(DONE.changed).first().waitFor({ timeout: 60_000 });
+        },
+      },
+      {
+        // The waiting task's popup: the review, read at length.
+        name: "review-popup",
+        open: async (page) => {
+          await conversation(filer.name)(page);
+          await panel(page).getByText(WAITING.title).first().click();
+          await page.locator("[role=dialog]").getByText(WAITING.changed).first().waitFor({ timeout: 60_000 });
         },
       },
       { name: "second-teammate", open: conversation(second) },
     ];
-    await gradeLab(browser, "teammates", built, views, [{ name: "dark", scheme: "dark" }], out, tell, SHOTS);
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-}
-
-async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildLab>, out: Graded, tell: Parameters<typeof gradeLab>[6]) {
-  const data = join(SCRATCH, "claude-code-style", "data");
-  mkdirSync(data, { recursive: true });
-  const repo = join(SCRATCH, "claude-code-style", "repo");
-  mkdirSync(repo, { recursive: true });
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: repo });
-  git("init", "-q", "-b", "main");
-  writeFileSync(join(repo, "README.md"), "# Goal notes\n");
-  writeFileSync(join(repo, ".gitignore"), ".fsdev/\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "start");
-  const user = "u_type";
-  const lab = await startClaudeCodeStyle(data, user, { CLAUDE_CODE_STYLE_MODEL: "goal/no-model", CLAUDE_CODE_STYLE_UTILITY_MODEL: "goal/no-model", CLAUDE_CODE_STYLE_HARNESS: "stub", CLAUDE_CODE_STYLE_HARNESS_STEP_MS: "1000", ...NO_MODEL }, built.pages);
-  try {
-    const fsd = createClient({ userId: user, baseUrl: lab.origin });
-    const page = await browser.newPage();
-    page.setDefaultTimeout(20_000);
-    await page.goto(lab.origin);
-    const form = page.getByRole("form", { name: "New project" });
-    await form.getByLabel("Project name").fill("Type Orchard");
-    await form.getByLabel("Repository").fill(`file://${repo}`);
-    await form.getByRole("button", { name: "Create project" }).click();
-    const sessions: string[] = [];
-    for (const line of ["Read the README and say what it is missing.", "List what a first contributor would ask about."]) {
-      const known = new Set((await fsd.sessions.list({ flowKind: "agent", userId: user })).map((s) => s.id));
-      const picker = page.getByRole("region", { name: "Choose a project" });
-      if (!(await picker.isVisible())) await page.getByRole("button", { name: "+ New session" }).click();
-      await picker.getByRole("button", { name: "Type Orchard" }).click();
-      const box = page.getByRole("textbox", { name: "Message the main session" });
-      await box.fill(line);
-      await box.press("Enter");
-      await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
-      let id: string | undefined;
-      for (let waited = 0; id === undefined && waited < 10_000; waited += 250) {
-        id = (await fsd.sessions.list({ flowKind: "agent", userId: user })).find((s) => !known.has(s.id))?.id;
-        if (id === undefined) await sleep(250);
-      }
-      if (id === undefined) throw new Error("setup [Claude Code-style]: no session opened");
-      sessions.push(id);
-    }
-    // A task on the first session's board, run by the scripted harness: its sheet is a main view.
-    await boardOf(fsd).file(sessions[0]!, "Tidy the README", "Put the README's lines in order.");
-    // A Projects session with a thread on its board, run by the scripted harness: the thread's view is a main view.
-    await page.getByRole("tab", { name: "Projects" }).click();
-    const leads = new Set((await fsd.sessions.list({ flowKind: "coordinator", userId: user })).map((s) => s.id));
-    const projects = page.getByRole("region", { name: "Choose a project" });
-    if (!(await projects.isVisible())) await page.getByRole("button", { name: "+ New session" }).click();
-    await projects.getByRole("button", { name: "Type Orchard" }).click();
-    const ask = page.getByRole("textbox", { name: "Message the main session" });
-    await ask.fill("Split the README's work into threads.");
-    await ask.press("Enter");
-    await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
-    let lead: string | undefined;
-    for (let waited = 0; lead === undefined && waited < 10_000; waited += 250) {
-      lead = (await fsd.sessions.list({ flowKind: "coordinator", userId: user })).find((s) => !leads.has(s.id))?.id;
-      if (lead === undefined) await sleep(250);
-    }
-    if (lead === undefined) throw new Error("setup [Claude Code-style]: no Projects session opened");
-    const filed = await fsd.flow("coordinator").send(taskActionName("createTask", "tasks"), { title: "Order the README", goal: "Put the README's lines in order.", assignee: "desk.thread-coder" }, { sessionId: lead });
-    await filed.wait({ timeoutMs: 60_000 });
-    await page.close();
-    // No model titles a session, so they are told apart by place: the list keeps the order they were made in.
-    const openSession = (which: "first" | "second") => async (page: Page) => {
-      if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
-      await page.keyboard.press("Escape");
-      await page.getByRole("tab", { name: "Sessions" }).click();
-      const items = page.locator('nav[aria-label="Sessions"] li button');
-      await items.nth(1).waitFor();
-      await (which === "first" ? items.first() : items.last()).click();
-      await page.locator("[data-entry=user]").first().waitFor();
-    };
-    const views: View[] = [
-      { name: "main-session", open: openSession("first") },
-      {
-        // Projects mode's thread: ThreadView, a sheet with its own feed and composer. Both must draw, or the view fails setup.
-        name: "thread",
-        open: async (page) => {
-          if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
-          await page.keyboard.press("Escape");
-          await page.getByRole("tab", { name: "Projects" }).click();
-          await page.locator('nav[aria-label="Sessions"] li button').first().click();
-          const board = page.locator('aside[aria-label="Tasks"]');
-          for (const shut of await board.locator('button[aria-expanded="false"]').all()) await shut.click();
-          await board.locator("[data-task-id]").first().click();
-          const sheet = page.locator('[role="dialog"][aria-label^="Task: "]');
-          await sheet.getByRole("textbox", { name: "Message this task" }).waitFor({ timeout: 60_000 });
-          await sheet.locator(BODY).first().waitFor({ timeout: 60_000 });
-        },
-      },
-      {
-        // Session mode's background task: TaskSheet.
-        name: "background-task",
-        open: async (page) => {
-          await openSession("first")(page);
-          // A finished task sits under a shut *Done*; open it so the task's row can be clicked.
-          const pane = page.locator('aside[aria-label="Background tasks"]');
-          for (const shut of await pane.locator("details:not([open]) > summary").all()) await shut.click();
-          await pane.locator("li button").first().click();
-          await page.locator("[role=dialog]").first().waitFor();
-          await page.locator("[role=dialog] [data-entry]").first().waitFor({ timeout: 60_000 }).catch(() => undefined);
-        },
-      },
-      { name: "second-session", open: openSession("second") },
-    ];
-    await gradeLab(browser, "claude-code-style", built, views, [
-      { name: "light", scheme: "light" },
-      { name: "dark", scheme: "dark" },
-    ], out, tell, SHOTS);
+    await gradeLab(browser, "workstation", built, views, [{ name: "dark", scheme: "dark" }], grader, SHOTS);
   } finally {
     stopProcessGroup(lab.child);
   }
@@ -611,33 +541,35 @@ async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildL
 
 // ---- the run ------------------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  const out: Graded = { failures, evidence: [] };
-  const run: Array<[LabName, typeof shiftManager]> = [
-    ["shift-manager", shiftManager],
-    ["teammates", teammates],
-    ["claude-code-style", claudeCodeStyle],
-  ];
-  say(`scratch ${SCRATCH}${CONTROL ? ` · control ${CONTROL}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);
+const DRIVES: Array<[LabName, typeof workstation]> = [
+  ["workstation", workstation],
+];
+
+const declared = goal("design-system › the labs read one type scale", { model: "n/a" })
+  // Workstation's copy drops its type-file import: only the 17px pass can tell.
+  .control("drop-import", { mustFail: ["workstation:c"] });
+let built = declared.setup(async ({ control, defer, say: log }) => {
+  log(`scratch ${SCRATCH}${control ? ` · control ${control}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);
   const browser = await launchChromium();
-  try {
-    for (const [lab, drive] of run) {
-      if (ONLY !== undefined && ONLY !== lab) continue;
-      say(`${LABS[lab].name}: building`);
-      const built = buildLab(lab);
-      if (NODE_ENV_AT_LOAD === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = NODE_ENV_AT_LOAD;
-      out.evidence.push(...built.diff);
-      say(`${LABS[lab].name}: serving and reading`);
-      try {
-        await drive(browser, built, out, tell);
-      } catch (error) {
-        failures.push(`${LABS[lab].name}: ${(error as Error).message}`);
-      }
-    }
-  } finally {
+  defer(async () => {
     await browser.close();
-  }
-  say(`screenshots in ${SHOTS}`);
-  return { failures, evidence: out.evidence.join(" · ") };
+    say(`screenshots in ${SHOTS}`);
+  });
+  return { browser, dropped: droppedBy(control) };
 });
+for (const [lab, drive] of DRIVES) {
+  built = built.leg(lab, `${LABS[lab].name}: feed and composer at the body step, nothing under ${FLOOR}px, and the type file moves them`, async ({ browser, dropped, fail, over, evidence }) => {
+    say(`${LABS[lab].name}: building`);
+    const pages = buildLab(lab, dropped);
+    if (NODE_ENV_AT_LOAD === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = NODE_ENV_AT_LOAD;
+    for (const line of pages.diff) evidence(line);
+    say(`${LABS[lab].name}: serving and reading`);
+    try {
+      await drive(browser, pages, { fail, over, evidence });
+    } catch (error) {
+      fail("setup", (error as Error).message);
+    }
+  });
+}
+await built.run();

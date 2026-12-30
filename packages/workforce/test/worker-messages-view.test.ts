@@ -92,17 +92,17 @@ async function read(h: BoardHost, worker: string, ids?: string[], userId = "alic
 const idsOf = (listed: readonly { id: string }[]) => listed.map((m) => m.id);
 
 describe("a worker's open messages", () => {
-  it("answers each message to or from the worker still on its way, or still owed an answer, oldest first, and no closed one", async () => {
+  it("answers each message to or from the worker still on its way, or still waited on for an answer, oldest first, and no closed one", async () => {
     const h = boot();
     try {
       await write(h, [
         // On its way to researcher: pending for researcher.
         logged("m1", { status: "unconfirmed" }),
-        // Lead asked researcher for a reply, delivered, none yet: Lead is "Messaging researcher".
-        logged("m2", { status: "delivered", replyRequested: true }),
-        // Answered, refused, undeliverable, or delivered with no reply asked: closed.
-        logged("m3", { status: "delivered", replyRequested: true, answeredBy: "m9" }),
-        logged("m4", { status: "refused", replyRequested: true }),
+        // Lead waits on researcher's answer, delivered, none yet: Lead is "Messaging researcher".
+        logged("m2", { status: "delivered", deadlineAt: 1 }),
+        // Answered, refused, undeliverable, or delivered with nothing waiting on it: closed.
+        logged("m3", { status: "delivered", deadlineAt: 1, answeredBy: "m9" }),
+        logged("m4", { status: "refused", deadlineAt: 1 }),
         logged("m5", { status: "undeliverable" }),
         logged("m6", { status: "delivered" }),
         // Between two other workers: not lead's.
@@ -112,7 +112,7 @@ describe("a worker's open messages", () => {
       expect(idsOf((await read(h, RESEARCHER)).value)).toEqual(["m1", "m2"]);
       expect(idsOf((await read(h, "writer")).value)).toEqual(["m7"]);
       // Rows are the log's own schema.
-      expect((await read(h, LEAD)).value[1]).toMatchObject({ id: "m2", from: LEAD, to: RESEARCHER, status: "delivered", replyRequested: true });
+      expect((await read(h, LEAD)).value[1]).toMatchObject({ id: "m2", from: LEAD, to: RESEARCHER, status: "delivered", deadlineAt: 1 });
     } finally {
       await h.dispose();
     }
@@ -121,9 +121,9 @@ describe("a worker's open messages", () => {
   it("drops a message once it lands, and once its answer comes", async () => {
     const h = boot();
     try {
-      await write(h, [logged("m1", { status: "unconfirmed" }), logged("m2", { status: "delivered", replyRequested: true })]);
+      await write(h, [logged("m1", { status: "unconfirmed" }), logged("m2", { status: "delivered", deadlineAt: 1 })]);
       expect(idsOf((await read(h, LEAD)).value)).toEqual(["m1", "m2"]);
-      await write(h, [logged("m1", { status: "delivered" }), logged("m2", { status: "delivered", replyRequested: true, answeredBy: "m3" })]);
+      await write(h, [logged("m1", { status: "delivered" }), logged("m2", { status: "delivered", deadlineAt: 1, answeredBy: "m3" })]);
       expect((await read(h, LEAD)).value).toEqual([]);
     } finally {
       await h.dispose();
@@ -132,21 +132,20 @@ describe("a worker's open messages", () => {
 });
 
 describe("the messages on screen", () => {
-  it("answers each id's row and its answer, so an old line reads replied or no answer", async () => {
+  it("answers each id's row and its answer, so an old line reads replied", async () => {
     const h = boot();
     try {
       await write(h, [
-        logged("m1", { status: "delivered", replyRequested: true, answeredBy: "m2" }),
+        logged("m1", { status: "delivered", deadlineAt: 1, answeredBy: "m2" }),
         logged("m2", { from: RESEARCHER, to: LEAD, inReplyTo: "m1", exchange: "m1", status: "delivered" }),
-        logged("m3", { status: "delivered", replyRequested: true, answeredBy: "m4" }),
-        logged("m4", { from: RESEARCHER, to: LEAD, inReplyTo: "m3", exchange: "m3", status: "delivered", noAnswer: true }),
+        logged("m3", { status: "delivered", deadlineAt: 1, answeredBy: "m4" }),
+        logged("m4", { from: RESEARCHER, to: LEAD, inReplyTo: "m3", exchange: "m3", status: "delivered" }),
         logged("m5", { status: "delivered" })
       ]);
       // None is open: the ids alone bring them.
       expect((await read(h, LEAD)).value).toEqual([]);
       const { value } = await read(h, LEAD, ["m1", "m3", "m5"]);
       expect(idsOf(value)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
-      expect(value.find((r) => r.inReplyTo === "m3")?.noAnswer).toBe(true);
     } finally {
       await h.dispose();
     }
@@ -165,7 +164,7 @@ describe("the messages on screen", () => {
   it("is heard on a write to the log, so a new open row and a new answer each reach a watching view", async () => {
     const h = boot();
     try {
-      await write(h, [logged("m1", { status: "delivered", replyRequested: true })]);
+      await write(h, [logged("m1", { status: "delivered", deadlineAt: 1 })]);
       const before = await read(h, LEAD, ["m1"]);
       // A write of a new row anywhere in the log is a resource notice under the log's root, on the user's topic: heard.
       const heard = before.hears?.find((hearing) => hearing.topic.scope === "user" && hearing.kinds.includes("resource"));

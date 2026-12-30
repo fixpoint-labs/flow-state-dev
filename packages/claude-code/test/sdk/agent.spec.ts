@@ -9,14 +9,13 @@ import { testBlock, createTestContext } from "@flow-state-dev/testing";
 import { normalizeResourcePath } from "@flow-state-dev/core/types";
 import { isWindowsReservedName } from "@flow-state-dev/core/helpers";
 import { CLAUDE_CODE_PASS } from "../../src/sdk/env-pass";
-import { harnessEnv } from "@flow-state-dev/core/harness";
-import { defineCapability, handler, isAbortLike, sequencer } from "@flow-state-dev/core";
+import { harnessEnv, harnessRunNamespace } from "@flow-state-dev/core/harness";
+import { defineMixin, handler, isAbortLike, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   abortExitGrace,
   claudeCodeAgent,
   forwardSignalToController,
-  runNamespace,
   CLAUDE_CODE_SESSION_ID_KEY,
   CLAUDE_CODE_AGENT_RUNS_KEY,
 } from "../../src/sdk/agent";
@@ -25,7 +24,6 @@ import { createDefaultResolveClaudeCodeAgent } from "../../src/sdk/sdk-client";
 import { ClaudeCodeSdkNotInstalledError, ClaudeCodeAgentRunError, ClaudeCodeAgentAbortedError } from "../../src/sdk/errors";
 import {
   CLAUDE_CODE_SOURCE,
-  claudeCodeAgentHandleSchema,
   type ClaudeCodeAgentHandle,
   type ClaudeCodeSdkMessage,
   type ResolveClaudeCodeAgent,
@@ -285,30 +283,30 @@ describe("claudeCodeAgent", () => {
     expect(seen).toEqual(["test-session"]);
   });
 
-  it("installs the capabilities it is handed on the block itself", async () => {
-    // Without this slot a caller who wants the agent to carry a capability has
-    // to abandon the factory and hand-roll the block. The capability carries
+  it("installs the mixins it is handed on the block itself", async () => {
+    // Without this slot a caller who wants the agent to carry a mixin has
+    // to abandon the factory and hand-roll the block. The mixin carries
     // session state rather than tools, because the agent is a handler and
     // tools are a generator-only slot.
-    const cap = defineCapability({
+    const mixin = defineMixin({
       name: "agent-uses-probe",
       sessionStateSchema: z.object({
         probe: z.string().nullable().default(null),
       }),
     });
-    const block = claudeCodeAgent({ uses: [cap] }) as unknown as {
-      config: { uses?: unknown[]; __resolvedCapabilities?: unknown[] };
+    const block = claudeCodeAgent({ uses: [mixin] }) as unknown as {
+      config: { uses?: unknown[]; __resolvedMixins?: unknown[] };
     };
 
-    expect(block.config.uses).toEqual([cap]);
+    expect(block.config.uses).toEqual([mixin]);
     // Stored is not the same as installed: assert it was actually resolved,
-    // which is what a capability has to be to do anything.
-    expect(block.config.__resolvedCapabilities).toHaveLength(1);
+    // which is what a mixin has to be to do anything.
+    expect(block.config.__resolvedMixins).toHaveLength(1);
   });
 
-  it("declares no capabilities when handed none", async () => {
+  it("declares no mixins when handed none", async () => {
     // BP-035's off state. Absent must stay absent rather than becoming an
-    // empty array — a block that declares an empty capability set is not the
+    // empty array — a block that declares an empty mixin set is not the
     // same shape as one that declares none.
     const block = claudeCodeAgent({}) as unknown as {
       config: Record<string, unknown>;
@@ -542,7 +540,7 @@ describe("claudeCodeAgent", () => {
   });
 
   it("forwards no working directory when none is configured", async () => {
-    // BP-030 / §9's first row. Asserted as ABSENT rather than as a default
+    // §9's first row. Asserted as ABSENT rather than as a default
     // value: handing the SDK an explicit `process.cwd()` would look identical
     // in a passing run and is a different call.
     const spy = vi.fn();
@@ -1745,7 +1743,7 @@ describe("claudeCodeAgent — detached", () => {
   }
 
   it("declares the conversation-state schema and resumes when the option is omitted", async () => {
-    // BP-030. A caller who never heard of this option must be unaffected, and
+    // A caller who never heard of this option must be unaffected, and
     // this is the assertion that fails if the default ever flips.
     expect(authoredSessionStateSchema(claudeCodeAgent())).toBeDefined();
     expect(await resumeHandedToSdk({})).toBe("sess_saved");
@@ -2176,12 +2174,12 @@ describe("claudeCodeAgent — resume and onSession", () => {
  * **That gap is now closed** — `testBlock` returns `resources`, and the
  * empty-cwd test below uses it. The remaining call sites here are pre-existing
  * and have not been moved yet, because several pin a namespace literal built
- * from `runNamespace(ctx)`, and the value legitimately changes when the
+ * from `harnessRunNamespace(ctx)`, and the value legitimately changes when the
  * executor supplies `_blockIdentity` (see below). Moving them is a mechanical
  * follow-up, not a judgement call, and it should happen.
  *
  * **The cost of the old route, concretely**, since "couples to internals" reads
- * as style until you price it: `runNamespace` reads `ctx._blockIdentity`, which
+ * as style until you price it: `harnessRunNamespace` reads `ctx._blockIdentity`, which
  * only the executor sets. A hand-dispatched run therefore takes the `"0"`
  * fallback branch, so these tests pin a namespace shape production never
  * produces. That is the reason to move them, not tidiness.
@@ -2346,7 +2344,7 @@ describe("claudeCodeAgent — recordWork", () => {
       cwd: () => "",
     });
     // Dispatched through `testBlock`, not `block.config.execute`. That is not
-    // housekeeping here: `runNamespace` reads `ctx._blockIdentity`, which only
+    // housekeeping here: `harnessRunNamespace` reads `ctx._blockIdentity`, which only
     // the executor sets, so a hand-dispatched run takes the `"0"` fallback
     // branch and this test would have pinned a namespace production never
     // produces. `resources` gives the written rows without giving that up.
@@ -2377,7 +2375,7 @@ describe("claudeCodeAgent — recordWork", () => {
     const runtime = await createTestContext({ declaredResources: block.declaredResources });
     await block.config.execute?.({ prompt: "go" }, runtime.ctx as never);
 
-    const runId = runNamespace(runtime.ctx as never);
+    const runId = harnessRunNamespace(runtime.ctx as never);
     const resources = runtime.ctx.resources as unknown as Record<
       string,
       { list(): Promise<Array<{ path: string; state: Record<string, unknown> }>> }
@@ -2427,7 +2425,7 @@ describe("claudeCodeAgent — recordWork", () => {
       });
       await block.config.execute?.({ prompt: "go" }, runtime.ctx as never);
 
-      const runId = runNamespace(runtime.ctx as never);
+      const runId = harnessRunNamespace(runtime.ctx as never);
       const resources = runtime.ctx.resources as unknown as Record<
         string,
         { list(): Promise<Array<{ path: string; state: Record<string, unknown> }>> }
@@ -2463,7 +2461,7 @@ describe("claudeCodeAgent — recordWork", () => {
       "a/b/c",
     ];
     for (const id of ids) {
-      const ns = runNamespace({ request: { identity: { id } } } as never);
+      const ns = harnessRunNamespace({ request: { identity: { id } } } as never);
       expect(() => normalizeResourcePath(`${ns}/work/notes.txt`)).not.toThrow();
       expect(ns.split("/")).toHaveLength(2);
     }
@@ -2476,13 +2474,13 @@ describe("claudeCodeAgent — recordWork", () => {
     // in here because only `..` is rejected: escaping every run of dots would
     // move rows that were keyed fine.
     for (const id of ["plain-42", "a[1]", "x.y", ".", "...", "a-b_c", "req:1"]) {
-      const ns = runNamespace({ request: { identity: { id } } } as never);
+      const ns = harnessRunNamespace({ request: { identity: { id } } } as never);
       expect(ns).toBe(`${id}/0#0`);
     }
     // The one exception, and it is forced: injectivity needs `%` escaped first,
     // or a literal `a%2Fb` could not be told from an encoded `a/b`. An id
     // carrying a `%` therefore moves, and that is a documented migration.
-    expect(runNamespace({ request: { identity: { id: "a%b" } } } as never)).toBe("a%25b/0#0");
+    expect(harnessRunNamespace({ request: { identity: { id: "a%b" } } } as never)).toBe("a%25b/0#0");
   });
 
   it("keeps apart two request ids a lossy sanitiser would collide", () => {
@@ -2490,7 +2488,7 @@ describe("claudeCodeAgent — recordWork", () => {
     // is the wrong fix: it maps distinct ids onto ONE namespace, trading a
     // silent empty recorder for silent CROSS-RUN MIXING — two runs' file rows
     // merging under one key. That is worse, because the result looks healthy.
-    const ns = (id: string) => runNamespace({ request: { identity: { id } } } as never);
+    const ns = (id: string) => harnessRunNamespace({ request: { identity: { id } } } as never);
     const collidable = [
       ["a/b", "a%2Fb"],
       ["a/b", "a-b"],
@@ -2526,15 +2524,15 @@ describe("claudeCodeAgent — recordWork", () => {
       _blockIdentity: { blockPath: "root/tool(claude-code-agent,1:call_b)" },
     };
 
-    expect(runNamespace(first as never)).not.toBe(runNamespace(second as never));
+    expect(harnessRunNamespace(first as never)).not.toBe(harnessRunNamespace(second as never));
     // …and both still begin with the request id, so a reader can still ask
     // "everything this request did" with one prefix.
-    for (const ns of [runNamespace(first as never), runNamespace(second as never)]) {
+    for (const ns of [harnessRunNamespace(first as never), harnessRunNamespace(second as never)]) {
       expect(ns.startsWith(`${requestId}/`)).toBe(true);
     }
     // One invocation stays ONE key segment, so the path segments that follow it
     // are the file's and nothing else.
-    expect(runNamespace(first as never).split("/")).toHaveLength(2);
+    expect(harnessRunNamespace(first as never).split("/")).toHaveLength(2);
   });
 
   it("falls back to a stable discriminator when there is no block identity", () => {
@@ -2542,8 +2540,8 @@ describe("claudeCodeAgent — recordWork", () => {
     // construction, so a constant is honest — and must stay stable, or every
     // run would land in a different namespace.
     const ctx = { request: { identity: { id: "req_x" } } };
-    expect(runNamespace(ctx as never)).toBe("req_x/0#0");
-    expect(runNamespace(ctx as never)).toBe(runNamespace(ctx as never));
+    expect(harnessRunNamespace(ctx as never)).toBe("req_x/0#0");
+    expect(harnessRunNamespace(ctx as never)).toBe(harnessRunNamespace(ctx as never));
   });
 
   it("separates the ATTEMPTS of a retried block, which re-enter at one path", async () => {
@@ -2554,7 +2552,7 @@ describe("claudeCodeAgent — recordWork", () => {
     // used two thirds of the framework's own invocation identity, and the
     // earlier attempt's rows lost to the later one.
     const atPath = (attempt: number) =>
-      runNamespace({
+      harnessRunNamespace({
         request: { identity: { id: "req_retry" } },
         _blockIdentity: { blockPath: "root/tool(claude-code-agent,0:call_a)", attempt },
       } as never);
@@ -3394,30 +3392,6 @@ describe("claudeCodeAgent — the documented cwd examples", () => {
       expect(handle.resultSubtype).toBe("success");
       expect(handle).not.toHaveProperty("costUsd");
     });
-
-    it("still parses a handle persisted WITH the retired cost dual", async () => {
-      // BP-030 from the other direction: the field is gone from the shape, and
-      // a run recorded while it existed is still in session state. Stripped
-      // rather than rejected — it was only ever a copy of `cost.usd`, which is
-      // still there.
-      const parsed = claudeCodeAgentHandleSchema.parse({
-        source: CLAUDE_CODE_SOURCE,
-        status: "completed",
-        sessionId: "sess_old",
-        url: null,
-        dispatchedAt: 1,
-        outcome: "finished",
-        resultSubtype: "success",
-        finalMessage: "hi",
-        toolsObserved: [],
-        usage: null,
-        cost: { usd: 0.02, basis: "reported" },
-        costUsd: 0.02,
-      });
-
-      expect(parsed.cost).toEqual({ usd: 0.02, basis: "reported" });
-      expect(parsed).not.toHaveProperty("costUsd");
-    });
   });
 });
 
@@ -3486,7 +3460,7 @@ describe("claudeCodeAgent — onActivity", () => {
 
   // Partial messages are on by default, and then the translator hands text on only as deltas.
   for (const includePartialMessages of [true, false]) {
-    it(`reports each completed message and started tool call, once each, with partial messages ${includePartialMessages ? "on" : "off"}`, async () => {
+    it(`reports each thinking block, completed message and started tool call, once each, with partial messages ${includePartialMessages ? "on" : "off"}`, async () => {
       const seen: unknown[] = [];
       const block = claudeCodeAgent({
         resolveClaudeAgent: scriptedQuery(messages),
@@ -3497,6 +3471,8 @@ describe("claudeCodeAgent — onActivity", () => {
 
       expect(error).toBeNull();
       expect(seen).toEqual([
+        // Thinking, never its text: what the model reasoned stays private.
+        { kind: "thinking" },
         { kind: "message", text: "Tests pass; writing the changeset." },
         { kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "pnpm test" }) },
         { kind: "tool", name: "Task", arguments: JSON.stringify({ description: "review" }) },

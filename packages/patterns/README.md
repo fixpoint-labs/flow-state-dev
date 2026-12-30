@@ -1,6 +1,6 @@
 # @flow-state-dev/patterns
 
-Composition patterns built on the task board: parallel tasks, plan and execute, supervisor, blackboard.
+Composition patterns for agent flows: parallel tasks, plan and execute, supervisor, routed specialists, debate and more.
 
 ```bash
 pnpm add @flow-state-dev/patterns

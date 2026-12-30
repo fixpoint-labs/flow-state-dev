@@ -56,12 +56,20 @@ Closed after the loop: all eight open findings (pass 7, findings 1 to 4; the two
 - After the loop (review): the no-provider promise holds for generators that name a model id; a model object bypasses the mock resolver (`testFlow.ts:205`, `generator.ts:733`).
 - After the loop (review): owner request: action entries that set only `block` are written as the bare block (`name: block`, or `{ name }` when the names match). Type-check in apps/kitchen-sink/zz-act, deleted afterwards: only the planted error, plus the partial examples' missing-import errors, identical before the edit. 1423 words. Page sha256 a94a2cccb6a7.
 
+- After the release docs pass for 2026-12-07, page sha256 0bde8919be6a: exit 0.
+
+- After the mixins rename (capabilities became mixins), page sha256 ae6d85666211: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1295540771e1, and the 8 Reference row(s) pass 6 moved.
 
 - `testItems(result.items)` filters it: `messages()`, `byType("block_trace")`, `blockOutputs("draft-reply")` (byType accepts "block_trace") Untrue: `byType` is typed `<TType extends OutputItem["type"]>`, and `OutputItem` does not include `block_trace` (that is `BlockTraceItem`, a separate type). `byType("block_trace")` is a type error. Trace rows are read through `blockOutputs(blockName?)`, which returns `BlockTraceItem[]`. Use a type that is in `OutputItem`, such as `byType("error")`, or drop the `byType` example. (/home/user/flow-state-dev/packages/testing/src/test-utilities/testItems.ts:18 (OutputItem union at /home/user/flow-state-dev/packages/contracts/src/items/types.ts:806-819; BlockTraceItem at :223; page line 107))
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 0bde8919be6a): every line the pass added or changed was checked against packages/ by a read-only code reader, about 4 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 ae6d85666211): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

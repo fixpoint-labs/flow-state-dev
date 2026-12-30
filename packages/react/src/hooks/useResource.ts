@@ -35,6 +35,7 @@ import {
   topic,
   type Client,
   type CollectionSnapshotEntry,
+  type ResourceSnapshotEntry,
   type ScopeCollectionHandle,
   type ScopeEntryHandle,
   type ScopeEntry,
@@ -364,7 +365,7 @@ export function useResource<TDef extends ScopeResourceDef>(
       .filter((name): name is string => name !== undefined && name.length > 0)
       .map((name) => findSnapshotResource(resources, name, collection ? "collection" : "single"))
       .find((entry) => entry !== undefined);
-    return (collection ? (found ?? null) : (found?.clientData ?? null)) as TValue | null;
+    return (collection ? (found ?? null) : ((found as ResourceSnapshotEntry | undefined)?.clientData ?? null)) as TValue | null;
   };
   // A collection's entries as last read, for this handle read this way, while no other
   // read is out: a notice that names entries re-reads just those over them (FIX-2625).

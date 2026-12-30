@@ -85,7 +85,7 @@ describe.each([
     it("adds a task with defaults", async () => {
       const task = await collection.createTask({ goal: "do thing" });
       expect(task.goal).toBe("do thing");
-      expect(task.status).toBe("pending");
+      expect(task.status).toBe("queued");
       expect(task.attempts).toBe(0);
       expect(task.createdAt).toBe(1000);
       expect(events.at(-1)?.kind).toBe("added");
@@ -117,7 +117,7 @@ describe.each([
       await collection.createTask({ id: "a", goal: "A" });
       const claimed = await collection.claim("worker-1");
       expect(claimed?.id).toBe("a");
-      expect(claimed?.status).toBe("in_progress");
+      expect(claimed?.status).toBe("running");
       expect(claimed?.assignee).toBeUndefined();
       expect(claimed?.leaseUntil).toBeGreaterThan(0);
       expect(claimed?.attempts).toBe(1);
@@ -139,7 +139,7 @@ describe.each([
       events.length = 0;
       await collection.claim("worker-1");
       const evt = events.find((e) => e.kind === "claimed");
-      expect(evt?.prevStatus).toBe("pending");
+      expect(evt?.prevStatus).toBe("queued");
     });
 
     it("respects createdAt ordering — earliest pending wins", async () => {
@@ -156,7 +156,7 @@ describe.each([
       await collection.createTask({ id: "b", goal: "B", labels: ["high"] });
       const claimed = await collection.claim("worker-1", {
         eligibility: (task) =>
-          task.status === "pending" && (task.labels ?? []).includes("high"),
+          task.status === "queued" && (task.labels ?? []).includes("high"),
       });
       expect(claimed?.id).toBe("b");
     });
@@ -193,7 +193,7 @@ describe.each([
       setNow(2000);
       await collection.complete("t", { result: 42 });
       const t = collection.get("t")!;
-      expect(t.status).toBe("completed");
+      expect(t.status).toBe("done");
       expect(t.output).toEqual({ result: 42 });
       expect(t.completedAt).toBe(2000);
       expect(events.at(-1)?.kind).toBe("completed");
@@ -204,7 +204,7 @@ describe.each([
       await collection.claim("w");
       await collection.fail("t", "boom");
       const t = collection.get("t")!;
-      expect(t.status).toBe("errored");
+      expect(t.status).toBe("failed");
       expect(t.error).toBe("boom");
       expect(events.at(-1)?.kind).toBe("errored");
     });
@@ -215,7 +215,7 @@ describe.each([
       await collection.createTask({ id: "t", goal: "t" });
       await collection.claim("w");
       await collection.fail("t", "boom");
-      expect(collection.get("t")?.status).toBe("errored");
+      expect(collection.get("t")?.status).toBe("failed");
     });
 
     it("with maxAttempts=3, fail re-pends with kind=retried until budget exhausts", async () => {
@@ -225,7 +225,7 @@ describe.each([
       await collection.claim("w1");
       expect(collection.get("t")?.attempts).toBe(1);
       await collection.fail("t", "err-1");
-      expect(collection.get("t")?.status).toBe("pending");
+      expect(collection.get("t")?.status).toBe("queued");
       expect(collection.get("t")?.feedback).toBe("err-1");
       expect(collection.get("t")?.error).toBeUndefined();
       expect(events.at(-1)?.kind).toBe("retried");
@@ -234,14 +234,14 @@ describe.each([
       await collection.claim("w2");
       expect(collection.get("t")?.attempts).toBe(2);
       await collection.fail("t", "err-2");
-      expect(collection.get("t")?.status).toBe("pending");
+      expect(collection.get("t")?.status).toBe("queued");
       expect(collection.get("t")?.feedback).toBe("err-2");
 
       // attempt 3: claim → fail → terminal errored (budget exhausted)
       await collection.claim("w3");
       expect(collection.get("t")?.attempts).toBe(3);
       await collection.fail("t", "err-3");
-      expect(collection.get("t")?.status).toBe("errored");
+      expect(collection.get("t")?.status).toBe("failed");
       expect(collection.get("t")?.error).toBe("err-3");
       expect(events.at(-1)?.kind).toBe("errored");
     });
@@ -251,7 +251,7 @@ describe.each([
       await collection.claim("w");
       expect(collection.get("t")?.attempts).toBe(1);
       await collection.fail("t", "boom");
-      expect(collection.get("t")?.status).toBe("errored");
+      expect(collection.get("t")?.status).toBe("failed");
       expect(events.at(-1)?.kind).toBe("errored");
     });
 
@@ -265,7 +265,7 @@ describe.each([
       await collection.claim("w");
       await collection.fail("t", "first error");
       expect(collection.get("t")?.assignee).toBe("worker-a");
-      expect(collection.get("t")?.status).toBe("pending");
+      expect(collection.get("t")?.status).toBe("queued");
     });
   });
 
@@ -273,7 +273,7 @@ describe.each([
     it("hold transitions pending → held", async () => {
       await collection.createTask({ id: "t", goal: "t" });
       await collection.hold("t");
-      expect(collection.get("t")?.status).toBe("held");
+      expect(collection.get("t")?.status).toBe("waiting");
       expect(events.at(-1)?.kind).toBe("held");
     });
 
@@ -281,7 +281,7 @@ describe.each([
       await collection.createTask({ id: "t", goal: "t" });
       await collection.hold("t");
       await collection.release("t");
-      expect(collection.get("t")?.status).toBe("pending");
+      expect(collection.get("t")?.status).toBe("queued");
       expect(events.at(-1)?.kind).toBe("released");
     });
 
@@ -323,10 +323,10 @@ describe.each([
       const reclaimed = await collection.reclaim();
       expect(reclaimed).toBe(1);
       const t = collection.get("t")!;
-      expect(t.status).toBe("pending");
+      expect(t.status).toBe("queued");
       expect(t.leaseUntil).toBeUndefined();
       expect(events.at(-1)?.kind).toBe("resumed");
-      expect(events.at(-1)?.prevStatus).toBe("in_progress");
+      expect(events.at(-1)?.prevStatus).toBe("running");
     });
 
     it("preserves user-set assignee on reclaim (registry routing key)", async () => {
@@ -350,7 +350,7 @@ describe.each([
       setNow(1000 + 1000);
       const reclaimed = await collection.reclaim();
       expect(reclaimed).toBe(0);
-      expect(collection.get("t")?.status).toBe("in_progress");
+      expect(collection.get("t")?.status).toBe("running");
     });
   });
 
@@ -407,9 +407,9 @@ describe.each([
       await collection.createTask({ id: "a", goal: "A" });
       await collection.createTask({ id: "b", goal: "B" });
       await collection.claim("w");
-      expect(collection.count({ status: "pending" })).toBe(1);
-      expect(collection.count({ status: "in_progress" })).toBe(1);
-      expect(collection.list({ status: ["pending", "in_progress"] })).toHaveLength(2);
+      expect(collection.count({ status: "queued" })).toBe(1);
+      expect(collection.count({ status: "running" })).toBe(1);
+      expect(collection.list({ status: ["queued", "running"] })).toHaveLength(2);
     });
 
     it("filters by assignee", async () => {
@@ -494,7 +494,7 @@ describe.each([
       await collection.claim("worker-1");
       const claimed = events.at(-1)!;
       expect(claimed.kind).toBe("claimed");
-      expect(claimed.prevStatus).toBe("pending");
+      expect(claimed.prevStatus).toBe("queued");
     });
   });
 });

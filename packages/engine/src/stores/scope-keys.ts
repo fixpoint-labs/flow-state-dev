@@ -45,10 +45,9 @@
  * data adds the instance, `<user>:~org:<org>:<flow>`. The org is the admitted
  * run's or the stored session's, never a request field's, and it is a
  * required argument: a missing or malformed one throws `OrgRequiredError`
- * rather than build a key that every org would read. The shared form is the
- * cell owner-pinned instances once had, so a hired worker's shared data
- * did not move; it now shares that cell with every other flow in the org, as
- * any two flows share user data. The pin no longer chooses a key.
+ * rather than build a key that every org would read. An owner pin chooses no
+ * key: a hired worker's shared data shares the cell with every other flow in
+ * the org, as any two flows share user data.
  *
  * The `~org` marker keeps the new forms apart from each other and from the
  * one- and two-part user keys older releases wrote, because the encoding is
@@ -283,7 +282,6 @@ export function tenantMatches(
   return scopeValueMatches(recordTenantId, requestTenantId);
 }
 
-// BP-030.
 /**
  * The NULL-safe equality **every** scope-identity comparison uses: a record
  * that encodes "unbound" as `null` and one that omits the key are the same
@@ -350,7 +348,7 @@ export function matchesOrgFilter(
   return scopeValueMatches(recordOrgId, options.orgId);
 }
 
-// FIX-1009; BP-030.
+// FIX-1009.
 /**
  * Parentage list-filter predicate. The canonical definition of the
  * three modes; the memory and filesystem session stores call it directly, and
@@ -364,8 +362,7 @@ export function matchesOrgFilter(
  * `SessionListOptions.parentage` for why the two differ.
  *
  * The top-level test is `== null` rather than `=== undefined` so a record
- * persisted before `parentSessionId` existed, and one round-tripped through a
- * store that nulls absent keys, both read as top-level.
+ * round-tripped through a store that nulls absent keys reads as top-level.
  */
 export function matchesParentageFilter(
   options: { parentage?: SessionParentage } | undefined,
@@ -527,8 +524,7 @@ export function resolveLineageId(session: {
 
 /**
  * How far any walk up a session's `parentSessionId` chain goes: the request
- * host's descendant check, and a session's kind backfill. A corrupted parent
- * cycle cannot hang a read.
+ * host's descendant check. A corrupted parent cycle cannot hang a read.
  */
 export const MAX_LINEAGE_DEPTH = 32;
 
@@ -536,30 +532,10 @@ export const MAX_LINEAGE_DEPTH = 32;
 /**
  * The value that names one incarnation of a session record: the moment it
  * was born and the lineage it was born into, both written once. A session id
- * deleted and taken again names another incarnation, so a child that records
- * its parent's (`SessionRecord.parentIncarnation`) is bound to that record,
- * not to the reusable id.
+ * deleted and taken again names another incarnation.
  */
 export function sessionIncarnation(session: Pick<SessionRecord, "id" | "createdAt" | "lineageId">): string {
   return JSON.stringify([session.createdAt, resolveLineageId(session)]);
-}
-
-// FIX-2942; BP-030.
-/**
- * Whether `parent`, the record `child.parentSessionId` names now, is provably
- * the session that dispatched `child`: the same owner, organization and
- * tenant, as the dispatch seam requires of a child it adopts, and the same
- * incarnation. A child records its parent's incarnation at birth
- * (`parentIncarnation`); one born before that field proves it by the lineage
- * it inherited at spawn, which a recreated parent never has. Anything else is
- * no proof.
- */
-export function provesDispatchingParent(child: SessionRecord, parent: SessionRecord): boolean {
-  if (parent.userId !== child.userId) return false;
-  if (parent.orgId == null || parent.orgId !== child.orgId) return false;
-  if (!scopeValueMatches(parent.tenantId, child.tenantId)) return false;
-  if (child.parentIncarnation != null) return child.parentIncarnation === sessionIncarnation(parent);
-  return child.lineageId != null && child.lineageId === resolveLineageId(parent);
 }
 
 /**
@@ -586,7 +562,6 @@ export function isSameSession(earlier: SessionRecord, current: SessionRecord): b
   );
 }
 
-// BP-030.
 /**
  * The incarnation a request record answers to: its stored token, or, for a
  * record written before tokens were stamped, one derived from its `createdAt`.

@@ -1,25 +1,17 @@
-// FIX-2578.
 /**
- * A coding task waiting on its pull requests (`awaitPullRequests`),
- * as a screen reads it: the one shape both the manager's wait and a task
- * view share.
+ * A coding task waiting on its pull requests (`awaitPullRequests`), as a
+ * screen reads it.
  *
- * The manager holds a task whose run opened a pull request on one external
- * wait on its row (`actor: "system"`, kind `external`), with one
- * `{ by: "event", event: "pull-request", key }` releaser per pull request,
- * each `key` the session's pull-request record's key (`pullRequestKey`).
- * {@link pullRequestWait} reads that wait back with the record's rows, so a
- * card or a thread draws one line: *PR open · #7*, with the link.
- * {@link readSessionPullRequests} reads those rows off the run session.
- *
- * Browser-safe: no Node built-in on this module's graph (`./browser`).
+ * The manager holds such a task on one external wait (`actor: "system"`) with
+ * one `{ by: "event", event: "pull-request", key }` releaser per pull request,
+ * keyed by `pullRequestKey`. {@link pullRequestWait} reads that wait back with
+ * the record's rows, so a card draws *PR open · #7*;
+ * {@link readSessionPullRequests} reads those rows off one run session.
+ * Browser-safe (`./browser`).
  */
-import { OBSERVED_PULL_REQUESTS, pullRequestKey } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey, type ObservedPullRequestState } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";
 import type { RecordedWorkClient } from "./recorded-work";
-
-/** The event an external wait on a pull request names on each releaser. */
-export const PULL_REQUEST_EVENT = "pull-request";
 
 /** The parts of a task {@link pullRequestWait} reads. */
 export interface PullRequestWaitInput {
@@ -34,14 +26,9 @@ export interface PullRequestWaitInput {
 }
 
 /** One resource in the session's pull-request record, as a screen holds it (`observed-pull-requests`). */
-export interface PullRequestRecordResourceState {
-  readonly host?: string | null;
-  readonly repository?: string | null;
-  readonly number?: number | null;
-  readonly url?: string | null;
-  readonly title?: string | null;
-  readonly state?: string | null;
-}
+export type PullRequestRecordResourceState = Readonly<
+  Partial<Pick<ObservedPullRequestState, "host" | "repository" | "number" | "url" | "title" | "state">>
+>;
 
 /** One pull request a run session's record holds, as {@link readSessionPullRequests} reads it: what a line draws. */
 export interface SessionPullRequest extends PullRequestRecordResourceState {
@@ -58,7 +45,21 @@ export interface SessionPullRequest extends PullRequestRecordResourceState {
 }
 
 /** Rows per read: one page. A session's record holds one row per pull request, far fewer than this. */
-const SESSION_PULL_REQUESTS_PAGE = 200;
+export const SESSION_PULL_REQUESTS_PAGE = 200;
+
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+
+/**
+ * One record entry as a line draws it, or `undefined` for one with no number
+ * or no link: the one mapping {@link readSessionPullRequests} and the coding
+ * board view share.
+ */
+export function sessionPullRequestOf(value: unknown): SessionPullRequest | undefined {
+  const data = (value ?? {}) as Record<string, unknown>;
+  const url = text(data.url);
+  if (typeof data.number !== "number" || !Number.isInteger(data.number) || url === null) return undefined;
+  return { host: text(data.host), repository: text(data.repository), number: data.number, url, title: text(data.title), state: text(data.state) };
+}
 
 /**
  * The pull requests run session `runSessionId` records (`observed-pull-requests`),
@@ -86,13 +87,7 @@ export async function readSessionPullRequests(client: RecordedWorkClient, runSes
     limit: SESSION_PULL_REQUESTS_PAGE,
     topicPrefix: `${OBSERVED_PULL_REQUESTS}/`,
   });
-  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
-  return page.items.flatMap((item) => {
-    const data = (item.clientData ?? {}) as Record<string, unknown>;
-    const url = text(data.url);
-    if (typeof data.number !== "number" || !Number.isInteger(data.number) || url === null) return [];
-    return [{ host: text(data.host), repository: text(data.repository), number: data.number, url, title: text(data.title), state: text(data.state) }];
-  });
+  return page.items.flatMap((item) => sessionPullRequestOf(item.clientData) ?? []);
 }
 
 /** One pull request a task waits on. */
@@ -136,7 +131,7 @@ function keyOfRecord(row: PullRequestRecordResourceState): string | undefined {
  * ```
  */
 export function pullRequestWait(row: PullRequestWaitInput, records: readonly PullRequestRecordResourceState[] = []): PullRequestWait | null {
-  if (row.status !== "in_progress") return null;
+  if (row.status !== "waiting") return null;
   const answered = new Set((row.steers ?? []).map((steer) => steer.answers).filter((id): id is string => id !== undefined));
   const hold = (row.holds ?? []).find(
     (h) =>

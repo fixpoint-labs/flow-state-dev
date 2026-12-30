@@ -57,9 +57,11 @@ export {
 } from "./history-summary";
 
 export type {
+  HistorySummaryFoldReason,
   HistorySummaryInput,
   HistorySummaryOptions,
-  HistorySummaryState
+  HistorySummaryState,
+  HistorySummaryView
 } from "./history-summary";
 
 export {
@@ -137,3 +139,22 @@ export type {
   CascadeVerdict,
   CascadingRouterConfig
 } from "./cascading-router";
+
+export {
+  commandReadsOutside,
+  noteOutsideText,
+  OUTSIDE_TEXT_NOTICE,
+  outsideTextCheck,
+  outsideTextLine,
+  outsideTextMarkSchema,
+  withOutsideTextLine,
+  wordsOf
+} from "./outside-text-check";
+
+export type {
+  OutsideText,
+  OutsideTextCheck,
+  OutsideTextCheckConfig,
+  OutsideTextMark,
+  OutsideTextNotice
+} from "./outside-text-check";

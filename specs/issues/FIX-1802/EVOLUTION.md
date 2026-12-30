@@ -42,7 +42,7 @@ This spec changed:
 
 | What | Treatment | Why | What is retained |
 |---|---|---|---|
-| S1: "The `agent` flow composes them, as the coordinator flow does" | **Amended**: through the built-in agent's shared worker turn (`agentWorkerTurn`), one capability instance per turn | The coordinator runs that turn since FIX-1791, and FIX-1794's P2 puts the tools there; a second instance is the clash (epic ER-32) | The eight tools, the resolver and the roster |
+| S1: "The `agent` flow composes them, as the coordinator flow does" | **Amended**: through the built-in agent's shared worker turn (`agentWorkerTurn`), one mixin instance per turn | The coordinator runs that turn since FIX-1791, and FIX-1794's P2 puts the tools there; a second instance is the clash (epic ER-32) | The eight tools, the resolver and the roster |
 | V1, BR-1 and the guardrails: nothing on how many times a tool is on a turn | **Amended**: each of the eight once, with a skill loaded and without; a control adding a second instance must throw | Asked for by the engineering lead and the cycle PM | BR-1's grant |
 | The plan's start: after FIX-1794, FIX-1788, FIX-1789 and FIX-1791 | **Amended**: FIX-1814 too | Epic D10: it blocks this issue | The stack on FIX-1794 |
 | DOCS: `filing-work.md`, "Filing work" | **Renamed** `delegating-work.md`, "Delegating work", with the links to it | One word per thing: delegation is Workforce's word for handing work to a delegate | The page's content and place in the sidebar |

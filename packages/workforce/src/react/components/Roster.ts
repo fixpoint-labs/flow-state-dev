@@ -40,8 +40,8 @@ import {
  * deliberately withholds it, so this is the whole of what arrives.
  *
  * `instructions` is `string | null` and that is true of every row a consumer
- * is handed, including a row written before workers had instructions — those
- * arrive with the key absent and are normalised to `null` on the way in
+ * is handed, including a row that doesn't carry the key — it arrives absent
+ * and is normalised to `null` on the way in
  * (see `normalizeWorker`). So a slot may compare against `null` and trust it.
  */
 export type RosterWorker = {
@@ -143,9 +143,9 @@ export const DEFAULT_ROSTER_REF = "roster";
  * `instructions` is checked too, not just `workerId`/`flow`: a
  * row with e.g. `instructions: {}` would otherwise pass, get cast to
  * `RosterWorker`, and be handed to React as a child, which throws trying to
- * render an object. The declared shape is `string | null`, and a row from
- * before workers had instructions carries the key absent — so `undefined` is
- * accepted as the legacy case (see `normalizeWorker`), and anything else
+ * render an object. The declared shape is `string | null`, and a row may
+ * carry the key absent — so `undefined` is accepted too (see
+ * `normalizeWorker`), and anything else
  * (an object, a number, …) is not a worker this version can read.
  */
 export function isWorker(value: unknown): value is RosterWorker {
@@ -156,17 +156,16 @@ export function isWorker(value: unknown): value is RosterWorker {
   return instructions === undefined || instructions === null || typeof instructions === "string";
 }
 
-// BP-035; BP-030; FIX-1500 S5.
+// BP-035; FIX-1500 S5.
 /**
  * Make a stored row match the declared shape, which for now means one field.
  *
- * `instructions` is declared `string | null`, and a row written before workers
- * had instructions does not carry the key at all — the projection copies only
- * the keys a row has, so it arrives ABSENT rather than null (and
- * the null boundary). A slot consumer trusting the declared type would
- * write `if (worker.instructions !== null) worker.instructions.trim()` and throw
- * on the oldest rows in the store. Normalising here means the type is true of
- * every row a consumer can be handed, rather than true of recent ones.
+ * `instructions` is declared `string | null`, and a row that doesn't carry the
+ * key arrives with it ABSENT rather than null: the projection copies only the
+ * keys a row has (the null boundary). A slot consumer trusting the declared
+ * type would write `if (worker.instructions !== null) worker.instructions.trim()`
+ * and throw on such a row. Normalising here means the type is true of every
+ * row a consumer can be handed.
  *
  * Shared with `WorkerDetail` so the list and the detail agree on
  * how a missing `instructions` value is treated, rather than each deciding it

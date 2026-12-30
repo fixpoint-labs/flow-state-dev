@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 418" role="img" aria-label="D2, what a later call carries of an earlier document when the read tool is installed. Chosen: in full only on the turn it was sent or read. Instead of: keeping FIX-2517 D1&#x27;s five-document window. It comes down to the first row: the window pays for up to five documents on every call. The price: a follow-up question on the same document costs a tool call and the text again. A flow without the capability is unchanged either way. Locks in one ItemQuery key. Flips if most follow-ups re-ask about the last document."
+<svg viewBox="0 0 940 418" role="img" aria-label="D2, what a later call carries of an earlier document when the read tool is installed. Chosen: in full only on the turn it was sent or read. Instead of: keeping FIX-2517 D1&#x27;s five-document window. It comes down to the first row: the window pays for up to five documents on every call. The price: a follow-up question on the same document costs a tool call and the text again. A flow without the mixin is unchanged either way. Locks in one ItemQuery key. Flips if most follow-ups re-ask about the last document."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -79,7 +79,7 @@
   </g>
   <g id="row-2">
     <text class="t-lbl" x="32" y="276">A FLOW WITHOUT</text>
-    <text class="t-lbl" x="32" y="289">THE CAPABILITY</text>
+    <text class="t-lbl" x="32" y="289">THE MIXIN</text>
     <text class="mark tie" x="228" y="282">=</text>
     <text class="t-b" x="248" y="281">Unchanged</text>
     <text class="t-s" x="248" y="299">FIX-2517 D1&#x27;s window</text>
@@ -92,7 +92,7 @@
     <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="349">LOCKS IN</text>
     <text class="t-b" x="32" y="369">One ItemQuery key for earlier documents</text>
-    <text class="t-s" x="32" y="387">default the window · the capability sets it to named</text>
+    <text class="t-s" x="32" y="387">default the window · the mixin sets it to named</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>

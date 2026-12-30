@@ -2,13 +2,10 @@
 /**
  * The ledger a conversation's task board keeps its rows in.
  *
- * One durable collection for every conversation, at the owner's user scope,
- * which crosses flows, so a task session on another flow reads and settles the
- * row it was handed. Each conversation reaches only its own partition: the
- * conversation's `filingSessionId`, its id plus the incarnation the server
- * minted when it was created (its value). A conversation
- * deleted and created again under the same id starts with an empty board; the
- * old rows stay in the store, unread.
+ * One durable, session-scoped collection: each conversation keeps its own
+ * board. A task session, on any flow, reads and settles the row it was handed
+ * on the board of the session that filed it, by naming that session
+ * (`ctx.resources.at`), never through its own.
  *
  * ## What a row owes, and how durably
  *
@@ -17,7 +14,7 @@
  *   and the debt to tell its filer land together or not at all, and delivers
  *   it (`./delivery`). Only the filer's delivery clears it.
  * - **A report** the Error Reporter is owed for a task that failed for good
- *   rides that notice (`./report-owed`): no marker of its own.
+ *   rides that notice (Workforce's `taskSettled` fill): no marker of its own.
  * - **A start** is no marker at all: it is the row's own state. A row that is
  *   pending, assigned and claimable is owed a board run, so whatever wrote it
  *   that way (an add, an assign, a retry, an answered park) wrote the debt in
@@ -32,46 +29,37 @@
  * Each is a debt with a due time: the ending's writer owes the filer's wake
  * first, and the filer's pass pays what its fast path missed (`./board`).
  */
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { AcrossSessionsCollection, AcrossSessionsEntry, AcrossSessionsWhere, BlockContext } from "@flow-state-dev/core/types";
+import { runningSessionOf } from "@flow-state-dev/core/internal";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
   resolveResourceCollection,
+  type Task,
   type TaskCollectionRef,
-  type TaskPartitionContext,
   type TaskSettingsSupport,
 } from "@flow-state-dev/orchestration/tasks";
 import {
   hasFrozenLedgerAssignee,
+  midwayQuestionAskedHook,
+  TASK_PARENT_INDEX,
   taskLedgerResources,
+  taskUndeliverableHook,
   withoutNoticeMarkers,
 } from "@flow-state-dev/orchestration/internal";
-import { FILED_HOP, FILED_MARKER, FILED_PROJECT, PIECE_OF, SPLIT_MARKER } from "./board-entries";
+import { FILED_HOP, FILED_PROJECT, OPERATOR_LINKS, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
-import { filingSessionIdOf } from "./filing-session";
-import { boardAboveOf } from "./board-above";
-import { withoutReportMarkers } from "./report-owed";
+import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
 import { FILLED_FOR } from "../task-input/filing-check";
+import { WORKER_TASK_BOARD_ID } from "../task-board-id";
 
 /**
  * The ledger's id: its resource key, and the board id its tasks are handed
- * over under. **Pinned**: the task actions are named for it (`updateTask_tasks`).
+ * over under. The public {@link WORKER_TASK_BOARD_ID}.
  */
-export const CONVERSATION_LEDGER_ID = "tasks";
-
-/**
- * The partition a running session's board reads and writes: its
- * `filingSessionId`, from the session's id and the lineage id the server
- * minted at its birth. Never from input.
- */
-export function conversationPartition(view: TaskPartitionContext): Promise<string> {
-  return filingSessionIdOf({
-    identity: { id: view.sessionId },
-    ...(view.lineageId !== undefined ? { lineageId: view.lineageId } : {})
-  });
-}
+export const CONVERSATION_LEDGER_ID = WORKER_TASK_BOARD_ID;
 
 // BP-015; FIX-2133.
 /**
@@ -82,7 +70,7 @@ export function conversationPartition(view: TaskPartitionContext): Promise<strin
  * thing that says what waits on the user. `spend` is what its runs spent, so
  * a task's tokens and cost read from the row.
  */
-export const CONVERSATION_BOARD_CLIENT_FIELDS = [
+const CONVERSATION_BOARD_CLIENT_FIELDS = [
   "id",
   "title",
   "goal",
@@ -116,11 +104,9 @@ export const CONVERSATION_BOARD_CLIENT_FIELDS = [
  * The ledger's one declaration. Every flow that keeps a conversation's board,
  * or works its tasks, declares this object under {@link CONVERSATION_LEDGER_ID}.
  *
- * A browser may read it: the rows sit at the user's own user scope, so a
- * read through any of their sessions answers their own boards and nobody
- * else's, every conversation's at once, each row keyed under its
- * conversation's partition. That is how an app lists the tasks its user's
- * conversations filed, and what a task screen reads.
+ * A browser reads it through a view: each conversation's board is its
+ * session's own, and a user-scope view reads one conversation's, or all of
+ * them, across the user's sessions (`acrossSessions`).
  */
 // FIX-2080.
 /**
@@ -136,68 +122,119 @@ export const CONVERSATION_BOARD_SETTINGS = {
 export const conversationLedger = Object.assign(
   defineTaskCollection({
     id: CONVERSATION_LEDGER_ID,
-    scope: "user",
-    partitionBy: conversationPartition,
+    scope: "session",
     // Each ending reaches the session that filed it (FIX-2078): orchestration
     // records the notice in the ending's write and delivers it.
-    delivery: conversationDelivery(CONVERSATION_LEDGER_ID),
+    delivery: conversationDelivery(),
+    // A failure no conversation hears, and a task's midway question, raised by
+    // orchestration from any block that writes the ledger; Workforce fills both
+    // on `installation.session()` (FIX-3143).
+    carries: [taskUndeliverableHook, midwayQuestionAskedHook],
     settings: CONVERSATION_BOARD_SETTINGS,
     // The tasks a task's session filed are cancelled with its failure, retry
     // or cancel (FIX-2080 D2).
-    cascadeFiled: filedCascadeOver(conversationLedgerAt)
+    cascadeFiled: filedCascadeOver(conversationLedgerAt, sessionsHoldingChildren)
   }),
   { client: { state: { read: true }, expose: CONVERSATION_BOARD_CLIENT_FIELDS } }
 );
 
-/** The flow resources that install the ledger. A `{ task }` message finds its row by the ledger's own `byTaskId` index. */
+/** The flow resources that install the ledger. */
 export const conversationLedgerResources = taskLedgerResources(conversationLedger);
 
 /**
- * The ledger at `partition`, as the running user's scope holds it, or
- * `undefined` when the running flow doesn't declare it. A view reading a
- * conversation's board from no session names that conversation as
- * `readFor`: its board is heard on that conversation's topic.
+ * Session `session`'s conversation board, the running session's own when
+ * omitted, or `undefined` when the running flow doesn't declare the ledger.
+ * Another session's board is reached through `ctx.resources.at`, which admits
+ * only the running owner's sessions.
  */
-export async function conversationLedgerAt(
-  ctx: BlockContext,
-  partition: string,
-  options: { readFor?: string } = {}
-): Promise<TaskCollectionRef | undefined> {
-  const collection = resolveResourceCollection(ctx, CONVERSATION_LEDGER_ID);
+export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
+  const named = session !== undefined && session !== runningSessionOf(ctx)?.id ? session : undefined;
+  const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
+  const collection = resolveResourceCollection({ resources }, CONVERSATION_LEDGER_ID);
   if (collection === undefined) return undefined;
   return getOrCreateTaskCollection({
     ctx,
     backing: "resource",
     collectionId: CONVERSATION_LEDGER_ID,
     collection,
-    partition,
-    immutableAssignee: hasFrozenLedgerAssignee(conversationLedger),
-    ...(options.readFor !== undefined ? { readFor: options.readFor } : {})
+    ...(named !== undefined ? { session: named } : {}),
+    immutableAssignee: hasFrozenLedgerAssignee(conversationLedger)
   });
 }
 
 /**
- * The ledger this session's task is on: the board above it (`./board-above`),
- * server-set state. `undefined` in a session that works no conversation's task.
+ * The board this session's task is on, in a turn with or without a claim:
+ * the session its birth state names (`./birth-state-board`). `undefined` in a
+ * session that works no conversation's task.
  */
-export async function ledgerAboveOf(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  const partition = boardAboveOf(ctx);
-  return partition === undefined ? undefined : conversationLedgerAt(ctx, partition);
+export async function ledgerFromBirthState(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
+  const session = boardSessionFromBirthState(ctx);
+  return session === undefined ? undefined : conversationLedgerAt(ctx, session);
 }
 
-/** The running session's own board: the ledger at its own partition. */
-export async function ownConversationLedger(ctx: BlockContext): Promise<TaskCollectionRef | undefined> {
-  return conversationLedgerAt(ctx, await filingSessionIdOf(ctx.session));
+/**
+ * Ledger `ledgerId`'s rows across the running owner's sessions, each with the
+ * session whose board holds it: one store query a page
+ * (`ctx.resources.acrossSessions()`), admitted as `ctx.resources.at` admits,
+ * and in a view heard on the owner's change topic. `where` narrows it in the
+ * store's query; `enough` stops paging once that many rows are read.
+ */
+export async function boardEntriesAcrossSessions(
+  ctx: BlockContext,
+  ledgerId: string,
+  where?: AcrossSessionsWhere,
+  enough = Number.POSITIVE_INFINITY
+): Promise<AcrossSessionsEntry[]> {
+  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[ledgerId];
+  if (across === undefined) return [];
+  const entries: AcrossSessionsEntry[] = [];
+  let after: string | undefined;
+  do {
+    const page = await across.list({ ...(where !== undefined ? { where } : {}), ...(after !== undefined ? { after } : {}) });
+    entries.push(...page.entries);
+    after = page.next;
+  } while (after !== undefined && entries.length < enough);
+  return entries;
+}
+
+/**
+ * Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board.
+ * Read across sessions, not through `conversationLedgerAt`: its callers are views, which `ctx.resources.at` refuses, and a
+ * view hears this read on the owner's change topic.
+ */
+export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session: string): Promise<Task[]> {
+  return (await boardEntriesAcrossSessions(ctx, ledgerId, { session })).map((entry) => entry.value as unknown as Task);
+}
+
+/**
+ * The sessions whose conversation board holds a task under `taskId`: one read of the ledger's
+ * `parent` index across the owner's sessions. A task's session files its children on its own
+ * board, so the task's cascade reaches them here.
+ */
+async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
+  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
+  return [...new Set(entries.map((entry) => entry.session))];
+}
+
+// By design it walks the owner's sessions: no index maps a task id to its board
+// (specs/issues/FIX-2946/DECISIONS.md, "The task-id lookup filters at the store by the row's key").
+/**
+ * The sessions whose board of ledger `ledgerId` holds task `taskId`: filtered
+ * by the row's key, which the store answers by its key, across the owner's
+ * sessions. Stops after the first page that holds two: a caller that needs one
+ * refuses an id held twice. A caller that knows its board reads that board.
+ */
+export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, taskId: string): Promise<string[]> {
+  if (taskId.length === 0) return [];
+  return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
 }
 
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.
 /**
  * Metadata a caller hands in, without any marker this board keeps: a filing
- * or a patch can't forge an owed notice or an owed report, or clear one, or
- * make a row a piece of a task, or point a row at a
- * session as its split or as the session that filed its work,
- * or set the hop count its turn starts at, or the
- * project it was filed in, or set or clear the forward a task filed on an
+ * or a patch can't forge an owed notice, or clear one, or
+ * point a row at a session as its split, or set the hop count its turn starts at, or the
+ * project it was filed in, or the app's server session fields it was filed with, or the links its user typed, or set or clear the forward a task filed on an
  * inferred turn was inferred from (the mark its approval guards read), or the
  * flow and declaration its input was filled for.
  */
@@ -206,7 +243,6 @@ export function callerMetadata(
 ): Record<string, unknown> | undefined {
   const unmarked = withoutNoticeMarkers(metadata);
   if (unmarked === undefined) return unmarked;
-  const kept = withoutReportMarkers(unmarked);
-  const { [SPLIT_MARKER]: _split, [PIECE_OF]: _piece, [FILED_MARKER]: _filed, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = kept;
+  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
   return rest;
 }

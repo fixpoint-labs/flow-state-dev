@@ -3,7 +3,7 @@
  * itself rather than one message, as a coding worker does.
  *
  * The block is handed the task as the board packed it, plus the claim the
- * gate verified (`claim`: the ledger and partition the row was read from).
+ * gate verified (`claim`: the ledger and the session whose board the row was read from).
  * That claim is the server's: a task that carries a `claim` of its own in its
  * input never moves it. The conversation hears each ending once, through the
  * entry's own notice, the same as a `turn` entry's.
@@ -46,7 +46,7 @@ function blockFlow(installation: WorkerInstallation, seen: Seen[]) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "blocker") },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "blocker-task", block: run }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "blocker-task", block: run }) } }
   } as never);
 }
 
@@ -91,11 +91,11 @@ describe("workerTaskEntry with a block", () => {
           taskId,
           goal: "look at the repo",
           input: { claim: { collectionId: "someone-elses", partition: "theirs" } },
-          claim: { collectionId: "tasks", partition: filing, incarnationId }
+          claim: { collectionId: "tasks", session: conv, incarnationId }
         }
       ]);
       expect(await host.row("alice", filing, taskId)).toMatchObject({
-        status: "completed",
+        status: "done",
         output: { answer: "did: look at the repo" }
       });
       const lines = (await host.messages(conv)).map((message) => message.text);
@@ -139,7 +139,7 @@ describe("workerTaskEntry with a block", () => {
       const taskId = await file(host, conv, { goal: "break it [fail]", assignee: "eng.blocker" });
       await host.settled();
 
-      expect(await host.row("alice", filing, taskId)).toMatchObject({ status: "errored" });
+      expect(await host.row("alice", filing, taskId)).toMatchObject({ status: "failed" });
       const lines = (await host.messages(conv)).map((message) => message.text);
       expect(lines.filter((line) => line.includes("break it") && line.includes("the block could not do it"))).toHaveLength(1);
     } finally {

@@ -56,7 +56,6 @@ export type {
 
 export {
   createLlmFilterStrategy,
-  resolveStrategy,
   PRE_RANK_EPISODIC_CAP,
   RECENCY_HALF_LIFE,
   EXACT_PHRASE_CAP,
@@ -66,9 +65,5 @@ export {
   episodeToMemoryItem,
   extractExactPhrases,
   exactPhraseMatches,
-} from './strategies/index'
-export type {
-  BuiltInStrategyName,
-  LlmFilterStrategyOptions,
-  ResolveStrategyOptions,
-} from './strategies/index'
+} from './strategies/llm-filter-strategy'
+export type { LlmFilterStrategyOptions } from './strategies/llm-filter-strategy'

@@ -40,9 +40,9 @@ The check reads each conversation's cursor and each worker's catalog after the d
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/sessions-reach/per-user-by-subject/` · no model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | A delivery to a thread two conversations follow advances each conversation's cursor once. Cancelling a task ends only its session's subscriptions, reading one copy. Two workers read their own skills only. A store seeded by today's `main` reads every subscription, cursor and skill the same after the upgrade. A sweep finds no per-user pattern keyed by a session id |
+| **Signal** | A delivery to a thread two conversations follow advances each conversation's cursor once. Cancelling a task ends only its session's subscriptions, reading one copy. Two workers read their own skills only. A store from before the upgrade is reset, not read (no mover, [FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)). A sweep finds no per-user pattern keyed by a session id |
 | **Input** | GitHub-shaped events from the subscriptions stub. Another provider must pass too |
-| **Anti-game** | Read the cursors and catalogs back through their owners' sessions and workers, not the mover's report |
+| **Anti-game** | Read the cursors and catalogs back through their owners' sessions and workers, not a write's own report |
 | **Control that must fail** | `GOAL_CONTROL=plain-delivery` must FAIL *each cursor advances once*. Today's `main` fails *no per-user key from a session id* |
 
 ## What changes
@@ -93,7 +93,7 @@ retired by FIX-2946; this PR adds the skills library to its sweep.
 | The skills partition (`orchestration/src/skills/partition.ts`), used by `agent-worker-flow.ts` per worker | **Removes**; a declared field index replaces it ([D2](DECISIONS.md#d2)) |
 | Declared field indexes ([FIX-2532](https://linear.app/fixpoint-labs/issue/FIX-2532)) | **Builds on** |
 | FIX-2942's reach and its webhook rule ([D1](../FIX-2942/DECISIONS.md#d1)) | **Builds on.** Delivery reaches the session's copy through a named action |
-| FIX-2946's one-time mover ([D2](../FIX-2946/DECISIONS.md#d2)) | **Builds on.** The same pass moves subscriptions and cursors, and writes the skills index entries |
+| FIX-2946's no-mover rule ([D2](../FIX-2946/DECISIONS.md#d2)) | **Follows.** Subscriptions, cursors and skills index entries stored before the upgrade are reset too; nothing moves them and nothing rebuilds them at start |
 
 | Adds | Existing piece considered | How composed |
 |---|---|---|
@@ -103,7 +103,7 @@ retired by FIX-2946; this PR adds the skills library to its sweep.
 | The debt | |
 |---|---|
 | **Removes** | `skills/partition.ts`, the hashed subscription id, the list-then-discard in `endTaskSubscriptions` |
-| **Adds** | Moves in FIX-2946's mover, gone under the same follow-up ([FIX-2950](https://linear.app/fixpoint-labs/issue/FIX-2950)) |
+| **Adds** | Nothing for rows stored before the upgrade: hosts reset them ([FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)) |
 | **Leaves** | Tenants in per-user data (FIX-2065) |
 
 **Net: down.**

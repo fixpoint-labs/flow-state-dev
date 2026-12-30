@@ -2,7 +2,7 @@
 "@flow-state-dev/claude-code": minor
 ---
 
-`claudeCodeAgent` and `createClaudeCodeAgentCapability` take `detached: true`,
+`claudeCodeAgent` and `createClaudeCodeAgentMixin` take `detached: true`,
 so the agent can run as background work on a task board (LAB-133).
 
 The agent normally keeps two things in session state: the SDK session id it
@@ -17,9 +17,9 @@ history is the workstream's item stream. Everything else is unchanged — the it
 the run emits, the handle it returns, and how failures surface are identical.
 Default is `false`, so callers who do not set it are unaffected in every respect.
 
-The capability takes the same option, and honouring it there is required rather
+The mixin takes the same option, and honouring it there is required rather
 than a convenience: it declares the schema separately from the block, through a
 channel the board's check cannot see.
 
-Also removes the exported type `CreateClaudeCodeAgentCapabilityOptions`, which
+Also removes the exported type `CreateClaudeCodeAgentMixinOptions`, which
 was an empty extension of `ClaudeCodeAgentOptions`. Use that instead.

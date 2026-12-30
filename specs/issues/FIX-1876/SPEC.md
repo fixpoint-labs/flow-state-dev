@@ -21,7 +21,7 @@ deployment holds is lost to the rename.**
 
 | Is it the right goal? | |
 |---|---|
-| **The real need** | The issue's outcome: "Published docs and code describe one way a worker gives another worker work". The epic's [D3](../../epics/FIX-1870/DECISIONS.md#d3) and [ER-7](../../epics/FIX-1870/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt), and [ER-17](../../epics/FIX-1870/BUSINESS-RULES.md#the-closure): "the published docs and the package READMEs teach one path" |
+| **The real need** | The issue's outcome: "Published docs and code describe one way a worker gives another worker work". The epic's [D3](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DECISIONS.md#d3) and [ER-7](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt), and [ER-17](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#the-closure): "the published docs and the package READMEs teach one path" |
 | **Smaller, and rejected** | "Rename the issue's listed internals and fix the glossary." About fifteen names and a few pages. It leaves the exported core names, the board's `"handed-off"` ending and its *Assignees that hand off* section, and about 970 uses of "hand-off" for dispatching. A reader still meets two words for one thing ([D1](DECISIONS.md#d1)) |
 | **Bigger, and not this issue's** | Mid-work hand-off as a feature · renaming goal directories or retained specs (history) · renaming the board's `onIdle: "wait"` (a different sense, kept) · mailbox, seat and room terms ([FIX-1796](https://linear.app/fixpoint-labs/issue/FIX-1796)) · `dispatchTask` itself (FIX-1875) and the coordinator's `handOff` tool (FIX-1872) |
 | **Not done if** | The sweep reports an open use · a legacy reader or a refusal isn't marked · a wait parked before the upgrade doesn't resume after it · an old gate becomes resumable from outside · an item log written before the upgrade stops reading as a dispatch · a regression check changed by more than the rename map · an old docs link to *Assignees that hand off* lands nowhere |
@@ -57,7 +57,7 @@ Each family moves to the word D3 chose; the grey row is what keeps its name on p
 
 ## What stays as it is
 
-- **What anything does.** Names only ([ER-8](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)). The `wait_*` error codes a model reads already use the new word.
+- **What anything does.** Names only ([ER-8](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)). The `wait_*` error codes a model reads already use the new word.
 - **Ask as a question to a person**: approvals, Shift Manager's Ask and Inbox, the harness question inbox.
 - **`dispatcher()` and `isTaskDispatcher`**, which already say dispatch.
 - **Goal directories and retained specs**, such as `goals/hand-offs/`. They are history and the closure's addresses.
@@ -82,5 +82,5 @@ that leaves the old meaning in the API reference.
 cases: [BUSINESS-RULES.md](BUSINESS-RULES.md).
 
 Improvement · names and docs only · large by count, mechanical · three PRs · epic
-[FIX-1870](../../epics/FIX-1870/SPEC.md), child 3 · blocked by FIX-1875 and FIX-1872 · blocks
+[FIX-1870](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/SPEC.md), child 3 · blocked by FIX-1875 and FIX-1872 · blocks
 FIX-1887 · Linear [FIX-1876](https://linear.app/fixpoint-labs/issue/FIX-1876)

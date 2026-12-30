@@ -9,8 +9,10 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { SubscriptionScreens } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
+import { redact } from "../../error-reporter/redact";
 import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
-import { pollGitHubThread } from "./poll";
+import { pollGitHubThread, type GitHubCall } from "./poll";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link githubSubscriptionProvider} is built with. */
 export interface GitHubSubscriptionProviderOptions {
@@ -18,11 +20,6 @@ export interface GitHubSubscriptionProviderOptions {
   token(ctx: BlockContext): string | undefined | Promise<string | undefined>;
   /** GitHub's REST API root. Default `https://api.github.com` (a GitHub Enterprise host names its own). */
   readonly apiUrl?: string;
-  /**
-   * The GitHub App's bot login, when the app is a GitHub App
-   * (`acme-agent[bot]`): the agent handle `githubServiceFlow` asks by default.
-   */
-  readonly appBotLogin?: string;
   /** The `fetch` it calls. Default the global one. */
   readonly fetch?: typeof fetch;
   /**
@@ -33,11 +30,8 @@ export interface GitHubSubscriptionProviderOptions {
   readonly screens?: SubscriptionScreens;
 }
 
-/** GitHub's provider: a {@link SubscriptionProvider}, with the App's bot login when it has one. */
-export interface GitHubSubscriptionProvider extends SubscriptionProvider {
-  /** The App's bot login as an id (`acme-agent`), when the app is a GitHub App. */
-  readonly agentHandle?: string;
-}
+/** GitHub's provider: a {@link SubscriptionProvider}. */
+export type GitHubSubscriptionProvider = SubscriptionProvider;
 
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
@@ -46,27 +40,33 @@ export function githubRepositoryOf(thread: string): string | undefined {
 }
 
 /** Build GitHub's subscription provider. */
-export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider {
+export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   const call = async (ctx: BlockContext, path: string, etag?: string): Promise<Response | undefined> => {
     const token = await options.token(ctx);
     if (token === undefined || token.length === 0) return undefined;
-    return (options.fetch ?? fetch)(`${api}${path}`, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-        ...(etag === undefined ? {} : { "if-none-match": etag })
-      }
-    });
+    try {
+      return await (options.fetch ?? fetch)(`${api}${path}`, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: "application/vnd.github+json",
+          "x-github-api-version": "2022-11-28",
+          ...(etag === undefined ? {} : { "if-none-match": etag })
+        }
+      });
+    } catch (error) {
+      // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.
+      const safe = new Error(redact(errorText(error), [token]));
+      safe.name = error instanceof Error ? error.name : "Error";
+      throw safe;
+    }
   };
-  const agentHandles = options.appBotLogin === undefined ? [] : [githubLoginId(options.appBotLogin)];
   return {
+    call,
     // FIX-2536: as the polling user, since the poll schedule's mark.
-    poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, { agentHandles }),
+    poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,
     ...(options.screens === undefined ? {} : { screens: options.screens }),
-    ...(options.appBotLogin === undefined ? {} : { agentHandle: githubLoginId(options.appBotLogin) }),
     async canRead(thread, ctx) {
       const repository = githubRepositoryOf(thread);
       if (repository === undefined) return false;

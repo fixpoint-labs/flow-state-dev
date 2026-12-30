@@ -18,7 +18,7 @@
  * - `semantic` — top-N semantic facts by reinforcement count
  * - `episodic` — most recent episodes
  *
- * The capability presets in `memory-system.ts` use the small per-section
+ * The mixin presets in `memory-system.ts` use the small per-section
  * builders below (`createDigestEntry`, `createWorkingEntry`,
  * `createSemanticEntry`, `createEpisodicEntry`) so each preset contributes
  * just its own section under the shared `memory` context key — the
@@ -26,7 +26,7 @@
  *
  * `createMemoryContextFormatter(options?)` is the consumer-level factory
  * that bundles whichever sections the caller asks for into a single
- * function — useful when bypassing the capability presets to wire a custom
+ * function — useful when bypassing the mixin presets to wire a custom
  * mix directly into a generator's `context: { memory: … }` slot.
  */
 import { formatForContext } from './working-memory-helpers'
@@ -79,7 +79,7 @@ export interface MemoryContextFormatterOptions {
 }
 
 // ---------------------------------------------------------------------------
-// Per-section builders — used by the capability presets
+// Per-section builders — used by the mixin presets
 // ---------------------------------------------------------------------------
 
 /**
@@ -180,7 +180,7 @@ export function createEpisodicEntry(
  * `semantic` / `episodic` to opt into the richer sections; pass `false` for
  * any default-on section to suppress it.
  *
- * Use this when bypassing the capability's preset machinery — for example,
+ * Use this when bypassing the mixin's preset machinery — for example,
  * to inject a custom mix into a generator's `context: { memory: … }` slot
  * with non-default `topN` / `limit` values.
  */

@@ -199,7 +199,7 @@ describe("what gets registered, and what a missing collection does", () => {
       roster: EMPTY,
       inventory: { workers: "workerRows" }
     })) {
-      expect(source.origin).toBe("createWorkforceCapability");
+      expect(source.origin).toBe("createWorkforceMixin");
     }
   });
 

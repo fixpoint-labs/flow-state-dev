@@ -1,4 +1,3 @@
-// FIX-2078; FIX-2080 D2; FIX-2133; FIX-2170; FIX-2082; FIX-2149.
 /**
  * What a board's pass pays, in the filer's own session: every debt
  * its delegated rows still owe, each by its due time, so nothing waits on a
@@ -28,7 +27,9 @@
  * The caller moves the pass's wake there, or clears it ({@link settlePassWake}).
  *
  * A debt still outstanding past the host's maximum age (`maxDebtAgeMs`,
- * counted from its due time) ends: a notice is settled undeliverable, a marker
+ * counted from its due time) ends: a notice is settled undeliverable (handed to
+ * the board's `onUndeliverable`, then raised as `orchestration.taskUndeliverable`
+ * on a ledger that carries it, naming this board), a marker
  * is cleared, a lapsed wait slot is no longer looked at (counted from its
  * lapse), and it is logged. So every wake clears.
  */
@@ -43,7 +44,7 @@ import { nextHoldDue } from "../collection/holds";
 import { requestStates } from "../helpers/request-states";
 import { isDefinedTaskCollection } from "../collection/define-task-collection";
 import { resolveResourceCollection } from "../collection/resolve-resource-collection";
-import { resolveTaskPartition } from "../collection/partition";
+
 import { getOrCreateTaskCollection } from "../collection/get-or-create";
 import {
   clearNotice,
@@ -57,6 +58,7 @@ import {
   type TaskNotice
 } from "./task-notice";
 import { TASK_SETTLED_ENTRY, undeliverableRecord, type DeclaredDelivery } from "./delivery";
+import { raiseUndeliverable } from "./points";
 
 /** The default most a debt may stay outstanding past its due time, when the host names none: 24 hours. */
 const DEFAULT_MAX_DEBT_AGE_MS = 86_400_000;
@@ -82,11 +84,11 @@ export interface PayBoardDebtsOptions {
    */
   readonly resend?: boolean;
   /**
-   * The session that filed a row, as the board's delivery resolves it (a row
-   * filed before `Task.filer` by its legacy filer). Names a notice's cancelled
-   * dependents by the same rule the cascade suppressed their notices by.
+   * `false`: a claimed row's lease end is no debt the answer counts. A
+   * session that can no longer run a pass (its every turn is refused) can't
+   * reclaim a row, so its lease ends owe it nothing. Default `true`.
    */
-  readonly filerOf?: (row: Task) => string | undefined;
+  readonly leases?: false;
 }
 
 function log(message: string, detail: Record<string, unknown>): void {
@@ -119,7 +121,7 @@ export async function payBoardDebts(
   } catch (error) {
     log("a pass's cascades failed and stay owed", { error: (error as Error).message });
   }
-  // 2b: held questions past their deadline (FIX-2133): the work goes on without an answer.
+  // 2b: held questions past their deadline: the work goes on without an answer.
   try {
     await ref.payHoldDeadlines?.();
   } catch (error) {
@@ -136,19 +138,17 @@ export async function payBoardDebts(
     lapsedCheck = now + LAPSED_SLOT_CHECK_MS;
   }
 
-  // A notice stored before FIX-2078 has no due time: it is due now, the
-  // upgrade's, and its age counts from here (BP-030).
-  await stampLegacyNotices(ref, now);
-
   // 5: notices past due, sent again here; one too old ends. A notice last
   // turned away for its filing request, which has since parked or ended, is
-  // due now, past its backoff (FIX-2149).
+  // due now, past its backoff.
   const rows = ref.list();
   const released = options.resend === false ? new Set<string>() : await stoppedFilingRequests(ctx, ref, rows);
   for (const row of rows) {
     const due = noticeDueAt(row);
     if (due === undefined || options.resend === false) continue;
-    const owed = owedNotices(row, ref.collectionId, rows, options.filerOf);
+    // A failure's or a cancel's notice names what it cancelled: read them before it is built.
+    if (row.status === "failed" || row.status === "cancelled") await ref.loadCancelledBy?.(row.id);
+    const owed = owedNotices(row, ref.collectionId, ref.list());
     const sendsNow = (notice: TaskNotice): boolean => {
       const heldFor = heldWhileRunning(row, notice);
       return heldFor !== undefined && released.has(heldFor);
@@ -158,12 +158,14 @@ export async function payBoardDebts(
       const times = noticeTimes(row, notice);
       if (times === undefined) continue;
       // Its age counts from its due time, or from the last time a busy session
-      // turned it away (FIX-2113), which is no failed delivery.
+      // turned it away, which is no failed delivery.
       if (tooOld(times.since)) {
         const detail = `it was still owed ${Math.round((now - times.since) / 1000)} s past its due time`;
         log("a notice past the maximum debt age was settled undeliverable", { taskId: row.id, ending: notice.ending });
         await ref.patchMetadata(row.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, now) });
         await options.onUndeliverable?.(ctx, row, notice, detail);
+        const session = ref.session ?? ctx.session.identity.id;
+        await raiseUndeliverable(ctx, { notice, task: row, boardId: ref.collectionId, session });
         continue;
       }
       // Sent again lately: that copy is taken to be on its way.
@@ -204,17 +206,16 @@ export async function payBoardDebts(
       }
     }
     if (row.cascadeOwed != null) owe(Math.max(row.cascadeOwed.due, now + NOTICE_DUE_MS));
-    // A held question's deadline, when the host set one (FIX-2133).
+    // A held question's deadline, when the host set one.
     const held = nextHoldDue(row);
     if (held !== undefined) owe(Math.max(held, now + NOTICE_DUE_MS));
     // A claimed row's lease: if its worker died, the lease lapses, and the
     // pass at its end reclaims the row.
-    if (row.status === "in_progress" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
+    if (options.leases !== false && row.status === "running" && row.leaseUntil != null && !isTerminalStatus(row.status)) owe(row.leaseUntil);
   }
   return { nextDue };
 }
 
-// FIX-2149.
 /**
  * The filing requests that notices on `rows` were last turned away for and
  * that no longer run: parked or ended. One read of those requests,
@@ -239,19 +240,6 @@ async function stoppedFilingRequests(ctx: BlockContext, ref: TaskCollectionRef, 
       error: (error as Error).message
     });
     return new Set();
-  }
-}
-
-// FIX-2078.
-/** Give each owed-notice marker that carries no due time (stored by an older version) one: `now`. */
-async function stampLegacyNotices(ref: TaskCollectionRef, now: number): Promise<void> {
-  for (const row of ref.list()) {
-    const stamped: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row.metadata ?? {})) {
-      if (!key.startsWith("noticeOwed:") || value === null || typeof value !== "object") continue;
-      if ((value as { due?: unknown }).due === undefined) stamped[key] = { ...(value as object), due: now };
-    }
-    if (Object.keys(stamped).length > 0) await ref.patchMetadata(row.id, stamped);
   }
 }
 
@@ -286,9 +274,8 @@ export async function settlePassWake(
   }
 }
 
-// FIX-2078.
 /**
- * The boards this flow hands rows out from, at this session's partition: every
+ * The boards this flow hands rows out from, this session's own: every
  * declared task collection with a delivery. What the plain
  * `onTaskSettled` entry pays on a wake. With `only`, just that ledger.
  */
@@ -306,14 +293,7 @@ export async function delegatingBoardsOf(
     if (only !== undefined && id !== only) continue;
     const collection = resolveResourceCollection(ctx, id);
     if (collection === undefined) continue;
-    const partitionBy = config.__taskCollection.partitionBy;
-    const ref = await getOrCreateTaskCollection({
-      ctx,
-      backing: "resource",
-      collectionId: id,
-      collection,
-      ...(partitionBy !== undefined ? { partition: await resolveTaskPartition(id, partitionBy, ctx) } : {})
-    });
+    const ref = await getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: id, collection });
     found.push({ ref, delivery: config.__taskCollection.delivery });
   }
   return found;

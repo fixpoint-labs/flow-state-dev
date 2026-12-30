@@ -113,7 +113,7 @@ export function defineTriageFlow(installation: WorkerInstallation) {
   cardinality: "collection",
   configSchema: workerConfigSchema().extend({ desk: z.string().default("front") }),
   resources: { ...installation.resources, ...workerMessagesResources },
-  request: { onStarted: loadWorker },
+  request: { hooks: { requestStarted: [loadWorker] } },
   internal: { actions: hearsMessages(installation, TRIAGE_KIND) },
   actions: { ...workerDoor,
     run: {

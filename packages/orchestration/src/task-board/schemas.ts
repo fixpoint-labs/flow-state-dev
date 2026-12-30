@@ -1,4 +1,3 @@
-// FIX-446.
 /**
  * Schemas for the Task Board pattern.
  *
@@ -41,7 +40,6 @@ export const taskBoardStateSchema: ZodTypeAny = z.object({
   tasks: tasksRecordSchema,
 });
 
-// FIX-477.
 /**
  * Per-worker (outer) sequencer state.
  *
@@ -61,7 +59,6 @@ export const taskBoardWorkerStateSchema = z.object({
   lastClaimed: transientSlot(z.boolean().default(false)),
 });
 
-// FIX-981; BP-030.
 /**
  * Worker-body sequencer state.
  *
@@ -80,12 +77,7 @@ export const taskBoardWorkerStateSchema = z.object({
  *
  * It replaced the separate `currentTaskId` / `currentAttempt` slots;
  * one ticket carries what two loose fields used to, and the target it is valid
- * for travels with it rather than being supplied by the call site. A
- * consequence, for the narrow case of a body state checkpointed under the old
- * shape and resumed under this one: `currentClaim` reads absent, so the
- * recorders write nothing and the task is recovered by the ordinary lease
- * reclaim. That is the containment-safe direction — the alternative is a
- * write-back that cannot prove which task it owns, which is the defect.
+ * for travels with it rather than being supplied by the call site.
  */
 export const taskBoardWorkerBodyStateSchema = z.object({
   currentClaim: transientSlot(taskClaimTicketSchema.optional()),
@@ -123,14 +115,6 @@ export type ClaimResult = {
   claimed: boolean;
   task?: Task;
 };
-
-/**
- * Worker input shape — one object with `TaskWorkerInput`, owned in
- * `../tasks/workers/types.ts` (the type is inferred from this schema).
- * Re-exported here so the existing
- * `@flow-state-dev/orchestration/task-board` import path stays put.
- */
-export { taskWorkerInputSchema } from "../tasks/workers/types";
 
 /**
  * Output of `checkBoard` — drives the worker's `loopBack` predicate.

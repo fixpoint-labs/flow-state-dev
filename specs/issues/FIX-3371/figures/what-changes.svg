@@ -1,0 +1,78 @@
+<svg viewBox="0 0 940 430" role="img" aria-label="Teammates with the Threads plugin. Left, unchanged: the main conversation, a reply on two topics with Copy and the plugin’s Open thread under it. Middle, from the plugin: the thread’s sheet, with the reply quoted and folded at the top, your message, the answer and its own composer. Right, from the plugin: the Threads tab with two open threads, one answering and one that needs you, and Closed folded under them. In the app the sheet covers the conversation."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .mine { fill:var(--surface); stroke:var(--code); stroke-width:1.6; }
+    .me   { fill:var(--accent-soft); }
+    .btn  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.2; }
+    .link { stroke:var(--code); stroke-width:1.6; fill:none; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="430"/>
+  <text class="t-lbl" x="16" y="26">MAIN CONVERSATION · UNCHANGED</text>
+  <text class="t-tag c-code" x="330" y="26">THE THREAD · PLUGIN SHEET</text>
+  <text class="t-tag c-code" x="674" y="26">THREADS TAB · PLUGIN</text>
+  <rect class="card" x="16" y="38" width="290" height="340" rx="5"/>
+  <rect class="mine" x="330" y="38" width="320" height="340" rx="5"/>
+  <rect class="mine" x="674" y="38" width="250" height="340" rx="5"/>
+  <rect class="me" x="120" y="54" width="170" height="30" rx="5"/>
+  <text class="t-b" x="132" y="74">Plan the launch, please</text>
+  <text class="t-b" x="32" y="112">Two things. The date: move it</text>
+  <text class="t-b" x="32" y="130">a week. The price: keep one</text>
+  <text class="t-b" x="32" y="148">plan until spring.</text>
+  <rect class="card" x="32" y="164" width="54" height="24" rx="5"/>
+  <text class="t-s" x="46" y="180">Copy</text>
+  <rect class="btn" x="94" y="164" width="98" height="24" rx="5"/>
+  <text class="t-s" x="108" y="180">Open thread</text>
+  <path class="link" d="M192 176 H322"/><path class="link" d="M316 171 L323 176 L316 181"/>
+  <rect class="me" x="150" y="212" width="140" height="30" rx="5"/>
+  <text class="t-b" x="162" y="232">Go with the price</text>
+  <text class="t-b" x="32" y="268">Done. One plan until spring.</text>
+  <rect class="ask" x="32" y="336" width="258" height="28" rx="5"/>
+  <text class="t-s" x="44" y="354">Message Chief of Staff…</text>
+  <rect class="ask" x="346" y="54" width="288" height="40" rx="5"/>
+  <text class="t-lbl" x="358" y="70">ABOUT THIS REPLY ▸</text>
+  <text class="t-s" x="358" y="86">Two things. The date: move it a week…</text>
+  <rect class="me" x="496" y="110" width="138" height="30" rx="5"/>
+  <text class="t-b" x="508" y="130">Why a week?</text>
+  <text class="t-b" x="346" y="166">The review ends on Friday, and</text>
+  <text class="t-b" x="346" y="184">printing needs three days.</text>
+  <rect class="ask" x="346" y="336" width="288" height="28" rx="5"/>
+  <text class="t-s" x="358" y="354">Message in this thread…</text>
+  <rect class="btn" x="690" y="54" width="218" height="50" rx="5"/>
+  <text class="t-b" x="702" y="75">Why a week?</text>
+  <text class="t-s" x="702" y="93">Answering</text>
+  <rect class="card" x="690" y="112" width="218" height="50" rx="5"/>
+  <text class="t-b" x="702" y="133">Who signs off the copy?</text>
+  <text class="t-s" x="702" y="151">Needs you</text>
+  <text class="t-s" x="692" y="190">▸ Closed · 3</text>
+  <text class="t-s" x="16" y="404">In the app the sheet opens over the main conversation. They are drawn side by side here to show both.</text>
+</svg>

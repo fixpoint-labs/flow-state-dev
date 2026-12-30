@@ -7,7 +7,7 @@ and two package READMEs. The new page's prose names the door's tool, so it is fi
 [Open-1](DECISIONS.md#open-1) is answered; the shape below assumes the recommended single tool
 and says so where it matters.
 
-> **Voice watch for this topic.** Introduce *seat*, *channel* and *capability* in plain terms on
+> **Voice watch for this topic.** Introduce *seat*, *channel* and *mixin* in plain terms on
 > first use — a reader arriving from a search for "how does my agent find things" may know none
 > of them. Resist "powerful" and "first-class" around a discovery feature; both are the house
 > tells. Keep em-dashes rare. And do not write the history: no reader needs to know that skills
@@ -108,7 +108,7 @@ policy then says how it is routed. `sidebar_label: Discovery`.
 > reader: it describes, for a browser, which resources a session exposes and what a UI is
 > permitted to do with them. It is fixed for a flow and is not what an agent calls at runtime.
 >
-> Discovery is also not installation. Choosing which capability and resource modules an app
+> Discovery is also not installation. Choosing which mixin and resource modules an app
 > *has* happens when the app is built and booted; discovery reports what is in scope for this
 > agent, now.
 
@@ -148,14 +148,14 @@ to "Session bootstrap" so the two pages do not both claim the phrase.
 
 ---
 
-## UPDATE · `packages/workforce/README.md` · the `createWorkforceCapability` entry
+## UPDATE · `packages/workforce/README.md` · the `createWorkforceMixin` entry
 
-> `createWorkforceCapability({ roster, inventory })` installs the seat and channel discovery
+> `createWorkforceMixin({ roster, inventory })` installs the seat and channel discovery
 > sources for a workforce, so an agent in this flow can ask what seats exist and which channels
 > are open.
 >
 > **Changed:** the `agents` option has been removed. Pass the declared roster and the inventory
-> keys instead; the capability reads both rather than taking a pre-built registry.
+> keys instead; the mixin reads both rather than taking a pre-built registry.
 
 ---
 

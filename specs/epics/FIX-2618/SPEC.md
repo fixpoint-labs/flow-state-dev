@@ -129,7 +129,7 @@ resources; the workforce kit needs both, so it comes last ([D2](DECISIONS.md#d2)
   every new one goes through a flow ([ER-4](DECISIONS.md#who-owns-what)).
 - **Session items, streams and the transcript.** A transcript belongs to one session; those
   routes keep their session address.
-- **Capabilities.** Still the unit a block uses. A kit carries them; it doesn't replace them.
+- **Mixins.** Still the unit a block uses. A kit carries them; it doesn't replace them.
 - **The push channel itself.** FIX-2367's bus, socket and `client.subscribe` are consumed as built.
 - **FIX-2471's webhook routing, FIX-1907's harness mode, FIX-2615's connectors.** Coordinated,
   not folded ([DECISIONS → seams](DECISIONS.md#coordination-seams)).
@@ -159,7 +159,7 @@ resources; the workforce kit needs both, so it comes last ([D2](DECISIONS.md#d2)
 | The default write flow and the client helpers (FIX-2624, [O3](DECISIONS.md#o3)) | `runBy`; the action route; the labs' hand-written pins flow and `listPins`; `resource-cas` | **Reuse:** a stock flow behind `runBy` on the existing action path, so no write route is added. It replaces the labs' pins flows; the helpers are `send` with field patches |
 | A session-free identity read (FIX-2624) | The principal resolver; FIX-2522's governing-flow check in route-auth | **Extends** that path: user and org resolve through the declaring flow's effective resolver (`pickPrincipalResolver`), never a host fallback or the body, query or headers. Not the push mint's: it falls back to the path's user id with no principal (`push-delivery.ts`) |
 | Ids on notices (FIX-2625) | FIX-2367's notice shape | **Extends** the notice with an optional field |
-| `defineKit` and slots (FIX-2626) | `defineCapability`, `defineFlow`, workforce's `createWorkerInstallation` | **Genuinely new.** A capability installs into a block and can't add flows or views; a kit holds only those existing pieces ([ER-5](DECISIONS.md#who-owns-what)). It lands in `core` and the engine, no new package. Its owned directory reuses workforce's walker, lifted, and the UI registry's scaffolding |
+| `defineKit` and slots (FIX-2626) | `defineMixin`, `defineFlow`, workforce's `createWorkerInstallation` | **Genuinely new.** A mixin installs into a block and can't add flows or views; a kit holds only those existing pieces ([ER-5](DECISIONS.md#who-owns-what)). It lands in `core` and the engine, no new package. Its owned directory reuses workforce's walker, lifted, and the UI registry's scaffolding |
 | One shared coding worker flow (FIX-2627) | claude-code-style's `harness-thread.mts`, teammates' `coder.ts`, `harness-manager` | **Reuse and merge:** two copies of the same routing become one |
 
 | The debt | |

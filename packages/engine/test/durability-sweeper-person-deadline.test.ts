@@ -25,6 +25,7 @@ function approval(id: string, expiresAt: number): SuspensionRecord {
     actionName: "submit",
     userId: "devuser",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "Publish?",
     status: "pending",
     blockInstanceId: "seq_1",

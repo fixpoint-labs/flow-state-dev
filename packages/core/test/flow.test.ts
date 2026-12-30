@@ -1,25 +1,58 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineCapability, defineFlow, generator, handler, sequencer } from "../src";
+import { defineMixin, defineFlow, generator, handler, sequencer } from "../src";
 import { defineResource } from "../src/types/resource";
 import { defineResourceCollection } from "../src/types/resource-collection";
 import { createMockContext, runForTest } from "./helpers";
 describe("defineFlow", () => {
-  // Definition-only instance options (FIX-1048); see `rejectDefinitionOnlyOptions`.
+  // A copy takes only `id`, `config` and `resources`; everything else is the
+  // definition's. See `rejectNonInstanceOptions`.
   //
   // Runtime assertions, because the guard under test is the runtime one: the
-  // `as any` below gets past the types to reach it. (`pnpm typecheck` compiles
-  // this file, so a type-level assertion here would be checked too.)
-  it.each(["webhooks", "schedules", "mcp"])(
-    "fails closed when definition-only %s is passed to flow instance options",
-    (option) => {
-      const flow = defineFlow({ kind: "instance-transport-override", actions: {} });
+  // `as any` below gets past the types to reach it, as a plain-JS caller would.
+  // A key that used to be an instance override must not be accepted and
+  // ignored, or the copy runs on the definition's value while looking configured.
+  it.each([
+    "kind",
+    "authentication",
+    "actions",
+    "session",
+    "request",
+    "user",
+    "org",
+    "tools",
+    "voice",
+    "tokenCounter",
+    "costEstimator",
+    "isolateUserState",
+    "isolateOrgState",
+    "ownerPin",
+    "webhooks",
+    "schedules",
+    "mcp"
+  ])("refuses %s on a copy, naming the key and sending it to the definition", (option) => {
+    const flow = defineFlow({ kind: "instance-option-refusal", actions: {} });
 
-      expect(() => flow({ [option]: {} } as any)).toThrow(
-        new RegExp(`instance options set "${option}", which is not an instance option`)
-      );
-    }
-  );
+    expect(() => flow({ [option]: {} } as any)).toThrow(
+      new RegExp(
+        `Flow "instance-option-refusal" instance options set "${option}", which is not an instance option\\. ` +
+          `A copy takes only "id", "config" and "resources"\\. Declare "${option}" on defineFlow\\(\\.\\.\\.\\) instead`
+      )
+    );
+  });
+
+  it("mints a copy from id, config and resources", () => {
+    const flow = defineFlow({
+      kind: "instance-option-allowed",
+      configSchema: z.object({ tone: z.string().default("plain") }),
+      actions: {}
+    });
+
+    const copy = flow({ id: "allowed-copy", config: { tone: "warm" }, resources: {} });
+
+    expect(copy.id).toBe("allowed-copy");
+    expect(copy.config).toEqual({ tone: "warm" });
+  });
 
   it("still applies a transport config declared on the flow definition", () => {
     const webhookHandler = handler({
@@ -47,7 +80,7 @@ describe("defineFlow", () => {
     expect(instance.webhooks?.stripe.on?.["invoice.paid"]).toBeDefined();
   });
 
-  it("returns callable flow type with defaults and merge-based overrides", () => {
+  it("returns a callable flow whose copies carry the definition", () => {
     const baseAction = handler({
       name: "base-action",
       inputSchema: z.object({ value: z.number() }),
@@ -64,32 +97,16 @@ describe("defineFlow", () => {
       }
     });
 
-    const custom = flow({
-      id: "demo-custom",
-      kind: "demo-custom-kind",
-      actions: {
-        extra: handler({
-            name: "extra-action",
-            inputSchema: z.object({ message: z.string() }),
-            execute: (input) => input.message
-          })
-      },
-      session: {
-        // @ts-expect-error — source gap FIX-2025: `session` is typed as the definition's config, so a `metadata` schema the runtime accepts is refused.
-        metadata: z.object({ traceId: z.string() })
-      }
-    });
+    const custom = flow({ id: "demo-custom" });
 
     expect(flow.kind).toBe("demo");
     expect(flow.requireUser).toBe(true);
 
     expect(custom.id).toBe("demo-custom");
-    expect(custom.kind).toBe("demo-custom-kind");
+    expect(custom.kind).toBe("demo");
     expect(custom.requireUser).toBe(true);
-    expect(Object.keys(custom.actions).sort()).toEqual(["extra", "run"]);
+    expect(Object.keys(custom.actions)).toEqual(["run"]);
     expect(custom.session?.stateSchema).toBeDefined();
-    // @ts-expect-error — FIX-2025, the same source gap: the instance type does not carry `metadata`.
-    expect(custom.session?.metadata).toBeDefined();
   });
 
   describe("instance cardinality", () => {
@@ -97,13 +114,11 @@ describe("defineFlow", () => {
       run: handler({ name: "noop", inputSchema: z.object({}), execute: () => "ok" })
     };
 
-    it("defaults a singleton's id to its effective kind and mirrors the policy", () => {
+    it("defaults a singleton's id to its kind and mirrors the policy", () => {
       const flow = defineFlow({ kind: "reports", actions });
       expect(flow.cardinality).toBe("singleton");
       expect(flow().id).toBe("reports");
       expect(flow().cardinality).toBe("singleton");
-      // An instance-side kind override derives the id from the effective kind.
-      expect(flow({ kind: "reports-eu" }).id).toBe("reports-eu");
       // A supplied id is kept for direct, unregistered execution (an eval label).
       expect(flow({ id: "eval" }).id).toBe("eval");
     });
@@ -133,7 +148,7 @@ describe("defineFlow", () => {
   it("allows requireUser: false on flows with no user-scope declarations", () => {
     const flow = defineFlow({
       kind: "system-only",
-      requireUser: false,
+      authentication: { requireUser: false },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -150,28 +165,33 @@ describe("defineFlow", () => {
     expect(instance.requireUser).toBe(false);
   });
 
-  it("authentication.requireUser overrides the top-level requireUser shorthand", () => {
-    const flow = defineFlow({
-      kind: "auth-overrides-top",
-      requireUser: true,
-      authentication: { requireUser: false },
-      actions: {
-        run: {
-          inputSchema: z.object({}),
-          block: handler({ name: "noop", execute: () => ({}) })
-        }
+  // One spelling: a flow that still sets the top-level field fails at build time
+  // instead of running on a user requirement nothing reads.
+  it("refuses a top-level requireUser on the definition and on a copy, naming authentication.requireUser", () => {
+    const actions = {
+      run: {
+        inputSchema: z.object({}),
+        block: handler({ name: "noop", execute: () => ({}) })
       }
-    });
-
-    expect(flow.requireUser).toBe(false);
-    expect(flow.authentication?.requireUser).toBe(false);
+    };
+    expect(() =>
+      defineFlow({
+        kind: "top-level-require-user",
+        actions,
+        ...({ requireUser: false } as Record<string, unknown>)
+      })
+    ).toThrow(/top-level "requireUser".*authentication: \{ requireUser \}/);
+    const flow = defineFlow({ kind: "copy-require-user", actions });
+    expect(() =>
+      flow({ requireUser: false } as unknown as Parameters<typeof flow>[0])
+    ).toThrow(/instance options set "requireUser".*"authentication: \{ requireUser \}" on defineFlow/);
   });
 
   it("rejects requireUser: false when user.stateSchema is declared", () => {
     expect(() =>
       defineFlow({
         kind: "user-state-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         user: { stateSchema: z.object({ pref: z.string() }) },
         actions: {
           run: {
@@ -191,7 +211,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "user-resource-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         actions: {
           run: {
             inputSchema: z.object({}),
@@ -216,7 +236,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "block-user-res-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         actions: {
           run: { inputSchema: z.any(), block }
         }
@@ -228,7 +248,7 @@ describe("defineFlow", () => {
     expect(() =>
       defineFlow({
         kind: "user-clientdata-with-no-user",
-        requireUser: false,
+        authentication: { requireUser: false },
         user: {
           client: { expose: ["displayName"] }
         },
@@ -242,193 +262,25 @@ describe("defineFlow", () => {
     ).toThrow(/user\.client/);
   });
 
-  it("wires flow-level tool defaults and lifecycle hooks into generator execution", async () => {
-    // Tools are compiled with `execute` wrappers that include retry and
-    // lifecycle hooks. The mock model simulates the AI SDK calling execute.
-    let attempts = 0;
-    const onToolStarted = vi.fn();
-    const onToolCompleted = vi.fn();
-    const onToolErrored = vi.fn();
-    const flakyTool = handler({
-      name: "flaky-tool",
-      execute: () => {
-        attempts += 1;
-        if (attempts === 1) {
-          throw new Error("flaky");
-        }
-
-        return { ok: true };
-      }
-    });
-
-    const runAction = generator({
-      name: "run-generator",
-      model: "test-model",
-      prompt: "test-prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [flakyTool]
-    });
+  // The defaults reach a tool call through the running request (see the engine's
+  // flow-tool-defaults test), so declaring them never replaces an entry's block.
+  it("keeps each entry's block as the author built it when the flow declares tool defaults", () => {
+    const block = generator({ name: "chat", model: "test-model", prompt: "p" }).connectOutput((text) => ({ text }));
 
     const flow = defineFlow({
-      kind: "tools-demo",
-      actions: {
-        run: {
-          inputSchema: z.object({ text: z.string() }),
-          block: runAction
-        }
-      },
-      tools: {
-        defaults: {
-          retry: {
-            maxAttempts: 2,
-            baseDelayMs: 0
-          }
-        },
-        onToolStarted,
-        onToolCompleted,
-        onToolErrored
-      }
-    });
+      kind: "tool-defaults-keep-blocks",
+      authentication: { defaultUserId: "system" },
+      tools: { defaults: { timeoutMs: 1000 } },
+      actions: { run: block },
+      internal: { actions: { fold: block } },
+      webhooks: { stripe: { on: { "invoice.paid": { block, input: () => ({}) } } } },
+      schedules: { static: { nightly: { cron: "7 3 * * *", block } } }
+    })();
 
-    const instance = flow();
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "test-model",
-        async generate(options: any) {
-          // Simulate AI SDK: call tool execute, then return final result.
-          // The execute wrapper includes retry (maxAttempts: 2).
-          if (options.tools?.length > 0) {
-            const tool = options.tools[0];
-            if (tool.execute) {
-              await tool.execute({ text: "hello" });
-            }
-          }
-          return {
-            structuredOutput: { ok: true }
-          };
-        }
-      })
-    });
-    await expect(runForTest(instance.actions.run.block, { text: "hello" }, ctx)).resolves.toEqual({
-      ok: true
-    });
-
-    // flaky tool fails once then succeeds on retry
-    expect(attempts).toBe(2);
-    expect(onToolStarted).toHaveBeenCalledTimes(1);
-    expect(onToolCompleted).toHaveBeenCalledTimes(1);
-    expect(onToolErrored).not.toHaveBeenCalled();
-  });
-
-  it("applies flow-level tools to a webhook handler block (action in webhook form)", async () => {
-    // A webhook binding is an action in webhook form, so a generator handler
-    // must receive the flow's `tools` config (here: the onToolStarted observer)
-    // exactly as a caller-action generator does. Without normalizing webhook
-    // blocks through withFlowTools, the observer would never fire.
-    const onToolStarted = vi.fn();
-    const okTool = handler({
-      name: "ok-tool",
-      inputSchema: z.object({ text: z.string() }),
-      execute: () => ({ ran: true })
-    });
-    const webhookGenerator = generator({
-      name: "webhook-generator",
-      model: "test-model",
-      prompt: "test-prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [okTool]
-    });
-
-    const flow = defineFlow({
-      kind: "wh-tools",
-      authentication: { defaultUserId: "system", requireUser: false },
-      actions: {},
-      tools: { onToolStarted },
-      webhooks: {
-        stripe: {
-          on: {
-            "invoice.paid": { block: webhookGenerator, input: () => ({}) }
-          }
-        }
-      }
-    });
-
-    const instance = flow({ id: "wh-tools" });
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "test-model",
-        async generate(options: any) {
-          if (options.tools?.length > 0 && options.tools[0].execute) {
-            await options.tools[0].execute({ text: "hi" });
-          }
-          return { structuredOutput: { ok: true } };
-        }
-      })
-    });
-
-    const webhookBlock = instance.webhooks!.stripe.on!["invoice.paid"]!.block;
-    await runForTest(webhookBlock, {}, ctx);
-    expect(onToolStarted).toHaveBeenCalledTimes(1);
-  });
-
-  it("allows instance tool hooks to override flow hooks", async () => {
-    const baseStarted = vi.fn();
-    const overrideStarted = vi.fn();
-    const okTool = handler({
-      name: "ok-tool",
-      execute: () => ({ ok: true })
-    });
-
-    const runAction = generator({
-      name: "override-hooks-generator",
-      model: "model",
-      prompt: "prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [okTool]
-    });
-
-    const flow = defineFlow({
-      kind: "hook-override",
-      actions: {
-        run: {
-          inputSchema: z.object({ text: z.string() }),
-          block: runAction
-        }
-      },
-      tools: {
-        onToolStarted: baseStarted
-      }
-    });
-
-    const instance = flow({
-      tools: {
-        onToolStarted: overrideStarted
-      }
-    });
-
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "model",
-        async generate(options: any) {
-          // Simulate AI SDK: call tool execute, then return final result.
-          if (options.tools?.length > 0) {
-            const tool = options.tools[0];
-            if (tool.execute) {
-              await tool.execute({ text: "hello" });
-            }
-          }
-          return {
-            structuredOutput: { ok: true }
-          };
-        }
-      })
-    });
-    await expect(runForTest(instance.actions.run.block, { text: "hello" }, ctx)).resolves.toEqual({
-      ok: true
-    });
-
-    expect(baseStarted).not.toHaveBeenCalled();
-    expect(overrideStarted).toHaveBeenCalledTimes(1);
+    expect(flow.actions.run.block).toBe(block);
+    expect(flow.internal!.actions.fold.block).toBe(block);
+    expect(flow.webhooks!.stripe.on!["invoice.paid"]!.block).toBe(block);
+    expect(flow.schedules!.static!.nightly.block).toBe(block);
   });
 
   describe("resource merging", () => {
@@ -691,17 +543,17 @@ describe("defineFlow", () => {
       });
     });
 
-    // A capability that contributes a control tool turns the generator's
+    // A mixin that contributes a control tool turns the generator's
     // `tools` into one async resolver. The authored array is still static,
     // so its tools' resources must still be collected.
-    it("collects resources from a static tool when a capability also contributes tools", () => {
+    it("collects resources from a static tool when a mixin also contributes tools", () => {
       const tool = handler({
         name: "tool-with-res",
         resources: { observations: observationsResource },
         execute: (v) => v
       });
       const control = handler({ name: "control", execute: (v) => v });
-      const cap = defineCapability({
+      const mixin = defineMixin({
         name: "control-bearing",
         presets: { withControls: { controlTools: [control] }, default: ["withControls"] }
       });
@@ -710,7 +562,7 @@ describe("defineFlow", () => {
         model: "mock-model",
         prompt: "p",
         tools: [tool],
-        uses: [cap]
+        uses: [mixin]
       });
 
       const flow = defineFlow({
@@ -751,37 +603,6 @@ describe("defineFlow", () => {
       expect(flow.resources).toEqual({
         observations: observationsResource
       });
-    });
-
-    // Flow-level `tools` rebuilds every generator from its built config, where
-    // `uses` has already turned `tools` into a resolver. The authored array has
-    // to survive that rebuild, for action and task entries alike.
-    it("collects resources from a static tool alongside uses when the flow declares tools", () => {
-      const tool = handler({
-        name: "tool-with-res",
-        resources: { observations: observationsResource },
-        execute: (v) => v
-      });
-      const chat = generator({
-        name: "chat",
-        model: "mock-model",
-        prompt: "p",
-        tools: [tool],
-        uses: [() => []]
-      });
-
-      const flow = defineFlow({
-        kind: "tool-res-with-flow-tools",
-        tools: { onToolStarted: () => {} },
-        actions: {
-          run: { inputSchema: z.any(), block: chat }
-        }
-      });
-
-      expect(flow.resources).toEqual({
-        observations: observationsResource
-      });
-      expect(flow.actions.run.block.staticTools).toEqual([tool]);
     });
 
     it("registers a block reachable both as a tool and as a sequencer step once", () => {
@@ -958,6 +779,57 @@ describe("defineFlow", () => {
       ).toThrow(/sharedToLineage/);
     });
 
+    // `ctx.resources.at` is the registry's own verb: a resource under that
+    // accessor would be shadowed by it and silently unreachable by property.
+    it("reserves the `at` accessor", () => {
+      const notes = defineResourceCollection({ pattern: "notes/*", scope: "session", stateSchema: z.object({}) });
+      expect(() => defineFlow({ kind: "reserved-at", actions: {}, resources: { at: notes } })({ id: "reserved-at" })).toThrow(
+        /Resource accessor "at" in flow "reserved-at" is reserved/
+      );
+    });
+
+    // `ctx.resources.acrossSessions()` is the registry's own verb too.
+    it("reserves the `acrossSessions` accessor", () => {
+      const notes = defineResourceCollection({ pattern: "notes/*", scope: "session", stateSchema: z.object({}) });
+      expect(() =>
+        defineFlow({ kind: "reserved-across", actions: {}, resources: { acrossSessions: notes } })({ id: "reserved-across" })
+      ).toThrow(/Resource accessor "acrossSessions" in flow "reserved-across" is reserved/);
+    });
+
+    // A key two wakeEntry collections both match would wake one of the two
+    // entries, picked by declaration order.
+    it("rejects two collections whose patterns overlap and name different wake entries", () => {
+      const entrySchema = z.object({});
+      const inbox = defineResourceCollection({ pattern: "inbox/*", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const deep = defineResourceCollection({ pattern: "inbox/**", scope: "session", stateSchema: entrySchema, wakeEntry: "deepChanged" });
+      const byTopic = defineResourceCollection({ pattern: "[topic]/x", scope: "session", stateSchema: entrySchema, wakeEntry: "topicChanged" });
+      const outbox = defineResourceCollection({ pattern: "outbox/*", scope: "session", stateSchema: entrySchema, wakeEntry: "outboxChanged" });
+      const sameEntry = defineResourceCollection({ pattern: "inbox/**", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const build = (resources: Record<string, unknown>) => () =>
+        defineFlow({ kind: "wake-overlap", actions: {}, resources: resources as never })({ id: "wake-overlap" });
+      expect(build({ inbox, deep })).toThrow(/"inbox" \(inbox\/\*\) and "deep" \(inbox\/\*\*\).*"inboxChanged".*"deepChanged"/);
+      // `inbox/x` matches both.
+      expect(build({ inbox, byTopic })).toThrow(/overlap/);
+      expect(build({ inbox, outbox })).not.toThrow();
+      expect(build({ inbox, sameEntry })).not.toThrow();
+    });
+
+    // A write at a single resource's key wakes the single's entry, so a waking
+    // collection matching that key with another entry would never be woken there.
+    it("rejects a waking single resource whose key a waking collection matches with a different entry", () => {
+      const entrySchema = z.object({});
+      const inbox = defineResourceCollection({ pattern: "inbox/*", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const pinned = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const pinnedSame = defineResource({ ref: "inbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "inboxChanged" });
+      const elsewhere = defineResource({ ref: "outbox/pinned", scope: "session", stateSchema: entrySchema, wakeEntry: "pinnedChanged" });
+      const build = (resources: Record<string, unknown>) => () =>
+        defineFlow({ kind: "wake-overlap-single", actions: {}, resources: resources as never })({ id: "wake-overlap-single" });
+      expect(build({ inbox, pinned })).toThrow(/"pinned" \(inbox\/pinned\) and "inbox" \(inbox\/\*\).*"pinnedChanged".*"inboxChanged"/);
+      expect(build({ pinned, inbox })).toThrow(/overlap/);
+      expect(build({ inbox, pinned: pinnedSame })).not.toThrow();
+      expect(build({ inbox, pinned: elsewhere })).not.toThrow();
+    });
+
     // FIX-1068: `defineResource` guards this too, but a resource can reach a
     // flow without passing through it, so the flow-build check has to stand on
     // its own — otherwise a user-scoped resource carrying the flag would build
@@ -995,7 +867,7 @@ describe("defineFlow", () => {
 
     // FIX-2623: `derived` is removed. A flow written for it is refused by
     // name at definition, at every scope, rather than its values silently
-    // never reaching the client (BP-030).
+    // never reaching the client (BP-034).
     it.each(["session", "user", "org"] as const)("refuses a %s.client.derived, naming views", (scope) => { // retired-name-refusal: the removed key, refused
       const legacy = { client: { derived: { greeting: () => "hi" } } } as never; // retired-name-refusal: the removed key, refused
       expect(() => defineFlow({ kind: `derived-${scope}`, actions: {}, [scope]: legacy })).toThrow(

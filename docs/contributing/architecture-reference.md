@@ -18,7 +18,7 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 - Stream model: item/content lifecycle; no part-envelope model → [Streaming](../architecture/streaming.md)
 - Request-stream cursor: `${requestId}:${sequence_number}`
 - Request-stream resume paths: both `Last-Event-ID` and `starting_after`
-- Session-stream cursor: the event's `at` (a server time), handed back as `?since=`; no sequence number → [Streaming](../architecture/streaming.md#session-stream)
+- Session-follow floor: the changes read's `at` (a server time), handed back as `?since=`; no sequence number → [Streaming](../architecture/streaming.md#following-a-session)
 - Generator provider boundary: Vercel AI SDK in Phase 1
 - `@flow-state-dev/client` required; `@flow-state-dev/react` wraps client (no transport logic)
 - Inbound transport contract: `InboundTransportAdapter`, `InboundRequestEnvelope`, `RequestRecord.source`
@@ -29,7 +29,7 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
   prefix to the Flow State router.
   → [MCP Server Adapter](../architecture/mcp-server.md)
 - MCP per-action session: `ActionMcpConfig.session?: string | { fromInput: string }` (`core`). Default (omitted) → stateless (fresh ephemeral session per `tools/call`). String = mint template (first `*` → random token, else appended); `{ fromInput }` = read the flow `sessionId` from that input field. The MCP adapter derives the dispatch `sessionId` from it (`deriveSessionId`). Flow session key, not protocol `Mcp-Session-Id`; principal still from `resolvePrincipal`. `fromInput` is caller-controlled → single-trusted-principal only until caller-supplied session keys are principal-namespaced (follow-up).
-- Action forms: every action shares `ActionCore` (handler `block` + execution policy). Caller-addressed = `ActionConfig` in `flow.actions`; event-addressed (webhook/scheduled) carries the core inline on its transport map and has no HTTP/MCP caller surface (no `internal` flag — the structural fact is the boundary); dispatched (`source: "task"` / `"internal"`) resolves `flow.task.actions` / `flow.internal.actions` by name. Resolution seam `resolveActionCore(flow, actionName, source, metadata)`: every source maps to a dispatch type (`dispatchTypeOf`) and `resolveEntry` reads that type's one map — a namespaced coordinate (`metadata.webhook` / `metadata.schedule.scheduleId`) gated on `source` (set only by adapters) for the event forms, the name for the rest — with **no fallback into `flow.actions` from any type**; an unresolved coordinate is refused by name. Dynamic schedules carry the core on `InboundRequestEnvelope.resolvedActionCore` (transient — not persisted, so durable dynamic schedules don't recover). Dispatched forms: `flow.internal.actions` and `flow.task.actions` (nested under `actions`; the flat spelling is refused) are reached only by a `dispatcher()` block, resolved by `resolveEntry(flow, type, name, coordinate?)` (`core/flow/resolve-entry.ts`) as one `(type, name)` lookup with **no fallback for any type**. `dispatcher()` is a handler sending through the factory-only `DISPATCH_SEAM`; `{ key }` mints/adopts a derived child (`dispatch` namespace), `{ id }` delivers into an existing same-flow same-principal session (with `state`, an absent id is first created there through the same birth and `createCheck` (`via: "dispatch"`) as a `{ key }` child; `create-refused` otherwise), is refused under an external dispatcher unless its job queue adapter supplies a shared lease backend (`JobQueueAdapter.leaseBackend`; then the delivery takes its place on the session's key before enqueue and the job carries it), and is dropped by the incarnation guard if that session was recreated between acceptance and run. `{ from: true }` is the same existing-session delivery, addressed at the seam-stamped sender (`readDispatchStamp` → `from.sessionId`); a request the runtime did not dispatch refuses `no-sender` (a caller-written stamp is not a sender). `settleParentTask` stays the board task's close and is not this path. **Cross-flow:** an `internal` address may carry `flowKind` (`task` may not — `dispatcher()` throws), making it `(type, target, flowKind)`; `defineFlow`'s walk skips it (it holds one flow's maps) and the seam resolves it against the host registry (`RequestHostConstructionInputs.resolveFlow`) — `flow-not-found` for an unregistered flow, `no-entry` for a registered one with no such entry, never a fallback to the sender's map. A cross-flow `{ key }` child takes the **target** flow's `flowKind` and `stateSchema` defaults, roots its **own** lineage (the lineage bucket has no flow in its key, so inheriting would share a `sharedToLineage` cell across flows), and frames the target kind into the child-key material (appended only when cross-flow, so same-flow ids are unchanged). The stamp gains `flowKind` / `flowId` (the resolved instance; addressing is by kind). Not a descendant for `isDescendantSession` → `livenessOf` does not answer for one. `concurrency` lives on `ActionCore` (every entry); the entry a `per-worker` or `{ key }` task dispatcher dispatches to defaults to `queue`. A `task` dispatcher sits in a task board's `workers` under an assignee (`workers: { implement: dispatcher({ type: "task", target, session }) }`); the board binds its id and claim gate (`createTaskGate`) onto the dispatch, and `defineFlow` puts `flow.task.actions[target]` behind that gate and refuses an entry block that declares `sessionStateSchema`. The child settles its task through `ctx.requestHost.settleParentTask` — no `claim` parameter; the fence ticket is re-minted from the task the gate verified.
+- Action forms: every action shares `ActionCore` (handler `block` + execution policy). Caller-addressed = `ActionConfig` in `flow.actions`; event-addressed (webhook/scheduled) carries the core inline on its transport map and has no HTTP/MCP caller surface (no `internal` flag — the structural fact is the boundary); dispatched (`source: "task"` / `"internal"`) resolves `flow.task.actions` / `flow.internal.actions` by name. Resolution seam: the engine's `resolveEntry(flow, actionName, source, metadata)` (`engine/execution/resolve-entry.ts`) maps every source to a dispatch type (`dispatchTypeOf`) and core's `resolveEntry` reads that type's one map — a namespaced coordinate (`metadata.webhook` / `metadata.schedule.scheduleId`) gated on `source` (set only by adapters) for the event forms, the name for the rest — with **no fallback into `flow.actions` from any type**; an unresolved coordinate is refused by name. Dynamic schedules carry the core on `InboundRequestEnvelope.resolvedActionCore` (transient — not persisted, so durable dynamic schedules don't recover). Dispatched forms: `flow.internal.actions` and `flow.task.actions` (nested under `actions`; the flat spelling is refused) are reached only by a `dispatcher()` block, resolved by `resolveEntry(flow, type, name, coordinate?)` (`core/flow/resolve-entry.ts`) as one `(type, name)` lookup with **no fallback for any type**. `dispatcher()` is a handler sending through the factory-only `DISPATCH_SEAM`; `{ key }` mints/adopts a derived child (`dispatch` namespace), `{ id }` delivers into an existing same-flow same-principal session (with `state`, an absent id is first created there through the same birth and `createCheck` (`via: "dispatch"`) as a `{ key }` child; `create-refused` otherwise), is refused under an external dispatcher unless its job queue adapter supplies a shared lease backend (`JobQueueAdapter.leaseBackend`; then the delivery takes its place on the session's key before enqueue and the job carries it), and is dropped by the incarnation guard if that session was recreated between acceptance and run. `{ from: true }` is the same existing-session delivery, addressed at the seam-stamped sender (`readDispatchStamp` → `from.sessionId`); a request the runtime did not dispatch refuses `no-sender` (a caller-written stamp is not a sender). `settleParentTask` stays the board task's close and is not this path. **Cross-flow:** an `internal` address may carry `flowKind` (`task` may not — `dispatcher()` throws), making it `(type, target, flowKind)`; `defineFlow`'s walk skips it (it holds one flow's maps) and the seam resolves it against the host registry (`RequestHostConstructionInputs.resolveFlow`) — `flow-not-found` for an unregistered flow, `no-entry` for a registered one with no such entry, never a fallback to the sender's map. A cross-flow `{ key }` child takes the **target** flow's `flowKind` and `stateSchema` defaults, roots its **own** lineage (the lineage bucket has no flow in its key, so inheriting would share a `sharedToLineage` cell across flows), and frames the target kind into the child-key material (appended only when cross-flow, so same-flow ids are unchanged). The stamp gains `flowKind` / `flowId` (the resolved instance; addressing is by kind). Not a descendant for `isDescendantSession` → `livenessOf` does not answer for one. `concurrency` lives on `ActionCore` (every entry); the entry a `per-worker` or `{ key }` task dispatcher dispatches to defaults to `queue`. A `task` dispatcher sits in a task board's `workers` under an assignee (`workers: { implement: dispatcher({ type: "task", target, session }) }`); the board binds its id and claim gate (`createTaskGate`) onto the dispatch, and `defineFlow` puts `flow.task.actions[target]` behind that gate and refuses an entry block that declares `sessionStateSchema`. The child settles its task through `ctx.requestHost.settleParentTask` — no `claim` parameter; the fence ticket is re-minted from the task the gate verified.
 - Public re-entry: `isPublicReentryAllowed(source, additionalSources?)` (`engine/routes/public-reentry.ts`) is an **allow-list** — `http` / `mcp` / `scheduled` — routed through by retry, continue and resume via `isRequestPublicReentryAllowed`, which also refuses a request in a schedule's session and a dynamic schedule's fire (its handler isn't stored). Anything else gets the not-found shape. Replaces the three per-route webhook deny-lists, which admitted any source nobody named. A host extends it for its own out-of-tree transports with the `publicReentrySources` option on `createFlowState` / `createFlowApiRouter` (carried on `RuntimeConfig`); `webhook`, `task` and `internal` are never openable and `assertPublicReentrySources` throws at router construction if one is named.
   → [Action Forms](../architecture/action-forms.md)
 - Scheduled actions: `schedules` config on `defineFlow` (`static` map + dynamic `resolve` hook). `ScheduleConfig = ActionCore & { cron; input?; principal?; ... }` — carries `block` inline (no `action: string`); `defineScheduleBinding` helper. Dynamic resolver via `createResourceCollectionScheduleResolver({ collection, blocks })` maps a persisted `kind` discriminator → block (`defineScheduleCollection` schema field renamed `action` → `kind`). Dispatch route `POST /api/flows/:kind/schedules/:scheduleId/dispatch`.
@@ -92,32 +92,35 @@ Conflict rule: more specific reference wins (e.g. `docs/architecture/streaming.m
 
 → [Streaming](../architecture/streaming.md)
 
-## Block interception (internal-only)
+## Block interception
 
-- There is **no** block-middleware system — no `middleware:` on
-  `createFlowApiRouter`, `defineFlow`, or `BlockConfig`, no `Middleware`
-  export, and no internal composition seam. The public contract was retracted
-  and the dormant internal seam removed with it (zero consumers).
-- Framework-internal interception flows through `InternalExecutionSeams`
-  (`interceptBlockInput` / `interceptBlockOutput` / `interceptNormalizedError`
-  / `onGeneratorLifecycle` / `onActionLifecycle`).
-- App authors use lifecycle hooks, `.tap()`, capabilities, the trace system, or
-  `errorCapture` instead. See
-  [`../architecture/internal-execution-seams.md`](../architecture/internal-execution-seams.md).
+- There is **no** block-middleware system: no `middleware:` on
+  `createFlowApiRouter`, `defineFlow`, or `BlockConfig`, and no `Middleware`
+  export. There is no framework-internal interception seam either: the
+  execution seams were deleted with no consumer outside engine tests, and
+  `executeBlock` refuses `internalSeams` by name.
+- No tool observers: `tools.onToolStarted` / `onToolCompleted` /
+  `onToolErrored` are refused by name.
+- App authors use hooks, `.tap()`, mixins, the trace system, or
+  `errorCapture` instead.
 
-→ [Internal Execution Seams](../architecture/internal-execution-seams.md)
+→ [Hooks](../architecture/hooks.md)
 
 ## Lifecycle Hooks
 
-| Hook | When |
-|------|------|
-| `onStarted` | Request begins |
-| `onCompleted` | Terminal success only |
-| `onErrored` | Terminal failure only |
-| `onFinished` | Always |
-| `onStepErrored` | Non-terminal step/work visibility |
+Lifecycle points are hooks, each filled with an ordered list of blocks:
 
-→ [Execution and Errors](../architecture/execution-and-errors.md)
+| Point | Filled through | When | A fill's failure |
+|------|------|------|------|
+| `requestStarted` | `request.hooks` | Request begins | Fails the request |
+| `actionErrored` | an entry's `hooks` | Terminal failure only | Reported, next fill runs |
+| `requestFinished` | `request.hooks` | Always | Reported, next fill runs |
+| `blockCompleted` | a block's `hooks` | The block returned | Fails the block |
+| `blockErrored` | a block's `hooks` | The block threw (never a suspension) | Reported, next fill runs |
+
+The old `on*` fields are refused by name.
+
+→ [Hooks](../architecture/hooks.md) · [Execution and Errors](../architecture/execution-and-errors.md)
 
 ## Package Boundaries
 

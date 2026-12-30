@@ -1,0 +1,8 @@
+{
+  "name": "goal-team-app",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs"
+  }
+}

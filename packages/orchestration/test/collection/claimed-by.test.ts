@@ -6,8 +6,8 @@
  *
  * 1. **Lifecycle.** Stamped inside the claim write, cleared wherever the claim
  *    ends, and deliberately KEPT across a park — a parked row keeps the
- *    coordinate of the request that will resume it. Absent on a legacy row, and
- *    nothing infers from absence (BP-030).
+ *    coordinate of the request that will resume it. Absent on a row never
+ *    claimed, and nothing infers from absence.
  * 2. **It never reaches a client.** Schema membership is itself a publication:
  *    the factory spreads the whole post-mutation row into a `task-change`
  *    data item and the delegation board marks that stream client-visible.
@@ -155,7 +155,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
 
     await collection.fail(task.id, "boom");
 
-    expect(collection.get(task.id)?.status).toBe("errored");
+    expect(collection.get(task.id)?.status).toBe("failed");
     expect(collection.get(task.id)?.claimedBy).toBeUndefined();
   });
 
@@ -167,7 +167,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
     await collection.fail(task.id, "transient");
 
     // Re-pended, so no attempt holds it — and therefore no coordinate.
-    expect(collection.get(task.id)?.status).toBe("pending");
+    expect(collection.get(task.id)?.status).toBe("queued");
     expect(collection.get(task.id)?.claimedBy).toBeUndefined();
   });
 
@@ -191,7 +191,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
     const count = await collection.reclaim(9_999_999);
 
     expect(count).toBe(1);
-    expect(collection.get(task.id)?.status).toBe("pending");
+    expect(collection.get(task.id)?.status).toBe("queued");
     expect(collection.get(task.id)?.claimedBy).toBeUndefined();
   });
 
@@ -219,7 +219,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
     expect(await collection.release(task.id)).toMatchObject({ outcome: "declined", reason: "started" });
 
     // Nothing moved, and neither field was stranded onto a pending row.
-    expect(collection.get(task.id)?.status).toBe("in_progress");
+    expect(collection.get(task.id)?.status).toBe("running");
     expect(collection.get(task.id)?.claimedBy).toEqual({
       sessionId: "sess_42",
       requestId: "req_88",
@@ -234,7 +234,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
 
     expect(await collection.release(task.id)).toEqual({ outcome: "recorded" });
 
-    expect(collection.get(task.id)?.status).toBe("pending");
+    expect(collection.get(task.id)?.status).toBe("queued");
     expect(collection.get(task.id)?.claimedBy).toBeUndefined();
     expect(collection.get(task.id)?.leaseUntil).toBeUndefined();
   });
@@ -247,7 +247,7 @@ describe.each(backings)("claimedBy — %s", (_name, makeBacking) => {
  * when we have one" silently keeps whatever was already there — paired with a
  * fresh attempt and a fresh lease, which is a row that points at the previous
  * execution while claiming to be a new one. Absent is a documented state
- * readers handle (BP-030); stale-but-present is not, and reads as current.
+ * readers handle; stale-but-present is not, and reads as current.
  *
  * Asserted against `applyClaimToTask` directly because both backings route
  * their claim write through it, and because the guarantee being checked is
@@ -261,7 +261,7 @@ describe("claimedBy — a claim never inherits the previous coordinate", () => {
     return {
       id: "t1",
       goal: "do a thing",
-      status: "pending",
+      status: "queued",
       attempts: 1,
       claimedBy: STALE,
       createdAt: 1,
@@ -274,7 +274,7 @@ describe("claimedBy — a claim never inherits the previous coordinate", () => {
 
     expect(claimed.claimedBy).toBeUndefined();
     // The rest of the claim still happened — this is not a refusal.
-    expect(claimed.status).toBe("in_progress");
+    expect(claimed.status).toBe("running");
     expect(claimed.attempts).toBe(2);
     expect(claimed.leaseUntil).toBe(35_000);
   });
@@ -317,20 +317,19 @@ describe("claimedBy — a claim never inherits the previous coordinate", () => {
     });
 
     return collection.claim("worker-1").then((claimed) => {
-      expect(claimed?.status).toBe("in_progress");
+      expect(claimed?.status).toBe("running");
       expect(claimed?.claimedBy).toBeUndefined();
     });
   });
 });
 
-describe("claimedBy — legacy rows (BP-030)", () => {
-  it("round-trips a row persisted before the upgrade as absent", () => {
-    // No `claimedBy` key at all — the shape an older writer persisted, and the
-    // shape a mixed-version normalize leaves behind.
+describe("claimedBy — a row never claimed", () => {
+  it("round-trips a row with no coordinate as absent", () => {
+    // No `claimedBy` key at all.
     const legacy = {
       id: "t1",
       goal: "do a thing",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 1,
       updatedAt: 1,
@@ -346,7 +345,7 @@ describe("claimedBy — legacy rows (BP-030)", () => {
     const result = taskSchema.safeParse({
       id: "t1",
       goal: "do a thing",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 1,
       updatedAt: 1,
@@ -362,7 +361,7 @@ describe("claimedBy — the emission boundary (the leak this PR must not ship)",
     const task = {
       id: "t1",
       goal: "do a thing",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 1,
       updatedAt: 2,
@@ -378,7 +377,7 @@ describe("claimedBy — the emission boundary (the leak this PR must not ship)",
     expect(emitted).toEqual({
       id: "t1",
       goal: "do a thing",
-      status: "in_progress",
+      status: "running",
       attempts: 1,
       createdAt: 1,
       updatedAt: 2,
@@ -451,7 +450,7 @@ describe("claimedBy — the emission boundary (the leak this PR must not ship)",
     expect(claimEvent).toBeDefined();
     expect(claimEvent?.value?.task).not.toHaveProperty("claimedBy");
     // ...and the envelope is still whole, which FIX-1011 relies on.
-    expect(claimEvent?.value?.task?.status).toBe("in_progress");
+    expect(claimEvent?.value?.task?.status).toBe("running");
     expect(claimEvent?.value?.task?.attempts).toBe(1);
     expect(claimEvent?.value?.task?.goal).toBe("do a thing");
 

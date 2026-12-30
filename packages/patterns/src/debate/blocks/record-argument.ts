@@ -37,7 +37,7 @@ export function createRecordArgument(opts: {
       const current = ctx.resources.transcript.state;
       await ctx.resources.transcript.setState({
         entries: [
-          ...(current.entries ?? []),
+          ...current.entries,
           { round, agentName: opts.agentName, stance: opts.stance, text },
         ],
       });
@@ -63,7 +63,7 @@ export function createRecordArgument(opts: {
       ctx.emit.data(
         "debate-turn",
         { round, agentName: opts.agentName, stance: opts.stance, text },
-        { key: `turn-${round}-${opts.agentName}-${(current.entries?.length ?? 0)}`, itemVisibility: { client: true, history: false } },
+        { key: `turn-${round}-${opts.agentName}-${current.entries.length}`, itemVisibility: { client: true, history: false } },
       );
     },
   });

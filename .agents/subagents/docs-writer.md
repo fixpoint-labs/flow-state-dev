@@ -37,7 +37,7 @@ surrounding design argument.
   subject.
 - Existing docs pages, for placement, voice, and cross-links.
 - Package `README` API sections.
-- The thing running: `fsdev run`, the docs site, a kitchen-sink flow.
+- The thing running: `fsdev run`, the docs site, a testbed flow.
 - The owning spec's docs line (`SPEC.md` → *What changes*), as your brief carries it. It names
   the reader-facing destinations that change and carries no rationale, which is why it's allowed.
 - An older spec set's `DOCS.md` reader-facing draft and target operations, when one exists. It is

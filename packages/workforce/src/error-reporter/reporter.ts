@@ -15,7 +15,11 @@
  * await reporter.bind(host);
  * ```
  */
-import { PROJECT_STATE_KEY, WORKER_ID_STATE_KEY, TASK_ID_STATE_KEY } from "../workers/keys";
+import { filingProjectOf } from "../conversation-board/filing-session";
+import {
+  WORKER_ID_STATE_KEY,
+  TASK_ID_STATE_KEY
+} from "../workers/keys";
 import { COMMENT_ENTRY, LINE_ENTRY, REPORT_ENTRY, REPORTS_ENTRY, REPORT_SESSION_PREFIX } from "./flow";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY, INTAKE_SESSION_ID } from "./keys";
 import type { ErrorHistoryRecord, HistoryRequest } from "./history-view";
@@ -124,7 +128,7 @@ export interface ErrorReporterOptions {
   readonly filter?: (event: FinalFailureEvent) => boolean;
   /** Values no report may hold, beside the environment's keys and the operator's MCP keys. */
   readonly secrets?: () => readonly string[];
-  /** Links for an occurrence (a devtool trace, a Shift Manager page), by label. */
+  /** Links for an occurrence (a devtool trace, an app page), by label. */
   readonly links?: (ids: OccurrenceIds) => Record<string, string>;
   /**
    * The link that opens a report's Inbox item, built from the report's own
@@ -440,9 +444,9 @@ export function createErrorReporter(options: ErrorReporterOptions): ErrorReporte
             .map((s) => ({ id: s.id, flowKind: s.flowKind, state: s.state, summary: s.summary }))
         };
       }
-      // The project the failing session is linked to, never the tracker's.
+      // The project the failing session works in, never the tracker's.
       const failing = sessions.find((s) => (s as ReporterSessionFacts).id === latest?.sessionId) as ReporterSessionFacts | undefined;
-      const project = failing?.state?.[PROJECT_STATE_KEY];
+      const project = filingProjectOf(failing?.state);
       return {
         report: {
           id: row.id,

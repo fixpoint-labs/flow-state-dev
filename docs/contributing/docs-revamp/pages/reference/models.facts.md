@@ -1,7 +1,7 @@
 # Fact sheet: Models (R-21, reference, `reference/models`)
 
 Pass 1. Cites only: existing user docs (`apps/docs/**`), the exported surface and its doc comments, tests, `goals/`,
-and one example (`labs/teammates`). No spec was read. The rows other pages' depth passes moved here (the `→ R-21` lines
+and one example (`packages/teammates`). No spec was read. The rows other pages' depth passes moved here (the `→ R-21` lines
 in the `*.record.md` files) are checked in section 1; every one is carried, corrected or named as dropped.
 
 Marks: **[run]** I ran it in this pass with a throwaway vitest file (an in-memory resolver over `MockLanguageModelV3`),
@@ -25,8 +25,8 @@ Abbreviations (all under `/home/user/flow-state-dev/`):
 | `tm` | `packages/core/src/types/model.ts` |
 | `gen` | `packages/core/src/blocks/generator.ts` |
 | `evb` | `packages/core/src/blocks/evaluator.ts` |
-| `cmg` | `packages/core/src/capability/merge.ts` |
-| `cpt` | `packages/core/src/capability/types.ts` |
+| `cmg` | `packages/core/src/mixin/merge.ts` |
+| `cpt` | `packages/core/src/mixin/types.ts` |
 | `uie` | `packages/core/src/errors/unresolved-intent-error.ts` |
 | `dep` | `packages/core/src/helpers/deprecation.ts` |
 | `crg` | `packages/core/src/utility/cascading-router-gate.ts` |
@@ -35,11 +35,11 @@ Abbreviations (all under `/home/user/flow-state-dev/`):
 | `cfs` | `packages/engine/src/flowstate/createFlowState.ts` |
 | `fst` | `packages/engine/src/flowstate/types.ts` |
 | `cth` | `packages/engine/src/transports/host/createInboundTransportHost.ts` |
-| `mo` | `packages/fsdev/src/model-override.ts` |
+| `mo` | `packages/core/src/models/force-model-resolver.ts` |
 | `mdoc` | `apps/docs/docs/fundamentals/models.md` |
 | `cdoc` | `apps/docs/docs/advanced/custom-model-resolver.md` |
 | `idoc` | `apps/docs/docs/streaming/items.md` |
-| `tmm` | `labs/teammates/host.mts`, `labs/teammates/fsdev.config.mts` |
+| `tmm` | `packages/teammates/host.mts`, `packages/teammates/fsdev.config.mts` |
 
 Tests, all under `packages/core/test/models/`: `create-model-resolver-intents.test.ts` (`t-int`),
 `create-model-resolver-env-overrides.test.ts` (`t-env`), `create-model-resolver-intent-defaults.test.ts` (`t-def`),
@@ -71,7 +71,7 @@ Each row is a claim. Verdict, then where it appears in section 2 onward.
 | 5 | models: `selectModel`, `preferProvider` reorders before key checks | **Carried.** | 4.5 |
 | 6 | models: provider keys and gateways table; `FSDEV_INTENT_<NAME>` per environment | **Carried.** | 6, 7 |
 | 7 | models: what is recorded, `model.actual` and `model.requested`, and what `requested` holds for an intent | **Carried, extended.** `requested` also holds the default model string when an intent fell through. **[run]** | 9 |
-| 8 | models: where a model is set (generator forms, evaluator one model, capability generator-only, block wins) | **Carried.** | 4 |
+| 8 | models: where a model is set (generator forms, evaluator one model, mixin generator-only, block wins) | **Carried.** | 4 |
 | 9 | utility-blocks: `intent/utility` mapped by the app; unmapped falls to `defaultModel` | **Carried.** | 2.12, 3.3 |
 | 10 | worker-md: `intent/chat` as the worker `model` default, resolver maps it | **Carried.** | 2.12 |
 | 11 | cli: model override goes through the configured resolver, not evaluator strings, not queue background work | **Carried.** | 7.6 |
@@ -168,7 +168,7 @@ Nothing is dropped outright. Row 18's prompt-capture half and row 3's final clau
 - a `GeneratorModel` instance: used as it is, with no resolver and no fallback;
 - anything else: throws `Generator "<name>" model must resolve to a model id string, string array, or GeneratorModel instance`.
 
-4.3 A generator with no `model` of its own and none from a capability throws when the block is built: `Generator "<name>" requires a model. Set one on the block or via a capability that contributes `model`.` (`gen:2908-2912`). **[read]**
+4.3 A generator with no `model` of its own and none from a mixin throws when the block is built: `Generator "<name>" requires a model. Set one on the block or via a mixin that contributes `model`.` (`gen:2908-2912`). **[read]**
 
 4.4 **Array vs intent when a provider is unusable.** An intent drops candidates that do not resolve (3.4). An array does not: each string is resolved immediately, in order, when the generator resolves its model (`gen:750-755`), so one string whose provider has no key, no package and no gateway throws from `ctx.resolveModel` before any model is called, even when an earlier entry would have answered. **[read]** (nothing pins it; the throw is the same as `resolver("<s>")` throwing, which `t-int:285` pins.)
 
@@ -192,9 +192,9 @@ Nothing is dropped outright. Row 18's prompt-capture half and row 3's final clau
 
 **[read]**; `packages/core/test/evaluator.test.ts` covers the refusals (pass 5 should confirm the exact strings by running). Resolution is in section 10.
 
-### 4.8 Capabilities
+### 4.8 Mixins
 
-A capability can set `model`, `providerOptions` and `caching` in a preset (`cpt:143-147`). They are generator-only. A capability used by any other block kind throws at merge: `Capability "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` (the same for `providerOptions` and `caching`) (`cmg:607-632`). Among several capabilities the last one wins (`cmg:607-614`, `acc.model = surface.model`); the block's own setting wins over any capability (`gen:2905-2926`: only filled `=== undefined`). **[read]**; the evaluator's `uses` doc says capabilities "cannot supply an evaluator's model, tools or context" (`evb:387-390`).
+A mixin can set `model`, `providerOptions` and `caching` in a preset (`cpt:143-147`). They are generator-only. A mixin used by any other block kind throws at merge: `Mixin "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` (the same for `providerOptions` and `caching`) (`cmg:607-632`). Among several mixins the last one wins (`cmg:607-614`, `acc.model = surface.model`); the block's own setting wins over any mixin (`gen:2905-2926`: only filled `=== undefined`). **[read]**; the evaluator's `uses` doc says mixins "cannot supply an evaluator's model, tools or context" (`evb:387-390`).
 
 ---
 
@@ -295,7 +295,7 @@ The error is thrown when the string is resolved (when `resolver("<s>")` is calle
 - Each variable replaces, it does not precede: `FSDEV_INTENT_<NAME>` makes the intent's list a one-element list `[value]`, so the in-code list is never tried; `FSDEV_DEFAULT_MODEL` replaces `defaultModel`, so the in-code default is never tried (`applyOverrides`, `cmr:647-667`). **[read]** An intent resolves from its (possibly replaced) list, then the (possibly replaced) default, the fall-through 3.3. A block's literal string skips both.
 - `intentDefaults` stay attached to the intent name: an override replaces the list only, and a provider key block for a provider that does not win is dropped (8.4). **[test]** `t-env:278`.
 - Each applied override logs once per process in development: `[flow-state-dev] Intent "<name>" overridden by FSDEV_INTENT_<NAME>; resolves to "<model>".` and `[flow-state-dev] defaultModel overridden by FSDEV_DEFAULT_MODEL; resolves to "<model>".` Silenced by `NODE_ENV=production` and by `FSD_QUIET_WARNINGS=1`; the override still applies. The once-per-process key is the variable name, so two resolvers with the same override log once. `cmr:701-713`; `dep:19-40`. **[test]** `t-env:305-430`.
-- **`fsdev` flag `--model <id>`** (`-m`) forces every generator that runs in the command's process onto one model id, replacing whatever the generator asked for, including an intent: the forced id goes through the app's resolver, so its gateways and providers apply (`mo:15-28`; `fsdev run`/`chat`: `run.ts:482-488`, `chat.ts:234-242`). It does not touch evaluator model strings (their resolution goes to the base resolver unchanged, `mo:20-26`, **[test]** `fsdev/test/model-override.test.ts`). `fsdev dev` with an `fsdev.config.*` exits 2 with `--model can't be combined with fsdev.config.*; the config builds the router with its own resolver. Set the model in the config, or pass --no-config.` (`dev.ts:325-331`). Without a config, a bare default resolver is wrapped.
+- **`fsdev` flag `--model <id>`** (`-m`) forces every generator that runs in the command's process onto one model id, replacing whatever the generator asked for, including an intent: the forced id goes through the app's resolver, so its gateways and providers apply (`mo:15-28`; `fsdev run`/`chat`: `run.ts:482-488`, `chat.ts:234-242`). It does not touch evaluator model strings (their resolution goes to the base resolver unchanged, `mo:20-26`, **[test]** `core/test/force-model-resolver.test.ts`). `fsdev dev` with an `fsdev.config.*` exits 2 with `--model can't be combined with fsdev.config.*; the config builds the router with its own resolver. Set the model in the config, or pass --no-config.` (`dev.ts:325-331`). Without a config, a bare default resolver is wrapped.
 - The override does not reach background work handed to a queue. At the dispatch that loses it, the host logs at warn level: `[flow-state] the model override on this run does NOT apply to background work dispatched to a queue: request "<id>" (flow "<kind>") will run under the worker's own model configuration, not the override. Generators in this process still use it.` `cth:779-787`. **[read]**
 
 7.7 Answer to the lookup "How do you override an intent per environment?": set `FSDEV_INTENT_<NAME>` (one model string) in that environment, or `FSDEV_DEFAULT_MODEL` for the fall-through; the intent must be declared in the app's `intents`. `fsdev --model` is the per-command form.
@@ -360,7 +360,7 @@ The error is thrown when the string is resolved (when `resolver("<s>")` is calle
 
 ## 10. Evaluation models
 
-10.1 A model for an `evaluator` block must be able to evaluate, which is a separate capability from generating (`evb:1-22`). A provider or gateway exposes it as `evaluationModel(id)`; the core `EvaluationModel` type is described as what that call returns (`types/evaluation.ts`). A resolver returns it through `resolveEvaluationModel`. **[read]**
+10.1 A model for an `evaluator` block must be able to evaluate, which is a separate mixin from generating (`evb:1-22`). A provider or gateway exposes it as `evaluationModel(id)`; the core `EvaluationModel` type is described as what that call returns (`types/evaluation.ts`). A resolver returns it through `resolveEvaluationModel`. **[read]**
 
 10.2 A string is resolved through the app's resolver (`resolveModelString`, `evb:215-238`), at first execution: `ctx.resolveModel.resolveEvaluationModel`. If the resolver has no such method: `Evaluator "<name>": cannot resolve model string "<s>": the app's model resolver has no resolveEvaluationModel hook. Add resolveEvaluationModel to the resolver, or pass an evaluation model instance.` The framework does not substitute its own resolver. If the hook returns something that cannot evaluate: `Evaluator "<name>": the model resolver returned a model for "<s>" that cannot evaluate.` An evaluation model **instance** never consults the resolver. **[read]**; `create-model-resolver-evaluation.test.ts` covers the built-in hook.
 
@@ -395,7 +395,7 @@ The AI SDK's global default provider is never consulted (`cmr:1214-1215`; `t-eva
 
 11.3 Usage counters: the generator's usage carries `cacheCreationInputTokens` (tokens written to the cache) and `cacheReadInputTokens` (tokens read), when the provider reports them (`tm:83-97`; `cam:84-123`, from Anthropic's `providerMetadata.anthropic` first, then the SDK's own fields). On the trace row they appear as `modelUsage.cacheCreationTokens` and `cacheReadTokens` (`ct:265-273`). **[read]** The type comments say a cache write bills at about 1.25 times the input rate and a read at about 0.1 (`tm:88-95`); that is provider pricing and not asserted by code. **[doc]** The existing page says the DevTool's token usage panel shows the same numbers per call and aggregated per session; not checked.
 
-11.4 `caching` can be set by a capability preset (4.8).
+11.4 `caching` can be set by a mixin preset (4.8).
 
 11.5 Precedence with `providerOptions` (8.4): set-if-absent semantics, so caching never overwrites an option the intent default or the generator set (`cch:116-130`; `cam:458-462`).
 
@@ -405,7 +405,7 @@ The AI SDK's global default provider is never consulted (`cmr:1214-1215`; `t-eva
 
 12.1 `providerOptions` on a generator is `Record<string, unknown>` or a function `(input, ctx) => Record<string, unknown> | undefined` (`gen:634,291-293`). It is passed to the AI SDK request untouched (`cam:455-457`), keyed by provider name; the framework does not validate or translate the contents. **[read]**
 
-12.2 Provider-specific settings are the AI SDK's: the existing page shows Anthropic `thinking: { budgetTokens }`, OpenAI `reasoningEffort` (the AI SDK key under `providerOptions.openai`; `capability-block-integration.test.ts:717`), Google `thinkingConfig: { thinkingBudget }` and says the names "occasionally shift". The Anthropic `thinking` shape (`t-def:85`, `fallback-model.test.ts:440`) and OpenAI `reasoningEffort` (`capability-block-integration.test.ts:717,730`) appear in tests; **[doc]** for Google; the page should link the AI SDK rather than list them.
+12.2 Provider-specific settings are the AI SDK's: the existing page shows Anthropic `thinking: { budgetTokens }`, OpenAI `reasoningEffort` (the AI SDK key under `providerOptions.openai`; `mixin-block-integration.test.ts:717`), Google `thinkingConfig: { thinkingBudget }` and says the names "occasionally shift". The Anthropic `thinking` shape (`t-def:85`, `fallback-model.test.ts:440`) and OpenAI `reasoningEffort` (`mixin-block-integration.test.ts:717,730`) appear in tests; **[doc]** for Google; the page should link the AI SDK rather than list them.
 
 12.3 Reasoning output streams as `reasoning` items with no configuration: the adapter turns the SDK's `reasoning-delta` parts into `reasoning_delta` chunks (`cam:981-985`) and the generator emits them as `reasoning` items (`ct:482-486`; `gen:2316`), each stamped with the model identity (9.3). **[read]**
 

@@ -1,8 +1,8 @@
 /**
  * The server the `read-on-request` goal crashes and starts again: a local
  * server on an on-disk SQLite store, over HTTP, hosting one chat twice.
- * `with-capability` taps `recordAttachments` and installs
- * `attachmentsCapability` on its generator; `without-capability` is the same
+ * `with-mixin` taps `recordAttachments` and installs
+ * `attachmentsMixin` on its generator; `without-mixin` is the same
  * chat with neither. Both read a history window of three turns.
  *
  * The model is scripted, and it is the provider seam: it records each call's
@@ -21,7 +21,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { defineFlow, generator, sequencer } from "@flow-state-dev/core";
-import { attachmentsCapability, recordAttachments } from "@flow-state-dev/core/attachments";
+import { attachmentsMixin, recordAttachments } from "@flow-state-dev/core/attachments";
 import type { GeneratorModel, LLMMessage } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
@@ -70,13 +70,13 @@ const scripted = ((modelId: string) =>
   }) as unknown as GeneratorModel) as ((modelId: string) => GeneratorModel) & { resolveId: (id: string) => string };
 scripted.resolveId = (id) => id;
 
-const chat = (kind: string, withCapability: boolean) => {
+const chat = (kind: string, withMixin: boolean) => {
   const answer = generator({
     name: "answer",
     model: "anthropic/scripted",
     prompt: "You answer questions about the person's documents.",
     history: { limit: { turns: 3 } },
-    ...(withCapability ? { uses: [attachmentsCapability] } : {}),
+    ...(withMixin ? { uses: [attachmentsMixin] } : {}),
     user: (value: { message: string }) => value.message,
   });
   return defineFlow({
@@ -85,7 +85,7 @@ const chat = (kind: string, withCapability: boolean) => {
       send: {
         inputSchema: input,
         userMessage: (i: { message: string }) => i.message,
-        block: withCapability
+        block: withMixin
           ? sequencer({ name: "chat", inputSchema: input }).tap(recordAttachments).step(answer)
           : sequencer({ name: "chat", inputSchema: input }).step(answer),
       },
@@ -94,7 +94,7 @@ const chat = (kind: string, withCapability: boolean) => {
 };
 
 const flowState = createFlowState({
-  flows: [chat("with-capability", true), chat("without-capability", false)],
+  flows: [chat("with-mixin", true), chat("without-mixin", false)],
   stores: { default: { primary: sqliteStores({ filename: process.env.GOAL_DB! }) } },
   modelResolver: scripted,
   resolvePrincipal: (context: { request?: Request }) => {

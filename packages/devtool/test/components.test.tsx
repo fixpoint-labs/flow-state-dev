@@ -243,7 +243,7 @@ describe("RequestSeparator (crash-recovery Continue action)", () => {
   });
 
   // A dynamic schedule's handler core is carried only on its original
-  // dispatch envelope — `resolveActionCore` can only re-resolve a static
+  // dispatch envelope — the engine's `resolveEntry` can only re-resolve a static
   // schedule (`flow.schedules.static`) on recovery, so `/continue` can't
   // re-enter it. Gate the client-side action the same way as the webhook
   // source check just above.

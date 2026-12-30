@@ -12,7 +12,7 @@
 | **saved user data before this release** | One cell, read in every org | Starts empty in every org: nothing reads the old cell, and nothing copies it ([epic D9](../../epics/FIX-1786/DECISIONS.md#d9)) |
 | **sends a request with no org** | Refused since FIX-1442 | Still refused, never the cross-org cell |
 
-Hired workers already keep a user's data per org ([FIX-1538](../FIX-1538/SPEC.md)). This does it
+Hired workers already keep a user's data per org ([FIX-1538](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1538/SPEC.md)). This does it
 for every flow, so the epic can make workers and private projects user data without leaking them
 between orgs ([epic ER-3](../../epics/FIX-1786/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)).
 

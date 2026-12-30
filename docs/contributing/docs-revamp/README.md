@@ -24,7 +24,8 @@ process.
 They describe Workforce, the harnesses and Claude Code as kits an app installs:
 
 ```ts
-kits: [workforce({ directory: "./workforce" }), harnesses({ workspace }), claudeCode()]
+kits: [workforce(), harnesses({ workspace }), claudeCode()],
+folders: { scopes: [{ path: ".", scope: "folder" }], trusted: (root) => root === "." },
 ```
 
 Those kit factories are specified and not built. Before a page moves under `apps/docs/`, reconcile
@@ -32,7 +33,8 @@ these against what shipped:
 
 - The `kits: [...]` snippets in `what-flow-state-is.md` and `workers.md`, and each kit's config keys.
   The specs disagree on whether `workforce(...)` needs a model (`model` in `docs/architecture/kits.md`,
-  `agent: { model }` in the FIX-2627 spec); the pages show `directory` alone.
+  `agent: { model }` in the FIX-2627 spec); the pages show `workforce()` alone. `directory` is gone
+  (FIX-3172): an app names the folder that holds `workforce/` once, in `createFlowState({ folders })`.
 - `harnesses({ workspace: { root, sourceRepo, baseRef } })` from `@flow-state-dev/harness-manager/kit`:
   the page shows a `{ root, sourceRepo, baseRef }` object, which no longer exists (a host is built with `localRepoWorkspaceHost`); the kit specs give `{ root, repositories, setup }`,
   `{ root, source, setup }` or a workspace host. Reconcile the keys.

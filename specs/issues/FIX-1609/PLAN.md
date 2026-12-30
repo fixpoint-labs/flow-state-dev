@@ -79,7 +79,7 @@ Everything else is yours, including the event types and the client export.
 | No `live`: no connection, no reads | D1, BR-18 |
 | The loop is bounded and dies with its connection | BR-14. A leaked loop is a cost nobody sees |
 | Leave the latest request and `isStreaming` alone | BR-19. Resume and the composer depend on them |
-| Don't touch Workforce's channel flow, agent worker or post capability | FIX-1610 owns them, in parallel |
+| Don't touch Workforce's channel flow, agent worker or post mixin | FIX-1610 owns them, in parallel |
 | No timer, poll or remount in kitchen-sink | The anti-game; the fix epic D4 rejected |
 | Authorize through route-auth, as the snapshot | BP-031 |
 

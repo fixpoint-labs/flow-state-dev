@@ -115,7 +115,7 @@ describe("liveness gate", () => {
     if (!verdict.enabled) {
       expect(verdict.reason).toBe("registry-not-shared");
       // The refusal has to be legible to an operator who never wrote a
-      // capability — an unexplained missing verb reads as a bug.
+      // mixin — an unexplained missing verb reads as a bug.
       expect(verdict.detail).toMatch(/shared/i);
     }
   });

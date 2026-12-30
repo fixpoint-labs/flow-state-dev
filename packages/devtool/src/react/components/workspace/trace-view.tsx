@@ -13,6 +13,7 @@ import { useDebug } from "../../context/debug-context";
 import { useTraceLookup } from "../../context/trace-context";
 import { isInternalBlockValue } from "../shared/block-value-view";
 import { EmptyState } from "../shared/empty-state";
+import { BlockNodeDetail, ItemDetailContent } from "../detail/item-detail";
 import { cn, errorSummary } from "../../lib/utils";
 
 type TraceViewProps = {
@@ -100,6 +101,7 @@ export function TraceView({ requestGroups }: TraceViewProps) {
     (node: TraceNode): boolean => {
       if (!selectedItemId) return false;
       const search = (n: TraceNode): boolean => {
+        if (n.id === selectedItemId) return true;
         if (n.item?.id === selectedItemId) return true;
         if (n.traceItem?.id === selectedItemId) return true;
         return n.children.some(search);
@@ -317,7 +319,7 @@ function TimelineBar({
 }
 
 // Types that are always cosmetic in the tree — their payloads show up in
-// the block detail sidebar (or other surfaces). Hidden from the trace
+// the block detail (or other surfaces). Hidden from the trace
 // tree unless the user flips "Show trace items" on.
 const HIDDEN_TRACE_ITEM_TYPES = new Set([
   "state_snapshot",
@@ -350,7 +352,7 @@ function TraceNodeView({
   traceItemsVisible: boolean;
   timeline?: TimelineWindow;
 }) {
-  const { selectedItemId, selectItem, selectedBlockNode, selectBlock } = useSelection();
+  const { selectedItemId, selectItem, selectedBlockNode, selectBlock, clearSelection } = useSelection();
   const { isDebugMode } = useDebug();
   const isExpanded = shouldExpand(node, parentRequestExpanded);
   // Children actually rendered — filter out hidden trace item rows unless
@@ -428,24 +430,38 @@ function TraceNodeView({
         ? errorSummary(node.traceItem.error?.details)
         : undefined;
 
-    // Chevron toggles expansion; clicking the row body selects the block.
-    // Keeping these separate means you can inspect a block without
-    // collapsing its child list.
+    // Chevron toggles the child list; the row body toggles the block's own
+    // detail, opened directly beneath the row. Keeping these separate means you
+    // can inspect a block without collapsing its child list. The detail follows
+    // the single selection, so one block's detail is open at a time.
     const handleChevronClick = (event: React.MouseEvent) => {
       event.stopPropagation();
       toggleNode(node.id, isExpanded);
     };
-    const handleRowClick = () => selectBlock(node);
+    const toggleDetail = () => (isBlockSelected ? clearSelection() : selectBlock(node));
+    const handleRowKeyDown = (event: React.KeyboardEvent) => {
+      // Keys on the chevron belong to the chevron.
+      if (event.target !== event.currentTarget) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggleDetail();
+    };
+    const detailId = `trace-detail-${node.id}`;
 
     return (
       <div>
         {/* The row and its in/out preview are one target: hover, selection and click cover both. */}
         <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={isBlockSelected}
+          aria-controls={detailId}
           className={cn(
-            "cursor-pointer hover:bg-fs-ink/5",
+            "cursor-pointer hover:bg-fs-ink/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fs-blue/40",
             isBlockSelected && "bg-fs-blue/8 shadow-[inset_2px_0_0_var(--fs-blue)]",
           )}
-          onClick={handleRowClick}
+          onClick={toggleDetail}
+          onKeyDown={handleRowKeyDown}
         >
         <div className={cn(ROW_GRID, "min-h-7 w-full text-left")}>
           <div className="flex min-w-0 items-center gap-1.5 self-stretch">
@@ -538,6 +554,7 @@ function TraceNodeView({
         </div>
         <BlockIOPreview node={node} depth={depth} />
         </div>
+        {isBlockSelected && <InlineBlockDetail id={detailId} node={node} depth={depth} />}
         {isExpanded &&
           visibleChildren.map((child) => (
             <TraceNodeView
@@ -563,25 +580,41 @@ function TraceNodeView({
     const item = node.item;
     const isSelected = selectedItemId === item.id;
     const preview = getItemPreview(item);
+    // Same toggle as a block row: the detail opens directly beneath, one at a time.
+    const toggleDetail = () => (isSelected ? clearSelection() : selectItem(item.id, item));
+    const handleRowKeyDown = (event: React.KeyboardEvent) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggleDetail();
+    };
+    const detailId = `trace-detail-${node.id}`;
 
     return (
-      <button
-        className={cn(
-          ROW_GRID,
-          "min-h-6 w-full text-left hover:bg-fs-ink/5",
-          isSelected && "bg-fs-blue/8 shadow-[inset_2px_0_0_var(--fs-blue)]",
-        )}
-        onClick={() => selectItem(item.id, item)}
-      >
-        <span className="flex min-w-0 items-center gap-1.5 self-stretch">
-          <IndentGuides depth={depth} />
-          <Minus className="h-2.5 w-3.5 shrink-0 text-fs-ink5" />
-          <span className="font-fs-mono text-[11px] text-fs-ink3 truncate flex-1">{preview}</span>
-          <span className="font-fs-mono text-[10px] text-fs-ink4 shrink-0">{item.type}</span>
-        </span>
-        <span />
-        <span />
-      </button>
+      <div>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={isSelected}
+          aria-controls={detailId}
+          className={cn(
+            ROW_GRID,
+            "min-h-6 w-full cursor-pointer text-left hover:bg-fs-ink/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fs-blue/40",
+            isSelected && "bg-fs-blue/8 shadow-[inset_2px_0_0_var(--fs-blue)]",
+          )}
+          onClick={toggleDetail}
+          onKeyDown={handleRowKeyDown}
+        >
+          <span className="flex min-w-0 items-center gap-1.5 self-stretch">
+            <IndentGuides depth={depth} />
+            <Minus className="h-2.5 w-3.5 shrink-0 text-fs-ink5" />
+            <span className="font-fs-mono text-[11px] text-fs-ink3 truncate flex-1">{preview}</span>
+            <span className="font-fs-mono text-[10px] text-fs-ink4 shrink-0">{item.type}</span>
+          </span>
+          <span />
+          <span />
+        </div>
+        {isSelected && <InlineItemDetail id={detailId} item={item} depth={depth} />}
+      </div>
     );
   }
 
@@ -615,6 +648,43 @@ function TraceDividerView({ item, depth }: { item: DevtoolItem; depth: number })
         {label}
       </span>
       <div className="h-px flex-1 bg-fs-ink/20" />
+    </div>
+  );
+}
+
+/**
+ * A block's full detail, opened under its row and indented to the row's depth.
+ * Renders the live node (not the selection's snapshot), so a block still
+ * running keeps updating. Bounded height: long JSON scrolls inside it rather
+ * than pushing the rest of the tree a screen away.
+ */
+function InlineBlockDetail({ id, node, depth }: { id: string; node: TraceNode; depth: number }) {
+  // Aligns with the block name column, like the in/out preview.
+  return (
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 76}>
+      <BlockNodeDetail node={node} />
+    </InlineTraceDetail>
+  );
+}
+
+/**
+ * An item's full detail, opened under its row like a block's. Renders the live
+ * item from the tree, so a row still streaming keeps updating.
+ */
+function InlineItemDetail({ id, item, depth }: { id: string; item: DevtoolItem; depth: number }) {
+  // Aligns with the item's preview text: row padding + indent + glyph and gap.
+  return (
+    <InlineTraceDetail id={id} paddingLeft={depth * 16 + 30}>
+      <ItemDetailContent item={item} />
+    </InlineTraceDetail>
+  );
+}
+
+/** The shell both inline details share: indented, bounded height, selectable text. */
+function InlineTraceDetail({ id, paddingLeft, children }: { id: string; paddingLeft: number; children: React.ReactNode }) {
+  return (
+    <div id={id} className="pb-2.5 pr-[18px] pt-1 select-text" style={{ paddingLeft: `${paddingLeft}px` }}>
+      <div className="max-h-[28rem] overflow-auto">{children}</div>
     </div>
   );
 }
@@ -723,7 +793,7 @@ function getItemPreview(item: DevtoolItem): string {
       return "";
     }
     case "block_trace":
-      return item.blockName + (item.toolCall ? ` → ${item.toolCall.callId}` : "");
+      return item.blockName;
     case "reasoning": {
       const rText = item.summary
         .map((c) => ("text" in c ? (c as { text: string }).text : ""))

@@ -1,5 +1,132 @@
 # @flow-state-dev/react
 
+## 0.8.0
+
+### Minor Changes
+
+- 14787c5: `useClient` is on `@flow-state-dev/react` (FIX-3412): the client a component's hooks already call through, for a call no hook covers. It moved from `@flow-state-dev/react/internal`, with no alias left there.
+
+### Patch Changes
+
+- e3bfe8e: A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
+
+  - **The loop check.** Each time a chain of worker messages with no user in between fills a window of 6, the next `sendMessage` call (plain or `wait: true`) first asks a cheap model whether those 6 messages make progress: new information, a decision, a question or a result. Progress, and the workers go on. No progress, and the chain pauses: that send and every later one in the chain is refused `paused: …` until the user writes. A check that fails or answers nothing usable lets the send go. Each verdict and its one-line reason is kept on the chain's record and logged as `[workforce] loop check`. A `publish` never runs the check, but a chain it paused refuses it too.
+  - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
+  - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
+  - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+  - **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
+
+  Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/client@0.7.1
+  - @flow-state-dev/contracts@0.6.1
+
+## 0.7.0
+
+### Minor Changes
+
+- 6a33d3f: Following a session no longer holds a connection per session (FIX-3078). A notice on the client's one push socket wakes a short read of what changed, so a page that follows any number of sessions holds the socket and nothing else. Before, each followed session held its own stream, and a browser's six connections per host ran out at six sessions: later feeds and every other read on the page waited.
+
+  - **Breaking: the session stream is gone.** `GET /api/flows/sessions/:sessionId/stream` and `client.sessions.stream` are removed, with the `SessionStreamEvent` types (`SessionItemEvent`, `SessionRunsChangedEvent`, `SessionPingEvent`, `SessionEventBase`) from `contracts` and `core`, and `SessionStreamOptions`, `SessionSSECallbacks` and `SessionStreamHandle` from `client`. The engine's `createSessionStreamConformanceTests` and `sessionStreamReads` (`@flow-state-dev/engine/testing`) are now `createSessionChangesConformanceTests` and `sessionChangesReads`.
+  - **New: the changes read.** `GET /api/flows/sessions/:sessionId/changes`, called as `client.sessions.changes(sessionId, { since, sessionCreatedAt, itemTypes, openRuns, cursor, signal })`, answers `SessionChanges`: the finished items kept since `since`, the session's unfinished runs, the server time to hand back as the next `since`, and a `cursor` when the open runs are more than a page (`SESSION_RUNS_PAGE`, 50). It resumes by time, with a few seconds of overlap, so a caller dedupes by request id and item id. `sessionFeed`, `useSessionFeed` and `useSession(id, { live: true })` make these reads for you.
+  - **New: push coverage.** `client.subscribe` and `client.live` take `onCoverage`, called with a `PushCoverage`: `covered`, `lost` (push covered the topics and stopped), or `unavailable` (this host has no push, as on Next and Vercel).
+  - **Feeds of one session share one follow.** On one client object, every `sessionFeed` and `useSessionFeed` of a session shares one follow, whatever its `itemTypes`; each still reads its own history. Both now have `retry()`, for a feed that gave up (`stopped`, or `lapsed` for long): it starts the follow over, and the history of every feed that shares it.
+  - **`reconnecting` means more.** A feed says `reconnecting` while push has stopped covering its session and its timer reads still land, so what it shows is at most a few seconds behind. Before, it said `reconnecting` only while its stream reconnected. On a host without push, a feed is `live` once its first read lands.
+  - Shift Manager follows its sessions the same way: one connection per tab, however many sessions are open.
+
+  Docs: packages/contracts/README.md (`SessionChanges`, `SESSION_RUNS_PAGE`, as `core` re-exports them). apps/docs/docs pages that describe the session stream or `client.sessions.stream` (what the browser sees on the wire, the client reference's sessions section, live updates) become the changes read and the push socket. packages/client/README.md (`sessions.stream` → `sessions.changes`, `onCoverage`, `retry()`) and packages/react/README.md (`useSessionFeed` sharing and `retry`).
+
+### Patch Changes
+
+- 73aa85a: A screen can keep a whole user or org collection current without re-reading every entry, and can read one newest-first, one page at a time (FIX-2845). Shift Manager's message log shows the newest messages first and loads older ones as you scroll.
+
+  Docs: apps/docs/docs/shift-manager/overview.md (the message log), apps/docs/docs/resources/client-access.md (`useResource` on a user or org collection: `all` and `newest`).
+
+- 20c2c80: `useJumpToLatest` accepts optional `gapAboveLine` for feeds with a floating header above the scroll area (FIX-2360).
+- 4380b06: `useSession` fixes two edge cases in how it reads a session (FIX-2508).
+
+  - A state change that arrives while `refresh({ items: false })` is waiting on its detail read, after its state read answered and before the first full read lands, is no longer lost. An `increment` in that window used to be dropped from the state the view showed.
+  - When the latest-request read fails and the hook holds no earlier record, the request the view shows last now reads its own status, so `followedRequest` is no longer stuck at `null`. With `live`, it is read again until it has ended, as when the latest-request read names another request.
+
+  Docs: none; behaviour now matches what `followedRequest` and `refresh({ items: false })` already describe.
+
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [73b98c3]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [07a0422]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/client@0.7.0
+  - @flow-state-dev/contracts@0.6.0
+
 ## 0.6.0
 
 ### Minor Changes

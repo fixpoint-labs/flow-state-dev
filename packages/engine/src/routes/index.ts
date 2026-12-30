@@ -18,8 +18,3 @@ export {
   parseFlowRoute,
   type ParsedFlowRoute
 } from "./parseFlowRoute";
-// FIX-1662.
-/**
- * The built-in sources the public retry / continue / resume routes re-enter.
- * Exported so a client's own copy can be pinned to it.
- */

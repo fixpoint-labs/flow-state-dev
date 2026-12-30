@@ -6,6 +6,7 @@
 import { handler, router, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import {
+  attemptOpen,
   renderSteers,
   runningTaskOf,
   takeRunningSteers,
@@ -24,10 +25,10 @@ import {
 import { z, type ZodTypeAny } from "zod";
 import { STEER_TURN_ENTRY } from "./board-entries";
 import { startOwedSteerTurn } from "./steer-turn-start";
-import { conversationLedgerResources, ledgerAboveOf } from "./ledger";
+import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
 import { AFTER_REPLY_CONCURRENCY } from "./task-settled";
-import { sessionTaskOf } from "./task-entry";
+import { sessionTaskOf } from "./birth-state-board";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import { markEntryPiece } from "../worker-roles";
 
@@ -43,10 +44,10 @@ const STEERED_AFTER_ANSWER =
  * it; else the latest open one, still waiting to start. `undefined` outside
  * a task session, and once every task in the chain has finished.
  */
-async function sessionOpenTask(ctx: BlockContext): Promise<{ ledger: TaskCollectionRef; row: Task } | undefined> {
+export async function sessionOpenTask(ctx: BlockContext): Promise<{ ledger: TaskCollectionRef; row: Task } | undefined> {
   const taskId = sessionTaskOf(ctx);
   if (taskId === undefined) return undefined;
-  const ledger = await ledgerAboveOf(ctx);
+  const ledger = await ledgerFromBirthState(ctx);
   if (ledger === undefined) return undefined;
   const open = (ledger.list() as Task[]).filter((task) => (task.followUpOf ?? task.id) === taskId && !isTerminalStatus(task.status));
   if (open.length === 0) return undefined;
@@ -62,7 +63,7 @@ async function sessionOpenTask(ctx: BlockContext): Promise<{ ledger: TaskCollect
  * board to read, where nothing says the task ended.
  */
 export async function sessionTaskChainEnded(ctx: BlockContext): Promise<boolean> {
-  if (sessionTaskOf(ctx) === undefined || (await ledgerAboveOf(ctx)) === undefined) return false;
+  if (sessionTaskOf(ctx) === undefined || (await ledgerFromBirthState(ctx)) === undefined) return false;
   return (await sessionOpenTask(ctx)) === undefined;
 }
 
@@ -95,7 +96,7 @@ const steerSessionTask = handler({
     const row = open.ledger.get(open.row.id);
     // In this session already: the turn runs on this flow. A line that answered
     // the task's last open question owes it its turn too (FIX-2133).
-    if (row?.keptOpenBy === "steer" || row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
+    if (row?.turnOwed === true) await startOwedSteerTurn(ctx, row);
     return { steered: open.row.id };
   }
 });
@@ -141,7 +142,7 @@ export type SteerTurnEntryOptions = {
 /**
  * The internal entry for the turn a late steer is owed (D2). Spread it as
  * `internal: { actions: { onTaskSteered: steerTurnEntry({ ... }) } }`
- * on every flow whose `work` entry is a `workerTaskEntry`, with the same
+ * on every flow whose `onTaskReceived` entry is a `workerTaskEntry`, with the same
  * `turn` or `block`.
  *
  * A `turn` is handed the steers as its message; a `block` is handed the task
@@ -161,12 +162,12 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
     resources: { ...conversationLedgerResources },
     execute: async (_input, ctx): Promise<Taken> => {
       // Admitted, the claim is stamped and names the row; otherwise there is nothing to run.
-      const running = await runningTaskOf(ledgerAboveOf, ctx);
+      const running = await runningTaskOf(ledgerFromBirthState, ctx);
       if (running === undefined) return SKIP;
       // Shown in the session as it takes them, as a model call's take shows
       // them (FIX-2113): the turn's own message isn't kept, so a later turn
       // here (the notice of the work the task filed) reads them only there.
-      const steers = await takeRunningSteers(running, `turn:${ctx.request.identity.id}`, ctx);
+      const steers = await takeRunningSteers(running, `turn:${ctx.request.identity.id}`, ctx.request.identity.id, ctx);
       if (steers.length === 0) return SKIP;
       return { steers, taskId: running.row.id };
     }
@@ -180,7 +181,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
     execute: async (value, ctx) => {
       const taken = value as Exclude<Taken, { skip: true }>;
       if (options.turn !== undefined) return { message: renderSteers(taken.steers, STEERED_AFTER_ANSWER) };
-      const running = await runningTaskOf(ledgerAboveOf, ctx);
+      const running = await runningTaskOf(ledgerFromBirthState, ctx);
       if (running === undefined) throw new Error(`"${name}" lost the claim it was admitted with before its block ran.`);
       const { claim, ledger } = running;
       const row = ledger.get(taken.taskId) ?? running.row;
@@ -188,7 +189,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
         ...(await packWorkerInput(row, ledger)),
         claim: {
           collectionId: claim.collectionId,
-          ...(claim.partition === undefined ? {} : { partition: claim.partition }),
+          ...(claim.session === undefined ? {} : { session: claim.session }),
           ...(claim.incarnationId === undefined ? {} : { incarnationId: claim.incarnationId })
         }
       };
@@ -206,10 +207,10 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
     resources: { ...conversationLedgerResources },
     execute: async (_input, ctx) => {
       await afterTaskCheck(ctx, async () => {
-        const ledger = await ledgerAboveOf(ctx);
+        const ledger = await ledgerFromBirthState(ctx);
         const sessionId = ctx.session.identity.id;
-        const row = ledger?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
-        if (row?.keptOpenBy === "steer" || row?.turnOwed === true) return;
+        const row = ledger?.list({ status: ["queued", "running", "waiting"] }).find((task) => task.run?.sessionId === sessionId && attemptOpen(task));
+        if (row?.turnOwed === true) return;
         const wakes = requestHostOf(ctx)?.wakes;
         const read = await wakes?.read(STEER_TURN_ENTRY);
         if (wakes !== undefined && read !== undefined) await wakes.settle(STEER_TURN_ENTRY, read, null);
@@ -220,12 +221,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
   return markEntryPiece({
     inputSchema: z.object({}).passthrough(),
     block: sequencer({ name, inputSchema: z.unknown() })
-      // One turn of a task at a time in its session (FIX-2113): while another
-      // request here waits on a step of its own plan, the admission admits
-      // nothing, so the take finds no task and this runs nothing, leaving the
-      // wake. That request's end checks the task, and owes this turn again for
-      // a steer it didn't take.
-      .tap(admitOwnTask(`${name}-admission`, true, { unlessAnotherTurnWaits: true }))
+      .tap(admitOwnTask(`${name}-admission`, true))
       // The steer lines and the reply are the admitted task's: a board steer never passes the door's stamp.
       .tap(markAdmittedTask(`${name}-mark-task`))
       .step(take as BlockDefinition<any, any>)

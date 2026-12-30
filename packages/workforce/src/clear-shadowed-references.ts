@@ -1,4 +1,3 @@
-// BP-030.
 /**
  * The `references/` migration — find and clear the stored rows that shadow a
  * reference's file, for a document that was written while it still lived under
@@ -16,8 +15,7 @@
  * So for a tree that has ever been written to, moving the file does not make
  * the promise true. This does.
  *
- * **The old shape is tolerated, not assumed away**. A row may be there
- * or may not; both are ordinary. What this refuses to do is leave a present one
+ * **A row may be there or may not**; both are ordinary. What this refuses to do is leave a present one
  * in place and say nothing.
  *
  * <a name="coordinate"></a>
@@ -53,12 +51,14 @@
 import type { DeclaredResources } from "@flow-state-dev/core";
 
 /**
- * The slice of the engine's `ContentStore` this needs: read one row, delete one
- * row.
+ * What this needs of stored content: read one row, delete one row.
+ *
+ * Pass `resourceContentOf(stores)` from `@flow-state-dev/engine/host`. A row can
+ * be a file, and that names the file and deletes its bytes with the row.
+ * `stores.content` fits too, but leaves the bytes stored.
  *
  * Declared structurally rather than imported, so `workforce` does not take a
- * runtime dependency on `engine` for two method signatures. Any `ContentStore`
- * satisfies it — `stores.content` is passed straight in.
+ * runtime dependency on `engine` for two method signatures.
  */
 export interface ReferenceContentStore {
   /** Read a single resource's stored content, or `undefined` when there is none. */
@@ -91,7 +91,7 @@ export interface ClearShadowedReferencesInput {
   references: DeclaredResources;
   /** The org whose rows to check. */
   orgId: string;
-  /** The engine's content store — `stores.content`. */
+  /** The engine's stored content: `resourceContentOf(stores)`. */
   content: ReferenceContentStore;
   /** The flow the references were installed on. See [the coordinate](#coordinate). */
   installedOn: ReferenceInstallFlow;
@@ -104,7 +104,8 @@ export interface ShadowedReference {
   /** The reference's ref, which is also its storage key. */
   ref: string;
   /**
-   * What the stored row was serving instead of the file.
+   * What the stored row was serving instead of the file: its text, or one line
+   * naming the file it was.
    *
    * Carried so the caller can log it, diff it, or keep it: this is the only
    * moment the written body still exists anywhere, and a migration that

@@ -21,6 +21,9 @@ For approval, required repository checks, confirmed merge and subsequent changes
 Linear carries status and links; the repository carries the spec. Original merged PRs
 preserve review history, and later amendments use follow-up PRs from `main`.
 
+A spec whose functionality was removed or replaced is deleted, and links to it become GitHub
+permalinks; the same section has the test.
+
 ## Reading and using experiments
 
 A retained POC records an experiment, not a supported API. Its instructions should name

@@ -15,7 +15,7 @@
  * Four verbs over both: `listRoutines`, `saveRoutine`, `pauseRoutine` (one
  * `paused` flag) and `deleteRoutine`. The user reaches them on the roster
  * flow, and reaches every routine of theirs; a worker reaches them as tools
- * (`createRoutinesCapability`), and reaches only the routines that act through it (a clock
+ * (`createRoutinesMixin`), and reaches only the routines that act through it (a clock
  * routine it files, an event routine it hears), else `not_yours`.
  *
  * A routine the app declares (`routines.declared`) is seeded into each user's
@@ -24,16 +24,16 @@
  * or changed. The config owns its settings: the user may pause it, and save and
  * delete refuse naming why. A seed keeps a pause.
  */
-import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { ScheduleIndex } from "@flow-state-dev/scheduled/collection";
+import type { ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "../schedules/keys";
+import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER, WORKER_TASK_SCHEDULE_HANDLER } from "../schedules/keys";
 import {
   clockProblem,
   removeSchedule,
@@ -64,10 +64,11 @@ import {
   ROUTINE_CADENCES,
   ROUTINE_VERBS
 } from "./keys";
-import { listedRoutineSchema, routineMakerSchema, type ListedRoutine, type RoutineMaker } from "./listed-routine";
+import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineFollow, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
 import { routineResourcesOf, type RoutineResources } from "./routine-resources";
-import { pollingOn, type SubscriptionPolling } from "../subscriptions/poll";
+import { pollSchedulesOf, pollingOn, type PollScheduleState, type SubscriptionPolling } from "../subscriptions/poll";
+import { sha256Hex } from "../sha256-hex";
 
 // ---- inputs ------------------------------------------------------------------
 
@@ -148,7 +149,7 @@ export interface RoutinesOptions {
   /**
    * A schedule index (a polling or BullMQ one) to mirror every clock routine
    * into, for a tick to find due schedules. Omitted, the host's own cron POSTs to
-   * each schedule's dispatch endpoint. The routines capability a worker flow uses mirrors into it too.
+   * each schedule's dispatch endpoint. The routines mixin a worker flow uses mirrors into it too.
    */
   readonly index?: ScheduleIndex;
   /** The providers an event routine may follow a thread on. Omitted, none. */
@@ -206,8 +207,7 @@ export function checkDeclaredRoutines(declared: readonly DeclaredRoutine[]): voi
 
 /** The stored key of a declared entry: `cfg_<hash of the roster flow kind and the entry id>`. */
 export async function declaredRoutineKey(entryId: string): Promise<string> {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${ROSTER_FLOW}\n${entryId}`)));
-  return `${DECLARED_ROUTINE_KEY_PREFIX}${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `${DECLARED_ROUTINE_KEY_PREFIX}${await sha256Hex(`${ROSTER_FLOW}\n${entryId}`, 12)}`;
 }
 
 // ---- reading -----------------------------------------------------------------
@@ -245,9 +245,12 @@ function listedClock(key: string, schedule: StoredSchedule): ListedRoutine {
   };
 }
 
+/** An event routine's id: what pause and delete take. */
+const eventRoutineId = (subscription: SubscriptionResourceState) => `${EVENT_ROUTINE_PREFIX}${subscription.id}`;
+
 function listedEvent(subscription: SubscriptionResourceState): ListedRoutine {
   return {
-    id: `${EVENT_ROUTINE_PREFIX}${subscription.id}`,
+    id: eventRoutineId(subscription),
     name: subscription.thread,
     worker: subscription.worker,
     paused: !subscription.enabled,
@@ -277,11 +280,17 @@ const declaredRefusal = (id: string, verb: string) =>
 
 const isDeclared = (key: string, madeBy: RoutineMaker | undefined) => madeBy?.by === "app" || key.startsWith(DECLARED_ROUTINE_KEY_PREFIX);
 
-/** Every routine of the running user `caller` reaches: clock soonest next run first, then event, each by name. */
-async function listRoutinesOf(ctx: BlockContext, caller: Caller): Promise<ListedRoutine[]> {
+/** The running user's stored subscriptions: every event routine, live, paused or ended. */
+const storedSubscriptions = async (ctx: BlockContext) => (await subscriptionsOf(ctx).list()).map((ref) => ref.state);
+
+/**
+ * Every routine of the running user `caller` reaches: clock soonest next run first, then event, each by name.
+ * `subscriptions` when the caller already read them ({@link storedSubscriptions}), so they are read once.
+ */
+async function listRoutinesOf(ctx: BlockContext, caller: Caller, subscriptions?: readonly SubscriptionResourceState[]): Promise<ListedRoutine[]> {
   const clocks = (await schedulesOf(ctx).list()).map((ref) => listedClock(scheduleKeyOf(ref.path), ref.state));
   // Paused event routines list; ended ones don't.
-  const events = (await subscriptionsOf(ctx).list()).map((ref) => ref.state).filter((subscription) => subscription.enabled || isPaused(subscription)).map(listedEvent);
+  const events = (subscriptions ?? (await storedSubscriptions(ctx))).filter((subscription) => subscription.enabled || isPaused(subscription)).map(listedEvent);
   return inListOrder([...clocks, ...events].filter((r) => reaches(caller, r.worker)));
 }
 
@@ -308,10 +317,11 @@ async function listWithDeclared(
   ctx: BlockContext,
   installation: WorkerInstallation,
   options: Pick<RoutinesOptions, "providers" | "declared">,
-  caller: { userId?: string; orgId?: string }
+  caller: { userId?: string; orgId?: string },
+  subscriptions: readonly SubscriptionResourceState[]
 ): Promise<ListedRoutine[]> {
   const declared = options.declared ?? [];
-  const stored = await listRoutinesOf(ctx, { by: "user" });
+  const stored = await listRoutinesOf(ctx, { by: "user" }, subscriptions);
   const unseeded: ListedRoutine[] = [];
   for (const entry of entriesFor(declared, caller)) {
     const key = await declaredRoutineKey(entry.id);
@@ -349,7 +359,43 @@ async function listWithDeclared(
   return inListOrder([...stored, ...unseeded]);
 }
 
-const routinesViewOutputSchema = z.object({ routines: z.array(listedRoutineSchema) });
+// FIX-2901.
+/**
+ * A follow's poll, as the view answers it. Absent when nothing polls it: the
+ * app doesn't poll, or the subscription is a tenant's, which only push reaches
+ * (a poll runs under no tenant). `null` when the app polls but the thread's
+ * poll is gone or off. Otherwise its cadence, its last answer, and its mark.
+ */
+function pollOfFollow(subscription: SubscriptionResourceState | undefined, polls: boolean, state: PollScheduleState | undefined): RoutineFollow["poll"] {
+  if (!polls || subscription?.tenantId !== undefined) return undefined;
+  if (state == null || state.enabled === false) return null;
+  return {
+    everyMinutes: state.input.everyMinutes,
+    checkedAt: state.input.checkedAt === undefined ? null : new Date(state.input.checkedAt).toISOString(),
+    ...(state.input.polledThrough === undefined ? {} : { since: new Date(state.input.polledThrough).toISOString() })
+  };
+}
+
+/**
+ * `routines` with each event routine's follow joined in: its task, and its
+ * poll, from the subscriptions the listing read and one read of the user's
+ * polls. `polls` is `false` when the app doesn't poll. A routine the seed
+ * hasn't written yet follows for no task and reads the thread's poll.
+ */
+async function withFollows(ctx: BlockContext, routines: ListedRoutine[], subscriptions: readonly SubscriptionResourceState[], polls: boolean): Promise<ViewedRoutine[]> {
+  // One poll per user and thread: its input names the thread.
+  const byThread = new Map((polls ? await pollSchedulesOf(ctx)?.list() ?? [] : []).map((ref) => [ref.state.input.thread, ref.state]));
+  const byId = new Map(subscriptions.map((subscription) => [eventRoutineId(subscription), subscription]));
+  return routines.map((routine) => {
+    if (!("event" in routine.trigger)) return routine;
+    const subscription = byId.get(routine.id);
+    const taskId = subscription?.taskId;
+    const poll = pollOfFollow(subscription, polls, byThread.get(routine.trigger.event.thread));
+    return { ...routine, follow: { ...(taskId === undefined ? {} : { taskId }), ...(poll === undefined ? {} : { poll }) } };
+  });
+}
+
+const routinesViewOutputSchema = z.object({ routines: z.array(viewedRoutineSchema) });
 
 /** The `routines` view, as the roster flow serves it. Import as a type in client code. */
 export type RoutinesViewDefinition = ViewDefinition<BlockDefinition<z.ZodObject<Record<string, never>>, typeof routinesViewOutputSchema>, "user">;
@@ -464,7 +510,8 @@ async function saveRoutine(ctx: BlockContext, caller: Caller, deps: VerbDeps, in
     // Saving turns it on: a save is the user (or a worker) asking for it now.
     const schedule: StoredSchedule = {
       cron,
-      kind: TASK_SCHEDULE_HANDLER,
+      // Whose filing each fire is: a worker can't schedule past what the user would confirm.
+      kind: caller.by === "worker" ? WORKER_TASK_SCHEDULE_HANDLER : TASK_SCHEDULE_HANDLER,
       input: { ...input.task, filer },
       enabled: true,
       ...(timezone === undefined ? {} : { timezone }),
@@ -730,7 +777,7 @@ function workerCaller(ctx: BlockContext): Caller | { refused: string } {
  * when a verb runs.
  */
 export function workerRoutineVerbs(installation: WorkerInstallation) {
-  // One set per installation: a flow that declares the verbs and the capability declares one collection.
+  // One set per installation: a flow that declares the verbs and the mixin declares one collection.
   const known = workerVerbsByInstallation.get(installation);
   if (known !== undefined) return known;
   const built = buildWorkerRoutineVerbs(installation);
@@ -739,7 +786,7 @@ export function workerRoutineVerbs(installation: WorkerInstallation) {
 }
 
 const workerVerbsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildWorkerRoutineVerbs>>();
-const capabilityByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesCapability>>();
+const mixinByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesMixin>>();
 
 function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
   // The poll schedules are declared whether or not the app polls: a worker flow is built before `hireWorkforce` says.
@@ -778,18 +825,18 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
  *
  * @param installation The installation whose `hireWorkforce` sets the routines.
  */
-export function createRoutinesCapability(installation: WorkerInstallation) {
-  const known = capabilityByInstallation.get(installation);
+export function createRoutinesMixin(installation: WorkerInstallation) {
+  const known = mixinByInstallation.get(installation);
   if (known !== undefined) return known;
-  const built = buildRoutinesCapability(installation);
-  capabilityByInstallation.set(installation, built);
+  const built = buildRoutinesMixin(installation);
+  mixinByInstallation.set(installation, built);
   return built;
 }
 
-function buildRoutinesCapability(installation: WorkerInstallation) {
+function buildRoutinesMixin(installation: WorkerInstallation) {
   const verbs = workerRoutineVerbs(installation);
   const tools = [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine];
-  return defineCapability({
+  return defineMixin({
     name: "routines",
     resources: verbs.resources,
     presets: {
@@ -833,7 +880,12 @@ export function defineRoutineActions(installation: WorkerInstallation, options: 
       inputSchema: z.object({}),
       outputSchema: routinesViewOutputSchema,
       resources,
-      execute: async (_input, ctx) => ({ routines: await listWithDeclared(ctx, installation, options, ctx.request.identity) })
+      execute: async (_input, ctx) => {
+        // The subscriptions, read once for the listing and the follows.
+        const subscriptions = await storedSubscriptions(ctx);
+        const listed = await listWithDeclared(ctx, installation, options, ctx.request.identity, subscriptions);
+        return { routines: await withFollows(ctx, listed, subscriptions, pollingOn(installation) !== undefined) };
+      }
     })
   }) as RoutinesViewDefinition;
   return { actions, seed, view, resources };

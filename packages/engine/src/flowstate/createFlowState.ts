@@ -39,7 +39,8 @@ import { warnOnce } from "@flow-state-dev/core/internal";
 import type { CapabilitySlot, StoreAdapter, StoresConfig } from "../stores/store-adapter";
 import { inMemoryStores } from "../stores";
 import { resolveProfileStores } from "./resolve-slots";
-import { installKits, planKits, type KitPlan } from "./kits";
+import { defaultDataRoot } from "@flow-state-dev/core/flow-state-dir";
+import { installKits, kitStartedHost, planKits, type InstalledKits, type KitPlan } from "./kits";
 import type { FlowRunner } from "../transports/runner";
 import { refuseRetiredDispatcherOption } from "../transports/runner";
 import {
@@ -87,6 +88,7 @@ import type {
   JobQueueMode,
   ScheduleTicker
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * How many times `dispose()` re-checks for detached work before giving up.
@@ -151,16 +153,15 @@ const DETACHED_UNWIND_BUDGET_SHARE = 4;
 const DEFAULT_DETACHED_DRAIN_TIMEOUT_MS = 30_000;
 
 /**
- * How long `dispose()` gives the startup recovery sweep to finish before it
+ * How long `dispose()` gives the startup recovery sweep and kit hooks to finish before it
  * closes the stores out from under it.
  *
  * Bounded rather than awaited outright, for the same reason the detached drain
  * is: a store that has stopped answering must not be able to wedge shutdown.
- * Fixed rather than configurable — the sweep is one indexed query plus a write
- * per stale row, so a host with an opinion about this number has a much larger
- * problem than this bound.
+ * Fixed rather than configurable: startup work is best-effort and can run again
+ * at the next start; it must not hold shutdown indefinitely.
  */
-const RECOVERY_SWEEP_DRAIN_MS = 5_000;
+const STARTUP_WORK_DRAIN_MS = 5_000;
 
 /**
  * Resolve the drain budget, rejecting values that cannot bound anything.
@@ -184,12 +185,12 @@ function resolveDispatchDrainTimeout(configured: number | undefined): number {
  * an answer rather than an error.
  *
  * The timer is deliberately **referenced**, and that is load-bearing rather than
- * incidental. An earlier version `unref`'d it to avoid "holding the process
- * open", which inverted the whole mechanism: a child that never settles usually
- * owns no referenced handle either, an awaited promise keeps nothing alive on
- * its own, so Node drained the loop and exited *immediately* — before the
- * timeout fired, before the truncation was reported, and before the job processing and
- * store adapters were closed. The budget existed and was never reached.
+ * incidental. Unref'ing it to avoid "holding the process open" inverts the
+ * whole mechanism: a child that never settles usually owns no referenced
+ * handle either, an awaited promise keeps nothing alive on its own, so Node
+ * would drain the loop and exit *immediately* — before the timeout fired,
+ * before the truncation was reported, and before the job processing and store
+ * adapters were closed. The budget would exist and never be reached.
  *
  * Keeping it referenced is safe because every exit from this function goes
  * through `finish`, which clears the timer, so a drain that completes early
@@ -222,7 +223,11 @@ function toModelResolverOptions(
     retryPolicy: models?.retryPolicy,
     providers: models?.providers,
     providerPreference: models?.providerPreference,
-    keys: models?.keys
+    keys: models?.keys,
+    routeOrder: models?.routeOrder,
+    backupModels: models?.backupModels,
+    routeFirst: models?.routeFirst,
+    allow: models?.allow
   };
 }
 
@@ -274,6 +279,12 @@ class InternalFlowState<TSettings extends object>
   readonly #registry: FlowRegistry;
   /** What construction settled about `kits`; installed at start-up. */
   readonly #kitPlan: KitPlan;
+  /** Each installed kit's `onStarted`, run once when the app first serves (`#startKits`); emptied as it runs. */
+  #kitStarts: InstalledKits["started"] = [];
+  /** In-flight start-up hooks use the stores too; drain them before the adapters close. */
+  #kitStartWork: Promise<void> | undefined;
+  /** The kits' `host.signal`: aborted as `dispose()` begins, so start-up work that runs a process ends it. */
+  readonly #kitStop = new AbortController();
   readonly #profileKeys: string[];
   readonly #allAdapters: StoreAdapter[];
   #resolvedProfile: string | undefined;
@@ -375,6 +386,13 @@ class InternalFlowState<TSettings extends object>
         "createFlowState: the `worker` option is now `jobQueue`. Pass the same adapter as `jobQueue`."
       );
     }
+    // `root` only told a kit's own folder where to resolve. No kit owns one now,
+    // so a config still passing it would have it silently ignored.
+    if ((options as { root?: unknown }).root !== undefined) {
+      throw new FlowStateConfigError(
+        "createFlowState: the `root` option is gone: no kit reads files by it. Name the folders kits read in `folders` (`{ scopes, trusted }`)."
+      );
+    }
     const jobQueueMode = options.jobQueue?.mode;
     if (jobQueueMode !== undefined && !JOB_QUEUE_MODES.includes(jobQueueMode)) {
       throw new FlowStateConfigError(
@@ -414,10 +432,10 @@ class InternalFlowState<TSettings extends object>
     for (const flow of options.flows ?? []) {
       this.#registry.register(flow);
     }
-    // Kits: ordered, their slots merged and their folders resolved now, so a
-    // list nobody can install throws here. Their folders are read and their
+    // Kits: ordered and their slots merged now, so a
+    // list nobody can install throws here. Their files are read and their
     // flows registered at start-up (`#buildRuntime`).
-    this.#kitPlan = planKits(options.kits ?? [], options.fill, options.root);
+    this.#kitPlan = planKits(options.kits ?? [], options.fill);
 
     this.#allAdapters = collectAdapters(this.#stores);
 
@@ -490,6 +508,7 @@ class InternalFlowState<TSettings extends object>
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#kitStop.abort();
 
     // The schedule tick dispatches through the router and writes the stores:
     // stop it, and let a running tick settle, before either closes.
@@ -539,13 +558,13 @@ class InternalFlowState<TSettings extends object>
       console.error("[flowstate] detached drain failed", err);
     }
 
-    // The startup recovery sweep writes through these same adapters, and on a
+    // The startup recovery sweep and kit hooks write through these same adapters, and on a
     // short-lived process it is entirely normal for shutdown to arrive while it
     // is still running. Bounded, so a store that has stopped answering cannot
     // wedge shutdown — the sweep is best-effort by design, and a later start
     // sweeps whatever this one did not reach.
-    if (this.#recoverySweep !== undefined) {
-      await settledWithin(this.#recoverySweep, RECOVERY_SWEEP_DRAIN_MS);
+    if (this.#recoverySweep !== undefined || this.#kitStartWork !== undefined) {
+      await settledWithin(Promise.all([this.#recoverySweep, this.#kitStartWork]), STARTUP_WORK_DRAIN_MS);
     }
 
     // Stop the execution backend before the stores close: job processing drains
@@ -727,13 +746,12 @@ class InternalFlowState<TSettings extends object>
     // NOT terminalized here, deliberately — this drain does not write terminal
     // status on a child's behalf.
     //
-    // An earlier version did, to stop an abandoned row reading `in_progress`
-    // forever. Three separate defects followed, and all of them were the same
-    // mistake wearing different clothes: the write raced the child's own
-    // (overwriting a real `completed` with `aborted`), it mislabelled the
+    // Writing it here, to stop an abandoned row reading `in_progress`
+    // forever, is one mistake with three faces: the write races the child's
+    // own (overwriting a real `completed` with `aborted`), it mislabels the
     // event (`runAction` writes the resumable `interrupted` for a signal with
-    // no persisted intent, and the drain's `aborted` fought it), and doing
-    // store I/O inside a bounded shutdown made the bound unenforceable.
+    // no persisted intent, and the drain's `aborted` would fight it), and
+    // store I/O inside a bounded shutdown makes the bound unenforceable.
     //
     // The substrate already answers this, and answers it better. A detached
     // child outliving its parent process is the NORMAL case for durable work,
@@ -867,27 +885,26 @@ class InternalFlowState<TSettings extends object>
   /**
    * Sweep requests a previous process abandoned, on EVERY initialization.
    *
-   * This used to be reachable only through `createFlowRouteHandlers`, so it ran
-   * for a deployment that built a router and for nobody else. Every producer of
-   * the `interrupted` status sat behind that same door — startup detection, the
-   * periodic sweeper, and the recovery route — which left the router-less
+   * Reachable only through `createFlowRouteHandlers`, it would run for a
+   * deployment that built a router and for nobody else. Every other producer
+   * of the `interrupted` status sits behind that same door — the periodic
+   * sweeper and the recovery route — which would leave the router-less
    * topologies (`fsdev run`, `fsdev chat`) with no way for an abandoned record
-   * to ever be reclassified. A run cut short there stayed `in_progress`
-   * forever, and later invocations against the same store swept nothing.
+   * to ever be reclassified: a run cut short there would stay `in_progress`
+   * forever.
    *
-   * That is the exact topology detached work now runs in, and shutdown
+   * That is the exact topology detached work runs in, and shutdown
    * deliberately does not settle a child's record — it aborts and leaves the
    * substrate to recover. That division only holds if something recovers, so
-   * this is the half that was missing rather than an extra safety net.
+   * this is a required half rather than an extra safety net.
    *
    * Cost is one `listStale` against the active-request registry, which holds
    * IN-FLIGHT requests only — bounded by concurrency, not by history — plus a
    * read and a write per genuinely stale entry. Fire-and-forget, so it never
    * delays startup, and on a clean store it is a single empty query. It honours
-   * the `detectInterruptedOnStartup` option, which already exists and already
-   * means precisely this; the runtime path simply never implemented it.
+   * the `detectInterruptedOnStartup` option.
    *
-   * A router deployment now sweeps twice at startup, once here and once in
+   * A router deployment sweeps twice at startup, once here and once in
    * `createFlowRouteHandlers`. That is deliberate and costs an empty scan: the
    * detection is idempotent (only a still-`in_progress` record is touched), so
    * the second pass finds the first pass's work already done. The alternative
@@ -970,6 +987,17 @@ class InternalFlowState<TSettings extends object>
     return this.#runtimePromise;
   }
 
+  #resolvedDataRoot: string | undefined;
+
+  /**
+   * The app's data root, resolved once: the host names it; only an embedder
+   * that names none reaches the fallback, which refuses a working
+   * directory still holding the old folder by name, as every host does.
+   */
+  #dataRoot(): string {
+    return (this.#resolvedDataRoot ??= this.#options.dataRoot ?? fallbackDataRoot(process.cwd()));
+  }
+
   #resolveProfileName(): string {
     if (this.#resolvedProfile !== undefined) return this.#resolvedProfile;
 
@@ -1002,16 +1030,19 @@ class InternalFlowState<TSettings extends object>
    * stores or diverge on which `StoreRegistry` they use.
    */
   async #buildRuntime(): Promise<FlowStateRuntime> {
-    // Kits first: a folder with an unused file refuses the app before any
-    // store opens, and every entry point that reaches the runtime gets the
-    // same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
+    // Kits first: a file a slot's reader refuses fails the app before any
+    // store opens (a file no slot reads is only a report line), and every
+    // entry point that reaches the runtime gets the same refusal. Registered here, so `meta.flowKeys` lists a kit's flows
     // only after start-up.
-    for (const flow of await installKits(this.#kitPlan)) {
+    const kits = await installKits(this.#kitPlan, this.#options.folders);
+    for (const flow of kits.flows) {
       this.#registry.register(flow);
     }
+    this.#kitStarts = kits.started;
     const profileName = this.#resolveProfileName();
     const profile = this.#stores[profileName]!;
-    const { stores: resolved } = await resolveProfileStores({ profileName, profile });
+    const dataRoot = this.#dataRoot();
+    const { stores: resolved } = await resolveProfileStores({ profileName, profile, dataRoot });
     // Every resource write keeps the app's declared indexes in step (FIX-2532
     // D2). Wrapped here, before the router, the job queue or `runtime.stores`
     // takes the registry, so every handle derived from it writes through the
@@ -1060,9 +1091,9 @@ class InternalFlowState<TSettings extends object>
     // router's copy of it. This config is handed to `jobQueue.startProcessing` below
     // and to `createFlowApiRouter` in `#doInit`, so a colocated or process-only
     // execution reaches `createExecutionContext` through the same construction
-    // inputs an HTTP request does. Stamping it only in the router left every
-    // processing-side `runAction` without the seam, so `requireRequestHost(ctx)`
-    // threw there for exactly the reason it used to throw everywhere.
+    // inputs an HTTP request does. Stamped only in the router, every
+    // processing-side `runAction` would run without the seam, and
+    // `requireRequestHost(ctx)` would throw there.
     //
     // The sweeper facts come from `resolveStaleSweep` — the same rule the
     // router applies to the pair it builds its own sweeper from — so the gate
@@ -1105,6 +1136,7 @@ class InternalFlowState<TSettings extends object>
       modelResolver,
       voiceProvider,
       settings: this.#options.settings as FlowStateSettings | undefined,
+      dataRoot: this.#dataRoot(),
       onBackgroundWork: this.#options.onBackgroundWork,
       defaultSseHeartbeatMs: this.#options.defaultSseHeartbeatMs,
       durabilityProvider,
@@ -1125,6 +1157,8 @@ class InternalFlowState<TSettings extends object>
         // so wiring it anywhere later leaves one of them unable to resolve a
         // flow the process has plainly registered.
         resolveFlow: (address: string) => this.#registry.get(address),
+        // what a block's named reach is admitted against.
+        flows: this.#registry,
         // FIX-2623 D1: once any registered flow declares a view, every
         // resource write publishes. Read per request: a flow registered
         // later counts from its first request on.
@@ -1152,6 +1186,7 @@ class InternalFlowState<TSettings extends object>
       stores,
       runtimeConfig,
       resolvePrincipal: this.#options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver,
+      installReport: kits.report,
       ...(this.#options.chat !== undefined ? { chat: this.#options.chat } : {})
     };
 
@@ -1171,7 +1206,10 @@ class InternalFlowState<TSettings extends object>
         // A job-queue worker ticks too (FIX-2752 D1): a web tier that can't is covered by its workers.
         // Only a process-only worker, which builds no router: a colocated process arms when its router
         // is built, so resolving the runtime alone (`fsdev run`, chat, block) never ticks.
-        if (mode === "process-only") this.#armLocalScheduler(stores);
+        if (mode === "process-only") {
+          this.#armLocalScheduler(stores);
+          this.#startKits(stores);
+        }
       }
     }
 
@@ -1471,7 +1509,30 @@ class InternalFlowState<TSettings extends object>
       arbiter: this.#arbiter
     });
     this.#armLocalScheduler(stores);
+    this.#startKits(stores);
     return router;
+  }
+
+  /**
+   * Run each kit's `onStarted` once, where the local cron arms: when the
+   * router is built or a process-only worker starts processing, never on
+   * `getRuntime()` alone. Not awaited; a hook that rejects is logged with its
+   * kit's name and runs again on the next start.
+   */
+  #startKits(stores: StoreRegistry): void {
+    const starts = this.#kitStarts;
+    if (starts.length === 0) return;
+    this.#kitStarts = [];
+    const host = kitStartedHost(stores, this.#kitStop.signal);
+    this.#kitStartWork = Promise.all(starts.map(({ kitName, onStarted }) =>
+      Promise.resolve()
+        .then(() => onStarted(host))
+        .catch((err: unknown) => {
+          this.#logVia("warn", `[flowstate] kit "${kitName}" failed its start-up work; the next start runs it again`, {
+            error: errorText(err)
+          });
+        })
+    )).then(() => undefined);
   }
 }
 
@@ -1506,4 +1567,13 @@ export function isFlowState(value: unknown): value is FlowState {
     typeof (value as FlowState).ready === "function" &&
     typeof (value as FlowState).dispose === "function"
   );
+}
+
+/** {@link defaultDataRoot}, its refusal as the engine's config error. */
+function fallbackDataRoot(cwd: string): string {
+  try {
+    return defaultDataRoot(cwd);
+  } catch (error) {
+    throw new FlowStateConfigError((error as Error).message);
+  }
 }

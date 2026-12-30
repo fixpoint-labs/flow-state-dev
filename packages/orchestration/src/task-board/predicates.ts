@@ -1,4 +1,3 @@
-// FIX-621.
 /**
  * Predicate factories for the task-board worker idle-wait.
  *
@@ -11,10 +10,9 @@
  */
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { TaskCollectionRef } from "../tasks";
-import { boardQuiescence } from "./quiescence";
-import { hasClaimableTask, type RunsElsewhere } from "./shared";
+import { boardQuiescence, type BoardQuiescenceOptions } from "./quiescence";
+import { hasClaimableTask } from "./shared";
 
-// FIX-2131; FIX-990; FIX-982, FIX-2076.
 /**
  * Wake-up predicate for the worker idle-wait. Semantics depend on
  * `onIdle`:
@@ -23,10 +21,10 @@ import { hasClaimableTask, type RunsElsewhere } from "./shared";
  *   task (a worker should re-attempt `claim`) OR has fully drained
  *   (the worker should wake up, observe the drain, and exit via
  *   `checkBoard`). Stays asleep while the only remaining work is
- *   `in_progress` on a sibling.
+ *   `running` on a sibling.
  *
  * - `"complete-or-blocked"`: same as `"complete"` plus wake when no
- *   active worker is in `in_progress` (a row waiting on a person is
+ *   active worker is in `running` (a row waiting on a person is
  *   none) — if there's
  *   no claimable pending in that snapshot either, `checkBoard` exits
  *   with reason `blocked`. The extra wake-up means a dep-blocked board
@@ -48,7 +46,7 @@ import { hasClaimableTask, type RunsElsewhere } from "./shared";
  * folded into it. A board holding newly claimable work is `continue` by
  * design (the drain should not end), so a wake test written as the verdict
  * alone would leave a worker asleep on claimable work until its timeout —
- * exactly the promptness defect this issue set out to fix.
+ * a promptness defect.
  *
  * A delegation board passes `runsElsewhere`, and it
  * reaches the verdict half only. The claimable disjunct needs no adjustment for
@@ -59,17 +57,7 @@ import { hasClaimableTask, type RunsElsewhere } from "./shared";
  */
 export function whenBoardClaimable(
   collection: TaskCollectionRef,
-  options: {
-    onIdle: "wait" | "complete" | "complete-or-blocked";
-    shouldExit?: (collection: TaskCollectionRef) => boolean;
-    // FIX-982.
-    /**
-     * Rows a child session is running. Forwarded verbatim to
-     * `boardQuiescence`; this predicate adds no reading of its own, so the
-     * wake test and the exit check keep answering out of one definition.
-     */
-    runsElsewhere?: RunsElsewhere;
-  }
+  options: BoardQuiescenceOptions
 ): (items: readonly OutputItem[]) => boolean {
   return () =>
     hasClaimableTask(collection) ||

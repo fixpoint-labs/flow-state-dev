@@ -14,7 +14,18 @@ import { zodToJsonSchema } from "zod-to-json-schema";
  *
  * @param schema The zod schema. A recursive one has no inlined form: its
  *   recursion is cut where it repeats, as `zod-to-json-schema` cuts it.
+ * @param options.extend Called with each zod definition converted; the keys
+ *   it returns are added to that definition's node. The app kit marks a
+ *   `trustedOnly` field with it.
  */
-export function inlinedJsonSchema(schema: ZodTypeAny): Record<string, unknown> {
-  return zodToJsonSchema(schema, { target: "jsonSchema7", $refStrategy: "none" }) as Record<string, unknown>;
+export function inlinedJsonSchema(
+  schema: ZodTypeAny,
+  options: { extend?: (def: unknown) => Record<string, unknown> | undefined } = {},
+): Record<string, unknown> {
+  const { extend } = options;
+  return zodToJsonSchema(schema, {
+    target: "jsonSchema7",
+    $refStrategy: "none",
+    ...(extend === undefined ? {} : { postProcess: (json, def) => (json === undefined ? json : { ...json, ...extend(def) }) }),
+  }) as Record<string, unknown>;
 }

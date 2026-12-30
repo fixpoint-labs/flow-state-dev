@@ -112,19 +112,38 @@ export const researcher = generator({
 
 Search needs a provider key and fetch does not, so this generator reads pages with zero keys but searches only once one is set.
 
+## Keep it to the sites you name
+
+Fetch reads whatever URL the model passes it, whether or not it came from a search result. `allowedHosts` limits it to the hostnames you list.
+
+```ts title="src/flows/research/tools/fetch-docs-page.ts"
+import { tools } from "@flow-state-dev/tools";
+
+export const fetchDocsPage = tools.fetch({ allowedHosts: ["docs.example.com"] });
+```
+
+Give `fetchDocsPage` to the generator in place of `tools.fetch()`. The list is checked on the URL the model asks for and on every redirect along the way, so a page on `docs.example.com` that redirects elsewhere is refused and nothing off the list reaches the model.
+
+Hosts match exactly. `example.com` does not allow `www.example.com`, so list each one.
+
+Only the built-in provider can check redirects, so setting `allowedHosts` selects it, even when a Firecrawl or Jina key is set. Naming a hosted provider together with `allowedHosts` throws when the tool runs.
+
 ## When a fetch fails
 
-A failed fetch throws a `FlowError`. It never comes back as a result. The error's `details` field says what went wrong, and `retryable` says whether trying again can help.
+A failed fetch throws a `FlowError`. It never comes back as a result. The error's `code` and `details` say what went wrong, and `retryable` says whether trying again can help.
 
-| Failure | `details` | Retryable |
+| Failure | `code`, `details` | Retryable |
 | --- | --- | --- |
-| Page gone (404) | `errorType: "http"`, `httpStatus: 404` | No |
-| Server error (5xx) | `errorType: "http"`, `httpStatus`, `responseBody` | Yes |
-| Bot wall (403) | `errorType: "http"`, `httpStatus: 403`, the wall's `responseBody` | No |
-| Connection reset, DNS failure or timeout | `errorType: "network"` or `"timeout"`, with the original error as `cause` | Yes |
-| Private or non-HTTP address (built-in provider) | `errorType: "blocked"` | No |
+| Page gone (404) | `fetch_http_error`, `errorType: "http"`, `httpStatus: 404` | No |
+| Server error (5xx) | `fetch_http_error`, `errorType: "http"`, `httpStatus`, `responseBody` | Yes |
+| Bot wall (403) | `fetch_http_error`, `errorType: "http"`, `httpStatus: 403`, the wall's `responseBody` | No |
+| Connection reset, DNS failure or timeout | `fetch_transport_error`, `errorType: "network"` or `"timeout"`, with the original error as `cause` | Yes |
+| Refused address, or a host outside `allowedHosts` | `fetch_blocked_url`, `errorType: "blocked"` | No |
+| Page over 5 MiB (built-in provider) | `fetch_response_too_large`, `errorType: "too_large"` | No |
 
-The built-in provider fetches public addresses only. Before any request is sent, it refuses loopback, private and link-local addresses, cloud metadata such as `169.254.169.254` included, and `localhost`. It checks every redirect the same way, so a public page that redirects to `127.0.0.1` is refused and nothing reaches that address. Firecrawl and Jina skip this check, because the vendor fetches the page. To read an intranet page on purpose, use your own handler. Redirects, retries and the remaining error shapes are in the [Tools reference](../../reference/tools.md).
+The built-in provider gives a page 30 seconds, redirects and body together, before it times out. Cancelling the run aborts a fetch in flight.
+
+The built-in provider fetches public addresses only. It refuses `localhost` and loopback, private and link-local addresses, cloud metadata such as `169.254.169.254` included. It checks every redirect the same way, so a public page that redirects to `127.0.0.1` is refused and nothing reaches that address. A refusal for a host outside `allowedHosts` names the host and the hop in its message. Firecrawl and Jina skip these checks, because the vendor fetches the page. To read an intranet page on purpose, use your own handler. The remaining error shapes are in the [Tools reference](../../reference/tools.md).
 
 To branch on a failure, read `details` where you catch the error:
 
@@ -139,54 +158,8 @@ export function isPageGone(error: unknown): boolean {
 
 See [Errors](../../reference/errors.md) for the full error contract and how a block consumes `details`.
 
-## Limit what it reads
-
-Fetch reads whatever URL the model passes it, whether or not it came from a search result, and returns the whole page into the model's context. To stop the model asking for other sites, put the tool behind a router that checks the host of the URL it asks for and answers anything else with a refusal the model reads, so nothing is requested:
-
-```ts title="src/flows/research/tools/fetch-docs-page.ts"
-import { handler, router } from "@flow-state-dev/core";
-import type { BlockDefinition } from "@flow-state-dev/core/types";
-import { fetchInputSchema, fetchResultSchema, tools } from "@flow-state-dev/tools";
-import { z, type ZodTypeAny } from "zod";
-
-const DOCS_HOST = "docs.example.com";
-const refusalSchema = z.object({ refused: z.string() });
-type Route = BlockDefinition<typeof fetchInputSchema, ZodTypeAny>;
-
-function isDocsUrl(raw: string): boolean {
-  try {
-    const url = new URL(raw);
-    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname === DOCS_HOST;
-  } catch {
-    return false;
-  }
-}
-
-const readPage: Route = tools.fetch().as({ name: "fetch-docs-page" });
-
-const refuse: Route = handler({
-  name: "fetch-refused",
-  inputSchema: fetchInputSchema,
-  outputSchema: refusalSchema,
-  execute: (input) => ({ refused: `Not fetched: ${input.url} is not on ${DOCS_HOST}.` }),
-});
-
-export const fetchDocsPage = router<typeof fetchInputSchema, ZodTypeAny>({
-  name: "fetch",
-  description: `Fetch a page of ${DOCS_HOST} as markdown. A URL on any other site is refused.`,
-  inputSchema: fetchInputSchema,
-  outputSchema: z.union([fetchResultSchema, refusalSchema]),
-  routes: [readPage, refuse],
-  execute: (input) => (isDocsUrl(input.url) ? readPage : refuse),
-});
-```
-
-Give `fetchDocsPage` to the generator in place of `tools.fetch()`.
-
-The router checks the URL the model asks for, not where the request ends up. The built-in provider follows a redirect to any public host, and the result's `url` is the address it ended at. If a page that redirects off the site must not reach the model, check that `url` as well.
-
 ## Next steps
 
 - [Crawl tool](./crawl.md): read many pages of one site.
 - [Tools overview](./index.md): all available tools.
-- [Tools reference](../../reference/tools.md): providers, options, output fields and every error shape.
+- [Tools reference](../../reference/tools.md): providers, options, allowed hosts, limits, output fields and every error shape.

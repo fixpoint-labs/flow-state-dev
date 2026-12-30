@@ -1,4 +1,3 @@
-// FIX-2076; FIX-2082.
 /**
  * A board's mode: whether its drain waits on its rows.
  *
@@ -35,7 +34,6 @@ export function runsElsewhereFor(mode: TaskBoardMode): ((task: Task) => boolean)
   return mode === "delegation" ? () => true : undefined;
 }
 
-// FIX-2082.
 /**
  * The mode's construction-time refusals, by name and loud.
  *

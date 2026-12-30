@@ -1,14 +1,11 @@
-// FIX-1451.
 /**
  * Shared renderer for an active-skill body block.
  *
- * Both the legacy session-global formatter (`context-fn.ts`) and the v2
- * per-generator binding reader (`binding-reader.ts`) render an active skill
- * the same way: load the manifest, strip its frontmatter, substitute
+ * The per-generator binding reader (`binding-reader.ts`) renders an active
+ * skill this way: load the manifest, strip its frontmatter, substitute
  * `$ARGUMENTS` / `${SKILL_DIR}`, and wrap the result in an
  * `<active_skill name="...">` block with a note naming the skill's
- * `allowed-tools`. Keeping one renderer avoids two copies drifting apart
- * (per the repo's no-duplicate-helpers convention).
+ * `allowed-tools`.
  *
  * **What that note may say, and why it is narrow.** The note is
  * about one thing only: what the consuming generator can CALL. On that path
@@ -27,7 +24,7 @@
  * generator's tool list, and for a workforce worker that list is assembled per
  * turn: from `ctx.flow.config.tools` plus the worker's own colocated blocks,
  * which are not catalog keys at all, when the worker wrote a `tools:` line; and
- * from the tools of the capability presets it picked when it wrote none. An
+ * from the tools of the mixin presets it picked when it wrote none. An
  * intersection rendered here would be a
  * guess wearing the same grant-shaped sentence. So: describe the skill, say
  * nothing about the consuming generator's access, and say which of the two it
@@ -38,9 +35,8 @@ import path from "node:path";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { skillManifestKey, type SkillsCollectionState } from "./collection";
 import { substitute } from "./skill-md";
-import { stripFrontmatter } from "./internal/strip-frontmatter";
+import { splitFrontmatter } from "../shared/frontmatter";
 
-// FIX-1451.
 /**
  * The `allowed-tools` note, in one place so a test can assert the exact text
  * rather than approximate it with patterns. Two files were each
@@ -48,10 +44,9 @@ import { stripFrontmatter } from "./internal/strip-frontmatter";
  * which is a weaker check than it looks: "only these tools are usable" would
  * have satisfied every one of them.
  *
- * It says **"this generator"**, never "this worker". This renderer is shared by
- * both skill entry points, and the legacy `createSkillsCapability` attaches to
+ * It says **"this generator"**, never "this worker". A skills library binds to
  * an ordinary generator with no worker anywhere — "worker" is workforce
- * vocabulary, and on that path it would be undefined terminology in a model's
+ * vocabulary, and there it would be undefined terminology in a model's
  * prompt.
  *
  * @param allowedTools - the skill's declared `allowed-tools`, non-empty.
@@ -85,22 +80,19 @@ export async function renderActiveSkillBody(
   const manifest = await collection.getOptional(skillManifestKey(name));
   if (!manifest) return null;
   const { state } = manifest;
-  // Honor the LIVE manifest, not a build-time snapshot:
-  //  - a skill edited to fork/pattern after binding must not render as
-  //    `<active_skill>` context — those are dispatch routes, not injections;
-  //  - a skill flagged `disable-model-invocation` must never reach the model
-  //    through any path, so a draft/admin-only skill can't leak in here either.
+  // Honor the LIVE manifest, not a build-time snapshot: a skill flagged
+  // `disable-model-invocation` must never reach the model through any path, so
+  // a draft/admin-only skill can't leak in here either.
   if (state.disableModelInvocation) return null;
-  if ((state.contextMode ?? "inline") !== "inline") return null;
   const raw = (await manifest.readContent()) ?? "";
-  const body = stripFrontmatter(raw);
+  const body = splitFrontmatter(raw).body;
   const substituted = substitute(body, {
     arguments: input,
     skillDir: path.posix.join("/workspace", mountPath, name),
   });
   // `allowed-tools` is the skill author's INTENT, and this function has no way
   // to learn the consuming generator's actual tool list — so the note describes
-  // the skill and says nothing about the generator's access (FIX-1451). See the
+  // the skill and says nothing about the generator's access. See the
   // module docstring for why the honest phrasing is load-bearing, not fussy.
   const intent =
     state.allowedTools && state.allowedTools.length > 0

@@ -14,7 +14,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
@@ -26,6 +26,7 @@ import type { Harness } from "@flow-state-dev/core/harness";
 import type { CompletionRunContext, ModeSpec, PromptRunContext } from "../src/manager";
 import { scriptedHarness } from "../src/scripted-harness";
 import { modeOfTask, resolveCoderModes, runModeOfTask } from "../src/kit/coder-modes";
+import { workforceFolders } from "./fixtures";
 
 /** What each harness manager the kit builds is configured with, and the block it built. */
 const managerConfigs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
@@ -69,8 +70,8 @@ afterEach(async () => {
 });
 
 function team(extra = ""): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coder-modes-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coder-modes-")), "workforce");
+  dirs.push(dirname(dir));
   const file = join(dir, "teams/core/workers/codex/WORKER.md");
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(file, `---\nname: Codex\ndescription: Codex.\nflow: coder\nharness: codex\n${extra}---\nYou are Codex.`);
@@ -88,7 +89,7 @@ async function start(config: Partial<Parameters<typeof harnesses>[0]>, extra = "
   let state: FlowState;
   try {
     state = createFlowState({
-      kits: [harnesses({ workspace, ...config }), workforce({ directory: team(extra) })],
+      kits: [harnesses({ workspace, ...config }), workforce()], folders: workforceFolders(team(extra)),
       fill: { [harnesses.slots.harnesses]: [harness] },
       stores: { default: { primary: inMemoryStores() } },
     });
@@ -104,7 +105,7 @@ async function start(config: Partial<Parameters<typeof harnesses>[0]>, extra = "
 
 const brief = (text: string) => (_run: PromptRunContext) => text;
 const committed = (run: CompletionRunContext) => run.stopReport === "finished";
-const kitMode: ModeSpec = { name: "default", formerName: "code", instructions: brief("kit brief"), doneWhen: { check: () => true } };
+const kitMode: ModeSpec = { name: "default", instructions: brief("kit brief"), doneWhen: { check: () => true } };
 const shiftManager = {
   modes: {
     implement: { instructions: brief("implement brief"), doneWhen: committed, requires: ["issue" as const] },
@@ -114,23 +115,21 @@ const shiftManager = {
 };
 
 describe("an app that registers no modes", () => {
-  it("runs the kit's one mode, under the names and stored key its runs always had", async () => {
+  it("runs the kit's one mode, under the names its runs always had", async () => {
     expect(await start({})).toBe("started");
     expect(managerConfigs.map((config) => config.name).sort()).toEqual(["coder-codex", "coder-codex-reviewed"]);
     for (const config of managerConfigs) {
       expect((config.mode as ModeSpec).name).toBe("default");
-      expect((config.mode as ModeSpec).formerName).toBe("code");
       expect(config.workspace).toBe(workspace);
       expect(config.approveTools).toBeUndefined();
     }
   });
 
-  it("keeps the kit's done check and former name when it replaces only the default mode's brief", () => {
+  it("keeps the kit's done check when it replaces only the default mode's brief", () => {
     const { modes } = resolveCoderModes({ modes: { default: { instructions: brief("docs only") } } }, kitMode, "coder");
     expect(Object.keys(modes)).toEqual(["default"]);
     expect(modes.default!.spec.instructions({} as never)).toBe("docs only");
     expect(modes.default!.spec.doneWhen).toBe(kitMode.doneWhen);
-    expect(modes.default!.spec.formerName).toBe("code");
     expect(modes.default!.workspace).toBeUndefined();
   });
 });
@@ -206,7 +205,7 @@ describe("which mode a task runs", () => {
 
   // FIX-2878 flips FIX-2877's pinned interim on purpose: a model writes a task's `input`, so a
   // marker there no longer picks implement. The mode comes from the checked input the server
-  // wrote, and a stored row's marker runs as implement only through the claim's legacy read.
+  // wrote.
   it("runs a task whose feature marker is only on the filer's `input` in the default mode, not implement", async () => {
     const filerWritten = { description: "Add a line to the README", harnessFeature: { issue: "FIX-12" } };
     expect(modeOfTask(filerWritten, registered)).toBe("answer");
@@ -222,29 +221,15 @@ describe("which mode a task runs", () => {
     expect(modeOfTask({ mode: "default" }, kitOnly)).toBe("default");
   });
 
-  it("finds a stored task's run under the mode the claim reads it in, and a refused one's nowhere", () => {
-    // A stored marker reads as the mode whose old phase value its phase is: the kit's `code` is `default`.
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12", phase: "code" } }, kitOnly, false)).toEqual({ name: "default", formerName: "code" });
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12" } }, kitOnly, false)).toEqual({ name: "default", formerName: "code" });
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12" } }, registered, false)).toEqual({ name: "implement" });
+  it("finds a stored task's run under the mode the claim reads it in, and none for a mode the app doesn't have", () => {
     // A row the filing check stamped runs the mode it checked.
-    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, true)).toEqual({ name: "implement" });
-    // No run is keyed by a row the claim refuses, or by a mode the app doesn't have.
-    expect(runModeOfTask({ harnessFeature: { phase: "x" } }, registered, false)).toBeUndefined();
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12", phase: "review" } }, registered, false)).toBeUndefined();
+    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, true)).toBe("implement");
     expect(runModeOfTask({ mode: "constructor" }, registered, true)).toBeUndefined();
-    expect(runModeOfTask({}, registered, true)).toEqual({ name: "answer" });
+    expect(runModeOfTask({}, registered, true)).toBe("answer");
   });
 
-  it("never lets a mode a filer wrote on a row the check didn't stamp choose the run", () => {
-    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toEqual({ name: "answer" });
-    expect(runModeOfTask({ mode: "bogus" }, registered, false)).toEqual({ name: "answer" });
-  });
-
-  it("keys no run by a row the legacy read refuses, and lets any other fault surface", () => {
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12", phase: "review" } }, registered, false)).toBeUndefined();
-    const broken = Object.defineProperty({}, "harnessFeature", { enumerable: true, get: () => { throw new Error("the store handed back a broken row"); } });
-    expect(() => runModeOfTask(broken, registered, false)).toThrow("the store handed back a broken row");
+  it("keys no run by a task the filing check didn't stamp: its claim refuses it", () => {
+    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toBeUndefined();
   });
 });
 

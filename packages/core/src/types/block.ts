@@ -9,9 +9,11 @@ import type { AnyResourceRef, DefinedResource, ResourceRef } from "./resource";
 import type { DefinedResourceCollection, ResourceCollectionRef } from "./resource-collection";
 import type { ProjectedResourceCollectionRef } from "./projected-resource-collection";
 import type { ScopeStateOps } from "./state";
+import type { ScopeType } from "./scope";
 import type { ModelResolver } from "./model";
 import type { TokenCounter } from "./tokens";
 import type { RequestHost } from "./request-host";
+import type { ToolsConfig } from "./flow";
 import type { DispatchAddress, DispatchSeam } from "./dispatch";
 import { DISPATCH_SEAM } from "./dispatch";
 import type { RequestEndSeam, RequestSpendSeam } from "./request-end";
@@ -21,6 +23,8 @@ import { USER_ATTACHMENT_SEAM, type UserAttachmentSeam } from "./user-attachment
 import { REQUEST_RESUME_SEAM, type RequestResume } from "./request-resume";
 import { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, type BoardNoticeSeam, type BoardReadSeam } from "./board-notice";
 import type { TracingLevel } from "../helpers/tracing-level";
+import type { ReplayLog } from "../blocks/internal/replay-log";
+import type { HookDeclaration, HookFillsConfig, HookPoint } from "../hooks/define-hook";
 import type { Content } from "../items/content";
 import type {
   ItemVisibility,
@@ -33,7 +37,7 @@ import type {
 } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import type { JsonObject } from "../schema/common";
-import type { GeneratorModelResult, GeneratorModelUsage, ModelIdentity } from "./model";
+import type { GeneratorModelResult, GeneratorModelUsage, ModelAccount, ModelIdentity } from "./model";
 
 /**
  * The five block kinds. `handler` runs code, `generator` asks a model to write,
@@ -215,8 +219,6 @@ export type StateRef<TState extends object = Record<string, unknown>> = {
   | "atomicState"
 >;
 
-/** Stable typed reference to a target block's stateful instance. */
-export type TargetRef<TState extends object = Record<string, unknown>> = StateRef<TState>;
 
 
 export type BlockResult<TOutput> =
@@ -309,14 +311,15 @@ export interface GeneratorModelResultPayload {
   providerMetadata?: GeneratorModelResult["providerMetadata"];
   /** Resolved identity of the model that produced this result. */
   identity?: ModelIdentity;
+  /** The account the call was paid from. Counted in the request's spend ledger, never put on a trace row. */
+  account?: ModelAccount;
   // FIX-2145.
   /**
    * Where this report counts. Absent: both on the reporting
    * block's trace row and in the request's spend ledger, as one model
    * call. `"ledger"`: the ledger only. A finished step of a multi-step
    * run, counted when the step ends so a run that later suspends or fails
-   * keeps it; or an evaluator called as a tool, which must not overwrite
-   * its caller's row. `"trace"`: the trace row only. A multi-step run's
+   * keeps it. `"trace"`: the trace row only. A multi-step run's
    * aggregate, whose steps the ledger already counted. A capture that
    * records the row ignores `"ledger"` reports and forwards every report.
    */
@@ -336,8 +339,8 @@ export interface BlockContext<
   // "no targets" explicitly: its factory passes `undefined`, which reads as a
   // closed `Record<string, never>`.
   TTargets extends Record<string, ZodTypeAny> | undefined = Record<string, ZodTypeAny>,
-  // Derive-once: capability helper namespaces from the `uses` array
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = {},
+  // Derive-once: mixin helper namespaces from the `uses` array
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = {},
   // FIX-914: own state (from this block's `stateSchema`) and the immediate
   // parent's state (from this block's `parentStateSchema`). Appended at the
   // end (rather than interleaved) so existing positional `BlockContext<...>`
@@ -375,6 +378,15 @@ export interface BlockContext<
    */
   settings: FlowStateSettings;
 
+  /**
+   * The app's data root, `<working root>/.flow-state/data/<app>/`, as its host
+   * named it (`createFlowState({ dataRoot })`), or the working directory's
+   * `app` folder when it named none. Read-only. Absent only where no engine
+   * built the context (a test harness): a block then falls back to
+   * `flowStateDataPath(process.cwd(), "app")` from `@flow-state-dev/core/flow-state-dir`.
+   */
+  readonly dataRoot?: string;
+
   // FIX-2625 D1.
   /**
    * In a view's run, the change it may answer for and the call that answers
@@ -401,7 +413,7 @@ export interface BlockContext<
 
   /**
    * Flat resource registry — every resource declared by this block, the
-   * flow it lives in, or any capability it uses, accessible by its accessor
+   * flow it lives in, or any mixin it uses, accessible by its accessor
    * key. The resource's intrinsic `scope` (set on `defineResource`) routes
    * reads/writes to the right storage layer; consumers don't need to know
    * which scope a resource lives in. Replaces the legacy per-scope
@@ -474,9 +486,9 @@ export interface BlockContext<
 
   targets: InferTargetStatesFromSchemas<TTargets>;
 
-  /** Capability helper functions, keyed by capability name.
-   *  Each capability's fns(ctx) result is memoized on first access. */
-  cap: TCapabilities;
+  /** Mixin helper functions, keyed by mixin name.
+   *  Each mixin's fns(ctx) runs once at block entry; a nested block keeps the names an ancestor already built. */
+  fns: TMixinFns;
 
   /**
    * Namespaced emission API for client-visible items.
@@ -557,6 +569,8 @@ export interface BlockContext<
    */
   requestRuntime?: {
     metadata?: Record<string, unknown>;
+    /** When the request started, in epoch ms: the same value on every attempt, resume and replay of it. */
+    startedAtMs?: number;
   };
 
   // FIX-402.
@@ -627,6 +641,25 @@ export interface BlockContext<
    * Only available in durable contexts.
    */
   saveCheckpoint?(): Promise<void>;
+
+  /**
+   * @internal Run the fills the flow resolved for one of `owner`'s own
+   * lifecycle points (`blockCompleted`, `blockErrored`), through the engine's
+   * one list runner, as children at `path`. Absent in a hand-built context,
+   * where no flow resolved any fill.
+   */
+  _runHook?(owner: BlockDefinition<any, any>, declaration: HookDeclaration, value: unknown, path: string): Promise<void>;
+
+  /**
+   * @internal The fills the flow resolved for the hook block `block`, in
+   * order, and the name of the block that places it. Refuses a hook block the
+   * build walk never reached. Absent in a hand-built context, where no flow
+   * resolved any fill, so a hook block there runs none.
+   */
+  _hookFills?(block: BlockDefinition<any, any>): { readonly fills: readonly BlockDefinition<any, any>[]; readonly placedBy?: string };
+
+  /** @internal Write one `warn` for a failed fill to the request's logger. Absent where there is none. */
+  _reportHookFill?(context: Record<string, unknown>): void;
 
   /** @internal Server-side instrumentation hooks. Not part of the public API. */
   _runtimeHooks?: {
@@ -892,27 +925,10 @@ export interface BlockContext<
    */
   _toolInFlight?: Map<string, Promise<unknown>>;
 
-  // FIX-610 Wave 2.
-  /**
-   * @internal Optional hook invoked by `wrapToolExecuteWithCache` after a
-   * tool call resolves (hit or miss). The tool-call cache wires this up to
-   * write into the Task Board observation ledger so a later worker's
-   * flow policy can see prior tool traffic. Absent in Wave 1 and in any
-   * runtime that has no observation ledger installed.
-   */
-  _writeToolObservation?: (entry: {
-    toolName: string;
-    args: unknown;
-    result?: unknown;
-    error?: string;
-    cached: boolean;
-  }) => void;
-
   /**
    * @internal Resolved identity of the model currently producing this block's
-   * output. Written by the generator block during execute; read by build-block
-   * to construct the `meta.model` argument for `onCompleted`. Not part of the
-   * public surface — user code reads `meta.model`, never this slot.
+   * output. Written by the generator block during execute; read by the tool
+   * executor. Not part of the public surface.
    */
   _currentModelIdentity?: ModelIdentity;
 }
@@ -931,7 +947,7 @@ export interface BlockContext<
 export interface InternalBlockContext extends BlockContext {
   // FIX-999.
   /**
-   * The one declared seam through which a capability reaches facilities only the
+   * The one declared seam through which a mixin reaches facilities only the
    * runtime can provide — starting a detached child request, settling the row
    * this request was dispatched for, asking whether dispatched work is still
    * running.
@@ -951,6 +967,9 @@ export interface InternalBlockContext extends BlockContext {
    * TypeScript said it did not have.
    */
   requestHost?: RequestHost;
+
+  /** The running flow's `tools.defaults`, for the tool calls of every generator in it. */
+  _flowToolDefaults?: ToolsConfig["defaults"];
 
   /**
    * The runtime's dispatch operation, attached under a symbol key so
@@ -1013,7 +1032,54 @@ export interface InternalBlockContext extends BlockContext {
    * Read only by `requestResumeOf`. See `types/request-resume.ts`.
    */
   [REQUEST_RESUME_SEAM]?: () => RequestResume | undefined;
+
+  // FIX-811.
+  /**
+   * The resume read model, assigned by the engine on a replayed request and
+   * inherited by every nested scope. `executeBlock` injects a completed
+   * block's logged output from it instead of re-running the block.
+   */
+  _replayLog?: ReplayLog;
+
+  /**
+   * The restored checkpoint for a re-entered durable sequencer, assigned by the
+   * engine on resume and inherited by nested scopes. Only the sequencer it
+   * names restores it.
+   */
+  _resumeState?: SequencerResumeState;
+
+  /**
+   * One-shot input hint a sequencer stashes on a child's context right before
+   * dispatching it; the child's execution reads and clears it.
+   */
+  _pendingChildInputHint?: BlockValueInternal<unknown>;
 }
+
+// FIX-811.
+/**
+ * Resume state carried on `ctx._resumeState` so a re-entered durable
+ * sequencer restores its accumulator state from the saved checkpoint before
+ * running children. Step skipping is per-logical-path through `_replayLog`,
+ * so this carries only the state restore.
+ */
+type SequencerResumeState = {
+  state?: Record<string, unknown>;
+  /**
+   * The durable sequencer whose checkpoint `state` is: the one that caught
+   * the suspension, nested or not. Only that sequencer restores it. Absent:
+   * the root sequencer's, the only one that sees it.
+   */
+  blockInstanceId?: string;
+  /** The wait the checkpoint was taken at (`SequencerCheckpoint.suspensionId`). */
+  suspensionId?: string;
+  // FIX-2444.
+  /**
+   * The state the restore produced (the checkpoint over schema defaults), set
+   * by the owning sequencer when it restores. The engine resets the restored
+   * state to this when a replay reaches its logged gate.
+   */
+  restored?: Record<string, unknown>;
+};
 
 // FIX-413.
 /**
@@ -1059,6 +1125,18 @@ export interface BlockConfig<
   inputSchema?: TInputSchema;
   outputSchema?: TOutputSchema;
   stateSchema?: ZodTypeAny;
+  /**
+   * Fills for the hook blocks this block places (`.tap(h.block)`, a
+   * `h.handler()` step): hook name to the blocks that fill it, in order. A
+   * fill for a hook this block places nowhere is refused as the flow is built.
+   *
+   * Every block also has two lifecycle points of its own:
+   * `blockCompleted`, with the block's output once it passes its schema (a
+   * fill that throws fails the block), and `blockErrored`, with the error when
+   * the block throws anything but a suspension (a fill that throws is reported
+   * on the request's logger).
+   */
+  hooks?: HookFillsConfig;
   container?: {
     component?: string;
     label?: string | ((input: TInput) => string);
@@ -1076,8 +1154,6 @@ export interface BlockConfig<
 
   execute?: (input: TInput, ctx: BlockContext) => Promise<TOutput> | TOutput;
   validateChunk?: (input: TInput, ctx: BlockContext) => Promise<ChunkValidation> | ChunkValidation;
-  onCompleted?: (output: TOutput, ctx: BlockContext) => Promise<void> | void;
-  onErrored?: (error: Error, ctx: BlockContext) => Promise<void> | void;
 
   retry?: RetryPolicy;
 
@@ -1122,8 +1198,8 @@ export interface BlockConfig<
    * serves repeat calls from the cache. Errors are never cached. Identical
    * concurrent calls within a request are coalesced (single-flight).
    *
-   * Pass `true` for cache-everything defaults, or an object to tune TTL,
-   * scope, key derivation, and a `cacheIf` predicate.
+   * Pass `true` for cache-everything defaults, or an object to tune TTL
+   * and scope.
    *
    * No effect when the block is used outside a generator's tool slot.
    */
@@ -1158,24 +1234,6 @@ export interface BlockCacheableConfig {
    *   identify the tenant.
    */
   scope?: "run" | "request" | "session";
-
-  /**
-   * Custom key derivation. Receives the tool's input and ctx; returns a
-   * deterministic string. Defaults to `JSON.stringify(canonicalize(args))`
-   * with recursive object-key sorting. Override when args carry
-   * irrelevant fields (timestamps, request ids) that should be excluded
-   * from the key.
-   */
-  keyFn?: (input: unknown, ctx: BlockContext) => string;
-
-  /**
-   * Predicate gating which results are cacheable. Receives the resolved
-   * output; return `true` to store, `false` to skip. Errors are never
-   * cached regardless of this predicate. Useful for tools that return a
-   * structured "no result" envelope that shouldn't poison the cache.
-   * Default: cache every successful result.
-   */
-  cacheIf?: (output: unknown, input: unknown) => boolean;
 }
 
 export type DeclaredResourceEntry =
@@ -1220,7 +1278,7 @@ export interface BlockDefinition<
   // FIX-688.
   /**
    * This block's OWN declared resources: its own `resources` config
-   * plus its own capability-injected resources, EXCLUDING resources that bubble
+   * plus its own mixin-injected resources, EXCLUDING resources that bubble
    * up from descendant/child blocks. Where `declaredResources` is the bubble-up
    * (this block + all descendants), `ownDeclaredResources` is the strict subset
    * this block itself contributes. For leaf blocks (handler/generator) the two
@@ -1247,9 +1305,35 @@ export interface BlockDefinition<
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
   /**
+   * @internal The hook this block places, when it is a hook block (`h.block`
+   * or `h.handler()`). `defineFlow` registers the hook and resolves this
+   * placement's fills from the block that places it.
+   */
+  hookPlacement?: HookPlacementInfo;
+  /**
+   * @internal The fills this block's mixins carry, from the active
+   * presets of what its own `uses` lists, in `uses` order. The fill resolver
+   * reads them after the block's own `hooks` config.
+   */
+  mixinHooks?: readonly import("../mixin/merge").MixinHookFills[];
+  /**
+   * @internal The names of the points this block's config and mixins
+   * fill, computed once when it is built. A block lifecycle point is raised
+   * only when it is here.
+   */
+  filledPoints?: ReadonlySet<string>;
+  /**
+   * @internal The block whose resolved fills this definition raises with,
+   * when it is an adapted copy of it (`.connectInput()`, `.connectOutput()`,
+   * `.rescue()`, `.mapModelOutput()`): a router may select such a copy at run
+   * time, which no build walk saw. Absent on a block that is its own owner,
+   * including an `.as()` copy, which is a block of its own.
+   */
+  hookOwner?: BlockDefinition<any, any>;
+  /**
    * A generator's authored static `tools` array, kept for the definition-time
    * walk. `generator()` rewrites `config.tools` into one async resolver when a
-   * capability contributes tools, which hides the authored array from a walk
+   * mixin contributes tools, which hides the authored array from a walk
    * that reads `config.tools`; this field keeps the tool edge walkable either
    * way. Absent when `tools` was omitted or authored as a function.
    *
@@ -1275,21 +1359,21 @@ export interface BlockDefinition<
   /**
    * Declare a separate, model-visible representation of this block's output
    * for use when the block is installed as a tool on a generator. The mapper
-   * fires only at the AI SDK bridge boundary, producing the string the LLM
-   * observes on its next turn.
+   * runs when the tool call completes, and its string is what the model reads
+   * for that call on its next step. The string is recorded on the call's
+   * `tool_output` item, and a resume or a later turn's history reads it there.
    *
    * The structured `TOutput` continues to flow through the block graph
-   * unchanged: `tool_output` items, downstream sequencer steps, devtool,
-   * tests, and replay all see the original value. Both `TInputSchema` and
+   * unchanged: a `tool_output` item's `output`, downstream sequencer steps,
+   * the devtool and tests all see the original value. Both `TInputSchema` and
    * `TOutputSchema` are preserved.
    *
    * The mapper is a property of the block definition. When the block is used
    * as a regular sequencer step (not via `tools: [...]`), the mapper is
    * silently inert.
    *
-   * The mapper is expected to be deterministic: history replay re-runs it
-   * rather than persisting its string output. A non-deterministic formatter
-   * would produce different strings between original turn and replay.
+   * The mapper runs once per call. Only a model that runs its own tool loop
+   * (one with no `generateStep` or `streamStep`) asks for the string again.
    */
   mapModelOutput(
     mapper: (output: TOutput, ctx: BlockContext) => string | Promise<string>
@@ -1315,7 +1399,7 @@ export interface BlockDefinition<
   /**
    * Return a copy of this block under a new name, a new description, or both.
    * Everything else is the same block: schemas, connectors, resources,
-   * capabilities, rescue handlers and the model-output mapper ride the copy.
+   * mixins, rescue handlers and the model-output mapper ride the copy.
    *
    * The new name is the copy's only name: the model calls it by that name,
    * and its items, trace rows, errors and resume points carry it. The original
@@ -1472,7 +1556,7 @@ export type InferResourcesFromSchemas<T> =
 // The projected branch must come first because it is also a defined collection.
 type ResourceRefFromDefinition<T> =
   [T] extends [DefinedResourceCollection<infer S> & { projected: true }] ? ProjectedResourceCollectionRef<S>
-    : [T] extends [DefinedResourceCollection<infer S>] ? ResourceCollectionRef<S>
+    : [T] extends [DefinedResourceCollection<infer S> & { scope: infer TScope extends ScopeType }] ? ResourceCollectionRef<S, TScope>
     : [T] extends [DefinedResource<infer S>] ? ResourceRef<S>
     : ResourceRef<JsonObject>;
 
@@ -1502,3 +1586,13 @@ export type InferTargetStatesFromSchemas<TSchemas> =
       ? Record<string, StateRef | undefined>
       : { [K in keyof TSchemas]: StateRef<z.infer<TSchemas[K]>> | undefined }
     : Record<string, never>;
+
+/**
+ * @internal What a hook block places: its hook, and whether it is the default
+ * placement (`h.block`), which applies the default rules (one answer, one
+ * failure rule per fill count), or a `.handler()`, which decides.
+ */
+export type HookPlacementInfo = {
+  readonly hook: HookPoint;
+  readonly isDefault: boolean;
+};

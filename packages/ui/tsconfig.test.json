@@ -18,7 +18,8 @@
     "registry/components/tool-grouping.ts",
     "registry/components/tool-naming.ts",
     "registry/components/task-plan-state.ts",
-    "registry/components/working-status.ts"
+    "registry/components/working-status.ts",
+    "registry/components/dialog-focus.ts"
   ],
   // tsconfig.json also excludes test/render/**; this program does not.
   "exclude": ["registry/**/*.tsx"]

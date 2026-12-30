@@ -12,10 +12,10 @@
  *   which loads the app's own config with the resolver already swapped on
  *   every FlowState it builds, before any of them builds a router
  *   ({@link serveOnHaiku}). The served process gets
- *   the key as `ANTHROPIC_API_KEY`, which every app's Claude Code pass-list
+ *   the key as `CLAUDE_CODE_API_KEY`, which every app's Claude Code pass-list
  *   hands its runs, and no gateway key, so nothing reaches the gateway
  *   unnoticed. Claude Code runs on Haiku through the project's own settings
- *   ({@link claudeCodeSettings}) or, in Kitchen Sink, the session's model.
+ *   ({@link claudeCodeSettings}) or, in Testbed, the session's model.
  *
  * Each sheet result is stamped with {@link ClosureModel}, and the verdict
  * refuses a pass whose sheets mix models (`asks.mts` → `sheetModelProblems`).
@@ -91,7 +91,7 @@ const HAIKU_RESOLVER = Symbol.for("fsd-goal-closure.haiku-resolver");
  *
  * The swap has to be in place before an app builds its router: the router
  * copies the runtime config when it is built (`createFlowApiRouter`), and
- * Shift Manager builds its router while its config is still being imported
+ * DevTeam builds its router while its config is still being imported
  * (`openLab`). So it is installed first, on the class `engine` builds every
  * FlowState from. On any FlowState, the first `getRuntime`, `getRouter` or
  * `ready` puts `resolver` on the runtime config (the one the router and the
@@ -135,7 +135,7 @@ export async function serveOnHaiku(engine: ServedEngine, loadApp: () => Promise<
  * What `fsdev serve` is started with for `model`: on each app's own, `args`
  * as given and nothing added; on Haiku, {@link HAIKU_CONFIG} in place of the
  * app's `--config` (which it loads, from `CLOSURE_APP_CONFIG`), the key as
- * `ANTHROPIC_API_KEY` for Claude Code, and an empty gateway key.
+ * `CLAUDE_CODE_API_KEY` for Claude Code, and an empty gateway key.
  */
 export function servedModel(
   model: ClosureModel,
@@ -148,7 +148,7 @@ export function servedModel(
   if (appConfig === undefined) throw new Error("setup: serving an app on Haiku needs its --config, which the Haiku config loads");
   return {
     args: [...args.slice(0, at), "--config", HAIKU_CONFIG, ...args.slice(at + 2)],
-    env: { CLOSURE_APP_CONFIG: appConfig, ANTHROPIC_API_KEY: env[KEY_VARIABLE] ?? "", AI_GATEWAY_API_KEY: "" },
+    env: { CLOSURE_APP_CONFIG: appConfig, CLAUDE_CODE_API_KEY: env[KEY_VARIABLE] ?? "", AI_GATEWAY_API_KEY: "" },
   };
 }
 

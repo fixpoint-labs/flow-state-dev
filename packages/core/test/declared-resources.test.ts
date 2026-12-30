@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, handler, generator, router, sequencer } from "../src";
+import { defineMixin, handler, generator, router, sequencer } from "../src";
 import { defineResource } from "../src/types/resource";
 import { extractDeclaredResources, mergeDeclaredResources } from "../src/blocks/internal/build-block";
 import { createMockContext, runForTest } from "./helpers";
@@ -273,12 +273,12 @@ describe("mergeDeclaredResources", () => {
  * Two things these tests depend on. They assert on the ALREADY-BUILT block
  * rather than the one composition returns — the defect is retroactive, so
  * asserting on the returned block passes against the bug. And every case
- * carries a capability resource, since that is what makes a block pass one
+ * carries a mixin resource, since that is what makes a block pass one
  * reference as both rails; with no `uses:` the shared reference is `undefined`
  * and the merge always copied.
  */
 describe("ownDeclaredResources is unaffected by later composition", () => {
-  const capResource = defineResource({
+  const mixinResource = defineResource({
     scope: "session",
     stateSchema: z.object({ seen: z.array(z.string()) })
   });
@@ -287,9 +287,9 @@ describe("ownDeclaredResources is unaffected by later composition", () => {
     stateSchema: z.object({ notes: z.array(z.string()) })
   });
 
-  const resourceCap = defineCapability({
+  const resourceMixin = defineMixin({
     name: "resource-cap",
-    resources: { capResource }
+    resources: { mixinResource }
   });
 
   const childBlock = () =>
@@ -302,44 +302,44 @@ describe("ownDeclaredResources is unaffected by later composition", () => {
   it("a sequencer's .step() does not add the child's resource to the parent's own set", () => {
     const parent = sequencer({
       name: "parent",
-      uses: [resourceCap]
+      uses: [resourceMixin]
     });
 
     parent.step(childBlock());
 
-    expect(Object.keys(parent.ownDeclaredResources ?? {})).toEqual(["capResource"]);
+    expect(Object.keys(parent.ownDeclaredResources ?? {})).toEqual(["mixinResource"]);
   });
 
   it("a leaf's .rescue() does not add the handler's resource to the leaf's own set", () => {
     const leaf = handler({
       name: "leaf",
-      uses: [resourceCap],
+      uses: [resourceMixin],
       execute: () => "ok"
     });
 
     const rescued = leaf.rescue([{ block: childBlock() }]);
 
-    expect(Object.keys(leaf.ownDeclaredResources ?? {})).toEqual(["capResource"]);
+    expect(Object.keys(leaf.ownDeclaredResources ?? {})).toEqual(["mixinResource"]);
     // A leaf passes one reference as BOTH rails, so the same write also
     // rewrote the bubble-up set the flow collects from.
-    expect(Object.keys(leaf.declaredResources ?? {})).toEqual(["capResource"]);
+    expect(Object.keys(leaf.declaredResources ?? {})).toEqual(["mixinResource"]);
     // The handler's resource still has to reach the rescued block, or the fix
     // has traded a stale superset for a set that never resolves at run time.
     expect(Object.keys(rescued.declaredResources ?? {}).sort()).toEqual([
-      "capResource",
-      "childResource"
+      "childResource",
+      "mixinResource"
     ]);
   });
 
   it("a sequencer's .rescue() does not add the handler's resource to the sequencer's own set", () => {
     const seq = sequencer({
       name: "rescued",
-      uses: [resourceCap]
+      uses: [resourceMixin]
     });
 
     seq.rescue([{ block: childBlock() }]);
 
-    expect(Object.keys(seq.ownDeclaredResources ?? {})).toEqual(["capResource"]);
+    expect(Object.keys(seq.ownDeclaredResources ?? {})).toEqual(["mixinResource"]);
   });
 
   // The over-correction guard for the sequencer rail (the leaf's is inline
@@ -348,14 +348,14 @@ describe("ownDeclaredResources is unaffected by later composition", () => {
   it("the composed block still collects the child's resource", () => {
     const parent = sequencer({
       name: "collects",
-      uses: [resourceCap]
+      uses: [resourceMixin]
     });
 
     const composed = parent.step(childBlock());
 
     expect(Object.keys(composed.declaredResources ?? {}).sort()).toEqual([
-      "capResource",
-      "childResource"
+      "childResource",
+      "mixinResource"
     ]);
   });
 });

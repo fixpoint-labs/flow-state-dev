@@ -2,7 +2,7 @@
  * The server the `survive-a-restart-by-reference` goal kills and starts
  * again: a local server on an on-disk SQLite store, over HTTP, that names no
  * `blobs` slot, so its attachments go where the engine's default puts them
- * (`.fsdev/blobs` in this process's working directory, which the goal sets to
+ * (`.flow-state/data/app/blobs` in this process's working directory, which the goal sets to
  * a scratch folder).
  *
  * Who is asking comes from an `x-user` header, standing in for sign-in, so a

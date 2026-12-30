@@ -1,9 +1,9 @@
 /**
- * Goal check: a host with none of kitchen-sink's code hands each post in a
+ * Goal check: a host with none of testbed's code hands each post in a
  * coordinator conversation to every agent delegate once, and a delegate's
  * answer wakes nobody, by declaring the coordinator in a worker file
  * (`flow: coordinator`, `routing: everyone`) and registering Workforce's
- * coordinator flow; kitchen-sink runs on that same flow.
+ * coordinator flow; testbed runs on that same flow.
  *
  * Real path, scripted model, out of CI. See goal.md for the contract.
  *
@@ -27,7 +27,7 @@
  *              landed elsewhere.
  *   source     the host imports only `@flow-state-dev/*`, registers the
  *              coordinator flow and builds no dispatcher or router, and the
- *              tree's coordinator routes to everyone; kitchen-sink registers
+ *              tree's coordinator routes to everyone; testbed registers
  *              the same flow and builds neither, and its kind map has no wake
  *              column.
  *
@@ -42,30 +42,17 @@
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KITCHEN_SINK, readTree, runGoal, workforceTree } from "../../lib/index.mts";
+import { TESTBED, goalTmpDir, readTree, workforceTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import type { FreshHost, HostSeams } from "./host.mts";
 
 const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const HOST_SOURCE = fileURLToPath(new URL("./host.mts", import.meta.url));
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-
-/** The legs each control must redden, and only those. */
-const EXPECTED: Record<string, string[]> = {
-  // No flow takes a task, so no worker is a delegate: the message reaches none, and nothing answers.
-  "no-wake": ["woken", "answers"],
-  // Each round's answers go back out: each delegate hears the other's answer and answers it.
-  "answers-go-on": ["answers", "quiet"],
-  // No resolver names the org: every session lands in the development default.
-  "no-org": ["org"],
-};
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
-
 /** The control's seams on the host, or none. */
-function controlSeams(): HostSeams {
-  switch (CONTROL) {
+function controlSeams(control: string | undefined): HostSeams {
+  switch (control) {
     case "no-wake":
       // The agent flow read as declaring no task entry (FIX-2083: a delegate is a worker whose flow takes tasks).
       return {
@@ -107,15 +94,20 @@ async function quiet(app: FreshHost, ms: number): Promise<void> {
   }
 }
 
-await runGoal(async (failures) => {
+/** Run every leg against one fresh host; each red is reported through `record` under its leg's name. */
+async function checkHost(record: (leg: string, line: string) => void, control: string | undefined, sqliteFile?: string): Promise<string> {
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  const red = new Set<string>();
+  const fail = (leg: string, line: string) => {
+    red.add(leg);
+    record(leg, line);
+  };
 
   // ---- import: the flow is there to register --------------------------------
   const workforce = (await import("@flow-state-dev/workforce")) as Record<string, unknown>;
   if (typeof workforce.defineCoordinatorFlow !== "function") {
     fail("import", "@flow-state-dev/workforce exports no defineCoordinatorFlow");
-    return { failures, evidence: "" };
+    return "";
   }
   evidence.push("defineCoordinatorFlow resolves from @flow-state-dev/workforce");
 
@@ -133,7 +125,7 @@ await runGoal(async (failures) => {
     throw new Error(`the fixture needs two agent delegates and one other; read ${agents.join(", ")} / ${others.join(", ")}`);
   }
 
-  // ---- source: what the host and kitchen-sink write ---------------------------
+  // ---- source: what the host and testbed write ---------------------------
   const builds = /\b(dispatcher|keyedRouter|router)\s*\(/;
   const host = readFileSync(HOST_SOURCE, "utf8");
   const imports = [...host.matchAll(/^import[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]!);
@@ -144,31 +136,31 @@ await runGoal(async (failures) => {
   if (coordinator.declared.routing !== "everyone") {
     fail("source", `${coordinator.id} routes by ${String(coordinator.declared.routing ?? "its default")} (want everyone)`);
   }
-  const hire = readFileSync(`${KITCHEN_SINK}/lib/workforce-kit.ts`, "utf8");
-  if (builds.test(hire)) fail("source", `kitchen-sink's lib/workforce-kit.ts builds its own ${builds.exec(hire)![1]}`);
+  const hire = readFileSync(`${TESTBED}/lib/workforce-kit.ts`, "utf8");
+  if (builds.test(hire)) fail("source", `testbed's lib/workforce-kit.ts builds its own ${builds.exec(hire)![1]}`);
   // The workforce kit builds the coordinator flow from its `coordinator` config.
-  if (!/\bcoordinator\s*:\s*\{/.test(hire)) fail("source", "kitchen-sink's lib/workforce-kit.ts never configures the workforce kit's coordinator");
-  const shell = readFileSync(`${KITCHEN_SINK}/lib/workforce-shell.ts`, "utf8");
+  if (!/\bcoordinator\s*:\s*\{/.test(hire)) fail("source", "testbed's lib/workforce-kit.ts never configures the workforce kit's coordinator");
+  const shell = readFileSync(`${TESTBED}/lib/workforce-shell.ts`, "utf8");
   const asks = /export const WORKER_ASKS = \{([\s\S]*?)\} as const/.exec(shell)?.[1];
-  if (asks === undefined) fail("source", "kitchen-sink's lib/workforce-shell.ts has no WORKER_ASKS to read");
-  else if (/\bwake\s*:/.test(asks)) fail("source", "kitchen-sink's WORKER_ASKS still carries a wake column");
-  if (!failures.some((f) => f.startsWith("[source]"))) {
+  if (asks === undefined) fail("source", "testbed's lib/workforce-shell.ts has no WORKER_ASKS to read");
+  else if (/\bwake\s*:/.test(asks)) fail("source", "testbed's WORKER_ASKS still carries a wake column");
+  if (!red.has("source")) {
     evidence.push(
       `host.mts imports only ${[...new Set(imports)].join(", ")}, registers defineCoordinatorFlow and builds no dispatcher or router; ` +
-        `${coordinator.id} routes to everyone; kitchen-sink configures the workforce kit's coordinator and builds neither`,
+        `${coordinator.id} routes to everyone; testbed configures the workforce kit's coordinator and builds neither`,
     );
   }
 
   const { startFreshHost, OWNER, ORG, REPLY_MARKER } = await import("./host.mts");
   const tree =
-    CONTROL === "answers-go-on"
+    control === "answers-go-on"
       ? workforceTree(
           workers.map((w) => (w.declared.flow === "coordinator" ? { ...w, declared: { ...w.declared, rounds: 1 } } : w)),
           {},
           [TREE],
         )
       : TREE;
-  const app = await startFreshHost(tree, controlSeams());
+  const app = await startFreshHost(tree, controlSeams(control), sqliteFile);
   const call = async (method: "GET" | "POST", segments: string[], body?: unknown, query = "") => {
     const res = await createInProcessFetch(app.router)(`http://fresh-host.local/api/flows/${segments.map(encodeURIComponent).join("/")}${query}`, {
         method,
@@ -291,7 +283,7 @@ await runGoal(async (failures) => {
       // leg grades the org of the ones there are.
       if (!made.some((s) => s.id === conversation)) fail("org", `the store holds no session ${conversation}`);
       for (const s of off) fail("org", `${s.flowId ?? s.flowKind} session ${s.id} carries org ${String(s.orgId)} (want ${ORG})`);
-      if (!failures.some((f) => f.startsWith("[org]"))) {
+      if (!red.has("org")) {
         evidence.push(`${conversation} and its ${delegateSessions.length} delegate session(s) carry ${ORG}`);
       }
     }
@@ -299,16 +291,26 @@ await runGoal(async (failures) => {
     await app.state.dispose();
   }
 
-  // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left the ${leg} leg green, so that leg cannot fail`);
+  return evidence.join("; ");
+}
+
+// A control must redden each leg it names, and only those (the goal DSL refuses any other red).
+await goal("workforce-coordinators › a fresh host wakes its member agents", { model: "n/a (scripted)" })
+  // No flow takes a task, so no worker is a delegate: the message reaches none, and nothing answers.
+  .control("no-wake", { mustFail: ["woken", "answers"] })
+  // Each round's answers go back out: each delegate hears the other's answer and answers it.
+  .control("answers-go-on", { mustFail: ["answers", "quiet"] })
+  // No resolver names the org: every session lands in the development default.
+  .control("no-org", { mustFail: ["org"] })
+  .it("a host with none of testbed's code hands each post to every agent delegate once, and an answer wakes nobody", async ({ control, fail, evidence }) => {
+    const store = process.env.GOAL_STORE;
+    if (store !== undefined && store !== "memory" && store !== "sqlite") {
+      throw new Error(`unknown GOAL_STORE "${store}"; expected memory or sqlite`);
     }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened the ${leg} leg`);
+    const stores = store === undefined ? ["memory", "sqlite"] : [store];
+    for (const backend of stores) {
+      const sqliteFile = backend === "sqlite" ? join(goalTmpDir("fresh-coordinator"), "goal.sqlite") : undefined;
+      evidence(`${backend}: ${await checkHost((leg, line) => fail(leg, `${line} (${backend})`), control, sqliteFile)}`);
     }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

@@ -97,8 +97,8 @@ line, since the pages follow at release.
 |---|---|---|---|
 | **a** · a person's pick reaches the run | a1–a7 | epic *a* · FIX-2879 *Pick, Reload, Words, No person, Refused* · FIX-2877 *a* · FIX-2878 *Order* · FIX-2894 *Discover* | a2's browser reload |
 | **b** · a run keeps its coder | b1–b9, with b6 split into b6 and b6s | epic *b* · FIX-2878 *Inherit, Freeze, Default, Review, Mode, Resume* · FIX-2879 *Delegated, Filed task* · FIX-2877 *a, c* | b6's steer, b7 a new coder, b9 a plan session |
-| **c** · Shift Manager on the shared flow | c1–c3 | epic *c* · FIX-2877 *b* · FIX-2878 *Legacy feature* | — |
-| **d** · only the server picks, and refusals have names | d1–d12 | epic *d* · FIX-2878 *Plan, Lock, Postcheck, Mode, Mode lock, Legacy feature, Legacy write, Mode update, No-pick, Legacy* · FIX-2894 *Refuse, Own, Stamp, Race, Round trip, Move, Claim, Open, Project* | d1's turn pick, d3 a failed catalog, d6 a filer's `doneWhen`, d8 no root |
+| **c** · Shift Manager on the shared flow | c1–c3 | epic *c* · FIX-2877 *b* · FIX-2878 *Mode* | — |
+| **d** · only the server picks, and refusals have names | d1–d12 | epic *d* · FIX-2878 *Plan, Lock, Postcheck, Mode, Mode lock, Legacy write, Mode update, No-pick, Legacy* · FIX-2894 *Refuse, Own, Stamp, Race, Round trip, Move, Claim, Open, Project* | d1's turn pick, d3 a failed catalog, d6 a filer's `doneWhen`, d8 no root |
 
 Every child spec, FIX-2894's included, is read from `main`. A child spec that is later amended
 and rewords a clause fails the check until the rows follow it.
@@ -312,11 +312,11 @@ red    GOAL_COMMIT=0a9ac03b4: the readiness ids and the coder's differ
 ```
 
 ```text
-c3 · Shift Manager's two modes                                         FIX-2878 Mode · Legacy feature
+c3 · Shift Manager's two modes                                         FIX-2878 Mode
 file   { title: "Why does the export skip archived rows?" }      mode answer; the answers host; nothing kept
 file   { mode: "implement", issue: "ENG-142" }                   a commit the base lacks, on the issue's branch
-seed   { harnessFeature: { issue: "ENG-142" } } (today's shape)  runs implement on ENG-142; frozen mode implement
-fails  drop-feature (the seeded row runs as answer)
+seed   { harnessFeature: { issue: "ENG-142" } } (stored, unstamped) refused at claim with legacy_marker; nothing runs
+       (FIX-3066 retired the legacy read; graded in harness-manager's coding-task-input.spec.ts)
 ```
 
 ### Leg d · only the server picks, and refusals have names
@@ -342,11 +342,13 @@ fails  filer-plan · trust-filer · trust-metadata (the filler and the claim rea
 ```text
 d2 · a locked worker cannot be talked out of its lock                 FIX-2878 Lock · epic d
 worker planner: harness claude-code-plan, lock { harness: claude-code-plan, plan: true }
-file   with codeWith claude-code, the model assigns planner     refused at filing, naming both values
+file   with codeWith claude-code, a person assigns planner     it runs on the lock's harness, as a plan run (the assignment is the pick, FIX-3142)
+file   the same, the model files it                              refused at filing, naming both values; nothing is filed
+update a held task for claude-code, moved onto planner          refused at the move, naming both; it stays where it was
 seed   the same task, stored with the marker, reaching planner  refused at claim
 worker fast: lock { model: { id: "composer-2", params: { fast: true } } }
 file   the same id with params { fast: false }                  refused; other params are another model
-fails  no-lock · lock-by-reference · lock-on-meant-worker · lock-harness-only
+fails  no-lock · lock-by-reference · lock-on-meant-worker · lock-harness-only · assignment-not-a-pick · model-takes-lock
 ```
 
 ```text
@@ -431,8 +433,9 @@ fails  no-root-default (it runs on the default)
 d9 · a filing with no pick, outside any coding run                    FIX-2878 No-pick · epic d
 set    a new conversation, no codeWith; the filing names worker B (beta, unlocked)
 read   it lands on B and runs alpha, alpha's default model, plan false
-file   the same filing to worker L, lock { harness: beta }    refused at filing
-fails  server-assignee (rewritten to A) · empty-no-pick (it runs on beta)
+file   a person's assignment to worker L, lock { harness: beta }   it runs on beta (a lock makes the assignment the pick, FIX-3142)
+file   the model files the same                                refused at filing, naming both; nothing is filed or run
+fails  server-assignee (rewritten to A) · empty-no-pick (it runs on beta) · assignment-not-a-pick · model-takes-lock
 ```
 
 ```text
@@ -486,6 +489,7 @@ on the closure commit is a closure finding: a bug under the epic, by [D1](DECISI
 |---|---|---|
 | FIX-2877 *a* | The task's assignee is the worker whose `harness:` is the default, and a person's board pick of the Cursor worker runs on Cursor | The run record names the default. The assignee is the model's, on Teammates' one coder worker. Updated by FIX-2878's implementation PR (it retires the interim assignee; `model-assignee` becomes its `server-assignee`) and by FIX-2879's (it collapses the workers) |
 | FIX-2877 *c* | The resumed run keeps its branch, checkout **and saved session** | It keeps its key, branch and checkout. Its session from before the freeze starts fresh once ([FIX-2878 D2](../FIX-2878/DECISIONS.md#d2)). Updated by FIX-2878's implementation PR |
+| FIX-2878 *Lock*, *No-pick* | A filing that would put `a` on a worker locked to `b` is refused at filing, naming both | A person's own board assignment to a coder locked to a harness is the pick and runs on that harness, over the conversation's Code with pick. A model's filing, and a held task moved onto the locked worker by `updateTask`, are still refused at filing, naming both. Updated by FIX-3142's implementation PR (an owner decision) |
 
 **The sweep** (`sweep.mts`), on that commit, each item printing nothing: a `Coding harness:` line
 or a rule reading one in Teammates · `coder.mts` or `.without(workforce.slots.workerFlows, "coder")`

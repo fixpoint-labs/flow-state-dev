@@ -64,11 +64,11 @@ Each row is something a person relies on, in all three hosts. No package changes
  flows = {
    agent: defineAgentWorkerFlow({ installation, …,
 -    uses: [ … ],
-+    uses: [ …, createRoutinesCapability(installation) ],                          // D2
++    uses: [ …, createRoutinesMixin(installation) ],                          // D2
    }),
    coordinator: defineCoordinatorFlow({ installation, …,                           // CCS and devteam only; Teammates has none. Never `routines: true` here
 -    agent: { … },
-+    agent: { …, uses: [ …, createRoutinesCapability(installation) ] },
++    agent: { …, uses: [ …, createRoutinesMixin(installation) ] },
    }),
  }
 -const copies = hireWorkforce(installation)
@@ -119,7 +119,7 @@ Every box is a piece the epic's children shipped; the hosts add wiring.
 
 | Already here | What this does with it |
 |---|---|
-| **Standing work from a session:** mechanism `routines`, over `subscriptions` | **Builds on.** The only way; no host installs it (searched `createRoutinesCapability`, `saveRoutine` in `apps/`, `labs/`, `examples/`, `packages/shift-manager/`) |
+| **Standing work from a session:** mechanism `routines`, over `subscriptions` | **Builds on.** The only way; no host installs it (searched `createRoutinesMixin`, `saveRoutine` in `apps/`, `labs/`, `examples/`, `packages/shift-manager/`) |
 | `githubSubscriptionProvider`, `githubServiceFlow` | **Builds on**, polling |
 | Mechanism `schedule`: `createSQLiteScheduleIndex`, `serve()`'s tick, the scheduled transport adapter | **Builds on.** Two index files per host: one file is one table |
 | The children's goal checks (`goals/webhook-routing/`, `goals/routines/`) | **Builds on** ([D1](DECISIONS.md#d1)) |

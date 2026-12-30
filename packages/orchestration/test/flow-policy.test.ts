@@ -23,7 +23,7 @@ function makeTask(id: string, deps?: string[]): Task {
   return {
     id,
     goal: `goal-${id}`,
-    status: "completed",
+    status: "done",
     attempts: 0,
     createdAt: 0,
     updatedAt: 0,

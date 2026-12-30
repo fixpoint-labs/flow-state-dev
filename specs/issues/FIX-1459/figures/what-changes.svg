@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 400" role="img" aria-label="Two panels, today and after. Today the refunds worker names a capability preset and then lists the same tools again under tools, and every bundle of instructions plus tools is TypeScript written in app code outside the tree. After, the worker folder holds packages/refunds with a PACKAGE.md and one block, a team packages folder offers escalation which the worker takes with packages: [escalation], the duplicated tools line is gone, and tools: [] is the one line that withholds everything."
+<svg viewBox="0 0 940 400" role="img" aria-label="Two panels, today and after. Today the refunds worker names a mixin preset and then lists the same tools again under tools, and every bundle of instructions plus tools is TypeScript written in app code outside the tree. After, the worker folder holds packages/refunds with a PACKAGE.md and one block, a team packages folder offers escalation which the worker takes with packages: [escalation], the duplicated tools line is gone, and tools: [] is the one line that withholds everything."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -31,7 +31,7 @@
     <text class="t-s" x="30" y="56">workforce/teams/support/workers/refunds-clerk/</text>
     <rect class="n-box" x="30" y="66" width="412" height="112" rx="5"/>
     <text class="t-lbl" x="42" y="84">WORKER.MD</text>
-    <text class="t-b" x="42" y="104">capabilities: { billing: [lookups] }</text>
+    <text class="t-b" x="42" y="104">mixins: { billing: [lookups] }</text>
     <text class="t-b" x="42" y="124">tools: [lookup-invoice, lookup-customer,</text>
     <text class="t-b" x="42" y="140">        issue-refund]</text>
     <text class="t-s" x="42" y="164">the preset's tools, written a second time</text>
@@ -39,7 +39,7 @@
     <line class="fence" x1="30" y1="200" x2="442" y2="200"/>
     <text class="t-lbl" x="30" y="218">OUTSIDE THE TREE · APP CODE</text>
     <rect class="out" x="30" y="228" width="412" height="96" rx="5"/>
-    <text class="t-b" x="42" y="250">defineCapability({ name: "billing",</text>
+    <text class="t-b" x="42" y="250">defineMixin({ name: "billing",</text>
     <text class="t-b" x="42" y="268">  presets: { lookups: {...}, default: [] } })</text>
     <text class="t-b" x="42" y="286">defineAgentWorkerFlow({ uses: [billing] })</text>
     <text class="t-s" x="42" y="310">an engineer writes this, for every worker's bundle</text>
@@ -58,7 +58,7 @@
     <rect class="n-box" x="498" y="154" width="412" height="82" rx="5"/>
     <text class="t-lbl" x="510" y="172">WORKER.MD</text>
     <text class="t-a" x="510" y="192">packages: [escalation]</text>
-    <text class="t-b" x="510" y="210">capabilities: { billing: [lookups] }</text>
+    <text class="t-b" x="510" y="210">mixins: { billing: [lookups] }</text>
     <text class="t-x" x="510" y="228">tools: [lookup-invoice, …]</text>
     <path class="arrow" d="M 700 188 C 760 170, 790 140, 780 122"/>
 

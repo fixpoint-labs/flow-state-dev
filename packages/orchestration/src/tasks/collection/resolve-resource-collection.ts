@@ -3,7 +3,7 @@
  * by its accessor key.
  *
  * Lives at the tasks layer so both the skills runtime and the durable
- * task-board capability share one lookup without the task board importing
+ * task-board mixin share one lookup without the task board importing
  * from `skills`.
  *
  * Resolution strategy:
@@ -30,9 +30,12 @@ function looksLikeCollectionRef(value: unknown): value is ResourceCollectionRef 
   );
 }
 
-/** Resolve a resource collection ref from the unified resource registry. */
+/**
+ * Resolve a resource collection ref from the unified resource registry: the
+ * running context's, or another session's (`{ resources: ctx.resources.at({ session }) }`).
+ */
 export function resolveResourceCollection(
-  ctx: BlockContext,
+  ctx: Pick<BlockContext, "resources">,
   key: string
 ): ResourceCollectionRef | undefined {
   const registry = ctx.resources;

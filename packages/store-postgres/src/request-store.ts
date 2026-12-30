@@ -18,8 +18,8 @@
 
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
+import { sleep } from "@flow-state-dev/core/helpers";
 import {
-  abortableSleep,
   endsRequestStream,
   isBatchStillAuthorized,
   isTerminalRequestStatus,
@@ -41,7 +41,7 @@ import { type RequestStatus } from "@flow-state-dev/core/types";
 import type { Pool } from "pg";
 import type { QueryExecutor } from "./types";
 import { openListen, reconnectDelay, type ListenConnection } from "./listen";
-import { createPgRecordStore, nullSafeEqualsClause, type PgCompanionWrite } from "./pg-store";
+import { createPgRecordStore, nullSafeEqualsClause, parseJsonColumn, type PgCompanionWrite } from "./pg-store";
 
 const DEFAULT_LIVENESS_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
@@ -57,12 +57,6 @@ const RECONNECT_BACKOFF_MAX_MS = 1_600;
  */
 const MAX_ITEM_ID_LENGTH = 2600;
 
-/** `node-pg` and PGlite auto-parse JSONB; bypass paths may return strings. */
-function parseItemData(data: unknown): RuntimeItem {
-  if (typeof data === "string") return JSON.parse(data) as RuntimeItem;
-  return data as RuntimeItem;
-}
-
 // FIX-1619.
 /**
  * A request row's `request_items`, as one JSONB array in sequence order,
@@ -77,8 +71,8 @@ const ITEMS_COLUMN =
 
 /** The items {@link ITEMS_COLUMN} selected for a row. */
 function parseTableItems(value: unknown): RuntimeItem[] {
-  const list = typeof value === "string" ? JSON.parse(value) : value;
-  return Array.isArray(list) ? list.map(parseItemData) : [];
+  const list = parseJsonColumn(value);
+  return Array.isArray(list) ? list.map((item) => parseJsonColumn<RuntimeItem>(item)) : [];
 }
 
 /**
@@ -129,17 +123,6 @@ export type CreatePostgresRequestStoreOptions = {
    */
   subscribePollIntervalMs?: number;
 };
-
-// FIX-438.
-/**
- * Backfill `source` on records persisted before the field existed.
- * Records written by the new code path always carry it.
- */
-function withSourceDefault(record: RequestRecord | undefined): RequestRecord | undefined {
-  if (record === undefined) return undefined;
-  if (typeof record.source === "string") return record;
-  return { ...record, source: "http" };
-}
 
 export function createPostgresRequestStore(
   executor: QueryExecutor,
@@ -289,10 +272,7 @@ export function createPostgresRequestStore(
             "SELECT event_data FROM request_events WHERE request_id = $1 AND sequence_number > $2 ORDER BY sequence_number ASC",
             [requestId, fromSequence]
           );
-    return result.rows.map((row) => {
-      const data = row.event_data;
-      return (typeof data === "string" ? JSON.parse(data) : data) as RequestStreamEvent;
-    });
+    return result.rows.map((row) => parseJsonColumn<RequestStreamEvent>(row.event_data));
   }
 
   // FIX-839.
@@ -361,9 +341,8 @@ export function createPostgresRequestStore(
     async get(id: string): Promise<RequestRecord | undefined> {
       const found = await base.getWith(id, ITEMS_COLUMN);
       if (found === undefined) return undefined;
-      const record = withSourceDefault(found.record) as RequestRecord;
       return {
-        ...record,
+        ...found.record,
         items: parseTableItems(found.row.table_items)
       };
     },
@@ -608,16 +587,14 @@ export function createPostgresRequestStore(
         // Each row's items in the same statement as the rows (FIX-1619).
         const found = await base.listWith(options, ITEMS_COLUMN);
         return found.map(({ record, row }) => {
-          const withSource = withSourceDefault(record) as RequestRecord;
           return {
-            ...withSource,
+            ...record,
             items: parseTableItems(row.table_items)
           };
         });
       }
 
-      const records = await base.list(options);
-      return records.map((r) => withSourceDefault(r) as RequestRecord);
+      return base.list(options);
     },
 
     persistItems(requestId: string, items: RuntimeItem[]): void {
@@ -897,7 +874,7 @@ async function* subscribeViaListen(
         `Postgres LISTEN connection unrecoverable after ${RECONNECT_BUDGET} attempts`
       );
     }
-    await abortableSleep(
+    await sleep(
       reconnectDelay(attempt, RECONNECT_BACKOFF_MIN_MS, RECONNECT_BACKOFF_MAX_MS),
       options.signal
     );

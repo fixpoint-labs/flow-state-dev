@@ -34,7 +34,7 @@
  * pass.
  */
 import { FlowConfigRefusalError } from "@flow-state-dev/core";
-import { deepEqual } from "@flow-state-dev/core/helpers";
+import { deepEqual, errorText } from "@flow-state-dev/core/helpers";
 import type { FlowType } from "@flow-state-dev/core/types";
 import { doorProblem } from "./worker-door";
 import { workerConfigSchema } from "./worker-config";
@@ -73,6 +73,7 @@ export const CONTRACT_PROBE_BAG: Readonly<Record<string, unknown>> = Object.free
   workerPackages: [{ name: "probe", path: "teams/probe/packages/probe", tools: [PROBE_TOOL] }],
   workerId: "probe",
   delegates: ["probe"],
+  delegatesExcept: ["probe-excepted"],
   defaults: { date: false, skillsIndex: false }
 });
 
@@ -156,10 +157,6 @@ export function contractKeysRefused(error: unknown): ContractRefusal {
   return read;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function listed(keys: readonly string[]): string {
   return keys.map((key) => `\`${key}\``).join(", ");
 }
@@ -194,7 +191,7 @@ function configurationProblem(name: string, flow: WorkerFlowDefinition): string 
     });
     return changedValuesProblem(name, minted);
   } catch (error) {
-    refusal = messageOf(error);
+    refusal = errorText(error);
     refused = contractKeysRefused(error);
   }
   const fix = `Compose it: \`configSchema: workerConfigSchema().extend({ ...its own settings })\`.`;

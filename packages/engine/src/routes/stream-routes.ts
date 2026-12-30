@@ -37,6 +37,7 @@ import {
   parseJsonBody,
   SSE_HEADERS,
   traceRequestAllowed,
+  unattributedRequestResponse,
   unknownRequestStreamResponse
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
@@ -140,6 +141,12 @@ export async function handleRequestStream(
         resolveRequestIncarnation(ctx.checkedRequest))
   ) {
     return unknownRequestStreamResponse(request, route, ctx.registry);
+  }
+  // A record from before organizations replays to nobody, here too where
+  // nothing authenticates and the guard checked nothing.
+  if (requestRecord !== undefined) {
+    const unattributed = unattributedRequestResponse(requestRecord);
+    if (unattributed !== undefined) return unattributed;
   }
 
   // A held continuation lease means a same-request continuation (resume /

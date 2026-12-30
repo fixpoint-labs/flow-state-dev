@@ -23,7 +23,7 @@
 
 import path from "node:path";
 import {
-  IGNORED_ENTRIES,
+  ignoredName,
   classify,
   openRoot,
   openStructuralDirectory,
@@ -231,7 +231,11 @@ export async function discoverWorkforceCode(root: string): Promise<DiscoveryResu
     if (opened.entries === undefined) continue;
 
     for (const entry of [...opened.entries].sort()) {
-      if (IGNORED_ENTRIES.has(entry)) continue;
+      const dropping = await ignoredName(dir, entry);
+      if (dropping !== undefined) {
+        if (dropping !== "skip") problems.push(dropping.message);
+        continue;
+      }
 
       const relative = `${slot.dir}/${entry}`;
       const found = await classify(path.join(dir, entry));

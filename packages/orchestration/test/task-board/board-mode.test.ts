@@ -23,8 +23,6 @@ import { testBlock } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { defineTaskCollection, type TaskWorker } from "../../src/tasks";
 import { goalSeekLoop, taskBoard, taskWorkerInputSchema, type Verdict } from "../../src/task-board";
-import * as taskBoardExports from "../../src/task-board";
-import * as packageExports from "../../src";
 
 function inline(name: string): TaskWorker {
   return handler({
@@ -64,11 +62,6 @@ describe("mode — the declared choice, on the handle", () => {
       workers: { implement: dispatching() },
     });
     expect(board.mode).toBe("delegation");
-  });
-
-  it("no longer exports the assignee-derived predicate the mode replaces", () => {
-    expect("dispatchedTaskPredicate" in taskBoardExports).toBe(false);
-    expect("dispatchedTaskPredicate" in packageExports).toBe(false);
   });
 });
 
@@ -215,9 +208,9 @@ describe("goalSeekLoop — refuses a board whose drain can return with a row not
       seed: handler({
         name: "gsl-plan-seed",
         inputSchema: z.unknown(),
-        uses: [board.capability],
+        uses: [board.mixin],
         execute: async (_input, ctx) => {
-          await (ctx.cap as any)[board.capability.name].createTasks([{ id: "a", goal: "a" }, { id: "b", goal: "b" }]);
+          await (ctx.fns as any)[board.mixin.name].createTasks([{ id: "a", goal: "a" }, { id: "b", goal: "b" }]);
         },
       }),
       judge: (input) => {
@@ -227,6 +220,6 @@ describe("goalSeekLoop — refuses a board whose drain can return with a row not
     });
     const result = await testBlock(loop, { input: undefined });
     expect(result.error).toBeNull();
-    expect(seen.sort()).toEqual(["a:completed", "b:completed"]);
+    expect(seen.sort()).toEqual(["a:done", "b:done"]);
   });
 });

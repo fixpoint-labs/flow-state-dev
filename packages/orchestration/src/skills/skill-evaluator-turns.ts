@@ -17,10 +17,7 @@ import { z } from "zod";
 import type { SessionItemViews } from "@flow-state-dev/core/types";
 
 /** One message of an earlier turn, as the evaluator reads it. */
-export type RecentMessage = {
-  role: "user" | "assistant";
-  text: string;
-};
+export type RecentMessage = z.infer<typeof recentMessageSchema>;
 
 /** Runtime schema for {@link RecentMessage}. */
 export const recentMessageSchema = z.object({

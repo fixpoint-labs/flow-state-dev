@@ -97,7 +97,7 @@ an entry factory built, found under any other name, is refused.
 | Already here | What this does with it |
 |---|---|
 | Anything else that names an entry the framework calls | **The action name.** `respond` is a documented string with no constant, found by name at hire (FIX-2084 D2). The closest entry; this makes entries the same. Searched `_ENTRY`, `Entry(`, `entries(` across `packages/` and `apps/` (`poc/entry-census/`) |
-| Anything that bundles flow pieces | `flow` (mechanism) and `capability`: a capability attaches to a block and can't carry actions, reads or internal entries. `board.entries()` is the bundle for entries. **Builds on both; adds nothing beside them** |
+| Anything that bundles flow pieces | `flow` (mechanism) and `mixin`: a mixin attaches to a block and can't carry actions, reads or internal entries. `board.entries()` is the bundle for entries. **Builds on both; adds nothing beside them** |
 | The hire's role table, `markRolePiece` (`workforce/src/worker-roles.ts`) | **Extends**: the new refusal is a row there, not a second check |
 | `defineFlow`'s refusal of a held board with no `onTaskSettled` | **Kept**; it already names the string |
 | [FIX-2084 D2](../FIX-2084/DECISIONS.md#d2): the hire finds every entry by name | **Kept**, and extended to the steer and message entries' placement |

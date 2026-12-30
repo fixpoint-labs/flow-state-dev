@@ -46,8 +46,8 @@ type Backing = "state" | "resource";
 function crashedRows(now: number): Task[] {
   const base = { attempts: 0, createdAt: now, updatedAt: now, revision: 1 } as const;
   return [
-    { ...base, id: "a", goal: "a", status: "errored", attempts: 1, error: "boom", cascadeOwed: { due: now - CASCADE_DUE_MS, endedAt: now - 2 * CASCADE_DUE_MS } } as Task,
-    { ...base, id: "b", goal: "b", status: "pending", deps: ["a"] } as Task,
+    { ...base, id: "a", goal: "a", status: "failed", attempts: 1, error: "boom", cascadeOwed: { due: now - CASCADE_DUE_MS, endedAt: now - 2 * CASCADE_DUE_MS } } as Task,
+    { ...base, id: "b", goal: "b", status: "queued", deps: ["a"] } as Task,
   ];
 }
 
@@ -81,7 +81,7 @@ function buildScenario(backing: Backing, onIdle: "complete" | "complete-or-block
   const crash = handler({
     name: `${boardName}-crash`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const rows = crashedRows(Date.now());
       if (backing === "resource") {
@@ -98,9 +98,9 @@ function buildScenario(backing: Backing, onIdle: "complete" | "complete-or-block
   const read = handler({
     name: `${boardName}-read`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      after = await ctx.cap[boardName].tasks();
+      after = await ctx.fns[boardName].tasks();
     },
   });
 
@@ -130,7 +130,7 @@ describe.each(["state", "resource"] as const)("a %s-backed board", (backing) => 
       expect(tasksAfter().get("b")).toMatchObject({ status: "cancelled", causedBy: "a" });
       expect(tasksAfter().get("a")?.cascadeOwed).toBeUndefined();
       // The completion item agrees with the stored board.
-      expect(lastMeta(result.items)).toMatchObject({ counts: { pending: 0, cancelled: 1 } });
+      expect(lastMeta(result.items)).toMatchObject({ counts: { queued: 0, cancelled: 1 } });
       // A drain that spun to `maxIterations` takes MAX_ITERATIONS idle waits.
       // One that pays before its exit check needs at most a couple.
       expect(elapsed).toBeLessThan(ONE_IDLE_WAIT_MS * 4);

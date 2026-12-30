@@ -21,15 +21,15 @@ import {
 } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig, createCliLogger, resolveLogLevel } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { CliError } from "../resolve-block";
-import { EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR } from "../exit-codes";
 import { createHarnessState, bindTarget } from "../chat/state";
 import { listTargets, pickTarget, type FlowActionTarget } from "../chat/targets";
 import { createBuiltinRegistry } from "../chat/registry";
 import { createPlainTextRenderer } from "../chat/render";
 import { runChatLoop, type SessionGuard } from "../chat/loop";
-import { collectValues } from "../cli-options";
+import { cliAction, collectValues } from "../cli-options";
 import { openLocalStores } from "../local-store";
 import {
   askFlowState,
@@ -38,6 +38,7 @@ import {
   type AskPrincipal,
   type PrincipalFlags,
 } from "../principal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Registers the `chat` subcommand on the given commander program. */
 export function registerChatCommand(program: Command): void {
@@ -54,19 +55,9 @@ export function registerChatCommand(program: Command): void {
     .option("--no-config", "Ignore fsdev.config.* and use directory discovery")
     .option("--quiet", "Suppress runtime logs on stderr")
     .option("--log-level <level>", "Stderr log level: debug | info | warn | error (default: warn)")
-    .action(async (flow: string | undefined, action: string | undefined, options: ChatCommandOptions) => {
-      try {
-        await executeChatCommand(flow, action, options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(`Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`);
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (flow: string | undefined, action: string | undefined, options: ChatCommandOptions) => {
+      await executeChatCommand(flow, action, options);
+    }));
 }
 
 export interface ChatCommandOptions {
@@ -161,6 +152,8 @@ export async function executeChatCommand(
   let baseRuntimeConfig: RuntimeConfig | undefined;
   let configDefault: string | undefined;
   let runtimeSnapshot: { source: string; store: string };
+  /** fsdev's data root when chat opened its local store: its blocks' `ctx.dataRoot`. */
+  let localDataRoot: string | undefined;
   // Where a turn held on a stop is answered, said in the chat notice.
   let answerAt = "Answer it in a server on these stores.";
   // Set only for resources this command owns: the config's FlowState, or a
@@ -175,7 +168,7 @@ export async function executeChatCommand(
     } catch (err) {
       await resolved.flowState.dispose().catch(() => {});
       throw new CliError(
-        `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
         EXIT_CONFIG_ERROR,
       );
     }
@@ -189,7 +182,7 @@ export async function executeChatCommand(
       try {
         await resolved.flowState.dispose();
       } catch (err) {
-        process.stderr.write(`Warning: failed to dispose fsdev config: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`Warning: failed to dispose fsdev config: ${errorText(err)}\n`);
       }
     };
   } else {
@@ -206,15 +199,18 @@ export async function executeChatCommand(
     askPrincipal = (question) => resolveInProcessPrincipal({ registry: discovered }, question);
     // The store `fsdev run` and `fsdev dev` share, so a stop a turn makes is
     // answered in the DevTool. Durable by the one engine rule, set below.
+    let storeLine = "the stores handed in";
     if (options.stores !== undefined) {
       stores = options.stores;
     } else {
       const local = await openLocalStores();
       stores = local.stores;
+      storeLine = local.dataLine;
+      localDataRoot = local.dataRoot;
       answerAt = `Answer it in fsdev dev, which reads this store: ${local.dataLine}.`;
       dispose = async () => local.close();
     }
-    runtimeSnapshot = { source: "discovery", store: ".fsdev/data/fsdev.db (SQLite)" };
+    runtimeSnapshot = { source: "discovery", store: storeLine };
   }
   // The session and request writes chat makes beside runAction publish on the
   // bus too (FIX-2426), so a view elsewhere on these stores hears them.
@@ -255,7 +251,7 @@ export async function executeChatCommand(
     const runtimeConfig: RuntimeConfig =
       baseRuntimeConfig !== undefined
         ? { ...baseRuntimeConfig, modelResolver, logger }
-        : { modelResolver, logger, durabilityProvider: resolveDurabilityProvider({ stores }) };
+        : { modelResolver, logger, durabilityProvider: resolveDurabilityProvider({ stores }), ...(localDataRoot !== undefined ? { dataRoot: localDataRoot } : {}) };
 
     // Session guard (§4.4): reject an existing session owned by another flow
     // instance, or whose completed-request history belongs to one.

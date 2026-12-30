@@ -1,8 +1,8 @@
 // FIX-2894; epic FIX-2876 ER-9.
 /**
- * What a worker flow's tasks take: the declaration a flow's `work` entry
+ * What a worker flow's tasks take: the declaration a flow's `onTaskReceived` entry
  * carries (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { ... }) })`), read by
- * the board at every write that puts input on a task, by the `work` entry at
+ * the board at every write that puts input on a task, by the `onTaskReceived` entry at
  * the claim, and by `listDelegates`.
  *
  * - **The schema** is what the worker block is handed, parsed. It must parse
@@ -13,7 +13,7 @@
  * - **`serverOwned`** names fields only the server writes. A filer's value is
  *   dropped and the flow's `fill` writes it. A name may lie outside the
  *   schema: such a name is only dropped.
- * - **The hooks** (`refuse`, `fill`, `check`, `stored`) are the flow's; the
+ * - **The hooks** (`refuse`, `fill`, `check`, `confirm`) are the flow's; the
  *   board calls them and reads no field they name.
  * - **The filer's view** ({@link TaskInputSchema.filerSchema}) is the
  *   schema as JSON Schema draft-07, fully inlined, less the server-owned
@@ -55,6 +55,8 @@ export interface TaskInputFillContext extends TaskInputCheckContext {
    * turn can change.
    */
   readonly at: "filing" | "claim";
+  /** What the filer sent, its server-owned fields dropped (at a claim, the stored row's). */
+  readonly input: TaskInputRecord;
 }
 
 /** A task's input as stored or sent: a plain object. */
@@ -80,11 +82,14 @@ export interface TaskInputSchemaOptions<T extends TaskInputRecord> {
    */
   readonly check?: (input: T, context: TaskInputCheckContext) => T | Promise<T>;
   /**
-   * Read a stored row in a shape the flow no longer files: its old shape
-   * mapped to the current one. Runs only on stored rows: at claim,
-   * and when an edit reads the values it keeps. A write never goes through it.
+   * What the user is asked before a task that a worker's own turn files with
+   * this checked input starts, or `undefined` when it may start as filed. The
+   * task waits on that approval, and a No cancels it. An edit from a worker's
+   * turn that would need a yes the task wasn't filed with is refused. Never
+   * read for a task the user files or edits: that is their yes. The same
+   * thing asked for reads as the same words.
    */
-  readonly stored?: (raw: TaskInputRecord) => TaskInputRecord;
+  readonly confirm?: (input: T, context: TaskInputCheckContext) => string | undefined | Promise<string | undefined>;
   /**
    * `"required"`: a task for the flow filed with no project to work in is
    * refused `no_project`. Omitted, `"optional"`.
@@ -103,7 +108,7 @@ export interface TaskInputSchema<T extends TaskInputRecord = TaskInputRecord> {
   readonly fill: TaskInputSchemaOptions<T>["fill"];
   readonly refuse: TaskInputSchemaOptions<T>["refuse"];
   readonly check: TaskInputSchemaOptions<T>["check"];
-  readonly stored: TaskInputSchemaOptions<T>["stored"];
+  readonly confirm: TaskInputSchemaOptions<T>["confirm"];
   readonly project: "required" | "optional";
   /** What a filer may write, as JSON Schema draft-07, fully inlined: the schema less its server-owned fields. */
   readonly filerSchema: Readonly<Record<string, unknown>>;
@@ -115,7 +120,7 @@ export interface TaskInputSchema<T extends TaskInputRecord = TaskInputRecord> {
   readonly notObject?: string;
 }
 
-/** The declaration a worker flow's `work` entry carries, or `undefined` for a flow that declares none. */
+/** The declaration a worker flow's `onTaskReceived` entry carries, or `undefined` for a flow that declares none. */
 export function declarationOfFlow(flow: unknown): TaskInputSchema | undefined {
   const declared = taskInputOf(flow);
   return isTaskInputSchema(declared) ? declared : undefined;
@@ -127,7 +132,7 @@ export function isTaskInputSchema(value: unknown): value is TaskInputSchema {
 }
 
 /**
- * Declare what a worker flow's tasks take, for its `work` entry:
+ * Declare what a worker flow's tasks take, for its `onTaskReceived` entry:
  * `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, { ... }) })`.
  *
  * @param schema An object schema whose parse survives a JSON round trip. One
@@ -151,7 +156,7 @@ export function taskInputSchema<T extends TaskInputRecord>(
     fill: options.fill,
     refuse: options.refuse,
     check: options.check,
-    stored: options.stored,
+    confirm: options.confirm,
     project,
     filerSchema: Object.freeze(withoutFields(full, serverOwned)),
     fingerprint: declarationFingerprint(JSON.stringify({ schema: full, serverOwned: [...serverOwned].sort(), project })),

@@ -4,13 +4,14 @@
  *
  * The two cases a trace reading got wrong, end to end:
  *
- * - A completion hook fails the request after the action answered. The list
- *   says `failed`, with the hook's error AND the action's answer.
+ * - A request-end verdict fails the request after the action answered. The
+ *   list says `failed`, with the verdict's error AND the action's answer.
  * - The action suspends. While suspended the list carries no result; the
  *   same request's resume writes it, once, under the same id.
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID, defineFlow, handler, sequencer } from "@flow-state-dev/core";
+import { onRequestEnded } from "@flow-state-dev/core/internal";
 import type { FlowInstance, SuspensionRecord } from "@flow-state-dev/core/types";
 import {
   continueRequest,
@@ -43,11 +44,12 @@ const flow = defineFlow({
   kind: "result-scenario",
   actions: {
     refuseThenHookFails: {
-      block: handler({ name: "refuse", inputSchema: taskInput, execute: () => refusal }),
-      onCompleted: handler({
-        name: "notify",
-        execute: () => {
-          throw new Error("notification hook failed");
+      block: handler({
+        name: "refuse",
+        inputSchema: taskInput,
+        execute: (_input, ctx) => {
+          onRequestEnded(ctx, () => ({ fail: new Error("notification hook failed") }));
+          return refusal;
         }
       })
     },
@@ -75,7 +77,7 @@ async function listed(stores: StoreRegistry, sessionId: string, query = "?includ
 }
 
 describe("request action result, read from the session's request list", () => {
-  it("lists a request a completion hook failed with the hook's error and the action's answer", async () => {
+  it("lists a request a request-end verdict failed with the verdict's error and the action's answer", async () => {
     const stores = createInMemoryStores();
     const run = await testFlow({
       flow,

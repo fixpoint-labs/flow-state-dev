@@ -83,9 +83,9 @@ Summary to headline.
 **Build it on TODAY's phase-segmented structure.** Do NOT gate on the Layer-2
 identity reorg (FIX-702 is unfrozen; its `materializeAgent` hardcodes
 `outputSchema: z.string()`, which cannot express a structured lens verdict, and
-its flat `usesCapabilities: string[]` cannot express `tradingDesk.presets({…})`).
+its flat `usesMixins: string[]` cannot express `tradingDesk.presets({…})`).
 The lens generators stay **plain generators** using the existing `tradingDesk`
-capability, exactly like every Phase 3–6 agent. See §9 for how the *data model*
+mixin, exactly like every Phase 3–6 agent. See §9 for how the *data model*
 anticipates the eventual Persona model without depending on it.
 
 ---
@@ -335,7 +335,7 @@ BP-024 this is the textbook factory case (like `defineAnalyst`).
 ```ts
 // phase-7/lens-generator.ts
 import { generator } from "@flow-state-dev/core";
-import { tradingDesk } from "../capability";
+import { tradingDesk } from "../mixin";
 import { sessionStateSchema } from "../state";
 import { loadPrompt } from "../lib/prompt";
 import { lensVerdictOutputSchema } from "./lens-verdict-schema";
@@ -344,7 +344,7 @@ import type { LensPersona } from "./lens-schema";
 const lensPrompt = loadPrompt("phase-7/prompts/lens-verdict.prompt.md");
 
 /** Build one lens-verdict generator for a persona. The persona's documented
- *  methodology is injected via the `lensPersona` capability preset (§6.2);
+ *  methodology is injected via the `lensPersona` mixin preset (§6.2);
  *  the shared prompt frames the task as "apply this methodology to the
  *  bundle and emit an independent verdict". */
 export function defineLensGenerator(lens: LensPersona) {
@@ -387,7 +387,7 @@ export function defineLensGenerator(lens: LensPersona) {
 > sidebar/transcript distinguish lenses by `lensId`. See §6.5.
 
 **The persona is passed via session state, not a generator argument.** Because
-the capability `context` resolvers read `ctx.session.state`, the factory cannot
+the mixin `context` resolvers read `ctx.session.state`, the factory cannot
 close over a per-lens value the resolver can see. Pattern: the phase-7 pipeline
 sets `state.activeLensId` immediately before each lens generator runs (a `.tap`),
 and the `lensPersona` preset resolves the active persona from `LENS_PACK` by
@@ -397,14 +397,14 @@ cost gate (§8). (If true parallelism is wanted later, switch to per-lens
 generator instances each closing over a literal persona string in a local
 `context` slot — heavier, deferred.)
 
-### 6.2 New capability preset: `lensPersona`
+### 6.2 New mixin preset: `lensPersona`
 
-Add to `capability.ts` presets (model on the `userThesis` preset — reads session
+Add to `mixin.ts` presets (model on the `userThesis` preset — reads session
 state, returns `null` when absent). It needs a new session-state field
 `activeLensId` (§6.6) and reads `LENS_PACK`:
 
 ```ts
-// in capability.ts presets:
+// in mixin.ts presets:
 lensPersona: {
   context: {
     lensPersona: (_input, ctx) => {
@@ -425,8 +425,8 @@ brief, including an explicit "data this methodology relies on:
 
 > **Import-cycle guard (BP-019):** `LENS_PACK` and `formatLensPersona` must live
 > in leaf modules (`phase-7/lenses.ts` data, `phase-7/lens-format.ts` formatter)
-> that import only core/zod — NEVER from the lens generator. The capability
-> imports the leaves; the generator imports the capability. Same shape as how
+> that import only core/zod — NEVER from the lens generator. The mixin
+> imports the leaves; the generator imports the mixin. Same shape as how
 > `valuationSpine`/`formatValuationSpine` are wired.
 
 ### 6.3 Memo wiring (setup / markWriting / commit / markError)
@@ -751,7 +751,7 @@ verdicts (not a debate)", "Applying each investor's documented methodology",
 - `src/flows/trading-desk/agents.ts` — add `lensVerdict` to `AGENTS`; add `LENS_IDS` const; add `PHASE_7_MEMO_KEYS` (derived); add to `PHASE_GROUPS` + `ALL_MEMO_KEYS`.
 - `src/flows/trading-desk/state.ts` — add `activeLensId`, `runLenses`; add `"phase-7"` to `activePhase` enum.
 - `src/flows/trading-desk/resources.ts` — add Phase 7 nullable lens fields to `memoStateSchema`.
-- `src/flows/trading-desk/capability.ts` — add `lensPersona` preset.
+- `src/flows/trading-desk/mixin.ts` — add `lensPersona` preset.
 - `src/flows/trading-desk/flow.ts` — register `lensConvergenceResource`; add `phase7Pipeline` `.stepIf(runLenses)`; seed `activeLensId`/`runLenses`; expose both fields.
 - `test/output-schemas-strict.spec.ts` — add `lensVerdictOutputSchema` to `cases`.
 - `components/theses/theses-pane.tsx` — `MemoDoc` branch for `lensVerdict` → iterate `memos/p7/*` → `LensCard`; `PUBLISH_ORDER` entry; optional convergence strip under PM hero.

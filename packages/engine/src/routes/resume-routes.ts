@@ -1,29 +1,24 @@
 /**
  * Resume endpoint handler for durable action suspension resolution.
  */
-import { Validator } from "@cfworker/json-schema";
-import type { Schema } from "@cfworker/json-schema";
 import type { ResumeAction } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
-import { ownsRecord } from "../context/record-owner";
+import { jsonSchemaIssues, type JsonSchemaIssue } from "../utils/json-schema-issues";
 import { namesSession } from "../context/record-session";
 import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, ResolvedPrincipal } from "../transports/types";
 import type { DurabilityProvider } from "../durability/types";
-import { isRequestPublicReentryAllowed } from "./public-reentry";
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, resumeUnderLease } from "../durability/resume-under-lease";
 import {
-  callerReachesRequest,
   jsonResponse,
   parseJsonBody,
   getString,
   legacySessionlessResponse,
-  SSE_HEADERS,
-  unknownRequestResponse
+  loadReentrableRequest,
+  SSE_HEADERS
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
-import type { InternalRouteSeams, RequestContext } from "./http-handlers";
 
 /** The resolution actions the resume endpoint accepts on the wire. */
 export const RESUME_ACTIONS: readonly ResumeAction[] = ["approve", "reject", "submit", "skip"];
@@ -31,6 +26,29 @@ export const RESUME_ACTIONS: readonly ResumeAction[] = ["approve", "reject", "su
 /** Narrow an arbitrary string to a known resume action. */
 export function isResumeAction(value: string | undefined): value is ResumeAction {
   return value !== undefined && (RESUME_ACTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * The 409 for an action outside the suspension's permitted set (`allow`), or
+ * for a record stored without `allow`, which older versions wrote and which is
+ * not resolved; `undefined` when the action is permitted. The set is the
+ * suspension's contract, not a malformed request, hence a 409.
+ */
+export function actionRefusal(
+  suspension: { readonly allow?: readonly ResumeAction[] },
+  suspensionId: string,
+  action: ResumeAction
+): Response | undefined {
+  const allowed = suspension.allow;
+  if (allowed === undefined) {
+    return jsonResponse(409, {
+      error: `Suspension "${suspensionId}" was stored without \`allow\` by an older version and can't be resolved`
+    });
+  }
+  if (allowed.includes(action)) return undefined;
+  return jsonResponse(409, {
+    error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
+  });
 }
 
 /**
@@ -45,12 +63,9 @@ export function validateResumePayload(
   data: unknown
 ): Record<string, string> | null {
   if (schema === undefined) return null;
-  // Match the draft `zod-to-json-schema` emits (draft-07), and disable
-  // short-circuiting so every failing field is reported, not just the first.
-  const validator = new Validator(schema as Schema, "7", false);
-  let result: ReturnType<Validator["validate"]>;
+  let issues: JsonSchemaIssue[];
   try {
-    result = validator.validate(data);
+    issues = jsonSchemaIssues(schema, data);
   } catch {
     // The validator throws on an unsupported instance (e.g. `undefined` when a
     // `submit` carries no `data`) or an unresolved `$ref`. Treat any such throw
@@ -58,14 +73,14 @@ export function validateResumePayload(
     // schema. Keyed at the root since there is no per-field location.
     return { "": "Resume payload does not satisfy the suspension's resumeSchema" };
   }
-  if (result.valid) return null;
+  if (issues.length === 0) return null;
   const errors: Record<string, string> = {};
-  for (const unit of result.errors) {
-    // `instanceLocation` is a JSON pointer ("" for the root, "/field" for a
+  for (const issue of issues) {
+    // `location` is a JSON pointer ("" for the root, "/field" for a
     // property). Strip the leading slash for a bare field key; keep "" → "".
-    const key = unit.instanceLocation.replace(/^\//, "");
+    const key = issue.location.replace(/^\//, "");
     // Keep the first error per field — the most specific keyword failure.
-    if (errors[key] === undefined) errors[key] = unit.error;
+    if (errors[key] === undefined) errors[key] = issue.message;
   }
   return errors;
 }
@@ -87,8 +102,6 @@ type ResumeRouteContext = {
   tenantId?: string;
   /** The authenticated caller, when route-level authentication is active. */
   principal?: ResolvedPrincipal;
-  seams: InternalRouteSeams;
-  requestContext: RequestContext;
 };
 
 export async function handleResumeSuspension(
@@ -101,25 +114,10 @@ export async function handleResumeSuspension(
     return jsonResponse(404, { error: `Unknown flow "${route.flowKind}"` });
   }
 
-  const originalRequest = await ctx.stores.request.get(route.requestId);
-  // Not found and owned by another instance answer the same way: the record
-  // is not this address's to resume, and its existence is not disclosed.
-  if (
-    originalRequest === undefined ||
-    !ownsRecord(flow, originalRequest) ||
-    !(await callerReachesRequest(ctx.stores, originalRequest, ctx.tenantId, ctx.principal))
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
-
-  // Only a caller-facing source may be resumed here: resuming re-enters the
-  // handler with caller-supplied gate data. Shares the allow-list with the
-  // retry/continue routes (FIX-999) and runs before anything else can act on the
-  // record, returning the same not-found shape as a missing record so a refused
-  // request is indistinguishable from one that does not exist.
-  if (!isRequestPublicReentryAllowed(originalRequest, ctx.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
-  }
+  // Owned by another instance answers as not found too: the record is not this
+  // address's to resume.
+  const originalRequest = await loadReentrableRequest(route.requestId, { ...ctx, ownedBy: flow });
+  if (originalRequest instanceof Response) return originalRequest;
 
   const provider = ctx.durabilityProvider;
   if (provider === undefined) {
@@ -192,15 +190,8 @@ export async function handleResumeSuspension(
     });
   }
 
-  // The action must be in the suspension's permitted set. This is the
-  // suspension's contract (not a malformed request), so an out-of-set action is
-  // a 409. Records persisted before `allow` existed are treated as binary.
-  const allowed = suspension.allow ?? ["approve", "reject"];
-  if (!allowed.includes(action)) {
-    return jsonResponse(409, {
-      error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
-    });
-  }
+  const refused = actionRefusal(suspension, suspensionId, action);
+  if (refused !== undefined) return refused;
 
   // Validate the submitted payload against the persisted resumeSchema before any
   // state transition, so an invalid submission is a clean 400 and the suspension
@@ -258,8 +249,6 @@ export async function handleResumeSuspension(
       status: 200,
       headers: {
         ...SSE_HEADERS,
-        "cache-control": "no-cache, no-transform",
-        "x-accel-buffering": "no",
         "x-request-id": handle.requestId
       }
     });

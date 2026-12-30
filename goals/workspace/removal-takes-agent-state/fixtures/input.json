@@ -1,0 +1,7 @@
+{
+  "cursorModel": "composer-2.5",
+  "claudeModel": "claude-haiku-4-5",
+  "deepSegments": 3,
+  "deepSegmentLength": 90,
+  "task": "Create a file named hello.txt in this directory containing exactly: hi. Do nothing else."
+}

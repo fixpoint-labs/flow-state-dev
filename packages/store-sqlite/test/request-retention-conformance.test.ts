@@ -17,7 +17,7 @@ createRequestRetentionConformanceTests({
   }
 });
 
-// After the file rather than after the case, as the session stream suite does:
+// After the file rather than after the case, as the session changes suite does:
 // a request's last writes can land just after its case ends.
 afterAll(() => {
   for (const registry of open.splice(0)) registry.close();

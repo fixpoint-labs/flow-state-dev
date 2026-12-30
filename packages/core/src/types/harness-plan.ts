@@ -1,4 +1,3 @@
-// BP-030.
 /**
  * The run's plan record: one shape every coding harness writes its own to-do
  * list into, and one writer for harnesses whose plan arrives as a whole list.
@@ -29,16 +28,17 @@
  *   namespace one harness conversation's plan lives under, which every turn of
  *   that conversation writes, so a plan lasts as long as the conversation.
  * - {@link readPlanTarget} — where a reader finds a run's plan: its
- *   conversation's, or, for a run recorded before plans were kept per
- *   conversation, the run's own rows.
+ *   conversation's, or, for a run that never confirmed one, the run's own
+ *   rows.
  *
  * It sits beside `./harness` (the run contract) rather than inside it: the
  * handle is what a run reports back, this is what a run records while it
  * works, and a harness may do either without the other.
  */
 import { z } from "zod";
-import type { BlockContext } from "./block";
+import type { BlockContext, DeclaredResourceEntry } from "./block";
 import { defineResourceCollection } from "./resource-collection";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /** Accessor key AND storage prefix for the run's plan rows. */
 export const OBSERVED_PLAN = "observed-plan" as const;
@@ -54,7 +54,7 @@ export const OBSERVED_PLAN_LIST = "observed-plan-list" as const;
  * update the harness rejects is recorded as `failed` with the statuses left
  * where the harness has them.
  */
-export type ObservedOutcome = "pending" | "applied" | "failed";
+export type ObservedOutcome = z.infer<typeof observedOutcomeSchema>;
 
 /** Runtime validator for {@link ObservedOutcome}. */
 export const observedOutcomeSchema = z.enum(["pending", "applied", "failed"]);
@@ -119,7 +119,9 @@ export const observedPlanCollection = defineResourceCollection({
  * - `incomplete` — a write failed partway. The rows are what landed, not the
  *   plan, and `reason` says why.
  */
-export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
+export type ObservedPlanListStatus = z.infer<typeof observedPlanListStatusSchema>;
+/** Runtime validator for {@link ObservedPlanListStatus}. */
+const observedPlanListStatusSchema = z.enum(["writing", "complete", "incomplete"]);
 
 /**
  * One marker per namespace, keyed by the namespace itself. Every field is
@@ -134,7 +136,7 @@ export type ObservedPlanListStatus = "writing" | "complete" | "incomplete";
  */
 export const observedPlanListStateSchema = z.object({
   /** Where the run's plan write stands. See {@link ObservedPlanListStatus}. */
-  status: z.enum(["writing", "complete", "incomplete"]).nullable().default(null),
+  status: observedPlanListStatusSchema.nullable().default(null),
   /** How many places the plan holds. A reader shows only places below it. */
   count: z.number().int().nonnegative().nullable().default(null),
   /** Why the plan is incomplete. */
@@ -155,6 +157,18 @@ export const observedPlanListCollection = defineResourceCollection({
     live: true,
   },
 });
+
+/**
+ * The plan record's two collections, for a harness block to declare when it
+ * records plans. Declared statically because `defineFlow` collects resources
+ * off block definitions at build time; a collection nobody declared is never
+ * registered. Typed as the widened entry map so the block's `ctx.resources`
+ * stays a plain `BlockContext`'s.
+ */
+export const planRecordResources: Record<string, DeclaredResourceEntry> = {
+  [OBSERVED_PLAN]: observedPlanCollection,
+  [OBSERVED_PLAN_LIST]: observedPlanListCollection,
+};
 
 /**
  * Escape one value into ONE key segment of the plan record: `/`, `\`, control
@@ -324,7 +338,7 @@ export async function replacePlanList(
     return { status: "complete" };
   } catch (err) {
     const reason = `the plan list could not be written in full: ${
-      err instanceof Error ? err.message : String(err)
+      errorText(err)
     }`;
     try {
       await marker.upsert(namespace, { status: "incomplete", count, reason });
@@ -365,9 +379,7 @@ export async function replacePlanList(
  * {@link planKeySegment} for why that escaping must not be lossy.
  */
 export function harnessRunNamespace(ctx: BlockContext): string {
-  const identity = (
-    ctx as { _blockIdentity?: { blockPath?: string; attempt?: number } }
-  )._blockIdentity;
+  const identity = ctx._blockIdentity;
   const path = identity?.blockPath;
   // A context without a block identity (a direct `execute`, a mock) has exactly
   // one invocation by construction, so a constant is the honest discriminator.
@@ -388,7 +400,7 @@ export function harnessRunNamespace(ctx: BlockContext): string {
   // this had two. Two attempts of one retried run would otherwise share a
   // namespace: paths overwritten, and gap ordinals (which restart at 1 per
   // recorder) clobbering the earlier attempt's outright.
-  const attempt = identity?.attempt ?? (ctx as { attempt?: number }).attempt ?? 0;
+  const attempt = identity?.attempt ?? ctx.attempt ?? 0;
   return `${planKeySegment(ctx.request.identity.id)}/${step}#${attempt}`;
 }
 
@@ -429,7 +441,6 @@ export interface PlanMarkerRead {
   readonly conversation?: string | null;
 }
 
-// BP-030.
 /**
  * Where to read one request's plan, from that request's run markers (the
  * markers listed under {@link planResourcesPrefix}`(requestId, OBSERVED_PLAN_LIST)`).
@@ -437,10 +448,9 @@ export interface PlanMarkerRead {
  * - `conversation` — a run of the request left a pointer: the plan is the
  *   conversation's, its rows under `resourcesPrefix` and its marker keyed
  *   `namespace`.
- * - `run` — no run left one: the request was recorded before plans were kept
- *   per conversation, or it never confirmed a conversation. Its own
- *   rows are under `resourcesPrefix` and its markers are the ones passed in, as
- *   before.
+ * - `run` — no run left one: the request never confirmed a conversation. Its
+ *   own rows are under `resourcesPrefix` and its markers are the ones passed
+ *   in.
  *
  * With several pointers (a retried block), the last run's wins, by key order.
  * The one reader rule both apps share, so the fallback never forks.
@@ -457,4 +467,54 @@ export function readPlanTarget(
     return { kind: "conversation", namespace: pointer, resourcesPrefix: `${OBSERVED_PLAN}/${pointer}/` };
   }
   return { kind: "run", resourcesPrefix: planResourcesPrefix(requestId) };
+}
+
+/** Writes one confirmed whole list into a conversation's plan record ({@link openHarnessPlanWriter}). */
+export type HarnessPlanWriter = (items: PlanListItem[]) => Promise<void>;
+
+/**
+ * The plan writer for one harness invocation, or `null` (after a status note
+ * naming the gap) when the flow has not registered the plan record's
+ * collections.
+ *
+ * The rows and their marker go under the conversation's namespace
+ * ({@link harnessConversationNamespace}), so every turn of one conversation
+ * updates one plan. The run's own marker gets a pointer to it, written here,
+ * before any list, so a turn that never touches its list still leads a reader
+ * to the plan. A write that fails is a status note, never a failed run.
+ *
+ * @param conversationId The harness's id for the conversation (a thread, an agent).
+ * @param label The harness's name in the status notes, such as `"Codex"`.
+ */
+export async function openHarnessPlanWriter(
+  ctx: BlockContext,
+  conversationId: string,
+  label: string,
+): Promise<HarnessPlanWriter | null> {
+  const plan = ctx.resources?.[OBSERVED_PLAN] as PlanListCollection | undefined;
+  const marker = ctx.resources?.[OBSERVED_PLAN_LIST] as PlanListCollection | undefined;
+  if (typeof plan?.upsert !== "function" || typeof marker?.upsert !== "function") {
+    ctx.emit.status(
+      `${label} agent is not recording this run's plan: the "${OBSERVED_PLAN}" and ` +
+        `"${OBSERVED_PLAN_LIST}" collections are not registered on this flow.`,
+      { transient: false },
+    );
+    return null;
+  }
+  const namespace = harnessConversationNamespace(conversationId);
+  const requestId = ctx.request.identity.id;
+  try {
+    await marker.upsert(harnessRunNamespace(ctx), { conversation: namespace });
+  } catch (err) {
+    ctx.emit.status(
+      `${label}'s plan pointer was not recorded: ${errorText(err)}`,
+      { transient: false },
+    );
+  }
+  return async (items) => {
+    const written = await replacePlanList(plan, marker, namespace, items, { requestId });
+    if (written.status === "incomplete") {
+      ctx.emit.status(`${label}'s plan was not recorded in full: ${written.reason}`, { transient: false });
+    }
+  };
 }

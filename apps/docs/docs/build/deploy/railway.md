@@ -10,7 +10,7 @@ Railway runs your app as a long-lived Node.js process in a container, so SSE str
 
 ## Prerequisites
 
-- A Node.js 22+ Flow State project with at least one flow
+- A Node.js 22+ Flow State project (Node 22 has a prebuilt `better-sqlite3`; Node 24 compiles it) with at least one flow
 - A [Railway account](https://railway.app)
 - The [Railway CLI](https://docs.railway.app/guides/cli), optional
 - At least one LLM provider API key
@@ -41,12 +41,17 @@ Install the SQLite store:
 pnpm add @flow-state-dev/store-sqlite
 ```
 
-`better-sqlite3`, the SQLite driver, is a native module. If the build fails for lack of compilers, add a `nixpacks.toml` to your project root:
+`better-sqlite3`, the SQLite driver, is a native module. Its prebuilt binaries stop at Node 22 and 23; on Node 24 the install compiles it from source, which takes about a minute and a half, and it does not compile at all on Node 26 or newer. Pin the Node version (next section) so the build does not pick one of those.
 
-```toml title="nixpacks.toml"
-[phases.setup]
-aptPkgs = ["build-essential", "python3"]
+### Pin the Node version
+
+Railway builds with Railpack, which uses the newest long-term-support Node unless your project names one. When a new Node line becomes the LTS, a project that names none can start failing at `pnpm install` with `gyp ERR!` lines from `better-sqlite3`. Name the version in a `.node-version` file at the project root:
+
+```text title=".node-version"
+24
 ```
+
+`engines.node` in `package.json` and the `RAILPACK_NODE_VERSION` service variable also work. Railpack's image carries `python3`, `make` and `g++`, so nothing else is needed for the compile. If a build log says a compiler is missing, set the service variable `RAILPACK_BUILD_APT_PACKAGES` to `build-essential python3`. A `nixpacks.toml` does nothing here: it is read only by Railway's older Nixpacks builder.
 
 ## 2. Add a start script
 
@@ -117,5 +122,7 @@ SQLite allows one writer and one file cannot be shared across replicas, so run a
 **Data is gone after a redeploy.** The SQLite `filename` is not inside the mounted volume. Check that both say `/data`.
 
 **The stream stalls behind a custom domain.** A proxy in front of Railway, such as Cloudflare, may be buffering responses. See [Choose where to deploy](../deploy.md).
+
+**The build fails in `better-sqlite3` with `gyp ERR!`.** The build is on a Node version `better-sqlite3` 11 has no binary for, or cannot compile on. The build log's `node -v` line says which. Pin Node 24 or 22 ([Pin the Node version](#pin-the-node-version)).
 
 **"Refusing to bind 0.0.0.0".** A flow has no authentication. See step 2.

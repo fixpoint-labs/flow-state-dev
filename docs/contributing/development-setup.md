@@ -6,7 +6,9 @@ Guide for setting up the Flow State Dev monorepo for local development.
 
 - **Node.js** >= 24 to work on `apps/*` and `labs/*` (each declares it in `engines.node`), except `apps/build-site`, which stays on 22. >= 22 is enough for `packages/*` alone, which keep the floor they publish with. CI defaults to 22; only the `e2e` and `docs` jobs, which run an app or lab on its own, use 24.
   - Declaring the floor: an app that deploys to Vercel pins its major (`"24.x"`, or `"22.x"` for `build-site`, whose `better-sqlite3` has no Node 24 prebuilt binary), because Vercel reads `engines.node` to pick the runtime and a range would let it upgrade silently; every other app and lab uses `">=24"`.
+- A `.node-version` file at the repository root names Node 24 for hosts that read it. Railway's builder (Railpack) does: without it, it picks the newest LTS, which `better-sqlite3` 11 cannot compile on. See [Deploying on Railway](../../apps/super-app/README.md#deploying-on-railway).
 - **pnpm** 12.18.0 (`corepack enable && corepack prepare pnpm@12.18.0`)
+- **git** >= 2.36 for harness-manager's settlement check, which reads a merge's own changes with `--remerge-diff`; on an older git every coding run's branch is refused, naming the version.
 
 ## Initial Setup
 
@@ -45,7 +47,7 @@ packages/
 apps/
   devtool/       First-party inspector app
   docs/          Documentation site (Docusaurus)
-  kitchen-sink/  Reference app (hosts chat-agent and future flows)
+  testbed/  Reference app (hosts chat-agent and future flows)
 examples/
   hello-chat/    Minimal canonical chat flow
 docs/
@@ -64,7 +66,10 @@ docs/
 | `pnpm test:watch` | All packages | Watch mode tests |
 | `pnpm --filter @flow-state-dev/core test` | Single package | Test one package |
 | `pnpm --filter @flow-state-dev/engine typecheck` | Single package | Typecheck one package |
-| `pnpm --filter @flow-state-dev/kitchen-sink dev` | App | Run kitchen-sink dev server |
+| `pnpm dev` | App | Run Flow State (Workstation) from source, with the DevTool beside it. Refuses a Node older than 24 first |
+| `pnpm flow-state [command]` | App | The `flow-state` command from source: bare, it opens the app; with `init`, `doctor` and the rest, that command |
+| `pnpm super-app:dev` | Apps | Every hosted app behind one sign-in ([super app](../../apps/super-app/README.md)); `pnpm serve` serves the built ones |
+| `pnpm --filter @flow-state-dev/testbed dev` | App | Run testbed dev server |
 
 
 ## OMP development sessions
@@ -147,12 +152,13 @@ tests flake on the default 5s timeout. Serial execution still benefits from
 turbo's caching (unchanged packages are skipped). Build and typecheck stay fully
 parallel.
 
-CI gets its parallelism from runners instead: the `Test (n/3)` jobs each run a
+CI gets its parallelism from runners instead: the `Test (n/4)` jobs each run a
 shard of the packages serially, split by `scripts/test-shards.mjs`. Its named
 shards hold the slowest packages; the last shard is every other package, so a
 new package needs no entry. Rebalance the named shards when one job runs much
 longer than the others. `Typecheck & Test` stays the single check to require:
-it passes only when the typecheck and every shard pass.
+it passes only when the typecheck and every shard pass. Workstation and its
+desktop app have a shard to themselves, on Node 24, because its `flow-state` command refuses anything older.
 
 ### Dead code and duplication
 
@@ -204,7 +210,7 @@ workspace; the `dist` build is swapped in at publish time via `publishConfig`
 consumers type-check against clean declarations rather than recompiling
 dependency source.
 
-The upshot: running an app (`pnpm --filter @flow-state-dev/kitchen-sink dev`)
+The upshot: running an app (`pnpm --filter @flow-state-dev/testbed dev`)
 needs no package build, and editing a package reflects in the running app via
 Next's HMR with no rebuild step. Next transpiles workspace source via
 `transpilePackages`, derived from the workspace in each app's `next.config.mjs`
@@ -302,7 +308,7 @@ The testing package (`@flow-state-dev/testing`) provides framework-specific harn
 The best way to understand the framework is to read the reference flows:
 
 - **hello-chat** (`examples/hello-chat/src/flows/hello-chat/flow.ts`): Minimal chat flow showing generator, handler, sequencer, and defineFlow patterns
-- **chat-agent** (`apps/kitchen-sink/flows/chat-agent/flow.ts`): Comprehensive example: generators with tools, routing, resources, clientData, and lifecycle hooks
+- **chat-agent** (`apps/testbed/flows/chat-agent/flow.ts`): Comprehensive example: generators with tools, routing, resources, clientData, and lifecycle hooks
 
 ## Package-Level READMEs
 

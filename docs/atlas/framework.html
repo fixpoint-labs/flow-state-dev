@@ -221,7 +221,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <a href="#resources">11 · Resources</a>
     <a href="#items">12 · Items &amp; streaming</a>
     <a href="#execution">13 · Execution &amp; errors</a>
-    <a href="#capabilities">14 · Capabilities</a>
+    <a href="#mixins">14 · Mixins</a>
     <a class="grp">Composition tier</a>
     <a href="#utility">15 · Utility blocks</a>
     <a href="#patterns">16 · Patterns</a>
@@ -292,7 +292,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <rect class="n-acc" x="36" y="100" width="244" height="66" rx="4"/>
         <text class="t-b" x="48" y="120">core</text>
         <text class="t-s" x="48" y="135">the five block kinds</text>
-        <text class="t-s" x="48" y="150">flows, capabilities, resources</text>
+        <text class="t-s" x="48" y="150">flows, mixins, resources</text>
         <path class="ln" d="M158,166 L158,180" marker-end="url(#a1)"/>
 
         <rect class="n-grp" x="36" y="182" width="244" height="172" rx="4"/>
@@ -483,7 +483,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </figure>
 
   <h3>They nest, which is the actual point</h3>
-  <p>The modes compose, but not because all four <em>are</em> blocks. Two are: a sequencer and a router each build a <code>BlockDefinition</code> directly. The other two reach one through a single named handle &mdash; <code>taskBoard()</code> returns a <code>TaskBoardHandle</code> whose <code>.drain</code> is the block, and <code>createSkillsLibrary()</code> returns a <code>DefinedCapability</code> that becomes composable once a generator installs it. Those two handles are the whole adapter surface, which is why the nesting still feels free:</p>
+  <p>The modes compose, but not because all four <em>are</em> blocks. Two are: a sequencer and a router each build a <code>BlockDefinition</code> directly. The other two reach one through a single named handle &mdash; <code>taskBoard()</code> returns a <code>TaskBoardHandle</code> whose <code>.drain</code> is the block, and <code>createSkillsLibrary()</code> returns a <code>DefinedMixin</code> that becomes composable once a generator installs it. Those two handles are the whole adapter surface, which is why the nesting still feels free:</p>
   <ul>
     <li>A <strong>sequencer step</strong> can be a task board&rsquo;s drain — <code>.step(board.drain)</code>. <code>parallelTasks</code>, <code>supervisor</code>, <code>planAndExecute</code> and <code>eventActors</code> are all exactly that.</li>
     <li>A <strong>board worker</strong> can be a sequencer, so one node of a dynamic graph can be a fixed pipeline.</li>
@@ -529,7 +529,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
         <rect class="n-acc" x="24" y="74" width="904" height="44" rx="4"/>
         <text class="t-b" x="470" y="96" text-anchor="middle">one BlockContext</text>
-        <text class="t-s" x="470" y="111" text-anchor="middle">ctx.session · ctx.user · ctx.org · ctx.resources · ctx.emit · ctx.cap · ctx.requestHost</text>
+        <text class="t-s" x="470" y="111" text-anchor="middle">ctx.session · ctx.user · ctx.org · ctx.resources · ctx.emit · ctx.fns · ctx.requestHost</text>
 
         <rect class="n-box" x="24" y="136" width="294" height="88" rx="4"/>
         <text class="t-acc" x="38" y="156">what runs?</text>
@@ -568,7 +568,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <text class="t-xs" x="650" y="310">DURABILITY DEPENDS ON THE TOPOLOGY</text>
       </svg>
     </div>
-    <figcaption><b>Six questions, six answers, no overlap.</b> <strong>Capabilities</strong> are the seventh thing — not another question, but the packaging that lets any combination of the six install as a single <code>uses</code> entry.</figcaption>
+    <figcaption><b>Six questions, six answers, no overlap.</b> <strong>Mixins</strong> are the seventh thing — not another question, but the packaging that lets any combination of the six install as a single <code>uses</code> entry.</figcaption>
   </figure>
 
   <h3>Why the orthogonality earns its keep</h3>
@@ -617,7 +617,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <text class="t-xs" x="620" y="146">router_decision PERSISTED — RESUME RE-VALIDATES IT</text>
         <path class="ln-soft" d="M82,172 L89,172"/>
         <text class="t-s" x="94" y="176">generator  analyst · uses [skills, memory]</text>
-        <text class="t-xs" x="620" y="176">CAPABILITY MERGE: RESOURCES AT BUILD, CONTEXT AT CALL</text>
+        <text class="t-xs" x="620" y="176">MIXIN MERGE: RESOURCES AT BUILD, CONTEXT AT CALL</text>
         <path class="ln-soft" d="M106,202 L113,202"/>
         <text class="t-s" x="118" y="206">skill "research" matches</text>
         <rect class="n-box-2" x="500" y="192" width="92" height="20" rx="10"/>
@@ -674,7 +674,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <figure>
     <div class="fig-body">
-      <svg viewBox="0 0 940 356" role="img" aria-label="What a team of agents needs, mapped to the layer that supplies it: seven capabilities are built — identity, tool surface, a place for work, a planning member, a shared workspace, per-member memory, and outliving the turn. Two Agent fields are reserved or not honored. The team itself is not a first-class Layer 1 object: it is Layer 2: a roster of seats plus shared mailboxes plus dispatch.">
+      <svg viewBox="0 0 940 356" role="img" aria-label="What a team of agents needs, mapped to the layer that supplies it: seven mixins are built — identity, tool surface, a place for work, a planning member, a shared workspace, per-member memory, and outliving the turn. Two Agent fields are reserved or not honored. The team itself is not a first-class Layer 1 object: it is Layer 2: a roster of seats plus shared mailboxes plus dispatch.">
         <text class="t-lbl" x="24" y="20">What a team of agents needs</text>
         <text class="t-lbl" x="330" y="20">The layer that supplies it</text>
         <text class="t-lbl" x="782" y="20">Status</text>
@@ -737,7 +737,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </figure>
 
   <h3>What "a team" would mean, given what already exists</h3>
-  <p>Most of the machinery is there. An agent already has an editable identity, a model, tools, capabilities, and a place to do work. What a team layer would add is <strong>relationships and a lifetime</strong>:</p>
+  <p>Most of the machinery is there. An agent already has an editable identity, a model, tools, mixins, and a place to do work. What a team layer would add is <strong>relationships and a lifetime</strong>:</p>
   <ul>
     <li><strong>A roster that is a thing, not a map.</strong> The roster today is the seat list <code>hireWorkforce</code> mints from <code>WORKER.md</code> records — one configured flow instance per seat, and no relationships between them. A team has structure — who may assign to whom, who reviews whom, who is the executive. Today that structure exists only implicitly, as whatever the executive generator happens to plan.</li>
     <li><strong>A workspace scoped to the team, not to a turn.</strong> The pieces exist (<code>sharedToLineage</code>, resource collections, the lineage root) but nothing binds them to a team. A standing team wants a durable board its members return to, not a board that lives inside one generator's state.</li>
@@ -746,7 +746,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <div class="tension">
     <h5>Closed: a team is not a Layer 1 type</h5>
-    <p>Everything below workforce got built because a running system needed it. Workforce is the one layer specified top-down — the <code>Agent</code> type, until FIX-1814 removed it, carried two fields nothing resolved, and its capability factory returned a name and a TODO. That is the shape tenet 3 warns about: a contract taken on before there was a caller.</p>
+    <p>Everything below workforce got built because a running system needed it. Workforce is the one layer specified top-down — the <code>Agent</code> type, until FIX-1814 removed it, carried two fields nothing resolved, and its mixin factory returned a name and a TODO. That is the shape tenet 3 warns about: a contract taken on before there was a caller.</p>
     <p>The generous reading is that it is a placeholder held deliberately while the layers underneath matured — and they did mature; seven of the ten needs above are now met by systems that did not exist when <code>Agent</code> was first written.</p>
     <p>Closed: a team is <strong>not</strong> a first-class Layer&nbsp;1 primitive. A roster is the seat-list; a team is that roster plus shared mailboxes plus dispatch as Layer&nbsp;2. A seat is a flow instance, not an Agent catalog row. Product Agent is later Layer&nbsp;2. <code>Agent</code> / <code>AgentRegistry</code> were the old surface, removed with skill sub-agents (FIX-1814) &#8212; honesty lives on the <a href="workforce.html#fence">Workforce atlas &#167;04</a>. Workforce is the product; DevForce and Pentest Lab are sibling Labs on it &#8212; <a href="workforce.html#conductor">Workforce atlas &#167;16</a>. Readiness gaps live on that page &#8212; <a href="workforce.html#gaps">&#167;19</a> &#8212; not as new Layer&nbsp;1 nouns.</p>
   </div>
@@ -761,11 +761,11 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <thead><tr><th>Package</th><th>Tier</th><th class="num">LOC</th><th class="num">Files</th><th>What it owns</th><th>Workspace deps</th></tr></thead>
     <tbody>
       <tr><td><code>contracts</code></td><td>Foundation</td><td class="num">2,614</td><td class="num">22</td><td>Item taxonomy, pure item helpers, leaf types, block-instance-id. Zero dependencies of any kind.</td><td>—</td></tr>
-      <tr><td><code>core</code></td><td>Foundation</td><td class="num">38,977</td><td class="num">178</td><td>The five block builders, <code>defineFlow</code>, capabilities, resources, items, prompt assembly, model resolution, 11 utility factories, the graph layer.</td><td>contracts</td></tr>
+      <tr><td><code>core</code></td><td>Foundation</td><td class="num">38,977</td><td class="num">178</td><td>The five block builders, <code>defineFlow</code>, mixins, resources, items, prompt assembly, model resolution, 11 utility factories, the graph layer.</td><td>contracts</td></tr>
       <tr><td><code>engine</code></td><td>Runtime</td><td class="num">52,999</td><td class="num">183</td><td>Block dispatch, retry, rescue, side chains, scopes and CAS, stores, SSE streaming, HTTP routes, transports, durability, recovery, voice pipeline.</td><td>core</td></tr>
       <tr><td><code>orchestration</code></td><td>Composition</td><td class="num">24,847</td><td class="num">107</td><td>Task schema + state machine, <code>TaskCollection</code>, five dispatchers, the task-board primitive, goal-seek loop, flow policy, and the whole skills runtime.</td><td>core</td></tr>
       <tr><td><code>patterns</code></td><td>Composition</td><td class="num">7,962</td><td class="num">53</td><td>Nine named multi-agent shapes composed over the task board, plus a benchmark adapter registry.</td><td>core, orchestration</td></tr>
-      <tr><td><code>memory</code></td><td>Composition</td><td class="num">8,079</td><td class="num">33</td><td>Four memory tiers (working / episodic / semantic / digest), consolidation, hygiene janitor, recall tools, one composed capability.</td><td>core</td></tr>
+      <tr><td><code>memory</code></td><td>Composition</td><td class="num">8,079</td><td class="num">33</td><td>Four memory tiers (working / episodic / semantic / digest), consolidation, hygiene janitor, recall tools, one composed mixin.</td><td>core</td></tr>
       <tr><td><code>tools</code></td><td>Composition</td><td class="num">7,554</td><td class="num">52</td><td>Search (7 providers), fetch (3), crawl (2), sandboxed bash (5 adapters), MCP client manager.</td><td>core, workspace</td></tr>
       <tr><td><code>workforce</code></td><td>Composition</td><td class="num">17,557</td><td class="num">63</td><td>The seat factory (<code>hireWorkforce</code>), the built-in <code>agent</code> worker kind, the <code>WORKER.md</code> / resource / mailbox loaders, resource-map codegen, and personas. No Agent factory. The L2 product story (teams / seats / mailboxes) is convention &mdash; see &sect;04 and the <a href="workforce.html">Workforce atlas</a>.</td><td>core, orchestration</td></tr>
       <tr><td><code>harness-manager</code></td><td>Composition</td><td class="num">5,341</td><td class="num">11</td><td>A task-board worker that turns a row into a supervised coding run: its own checkout, a verdict read before the row settles, a question channel, and the coding harness as a slot.</td><td>core, orchestration</td></tr>
@@ -777,7 +777,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
       <tr><td><code>mcp</code></td><td>Transport</td><td class="num">964</td><td class="num">6</td><td>MCP server adapter — actions as MCP tools. Workforce MCP door is held until W3 conventions and a Lab Proof run — see <a href="workforce.html#vision">Workforce atlas &#167;03</a> / <a href="workforce.html#mcp">&#167;15</a>.</td><td>core, engine</td></tr>
       <tr><td><code>scheduled</code></td><td>Transport</td><td class="num">1,388</td><td class="num">11</td><td>Cron and dynamic schedules, idempotency cache, overlap policy.</td><td>core, engine</td></tr>
       <tr><td><code>voice-openai</code></td><td>Transport</td><td class="num">473</td><td class="num">5</td><td>OpenAI TTS / transcription provider behind the framework's voice contract.</td><td>core</td></tr>
-      <tr><td><code>claude-code</code></td><td>Transport</td><td class="num">5,662</td><td class="num">23</td><td>Dispatches cloud coding tasks via the local <code>claude</code> CLI; ships both a CLI and an SDK capability.</td><td>core, workspace</td></tr>
+      <tr><td><code>claude-code</code></td><td>Transport</td><td class="num">5,662</td><td class="num">23</td><td>Dispatches cloud coding tasks via the local <code>claude</code> CLI; ships both a CLI and an SDK mixin.</td><td>core, workspace</td></tr>
       <tr><td><code>codex</code></td><td>Transport</td><td class="num">1,816</td><td class="num">9</td><td>Runs OpenAI&rsquo;s Codex agent as a block through the Codex SDK, returning core&rsquo;s neutral harness handle.</td><td>core</td></tr>
       <tr><td><code>cursor</code></td><td>Transport</td><td class="num">2,066</td><td class="num">9</td><td>Runs Cursor&rsquo;s coding agent as a block through the Cursor SDK local runtime, returning core&rsquo;s neutral harness handle.</td><td>core</td></tr>
       <tr><td><code>node</code></td><td>Host</td><td class="num">731</td><td class="num">6</td><td>Long-lived Node HTTP host in one call.</td><td>engine</td></tr>
@@ -986,7 +986,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </div>
 
   <h3>Generator anatomy</h3>
-  <p>The generator is the one leaf that owns a control loop, which makes it the most configuration-dense primitive in the framework. Four prompt slots resolve in order — <code>prompt</code>, <code>context</code>, <code>history</code>, <code>user</code> — each accepting a string, object, array, or async function. Object-form <code>context</code> aggregates by XML tag name, so a capability and the block itself can both contribute to <code>&lt;documents&gt;</code> and land in one section rather than two.</p>
+  <p>The generator is the one leaf that owns a control loop, which makes it the most configuration-dense primitive in the framework. Four prompt slots resolve in order — <code>prompt</code>, <code>context</code>, <code>history</code>, <code>user</code> — each accepting a string, object, array, or async function. Object-form <code>context</code> aggregates by XML tag name, so a mixin and the block itself can both contribute to <code>&lt;documents&gt;</code> and land in one section rather than two.</p>
   <p>Prompts can also be authored as Markdown files: YAML frontmatter over a LiquidJS body split into <code>&lt;system&gt;</code>, <code>&lt;user&gt;</code>, and <code>&lt;context&gt;</code> sections, rendered against <code>input</code>, <code>ctx</code>, and the post-resolution <code>config</code>, with sibling <code>.md</code> files auto-registered as partials.</p>
   <p>Loop ownership depends on the model. A step-capable model (the built-in AI SDK adapter is one) hands the multi-step loop to FSD: one provider call per step, framework tools executed by the framework — concurrently within a step, through its own executor, cache, retry, and <code>tool_output</code> path. Models without step methods keep the older SDK-driven <code>generate({ maxSteps })</code> path. That ownership is the substrate for in-loop suspension.</p>
 </section>
@@ -1052,7 +1052,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </div>
 
   <p>Two properties are worth holding onto when reasoning about a redesign. First, <strong>side chains are non-aborting by default</strong> — a failure there does not stop the main chain unless <code>waitForSideChain({ failOnError: true })</code> promotes it. Second, <strong>conditional step variants are preferred over wrapper sequencers</strong> (BP-036): <code>.sideChainIf</code> / <code>.tapIf</code> / <code>.stepIf</code> with an inline connector, rather than wrapping a block in a sequencer whose only job is the condition.</p>
-  <p>Schema propagation runs both at build time (<code>.validate()</code>, with known limitations) and as a runtime chokepoint. Sequencers also carry their own <code>stateSchema</code>, but it is <strong>per-execution instance state</strong> reached through <code>ctx.self</code> — it does not merge into the flow’s session schema. Session-scoped persistence is a separate declaration (<code>sessionStateSchema</code>, contributed by capabilities and flow scope config); confusing the two gives a block the wrong lifetime.</p>
+  <p>Schema propagation runs both at build time (<code>.validate()</code>, with known limitations) and as a runtime chokepoint. Sequencers also carry their own <code>stateSchema</code>, but it is <strong>per-execution instance state</strong> reached through <code>ctx.self</code> — it does not merge into the flow’s session schema. Session-scoped persistence is a separate declaration (<code>sessionStateSchema</code>, contributed by mixins and flow scope config); confusing the two gives a block the wrong lifetime.</p>
 </section>
 
 <section id="flows">
@@ -1064,7 +1064,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <figure>
     <div class="fig-body">
-      <svg viewBox="0 0 900 296" role="img" aria-label="Diagram showing ActionCore at the centre, reached by two address forms: caller-addressed actions in flow.actions via HTTP and MCP, and event-addressed transport bindings carrying the core inline from webhook and scheduled sources; both converge on resolveActionCore and the same execution pipeline. A third, dispatched form is described in the text: a task- or internal-sourced dispatch resolves through its own entry map and never reaches flow.actions.">
+      <svg viewBox="0 0 900 296" role="img" aria-label="Diagram showing ActionCore at the centre, reached by two address forms: caller-addressed actions in flow.actions via HTTP and MCP, and event-addressed transport bindings carrying the core inline from webhook and scheduled sources; both converge on resolveEntry and the same execution pipeline. A third, dispatched form is described in the text: a task- or internal-sourced dispatch resolves through its own entry map and never reaches flow.actions.">
         <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink-3)"/></marker>
         <marker id="a6a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker></defs>
 
@@ -1087,7 +1087,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <path class="ln" d="M236,194 L286,194 L286,146 L322,146" marker-end="url(#a6)"/>
 
         <rect class="n-acc" x="324" y="106" width="200" height="60" rx="4"/>
-        <text class="t-b" x="424" y="128" text-anchor="middle">resolveActionCore</text>
+        <text class="t-b" x="424" y="128" text-anchor="middle">resolveEntry</text>
         <text class="t-s" x="424" y="144" text-anchor="middle">+ the source gate</text>
         <text class="t-xs" x="424" y="158" text-anchor="middle">AUTH FROM THE TRANSPORT SOURCE</text>
 
@@ -1230,10 +1230,10 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   <div class="sec-head"><span class="sec-num">11</span><h2>Resources</h2></div>
   <p class="lede">Where state is the scope's own record, a resource is a named, typed container with a policy attached — who may read it, who may write it, whether a model may touch it, and how it reaches a client.</p>
 
-  <p>A resource carries an intrinsic <code>scope</code> (<code>session</code>, <code>user</code>, or <code>org</code>) and lives in one flat map on a flow, a block, or a capability. The accessor key is a typed read handle for <code>ctx.resources.&lt;name&gt;</code>; persistence is keyed by <code>ref</code> identity, so two blocks declaring the same <code>DefinedResource</code> under different accessor names share one storage slot.</p>
+  <p>A resource carries an intrinsic <code>scope</code> (<code>session</code>, <code>user</code>, or <code>org</code>) and lives in one flat map on a flow, a block, or a mixin. The accessor key is a typed read handle for <code>ctx.resources.&lt;name&gt;</code>; persistence is keyed by <code>ref</code> identity, so two blocks declaring the same <code>DefinedResource</code> under different accessor names share one storage slot.</p>
 
   <div class="tw"><table>
-    <thead><tr><th>Capability</th><th>How it works</th></tr></thead>
+    <thead><tr><th>Mixin</th><th>How it works</th></tr></thead>
     <tbody>
       <tr><td><strong>State + content</strong></td><td>Every resource has a <code>stateSchema</code>; it may also carry a content body, a <code>contentFile</code> template, and a <code>render(content, state)</code> function. State and content are stored separately, with their own CAS path.</td></tr>
       <tr><td><strong>Flow isolation</strong></td><td>User- and org-scoped resources default to shared across every flow touching the same principal. <code>flowIsolation: true</code> namespaces by the resolved <strong>flow instance id</strong> — not the kind, so two registered copies of one collection definition get a cell each. Setting it on a session resource is a build-time error.</td></tr>
@@ -1248,7 +1248,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <div class="note">
     <span class="lbl">Declaration bubbling, again</span>
-    <p>Resource declarations behave like state schemas: a leaf block declares what it needs, sequencers merge upward, and the flow collects the union automatically. Capabilities contribute into the same merge. This is the mechanism that makes <code>uses: [cap]</code> replace manual plumbing — and it is also the mechanism that makes a same-accessor / different-ref collision a build-time error rather than a runtime surprise.</p>
+    <p>Resource declarations behave like state schemas: a leaf block declares what it needs, sequencers merge upward, and the flow collects the union automatically. Mixins contribute into the same merge. This is the mechanism that makes <code>uses: [mixin]</code> replace manual plumbing — and it is also the mechanism that makes a same-accessor / different-ref collision a build-time error rather than a runtime surprise.</p>
   </div>
 </section>
 
@@ -1465,17 +1465,17 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </div>
 </section>
 
-<section id="capabilities">
-  <div class="sec-head"><span class="sec-num">14</span><h2>Capabilities</h2></div>
-  <p class="lede">A capability is a portable bundle — resources, state schemas, context, tools, helper functions — installed with one <code>uses: [cap]</code> entry instead of spreading four config slots by hand. It is the framework's answer to "how do I ship a feature that isn't a block?"</p>
+<section id="mixins">
+  <div class="sec-head"><span class="sec-num">14</span><h2>Mixins</h2></div>
+  <p class="lede">A mixin is a portable bundle — resources, state schemas, context, tools, helper functions — installed with one <code>uses: [mixin]</code> entry instead of spreading four config slots by hand. It is the framework's answer to "how do I ship a feature that isn't a block?"</p>
 
   <figure>
     <div class="fig-body">
-      <svg viewBox="0 0 900 330" role="img" aria-label="Capability resolution split into two phases: static entries resolved at build time contribute resources and state schemas, while both static and dynamic entries contribute context, tools and control tools at runtime; helper functions and the three generator singletons come from static entries only, resolving last-wins among capabilities with block-level config overriding all of them.">
+      <svg viewBox="0 0 900 330" role="img" aria-label="Mixin resolution split into two phases: static entries resolved at build time contribute resources and state schemas, while both static and dynamic entries contribute context, tools and control tools at runtime; helper functions and the three generator singletons come from static entries only, resolving last-wins among mixins with block-level config overriding all of them.">
         <defs><marker id="a11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink-3)"/></marker></defs>
 
         <rect class="n-acc" x="286" y="14" width="328" height="46" rx="4"/>
-        <text class="t-b" x="450" y="36" text-anchor="middle">uses: [capA, capB, (ctx) =&gt; [capC]]</text>
+        <text class="t-b" x="450" y="36" text-anchor="middle">uses: [mixinA, mixinB, (ctx) =&gt; [mixinC]]</text>
         <text class="t-xs" x="450" y="51" text-anchor="middle">STATIC ENTRIES AND DYNAMIC RESOLVERS IN ONE ARRAY</text>
 
         <path class="ln" d="M350,60 L350,76 L224,76 L224,96" marker-end="url(#a11)"/>
@@ -1506,7 +1506,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <text class="t-xs" x="502" y="204">STATIC + DYNAMIC · ARRAYS APPENDED AT RUNTIME</text>
         <rect class="n-box" x="490" y="218" width="372" height="40" rx="3"/>
         <text class="t-s" x="502" y="236">fns</text>
-        <text class="t-xs" x="502" y="250">STATIC ONLY · AT ctx.cap.{name}, FULLY TYPED</text>
+        <text class="t-xs" x="502" y="250">STATIC ONLY · AT ctx.fns.{name}, FULLY TYPED</text>
         <rect class="n-box-2" x="490" y="264" width="372" height="36" rx="3"/>
         <text class="t-s" x="502" y="282">model · providerOptions · caching</text>
         <text class="t-xs" x="502" y="295">STATIC ONLY · LAST CAP WINS · BLOCK-LEVEL BEATS ALL</text>
@@ -1514,10 +1514,10 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <text class="t-xs" x="450" y="322" text-anchor="middle" fill="var(--k-router)">A DYNAMIC ENTRY CONTRIBUTES CONTEXT, TOOLS AND CONTROL TOOLS — NOTHING ELSE. fns, THE SINGLETONS AND RESOURCES ARE STATIC-ONLY</text>
       </svg>
     </div>
-    <figcaption><b>The two-phase split is the whole design.</b> Resources have to exist before the flow is built, so they can only come from static entries; context, tools and control tools are assembled per call, so a resolver can decide them from <code>ctx</code>. That constraint is what makes conditional capabilities possible without making resource wiring conditional. The asymmetry inside the runtime column is the easy thing to miss: <code>fns</code> is read off the block's statically resolved capability list when <code>ctx.cap</code> is built, and the generator singletons are settled during the build-time merge. A capability reachable only through a dynamic <code>uses</code> resolver contributes context, tools and control tools and nothing else &mdash; its <code>fns</code> never appear on <code>ctx.cap</code>, and its <code>model</code> is never installed.</figcaption>
+    <figcaption><b>The two-phase split is the whole design.</b> Resources have to exist before the flow is built, so they can only come from static entries; context, tools and control tools are assembled per call, so a resolver can decide them from <code>ctx</code>. That constraint is what makes conditional mixins possible without making resource wiring conditional. The asymmetry inside the runtime column is the easy thing to miss: <code>fns</code> is read off the block's statically resolved mixin list when <code>ctx.fns</code> is built, and the generator singletons are settled during the build-time merge. A mixin reachable only through a dynamic <code>uses</code> resolver contributes context, tools and control tools and nothing else &mdash; its <code>fns</code> never appear on <code>ctx.fns</code>, and its <code>model</code> is never installed.</figcaption>
   </figure>
 
-  <h4>Capabilities shipped in the framework</h4>
+  <h4>Mixins shipped in the framework</h4>
   <div class="chips">
     <span class="chip">memory · 4 tier caps + 1 composed</span>
     <span class="chip">taskBoard</span>
@@ -1532,7 +1532,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <span class="chip">claudeCli</span>
     <span class="chip">claudeCodeAgent</span>
   </div>
-  <p>Two authoring conventions are established. Configurable capabilities export a factory — <code>createXCapability(options) → DefinedCapability</code>. Optional behaviour ships as <strong>presets</strong> the consumer toggles: <code>cap.presets({ tools: false })</code>. Both exist so that a capability stays one entry in <code>uses</code> no matter how much it carries.</p>
+  <p>Two authoring conventions are established. Configurable mixins export a factory — <code>createXMixin(options) → DefinedMixin</code>. Optional behaviour ships as <strong>presets</strong> the consumer toggles: <code>mixin.with({ tools: false })</code>. Both exist so that a mixin stays one entry in <code>uses</code> no matter how much it carries.</p>
 </section>
 
 <section id="utility">
@@ -1745,22 +1745,22 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   <p>The lifetime is the part worth getting right. There is no session-global active-skills bag: activation state defaults to the <strong>generator&rsquo;s own block state</strong> and is therefore request-scoped &mdash; it does not carry into the next turn. Pass <code>activeState: &#123; scope, field &#125;</code> to store it at a named <code>request</code>&#8239;/&#8239;<code>session</code>&#8239;/&#8239;<code>user</code>&#8239;/&#8239;<code>org</code> scope when it should be shared across generators or survive the turn.</p>
   <p>Skills meet the board through tools: a board&rsquo;s drain or a goal-seek loop registered in the catalog and listed under <code>allowed-tools</code> is one tool call. A skill does not run a team of its own &mdash; FIX-1814 removed <code>agents:</code> &mdash; so delegation happens on a shared board, with the task tools.</p>
   <div class="note">
-    <span class="lbl">Capability or skill?</span>
-    <p>The docs draw the line cleanly: a <strong>capability</strong> is code that ships with the app, always on, structural. A <strong>skill</strong> is Markdown authored by anyone, editable at runtime, active only when matched. The two compose — the skills package itself is shipped as a capability.</p>
+    <span class="lbl">Mixin or skill?</span>
+    <p>The docs draw the line cleanly: a <strong>mixin</strong> is code that ships with the app, always on, structural. A <strong>skill</strong> is Markdown authored by anyone, editable at runtime, active only when matched. The two compose — the skills package itself is shipped as a mixin.</p>
   </div>
 
   <h3>Workforce</h3>
-  <p>A composition package for hiring workers, defining the built-in agent worker flow, loading file-declared resources and skills, generating resource maps, defining personas, and opening mailboxes. Its root exports include <code>hireWorkforce</code>, <code>defineAgentWorkerFlow</code>, <code>definePersona</code>, <code>createWorkforceCapability</code>, resource helpers, worker schemas, and the mailbox surface. It does not export an Agent factory. Workers are generators or flows with instructions, a model, and tools; seats are flow instances. See the <a href="workforce.html#fence">Workforce atlas</a>.</p>
+  <p>A composition package for hiring workers, defining the built-in agent worker flow, loading file-declared resources and skills, generating resource maps, defining personas, and opening mailboxes. Its root exports include <code>hireWorkforce</code>, <code>defineAgentWorkerFlow</code>, <code>definePersona</code>, <code>createWorkforceMixin</code>, resource helpers, worker schemas, and the mailbox surface. It does not export an Agent factory. Workers are generators or flows with instructions, a model, and tools; seats are flow instances. See the <a href="workforce.html#fence">Workforce atlas</a>.</p>
   <p>What the package does and does not yet do is <a href="#workforce-layer">&sect;04</a>. The product lock &#8212; Workforce as the Layer&nbsp;2 surface, DevForce and Pentest Lab as sibling Labs on it &#8212; is the <a href="workforce.html">Workforce atlas</a>, not this inventory.</p>
 
   <h3>Thought fabric</h3>
-  <p><code>@thought-fabric/core</code> is a separate namespace for cognitive-architecture primitives built on FSD rather than part of it: <strong>attention</strong> (salience scoring, relevance filtering), <strong>identity</strong> (constitution, perspective system with its own capability), and <strong>metacognition</strong> (bias detection). Its naming convention encodes category by word order — <code>perspectiveObserve</code> is a block, <code>addPerspective</code> is a helper — so the inversion signals the kind without documentation.</p>
+  <p><code>@thought-fabric/core</code> is a separate namespace for cognitive-architecture primitives built on FSD rather than part of it: <strong>attention</strong> (salience scoring, relevance filtering), <strong>identity</strong> (constitution, perspective system with its own mixin), and <strong>metacognition</strong> (bias detection). Its naming convention encodes category by word order — <code>perspectiveObserve</code> is a block, <code>addPerspective</code> is a helper — so the inversion signals the kind without documentation.</p>
 </section>
 
 <section id="memory">
   <div class="sec-head"><span class="sec-num">19</span><h2>Memory</h2></div>
-  <p class="lede">Four tiers, composed by one factory and installed with one capability. Working-only is a real configuration.</p>
-  <p>"Independent" holds for the per-tier capabilities in <code>capabilities.ts</code> — <code>workingMemoryCapability</code> and friends install alone. It does <em>not</em> hold for the composed <code>createMemoryCapability</code> surface, where the storage tiers are dependency-ordered and validated at build: working is the base, <strong>semantic requires episodic</strong>, <strong>digest requires semantic</strong>. Both violations throw. Digest-only and semantic-only are not configurations.</p>
+  <p class="lede">Four tiers, composed by one factory and installed with one mixin. Working-only is a real configuration.</p>
+  <p>"Independent" holds for the per-tier mixins in <code>mixins.ts</code> — <code>workingMemoryMixin</code> and friends install alone. It does <em>not</em> hold for the composed <code>createMemoryMixin</code> surface, where the storage tiers are dependency-ordered and validated at build: working is the base, <strong>semantic requires episodic</strong>, <strong>digest requires semantic</strong>. Both violations throw. Digest-only and semantic-only are not configurations.</p>
 
   <div class="tw"><table>
     <thead><tr><th>Tier</th><th>Scope</th><th>Holds</th><th>Mechanics</th></tr></thead>
@@ -1773,20 +1773,20 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
   </table></div>
 
   <p>Two cross-cutting mechanisms give the system its shape. A <strong>hygiene janitor</strong> runs a periodic pass — semantic confidence decay, episodic eviction — on by default and disableable with <code>hygiene: false</code>. And every <em>durable</em> memory carries a <strong>subject</strong>: the primary user is <code>user</code>, and other people mentioned get their own subject, assigned at extraction and carried from episodic memory onward, so consolidation never merges facts across people. Working memory is the exception: <code>workingMemoryEntrySchema</code> has no <code>subject</code> field, and the capture path drops it on the <code>add()</code> before carrying it into the episodic and semantic writes — so subject-aware filtering and cross-subject dedup are not available in the working tier.</p>
-  <p>The package ships four per-tier capability factories plus one composed <code>createMemoryCapability</code>, a recall-tool surface with pluggable strategies, and a context formatter per tier. It depends only on <code>core</code>.</p>
+  <p>The package ships four per-tier mixin factories plus one composed <code>createMemoryMixin</code>, a recall-tool surface with pluggable strategies, and a context formatter per tier. It depends only on <code>core</code>.</p>
 </section>
 
 <section id="tools">
   <div class="sec-head"><span class="sec-num">20</span><h2>Tools</h2></div>
-  <p class="lede">Five tool families, each provider-abstracted so an app names a capability rather than a vendor. This is tenet 4 applied literally — the framework absorbs the shape of "search the web", not any one search API.</p>
+  <p class="lede">Five tool families, each provider-abstracted so an app names a mixin rather than a vendor. This is tenet 4 applied literally — the framework absorbs the shape of "search the web", not any one search API.</p>
 
   <div class="cards">
     <div class="card"><h5>search</h5><span class="role">7 providers</span><p>brave · exa · parallel · perplexity · perplexity-sonar · serper · tavily, behind one resolver and one result schema.</p></div>
     <div class="card"><h5>fetch</h5><span class="role">3 providers</span><p>builtin · firecrawl · jina.</p></div>
     <div class="card"><h5>crawl</h5><span class="role">2 providers</span><p>builtin · firecrawl.</p></div>
-    <div class="card"><h5>bash</h5><span class="role">5 sandbox adapters</span><p>just-bash · local-fs · moat · upstash · vercel, with workspace guards, file sync, sandbox resolution and a capability wrapper.</p></div>
+    <div class="card"><h5>bash</h5><span class="role">5 sandbox adapters</span><p>just-bash · local-fs · moat · upstash · vercel, with workspace guards, file sync, sandbox resolution and a mixin wrapper.</p></div>
     <div class="card"><h5>mcp</h5><span class="role">client side</span><p>A connection manager, tool filtering, enrichment and context injection — FSD as an MCP <em>consumer</em>, distinct from the <code>mcp</code> package which makes FSD an MCP <em>server</em>.</p></div>
-    <div class="card"><h5>claude-code</h5><span class="role">separate package</span><p>Dispatches cloud coding tasks through the local <code>claude</code> CLI. Ships both a CLI capability and an SDK capability.</p></div>
+    <div class="card"><h5>claude-code</h5><span class="role">separate package</span><p>Dispatches cloud coding tasks through the local <code>claude</code> CLI. Ships both a CLI mixin and an SDK mixin.</p></div>
   </div>
   <p>Every <em>framework</em> tool is a block, so it participates in tracing, retry, rescue, and the tool cache exactly like any other unit of work — and a generator can be a tool of another generator without a special case.</p>
   <p>The exception is worth knowing before you rely on the guarantee. A generator's <code>providerTools</code> slot takes <code>providerTool()</code> wrappers, which are opaque handles around a raw AI SDK tool: passed straight through, executed <strong>server-side by the provider</strong>, never compiled into a block and never routed through <code>executeBlock</code>. Provider-native web search is the common case. Those calls appear in the item stream by name, but none of the block-level machinery applies to them.</p>
@@ -1846,7 +1846,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
         <text class="t-xs" x="230" y="286">A CONFORMANCE SUITE IN @flow-state-dev/testing IS WHAT MAKES A CUSTOM ADAPTER TRUSTWORTHY</text>
       </svg>
     </div>
-    <figcaption><b>The source string is load-bearing, but it is not the auth gate.</b> It is the one trusted fact about where a request came from, so routing decisions derive from it rather than from anything in the body or metadata (BP-031) — <code>resolveActionCore</code> uses it to stop caller-controlled metadata from selecting an event-only handler. That is provenance routing, not authentication. Caller identity comes from <code>host.resolvePrincipal</code> (a flow&rsquo;s own <code>authentication.resolvePrincipal</code> wins over the host&rsquo;s), and management-route ownership is checked separately in <code>authorizeManagementRoute</code>. An adapter that satisfies the source gate and stops there has skipped both.<br><br>The four adapters stamp <code>http</code>, <code>mcp</code>, <code>webhook</code> and <code>scheduled</code>; <code>task</code> and <code>internal</code> are two more real values, stamped by the dispatch seam rather than an adapter, refused outright by <code>public-reentry</code>, and resolved by type in the concurrency arbiter. Custom transports pick their own. Worth flagging: the documented known-set in <code>core/src/types/auth.ts</code> reads <code>http</code>, <code>mcp</code>, <code>webhook</code>, <code>scheduled</code>, <code>notification</code> — it omits <code>task</code> and <code>internal</code>, and names <code>notification</code>, which appears nowhere in the code as a source value. The doc comment is drifting in both directions.</figcaption>
+    <figcaption><b>The source string is load-bearing, but it is not the auth gate.</b> It is the one trusted fact about where a request came from, so routing decisions derive from it rather than from anything in the body or metadata (BP-031) — <code>resolveEntry</code> uses it to stop caller-controlled metadata from selecting an event-only handler. That is provenance routing, not authentication. Caller identity comes from <code>host.resolvePrincipal</code> (a flow&rsquo;s own <code>authentication.resolvePrincipal</code> wins over the host&rsquo;s), and management-route ownership is checked separately in <code>authorizeManagementRoute</code>. An adapter that satisfies the source gate and stops there has skipped both.<br><br>The four adapters stamp <code>http</code>, <code>mcp</code>, <code>webhook</code> and <code>scheduled</code>; <code>task</code> and <code>internal</code> are two more real values, stamped by the dispatch seam rather than an adapter, refused outright by <code>public-reentry</code>, and resolved by type in the concurrency arbiter. Custom transports pick their own. Worth flagging: the documented known-set in <code>core/src/types/auth.ts</code> reads <code>http</code>, <code>mcp</code>, <code>webhook</code>, <code>scheduled</code>, <code>notification</code> — it omits <code>task</code> and <code>internal</code>, and names <code>notification</code>, which appears nowhere in the code as a source value. The doc comment is drifting in both directions.</figcaption>
   </figure>
 
   <h4>What each adapter adds beyond the contract</h4>
@@ -1953,7 +1953,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
       <tr><td><code>list</code> · <code>add</code> · <code>ui</code></td><td>Discovery, scaffolding, and the UI surface.</td></tr>
     </tbody>
   </table></div>
-  <p>The CLI is the reason <code>engine</code> has to be usable without a server: it resolves a flow or a block from disk, builds a runtime, and runs it directly. The backing store depends on the command: <code>fsdev run</code> defaults to filesystem stores rooted at <code>.fsdev/data</code>, while <code>chat</code> and <code>dev</code> default to SQLite at <code>.fsdev/data/fsdev.db</code>. Config mode uses whatever stores the application declares. NDJSON traces and stderr logs from <code>fsdev run</code> are the primary debugging surface.</p>
+  <p>The CLI is the reason <code>engine</code> has to be usable without a server: it resolves a flow or a block from disk, builds a runtime, and runs it directly. The backing store depends on the command: <code>fsdev run</code>, <code>chat</code> and <code>dev</code> default to SQLite at <code>.flow-state/data/fsdev/fsdev.db</code> (JSON files in that folder with <code>--store filesystem</code>). Config mode uses whatever stores the application declares. NDJSON traces and stderr logs from <code>fsdev run</code> are the primary debugging surface.</p>
 
   <h3>devtool and ui</h3>
   <p><code>@flow-state-dev/devtool</code> is 11.6k lines of pre-built assets served by <code>fsdev dev</code>, built from <code>apps/devtool</code> and consuming only public APIs from <code>client</code> and <code>react</code>. It renders the trace channel, the debug-vs-client state split, and resource load observation. <code>@flow-state-dev/ui</code> is much smaller — a generative component registry (link-card, info-card) for the <code>component</code> item type.</p>
@@ -1967,14 +1967,14 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <div class="card"><h5>testing</h5><span class="role">harness package</span><p><code>createTestContext</code>, <code>testBlock</code>, <code>testSequencer</code>, <code>testRouter</code>, <code>testFlow</code>, <code>testItems</code>, <code>runForTest</code>, replaying refs, trace snapshots, transport conformance, eval and benchmark runners.</p></div>
     <div class="card"><h5>integration-tests</h5><span class="role">tier 1, mocked</span><p>41 end-to-end scenario files: chat tool loops, session resume, cross-process abort delivery, side-chain pool isolation, fifteen task-board cases, and seven two-users-one-tenant isolation cases.</p></div>
     <div class="card"><h5>goals/</h5><span class="role">real path, real model</span><p>29 goal families with <code>goal.md</code> + <code>run.mts</code>, run by hand outside CI. The library exists so a goal written for one PR becomes a regression check a year later.</p></div>
-    <div class="card"><h5>apps/kitchen-sink</h5><span class="role">reference app</span><p>Next.js app hosting every subsystem — where features get tested end to end in a browser. Carries its own e2e suite and skills folder.</p></div>
+    <div class="card"><h5>apps/testbed</h5><span class="role">reference app</span><p>Next.js app hosting every subsystem — where features get tested end to end in a browser. Carries its own e2e suite and skills folder.</p></div>
     <div class="card"><h5>apps/pattern-benchmark</h5><span class="role">cross-pattern</span><p>Runs six patterns against a fixed task suite and model through the shared benchmark registry.</p></div>
     <div class="card"><h5>labs/</h5><span class="role">real applications</span><p><code>knowledge-hub</code> — durable state and real domain requirements. Trading Desk moved to its own repository.</p></div>
     <div class="card"><h5>examples/</h5><span class="role">pedagogical</span><p><code>hello-chat</code>, <code>knowledge-base</code>, and three guide apps: board-lifecycle, custom-pattern, research-team. One concept each.</p></div>
     <div class="card"><h5>apps/docs</h5><span class="role">129 pages</span><p>Docusaurus site across 21 sections, with its own voice standard and an outsider rule — docs describe what the thing does, never how it was built.</p></div>
   </div>
 
-  <p><strong>About 11,300 declared test cases</strong> across 904 test files sit inside the packages. That is a grep count of <code>it(</code> / <code>test(</code> calls, so each of the 141 <code>.each</code> tables counts once and the executed count is higher. The weight follows the mass: 2,653 in <code>engine</code>, 2,118 in <code>core</code>, 1,221 in <code>orchestration</code>, 969 in <code>workforce</code>. The framework's own verification hierarchy is explicit in <code>AGENTS.md</code>: <code>fsdev run</code> is the default for a flow change, <code>pnpm test</code> for unit-level changes, and the kitchen sink in a browser for UI-layer changes.</p>
+  <p><strong>About 11,300 declared test cases</strong> across 904 test files sit inside the packages. That is a grep count of <code>it(</code> / <code>test(</code> calls, so each of the 141 <code>.each</code> tables counts once and the executed count is higher. The weight follows the mass: 2,653 in <code>engine</code>, 2,118 in <code>core</code>, 1,221 in <code>orchestration</code>, 969 in <code>workforce</code>. The framework's own verification hierarchy is explicit in <code>AGENTS.md</code>: <code>fsdev run</code> is the default for a flow change, <code>pnpm test</code> for unit-level changes, and the Testbed in a browser for UI-layer changes.</p>
 </section>
 
 
@@ -1989,7 +1989,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <thead><tr><th>Package</th><th class="num">Marks</th><th>What is deprecated</th><th>Replacement</th></tr></thead>
     <tbody>
       <tr><td><code>claude-code</code></td><td class="num">4</td><td>The <code>RemoteAgent*</code> aliases in <code>shared/</code>: <code>remoteAgentTaskHandleSchema</code>, <code>RemoteAgentTaskHandle</code>, <code>RemoteAgentSource</code>, <code>RemoteAgentStatus</code></td><td><code>harnessRunEnvelopeSchema</code>, <code>HarnessRunEnvelope</code>, <code>HarnessSource</code>, <code>HarnessRunStatus</code> from <code>core</code></td></tr>
-      <tr><td><code>workforce</code></td><td class="num">2</td><td>The removed <code>agents</code> and <code>catalog</code> options on the workforce capability, typed as their own error message</td><td><code>roster</code> + <code>inventory</code>; a catalog through <code>defineAgentWorkerFlow({ catalog })</code></td></tr>
+      <tr><td><code>workforce</code></td><td class="num">2</td><td>The removed <code>agents</code> and <code>catalog</code> options on the workforce mixin, typed as their own error message</td><td><code>roster</code> + <code>inventory</code>; a catalog through <code>defineAgentWorkerFlow({ catalog })</code></td></tr>
       <tr><td><code>core</code></td><td class="num">1</td><td>The removed <code>dynamic</code> option on resource config, typed <code>never</code></td><td>Drop it; collections are declared with <code>defineResourceCollection</code></td></tr>
     </tbody>
   </table></div>
@@ -2001,7 +2001,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <div class="note">
     <span class="lbl">The pattern in the list</span>
-    <p>Two shapes remain, and they are opposites. The <code>claude-code</code> aliases are <strong>old-and-new side by side</strong> &mdash; a superseding change that landed without deleting what it replaced, the shape tenet 3 names: <em>a change that supersedes a path deletes it in the same change</em>. The <code>workforce</code> and <code>core</code> marks are the deliberate kind: a removed option kept as an unassignable type so a caller still passing it gets a loud error instead of silence (BP-030).</p>
+    <p>Two shapes remain, and they are opposites. The <code>claude-code</code> aliases are <strong>old-and-new side by side</strong> &mdash; a superseding change that landed without deleting what it replaced, the shape tenet 3 names: <em>a change that supersedes a path deletes it in the same change</em>. The <code>workforce</code> and <code>core</code> marks are the deliberate kind: a removed option kept as an unassignable type so a caller still passing it gets a loud error instead of silence (BP-034).</p>
   </div>
 
   <h3>Proposed — the boundary moves</h3>
@@ -2085,7 +2085,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <tbody>
       <tr>
         <td><strong>thought-fabric → its own repo</strong></td>
-        <td>Two in-repo consumers, both in <code>apps/kitchen-sink</code> (<code>cognition.ts</code>, <code>bias-check.ts</code>). No framework package imports it. It already lives under a separate npm scope.</td>
+        <td>Two in-repo consumers, both in <code>apps/testbed</code> (<code>cognition.ts</code>, <code>bias-check.ts</code>). No framework package imports it. It already lives under a separate npm scope.</td>
         <td>Clean extraction. It is a consumer of FSD, not a layer of it, and the scope name already says so.</td>
       </tr>
       <tr>
@@ -2095,12 +2095,12 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
       </tr>
       <tr>
         <td><strong>patterns → reduce, absorb into orchestration</strong></td>
-        <td><strong>No shipping framework package imports <code>patterns</code></strong> — its consumers are kitchen-sink, pattern-benchmark, trading-desk, and the Tier&nbsp;1 suite. <code>integration-tests</code> is the one that is not a demo: three files import public subpaths (<code>patterns/plan-and-execute</code>, <code>patterns/supervisor</code>, <code>patterns/eventActors</code>), so the Tier&nbsp;1 fixtures and the wake-storm scenario move with any pattern that moves. <code>rlm</code> has zero importers outside its own directory. <code>parallelTasks</code> is <em>not</em> dead: <code>patterns/src/benchmark/adapters.ts</code> materializes it into <code>parallelTasksBenchmarkAdapter</code>, which ships in <code>defaultBenchmarkRegistry</code> under the key <code>parallel-tasks</code>.</td>
+        <td><strong>No shipping framework package imports <code>patterns</code></strong> — its consumers are testbed, pattern-benchmark, trading-desk, and the Tier&nbsp;1 suite. <code>integration-tests</code> is the one that is not a demo: three files import public subpaths (<code>patterns/plan-and-execute</code>, <code>patterns/supervisor</code>, <code>patterns/eventActors</code>), so the Tier&nbsp;1 fixtures and the wake-storm scenario move with any pattern that moves. <code>rlm</code> has zero importers outside its own directory. <code>parallelTasks</code> is <em>not</em> dead: <code>patterns/src/benchmark/adapters.ts</code> materializes it into <code>parallelTasksBenchmarkAdapter</code>, which ships in <code>defaultBenchmarkRegistry</code> under the key <code>parallel-tasks</code>.</td>
         <td>Strong. Seven of nine patterns are already thin compositions over the board; moving those into <code>orchestration</code> puts them next to the primitive they wrap and removes a package whose only consumers are demos. One caveat: the benchmark registry is an in-package consumer, so any pattern that moves has to take its benchmark adapter with it or the registry loses a row.</td>
       </tr>
       <tr>
         <td><strong>utilities → reduce</strong></td>
-        <td>Of 11 factories: <code>contextReducer</code>, <code>memoryExtractor</code> and <code>intentRouter</code> have <strong>zero consumers anywhere</strong>. <code>keyedRouter</code> has 9 and is load-bearing — <code>core</code>'s own router and the task board's worker step among them. <code>decomposer</code> and <code>combiner</code> are consumed only by patterns. The remaining five appear once or twice, in kitchen-sink or labs.</td>
+        <td>Of 11 factories: <code>contextReducer</code>, <code>memoryExtractor</code> and <code>intentRouter</code> have <strong>zero consumers anywhere</strong>. <code>keyedRouter</code> has 9 and is load-bearing — <code>core</code>'s own router and the task board's worker step among them. <code>decomposer</code> and <code>combiner</code> are consumed only by patterns. The remaining five appear once or twice, in testbed or labs.</td>
         <td>Confirmed, with a caveat: <code>keyedRouter</code> is not a utility in the same sense as the rest — it is infrastructure the framework itself runs on, and should probably move rather than be pruned alongside them.</td>
       </tr>
       <tr>
@@ -2139,7 +2139,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
 
   <div class="tension">
     <h5>1 · The two mega-packages</h5>
-    <p><code>core</code> (39k lines, 178 files) and <code>engine</code> (53k, 183) are 38% of all source. <code>core/src/index.ts</code> is 545 lines of nothing but export statements reaching into sixteen subdirectories — blocks, flow, capability, items, models, helpers, adapters, schema, tools, utility, types, and more.</p>
+    <p><code>core</code> (39k lines, 178 files) and <code>engine</code> (53k, 183) are 38% of all source. <code>core/src/index.ts</code> is 545 lines of nothing but export statements reaching into sixteen subdirectories — blocks, flow, mixin, items, models, helpers, adapters, schema, tools, utility, types, and more.</p>
     <p>The precedent for splitting already exists: <code>contracts</code> was carved out of <code>core</code> and re-exported so consumers never noticed. Twelve subpath exports on <code>core</code> suggest the seams are already drawn.</p>
     <span class="ask">Is <code>core</code> one package with twelve subpaths, or three packages? What did carving out <code>contracts</code> actually buy, and does that argument extend?</span>
   </div>
@@ -2176,13 +2176,13 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <h5>6 · Declared surface that isn't wired through yet</h5>
     <p>Flow policy lets a board declare a worker's tasks as work belonging outside the claiming request. The docs say plainly that such a worker is "validated, routed, and then still run inline" — the declaration is groundwork. <code>rlm</code> carries a header saying it has no consumers in the repo and asking not to be deleted because a demo is a roadmap item.</p>
     <p>Both are honest, both are documented, and both are the exact shape tenet 3 warns about — a contract you can't take back, taken on before there is a caller.</p>
-    <span class="ask">Does honest documentation of a not-yet-real capability discharge the cost of carrying it, or defer it? A date or a triggering condition would turn each of these from a standing exception into a decision.</span>
+    <span class="ask">Does honest documentation of a not-yet-real mixin discharge the cost of carrying it, or defer it? A date or a triggering condition would turn each of these from a standing exception into a decision.</span>
   </div>
 
   <div class="tension">
     <h5>7 · Three tiers for "reusable behaviour", with a fuzzy border</h5>
-    <p>A <strong>utility</strong> is a single block. A <strong>pattern</strong> is a multi-block sequencer. A <strong>capability</strong> is a bundle installed via <code>uses</code>. The stated line between the first two is crisp — but <code>intentRouter</code> and <code>sessionTitleGenerator</code> are sequencers living in the utility tier, which is the pattern tier's definition.</p>
-    <p>Meanwhile anything that carries context or tools can be expressed as a capability instead of either, which means most reusable behaviour has two or three plausible homes.</p>
+    <p>A <strong>utility</strong> is a single block. A <strong>pattern</strong> is a multi-block sequencer. A <strong>mixin</strong> is a bundle installed via <code>uses</code>. The stated line between the first two is crisp — but <code>intentRouter</code> and <code>sessionTitleGenerator</code> are sequencers living in the utility tier, which is the pattern tier's definition.</p>
+    <p>Meanwhile anything that carries context or tools can be expressed as a mixin instead of either, which means most reusable behaviour has two or three plausible homes.</p>
     <span class="ask">Is the utility/pattern line about block count or about who composes it? A rule stated as "single block" that two of eleven members break is either the wrong rule or has two exceptions worth naming.</span>
   </div>
 

@@ -10,7 +10,7 @@
 // classification and near-duplicate judgment is the FIX-883 sweeper's job.
 //
 // Handlers declare `resources: { inbox }` directly for a typed `ctx`
-// (the Trading Desk pattern, now in its standalone repository), no capability layer. Auth is a bearer secret
+// (the Trading Desk pattern, now in its standalone repository), no mixin layer. Auth is a bearer secret
 // read from `KH_MCP_SECRET`: the per-flow resolver is ALWAYS defined and fails
 // closed — a bearer resolver when the secret is set, otherwise a resolver that
 // throws, so `logActivity`/`listInbox` are unreachable over any HTTP transport
@@ -52,10 +52,7 @@ const inboxItemSummarySchema = z.object({
   kind: activityKindSchema,
   content: z.string(),
   situation: z.string(),
-  // Nullable so a legacy record captured before conversationId existed lists as
-  // ungrouped rather than failing output validation (BP-030). New records
-  // always carry a real id.
-  conversationId: z.string().nullable(),
+  conversationId: z.string(),
   capturedAt: z.string(),
   status: z.enum(["pending", "swept"]),
 });
@@ -138,7 +135,7 @@ const logActivity = handler({
     // make the later write win on the same fingerprint-derived key (end state is
     // exactly one record) rather than the loser throwing on an already-created
     // key. Both may then report `deduplicated: false`; that inaccuracy is
-    // accepted — no locking or CAS (BP-038). The retry guarantee is deliberately
+    // accepted — no locking or CAS (tenet 3). The retry guarantee is deliberately
     // bounded to the pending window.
     const capturedAt = new Date().toISOString();
     await ctx.resources.inbox.create(id, { ...input, capturedAt, fingerprint }, { replace: true });
@@ -199,26 +196,15 @@ const listInbox = handler({
       .filter((r) => r.state.status === "pending")
       .sort((a, b) => b.state.capturedAt.localeCompare(a.state.capturedAt));
 
-    const items = pending.slice(0, input.limit).map((r) => {
-      // Dual-read legacy rows (BP-030): before FIX-897's rename the per-capture
-      // text was stored under `context` (now `situation`), and rows had no
-      // `conversationId`. Map the old field forward so a single pre-rename
-      // capture never makes the whole inbox unreadable via output validation.
-      const legacy = r.state as {
-        situation?: string;
-        context?: string;
-        conversationId?: string | null;
-      };
-      return {
-        id: inboxIdFromPath(r.path),
-        kind: r.state.kind,
-        content: r.state.content,
-        situation: legacy.situation ?? legacy.context ?? "",
-        conversationId: legacy.conversationId ?? null,
-        capturedAt: r.state.capturedAt,
-        status: r.state.status,
-      };
-    });
+    const items = pending.slice(0, input.limit).map((r) => ({
+      id: inboxIdFromPath(r.path),
+      kind: r.state.kind,
+      content: r.state.content,
+      situation: r.state.situation,
+      conversationId: r.state.conversationId,
+      capturedAt: r.state.capturedAt,
+      status: r.state.status,
+    }));
 
     return {
       items,

@@ -7,7 +7,7 @@
  * classify. The words, the trees, the exclusions and the exemptions are all read
  * from the glossary (docs/contributing/glossary.mjs); this file owns only the walk,
  * the totality check and the report. A line carrying the glossary's refusal marker
- * names a retired name on purpose (a legacy reader, BP-030, or a refusal) and is
+ * names a retired name on purpose (a refusal by name, BP-034) and is
  * counted, not failed.
  *
  *   node goals/vocabulary/one-word-per-thing/sweep.mjs            # report + verdict

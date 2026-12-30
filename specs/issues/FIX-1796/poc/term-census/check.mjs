@@ -77,7 +77,7 @@ const onWorkforceGround = (path, text) => WORKFORCE_PATHS.test(path) || WORKFORC
 const BOARD_MODULES = new RegExp(
   [
     /^packages\/orchestration\/(?:src|test)\/(?:task-board|tasks)\//,
-    /^packages\/orchestration\/(?:src|test)\/skills\/(?:delegation-[\w-]+|library|worker-materializer|task-tools-capability)(?:\.test)?\.ts$/,
+    /^packages\/orchestration\/(?:src|test)\/skills\/(?:delegation-[\w-]+|library|worker-materializer|task-tools-mixin)(?:\.test)?\.ts$/,
     /^packages\/core\/src\/blocks\/dispatcher\.ts$|^packages\/core\/src\/types\/dispatch\.ts$|^packages\/core\/test\/dispatcher[\w.-]*\.test\.ts$/,
     /^packages\/devtool\/(?:src\/react\/(?:lib|components)\/(?:[\w-]+\/)*|test\/)dispatch-run[\w.-]*$/,
     /^packages\/integration-tests\/src\/scenarios\/task-board[\w.-]*$/,

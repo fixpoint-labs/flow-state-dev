@@ -59,7 +59,7 @@ export function labelForSycophancyScore(score: number): SycophancyLabel {
 }
 
 /**
- * Map a sycophancy score [0, 1] to a severity level for the AnalyzerResult.
+ * Map a sycophancy score [0, 1] to a severity level for the analyzer output.
  *
  * - balanced / mild_bias → info
  * - moderate_bias → warning

@@ -1,7 +1,7 @@
 export { applyOffsetLimit } from "../shared";
 
 import { cloneValue as clone } from "@flow-state-dev/core/helpers";
-import { assertMaxDepthTwo } from "../shared";
+import { applyOffsetLimit, assertMaxDepthTwo } from "../shared";
 import type { ExpectedVersion, SetResult } from "../types";
 import {
   assertDeltaExpectedVersion,
@@ -210,4 +210,60 @@ export function deleteFieldInMap<TRecord extends DeltaRecord>(
   next.updatedAt = updatedAt;
   records.set(id, next);
   return { ok: true, version: newVersion, record: clone(next) };
+}
+
+/**
+ * A user- or org-shaped in-memory record store: clone-on-read, CAS writes,
+ * the four delta verbs, and a newest-first `list` with offset/limit after
+ * the optional `filter`.
+ */
+export function createInMemoryScopeRecordStore<
+  TRecord extends DeltaRecord,
+  TListOptions extends { offset?: number; limit?: number }
+>(filter?: (record: TRecord, options?: TListOptions) => boolean) {
+  const records = new Map<string, TRecord>();
+  return {
+    get: async (id: string): Promise<TRecord | undefined> => {
+      const record = records.get(id);
+      return record === undefined ? undefined : clone(record);
+    },
+    set: async (id: string, value: TRecord, expectedVersion: ExpectedVersion): Promise<SetResult<TRecord>> =>
+      casWriteToMap(records, id, value, expectedVersion),
+    patchField: async (
+      id: string,
+      path: string[],
+      value: unknown,
+      expectedVersion: ExpectedVersion,
+      updatedAt: number
+    ): Promise<SetResult<TRecord>> => patchFieldInMap(records, id, path, value, expectedVersion, updatedAt),
+    incField: async (
+      id: string,
+      path: string[],
+      delta: number,
+      expectedVersion: ExpectedVersion,
+      updatedAt: number
+    ): Promise<SetResult<TRecord>> => incFieldInMap(records, id, path, delta, expectedVersion, updatedAt),
+    pushToArray: async (
+      id: string,
+      path: string[],
+      values: unknown[],
+      expectedVersion: ExpectedVersion,
+      updatedAt: number
+    ): Promise<SetResult<TRecord>> => pushToArrayInMap(records, id, path, values, expectedVersion, updatedAt),
+    deleteField: async (
+      id: string,
+      path: string[],
+      expectedVersion: ExpectedVersion,
+      updatedAt: number
+    ): Promise<SetResult<TRecord>> => deleteFieldInMap(records, id, path, expectedVersion, updatedAt),
+    delete: async (id: string): Promise<void> => {
+      records.delete(id);
+    },
+    list: async (options?: TListOptions): Promise<TRecord[]> => {
+      const all = Array.from(records.values());
+      const kept = filter === undefined ? all : all.filter((record) => filter(record, options));
+      kept.sort((left, right) => right.updatedAt - left.updatedAt);
+      return applyOffsetLimit(kept, options).map((record) => clone(record));
+    }
+  };
 }

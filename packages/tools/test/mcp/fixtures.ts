@@ -55,10 +55,3 @@ export const linearConfig: MCPServerConfig = {
     headers: { Authorization: "Bearer test-key" },
   },
 };
-
-export const notionConfig: MCPServerConfig = {
-  name: "notion",
-  description: "Pages, databases, comments, search.",
-  category: "docs",
-  transport: { type: "sse", url: "https://notion.example.com/sse" },
-};

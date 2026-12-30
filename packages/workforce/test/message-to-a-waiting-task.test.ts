@@ -19,14 +19,15 @@ import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 
 let ledger: TaskCollectionRef | undefined;
 
-vi.mock("@flow-state-dev/orchestration/internal", async (original) => ({
-  ...(await original<typeof import("@flow-state-dev/orchestration/internal")>()),
-  findTaskPartitions: async () => ["alice"]
-}));
-vi.mock("../src/conversation-board/ledger", async (original) => ({
-  ...(await original<typeof import("../src/conversation-board/ledger")>()),
-  conversationLedgerAt: async () => ledger
-}));
+vi.mock("../src/conversation-board/ledger", async (original) => {
+  const { boardSessionFromBirthState } = await import("../src/conversation-board/birth-state-board");
+  return {
+    ...(await original<typeof import("../src/conversation-board/ledger")>()),
+    // The board the birth state names: none without one, else the test's ledger.
+    ledgerFromBirthState: async (ctx: Parameters<typeof boardSessionFromBirthState>[0]) =>
+      boardSessionFromBirthState(ctx) === undefined ? undefined : ledger
+  };
+});
 
 const { answerExternalWait } = await import("../src/messages/queue");
 
@@ -58,7 +59,7 @@ async function board(waiting: boolean) {
   return ref;
 }
 
-const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1" } }, resources: {} };
+const ctx = { session: { identity: { id: "s_task" }, state: { taskId: "t1", filingSessionId: "alice-conversation~0123456789abcdef" } }, resources: {} };
 const message = { id: "msg_1", from: "github.reviewer", text: "Requested changes: rename foo" };
 
 describe("a message to a task waiting on its pull request", () => {

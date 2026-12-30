@@ -24,7 +24,7 @@
  * names no partition therefore gets an empty, unwritable view, never the
  * bucket: a catalog with no skills, the answer a missing collection gives.
  */
-import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import type { BlockContext, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { encodeUserSegment, getPatternPrefix } from "@flow-state-dev/core/types";
 import type { SkillsCollectionState } from "./collection";
 import { resolveResourceCollection } from "../tasks/collection/resolve-resource-collection";
@@ -88,6 +88,21 @@ function partitionedSkillsCollection(
     // The partition's rows only, like `list`.
     findBy: async (index, value) =>
       (await inner.findBy(index, value)).filter((ref) => ref.path.startsWith(inside)),
+    // The partition's rows only, and a cursor that is one of them: a page of
+    // another partition's entries is read past, never named. Walks on until
+    // the page holds `limit` of the partition's entries or the bucket runs out.
+    findPage: async (index, value, page) => {
+      const entries: ResourceRef[] = [];
+      let found = await inner.findPage(index, value, page);
+      entries.push(...found.entries.filter((ref) => ref.path.startsWith(inside)));
+      while (entries.length < page.limit && found.next !== undefined) {
+        found = await inner.findPage(index, value, { ...page, after: found.next });
+        entries.push(...found.entries.filter((ref) => ref.path.startsWith(inside)));
+      }
+      const kept = entries.slice(0, page.limit);
+      const more = kept.length === page.limit && (entries.length > page.limit || found.next !== undefined);
+      return { entries: kept, ...(more ? { next: kept[kept.length - 1]!.path } : {}) };
+    },
     count: async () => (await view.list()).length,
   };
   byPartition.set(partition, view);
@@ -122,6 +137,7 @@ function noPartitionView(inner: ResourceCollectionRef, key: string): ResourceCol
     delete: refuse,
     list: async () => [],
     findBy: async () => [],
+    findPage: async () => ({ entries: [] }),
     count: async () => 0,
   } as ResourceCollectionRef;
 }

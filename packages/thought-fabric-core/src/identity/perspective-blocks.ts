@@ -51,12 +51,12 @@ export type PositionScope = 'session' | 'user' | 'org'
  * Build the unified `resources` map that installs the observations + positions
  * resources for a given `positionScope`. Observations are always
  * session-scoped; positions are created at the requested scope via the
- * positions resource factory so each consumer (capability, block) gets a
+ * positions resource factory so each consumer (mixin, block) gets a
  * single shared definition.
  *
  * Pass `positionsResource` to reuse a positions resource definition created
  * elsewhere in the same system (e.g. the bundled `system()` factory creates
- * it once and forwards it to both the capability and the bundled blocks so
+ * it once and forwards it to both the mixin and the bundled blocks so
  * they share a `defineResource()` reference and therefore the same storage
  * key under FIX-435).
  */

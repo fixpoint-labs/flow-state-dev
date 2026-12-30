@@ -157,7 +157,7 @@ For the figure: the blocks of `handleTicket` (`clean-message`, then `draft-reply
 
 Names fixed elsewhere that the page reuses (so the page adds no second scenario): `cleanMessage` (`clean-message`, handler, `{ message } -> { text, truncated }`), `draftReply` (`draft-reply`, generator, model `openai/gpt-6-luna`, string in), `handleTicket` (`handle-ticket`, sequencer, `{ message }` in), `lookUpOrder` (a handler the model calls as a tool), `summarizeTicket` (a side chain). Files under `src/flows/support/blocks/`. Flow `kind: "support"`, action `reply`. `blocks.md:22-75`. `blocks.md` and `background-work.md` disagree on whether `draftReply` is stepped as `.step((cleaned) => cleaned.text, draftReply)` (`blocks.md:66`) or `.step(draftReply)` (`background-work.md:57-58`); a test page must follow whichever the final C-02 keeps. [flag to caller]
 
-A flow test for the example would need a flow instance. `defineFlow({ kind: "support", requireUser: true, actions: { reply: { block: handleTicket } } })()` is the shape `hc/src/flows/hello-chat/flow.ts:78-95` and `tt/test-utilities.test.ts:69-81` use. Whether `requireUser` is shown is the writer's call; `testFlow` takes `userId` regardless. [verify: `kind`, `actions`, `requireUser` from those two files; the `support` flow file itself does not exist in the repo]
+A flow test for the example would need a flow instance. `defineFlow({ kind: "support", actions: { reply: { block: handleTicket } } })()` is the shape `hc/src/flows/hello-chat/flow.ts:78-95` and `tt/test-utilities.test.ts:69-81` use. `testFlow` takes `userId` regardless. [verify: `kind`, `actions` from those two files; the `support` flow file itself does not exist in the repo]
 
 ## 12. Examples the page can show (each [ran] against the package source)
 

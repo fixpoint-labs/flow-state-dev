@@ -11,6 +11,7 @@
  * So the rule lives here, once, and each consumer frames the answer its own
  * way: a directory needs filesystem-safe segments, a key needs none.
  */
+import { framed, type ScopeType } from "@flow-state-dev/core/types";
 
 // BP-031.
 /**
@@ -58,7 +59,7 @@ export interface ScopePrincipal {
 }
 
 /** A scope, spelled the way core spells it. */
-export type ScopeName = "request" | "session" | "user" | "org";
+export type ScopeName = ScopeType;
 
 /**
  * The components that name ONE instance of `scope`, in order.
@@ -116,7 +117,7 @@ export function scopeComponents(
  * tenant actually named `-`.
  */
 export function frameComponents(parts: readonly (string | undefined)[]): string {
-  return parts.map((c) => (c === undefined ? "-" : `${c.length}:${c}`)).join("");
+  return parts.map((c) => (c === undefined ? "-" : framed(c))).join("");
 }
 
 /**

@@ -1,13 +1,11 @@
 /**
  * The inventory rules every app on workforce is graded by, read off its files,
  * and the ratchet that holds each app to a checked-in allowlist that only
- * shrinks. Claude Code-style, Teammates and Shift Manager each call it from
- * their `pnpm test` with their own settings ({@link AppInventory}), and the
- * epic's closure goal (`goals/kits/an-app-is-config-ui-and-small-flows/`)
- * grades the same rules, so an app has one inventory, not two.
+ * shrinks. Workstation calls it from its `pnpm test` with its own settings
+ * ({@link AppInventory}).
  *
  * - {@link findings} grades a folder: each finding keyed by file, symbol and
- *   kind, the allowlist's key. It reads no git, so a goal can grade an archive.
+ *   kind, the allowlist's key. It reads no git.
  * - {@link checkInventory} is the ratchet: the findings against the app's
  *   allowlist, and the allowlist and the read-model files against the
  *   merge-base. It fails closed when no base resolves; it never skips.
@@ -17,7 +15,8 @@
  * - L1: every file is configuration, UI, a small flow, or outside the count,
  *   by its path alone.
  * - L2: at most three flows, each under 200 lines, and 310 lines of
- *   configuration in all.
+ *   configuration in all (an app's settings may set its own cap, and count
+ *   its team and worker instructions as content).
  * - L3: no UI file reaches the server itself: no value imported from the
  *   client (the entry may import `createClient`), no `.subscribe(` and no
  *   `.flow(` call.
@@ -57,7 +56,7 @@ export interface ScreenType {
 
 /** One app's settings: where it is, which rules it meets, and what its screen computes itself. */
 export interface AppInventory {
-  /** The app's folder from the repository root, e.g. `labs/teammates`: where the merge-base is read. */
+  /** The app's folder from the repository root, e.g. `packages/workstation`: where the merge-base is read. */
   path: string;
   /** The folder graded; the app's own checkout unless a control grades a copy. */
   root?: string;
@@ -78,6 +77,22 @@ export interface AppInventory {
   neverScreen?: RegExp;
   /** What is left of the app's read model: files, or folders ending in `/`, that may not grow past their merge-base length; a new file in a folder fails. */
   readModel?: readonly string[];
+  /** L2's cap on the configuration's lines, when the app holds its own instead of ER-1's 310. */
+  configLines?: number;
+  /**
+   * What the team and worker instruction files (`workforce/**.md`) count as:
+   * configuration (the default, under L2's cap), or the app's own content,
+   * outside the count.
+   */
+  instructions?: "configuration" | "content";
+  /**
+   * The app's own paths counted outside, beyond the shared list: code that
+   * runs before the server exists (an install shell) and holds no flow
+   * behaviour. Its settings say why.
+   */
+  outside?: readonly RegExp[];
+  /** The app's earlier folders, read at the merge-base when it has nothing at `path`: a change that moves the app still ratchets against what it moved. */
+  formerPaths?: readonly string[];
   /** The allowlist, from the app's folder. Default `test/inventory-allowlist.json`. */
   allowlist?: string;
 }
@@ -90,7 +105,7 @@ export interface Key {
 }
 
 /** One finding: its key, the rule, and what it says. */
-export interface Finding extends Key {
+interface Finding extends Key {
   rule: Rule | "gone";
   detail: string;
 }
@@ -103,7 +118,7 @@ const CAPS = { flows: 3, flowLines: 200, configLines: 310 } as const;
  * both this module and the closure goal's `git grep -E` read; group 1 is the
  * name. Each name is split by a group, so the grep doesn't find this file.
  */
-export const OWN_SESSION_PATTERN = String.raw`\b(own(Sessions?)|lab(Sessions?)|roster(Session)|reader(SessionId)|openReader(Session))\b`;
+const OWN_SESSION_PATTERN = String.raw`\b(own(Sessions?)|lab(Sessions?)|roster(Session)|reader(SessionId)|openReader(Session))\b`;
 const OWN_SESSION = new RegExp(OWN_SESSION_PATTERN, "g");
 
 /** What an install or a build writes. */
@@ -113,7 +128,7 @@ const rootOf = (app: AppInventory) => app.root ?? join(REPO_ROOT, app.path);
 const allowlistOf = (app: AppInventory) => app.allowlist ?? "test/inventory-allowlist.json";
 
 /** Every file under `dir` of `root`, by its path from `root`, skipping what a build or install writes. */
-export function filesUnder(dir: string, root: string): string[] {
+function filesUnder(dir: string, root: string): string[] {
   const out: string[] = [];
   const walk = (abs: string) => {
     for (const name of readdirSync(abs)) {
@@ -130,13 +145,17 @@ export function filesUnder(dir: string, root: string): string[] {
 /** The kind of code a file of the app is, by its path alone (ER-1's classes, with the small flows in `flows/`). */
 type Kind = "config" | "flow" | "ui" | "outside" | "other";
 
-const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.config\.ts$/, /^index\.html$/, /^test\//,
+const OUTSIDE = [/^README\.md$/, /^CHANGELOG\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.config\.ts$/, /^index\.html$/, /^test\//,
   // Tooling ER-1 doesn't name, counted outside with it: no logic.
-  /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/];
+  /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/,
+  // The screenshot command a coding run's review runs (`FSD_SCREENSHOTS_DIR`): it boots the app and photographs it.
+  /^screenshots\.mts$/];
 
-function kindOf(rel: string): Kind {
-  if (OUTSIDE.some((r) => r.test(rel))) return "outside";
-  if (rel === "fsdev.config.mts" || rel === "host.mts" || /^workforce\/.*\.md$/.test(rel)) return "config";
+function kindOf(rel: string, app: AppInventory): Kind {
+  if ([...OUTSIDE, ...(app.outside ?? [])].some((r) => r.test(rel))) return "outside";
+  if (/^workforce\/.*\.md$/.test(rel)) return app.instructions === "content" ? "outside" : "config";
+  // An app's own kit (`kit.mts`), its slots and the fills it ships, is configuration as its host is.
+  if (rel === "fsdev.config.mts" || rel === "host.mts" || rel === "kit.mts") return "config";
   if (/^flows\/[^/]+\.mts$/.test(rel)) return "flow";
   if (/^src\/.*\.(tsx|ts|css)$/.test(rel)) return "ui";
   return "other";
@@ -211,32 +230,36 @@ function valueImports(text: string, pkg: string): string[] {
 }
 
 /** L1: every file is configuration, UI, a small flow, or outside the count. */
-function unclassified(root: string): Finding[] {
+function unclassified(app: AppInventory, root: string): Finding[] {
   return filesUnder("", root)
-    .filter((rel) => kindOf(rel) === "other")
+    .filter((rel) => kindOf(rel, app) === "other")
     .map((rel) => ({ rule: "L1", file: rel, symbol: "(file)", kind: "unclassified", detail: `${rel}: not configuration, UI, a small flow or outside the count` }));
 }
 
 /** The configuration's files and their total lines, read through `read`. */
-function configuration(files: readonly string[], read: (rel: string) => string): { total: number; each: string } {
-  const config = files.filter((rel) => kindOf(rel) === "config");
+function configuration(app: AppInventory, files: readonly string[], read: (rel: string) => string): { total: number; each: string } {
+  const config = files.filter((rel) => kindOf(rel, app) === "config");
   const sizes = config.map((rel) => [rel, linesIn(read(rel))] as const);
   return { total: sizes.reduce((n, [, size]) => n + size, 0), each: sizes.map(([rel, size]) => `${rel} ${size}`).join(", ") };
 }
 
+/** The configuration's cap: the app's own, or ER-1's. */
+const configCap = (app: AppInventory) => app.configLines ?? CAPS.configLines;
+
 /** L2: the flows and the configuration within ER-1's caps. */
-function overCaps(root: string): Finding[] {
+function overCaps(app: AppInventory, root: string): Finding[] {
   const files = filesUnder("", root);
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
-  const flows = files.filter((rel) => kindOf(rel) === "flow");
+  const flows = files.filter((rel) => kindOf(rel, app) === "flow");
   const found: Finding[] = [];
   if (flows.length > CAPS.flows) found.push({ rule: "L2", file: "flows/", symbol: "(count)", kind: "cap", detail: `${flows.length} flows, cap ${CAPS.flows}` });
   for (const rel of flows) {
     const size = linesIn(read(rel));
     if (size >= CAPS.flowLines) found.push({ rule: "L2", file: rel, symbol: "(lines)", kind: "cap", detail: `${rel}: ${size} lines, cap ${CAPS.flowLines - 1}` });
   }
-  const config = configuration(files, read);
-  if (config.total > CAPS.configLines) found.push({ rule: "L2", file: "configuration", symbol: "(lines)", kind: "cap", detail: `configuration ${config.total} lines, cap ${CAPS.configLines} (${config.each})` });
+  const config = configuration(app, files, read);
+  const cap = configCap(app);
+  if (config.total > cap) found.push({ rule: "L2", file: "configuration", symbol: "(lines)", kind: "cap", detail: `configuration ${config.total} lines, cap ${cap} (${config.each})` });
   return found;
 }
 
@@ -330,13 +353,13 @@ function sessionHelpers(root: string): Finding[] {
  * Every finding of the rules `app` is held to, on the folder it names (its
  * own checkout unless `root` points at a copy or an archive). Reads no git.
  */
-export function findings(app: AppInventory): Finding[] {
+function findings(app: AppInventory): Finding[] {
   const root = rootOf(app);
   const has = (rule: Rule) => app.rules.includes(rule);
   return [
     ...(app.gone ?? []).filter((rel) => existsSync(join(root, rel))).map((rel): Finding => ({ rule: "gone", file: rel, symbol: "(file)", kind: "gone", detail: `${rel}: still there` })),
-    ...(has("L1") ? unclassified(root) : []),
-    ...(has("L2") ? overCaps(root) : []),
+    ...(has("L1") ? unclassified(app, root) : []),
+    ...(has("L2") ? overCaps(app, root) : []),
     ...(has("L3") ? reachingTheServer(root, app.entry) : []),
     ...(has("L4") ? unlistedTypes(app, root) : []),
     ...(has("H") ? hostFindings(root) : []),
@@ -417,6 +440,12 @@ function resolveBase(explicit: string | undefined): { sha: string } | { problem:
   }
 }
 
+/** Where `app` was at `sha`: its path, or the first of its former paths the commit has. */
+function folderAtBase(app: AppInventory, sha: string): string {
+  const has = (path: string) => git(["ls-tree", "--name-only", sha, "--", `${path}/`]).trim() !== "";
+  return has(app.path) ? app.path : (app.formerPaths?.find(has) ?? app.path);
+}
+
 /**
  * The ratchet: what fails `app` against its allowlist and the merge-base,
  * each naming its file; an empty list is a pass. It fails on a finding not on
@@ -431,9 +460,10 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   const root = rootOf(app);
   const base = resolveBase(options.base);
   if ("problem" in base) return [`${app.path}: ${base.problem}`];
+  const at = folderAtBase(app, base.sha);
   const listPath = allowlistOf(app);
   const allowlist = existsSync(join(root, listPath)) ? parseAllowlist(readFileSync(join(root, listPath), "utf8"), listPath) : [];
-  const baseText = atBase(base.sha, `${app.path}/${listPath}`);
+  const baseText = atBase(base.sha, `${at}/${listPath}`);
   // An allowlist absent at the base (the PR that seeds it) is a subset trivially.
   const baseList = baseText === undefined ? [] : parseAllowlist(baseText, `${listPath} at ${base.sha.slice(0, 10)}`);
   const found = findings(app);
@@ -449,7 +479,7 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   // run, so it is read as the ratchet left it: the base's file exports the type and its allowlist
   // doesn't name it, which the base's own run passed only with the type on that list.
   const screenAtBase = (rel: string, name: string) =>
-    !baseList.some((k) => k.kind === "type" && k.file === rel && k.symbol === name) && exportedTypes(atBase(base.sha, `${app.path}/${rel}`) ?? "").includes(name);
+    !baseList.some((k) => k.kind === "type" && k.file === rel && k.symbol === name) && exportedTypes(atBase(base.sha, `${at}/${rel}`) ?? "").includes(name);
   for (const [rel, entries] of Object.entries(app.screenTypes)) {
     for (const entry of entries) {
       const name = typeof entry === "string" ? entry : entry.name;
@@ -462,23 +492,24 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
   const headFiles = filesUnder("", root);
   for (const spec of app.readModel ?? []) {
     for (const rel of headFiles.filter((r) => (spec.endsWith("/") ? r.startsWith(spec) : r === spec))) {
-      const before = atBase(base.sha, `${app.path}/${rel}`);
+      const before = atBase(base.sha, `${at}/${rel}`);
       const now = linesIn(readFileSync(join(root, rel), "utf8"));
       if (before === undefined) failures.push(`${rel}: a new file in the read model (${spec}), ${now} lines`);
       else if (now > linesIn(before)) failures.push(`${rel}: ${now} lines, past its merge-base length of ${linesIn(before)}`);
     }
   }
   if (app.rules.includes("L2")) {
-    const now = configuration(headFiles, (rel) => readFileSync(join(root, rel), "utf8")).total;
-    if (now > CAPS.configLines) {
+    const now = configuration(app, headFiles, (rel) => readFileSync(join(root, rel), "utf8")).total;
+    const cap = configCap(app);
+    if (now > cap) {
       let baseFiles: string[] = [];
       try {
-        baseFiles = git(["ls-tree", "-r", "-z", "--name-only", base.sha, "--", `${app.path}/`]).split("\0").filter(Boolean).map((p) => p.slice(app.path.length + 1));
+        baseFiles = git(["ls-tree", "-r", "-z", "--name-only", base.sha, "--", `${at}/`]).split("\0").filter(Boolean).map((p) => p.slice(at.length + 1));
       } catch {
         // No folder at the base: nothing to compare with but the cap, which the allowlist already holds.
       }
-      const before = configuration(baseFiles, (rel) => atBase(base.sha, `${app.path}/${rel}`) ?? "").total;
-      if (baseFiles.length > 0 && now > before) failures.push(`configuration: ${now} lines, past its merge-base total of ${before}, while over its cap of ${CAPS.configLines}`);
+      const before = configuration(app, baseFiles, (rel) => atBase(base.sha, `${at}/${rel}`) ?? "").total;
+      if (baseFiles.length > 0 && now > before) failures.push(`configuration: ${now} lines, past its merge-base total of ${before}, while over its cap of ${cap}`);
     }
   }
   return failures;
@@ -493,7 +524,7 @@ export function checkInventory(app: AppInventory, options: { base?: string } = {
 export function copyOf(app: AppInventory): AppInventory {
   const root = mkdtempSync(join(tmpdir(), "inventory-"));
   const source = rootOf(app);
-  // Skips what `filesUnder` skips: a dot-folder such as `.fsdev` (a lab's store and run worktrees, gigabytes) is never graded, so copying it only costs time.
+  // Skips what `filesUnder` skips: a dot-folder such as `.flow-state` (a lab's store and run worktrees, gigabytes) is never graded, so copying it only costs time.
   cpSync(source, root, { recursive: true, filter: (from) => { const name = from.split(/[\\/]/).pop()!; return from === source || (!BUILT.has(name) && !name.startsWith(".")); } });
   return { ...app, root };
 }

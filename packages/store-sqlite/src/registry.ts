@@ -21,6 +21,7 @@ import { createSQLiteTraceStore, type SQLiteTraceStoreOptions } from "./trace-st
 import { createSQLiteSuspensionStore } from "./suspension-store";
 import { createSQLiteLeaseStore } from "./lease-store";
 import { createSQLiteWakeStore } from "./wake-store";
+import { isOnDisk, sqliteStorageSize } from "./storage-size";
 
 // Inlined to avoid a value import from `@flow-state-dev/engine` — the
 // store-sqlite package boundary forbids value imports from server, and the
@@ -34,7 +35,7 @@ function resolveTraceMaxRequests(explicit?: number): number {
 export type SQLiteStoreOptions = {
   /** File path to the SQLite database, or ":memory:" for in-memory */
   filename: string;
-  /** Skip schema DDL (CREATE TABLE/INDEX + project→org rename migrations) on
+  /** Skip schema DDL (the older-schema check + CREATE TABLE/INDEX) on
    *  construction. Default `false`. Set to `true` when migrations are run
    *  out-of-band (e.g. as a deploy step). Per-connection PRAGMAs (busy_timeout,
    *  synchronous, foreign_keys, etc.) are always applied — they are required
@@ -81,6 +82,9 @@ export function createSQLiteStores(options: SQLiteStoreOptions): SQLiteStoreRegi
     suspensions: createSQLiteSuspensionStore(db),
     leases: createSQLiteLeaseStore(db),
     wakes: createSQLiteWakeStore(db),
+    ...(isOnDisk(options.filename)
+      ? { storageSize: () => Promise.resolve(sqliteStorageSize(options.filename)) }
+      : {}),
     close() {
       db.close();
     }

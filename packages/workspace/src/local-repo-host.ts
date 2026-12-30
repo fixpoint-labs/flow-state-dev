@@ -14,7 +14,7 @@ import { localWorkspaceHost, type LocalWorkspaceHostOptions, type WorkspaceHost 
 
 /** Options for {@link localRepoWorkspaceHost}. */
 export interface LocalRepoWorkspaceHostOptions
-  extends Pick<LocalWorkspaceHostOptions, "root" | "setup" | "pullRequestRepo" | "provisionTimeoutMs" | "now"> {
+  extends Pick<LocalWorkspaceHostOptions, "root" | "setup" | "pullRequestRepo" | "pullRequestsAs" | "provisionTimeoutMs" | "now" | "access" | "processes" | "onRemoved"> {
   /**
    * The repository every run is cut from. Resolved to an absolute path here,
    * because the host reads only an absolute path as a repository on this
@@ -23,6 +23,14 @@ export interface LocalRepoWorkspaceHostOptions
   repo: string;
   /** The ref a new branch is cut from. Absent, the repository's `HEAD`. */
   baseRef?: string;
+  // FIX-3109.
+  /**
+   * The one user whose runs may work in `repo`'s own checkout, on the branch
+   * checked out there, when a run asks to (`RepoRunSource.live`, answered
+   * `"if-asked"`). Read off the request's verified user, never a run's input.
+   * Absent: every run gets a worktree.
+   */
+  live?: { userId: string };
 }
 
 /**
@@ -32,12 +40,17 @@ export interface LocalRepoWorkspaceHostOptions
  *   const workspace = localRepoWorkspaceHost({ root: "/srv/runs", repo: "/srv/app", baseRef: "main" });
  */
 export function localRepoWorkspaceHost(options: LocalRepoWorkspaceHostOptions): WorkspaceHost {
-  const { repo: given, baseRef, ...rest } = options;
+  const { repo: given, baseRef, live, ...rest } = options;
   const repo = resolve(given);
   return localWorkspaceHost({
     ...rest,
     remotes: { allow: [] },
     localRepositories: [repo],
-    source: () => ({ kind: "repo", repo, ...(baseRef !== undefined ? { baseRef } : {}) }),
+    source: (ctx) => ({
+      kind: "repo",
+      repo,
+      ...(baseRef !== undefined ? { baseRef } : {}),
+      ...(live !== undefined && ctx.user?.identity?.userId === live.userId ? { live: "if-asked" as const } : {}),
+    }),
   });
 }

@@ -35,7 +35,7 @@ Read the test that most closely matches your block kind:
 | Handler | `packages/core/test/handler.test.ts` |
 | Sequencer | `packages/core/test/sequencer.test.ts` |
 | Router | `packages/core/test/router.test.ts` |
-| Capability integration | `packages/core/test/capability-block-integration.test.ts` |
+| Mixin integration | `packages/core/test/mixin-block-integration.test.ts` |
 | Pattern | `packages/patterns/test/task-board.test.ts` or `packages/patterns/test/routedSpecialists.test.ts` |
 | Event actors | `packages/patterns/test/eventActors.test.ts` |
 
@@ -353,25 +353,25 @@ it("accesses session resources", async () => {
 });
 ```
 
-#### H. Capability Tests
+#### H. Mixin Tests
 
-For blocks that use `uses: [capability]`, `testBlock` auto-installs capability resources so you don't need manual setup:
+For blocks that use `uses: [mixin]`, `testBlock` auto-installs mixin resources so you don't need manual setup:
 
 ```typescript
-it("accesses capability helpers", async () => {
-  const block = myBlock; // block with uses: [myCapability]
+it("accesses mixin helpers", async () => {
+  const block = myBlock; // block with uses: [myMixin]
   const result = await testBlock(block, { input: { query: "test" } });
-  // testBlock auto-installs capability resources
+  // testBlock auto-installs mixin resources
   expect(result.error).toBeNull();
   expect(result.output).toBeDefined();
 });
 ```
 
-For more complex capability integration scenarios, see `packages/core/test/capability-block-integration.test.ts` as a reference. Key things to test:
+For more complex mixin integration scenarios, see `packages/core/test/mixin-block-integration.test.ts` as a reference. Key things to test:
 
-- The block can access resources provided by the capability
-- Capability tools are available in the block's context
-- Multiple capabilities compose correctly (no resource collisions)
+- The block can access resources provided by the mixin
+- Mixin tools are available in the block's context
+- Multiple mixins compose correctly (no resource collisions)
 
 ### Step 5: Test Coverage Checklist
 
@@ -385,7 +385,7 @@ For each block, verify you have tests for:
 - [ ] Composability (works inside a sequencer chain)
 - [ ] State mutations (if applicable)
 - [ ] Resource access (if applicable)
-- [ ] Capability integration (if block uses `uses: [capability]`)
+- [ ] Mixin integration (if block uses `uses: [mixin]`)
 - [ ] Every carrier a declaration can arrive by (see *Parameterize over carriers* below), if the block declares `flowConfigSchema`, resources, or `requiresOrg`
 
 ### Step 6: Verify

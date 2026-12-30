@@ -15,7 +15,7 @@
  * ```ts
  * const phase = commandCheck(
  *   { name: "default", instructions: (run) => codingBrief(run, { instructions }), doneWhen: { check } },
- *   { commands: projectChecks(), timeoutMs, inBrief: true },
+ *   { commands: projectChecks(runProjectLookup), timeoutMs, inBrief: true },
  * );
  * ```
  */
@@ -93,8 +93,24 @@ export function codingBrief(run: PromptRunContext, parts: CodingBriefParts): str
     ``,
     `Task ${run.issue}, mode ${run.mode}, attempt ${run.attempt}.`,
     ...(issue !== undefined && issue !== run.issue ? [`Issue ${issue}.`] : []),
-    run.branch === "" ? `Work in ${run.workspacePath}.` : `Work in ${run.workspacePath}, on branch ${run.branch}.`,
+    run.branch === ""
+      ? `Work in ${run.workspacePath}.`
+      : `Work in ${run.workspacePath}, on branch ${run.branch}. Commit on ${run.branch}: don't create or switch branches.`,
+    ...(run.pullRequest === undefined
+      ? []
+      : [
+          `This task works on pull request #${run.pullRequest.number}, open from ${run.pullRequest.branch}: ${run.pullRequest.url}. Your branch starts at its ` +
+            `latest commit, and your accepted commits are pushed to it. Don't open another pull request. If you push, push to that one, never forced: ` +
+            `git push ${run.pullRequest.baseRef.slice(0, -run.pullRequest.branch.length - 1)} HEAD:${run.pullRequest.branch}`,
+        ]),
     ...(parts.terms ?? []),
+    ...(run.replyFolder === undefined
+      ? []
+      : [
+          `Never post on GitHub yourself. Write each reply to a review comment as its own .md file in ${run.replyFolder}: ` +
+            `the link to the comment it answers on the first line, then what you would say. When your turn ends, your replies ` +
+            `are checked and posted for you, and your session shows each one's link or why it was not posted.`,
+        ]),
     ``,
     ...(run.answers.length === 0
       ? []

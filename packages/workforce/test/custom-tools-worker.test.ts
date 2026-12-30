@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, handler } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { defineResource } from "@flow-state-dev/core/types";
 import type { BlockDefinition, FlowInstance } from "@flow-state-dev/core/types";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
@@ -23,6 +23,7 @@ import { executeBlock } from "@flow-state-dev/engine";
 import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { AGENT_FLOW, defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 function record(over: Partial<WorkerManifest> & { id: string }): WorkerManifest {
   return { declared: {}, body: "", ...over };
@@ -32,7 +33,7 @@ function refusalOf(manifests: WorkerManifest[], options: HireOptions): string {
   try {
     mintWorkers(manifests, options);
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   throw new Error("expected a refusal, got workers");
 }
@@ -256,7 +257,7 @@ describe("what a worker's own map is refused for", () => {
     const needsAStore = handler({
       name: "read-ledger",
       description: "Reads the ledger.",
-      uses: [defineCapability({ name: "desk-ledger", resources: { ledger } })],
+      uses: [defineMixin({ name: "desk-ledger", resources: { ledger } })],
       inputSchema: z.object({}),
       outputSchema: z.object({ ok: z.boolean() }),
       execute: () => ({ ok: true }),
@@ -298,16 +299,16 @@ describe("what a worker's own map is refused for", () => {
           await res.patchState({ entries: 1 });
           outcome = "handle worked";
         } catch (error) {
-          outcome = `threw: ${error instanceof Error ? error.message : String(error)}`;
+          outcome = `threw: ${errorText(error)}`;
         }
         return { ok: true };
       },
     }) as BlockDefinition;
 
     // The store arrives the supported way — declared on the WORKER FLOW, through a
-    // capability the app passed — and the colocated block merely reads it.
+    // mixin the app passed — and the colocated block merely reads it.
     const flow = defineAgentWorkerFlow({
-      uses: [defineCapability({ name: "shared-ledger", resources: { shared } })],
+      uses: [defineMixin({ name: "shared-ledger", resources: { shared } })],
     });
     const [worker] = mintWorkers(
       [record({ id: "support.reader", declared: { tools: ["read-shared"] }, body: "Reader." })],
@@ -369,7 +370,7 @@ describe("what a worker's own map is refused for", () => {
     const needsAStore = handler({
       name: "read-ledger",
       description: "Reads the ledger.",
-      uses: [defineCapability({ name: "ledger-cap", resources: { ledger } })],
+      uses: [defineMixin({ name: "ledger-cap", resources: { ledger } })],
       inputSchema: z.object({}),
       outputSchema: z.object({ ok: z.boolean() }),
       execute: () => ({ ok: true }),

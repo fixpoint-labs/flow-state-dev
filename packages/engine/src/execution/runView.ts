@@ -47,6 +47,8 @@ import { executeBlock } from "./executeBlock";
 import { requestEndRegistryOf } from "./request-end-hooks";
 import { drainRequestSideChainPool } from "./runAction";
 import type { SessionAdmission, SuspensionAdmission } from "../context/request-sessions";
+import type { FlowRegistry } from "../registry/flow-registry";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What {@link runView} needs: the flow, the view, the caller, and the session for a session view. */
 export type RunViewOptions = {
@@ -59,7 +61,7 @@ export type RunViewOptions = {
   sessionId?: string;
   tenantId?: string;
   stores: StoreRegistry;
-  runtimeConfig?: Pick<RuntimeConfig, "settings" | "logger" | "tracingLevel" | "publicReentrySources">;
+  runtimeConfig?: Pick<RuntimeConfig, "settings" | "dataRoot" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
   signal?: AbortSignal;
   // FIX-2625 D1.
   /** The change the caller asks the view to answer for: `ctx.view.changed`. A view with no `key` ignores it. */
@@ -80,6 +82,16 @@ export type RunViewOptions = {
   admitSuspension?: SuspensionAdmission;
   /** Another registered flow by its address: what a session read needs to cut a session's state to its flow's readonly fields. */
   resolveFlow?: (address: string) => FlowInstance | undefined;
+  /**
+   * Which resolver produced the caller, as the view route's door resolved
+   * them. With `flows`, what admits each session a read across the caller's
+   * sessions joins, as a block's named reach admits it
+   * (`namedRecordAdmission`). Absent (a direct call), the caller reaches no
+   * session whose flow has a resolver of its own.
+   */
+  resolvedBy?: string;
+  /** The host's flow registry, for that admission. Absent, a read across sessions refuses. */
+  flows?: Pick<FlowRegistry, "get" | "list">;
 };
 
 /** A view's answer: its block's output, and the topics a change to what it read publishes on. */
@@ -124,6 +136,9 @@ function readOnlyRefusal(what: string): FlowError {
  */
 const READ_VERBS = new Set([
   "get",
+  // A file's record, and its bytes.
+  "head",
+  "read",
   "list",
   "getAll",
   "getByPrefix",
@@ -136,6 +151,8 @@ const READ_VERBS = new Set([
   "listRequestIds",
   // FIX-2770: the pending-asks read.
   "listPendingForUser",
+  // The read across an owner's sessions.
+  "listAcrossSessions",
   "listStale",
   "listAll",
   "listDue",
@@ -181,7 +198,9 @@ function ownRequestOnly<T extends object>(name: string, store: T, own: T, reques
  * store doesn't hold yet lands in `scratch` and is read back from there.
  * Session creation stores neither record, and a user who never ran an action
  * has none, so a run must seed them to run at all; the seed is dropped with
- * the run. Every other write, including one to a seeded record, refuses.
+ * the run. A record this run found missing may be stored by another run before
+ * the seed: that is still the seed, not a write to the other run's record.
+ * Every other write, including one to a seeded record, refuses.
  */
 function seedingInScratch<T extends { get(id: string): Promise<unknown>; set(id: string, ...rest: never[]): Promise<unknown> }>(
   name: string,
@@ -189,16 +208,20 @@ function seedingInScratch<T extends { get(id: string): Promise<unknown>; set(id:
   scratch: T
 ): T {
   const refusing = refusingWrites(name, store);
+  const missing = new Set<string>();
   return new Proxy(refusing, {
     get(target, prop, receiver) {
       if (prop === "get") {
-        return async (id: string) => (await scratch.get(id)) ?? store.get(id);
+        return async (id: string) => {
+          const found = (await scratch.get(id)) ?? (await store.get(id));
+          if (found === undefined) missing.add(id);
+          return found;
+        };
       }
       if (prop === "set") {
         return async (id: string, ...rest: never[]) => {
-          if ((await scratch.get(id)) !== undefined || (await store.get(id)) !== undefined) {
-            throw readOnlyRefusal(`write to the ${name} store (set)`);
-          }
+          // Once: after its seed, the record is there for this run too.
+          if (!missing.delete(id)) throw readOnlyRefusal(`write to the ${name} store (set)`);
           return scratch.set(id, ...rest);
         };
       }
@@ -229,6 +252,7 @@ function readOnlyStores(stores: StoreRegistry, requestId: string): StoreRegistry
     traces: scratch.traces,
     suspensions: refusingWrites("suspension", stores.suspensions),
     leases: refusingWrites("lease", stores.leases),
+    ...(stores.blobs !== undefined ? { blobs: refusingWrites("blob", stores.blobs) } : {}),
     ...(stores.wakes !== undefined ? { wakes: refusingWrites("wake", stores.wakes) } : {})
   };
 }
@@ -280,7 +304,7 @@ type ReadOnlyRun = {
   sessionId?: string;
   tenantId?: string;
   stores: StoreRegistry;
-  runtimeConfig?: Pick<RuntimeConfig, "settings" | "logger" | "tracingLevel" | "publicReentrySources">;
+  runtimeConfig?: Pick<RuntimeConfig, "settings" | "dataRoot" | "logger" | "tracingLevel" | "publicReentrySources" | "hostResolver">;
   signal?: AbortSignal;
   /** The run's source label. */
   source: "view";
@@ -289,6 +313,8 @@ type ReadOnlyRun = {
   admitSession?: SessionAdmission;
   admitSuspension?: SuspensionAdmission;
   resolveFlow?: (address: string) => FlowInstance | undefined;
+  resolvedBy?: string;
+  flows?: Pick<FlowRegistry, "get" | "list">;
 };
 
 /**
@@ -327,9 +353,15 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
     refuseModelCalls: true,
     view: run.view,
     settings: run.runtimeConfig?.settings,
+    dataRoot: run.runtimeConfig?.dataRoot,
     logger: run.runtimeConfig?.logger,
     tracingLevel: run.runtimeConfig?.tracingLevel,
     durabilityEnabled: false,
+    ...(run.resolvedBy !== undefined ? { resolvedBy: run.resolvedBy } : {}),
+    // The host's resolver, which a read across sessions names in a resolver identity.
+    effectiveRuntimeConfig: {
+      ...(run.runtimeConfig?.hostResolver !== undefined ? { hostResolver: run.runtimeConfig.hostResolver } : {})
+    },
     // A dispatch into an existing session reaches this operation; one into a
     // child is refused earlier, at the child session's write.
     requestHost: {
@@ -337,6 +369,7 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
         throw readOnlyRefusal("start a request");
       },
       ...(run.resolveFlow !== undefined ? { resolveFlow: run.resolveFlow } : {}),
+      ...(run.flows !== undefined ? { flows: run.flows } : {}),
       ...(run.admitSession !== undefined ? { sessionAdmission: run.admitSession } : {}),
       ...(run.admitSuspension !== undefined ? { suspensionAdmission: run.admitSuspension } : {}),
       // A turn's `retryable` is the retry route's answer, with the host's sources (FIX-2848 D3).
@@ -356,7 +389,7 @@ async function runReadOnly(run: ReadOnlyRun): Promise<ViewAnswer> {
     await requestEndRegistryOf(ctx)?.run(
       error === undefined
         ? { status: "completed" }
-        : { status: "failed", error: { message: error instanceof Error ? error.message : String(error) } },
+        : { status: "failed", error: { message: errorText(error) } },
       { requestId, logger }
     );
   }
@@ -405,7 +438,9 @@ export async function runView(options: RunViewOptions): Promise<ViewAnswer> {
     view: partial.context,
     ...(options.admitSession !== undefined ? { admitSession: options.admitSession } : {}),
     ...(options.admitSuspension !== undefined ? { admitSuspension: options.admitSuspension } : {}),
-    ...(options.resolveFlow !== undefined ? { resolveFlow: options.resolveFlow } : {})
+    ...(options.resolveFlow !== undefined ? { resolveFlow: options.resolveFlow } : {}),
+    ...(options.resolvedBy !== undefined ? { resolvedBy: options.resolvedBy } : {}),
+    ...(options.flows !== undefined ? { flows: options.flows } : {})
   });
   if (view.key === undefined) return answer;
   const keyed = { ...answer, keys: keysOf(options.viewName, view.key, answer.output) };

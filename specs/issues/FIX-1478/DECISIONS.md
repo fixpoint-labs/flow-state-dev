@@ -107,7 +107,7 @@ stay, because session history has to keep drawing.
 |---|---|
 | Fire the epic's collapse trigger: fold the remainder into FIX-1477 and close this issue | The trigger's condition is *fewer than three* routes with an honest team path. The recount found **three** — `supervisor`, `routed-specialists` and `plan-and-execute`. Three is not fewer than three, so it does not fire, but the margin is one route rather than two and the [Evolution](EVOLUTION.md) row says on what the count turns. Firing it anyway would bury a deletion inside a feature PR — the failure mode the epic named when it kept this row separate |
 | Rename the surfaces so the vocabulary stops colliding | The collision is the lifetime, not the label. A renamed in-turn supervisor still answers in the turn and still is not the roster |
-| Move the four demos into `examples/` rather than deleting them | `examples/` is for small copy-pasteable demos. These are several hundred lines wired into a flow's router, capabilities and prompt files, and the published pattern docs already carry runnable examples for each |
+| Move the four demos into `examples/` rather than deleting them | `examples/` is for small copy-pasteable demos. These are several hundred lines wired into a flow's router, mixins and prompt files, and the published pattern docs already carry runnable examples for each |
 | Keep one coordination surface as a token demonstration | One is the same defect as five, at lower value: the screen still offers a second recipe for the same job, and the one kept would be arbitrary |
 
 ## Open / settled

@@ -167,7 +167,7 @@ Tool names carry no flow prefix, because each flow is its own server. The name i
 
 Hyphens and underscores in the key are kept. A name, derived or set with `mcp.name`, must match `[A-Za-z0-9_.-]` and be 1 to 128 characters long. Two exposed actions that resolve to the same name are an error, and so is a name outside the character set. Both are thrown when a request first reaches the adapter, not when the flow is registered. For a collision, the first `tools/list` or `tools/call` fails with `Flow "<kind>" exposes actions "<a>" and "<b>" which both resolve to the MCP tool name "<name>".`
 
-`tools/list` returns one `{ name, description, inputSchema }` per exposed action, in the order the actions are declared. `inputSchema` is the action's `inputSchema`, else its block's, converted to a JSON Schema object with no `$ref`s. A schema that is not an object, or an object with no properties, becomes `{ "type": "object", "properties": {}, "additionalProperties": false }`.
+`tools/list` returns one `{ name, description, inputSchema }` per exposed action, in the order the actions are declared. `inputSchema` is the action's `inputSchema`, else its block's, converted to a draft-07 JSON Schema object with no `$ref`s. An exclusive bound is a number: `z.number().gt(0).lt(10)` comes out as `"exclusiveMinimum": 0, "exclusiveMaximum": 10`. A schema that is not an object, or an object with no properties, becomes `{ "type": "object", "properties": {}, "additionalProperties": false }`.
 
 ## Caller identity
 

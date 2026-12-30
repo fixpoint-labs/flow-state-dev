@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · **Decisions**
 
 The calls that sit above any single child: what was chosen, what lost, why, and what each locks
-in for the ten children and the closure. D1 to D3 are the owner's, made before this spec was
+in for the children and the closure (ten at merge, twelve since the build). D1 to D3 are the owner's, made before this spec was
 written. D4 and D5 are engineering calls. Q1 is the owner's, answered on Nov 4.
 
 <a name="d1"></a>
@@ -54,7 +54,7 @@ the kill line cuts it, and that is the decision working, not reversing.
 
 | | |
 |---|---|
-| **Instead of** | Defaults in core's generator, so every app gets them, workforce or not · or each layer as its own prompt entry or capability |
+| **Instead of** | Defaults in core's generator, so every app gets them, workforce or not · or each layer as its own prompt entry or mixin |
 | **Because** | [FIX-2369 ER-2](../FIX-2369/DECISIONS.md#who-owns-what) keeps the generator unopinionated, and that holds. The seam in `agent-worker-flow.ts` says an org-wide layer of configurable text is where the seam is re-decided rather than widened; per-layer opt-outs are that point. Named sections fix the "where does TEAM.md end" problem the analysis found |
 | **Locks in** | One ordered list of named sections, each a fixed text with an opt-out, owned by FIX-2498 and built as one module (`workerDefaultLayer`) with two places: identity in the prompt array's default entry, and the new sections after the worker's own text, as tagged context (**amended** by [FIX-2498 D1](../../issues/FIX-2498/DECISIONS.md#d1); this card said the array's single entry, at the front, where the date would change the start of every prompt each day). Opt-outs are one `defaults` key in the worker-config bag (`workerConfigSchema`), and `defaults: false` turns every section off; no new `defineAgentWorkerFlow` option. The layer reaches workers built without an installation; only identity, which reads the roster, still needs one. No registry, and no app-supplied section text except `date` lines ([ER-1](#who-owns-what)). The one core change (FIX-2499) is a no-op for a caller that sets nothing new |
 
@@ -102,7 +102,7 @@ consumed; a *uses* cell is a place a child must not re-decide.
 
 | # | Rule every child obeys | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | Every new layer is a named section of workforce's default layer (`workerDefaultLayer`), on by default, with its own opt-out ([D1](#d1), [D4](#d4)). Opt-outs are one `defaults` key in the worker-config bag (`defaults: { date: false }`); `defaults: false` turns them all off. The fixed sections stay under a published ceiling of 400 tokens (1,600 characters), the estimate of about 250 plus a margin, with a test that fails past it; identity, the summary's content, each skill's entry and an app's `date` lines are outside it. No section is a capability or a registry entry, and none takes app-supplied text, except that an app may add free-text lines under the `date` key through capabilities it composes (amended in part by [FIX-2498 D1](../../issues/FIX-2498/DECISIONS.md#d1)) | FIX-2498 decides · FIX-2500 consumes | The spec-set review |
+| ER-1 | Every new layer is a named section of workforce's default layer (`workerDefaultLayer`), on by default, with its own opt-out ([D1](#d1), [D4](#d4)). Opt-outs are one `defaults` key in the worker-config bag (`defaults: { date: false }`); `defaults: false` turns them all off. The fixed sections stay under a published ceiling of 400 tokens (1,600 characters), the estimate of about 250 plus a margin, with a test that fails past it; identity, the summary's content, each skill's entry and an app's `date` lines are outside it. No section is a mixin or a registry entry, and none takes app-supplied text, except that an app may add free-text lines under the `date` key through mixins it composes (amended in part by [FIX-2498 D1](../../issues/FIX-2498/DECISIONS.md#d1)) | FIX-2498 decides · FIX-2500 consumes | The spec-set review |
 | ER-2 | Core gains mechanism, not defaults. A core change is a no-op for a caller that sets nothing new; workforce's worker flow is where it turns on | FIX-2499 | FIX-2499's spec review |
 | ER-3 | A layer that replaces an app's own patch deletes that patch in the same change: an app's length line, a hand-built coding prompt. Kitchen Sink's `todaysDate` goes only in the change that makes its standalone assistant compose the exported `date` block | Each child | The closure's sweep |
 | ER-4 | The coding brief's "check before done" takes its checks from `commandCheck`'s own `commands` option. No second list; the report is never the verdict ([D5](#d5)) | FIX-2502 · FIX-2494, 2495 consume | FIX-2502's spec review; the closure's coder leg |
@@ -219,8 +219,8 @@ layers' content (ER-6). The epic follows the child:
   entry; the new sections go after the worker's own text, as tagged context, so the date does
   not change the start of every prompt each day.
 - **An app may add `date` lines** ([ER-1](#who-owns-what), in part). Free text, through a
-  capability it already composes, under the public `date` key; outside the ceiling and
-  unchecked. The rest of ER-1 holds: no section is a capability or a registry entry, and no
+  mixin it already composes, under the public `date` key; outside the ceiling and
+  unchecked. The rest of ER-1 holds: no section is a mixin or a registry entry, and no
   other app text.
 - **The section is `date`, not "environment"**, a name the owner keeps for something else. It
   holds today's date, its weekday and the server's time zone. No user, no project and no
@@ -241,6 +241,26 @@ layers' content (ER-6). The epic follows the child:
   the ceiling and with its own opt-out; or out of this epic, back to its own backlog issue. Not
   decided here; it goes to the owner.
 
+<a name="in-build"></a>
+## Decided in build
+
+Recorded at the wrap, on the closure's coder ask and FIX-2502's goal:
+
+- **Kitchen Sink is dropped from the coder ask** (owner, 2026-12-06). Its coder ask runs a Claude
+  Code session in a mode that refuses to run as root, and the hosts available to run the closure
+  run as root. The coder ask passed at `main` `bb1c3ca2c` in the other three apps: the Claude
+  Code-style lab 5 of 5, Teammates 3 of 3, Shift Manager 3 of 3. Kitchen Sink's brief is still
+  checked, model-free, by FIX-2502's goal below. The closure runs 75 real-model runs at the wrap,
+  not 78.
+- **Two issues joined the set** (owner, during build):
+  - FIX-2735 · A task filed with no assignee sits pending forever, and the worker tells the user it is under way.
+  - FIX-2736 · A conversation can break out of the earlier-conversation summary wrapper.
+- **FIX-2502's model-free goal covers Kitchen Sink and Shift Manager only** (FIX-2502's build,
+  [7e5553eff](https://github.com/fixpoint-labs/flow-state-dev/commit/7e5553eff)). Its spec planned one per app;
+  `goals/harness-manager/a-coding-brief-names-the-checks/` leaves the two labs out because their
+  prompt can't be seen from outside the running lab. The labs' evidence is the closure's coder ask
+  and harness-manager's unit tests.
+
 ## How it got here
 
 - **Filed (Nov 2)** — epic and twelve children from the harness comparison. D1 to D3 settled
@@ -260,5 +280,8 @@ layers' content (ER-6). The epic follows the child:
   go after the worker's text, an app may add `date` lines, and the section is renamed `date`.
   The owner's Nov 12 cut folded too: behaviour and the summary's fixed shape go, the summary
   and its flip stay. A fourth amendment PR.
+- **Amended at wrap (Dec 6)** — [decided in build](#in-build): Kitchen Sink leaves the coder ask,
+  FIX-2735 and FIX-2736 join the set, FIX-2502's model-free goal covers two apps. A fifth
+  amendment PR.
 
 **Open:** [where FIX-2073's line goes, or whether it is dropped](#on-fix-2498s-amendment).

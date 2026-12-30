@@ -103,7 +103,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 3. `docs/contributing/architecture-reference.md` — Locked contracts quick reference
 4. `AGENTS.md` — Process protocol and code style rules
 
-**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for kitchen-sink in a browser only for UI-layer changes.
+**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for testbed in a browser only for UI-layer changes.
 
 **Read when relevant:**
 
@@ -137,6 +137,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/bullmq`            | BullMQ host/runtime adapter — durable background jobs, native cron, full-flow worker dispatch |
 | `@flow-state-dev/mcp`               | MCP transport adapter                                                   |
 | `@flow-state-dev/scheduled`         | Schedule collections, resolver and schedule-index contract (the dispatch endpoint is the engine's) |
+| `@flow-state-dev/workstreams`       | The workstreams kit: work that runs in milestones, as config of act and judge blocks (`defineWorkstream`), one flow that runs it to a judged done, `openWorkstream` by key, and the progress entry anyone in the org reads |
 | `@flow-state-dev/voice-openai`      | OpenAI voice transport                                                  |
 | `@flow-state-dev/claude-code`       | Claude Code integration — run a Claude Code agent in-process as a harness block (Agent SDK) |
 | `@flow-state-dev/codex`             | Codex integration — run OpenAI's Codex agent as a block through the Codex SDK, returning core's neutral harness handle |
@@ -144,15 +145,15 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/tools`             | Reusable tool blocks                                                    |
 | `@flow-state-dev/orchestration`     | Task substrate, dispatchers, the task-board primitive, and the skills runtime |
 | `@flow-state-dev/workforce`         | The workforce kit (`workforce`, from `./kit`), the `WORKER.md` loader, and personas (Layer 2 on orchestration) |
+| `@flow-state-dev/projects`          | Shared and private projects: their entries, files, MCP servers and keys, and the writes and reads on them. Workforce depends on it, never the reverse |
 | `@flow-state-dev/patterns`          | Higher-level composition patterns (built on the task board)             |
 | `@flow-state-dev/harness-manager`   | Task-board worker that turns a row into a supervised coding run — own checkout, verdict before settlement, question channel, and the coding harness as a slot |
-| `@flow-state-dev/shift-manager`     | The browser app a Workforce Lab is worked through, run as the `shift-manager` command over `fsdev dev --app` |
 | `@flow-state-dev/memory`            | Cross-turn memory system (working / episodic / semantic / digest tiers) |
 | `@flow-state-dev/ui`                | Component registry for flow UIs                                         |
 | `@thought-fabric/core`              | Cognitive architecture primitives (attention, identity)                 |
 | `apps/devtool`                      | DevTool source app (builds into `@flow-state-dev/devtool`)              |
 | `apps/docs`                         | Documentation site (Docusaurus)                                         |
-| `apps/kitchen-sink`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
+| `apps/testbed`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
 | `apps/pattern-benchmark`            | Cross-pattern benchmark suite over a fixed task suite + model           |
 
 
@@ -234,7 +235,7 @@ Development task skills live in `.agents/skills/` — the harness-neutral home, 
 | ------------------- | ------------------------------------------------------------------------------ |
 | `create-block`      | Create a new block (handler, generator, utility, router) with tests            |
 | `create-pattern`    | Create a multi-block composable pattern with tests and docs                    |
-| `add-flow`          | Create a new flow definition with actions, scopes, resources, and capabilities |
+| `add-flow`          | Create a new flow definition with actions, scopes, resources, and mixins |
 | `tdd`               | Red-green-refactor loop. Conventions live in `write-block-tests`               |
 | `write-block-tests` | Conventions reference for block/pattern vitest tests. The red-green loop is `tdd` |
 | `add-store-adapter` | Create a new persistence store adapter package                                 |
@@ -249,13 +250,13 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 
 **You are the engineer; the user is the product owner.** Translate every ask into the business decision they are making, in six parts, batched under one `Need your sign-off` heading, hardest first: the fork as a plain-language heading · plain terms · the trade-off · my recommendation, always · what would change my mind · what being wrong costs. Don't ask what is the implementer's call, derivable, or near-free either way: decide it and note it in a line. **Read [`docs/contributing/asking-for-decisions.md`](docs/contributing/asking-for-decisions.md) (BP-041) before putting any fork, gate, or sign-off to the user.**
 
-## Capabilities
+## Mixins
 
-- **Prefer capabilities over manual plumbing.** Use `defineCapability` + `uses: [cap]` instead of manually spreading `tools`, `context`, `resources` into blocks. Capabilities are self-contained, portable, and composable.
-- **Factory pattern for configurable capabilities.** When a capability needs config (provider type, resource refs), export a factory: `createXCapability(options)` → `DefinedCapability`.
-- **Prefer static capability entries over manual context functions.** If a capability already provides context presets, use the capability in `uses` rather than reimplementing its formatting in a `context` slot. Gate conditional behavior at the pipeline level (e.g., `sideChainIf` on capture) instead of at the context injection level.
-- **Dynamic `uses` for conditional capabilities.** `uses` arrays accept `(ctx) => CapabilityRef[]` functions. Static entries install resources at build time; dynamic entries add context/tools at runtime. Resources must be declared statically somewhere.
-- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `cap.presets({ tools: false })`.
+- **Prefer mixins over manual plumbing.** Use `defineMixin` + `uses: [mixin]` instead of manually spreading `tools`, `context`, `resources` into blocks. Mixins are self-contained, portable, and composable.
+- **Factory pattern for configurable mixins.** When a mixin needs config (provider type, resource refs), export a factory: `createXMixin(options)` → `DefinedMixin`.
+- **Prefer static mixin entries over manual context functions.** If a mixin already provides context presets, use the mixin in `uses` rather than reimplementing its formatting in a `context` slot. Gate conditional behavior at the pipeline level (e.g., `sideChainIf` on capture) instead of at the context injection level.
+- **Dynamic `uses` for conditional mixins.** `uses` arrays accept `(ctx) => MixinRef[]` functions. Static entries install resources at build time; dynamic entries add context/tools at runtime. Resources must be declared statically somewhere.
+- **Presets for opt-in/opt-out.** Use presets to bundle context/tools that consumers can enable/disable: `mixin.with({ tools: false })`. `.with()` is the one consumer builder (it takes preset flags and config keys in one bag, and rejects a misspelled key).
 - **`ToolsSlot` and `UsesSlot`** are framework types exported from `@flow-state-dev/core` for factory interfaces.
 - **Pattern factories accept `uses`.** `planAndExecute`, `supervisor`, `blackboard` all forward `uses` to their default internal generators.
 
@@ -269,8 +270,8 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 - Lifecycle hooks: past tense (`onStarted`, `onCompleted`, `onErrored`, `onFinished`)
 - Package boundary: `react` wraps `client` — no transport logic in react
 - Package boundary: `engine` never depends on `client` or `react`
-- Kitchen Sink is glue, not a feature home: `apps/kitchen-sink/CLAUDE.md` → "What belongs here, and what belongs in the framework".
-- Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or capability) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
+- Testbed is glue, not a feature home: `apps/testbed/CLAUDE.md` → "What belongs here, and what belongs in the framework".
+- Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or mixin) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
 - Collection key resolution: `collection.create("key")` auto-prepends the pattern prefix. `ref.name` returns the full storage key (e.g., `"artifacts/my-doc"`). Strip the prefix for bare keys.
 - Resource mutations emit `resource_change` SSE events via `onResourceChanged` in `createScopeResourceRegistry`. These are transient items — `useSession` checks for them before the transient filter.
 
@@ -337,21 +338,21 @@ Phase 1 (Foundation): Waves 1.a–1.l complete. 1.m (devtool: `fsdev dev` + `@fl
 
 Best practices have two altitudes. Full text lives in `docs/contributing/best-practices.md` (universal) and `docs/contributing/best-practices/<category>.md` (situational).
 
-**Convictions live as tenets** in `docs/philosophy.md` (read first). Former BP-001 / BP-028 / BP-029 / BP-038 are folded into tenets 1 / 5 / 2 / 3 and are no longer separate always-loaded BPs.
+**Convictions live as tenets** in `docs/philosophy.md` (read first). A BP folded into a tenet keeps its entry in `best-practices.md`, marked Superseded, and is cited by its tenet, never its id.
 
 **Universal — the operational core, always apply, every task:**
 
-- **BP-003** Verification evidence is mandatory — every deliverable has an evidence path + pass criteria, and so does every claim the change rests on (scope counts, equivalence, runtime behaviour): execute or parse it, don't read it. **A report is a claim too** — "I fixed it", a status line, a summary of someone else's work — so re-derive it from the artifact, not from the list you worked off. The command is subject to tenet 7 in three shapes — aimed at a *neighbour* of the claim, **never ran the check**, or **stated scope wider than the real one** (BP-003 has each). If you cannot say what would make this check fail, you have not verified anything: produce the red state where one exists, and where none does (parity work) show the check reaches the code it covers.
-- **BP-007** Concise API/file docs — file header + 100% of exported APIs documented; non-obvious helpers too.
+- **BP-003** Verification evidence is mandatory — every deliverable has an evidence path + pass criteria, and so does every claim the change rests on (scope counts, equivalence, runtime behaviour): execute or parse it, don't read it. **A report is a claim too** — "I fixed it", a status line, a summary of someone else's work — so re-derive it from the artifact, not from the list you worked off. The command is subject to tenet 7 in three shapes — aimed at a *neighbour* of the claim (its setup included), **never ran the check**, or **stated scope wider than the real one** (BP-003 has each). If you cannot say what would make this check fail, you have not verified anything: produce the red state where one exists, and where none does (parity work) show the check reaches the code it covers.
+- **BP-007** Concise API/file docs — a short file header + a doc comment on every published export; internal exports and helpers only when the why is non-obvious, never restating the code.
 - **BP-022** Release notes via Changesets — **not required by default.** Add a `.changeset/*.md` only when a downstream consumer of a published package needs to know; private packages (labs, examples, apps, plugin, goals) never get one. Skipping needs no empty fragment, just a line in the PR. Pre-1.0: `patch`/`minor` only.
-- **BP-030** Tolerate the old shape when you change a persisted/in-flight field — dual-read legacy records; reject removed keys loudly; `== null`-guard new nullable fields.
 - **BP-031** Never make auth/routing decisions from caller-controllable input — derive them from a trusted source (server-set identity, verified token, the framework's transport `source`), not `body`/`metadata`/query/headers.
-- **BP-034** Finish move/rename refactors — update provenance (headers, diagrams, doc anchors) and subpath re-exports, not just imports; a moved published export's old path goes, with no alias.
-- **BP-035** Walk the second-path checklist before declaring a change done — legacy / null-boundary / concurrent-409 / cancel-error / multi-tenant / cost-observability / React-derived-state / event-read-off-state paths; test the off/new state of any new flag.
+- **BP-034** Finish move/rename refactors — update provenance (headers, diagrams, doc anchors) and subpath re-exports, not just imports; a moved published export's old path goes, with no alias. A changed stored or config shape gets no dual-read: before 1.0 an old record is abandoned or refused by name, never migrated or tolerated; after 1.0 it gets a migration path. A dead config key is refused by name.
+- **BP-035** Walk the second-path checklist before declaring a change done — only paths the change touches and a test can fail on today's inputs; a path the spec rules out is scoped out in one line, not guarded: null-boundary / concurrent-409 / cancel-error / multi-tenant / cost-observability / React-derived-state / event-read-off-state paths; test the off/new state of any new flag.
+- **BP-043** Answer a review finding by subtracting first (tenet 3) — name the existing helper or guard by path; delete or narrow, then point at the guard that holds, and add code only for a failure a test reproduces on current inputs. Reviewers do not ask for guards the spec rules out.
 
 **Situational — open the category file when working in that area:**
 
-- **Blocks & composition** (`docs/contributing/best-practices/blocks.md`): BP-011 handlers don't call blocks (compose as a sequencer) · BP-012 `.tap()` for state-mutation-only blocks · BP-013 `connectInput`/`connectOutput` inside the router · BP-014 handlers never return input · BP-024 helpers when the body varies, factories when only identity does · BP-025 declare/validate sequencer output schemas deliberately · BP-036 prefer conditional step variants (`.sideChainIf`/`.tapIf`/`.stepIf` with an inline connector) over wrapper sequencers · BP-042 a handler's or action's return is recorded: no unbounded payloads; transient bulk data through `.map`, data for a person through a read path.
+- **Blocks & composition** (`docs/contributing/best-practices/blocks.md`): BP-011 handlers don't call blocks (compose as a sequencer; the one exception is a hook's `.handler()` calling `hook(fill, value)` for its own fills) · BP-012 `.tap()` for state-mutation-only blocks · BP-013 `connectInput`/`connectOutput` inside the router · BP-014 handlers never return input · BP-024 helpers when the body varies, factories when only identity does · BP-025 declare/validate sequencer output schemas deliberately · BP-036 prefer conditional step variants (`.sideChainIf`/`.tapIf`/`.stepIf` with an inline connector) over wrapper sequencers · BP-042 a handler's or action's return is recorded: no unbounded payloads; transient bulk data through `.map`, data for a person through a read path.
 - **Generators & prompts** (`docs/contributing/best-practices/generators.md`): BP-016 outputSchemas OpenAI strict-compatible · BP-017 typed `context` slot for prompts · BP-018 shared prompt formatters in `lib/`.
 - **Resources & state** (`docs/contributing/best-practices/resources.md`): BP-015 `expose`/`exclude` over `data` projections · BP-019 resource refs in leaf modules · BP-020 live mode never falls back to fixtures · BP-021 `cacheable` declared deliberately · BP-023 state schemas `.nullable().default(null)` · BP-027 user-scoped resources default to shared · BP-033 filter at the source before you load (don't list-then-discard).
 - **React** (`docs/contributing/best-practices/react.md`): BP-010 `useMemo` over `useEffect`; derive flags from the complete input set; signal only on real change.

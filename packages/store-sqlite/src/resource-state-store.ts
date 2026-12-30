@@ -34,13 +34,17 @@ import type Database from "better-sqlite3";
 import {
   assertDeleteExpectedVersion,
   assertSetExpectedVersion,
+  keyPrefixSuccessor,
   resourceStateConflict
 } from "@flow-state-dev/core/helpers";
 import { matchesPattern, type JsonObject } from "@flow-state-dev/core/types";
 import type {
+  AcrossSessionsQuery,
+  AcrossSessionsStoredRow,
   ResourceIndexBuildEntry,
   ResourceIndexBuildStatus,
   ResourceIndexEntry,
+  ResourceIndexPage,
   ResourceStateSetOptions,
   ResourceStateStore,
   StorageScopeType,
@@ -113,6 +117,11 @@ export function createSQLiteResourceStateStore(
     "SELECT resource_key, state, version FROM resource_state " +
       "WHERE scope_type = ? AND scope_id = ? AND lifecycle = 'live'"
   );
+  // `octet_length` of a bare column reads the row's header, not its value.
+  const readSizes = prepareKeyPrefixRead(
+    db,
+    "SELECT resource_key, octet_length(state) AS bytes FROM resource_state WHERE scope_type = ? AND scope_id = ? AND lifecycle = 'live'"
+  );
   const readByPrefix = prepareKeyPrefixRead(
     db,
     "SELECT resource_key, state, version FROM resource_state " +
@@ -133,6 +142,40 @@ export function createSQLiteResourceStateStore(
   const purgeTombstonesStmt = db.prepare(
     "DELETE FROM resource_state WHERE scope_type = ? AND scope_id = ? AND lifecycle = 'deleted'"
   );
+
+  // --- the read across an owner's sessions ---------------------------------
+  // One statement per page: the owner's sessions (`idx_sessions_owner`),
+  // walked in id order with CROSS JOIN fixing them as the outer loop, each
+  // one's rows read by the primary key's range on the collection's prefix, so
+  // rows come in (session, key) order and the LIMIT stops the walk.
+  const acrossStatements = new Map<string, Database.Statement>();
+  const acrossStatement = (shape: { session: boolean; bounded: boolean; key: boolean; index: boolean; after: boolean }): Database.Statement => {
+    const id = JSON.stringify(shape);
+    let statement = acrossStatements.get(id);
+    if (statement === undefined) {
+      statement = db.prepare(
+        "SELECT s.id AS sessionKey, s.flow_kind AS flowKind, s.flow_id AS flowId, s.user_id AS userId, " +
+          "s.org_id AS orgId, s.tenant_id AS tenantId, rs.resource_key AS key, rs.state AS state, rs.version AS version " +
+          "FROM sessions s CROSS JOIN resource_state rs " +
+          "WHERE s.user_id = ? AND s.tenant_id IS ? AND s.org_id IS ? " +
+          (shape.session ? "AND s.id = ? " : "") +
+          "AND rs.scope_type = 'session' AND rs.scope_id = s.id AND rs.lifecycle = 'live' " +
+          "AND rs.resource_key >= ? " +
+          (shape.bounded ? "AND rs.resource_key < ? " : "") +
+          (shape.key ? "AND rs.resource_key = ? " : "") +
+          (shape.index
+            ? "AND (EXISTS (SELECT 1 FROM resource_index ri WHERE ri.scope_type = 'session' AND ri.scope_id = rs.scope_id " +
+              "AND ri.collection = ? AND ri.index_name = ? AND ri.value = ? AND ri.resource_key = rs.resource_key) " +
+              "OR NOT EXISTS (SELECT 1 FROM resource_index_built b WHERE b.scope_type = 'session' AND b.scope_id = rs.scope_id " +
+              "AND b.collection = ? AND b.index_name = ? AND b.status = 'built')) "
+            : "") +
+          (shape.after ? "AND s.id >= ? AND (s.id > ? OR rs.resource_key > ?) " : "") +
+          "ORDER BY s.id, rs.resource_key LIMIT ?"
+      );
+      acrossStatements.set(id, statement);
+    }
+    return statement;
+  };
 
   // --- index upkeep --------------------------------------------------------
   const deleteKeyEntriesStmt = db.prepare(
@@ -179,6 +222,24 @@ export function createSQLiteResourceStateStore(
     "SELECT resource_key FROM resource_index " +
       "WHERE scope_type = ? AND scope_id = ? AND collection = ? AND index_name = ? AND value = ?"
   );
+
+  // One page of an index, in byte order either way, prepared once per shape.
+  const findKeysPageStmts = new Map<string, Database.Statement>();
+  const findKeysPageStmt = (page: ResourceIndexPage): Database.Statement => {
+    const shape = `${page.order}:${page.after !== undefined}`;
+    let statement = findKeysPageStmts.get(shape);
+    if (statement === undefined) {
+      const past = page.order === "desc" ? "<" : ">";
+      statement = db.prepare(
+        "SELECT resource_key FROM resource_index " +
+          "WHERE scope_type = ? AND scope_id = ? AND collection = ? AND index_name = ? AND value = ? " +
+          (page.after !== undefined ? `AND resource_key ${past} ? ` : "") +
+          `ORDER BY resource_key ${page.order === "desc" ? "DESC" : "ASC"} LIMIT ?`
+      );
+      findKeysPageStmts.set(shape, statement);
+    }
+    return statement;
+  };
 
   /**
    * After a successful write of `resourceKey`: make its entries exactly
@@ -506,6 +567,60 @@ export function createSQLiteResourceStateStore(
       return result;
     },
 
+    async listAcrossSessions(query: AcrossSessionsQuery): Promise<AcrossSessionsStoredRow[]> {
+      if (query.limit <= 0) return [];
+      const successor = keyPrefixSuccessor(query.keyPrefix);
+      const { index, after } = query;
+      const statement = acrossStatement({
+        session: query.session !== undefined,
+        bounded: successor !== null,
+        key: query.key !== undefined,
+        index: index !== undefined,
+        after: after !== undefined
+      });
+      // One session of the owner's: the same join, narrowed by the sessions primary key.
+      const rows = statement.all(
+        query.owner.userId,
+        query.owner.tenantId ?? null,
+        query.owner.orgId ?? null,
+        ...(query.session !== undefined ? [query.session] : []),
+        query.keyPrefix,
+        ...(successor !== null ? [successor] : []),
+        ...(query.key !== undefined ? [query.key] : []),
+        ...(index !== undefined ? [index.collection, index.index, index.value, index.collection, index.index] : []),
+        ...(after !== undefined ? [after.sessionKey, after.sessionKey, after.key] : []),
+        query.limit
+      ) as Array<{
+        sessionKey: string;
+        flowKind: string;
+        flowId: string | null;
+        userId: string;
+        orgId: string | null;
+        tenantId: string | null;
+        key: string;
+        state: string;
+        version: number;
+      }>;
+      return rows.map((row) => ({
+        sessionKey: row.sessionKey,
+        session: {
+          flowKind: row.flowKind,
+          ...(row.flowId !== null ? { flowId: row.flowId } : {}),
+          userId: row.userId,
+          ...(row.orgId !== null ? { orgId: row.orgId } : {}),
+          ...(row.tenantId !== null ? { tenantId: row.tenantId } : {})
+        },
+        key: row.key,
+        state: JSON.parse(row.state) as JsonObject,
+        version: row.version
+      }));
+    },
+
+    async sizes(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>> {
+      const rows = readSizes(scopeType, scopeId, keyPrefix) as Array<{ resource_key: string; bytes: number }>;
+      return Object.fromEntries(rows.map((row) => [row.resource_key, row.bytes]));
+    },
+
     async deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void> {
       deleteAllTx(scopeType, scopeId);
     },
@@ -533,7 +648,19 @@ export function createSQLiteResourceStateStore(
         return completeBuildTx(scopeType, scopeId, collection, index, build, entries);
       },
 
-      async findKeys(scopeType, scopeId, collection, index, value): Promise<string[]> {
+      async findKeys(scopeType, scopeId, collection, index, value, page?: ResourceIndexPage): Promise<string[]> {
+        if (page !== undefined) {
+          const rows = findKeysPageStmt(page).all(
+            scopeType,
+            scopeId,
+            collection,
+            index,
+            value,
+            ...(page.after !== undefined ? [page.after] : []),
+            page.limit
+          ) as Array<{ resource_key: string }>;
+          return rows.map((row) => row.resource_key);
+        }
         const rows = findKeysStmt.all(scopeType, scopeId, collection, index, value) as Array<{
           resource_key: string;
         }>;

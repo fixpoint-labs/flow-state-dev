@@ -76,7 +76,7 @@ describe('per-tier flowIsolation', () => {
     expect(tiers({ flowIsolation: true }, true).semantic).toBeUndefined()
   })
 
-  it('hands the same resources to the capture pipeline, so the blocks key where the capability does', () => {
+  it('hands the same resources to the capture pipeline, so the blocks key where the mixin does', () => {
     const mem = system({ model: MODEL, working: true, episodic: true, semantic: { flowIsolation: false } })
     const declared = mem.capture.declaredResources ?? {}
     expect(declared.semanticMemory).toBe(mem.userResources.semanticMemory)
@@ -85,9 +85,9 @@ describe('per-tier flowIsolation', () => {
 })
 
 describe('a block built without the shared resources', () => {
-  // A block takes the capability's resources from `system()`. Built on its
+  // A block takes the mixin's resources from `system()`. Built on its
   // own, it builds them from its tier config, and they must key where the
-  // capability's do or the block works on an empty store.
+  // mixin's do or the block works on an empty store.
   const resolved = resolveMemoryConfigs({
     working: true,
     episodic: { flowIsolation: true },

@@ -8,14 +8,13 @@ const titleSchema = z.object({
 export interface SessionTitleGeneratorConfig {
   name: string;
   model?: string;
-  /**
-   * Maximum number of recent conversational turns to include for title
-   * generation. One turn = one user → assistant request (tool-call/result
-   * messages within a turn ride along).
-   * @default 4
-   */
-  messageLimit?: number;
 }
+
+/**
+ * Recent conversational turns the title is written from. One turn = one
+ * user → assistant request (tool-call/result messages within a turn ride along).
+ */
+const TITLE_TURN_LIMIT = 4;
 
 /**
  * Factory that returns a sequencer block for auto-generating a session title
@@ -44,7 +43,6 @@ export interface SessionTitleGeneratorConfig {
  */
 export function sessionTitleGenerator(config: SessionTitleGeneratorConfig) {
   const modelId = config.model ?? "openai/gpt-6-luna";
-  const messageLimit = config.messageLimit ?? 4;
 
   const titleGenerator = generator({
     name: `${config.name}:generate`,
@@ -52,7 +50,7 @@ export function sessionTitleGenerator(config: SessionTitleGeneratorConfig) {
     outputSchema: titleSchema,
     model: modelId,
     prompt: "You generate short, descriptive titles for chat sessions.",
-    history: { limit: messageLimit },
+    history: { limit: TITLE_TURN_LIMIT },
     user: (_input, ctx) => {
       const currentTitle = ctx.session.metadata.title;
       return `Generate a title for this conversation based on the conversation messages.

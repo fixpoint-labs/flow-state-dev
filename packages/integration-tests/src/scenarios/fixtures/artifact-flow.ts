@@ -7,7 +7,7 @@
  * generator with a `writeArtifact` tool call exercises the resource
  * mutation and the resulting `resource_change` SSE event.
  *
- * Kitchen-sink's chat-agent uses bash for artifact writes — too coupled
+ * Testbed's chat-agent uses bash for artifact writes — too coupled
  * to a runtime environment to reproduce in a unit test. This fixture
  * isolates the artifact resource pattern from app-specific plumbing.
  */
@@ -90,7 +90,6 @@ const buildPipeline = sequencer({ name: "build-pipeline", inputSchema: buildInpu
 
 const artifactFlow = defineFlow({
   kind: "test-artifact",
-  requireUser: true,
   actions: {
     build: {
       inputSchema: buildInputSchema,

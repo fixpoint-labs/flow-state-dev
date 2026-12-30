@@ -7,7 +7,7 @@
  * the project by its address, its visibility and its id.
  */
 import { describe, expect, it } from "vitest";
-import { defineProjectBlocks, PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE } from "../src/index";
+import { defineProjectBlocks, PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE } from "@flow-state-dev/projects";
 import { bootProjectsHost, OTHER_ORG, refusal, type ProjectsHost } from "./projects-harness";
 
 const blocks = defineProjectBlocks();

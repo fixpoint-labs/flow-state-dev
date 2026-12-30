@@ -31,9 +31,9 @@ import {
 } from "../schemas";
 import { TASK_BOARD_META_DATA_TYPE } from "@flow-state-dev/orchestration/internal";
 
-export const evaluatorOutputSchema = z
+const evaluatorOutputSchema = z
   .object({
-    decision: z.enum(["continue", "replan", "complete"]),
+    decision: iterationOutputSchema.shape.decision,
     reasoning: z.string(),
     tasks: z.array(z.unknown()).optional(),
   })
@@ -53,7 +53,7 @@ const llmEvaluatorTaskSchema = z.object({
 });
 
 export const llmEvaluatorOutputSchema = z.object({
-  decision: z.enum(["continue", "replan", "complete"]),
+  decision: iterationOutputSchema.shape.decision,
   reasoning: z.string(),
   tasks: z.array(llmEvaluatorTaskSchema).optional(),
 });
@@ -88,13 +88,13 @@ function hasExecutableWork(tasks: readonly Task[]): boolean {
   const satisfied = new Set(
     tasks
       .filter(
-        (t) => t.status === "completed" || t.status === "cancelled",
+        (t) => t.status === "done" || t.status === "cancelled",
       )
       .map((t) => t.id),
   );
   return tasks.some(
     (t) =>
-      (t.status === "pending" || t.status === "in_progress") &&
+      (t.status === "queued" || t.status === "running") &&
       (t.deps ?? []).every((d) => satisfied.has(d)),
   );
 }

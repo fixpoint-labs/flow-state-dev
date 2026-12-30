@@ -12,7 +12,7 @@ entry sizes: {
   'core/prompt': 17,
   'core/prompt-file': 20,
   'core/models': 43,
-  'core/capability': 33,
+  'core/mixin': 33,
   'core/graph': 18,
   'core/helpers': 45,
   'core/resource-template': 8,

@@ -46,16 +46,14 @@ function boardFor(collection: ReturnType<typeof defineTaskCollection>) {
 }
 
 describe("FIX-1068: session-scoped dispatching boards", () => {
-  it("still refuses a session-scoped ledger that does not reach the child session", () => {
-    // The loop is real for this one: the child would resolve its own empty
-    // ledger and never find the row.
-    const unshared = defineTaskCollection({
+  it("permits a session-scoped ledger kept per session: the claim names the session whose board the child reads", () => {
+    const perSession = defineTaskCollection({
       id: "briefs",
       scope: "session",
       stateSchema: z.object({ request: z.string() })
     });
 
-    expect(() => boardFor(unshared)).toThrow(/session-scoped/);
+    expect(() => boardFor(perSession)).not.toThrow();
   });
 
   it("permits a session-scoped ledger that resolves to the lineage root", () => {
@@ -85,9 +83,9 @@ describe("FIX-1068: session-scoped dispatching boards", () => {
     const fileTask = handler({
       name: "file-task",
       inputSchema: z.object({ request: z.string() }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (input, ctx) => {
-        await ctx.cap.briefs.createTask({
+        await ctx.fns.briefs.createTask({
           goal: input.request,
           assignee: "brief",
           input: { request: input.request }
@@ -141,7 +139,7 @@ describe("FIX-1068: session-scoped dispatching boards", () => {
       "any"
     );
 
-    // Filed through the real action path, so the board capability is installed
+    // Filed through the real action path, so the board mixin is installed
     // the way it is at runtime rather than reached for off the root context.
     const filed = await runAction({
     orgId: DEFAULT_ORG_ID,

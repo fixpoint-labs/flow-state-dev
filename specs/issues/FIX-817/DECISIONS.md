@@ -82,14 +82,14 @@ ship:** it means mutating the inventory, which is the one thing D2 promises not 
 - **Door B's boundary is already drawn.** Locked distinction 2 settles it: FIX-1388 installs and
   selects at author/boot; this answers *what is in scope for me now*. An open wall on the
   ticket, but the fence answers it, so it is not a fork for the owner.
-- **The refreshed `createWorkforceCapability` stays in `workforce`** — the other open wall, and
+- **The refreshed `createWorkforceMixin` stays in `workforce`** — the other open wall, and
   the code closes it: the function is already exported, as a **dead stub** with a `TODO`.
   Refreshing the door that exists beats minting a second beside a stub.
 - **Its `agents: Agent[] | AgentRegistry` option is removed.** `AgentRegistry` is in the
   invent-kill, and a parameter whose only behaviour is a duplicate-name check over dying
   vocabulary is the dead path under a new name (tenet 3). Narrow: the skills delegation path
   still uses the type and is untouched — see [EVOLUTION.md](EVOLUTION.md).
-- **Capabilities and tools get no domain of their own.** A generator already receives its tool
+- **Mixins and tools get no domain of their own.** A generator already receives its tool
   list from the provider; what another seat can do belongs on that seat's entry. Four, not six.
 - **Boards and tasks are not a fifth domain.** FIX-1482's deterministic board/task work-query
   stays its own surface: it answers *what work is queued for me*, which is a query over rows an
@@ -181,7 +181,7 @@ cheap mistake is to start narrow, which is what the recommendation does.
   `"content"`, which is the only reason the claim ever read "exactly one". Unlike `listResources`
   it has a live caller, so the spec now **gates** it rather than removing it ([BR-18](BUSINESS-RULES.md)),
   and Claim 3a asserts both. (b) **The scan could not see computed names.** Twelve tools are built
-  as `name: named("…")` in `task-tools-capability.ts` — `listTasks`, a real enumerator, among them
+  as `name: named("…")` in `task-tools-mixin.ts` — `listTasks`, a real enumerator, among them
   — and the regex never found them; the scan now covers both construction forms, and the tool
   count moves 24 → 32. (c) **The negative control did not test the scanner.** `--plant` wrote
   straight into the results map, downstream of the regex, so it could go red while a genuinely

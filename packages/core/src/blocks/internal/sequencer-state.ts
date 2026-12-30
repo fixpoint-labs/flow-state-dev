@@ -82,12 +82,12 @@ export function absorbSequencerStateRequirement(
 }
 
 /**
- * Join two capabilities' `sequencerStateSchema` requirements for one
+ * Join two mixins' `sequencerStateSchema` requirements for one
  * sequencer, before they meet its own state. A field both declare must agree
  * in kind, or this throws; otherwise the later declaration wins, as it does
- * for capabilities' other schemas. A wrapper on `earlier` is kept.
+ * for mixins' other schemas. A wrapper on `earlier` is kept.
  *
- * @param source How `later` is named in the error (`capability "x"`).
+ * @param source How `later` is named in the error (`mixin "x"`).
  */
 export function mergeSequencerStateRequirements(
   earlier: ZodTypeAny,
@@ -99,7 +99,7 @@ export function mergeSequencerStateRequirements(
   const earlierShape = shapeOf(earlier);
   const laterShape = shapeOf(later);
   if (earlierShape === undefined || laterShape === undefined) {
-    const reason = "every capability's sequencerStateSchema must be z.object() to merge";
+    const reason = "every mixin's sequencerStateSchema must be z.object() to merge";
     conflict(sequencerName, `cannot merge the state ${source} requires: ${reason}`, reason, earlier, later);
   }
   for (const [key, field] of Object.entries(laterShape)) {

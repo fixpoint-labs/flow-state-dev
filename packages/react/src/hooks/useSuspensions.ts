@@ -53,7 +53,8 @@ export interface SuspensionView {
    * The resolution actions this suspension permits (from `item.allow`). A layout
    * reads it to decide which controls to show — e.g. a Skip button appears iff it
    * includes `"skip"`. Falls back to binary `["approve", "reject"]` for older
-   * suspensions persisted before `allow` existed.
+   * suspensions persisted before `allow` existed, for display only: the server
+   * refuses to resolve a suspension without `allow` (409).
    */
   allow: ResumeAction[];
   /** True while a resolve call for this suspension is in flight. */

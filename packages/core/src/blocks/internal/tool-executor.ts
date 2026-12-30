@@ -1,30 +1,23 @@
 /**
  * Per-tool execute-closure factory for the generator block. Owns the
  * decorator stack that wraps every tool invocation: cache lookup, retry,
- * status-guard, lifecycle observers, execution-scope, and the
+ * status-guard, execution-scope, and the
  * `tool_output` envelope. Extracted from `compileToolsWithExecute` so
  * each concern is testable without a live AI SDK model.
  */
 import type {
   BlockCacheableConfig,
   BlockContext,
-  BlockDefinition,
-  RetryPolicy,
+  InternalBlockContext,
 } from "../../types/block";
-import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
-import type { ModelIdentity } from "../../types/model";
-import type { ToolLifecycleEvent, ToolsConfig } from "../../types/flow";
+import type { ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
-import { withTimeout } from "../../helpers/with-timeout";
-import {
-  SuspensionError,
-  SuspensionRejectedError,
-  SuspensionTimeoutError,
-} from "../../errors/suspension-error";
-import { emitToolOutputAround } from "./emit-tool-output";
-import { runEvaluatorCapturingModelResult } from "./evaluator-model-result";
+import { withDeadline } from "../../helpers/with-timeout";
+import { mergeRetryPolicy, runWithRetryPolicy } from "../../helpers/retry-policy";
+import { emitToolOutputAround, ToolModelOutputMapError } from "./emit-tool-output";
+import { runRecordingModelResult } from "./record-model-result";
 import {
   buildCacheKey,
   getInFlightMap,
@@ -41,10 +34,10 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH,
 } from "./block-instance-id";
-
-type MaybePromise<TValue> = TValue | Promise<TValue>;
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export interface ToolExecutorConfig {
+  /** The generator's own `flowTools`, which win key by key over the flow's `tools.defaults`. */
   flowTools: ToolsConfig | undefined;
   generatorBlockName: string;
   itemVisibility: ItemVisibility | undefined;
@@ -59,15 +52,29 @@ export interface ToolExecutorConfig {
   alias?: string;
   // FIX-814.
   /**
-   * The tool's `mapModelOutput` mapper, when declared. Applied once
-   * at settle time to compute the persisted `tool_output.modelOutput`.
+   * The tool's `mapModelOutput` mapper, when declared. Applied once per call,
+   * as it settles: the text is recorded as `tool_output.modelOutput` and
+   * returned as {@link ToolResult.modelText}.
    */
-  mapModelOutput?: (output: unknown, ctx: BlockContext) => unknown | Promise<unknown>;
+  mapModelOutput?: (output: unknown, ctx: BlockContext) => string | Promise<string>;
+  // FIX-2174.
+  /**
+   * The calling generator's run, marked once this tool starts: an overflow
+   * after it must not answer again, or the tool would run twice. Set on the
+   * SDK-owned loop, where the generator sees no step boundary.
+   */
+  progress?: { pastFirstCall: boolean };
+}
+
+/** What a tool call settles with: its output, and what its `mapModelOutput` made of it for the model. */
+export interface ToolResult {
+  output: unknown;
+  modelText?: string;
 }
 
 /**
  * Build an execute closure for a single tool. The closure handles
- * cache, retry, status-guard, observers, execution-scope, and the
+ * cache, retry, status-guard, a scope and deadline per attempt, and the
  * `tool_output` envelope — the full decorator stack that
  * `compileToolsWithExecute` used to own inline.
  */
@@ -75,12 +82,16 @@ export function buildToolExecutor(
   tool: GeneratorTool,
   config: ToolExecutorConfig,
   ctx: BlockContext,
-): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown> {
+): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<ToolResult> {
   const { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard } = config;
-  const timeoutMs = flowTools?.defaults?.timeoutMs;
-  const retry = flowTools?.defaults?.retry;
+  const { timeoutMs, retry } = { ...(ctx as InternalBlockContext)._flowToolDefaults, ...flowTools?.defaults };
+  const retryPolicy = mergeRetryPolicy(retry, undefined);
 
   return async (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => {
+    let modelText: string | undefined;
+    const mapModelOutput = config.mapModelOutput === undefined
+      ? undefined
+      : async (output: unknown) => (modelText = await config.mapModelOutput!(output, ctx));
     const cacheable = tool.config.cacheable;
     let cacheMiss: { key: string; cfg: BlockCacheableConfig; store: ToolCacheStore } | undefined;
     if (cacheable !== undefined) {
@@ -88,16 +99,22 @@ export function buildToolExecutor(
         tool,
         args,
         ctx,
-        flowTools,
         generatorBlockName,
         itemVisibility,
         agentName,
         options?.toolCallId,
         config.alias,
-        config.mapModelOutput,
+        mapModelOutput,
       );
-      if (cacheResult.kind === "hit") return cacheResult.output;
-      if (cacheResult.kind === "in-flight") return cacheResult.promise;
+      if (cacheResult.kind === "hit") return { output: cacheResult.output, modelText };
+      if (cacheResult.kind === "in-flight") {
+        const output = await cacheResult.promise;
+        // The call this one joined can be another generator's, whose copy of the tool maps differently.
+        await mapModelOutput?.(output).catch((error: unknown) => {
+          throw new ToolModelOutputMapError(tool.name, error);
+        });
+        return { output, modelText };
+      }
       if (
         cacheResult.kind === "miss" &&
         cacheResult.key !== undefined &&
@@ -112,34 +129,70 @@ export function buildToolExecutor(
       }
     }
 
-    const callTool = async (scopedCtx: BlockContext): Promise<unknown> => {
-      if (statusGuard.active === 0) {
-        statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
-      }
-      statusGuard.active++;
-      scopedCtx.emit.status(`Using ${tool.name}…`);
+    /**
+     * One attempt, in its own execution scope. The scope's `ctx.signal` is the
+     * attempt's: the request's signal joined with the tool limit, so the limit
+     * aborts this attempt and nothing else. Only `signalOverride` is passed, so
+     * background work the tool starts (`.sideChain()`) keeps the request's own
+     * background signal, which a person's stop aborts and a limit does not.
+     */
+    const runAttempt = (
+      attemptIndex: number,
+      prepare: ((scopedCtx: BlockContext) => void) | undefined,
+    ): Promise<unknown> => {
+      // The status guard is taken inside the scope and released when the
+      // caller is done with the attempt, so an attempt that ignores its
+      // signal and never settles can't leave the status line held.
+      let release: (() => void) | undefined;
+      // Set once the caller is done with the attempt. A scope can wait before
+      // it runs the work (a stateful tool's container item), so a limit or a
+      // stop can settle first; an attempt that starts after that takes no guard.
+      let settled = false;
+      const attempt = (scopedCtx: BlockContext): Promise<unknown> => {
+        if (settled) return Promise.reject(scopedCtx.signal?.reason ?? new Error(`tool "${tool.name}" was abandoned`));
+        if (config.progress !== undefined) config.progress.pastFirstCall = true;
+        prepare?.(scopedCtx);
+        if (statusGuard.active === 0) {
+          statusGuard.saved = scopedCtx._peekStatus?.() ?? "";
+        }
+        statusGuard.active++;
+        release = () => {
+          release = undefined;
+          statusGuard.active--;
+          if (statusGuard.active === 0) {
+            scopedCtx.emit.status(statusGuard.saved);
+          }
+        };
+        scopedCtx.emit.status(`Using ${tool.name}…`);
+        // The scope also ends when its signal aborts, so the engine records the
+        // attempt as failed and closes its trace row even when the tool ignores
+        // the signal and never settles.
+        return untilSignalEnds(runRecordingModelResult(tool, args, scopedCtx), scopedCtx.signal);
+      };
+      return withDeadline(
+        (signal) => withScope(attemptIndex, signal, attempt),
+        { signal: ctx.signal, timeoutMs, label: `tool "${tool.name}"` },
+      ).finally(() => {
+        settled = true;
+        release?.();
+      });
+    };
+
+    /** Every attempt of the call under the retry policy, which keeps the call's own signal. */
+    const runAttempts = async (prepare?: (scopedCtx: BlockContext) => void): Promise<unknown> => {
       const debugTools = typeof process !== "undefined" && process.env?.FSDEV_DEBUG_TOOLS === "1";
       const toolStartedAt = debugTools ? Date.now() : 0;
       if (debugTools) {
         // eslint-disable-next-line no-console
         console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
       }
+      let attempts = 0;
       try {
-        await runToolObserver(flowTools?.onToolStarted, { toolName: tool.name, input: args }, scopedCtx);
-        // An evaluator tool reports its usage and model identity onto its
-        // own trace row. Only inside an execution scope: without one,
-        // `scopedCtx` is the generator's own ctx and there is no row.
-        const runTool = (): Promise<unknown> =>
-          tool.kind === "evaluator" && scopedCtx !== ctx
-            ? runEvaluatorCapturingModelResult(scopedCtx, (execCtx) =>
-                Promise.resolve(asRuntime(tool).run(args, execCtx)),
-              )
-            : Promise.resolve(asRuntime(tool).run(args, scopedCtx));
-        const output = await runWithRetry(
-          () => withTimeout(runTool(), timeoutMs, `tool:${tool.name}`),
-          retry,
+        const output = await runWithRetryPolicy(
+          () => runAttempt(attempts++, prepare),
+          retryPolicy,
+          { signal: ctx.signal },
         );
-        await runToolObserver(flowTools?.onToolCompleted, { toolName: tool.name, input: args, output }, scopedCtx);
         if (debugTools) {
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] done  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms`);
@@ -147,21 +200,21 @@ export function buildToolExecutor(
         return output;
       } catch (err) {
         if (debugTools) {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = errorText(err);
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] fail  ${tool.name} callId=${options?.toolCallId ?? "-"} dur=${Date.now() - toolStartedAt}ms err=${msg}`);
         }
-        throw err;
-      } finally {
-        statusGuard.active--;
-        if (statusGuard.active === 0) {
-          scopedCtx.emit.status(statusGuard.saved);
-        }
+        throw toError(err);
       }
     };
 
-    const withScope = (run: (scopedCtx: BlockContext) => Promise<unknown>): Promise<unknown> => {
-      if (ctx._withExecutionScope === undefined) return run(ctx);
+    const withScope = (
+      attemptIndex: number,
+      signal: AbortSignal | undefined,
+      run: (scopedCtx: BlockContext) => Promise<unknown>,
+    ): Promise<unknown> => {
+      const ownSignal = signal !== undefined && signal !== ctx.signal ? signal : undefined;
+      if (ctx._withExecutionScope === undefined) return run(ownSignal === undefined ? ctx : { ...ctx, signal: ownSignal });
       const parentPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
       // Fold the model step index into the path disambiguator so a provider
       // that reuses a tool-call id across two different steps of the same
@@ -173,7 +226,7 @@ export function buildToolExecutor(
           ? `${options.stepNumber}:${options?.toolCallId ?? "0"}`
           : (options?.toolCallId ?? "0");
       const toolPath = extendBlockPath(parentPath, blockPathTool(tool.name, disambiguator));
-      const instanceId = buildBlockInstanceId(ctx.request.identity.id, toolPath, 0);
+      const instanceId = buildBlockInstanceId(ctx.request.identity.id, toolPath, attemptIndex);
       return ctx._withExecutionScope(
         // FIX-914: a tool that declares its own `stateSchema` gets a
         // container too (a tool's own `ctx.self` resets per call — fresh
@@ -181,17 +234,8 @@ export function buildToolExecutor(
         // reaching back to the generator that owns it).
         { name: tool.name, kind: tool.kind, instanceId, path: toolPath, input: args, stateSchema: tool.config.stateSchema },
         run,
+        ownSignal,
       );
-    };
-
-    const callToolWithErrorObserver = async (scopedCtx: BlockContext): Promise<unknown> => {
-      try {
-        return await callTool(scopedCtx);
-      } catch (error) {
-        const err = toError(error);
-        await runToolObserver(flowTools?.onToolErrored, { toolName: tool.name, input: args, error: err }, scopedCtx);
-        throw err;
-      }
     };
 
     const runAndRecord = async (runOnce: () => Promise<unknown>): Promise<unknown> => {
@@ -216,7 +260,7 @@ export function buildToolExecutor(
         writeToolObservation(ctx, {
           toolName: tool.name,
           args,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorText(err),
           cached: false,
         });
         throw err;
@@ -228,32 +272,30 @@ export function buildToolExecutor(
     };
 
     if (options?.toolCallId === undefined) {
-      return await runAndRecord(() => withScope(callToolWithErrorObserver));
+      return { output: await runAndRecord(() => runAttempts()) };
     }
     const attribution = {
       callId: options.toolCallId,
       generatorBlock: generatorBlockName,
       itemVisibility,
       agentName,
-      model: (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity,
+      model: ctx._currentModelIdentity,
       // Persist the model step index alongside the call id (owned loop only) so
       // resume replay and canonical collapse disambiguate a provider call id
       // reused across steps — mirroring the step-folded tool path (FIX-814).
       ...(options.stepNumber !== undefined ? { stepNumber: options.stepNumber } : {}),
       ...(config.alias !== undefined ? { alias: config.alias } : {}),
-      ...(config.mapModelOutput !== undefined
-        ? { mapModelOutput: (output: unknown) => config.mapModelOutput!(output, ctx) }
-        : {}),
+      mapModelOutput,
     };
-    return await runAndRecord(() =>
+    const output = await runAndRecord(() =>
       emitToolOutputAround(tool, ctx, args, attribution, (_outerCtx, toolOutputId) =>
-        withScope((scopedCtx) => {
+        runAttempts((scopedCtx) => {
           (scopedCtx as { _blockOutputHint?: { kind: "ref"; sourceItemId: string } })
             ._blockOutputHint = { kind: "ref", sourceItemId: toolOutputId };
-          return callToolWithErrorObserver(scopedCtx);
         }),
       ),
     );
+    return { output, modelText };
   };
 }
 
@@ -265,13 +307,12 @@ async function tryServeFromCache(
   tool: GeneratorTool,
   args: unknown,
   ctx: BlockContext,
-  flowTools: ToolsConfig | undefined,
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
   toolCallId: string | undefined,
   alias: string | undefined,
-  mapModelOutput: ((output: unknown, ctx: BlockContext) => unknown | Promise<unknown>) | undefined,
+  mapModelOutput: ((output: unknown) => Promise<string>) | undefined,
 ): Promise<
   | { kind: "hit"; output: unknown }
   | { kind: "in-flight"; promise: Promise<unknown> }
@@ -299,16 +340,6 @@ async function tryServeFromCache(
   const entry = store.get(key);
   if (entry !== undefined && isFresh(entry, cfg, store)) {
     const ageMs = Date.now() - entry.storedAt;
-    await runToolObserver(
-      flowTools?.onToolStarted,
-      { toolName: tool.name, input: args, cached: true },
-      ctx,
-    );
-    await runToolObserver(
-      flowTools?.onToolCompleted,
-      { toolName: tool.name, input: args, output: entry.output, cached: true },
-      ctx,
-    );
 
     if (toolCallId !== undefined) {
       const attribution = {
@@ -316,11 +347,9 @@ async function tryServeFromCache(
         generatorBlock: generatorBlockName,
         itemVisibility,
         agentName,
-        model: (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity,
+        model: ctx._currentModelIdentity,
         ...(alias !== undefined ? { alias } : {}),
-        ...(mapModelOutput !== undefined
-          ? { mapModelOutput: (output: unknown) => mapModelOutput(output, ctx) }
-          : {}),
+        mapModelOutput,
         cached: {
           ageMs,
           ...(entry.sourceTask !== undefined ? { sourceTask: entry.sourceTask } : {}),
@@ -355,8 +384,6 @@ function maybeWriteCache(
   ctx: BlockContext,
   miss: { key: string; cfg: BlockCacheableConfig; store: ToolCacheStore },
 ): void {
-  const shouldCache = miss.cfg.cacheIf === undefined ? true : miss.cfg.cacheIf(output, args);
-  if (!shouldCache) return;
   const ttl = miss.cfg.ttl ?? miss.store.defaultTtl;
   const sourceTask = resolveCacheSourceTask(ctx);
   miss.store.set(miss.key, {
@@ -368,87 +395,27 @@ function maybeWriteCache(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Observer / retry helpers
-// ---------------------------------------------------------------------------
-
-function isBlockObserver(
-  observer: ToolsConfig["onToolStarted"],
-): observer is BlockDefinition<any, any> {
-  return (
-    typeof observer === "object" &&
-    observer !== null &&
-    "run" in observer &&
-    typeof (observer as { run?: unknown }).run === "function"
-  );
-}
-
-export async function runToolObserver(
-  observer: ToolsConfig["onToolStarted"] | ToolsConfig["onToolCompleted"] | ToolsConfig["onToolErrored"] | undefined,
-  event: ToolLifecycleEvent,
-  ctx: BlockContext,
-): Promise<void> {
-  if (observer === undefined) {
-    return;
-  }
-
-  if (isBlockObserver(observer as ToolsConfig["onToolStarted"])) {
-    await asRuntime(observer as BlockDefinition<any, any>).run(event, ctx);
-    return;
-  }
-
-  await (observer as (input: ToolLifecycleEvent, ctx: BlockContext) => MaybePromise<void>)(event, ctx);
-}
-
-export async function runWithRetry<TValue>(
-  run: () => Promise<TValue>,
-  retry: RetryPolicy | undefined,
-): Promise<TValue> {
-  if (retry === undefined) {
-    return run();
-  }
-
-  const maxAttempts = Math.max(1, retry.maxAttempts ?? 1);
-  const baseDelayMs = Math.max(0, retry.baseDelayMs ?? 0);
-  const maxDelayMs = Math.max(baseDelayMs, retry.maxDelayMs ?? Number.POSITIVE_INFINITY);
-  let attempt = 0;
-
-  while (attempt < maxAttempts) {
-    attempt += 1;
-
-    try {
-      return await run();
-    } catch (error) {
-      const normalizedError = toError(error);
-      // Suspension control-flow signals are never retryable: retrying would
-      // re-enter the tool/gate under the configured policy before the
-      // generator loop can surface the gate or convert a rejection into the
-      // model-facing denial result (FIX-814). Bail immediately, ahead of the
-      // attempt-count and `retryableErrors` checks.
-      if (
-        normalizedError instanceof SuspensionError ||
-        normalizedError instanceof SuspensionRejectedError ||
-        normalizedError instanceof SuspensionTimeoutError
-      ) {
-        throw normalizedError;
-      }
-      if (attempt >= maxAttempts) {
-        throw normalizedError;
-      }
-
-      if (retry.retryableErrors !== undefined && retry.retryableErrors.length > 0) {
-        const isRetryable = retry.retryableErrors.some((ErrorType) => normalizedError instanceof ErrorType);
-        if (!isRetryable) {
-          throw normalizedError;
-        }
-      }
-
-      const delayMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt - 1));
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
+/** `work`, or a rejection with the signal's reason once `signal` aborts, whichever comes first. */
+function untilSignalEnds<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work;
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      // The work still settles later; observe it so its rejection is not unhandled.
+      work.catch(() => undefined);
+      reject(signal.reason);
+      return;
     }
-  }
-
-  throw new Error("Tool retry loop exited unexpectedly");
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }

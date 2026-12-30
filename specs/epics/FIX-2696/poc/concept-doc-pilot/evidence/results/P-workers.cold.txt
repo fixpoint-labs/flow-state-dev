@@ -24,6 +24,6 @@ The page does not say. The word "block" does not appear on it.
 **Terms I had to guess the meaning of**
 - "App": I took it to mean the running Flow State application that users use, but the page does not define it.
 - "Block": not on the page, so I did not guess.
-- "Kit": I inferred it is an installable package that adds capabilities (here, workers) from how Workforce is used, but the page does not define it.
+- "Kit": I inferred it is an installable package that adds mixins (here, workers) from how Workforce is used, but the page does not define it.
 - "Coordinator": linked but not explained beyond "a worker whose job is to pick the right delegate for each message."
 - "Board": inferred to be a task list shown on a page, from the sentence about showing what is waiting, running, and done.

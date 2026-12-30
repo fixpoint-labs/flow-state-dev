@@ -2,8 +2,8 @@
  * Vercel-hosted Next.js composition for `createFlowState`.
  *
  * `createVercelNextHandler(flowstate)` mounts a `FlowState` onto a catch-all
- * route with Vercel's SSE header shaping (via `createVercelHandler`) and
- * resolves the router lazily on the first request. Use this on Vercel; use
+ * route through `createVercelHandler` and resolves the router lazily on the
+ * first request. Use this on Vercel; use
  * `@flow-state-dev/next`'s `createNextHandler` on non-Vercel Next deployments.
  *
  * Note: the serverless background-work keep-alive (`after`) is wired at the

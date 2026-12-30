@@ -22,14 +22,14 @@ what it can compose, and today that planner is the only part we never built.
 ![Today four domain readers already exist but each reaches an orchestrator differently — skills by an ambient prompt dump, resources by two ungated tools, seats and channels not at all. After, the same four readers project into one manifest shape behind one scoped on-demand door](figures/what-changes.svg)
 
 The four readers on the left already ship — that is the whole point. Nothing in the top half is
-missing a *capability*; what is missing is that the four reach an orchestrator four different
+missing a *mixin*; what is missing is that the four reach an orchestrator four different
 ways, two of them badly and two not at all. The bottom half adds one shape and one door and
 changes none of the readers.
 
 **Turning it on, as an app writes it:**
 
 ```diff
-  const workforce = createWorkforceCapability({
+  const workforce = createWorkforceMixin({
 -   agents: myAgentRegistry,
 +   roster: declaredRoster,      // what the tree declared
 +   inventory: inventoryKeys,    // the live rows FIX-1405 already writes
@@ -71,7 +71,7 @@ twice, and the readers do not learn that discovery exists.
   deterministic board/task work-query ([FIX-1482](https://linear.app/fixpoint-labs/issue/FIX-1482))
   stays a **separate surface** — *what work is queued for me* is a query over rows, not a catalog
   of what exists, and boards and tasks do not become a fifth domain behind this door.
-- **Capabilities and tools get no domain of their own.** A generator already receives its tool
+- **Mixins and tools get no domain of their own.** A generator already receives its tool
   list from its provider, and what another seat can do belongs on that seat's entry. Four
   domains, not six.
 - **The skills catalog in the prompt** stays on by default, so no app that ships today changes

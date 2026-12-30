@@ -1,40 +1,27 @@
 /**
  * Harness readiness: which coding harnesses can run on this machine, and what
- * to do about one that can't, read once at start and again on request.
+ * to do about one that can't.
  *
- * A host hands {@link harnessReadiness} one check per harness (each
- * integration ships one: `checkClaudeCodeReadiness`, `checkCodexReadiness`,
- * `checkCursorReadiness`, all core's `HarnessReadinessCheck`). The read runs
- * every check the first time it is asked, keeps the rows in this process, and
- * runs again only when a caller asks for `refresh`. Everything around it reads
- * those rows:
- *
- * - {@link formatHarnessReadiness}, the start log's table and the
- *   coordinator's context, from one formatter so the two never disagree;
- * - {@link harnessReadinessView}, the user-scope view a screen draws chips
- *   from, read with no session, with Re-check as `{ refresh: true }`;
- * - {@link harnessReadinessCapability}, a context entry a host adds to its
- *   coordinator's `uses`, so work is filed only on a ready harness, with the
- *   app's default coder named under the rows;
- * - `refusal(harness)`, a coding flow's gate before a task starts.
- *
- * ## Rules
+ * A host hands {@link harnessReadiness} one core `HarnessReadinessCheck` per
+ * harness (`checkClaudeCodeReadiness`, `checkCodexReadiness`,
+ * `checkCursorReadiness`). The rows feed {@link formatHarnessReadiness} (the
+ * start log and the coordinator's context), {@link harnessReadinessView} (a
+ * screen's chips), {@link harnessReadinessMixin} (a coordinator context
+ * entry) and `refusal(harness)` (a coding flow's gate before a task starts).
  *
  * - **Never fatal.** `read()` never throws. A check that throws, rejects or
- *   passes `timeoutMs` is a not-ready row with a plain reason and
- *   `unanswered: true`.
+ *   passes `timeoutMs` is a not-ready row with `unanswered: true`.
  * - **No poll.** A check runs on the first read, on a `refresh`, and from
  *   `refusal` for a harness last read as not ready. Concurrent runs of one
  *   harness's check share one call.
  * - **Nothing is stored.** Readiness is this machine's state, held in memory.
- *   Another process reads its own machine.
- * - **Opt-in.** Nothing here changes `harnessManager`; a host that installs
- *   none of it sees no difference.
  */
-import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
-import type { HarnessReadiness, HarnessReadinessCheck } from "@flow-state-dev/core/harness";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { type HarnessReadiness, type HarnessReadinessCheck } from "@flow-state-dev/core/harness";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { answerWithin } from "./answer-within";
+import { singleFlight } from "./single-flight";
 
 /** How long a check may take before it reads as unanswered: 30 s, a cold Codex start. */
 export const READINESS_CHECK_TIMEOUT_MS = 30_000;
@@ -60,6 +47,15 @@ export const harnessReadinessViewSchema = z.object({
   remedy: z.string().nullable(),
   /** The check got no answer, so nothing is known either way. */
   unanswered: z.boolean(),
+  /** What a run signs in with: a `login` or an `api-key`. `null` when not ready, or when the harness can't tell. */
+  credential: z.enum(["login", "api-key"]).nullable(),
+  /**
+   * Who a login is signed in as (an email or a plan name), when the harness
+   * reports it. `null` otherwise. The in-process read always has it; the view
+   * gives it out only when the host opts in ({@link HarnessReadinessViewOptions}),
+   * since every caller the flow signs in reads the view.
+   */
+  account: z.string().nullable(),
   /** When the check finished, in epoch ms. */
   checkedAt: z.number(),
 });
@@ -70,6 +66,12 @@ export type HarnessReadinessView = z.infer<typeof harnessReadinessViewSchema>;
 export interface HarnessReadinessOptions {
   /** How long one check may take. Default {@link READINESS_CHECK_TIMEOUT_MS}. */
   timeoutMs?: number;
+  /**
+   * The host's stop. Once it aborts, every check running is aborted, whichever
+   * read started it, and reads as unanswered once it settles; a check started
+   * after it reads that way at once.
+   */
+  signal?: AbortSignal;
 }
 
 /** What {@link HarnessReadinessRead.read} is asked for. */
@@ -111,22 +113,17 @@ export function harnessReadiness(
   if (harnesses.length === 0) throw new Error("harnessReadiness: no harness to check.");
   const timeoutMs = options.timeoutMs ?? READINESS_CHECK_TIMEOUT_MS;
   const rows = new Map<string, HarnessReadinessView>();
-  const inFlight = new Map<string, Promise<HarnessReadinessView>>();
+  const once = singleFlight<HarnessReadinessView>();
 
-  const run = (harness: string): Promise<HarnessReadinessView> => {
-    const running = inFlight.get(harness);
-    if (running !== undefined) return running;
-    const slot = slots[harness]!;
-    const started = checkWithin(slot.check, timeoutMs)
-      .then((answer) => {
+  const run = (harness: string): Promise<HarnessReadinessView> =>
+    once(harness, () => {
+      const slot = slots[harness]!;
+      return checkWithin(slot.check, timeoutMs, options.signal).then((answer) => {
         const row = rowOf(harness, slot.label ?? harness, answer, Date.now());
         rows.set(harness, row);
         return row;
-      })
-      .finally(() => inFlight.delete(harness));
-    inFlight.set(harness, started);
-    return started;
-  };
+      });
+    });
 
   const read: HarnessReadinessRead["read"] = async (asked = {}) => {
     const refresh = asked.refresh;
@@ -170,37 +167,31 @@ function withStop(text: string): string {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-/** Run one check, reading a throw, a rejection or a timeout as not ready. */
-async function checkWithin(check: HarnessReadinessCheck, timeoutMs: number): Promise<HarnessReadiness> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<HarnessReadiness>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true });
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([
-      Promise.resolve()
-        .then(() => check({ signal: controller.signal }))
-        .catch(
-          (error: unknown): HarnessReadiness => ({
-            ready: false,
-            reason: `The check failed: ${messageOf(error)}`,
-            unanswered: true,
-          }),
-        ),
-      timedOut,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** Run one check, reading a throw, a rejection or a timeout as not ready. `stop` aborts the check too. */
+function checkWithin(check: HarnessReadinessCheck, timeoutMs: number, stop?: AbortSignal): Promise<HarnessReadiness> {
+  return answerWithin<HarnessReadiness>(
+    ({ signal }) => check({ signal: stop === undefined ? signal : AbortSignal.any([signal, stop]) }),
+    timeoutMs,
+    () => ({ ready: false, reason: `The check did not answer within ${timeoutMs / 1000} s`, unanswered: true }),
+    (error) => ({ ready: false, reason: `The check failed: ${messageOf(error)}`, unanswered: true }),
+  );
 }
 
 /** A row from one check's answer. */
 function rowOf(harness: string, label: string, answer: HarnessReadiness, checkedAt: number): HarnessReadinessView {
-  if (answer.ready) return { harness, label, ready: true, reason: null, remedy: null, unanswered: false, checkedAt };
+  if (answer.ready) {
+    return {
+      harness,
+      label,
+      ready: true,
+      reason: null,
+      remedy: null,
+      unanswered: false,
+      credential: answer.credential ?? null,
+      account: answer.account ?? null,
+      checkedAt,
+    };
+  }
   return {
     harness,
     label,
@@ -208,6 +199,8 @@ function rowOf(harness: string, label: string, answer: HarnessReadiness, checked
     reason: answer.reason,
     remedy: answer.remedy ?? null,
     unanswered: answer.unanswered === true,
+    credential: null,
+    account: null,
     checkedAt,
   };
 }
@@ -245,18 +238,28 @@ export type HarnessReadinessViewDefinition = ViewDefinition<
   "user"
 >;
 
-// FIX-2624.
+/** Options for {@link harnessReadinessView}. */
+export interface HarnessReadinessViewOptions {
+  /**
+   * Give each entry's `account` (an email or plan) to callers. Default false:
+   * every caller the flow signs in reads the view, so only a host whose one
+   * user is the machine's owner turns it on. The credential kind is always given.
+   */
+  exposeAccount?: boolean;
+}
+
 /**
  * The readiness read, as a user-scope view a host installs on a flow:
  * `views: { readiness: harnessReadinessView(readiness) }`. A screen reads it
- * with no session (`harnessReadinessViewRef` from `/browser`).
+ * with no session (`harnessReadinessViewRef` from `/browser`); input
+ * `{ refresh: true }` is Re-check. Answers one {@link HarnessReadinessView} per
+ * harness. The rows are this machine's, so the view reads no resource.
  *
- * Input `{ refresh?: boolean }`; `refresh: true` is Re-check. Answers one
- * {@link HarnessReadinessView} per harness, keyed by harness. The rows are this
- * machine's, the same for every caller the flow signs in; the view reads no
- * resource, so its answer names no topic. Zero-model.
+ * Each entry's `account` is `null` unless `options.exposeAccount` is set: it
+ * names whoever this machine is signed in as, and every caller reads the view.
  */
-export function harnessReadinessView(readiness: HarnessReadinessRead): HarnessReadinessViewDefinition {
+export function harnessReadinessView(readiness: HarnessReadinessRead, options: HarnessReadinessViewOptions = {}): HarnessReadinessViewDefinition {
+  const shown = options.exposeAccount === true ? (entry: HarnessReadinessView) => entry : (entry: HarnessReadinessView) => ({ ...entry, account: null });
   return defineView({
     scope: "user",
     key: (readiness) => readiness.harness,
@@ -267,7 +270,7 @@ export function harnessReadinessView(readiness: HarnessReadinessRead): HarnessRe
       name: "harness-readiness",
       inputSchema: readinessViewInputSchema,
       outputSchema: readinessViewOutputSchema,
-      execute: async (input) => readiness.read({ refresh: input.refresh === true }),
+      execute: async (input) => (await readiness.read({ refresh: input.refresh === true })).map(shown),
     }),
   }) as HarnessReadinessViewDefinition;
 }
@@ -278,40 +281,18 @@ export const READINESS_GUIDANCE =
   "say it isn't set up and what to run, and offer a ready one. One marked ? didn't answer its check: say so, and offer a ready one. " +
   "If the user says they have just set a harness up, start the task: starting it checks that harness again.";
 
-// FIX-2877.
-/**
- * The line under the rows naming the app's default coder, by its label, so
- * the coordinator starts coding work there unless the user names another.
- */
-function defaultCoderLine(label: string): string {
-  return `${label} is this app's default coder: start coding work on the coding worker that runs on ${label}, unless the user names another.`;
-}
-
 /**
  * The readiness rows in a generator's context, for a host's coordinator:
- * `uses: [harnessReadinessCapability(readiness)]`. Reads the kept rows, so a
- * turn starts no check of its own once the first read has run. The rows move
- * when something checks again: a Re-check, or a task start through `refusal`
- * on a harness not marked ready, which the guidance tells the coordinator to
- * try when the user says they have just signed in.
- *
- * @param defaultHarness The app's default coder, by harness id: named under
- *   the rows ({@link defaultCoderLine}), by its row's label. Omitted, or a
- *   harness with no row, names none.
+ * `uses: [harnessReadinessMixin(readiness)]`. Reads the kept rows; they
+ * move on a Re-check, or a task start through `refusal` on a harness not
+ * marked ready.
  */
-export function harnessReadinessCapability(readiness: HarnessReadinessRead, defaultHarness?: string) {
-  return defineCapability({
+export function harnessReadinessMixin(readiness: HarnessReadinessRead) {
+  return defineMixin({
     name: "harness-manager:readiness",
     presets: {
       context: {
-        context: [
-          async () => {
-            const entries = await readiness.read();
-            const label = entries.find((entry) => entry.harness === defaultHarness)?.label;
-            const named = label === undefined ? "" : `\n\n${defaultCoderLine(label)}`;
-            return { harnessReadiness: `${formatHarnessReadiness(entries)}${named}\n\n${READINESS_GUIDANCE}` };
-          },
-        ],
+        context: [async () => ({ harnessReadiness: `${formatHarnessReadiness(await readiness.read())}\n\n${READINESS_GUIDANCE}` })],
       },
       default: ["context"],
     },

@@ -2,7 +2,7 @@
  * A fresh app with a coordinator over agents, as a new app would write it.
  *
  * Everything here comes from the published packages and the team's files: no
- * kitchen-sink code, and no dispatcher or router of the app's own. The
+ * testbed code, and no dispatcher or router of the app's own. The
  * coordinator is a worker file (`flow: coordinator`, `routing: everyone`),
  * and the app registers Workforce's `coordinator` flow once, with the
  * built-in `agent` as the flow its delegates take posts on. The goal check
@@ -22,6 +22,7 @@
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
+import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { createMockModelResolver, mockGenerator } from "@flow-state-dev/testing";
 import {
   defineAgentWorkerFlow,
@@ -34,6 +35,7 @@ import {
   type WorkerRole,
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { workforceFolders } from "../../lib/index.mts";
 
 /**
  * `{ message: string }`, built off the contract's own `instructions` string so
@@ -73,7 +75,7 @@ export const REPLY_MARKER = "[reply:fresh-host]";
  */
 const ROUTE_MODEL = "vercel:typesafe-ai/jev";
 
-/** This app's own worker flow: takes a note when asked directly, and takes no posts. */
+/** A worker flow with a direct action and no task entry. */
 const defineNote = (installation: WorkerInstallation) =>
   defineFlow({
     kind: "note",
@@ -109,7 +111,7 @@ export interface FreshHost {
  * @param tree The workforce root to read.
  * @param seams The goal check's seams. An app passes nothing.
  */
-export async function startFreshHost(tree: string, seams: HostSeams = {}): Promise<FreshHost> {
+export async function startFreshHost(tree: string, seams: HostSeams = {}, sqliteFile?: string): Promise<FreshHost> {
   // Each flow is built on the installation the workforce kit hires.
   const workerFlows = {
     agent: workerFlow(
@@ -124,9 +126,9 @@ export async function startFreshHost(tree: string, seams: HostSeams = {}): Promi
   };
 
   const state = createFlowState({
-    kits: [workforce({ directory: tree })],
+    kits: [workforce()], folders: workforceFolders(tree),
     fill: { [workforce.slots.workerFlows]: workerFlows },
-    stores: { default: { primary: inMemoryStores() } },
+    stores: { default: { primary: sqliteFile === undefined ? inMemoryStores() : sqliteStores({ filename: sqliteFile }) } },
     // Who every request is, and the org its sessions bind to. Ignores the
     // request: one caller, and a body read would be caller-controlled identity.
     ...(seams.omitPrincipal === true ? {} : { resolvePrincipal: () => ({ userId: OWNER, orgId: ORG }) }),

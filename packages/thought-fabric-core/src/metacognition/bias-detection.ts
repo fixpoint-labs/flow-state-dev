@@ -4,7 +4,7 @@
  * This file defines the data contracts for the bias analyzer: the six bias
  * types it can detect, structured annotations, sycophancy scoring with
  * labeled thresholds, counter-argument generation, and the final output
- * schema that conforms to the Response Auditor's AnalyzerResult contract.
+ * schema.
  */
 
 import { z } from 'zod'
@@ -115,50 +115,11 @@ export const biasAnalyzerInputSchema = z.object({
 
 export type BiasAnalyzerInput = z.infer<typeof biasAnalyzerInputSchema>
 
-// ---------------------------------------------------------------------------
-// Analyzer result (conforms to FIX-307 AnalyzerResult contract)
-// ---------------------------------------------------------------------------
-
-/**
- * Generic AnalyzerResult contract from FIX-307 (Response Auditor pattern).
- *
- * Defined here as a forward declaration until FIX-307 ships its own
- * canonical schema. The bias analyzer output extends this base contract
- * with bias-specific fields.
- */
-export const analyzerResultSchema = z.object({
-  /** Unique identifier for this analyzer type. */
-  analyzerId: z.string(),
-  /** Domain category this analyzer belongs to. */
-  category: z.string(),
-  /** Overall severity of findings. */
-  severity: z.enum(['info', 'warning', 'critical']),
-  /** Composite score. Range [0, 1]. */
-  score: z.number().min(0).max(1),
-  /** Human-readable label for the score. */
-  label: z.string(),
-  /** Brief summary of findings. */
-  summary: z.string(),
-  /** Structured annotations (analyzer-specific detail). */
-  annotations: z.array(z.object({
-    type: z.string(),
-    content: z.string(),
-    confidence: z.number().min(0).max(1),
-    evidence: z.string().optional(),
-  })),
-  /** Suggested actions or improvements. */
-  suggestions: z.array(z.string()).optional(),
-  /** Arbitrary metadata for extensibility. */
-  metadata: z.record(z.unknown()).optional(),
-})
-
-export type AnalyzerResult = z.infer<typeof analyzerResultSchema>
-
 /**
  * Full output of the bias analyzer.
  *
- * Includes the AnalyzerResult base fields plus bias-specific detail:
- * per-type annotations, sycophancy scoring breakdown, and counter-arguments.
+ * Includes the analyzer's id, category, severity, score, label and summary,
+ * plus bias-specific detail: per-type annotations, sycophancy scoring breakdown, and counter-arguments.
  */
 export const biasAnalyzerOutputSchema = z.object({
   analyzerId: z.literal('bias-sycophancy'),

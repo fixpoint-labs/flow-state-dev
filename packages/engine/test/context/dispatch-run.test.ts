@@ -200,10 +200,10 @@ describe("adoption identity validation", () => {
     expect(result).toEqual({ adoptable: false, mismatch: "orgId" });
   });
 
-  it("treats null and undefined as the same absent value (BP-030)", () => {
-    // A store that nulls absent keys hands back `null` for `parentSessionId`;
-    // records written before the field existed read back `undefined`. Both mean
-    // the same thing, and a strict `!==` would refuse a genuine child.
+  it("treats null and undefined as the same absent value", () => {
+    // A store that nulls absent keys hands back `null` where another hands
+    // back `undefined`. Both mean the same thing, and a strict `!==` would
+    // refuse a genuine child.
     const nulled = { ...genuineChild, orgId: null as unknown as undefined };
     expect(evaluateAdoption(nulled, { ...expected, orgId: undefined })).toEqual({
       adoptable: true

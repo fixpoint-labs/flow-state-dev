@@ -73,7 +73,7 @@ epic taught; if the implementation exports them from elsewhere, reconcile the im
 > | `model` | model string or evaluation model instance | required | Which model answers. A string resolves through the same providers and gateways as a generator's. Intents, arrays and `selectModel` aren't accepted. |
 > | `questions` | map of `choice` / `score` / `boolean`, or `(input, ctx) => map` | required | The questions. Ids become the keys of `answers`. |
 > | `state` | `(input, ctx) => string \| array \| object` | the input | What the model evaluates. |
-> | `uses` | capability list | — | Resources, state and helpers. Capabilities don't supply an evaluator's model. |
+> | `uses` | mixin list | — | Resources, state and helpers. Mixins don't supply an evaluator's model. |
 >
 > Scope schemas, `resources`, and the [shared fields](#shared-fields) work the same as on a
 > handler. There is no `retry`: one call per run. When the call fails, the block fails like any
@@ -84,7 +84,7 @@ epic taught; if the implementation exports them from elsewhere, reconcile the im
 
 > ## Evaluation models
 >
-> An evaluator needs a model that supports evaluation, which is a separate capability from
+> An evaluator needs a model that supports evaluation, which is a separate mixin from
 > generating text. The AI SDK exposes it as `evaluationModel(...)` on providers that have it.
 >
 > Model strings resolve the way generator strings do. With the provider's package installed and

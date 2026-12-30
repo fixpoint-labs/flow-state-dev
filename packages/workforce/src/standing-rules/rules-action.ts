@@ -55,7 +55,7 @@ const answer = (list: StandingRules, line?: string): StandingRulesActionOutput =
 });
 
 /** The action's block. */
-export const standingRulesActionBlock = handler({
+const standingRulesActionBlock = handler({
   name: "standing-rules-action",
   inputSchema: standingRulesActionInputSchema,
   outputSchema: standingRulesActionOutputSchema,

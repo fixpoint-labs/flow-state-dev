@@ -86,6 +86,7 @@ function record(status: RequestRecord["status"]): RequestRecord {
     actionName: "run",
     source: "http",
     userId: "alice",
+    orgId: DEFAULT_ORG_ID,
     sessionId: "sess_alice",
     status,
     startedAtMs: 100,

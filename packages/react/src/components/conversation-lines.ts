@@ -19,8 +19,9 @@
  *
  * A tool call that wrote a line is that line, not a step: a `data` item keyed
  * by the logical id of the tool call it was written in (`key` is
- * `${requestId}:${path}`, its provenance's id without the attempt, whose last
- * path segment is `tool[name][callId]`) stands for that call, and the call's
+ * `${requestId}:${path}`, its provenance's id without the attempt, or the
+ * part of it up to the call's own segment when a block inside the call wrote
+ * it; that segment is `tool[name][callId]`) stands for that call, and the call's
  * `tool_output` draws no step. A data item that carries no such key leaves the
  * call a step.
  *
@@ -42,6 +43,8 @@ import type {
 } from "@flow-state-dev/core/items";
 import type { SuspensionStatus } from "@flow-state-dev/core/types";
 import { blockPathTool, extendBlockPath, parseBlockInstanceId } from "@flow-state-dev/contracts/block-instance-id";
+import { logicalIdOfInstance } from "@flow-state-dev/contracts/helpers/logical-id";
+import { CONVERSATIONAL_TYPES, TRACE_TYPES } from "@flow-state-dev/contracts/items/resolve-visibility";
 import type { RendererRegistry } from "../registry/block-renderers";
 
 /**
@@ -102,11 +105,6 @@ const CUT_OFF = new Set(["failed", "aborted"]);
 
 /** Item types that draw nothing: a record for the log or the model, never a line. */
 const NO_LINE = new Set(["state_change", "resource_change", "suspension_resume", "continuation"]);
-
-// Mirrors `@flow-state-dev/contracts/items/resolve-visibility` — inlined
-// because this package may only import types from core.
-const TRACE_TYPES = new Set(["block_trace", "router_decision", "state_snapshot"]);
-const CONVERSATIONAL_TYPES = new Set(["message", "reasoning", "tool_output"]);
 
 /**
  * Item types that a container renderer manages internally: plan state
@@ -186,8 +184,9 @@ function callsThatWroteLines(items: readonly OutputItem[]): (call: ToolOutputIte
   for (const item of items) {
     if (item.type !== "data") continue;
     const { key, provenance } = item as DataItem;
-    const parsed = key === undefined ? undefined : parseBlockInstanceId(provenance.blockInstanceId);
-    if (parsed !== undefined && `${parsed.requestId}:${parsed.path}` === key) written.add(key);
+    const own = key === undefined ? undefined : logicalIdOfInstance(provenance.blockInstanceId);
+    // Written by the call itself, or by a block the call runs inside it (a tool that is a sequencer).
+    if (key !== undefined && own !== undefined && (own === key || own.startsWith(`${key}/`))) written.add(key);
   }
   if (written.size === 0) return () => false;
   return (call) => {

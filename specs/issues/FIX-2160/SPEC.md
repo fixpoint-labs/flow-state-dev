@@ -157,13 +157,13 @@ of the user's, by id, checked before the row, and the coder answering a finished
 the epic wraps with `{ task }` reaching only a sender's own board.
 
 **[The debt](#whats-already-here-and-the-debt): up a little.** Adds a ledger lookup by id and one
-engine verb. If wrong: the engine verb becomes a session reader capabilities lean on for more than checks.
+engine verb. If wrong: the engine verb becomes a session reader mixins lean on for more than checks.
 
 1. **[D1](DECISIONS.md#d1) · The task ledger finds a row by id across conversations; the send reads its run link.**
    If wrong: an orchestration index nobody else uses.
 2. **[D2](DECISIONS.md#d2) · The server checks a `{ session }` with one new request-host read.**
    The one to weigh: it widens a seam its header calls closed. If wrong: a session reader any
-   capability can call.
+   mixin can call.
 3. **[D3](DECISIONS.md#d3) · A message to the coder's open task is refused `task_running`.** If
    wrong: workers can't ask a running coder anything by message.
 

@@ -3,14 +3,14 @@
  * The request-end seam: a framework package asks the runtime to
  * call it back once a request's work is over.
  *
- * "Over" is later than the action's return and later than `onFinished`. The
- * runtime drains the request's background work, runs `onFinished`, and then
- * drains what `onFinished` and `onErrored` started. A hook registered here runs
+ * "Over" is later than the action's return and later than `requestFinished`. The
+ * runtime drains the request's background work, runs `requestFinished`, and then
+ * drains what `actionErrored` and `requestFinished` fills started. A hook registered here runs
  * after that last drain, on every way a request can end: completed,
  * incomplete, failed, aborted, interrupted, and suspended. It is the one place
  * that can say "nothing this request started is still writing".
  *
- * Framework-facing, not a flow-author hook. A flow author's `onFinished` keeps
+ * Framework-facing, not a flow-author hook. A flow author's `requestFinished` keeps
  * running where it does, and a throw from it cannot skip a hook registered
  * here. The slot is a symbol key, as the dispatch seam's is, so no handler body
  * reaches it by name.
@@ -19,6 +19,7 @@
 import type { ModelUsageEntry } from "./flow";
 import type { HarnessBilling, HarnessRunSpend } from "./harness";
 import type { InternalBlockContext } from "./block";
+import type { ModelAccount } from "./model";
 
 /** How a request ended, as a request-end hook is told. */
 export type RequestEndStatus = "completed" | "incomplete" | "failed" | "aborted" | "interrupted" | "suspended";
@@ -51,6 +52,9 @@ export interface RequestEnding {
     readonly title?: string;
     readonly message?: string;
     readonly expiresAt?: number;
+    // FIX-3008.
+    /** The events that end it unanswered, when its call named some (`SuspendForUserOptions.closedBy`). */
+    readonly closedBy?: ReadonlyArray<{ readonly event: string; readonly key: string }>;
   };
   /** On `failed`: the request's error message, as its record carries it. */
   readonly error?: { readonly message: string };
@@ -104,6 +108,14 @@ export interface RequestSpend {
    * they were last reported (a run reported again moves to the end).
    */
   readonly harnessRuns: readonly HarnessRunSpend[];
+  // FIX-3430.
+  /**
+   * The part of `byModel` whose account is known, by model and account: a
+   * second reading of the same calls, never added to them. On what an ending
+   * hands on and what is pending; absent when no call named its account, and
+   * on a request's total.
+   */
+  readonly byAccount?: readonly RequestAccountSpend[];
 }
 
 /**
@@ -115,8 +127,8 @@ export interface RequestSpend {
  * A request with a hook still owed holds back its terminal status event until
  * its hooks have run, and then emits the status they leave it with, so a
  * stream client is told once: `failed` here, never `completed` first.
- * `onFinished` and the lifecycle seams run before the hooks (the hooks wait
- * for what `onFinished` starts), so they report the request's own end; the
+ * `requestFinished` and the lifecycle seams run before the hooks (the hooks wait
+ * for what `requestFinished` starts), so they report the request's own end; the
  * recorded status may then be failed by a request-end hook.
  */
 export interface RequestEndVerdict {
@@ -195,21 +207,18 @@ export interface RequestSpendSeam {
    * engine's seam names that run before it counts it.
    */
   reportHarnessRun(run: HarnessRunSpend): void;
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * What the request has spent since its last ending: the part its next
-   * ending hands on. Reads, never takes: the ending still hands it
-   * on. Optional, so a seam built before it keeps compiling.
+   * ending hands on. Reads, never takes: the ending still hands it on.
    */
-  pending?(): RequestSpend;
-  // BP-030.
+  pending(): RequestSpend;
   /**
    * Everything the request has spent across all its runs: every model call,
    * and every harness run, including those an earlier run's suspension or
-   * interruption already handed on. Reads, never takes. Optional, so a seam
-   * built before it keeps compiling.
+   * interruption already handed on. Reads, never takes.
    */
-  total?(): RequestSpend;
+  total(): RequestSpend;
 }
 
 // FIX-2288.
@@ -228,7 +237,7 @@ export interface RequestSpendSeam {
  */
 export function readRequestSpend(ctx: object): RequestSpend | undefined {
   const seam = (ctx as Pick<InternalBlockContext, typeof REQUEST_SPEND_SEAM>)[REQUEST_SPEND_SEAM];
-  return seam?.pending?.();
+  return seam?.pending();
 }
 
 /**
@@ -240,12 +249,22 @@ export function readRequestSpend(ctx: object): RequestSpend | undefined {
  *
  * Framework-facing, like {@link readRequestSpend}.
  *
- * @returns `undefined` when the context carries no spend ledger, or one built
- *   before it could read a total.
+ * @returns `undefined` when the context carries no spend ledger.
  */
 export function readRequestTotalSpend(ctx: object): RequestSpend | undefined {
   const seam = (ctx as Pick<InternalBlockContext, typeof REQUEST_SPEND_SEAM>)[REQUEST_SPEND_SEAM];
-  return seam?.total?.();
+  return seam?.total();
+}
+
+// FIX-3430.
+/** What a request's calls of one model spent on one account. */
+export interface RequestAccountSpend extends ModelAccount {
+  /** The model id, as `RequestSpend.byModel` keys it. */
+  model: string;
+  /** Prompt tokens. */
+  prompt: number;
+  /** Completion tokens. */
+  completion: number;
 }
 
 // FIX-2145, shared by FIX-2288.
@@ -329,4 +348,40 @@ export function requestSpendSources(spend: RequestSpend): RequestSpendSource[] {
     });
   }
   return sources;
+}
+
+// FIX-3430.
+/** One source of a request's spend, and the account it was paid from. */
+export interface RequestSpendAccountSource extends RequestSpendSource {
+  /** Who served a model's calls: its maker, or a gateway. `null` when that isn't known, and for a harness, which its `source` names. */
+  provider: string | null;
+  /** The last four characters of the key used, or `null` when none is known. */
+  key: string | null;
+}
+
+/**
+ * What a request spent, as {@link requestSpendSources} answers it with each
+ * source split by the account it was paid from. Summed over accounts it is
+ * the same: a model's tokens whose account isn't known keep a source of their
+ * own, and one model's `runs` are counted on the first of its sources only.
+ */
+export function requestSpendByAccount(spend: RequestSpend): RequestSpendAccountSource[] {
+  const models = requestSpendSources({ byModel: spend.byModel, harnessRuns: [] }).flatMap((source) => {
+    const accounts = (spend.byAccount ?? []).filter((entry) => entry.model === source.source);
+    const split: RequestSpendAccountSource[] = accounts.map((entry) => ({
+      ...source,
+      provider: entry.provider,
+      key: entry.key,
+      inputTokens: entry.prompt,
+      outputTokens: entry.completion
+    }));
+    const inputTokens = source.inputTokens - accounts.reduce((sum, entry) => sum + entry.prompt, 0);
+    const outputTokens = source.outputTokens - accounts.reduce((sum, entry) => sum + entry.completion, 0);
+    if (split.length === 0 || inputTokens > 0 || outputTokens > 0) split.push({ ...source, provider: null, key: null, inputTokens, outputTokens });
+    return split.map((entry, i) => (i === 0 ? entry : { ...entry, runs: 0 }));
+  });
+  const harnesses = spend.harnessRuns.flatMap((run) =>
+    requestSpendSources({ byModel: {}, harnessRuns: [run] }).map((source) => ({ ...source, provider: null, key: run.key ?? null }))
+  );
+  return [...models, ...harnesses];
 }

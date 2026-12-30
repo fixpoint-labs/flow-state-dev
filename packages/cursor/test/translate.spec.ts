@@ -159,7 +159,7 @@ describe("translateCursorMessage — what does NOT reach the stream", () => {
   });
 });
 
-describe("translateCursorMessage — drift (BP-030)", () => {
+describe("translateCursorMessage — drift", () => {
   it("an unrecognised message kind becomes a status note, not a failure", () => {
     const [event] = translateCursorMessage({ type: "hologram" } as CursorSdkMessage);
     expect(event).toEqual({

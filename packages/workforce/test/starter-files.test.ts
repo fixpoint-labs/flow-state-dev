@@ -4,7 +4,7 @@
  * worker on the built-in agent flow, and nothing else: no flow file.
  *
  * Graded on the app those files make: copied into an empty app, the kit
- * starts on them, every file claimed, and the roster view lists the worker
+ * starts on them, every file read, and the roster view lists the worker
  * on `agent` for a user with no session.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -37,7 +37,7 @@ function starterItem(): RegistryItem {
 }
 
 describe("workforce's starter files", () => {
-  it("copied into an empty app, start the kit with one worker on the agent flow, every file claimed", async () => {
+  it("copied into an empty app, start the kit with one worker on the agent flow, every file read", async () => {
     const item = starterItem();
     const files = item.files ?? [];
     expect(files.map((file) => file.target).sort()).toEqual(["workforce/teams/team/TEAM.md", "workforce/teams/team/workers/assistant/WORKER.md"]);
@@ -49,7 +49,8 @@ describe("workforce's starter files", () => {
       writeFileSync(join(app, file.target), readFileSync(join(uiPackage, file.path)));
     }
     const state = createFlowState({
-      kits: [workforce({ directory: join(app, "workforce") })],
+      kits: [workforce()],
+      folders: { scopes: [{ path: app, scope: "folder" }], trusted: (root: string) => root === app },
       stores: { default: { primary: inMemoryStores() } },
       resolvePrincipal: (context: any) => {
         const user = context.request?.headers.get("x-user");
@@ -58,6 +59,7 @@ describe("workforce's starter files", () => {
     } as never);
     states.push(state);
     await state.ready();
+    expect((await state.getRuntime()).installReport.skipped).toEqual([]);
     const inProcess = createInProcessFetch(state);
     const client = createClient({
       userId: "ada",

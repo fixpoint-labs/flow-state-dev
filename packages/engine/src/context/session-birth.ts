@@ -24,9 +24,6 @@
  * - **Reclaiming**. A record coming into existence starts a new
  *   resource-state incarnation, and the previous one's tombstones go with it
  *   ({@link purgeStaleResourceState}).
- * - **Classifying.** The kind of the principal that created the session
- *   (`SessionRecord.principalKind`), written once here so every later run in
- *   it is fenced the same way (`principal.ts`).
  * - **Checking.** The session's initial state, parsed through the flow's
  *   `stateSchema` (on a flow that binds its sessions, a state the schema
  *   refuses is refused; see {@link parseInitialSessionState}), the
@@ -46,12 +43,13 @@ import type {
   SessionCreatePath,
   SessionCreatePrincipal
 } from "@flow-state-dev/core/types";
-import { matchesPattern, resolveCollectionKey } from "@flow-state-dev/core/types";
+import { isProjectedResourceCollection, matchesPattern, resolveCollectionKey } from "@flow-state-dev/core/types";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
 import { generateId } from "../utils/generate-id";
 import { sessionBlobOwner } from "../blobs/attachments";
-import { findResourceConfig, isCollectionConfig, isProjectedResourceCollection } from "../resources/internal";
+import { findResourceConfig, isCollectionConfig } from "../resources/internal";
 import { ownerKeyAdmits } from "../resources/owner-private";
+import { resourceContentWriter } from "../resources/resource-content";
 import {
   resolveResourceIsolation,
   resolveResourceScopeId,
@@ -60,7 +58,6 @@ import {
 import { toBareState } from "../stores/resource-state-views";
 import { deepEqual, getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
 import { scopeStateSchema } from "./scope-state-defaults";
-import { principalKindOf, type PrincipalKind } from "./principal";
 
 // FIX-1000; FIX-1068.
 /**
@@ -172,7 +169,7 @@ export type BirthFlow = Pick<FlowInstance, "kind" | "id" | "session" | "resource
 };
 
 /** The stores a session's birth touches. */
-export type SessionBirthStores = Pick<StoreRegistry, "session" | "resourceState" | "blobs">;
+export type SessionBirthStores = Pick<StoreRegistry, "session" | "resourceState" | "content" | "blobs">;
 
 /**
  * Thrown when a create is refused: the flow's create check said no, the
@@ -214,13 +211,6 @@ export type SessionCreateRequest = {
    */
   fromCaller: boolean;
   via: SessionCreatePath;
-  // FIX-2942; BP-031.
-  /**
-   * The kind of the principal creating the session: the run's, as its door
-   * set it. Written on the record as `principalKind`, after the caller's
-   * seed, so no request input can set it. Absent → a machine's (fail closed).
-   */
-  principalKind?: PrincipalKind;
 };
 
 /**
@@ -429,10 +419,17 @@ export async function birthSession(
     state,
     lineageId: seed.lineageId ?? generateId("lin"),
     // After the seed, so no record a caller shaped can set it.
-    principalKind: principalKindOf(request.principalKind)
+    incarnationToken: generateId("inc")
   };
   const created = await stores.session.set(storageKey, record, "absent");
-  if (created.ok) return { born: true, record };
+  if (created.ok) {
+    // FIX-367. A file a run of the dead session saved after its delete. No read
+    // answers with one (its reference carries the dead session's token), so
+    // this only frees the space: after the create, which proves whose the
+    // others are, and never a reason to refuse a session that exists.
+    await resourceContentWriter(stores).dropEarlierSessionFiles(storageKey, record.incarnationToken!).catch(() => undefined);
+    return { born: true, record };
+  }
   return { born: false, raced: true, record: created.conflict.currentValue };
 }
 

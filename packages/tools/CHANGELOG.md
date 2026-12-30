@@ -1,5 +1,231 @@
 # @flow-state-dev/tools
 
+## 0.5.0
+
+### Minor Changes
+
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+### Patch Changes
+
+- ebbfe5f: Core and tools now depend on AI SDK 7.1 (`ai@^7.1.16`), and the evaluator calls `experimental_decide` (FIX-3363).
+
+  - **AI SDK 7.1.** When a generator streams and the stream reports a retryable provider error before any output, such as an OpenAI overload event, the call is now retried under the SDK's `maxRetries`. Evaluators still make one attempt, with no retry.
+  - **`EvaluationModel.supportedQuestionTypes` is `readonly string[]`.** A current TypeSafe AI decision model also lists `box` questions, and passing it as an evaluator's `model` failed to type-check. The evaluator still asks only choice, score and boolean questions, and `EvaluationQuestionType` now comes from `@flow-state-dev/core/types` only, not the package root.
+
+  Docs: none. The evaluator reference names no SDK call.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [044eadf]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/workspace@0.7.0
+
+## 0.4.0
+
+### Minor Changes
+
+- 28e37c7: `createBashBlocks()` now runs in the just-bash emulator when no `provider` is given, the same default as `createBashCapability()` and `createBashTool()` (FIX-2818).
+
+  - **Breaking: the host shell is an explicit choice.** It was the default. A caller that relied on it passes `provider: { type: "local" }`. There is no alias for the old default.
+  - **Install `just-bash` to run commands on the default.** It is an optional peer dependency of `@flow-state-dev/tools`. Without it, the default sandbox still reads and writes files but refuses commands, with `install just-bash for full bash support` on stderr. That is the same fallback `createBashCapability()` and `createBashTool()` already have.
+
+  Docs: apps/docs/docs/reference/tools.md (the "Default provider" column for `createBashBlocks` reads `just-bash`, not `local`).
+
+- 990ebc5: Where a bash scope keeps its files, and how a projection is opened and flushed, are each written once, in `@flow-state-dev/workspace` (FIX-2935).
+
+  - **New in `@flow-state-dev/workspace`:** `scopeFolder(root, scope, principal)`, the folder one scope instance keeps its files in (`root/.fsdev/workspaces/<scope>/…`). The bash tools use it, and every existing bash folder resolves to the same path as before.
+  - **New:** `projectionSession({ place, mounts })` opens a projection, hydrates it, and flushes it back. A place that could not be read settles as `{ readable: false, error }`; a store failure rejects. Bash and the Claude Code workspace use it.
+  - **New:** `encodeSegment` and `tenantSegment` (the harness checkout encoder, unchanged), `readableSegment`, and `segmentDigest` (the 12-hex digest in a bash folder and MOAT run name) are exported from `@flow-state-dev/workspace`. `@flow-state-dev/harness-manager/checkout` still exports the first two.
+  - **Breaking:** `FileEntryState` is removed from `@flow-state-dev/tools` and `@flow-state-dev/tools/bash`. Use `ProjectedEntryState` from `@flow-state-dev/workspace`; it is the same shape. No alias.
+
+  Docs: packages/workspace/README.md (`scopeFolder`, `projectionSession`) · packages/tools/README.md and apps/docs/docs/tools/bash.md (`FileEntryState` becomes `ProjectedEntryState` from workspace)
+
+- dc01275: The `fetch` and `crawl` tools take an `allowedHosts` option (FIX-2747).
+
+  - `fetch({ allowedHosts: ["docs.example.com"] })` and `crawl({ allowedHosts })` limit the tool to those hostnames. The list is checked on the URL the model asks for and on every redirect hop, so an allowed site can no longer redirect the tool to any other public host. Hosts match exactly: `example.com` does not allow `www.example.com`.
+  - A refusal is `fetch_blocked_url` (not retryable), and its message names the host and the hop: the starting URL or `redirect hop <n>`. A crawl skips a refused page.
+  - Only the built-in provider can check redirect hops, so setting `allowedHosts` selects it even when a Firecrawl or Jina key is set, and naming a hosted provider with `allowedHosts` throws.
+  - Unset, nothing changes.
+
+  Docs: apps/docs/docs/reference/tools.md (fetch and crawl config tables gain `allowedHosts`; the fetch network section says the list is checked on every hop and selects the built-in provider).
+
+- df074bb: The built-in `fetch` and `crawl` tools are bounded (FIX-2821).
+
+  - **Breaking: the app's crawl limits are ceilings.** `crawl({ maxPages, maxDepth })` now sets the most one crawl may visit (default 20 pages, depth 2). The model can ask for less in the tool call, never more. Before, the input schema filled in 20 and 2 and the config values were never used, so a model (or a crawled page steering it) could ask for any number. The tool input's `maxPages` and `maxDepth` are now optional, with no default, so the crawl tool's input JSON schema no longer has `default` on either field and `CrawlInput` types them as optional.
+  - **Time limit.** A built-in fetch, and each page a built-in crawl reads, has 30 seconds for every redirect hop and the body together. Running out throws `fetch_transport_error` with `errorType: "timeout"` (retryable). Cancelling the run aborts the request (`errorType: "abort"`) and ends a crawl.
+  - **Size limit.** A body is streamed and cut off past 5 MiB. The fetch tool throws the new `fetch_response_too_large` code, `errorType: "too_large"`, not retryable. A crawl skips that page. A non-2xx response keeps its `fetch_http_error` and retry choice even when its body is too large to read; only the body excerpt is dropped. A crawl does not read the body of a page it skips for its status or content type.
+  - **DNS rebinding is closed.** A hostname is resolved once, when the socket connects, and refused unless every address is public; the connection uses that answer. A name that answers public to one lookup and private to the next can no longer reach a private address. The refusal is `fetch_blocked_url`, as before.
+  - `FetchProviderAdapter` and `CrawlProviderAdapter` options gain an optional `signal`.
+
+  Docs: apps/docs/docs/reference/tools.md (fetch: the rebinding caveat goes, add the time and size limits and the `too_large` row; crawl: `maxPages`/`maxDepth` are ceilings set in config, drop the "config values never apply" note) and apps/docs/docs/reference/errors.md (list `fetch_response_too_large`).
+
+- 3cc2bc2: A host sets how far a coding run reaches once, on the place, and every harness and bash provider holds it with its own limit or runs nothing (FIX-2997).
+
+  - **The levels.** `HarnessAccess` is `"read-only" | "contained" | "full"`. `contained` writes only inside the place; `read-only` changes nothing; `full` is unfenced. No level set means no level fed: each harness keeps the options it had. `narrowestAccess(place, ...asks)` composes a run's level: asks only narrow, and an ask of `full` narrows nothing, so only the place names `full`.
+  - **Breaking:** `HarnessBlock.enforcesReadOnly` is replaced by `enforcesAccess: readonly HarnessAccess[]`, the levels a harness holds with its vendor's own limit, with no alias. A host checks `enforcesAccess.includes(level)`; a level not listed gets no run. Claude Code and Codex list all three; Cursor lists `read-only` and `full`.
+  - **The place carries the level.** `@flow-state-dev/workspace`: `PlaceRequest.access`, and `localWorkspaceHost({ access })` / `localRepoWorkspaceHost({ access })` as the host's default. `WorkspacePlace.access` records it (`null` when unset; a place recorded before reads as unset). `WorkspacePlace.repo.gitDir` records the git directory the worktree was made with.
+  - **The host commits a contained turn.** `commitTurn(place, { message })` (options `CommitTurnOptions`, result `TurnCommit`) commits a turn's changes as one commit, with git's own ignore rules, pinned to the recorded git directory, with no hook, filter, fsmonitor or signing program from the shared clone's config. It never looks inside a submodule, so a run's changes in one are not committed, and runs no filter, whatever scope configured it (a Git LFS file is committed as it is). When the host's git names no author, the commit is authored `fsdev host <host@fsdev.invalid>`. It refuses (`WorkspaceRefusedError`) a worktree whose `.git` file was pointed elsewhere, a place with no git directory recorded, and a git older than 2.31.
+  - **Each harness maps the level in one place.**
+    - Claude Code: `contained` is its containment sandbox on the working directory, required (`failIfUnavailable`), with no setting sources, no worktree tools, and a check that refuses a file tool's write outside the directory (the file tools run outside the sandbox, and the check runs when the tool is called, so a shell command that swaps a folder for a link out of the place in between can still make a file tool write outside; MCP servers the host hands the run are the host's own code, outside the sandbox); `full` runs with no sandbox. `createClaudeCodeWorkspaceCapability`'s `contain` option is replaced by `access` (default `contained`). `claudeCodeContainmentSandbox` is no longer exported: set `access: "contained"` instead.
+    - Codex: `contained` is `workspace-write` with no approval prompts, no additional directories, and `/tmp` and `$TMPDIR` left out of what it may write; `full` is `danger-full-access`, no prompts. A custom `resolveCodexClient` is handed the level's client config as its second argument and must build its client with `createDefaultResolveCodexClient(options)(ctx, config)`, which lays the level's keys after the host's `configOverrides` too; a contained run on a client built any other way is refused before its thread starts.
+    - Cursor holds `read-only` and `full` only (`enforcesAccess: ["read-only", "full"]`). Its sandbox keeps the shell inside the place, but its file tool still writes under `/tmp`, and the SDK offers no hook before an edit to refuse one, so a contained place gets no Cursor run and the task settles with a note naming the level and Cursor; a run fed `contained` directly fails before it starts. `full` turns the sandbox off.
+    - Each harness value (`claudeCodeHarness`, `codexHarness`, `cursorHarness`) takes `access`, its own level, which narrows every run and never widens one.
+  - **The harness manager** feeds each turn the narrowest of the place's level, the harness value's own and the turn's ask, and settles a task its harness can't hold with a note naming the level and the harness. Under `contained` it commits the turn's changes with `commitTurn` before reading the run's commits, and the run's brief says the host commits. Under FIX-2900's rule, a turn on a place that sets no level is now fed nothing rather than `full`. A harness session's turn is fed its place's level (`HarnessSessionProvisioned.access`), and a session attached to another's worktree is fed the owner's (return `{ worktree, access }` from `HarnessSessionWorkspace.attach`, typed `HarnessSessionAttached`).
+  - **Bash.** `createBashCapability({ access })` and `createBashBlocks({ access })`. The just-bash emulator holds every level: under `read-only` no command or write changes anything, under `contained` nothing outside the workspace folder changes, a symlink out of it included. The host shell holds only `full`. MOAT, Vercel and Upstash hold `contained`, not `read-only`; a custom sandbox holds only `full`. A level the provider can't hold refuses every call with the reason. `BASH_ACCESS` lists what each provider holds.
+  - `contained` is not a secrets boundary: a contained run still reads what its OS user can read, and keeps its vendor's network default.
+
+  Docs: apps/docs/docs/reference/harness-runs.md (access as a property of the place, one table of what each harness does at each level, the host's commit under `contained`, and that `contained` is not a secrets boundary), apps/docs/docs/catalog/tools/bash.md (the levels each provider holds), and packages/core/README.md, packages/workspace/README.md, packages/tools/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md.
+
+- c6f5a95: - **The `upstash` bash provider and the `UpstashBoxClient` type are removed.** It was a placeholder that always threw `Upstash Box adapter is not yet implemented.` Use `vercel`, `moat`, `just-bash`, `local`, or a `custom` sandbox (FIX-3099).
+
+### Patch Changes
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- 8bbf0d1: The bash tool no longer mounts collections it cannot project (FIX-3099). A read-through projected collection made the run fail before its first command, and a collection with a parameterized pattern (`notes/[id]/body`) was mounted at the folder before its first parameter while nothing written there was saved. Both are now skipped, as the Claude Code workspace already skipped them, and the bash capability's prompt no longer lists them. `createBashTool` warns, naming the collection.
+- 302364e: Bash workspace folders and MOAT run names no longer collide for ids that differ only in lone UTF-16 surrogates (FIX-2939). Ids like `"\ud800"`, `"\udfff"` and `"�"` used to resolve to one folder, so a caller who controlled a user, org, tenant or session id could share another principal's files. Each now gets its own folder and container.
+
+  Ids that are valid Unicode, which is every ordinary id, keep the exact folder and run name they had, so existing workspaces stay where they are. The rare id with a lone surrogate gets a new, empty folder; its old folder was shared and is left untouched on disk.
+
+  Docs: none (no public API changes)
+
+- dbab225: A `run`-scoped local bash workspace is now removed when its request ends (FIX-1287). Before, every request left its folder under `.fsdev/workspaces/run/` for good.
+
+  - The folder goes once the request's background work has drained, on every way a request ends except `suspended`: a parked request keeps its folder for its resume. A request stopped while it is parked never resumes, so its folder stays; delete it by hand.
+  - `session`, `user` and `org` workspaces, and a `cwd` you name, are never removed.
+  - On start, the bash tool removes the `run` folders of requests whose process died before they ended. It finds them through a ledger at `.fsdev/workspaces/run-ledger/` and a lease beside each folder, never by listing `run/`, so a live request's folder in another process (another tenant's included) is left alone. Folders written before this version have no ledger entry and are not removed; delete them by hand.
+
+- 7b0cc61: `search()` now honours `maxResults` and `topic` from its config (FIX-3099).
+
+  - **`SearchConfig.maxResults` and `SearchConfig.topic` are the tool's input defaults.** They were declared and never read: the tool always asked the provider for 5 results on the `general` topic unless the model said otherwise. They now default the tool's `maxResults` and `topic` inputs, so `search({ maxResults: 10, topic: "news" })` searches news for 10 results when the model leaves them out. A value the model passes still wins.
+
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [59e8192]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [990ebc5]
+- Updated dependencies [bad8114]
+- Updated dependencies [a31b3ec]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [8ddda9c]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [9937129]
+- Updated dependencies [3a21218]
+- Updated dependencies [73b98c3]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [fad1db5]
+- Updated dependencies [0103b70]
+- Updated dependencies [d75ab56]
+- Updated dependencies [a763ebb]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [bb38c77]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [c8a703f]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [a29ccea]
+- Updated dependencies [2df01e0]
+- Updated dependencies [74392c1]
+- Updated dependencies [3da55a3]
+- Updated dependencies [f876503]
+- Updated dependencies [e84541a]
+- Updated dependencies [d714b9f]
+- Updated dependencies [538a19f]
+- Updated dependencies [cd1678c]
+- Updated dependencies [e4575bc]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a70d2e]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [923f1f6]
+- Updated dependencies [9930b5e]
+- Updated dependencies [a8c9519]
+- Updated dependencies [83a3f9d]
+- Updated dependencies [096f58d]
+- Updated dependencies [e2837fe]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/workspace@0.6.0
+
 ## 0.3.0
 
 ### Minor Changes

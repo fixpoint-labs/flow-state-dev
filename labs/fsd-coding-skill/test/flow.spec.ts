@@ -256,6 +256,13 @@ describe("fsd-coding flow wiring — Claude", () => {
 
     expect(result.status).toBe("completed");
     expect(scripted.rec.cwd).toEqual([claudeCwd]);
+    // FIX-2997: contained, so the run writes only its cwd, under a sandbox it may not run without.
+    expect(scripted.rec.options[0]?.sandbox).toMatchObject({
+      enabled: true,
+      failIfUnavailable: true,
+      filesystem: { allowWrite: [claudeCwd] },
+    });
+    expect(scripted.rec.options[0]?.settingSources).toEqual([]);
     expect(scripted.rec.resume).toEqual([undefined]);
     expect(scripted.rec.prompts[0]).toContain(DOOR_PREFIX.implement);
     expect(scripted.rec.prompts[0]).toContain("add a smoke test");

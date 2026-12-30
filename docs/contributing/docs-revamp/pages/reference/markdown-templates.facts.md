@@ -66,7 +66,7 @@ Three top-level variables (`pf:358-362`, `pf:95-101`). **[test]** `pft:130,167`.
 | Variable | What it is | Source |
 | --- | --- | --- |
 | `input` | The generator's typed input, the same value a TypeScript `prompt` function receives. | `pf:97-98`, `ma:179-181`. `[doc]` `gp:64`. |
-| `ctx` | The block context. `ctx.request`, `ctx.session`, `ctx.user` each have `.state`; `ctx.resources.<name>`; `ctx.cap.<name>`. | `packages/core/src/types/block.ts:352-354,411,479`. `[doc]` `gp:65`. **[test]** `pft:151` (`ctx` state in a conditional). |
+| `ctx` | The block context. `ctx.request`, `ctx.session`, `ctx.user` each have `.state`; `ctx.resources.<name>`; `ctx.fns.<name>`. | `packages/core/src/types/block.ts:352-354,411,479`. `[doc]` `gp:65`. **[test]** `pft:151` (`ctx` state in a conditional). |
 | `config` | The resolved generator configuration, read-only. | `pf:75-93`, `gen:3111-3123`, `ma:177-181`. |
 
 - Async accessors work in a template, because rendering is asynchronous (`pf:357-364`, `engine.render`). `[doc]` `gp:65`. **[source]**
@@ -77,7 +77,7 @@ Three top-level variables (`pf:358-362`, `pf:95-101`). **[test]** `pft:130,167`.
 
 | Field | Meaning |
 | --- | --- |
-| `config.context` | The aggregated context map, `Record<string, string>`, keyed by XML tag name. It is built from the generator's `context:` slot plus every capability contribution, after normalisation (`ma:177-180`; `pf:79-81`). |
+| `config.context` | The aggregated context map, `Record<string, string>`, keyed by XML tag name. It is built from the generator's `context:` slot plus every mixin contribution, after normalisation (`ma:177-180`; `pf:79-81`). |
 | `config.model` | Resolved concrete model id. |
 | `config.intent` | The intent string, taken from the file's frontmatter `intent` (`gen:3113`). |
 | `config.tools` | Resolved tool names (`gen:3114`). |
@@ -101,8 +101,8 @@ Three top-level variables (`pf:358-362`, `pf:95-101`). **[test]** `pft:130,167`.
 
 - Without a `<context>` section, the framework appends the aggregated context as XML tags after the rendered `<system>`, separated by a blank line (`ma:193-195,203-206`). **[test]** `gpt:47`. A template may read `config.context` inside `<system>` without changing that append. `[doc]` `gp:100`.
 - With a `<context>` section, the default append is suppressed. The rendered section is wrapped as `<context>\n...\n</context>` and takes the append's place (`ma:186-188`). **[test]** `gpt:67`.
-- A key the `<context>` section does not render is dropped. The section reorders and prunes the computed map; it adds nothing (`ma:186-188`). **[test]** `gpt:89` (capability-contributed keys dropped). `[doc]` `gp:105-106`.
-- Context entries are still declared on the generator's `context:` slot and by capabilities; the template only positions them (`ma:177-180`, `gen:3124`). **[source]**
+- A key the `<context>` section does not render is dropped. The section reorders and prunes the computed map; it adds nothing (`ma:186-188`). **[test]** `gpt:89` (mixin-contributed keys dropped). `[doc]` `gp:105-106`.
+- Context entries are still declared on the generator's `context:` slot and by mixins; the template only positions them (`ma:177-180`, `gen:3124`). **[source]**
 - The `<context>` section renders leniently (see the lookup, section 6). **[test]** `pft:343`.
 
 ## 6. Lookup: What happens when a variable is missing?

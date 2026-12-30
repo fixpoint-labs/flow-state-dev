@@ -4,11 +4,11 @@
  * Per-server connection errors are isolated so one failed server does not
  * prevent others from loading.
  *
- * FSD's one MCP client: a generator's tools (`createMcpCapability`) and the
+ * FSD's one MCP client: a generator's tools (`createMcpMixin`) and the
  * tools relayed to a coding run (`callTool` + the catalog's `jsonSchema`)
  * both go through it.
  */
-import { handler } from "@flow-state-dev/core";
+import { FlowError, handler, type utility } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { z } from "zod";
 import { MCP_TOOL_META, type MCPToolMeta, type AiSdkMcpTool } from "./types";
@@ -22,6 +22,11 @@ import type {
   MCPManager,
   MCPServerConfig,
 } from "./types";
+import { errorText, withDeadline } from "@flow-state-dev/core/helpers";
+import { withMcpWarning } from "../outside-text";
+
+/** A server's limit when its config sets none: the MCP TypeScript SDK's own request default. */
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 type ServerEntry = {
   config: MCPServerConfig;
@@ -43,7 +48,7 @@ const passthroughSchema = z.record(z.unknown());
  *   1. `inputSchema` is overridden with the MCP tool's native AI-SDK
  *      `jsonSchema()` wrapper (when provided) so the AI SDK can consume it
  *      directly without our passthrough Zod schema being in the way.
- *   2. The `MCP_TOOL_META` symbol-keyed marker is attached so capability-level
+ *   2. The `MCP_TOOL_META` symbol-keyed marker is attached so mixin-level
  *      filters can identify MCP-origin tools without parsing tool names.
  *      This marker is invisible to the rest of the framework.
  *
@@ -54,6 +59,8 @@ function mcpToolToHandler(
   serverName: string,
   originalName: string,
   mcpTool: AiSdkMcpTool,
+  outsideText: utility.OutsideTextCheck | undefined,
+  config: MCPServerConfig,
 ): GeneratorTool {
   const namespacedName = `mcp__${serverName}__${originalName}`;
 
@@ -61,7 +68,7 @@ function mcpToolToHandler(
     name: namespacedName,
     description: mcpTool.description ?? `Tool from MCP server: ${serverName}`,
     inputSchema: passthroughSchema,
-    execute: async (input: Record<string, unknown>) => {
+    execute: async (input: Record<string, unknown>, ctx) => {
       if (!mcpTool.execute) {
         // Deliberate soft-fail: surface the configuration issue to the model as a
         // tool result rather than throwing. A missing `execute` is an MCP server
@@ -70,7 +77,9 @@ function mcpToolToHandler(
           error: `Tool ${originalName} on server ${serverName} does not support execution.`,
         };
       }
-      return mcpTool.execute(input);
+      // A person's stop goes to the server's client, which cancels the request.
+      const execute = mcpTool.execute;
+      return withMcpWarning(outsideText, ctx, namespacedName, async () => execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal }), (message) => withoutConnection(message, config));
     },
   });
 
@@ -131,6 +140,11 @@ function withoutHeaderValues(message: string, config: MCPServerConfig): string {
   return redactSecrets(message, secrets);
 }
 
+/** A failed call's message as the outside-text check may read it: without the server's address or its header values. */
+function withoutConnection(message: string, config: MCPServerConfig): string {
+  return redactSecrets(withoutHeaderValues(message, config), [config.transport.url]);
+}
+
 async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> {
   const { createMCPClient } = await import("@ai-sdk/mcp");
   return createMCPClient({
@@ -142,8 +156,41 @@ async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> 
   }) as unknown as MCPClient;
 }
 
+/**
+ * Each tool's `execute`, bounded once by the server's limit, so an agent's tool
+ * block and `callTool` share one path: the caller's `abortSignal` joined with
+ * the deadline goes to the server's client, which cancels the request when it
+ * aborts.
+ */
+function bounded(config: MCPServerConfig, tools: Record<string, AiSdkMcpTool>): Record<string, AiSdkMcpTool> {
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return Object.fromEntries(
+    Object.entries(tools).map(([originalName, tool]) => {
+      const execute = tool.execute;
+      if (execute === undefined) return [originalName, tool];
+      return [
+        originalName,
+        {
+          ...tool,
+          execute: (args: unknown, options?: { abortSignal?: AbortSignal }) =>
+            withDeadline(
+              (signal) => execute(args, signal === undefined ? (options ?? {}) : { ...options, abortSignal: signal }),
+              {
+                signal: options?.abortSignal,
+                timeoutMs,
+                label: `tool "mcp__${config.name}__${originalName}"`,
+                // The server may already have acted on the call: whether to try again is the model's call.
+                onTimeout: (message) => new FlowError(message, { code: "mcp_timeout", retryable: false }),
+              },
+            ),
+        },
+      ];
+    }),
+  );
+}
+
 export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
-  const { servers, _createClient = defaultCreateClient } = options;
+  const { servers, outsideText, _createClient = defaultCreateClient } = options;
   const entries: ServerEntry[] = servers.map((config) => ({
     config,
     status: "pending",
@@ -153,13 +200,38 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
   }));
   let loadPromise: Promise<GeneratorTool[]> | null = null;
 
+  /**
+   * Connect and list the server's tools within its limit. A client that
+   * arrives after the limit, or whose listing passed it, is closed rather
+   * than left open.
+   */
+  async function open(config: MCPServerConfig): Promise<{ client: MCPClient; tools: Record<string, AiSdkMcpTool> }> {
+    return withDeadline(
+      async (signal) => {
+        const client = await _createClient(config);
+        const closeIfLate = () => void client.close().catch(() => {});
+        if (signal?.aborted === true) {
+          closeIfLate();
+          throw signal.reason;
+        }
+        signal?.addEventListener("abort", closeIfLate, { once: true });
+        try {
+          return { client, tools: await client.tools() };
+        } finally {
+          signal?.removeEventListener("abort", closeIfLate);
+        }
+      },
+      { timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: `MCP server "${config.name}"` },
+    );
+  }
+
   async function connect(entry: ServerEntry): Promise<void> {
-    const client = await _createClient(entry.config);
-    const mcpTools = await client.tools();
+    const { client, tools } = await open(entry.config);
+    const mcpTools = bounded(entry.config, tools);
     const handlers: GeneratorTool[] = [];
     const catalog: MCPCatalogTool[] = [];
     for (const [originalName, mcpTool] of Object.entries(mcpTools)) {
-      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool));
+      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool, outsideText, entry.config));
       catalog.push({
         name: `mcp__${entry.config.name}__${originalName}`,
         originalName,
@@ -181,7 +253,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         try {
           await connect(entry);
         } catch (err) {
-          const message = withoutHeaderValues(err instanceof Error ? err.message : String(err), entry.config);
+          const message = withoutHeaderValues(errorText(err), entry.config);
           entry.status = "errored";
           entry.error = message;
           console.warn(`[mcp] Failed to connect to "${entry.config.name}": ${message}`);
@@ -233,9 +305,11 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         if (!name.startsWith(prefix)) continue;
         const tool = entry.clientTools[name.slice(prefix.length)];
         if (tool === undefined) continue;
-        if (!tool.execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
+        const { execute } = tool;
+        if (!execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
         options.signal?.throwIfAborted();
-        return tool.execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        const call = async () => execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        return options.ctx === undefined ? call() : withMcpWarning(outsideText, options.ctx, name, call, (message) => withoutConnection(message, entry.config));
       }
       throw new Error(`No connected MCP server has a tool named ${name}.`);
     },

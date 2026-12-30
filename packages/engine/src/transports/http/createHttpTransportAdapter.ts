@@ -15,7 +15,7 @@ import type {
   TransportBindings,
   TransportRoute
 } from "../types";
-import { decodePathSegments, type ParsedFlowRoute } from "../../routes/parseFlowRoute";
+import { decodePathSegments } from "../../routes/parseFlowRoute";
 
 /** Stable provenance identifier for the built-in HTTP transport. */
 export const HTTP_TRANSPORT_SOURCE = "http";
@@ -99,7 +99,3 @@ function pathFromContextOrUrl(
   if (!url.pathname.startsWith(prefix)) return [];
   return decodePathSegments(url.pathname.slice(prefix.length));
 }
-
-// Silence unused-symbol typecheck on optional re-import for tooling that
-// strips unused type-only imports.
-export type { ParsedFlowRoute };

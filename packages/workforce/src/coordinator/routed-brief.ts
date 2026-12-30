@@ -5,17 +5,14 @@
  *
  * A routed task is an ordinary task on the conversation's board with three
  * settings (`session: "ongoing"`, `resultTo: "conversation"`, one attempt),
- * worked on the delegate's `work` entry. Its brief rides the task's
+ * worked on the delegate's `onTaskReceived` entry. Its brief rides the task's
  * server-written payload (`Task.sealed`), written only by the coordinator's
  * filing step: the message as written, who wrote it, the coordinator, the
  * conversation's recent lines, and the message and round it was routed in.
  * No caller and no model writes it, so a delegate reads the words its user
  * wrote, never a paraphrase (kept).
  *
- * A post row stored by an older version carries the same fields in its payload,
- * so its brief reads the same way (the task map reads the rest of the row).
- *
- * **The lines.** The `work` entry notes a brief's lines for its request
+ * **The lines.** The `onTaskReceived` entry notes a brief's lines for its request
  * ({@link noteRoutedLines}), and {@link routedTaskHistory} hands them to the
  * turn's model as one user-role message just before the message, on that turn
  * only. They are data from the conversation, never system text, so a line
@@ -65,8 +62,7 @@ export function routedBriefOf(task: { readonly sealed?: Readonly<Record<string, 
 /**
  * Whether a routed task was filed by the judgment turn's own `createTask`
  * (its brief names the call), so that turn is its filer and hears its failure.
- * A policy's filing, and a post row stored by an older version, name
- * none.
+ * A policy's filing names none.
  */
 export function filedByTurn(brief: RoutedBrief | undefined): boolean {
   return brief?.call !== undefined;
@@ -85,8 +81,8 @@ function said(brief: RoutedBrief): string {
 export function routedMessage(brief: RoutedBrief, goal: string): string {
   const message = said(brief);
   const own = goal.trim();
-  // A policy files the message as its goal; a post row stored before FIX-2083 filed this very line.
-  if (own === "" || own === brief.body.trim() || own === message.trim()) return message;
+  // A policy files the message as its goal.
+  if (own === "" || own === brief.body.trim()) return message;
   return `${message}\n\nYour task: ${goal}`;
 }
 
@@ -100,7 +96,7 @@ export const routedLinesStateSchema = z.object({
 
 /**
  * Note the lines a routed task's brief carries, for the request working it:
- * a step before the turn on the `work` entry. Nothing for any other task.
+ * a step before the turn on the `onTaskReceived` entry. Nothing for any other task.
  */
 export const noteRoutedLines = handler({
   name: "routed-task-note-lines",
@@ -122,7 +118,7 @@ export const noteRoutedLines = handler({
  * so just before the message. Resolved for each model call and never stored;
  * on any other turn, and on a routed task with no lines, it is the session's
  * history unchanged. The built-in `agent` flow's turn uses it; a flow of
- * your own whose `work` turn is a generator passes it as that generator's
+ * your own whose `onTaskReceived` turn is a generator passes it as that generator's
  * `history` to show its model the same lines.
  */
 export async function routedTaskHistory(

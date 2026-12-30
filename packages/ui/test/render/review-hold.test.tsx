@@ -25,20 +25,19 @@ const DATA: ReviewDetail = {
   branch: "conductor/t0/ha62f1-h01/t-7f3c--change",
   commits: 4,
   subjects: ["Add the v2 endpoint", "Test the v2 endpoint", "Drop the v1 handler", "Update the README"],
-  judge: { verdict: "done", confidence: 0.914, reason: "The endpoint exists and its test passes." },
 };
 
 describe("the review card draws a coding run's review", () => {
-  it("shows the commits on the branch, three subjects and a count of the rest, and the judge", () => {
-    render(<ReviewHold review={DATA} />);
+  it("shows the commits on the branch, three subjects and a count of the rest, and no score", () => {
+    const { container } = render(<ReviewHold review={DATA} />);
     expect(screen.getByText("Ready for review")).toBeTruthy();
     expect(screen.getByText("4 commits")).toBeTruthy();
     expect(screen.getByText("…/t-7f3c--change").getAttribute("title")).toBe(DATA.branch);
     expect(screen.getByTitle("Add the v2 endpoint").textContent).toBe("·Add the v2 endpoint");
     expect(screen.queryByTitle("Update the README")).toBeNull();
     expect(screen.getByText("· and 1 more")).toBeTruthy();
-    expect(screen.getByText("Judge: done, 0.91")).toBeTruthy();
-    expect(screen.getByText(DATA.judge!.reason)).toBeTruthy();
+    // No judge reads a run, so the card draws no verdict or score of its own.
+    expect(container.textContent).not.toMatch(/judge/i);
   });
 
   it("shows the project's checks, a red one open with its output, so the reviewer sees the code doesn't build before accepting", () => {
@@ -60,22 +59,57 @@ describe("the review card draws a coding run's review", () => {
     expect(screen.queryByText(/^Checks /)).toBeNull();
   });
 
-  it("says so when git couldn't count the commits, and when no judge read the run", () => {
-    render(<ReviewHold review={{ branch: "b", commits: null, subjects: [], judge: null }} />);
+  it("says so when git couldn't count the commits", () => {
+    render(<ReviewHold review={{ branch: "b", commits: null, subjects: [] }} />);
     expect(screen.getByText("Commits couldn't be read")).toBeTruthy();
-    expect(screen.getByText("No judge read this run")).toBeTruthy();
   });
 
   it("a review that isn't a coding run's shows its prompt, the work under review", () => {
     render(<ReviewHold prompt={"Here is the PM role draft:\n\n# PM"} answer={async () => {}} />);
     expect(screen.getByText(/Here is the PM role draft/)).toBeTruthy();
     expect(screen.queryByText("Commits couldn't be read")).toBeNull();
-    expect(screen.queryByText("No judge read this run")).toBeNull();
     expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   });
 
+  // The review the app passes carries the run's report (harness-manager's reviewDetail reads it), so the card draws
+  // the report every other surface draws, and its checks once: the recorded ones inside the report's Checks.
+  it("draws the run's report in place of its summary, with one list of checks", async () => {
+    const checks = [{ command: "RECORDED-MARK pnpm test", exitCode: 1, timedOut: false, skipped: false, durationMs: 900, tail: "1 failed" }];
+    const report = {
+      lead: "LEAD-MARK done.",
+      changed: "CHANGED-MARK the v2 endpoint.",
+      checks: [{ status: "passed" as const, text: "RUN-CHECK-MARK `pnpm typecheck` — clean" }],
+      notes: ["NOTE-MARK v1 is dead."],
+      extra: [{ heading: "Next steps", text: "NEXT-MARK drop v1." }],
+    };
+    const { container } = render(
+      <ReviewHold review={{ ...DATA, checks, answer: "ANSWER-MARK ## What changed …", report }} answer={async () => {}} />,
+    );
+    const card = container.querySelector<HTMLElement>("[data-review-hold]")!;
+    await waitFor(() => expect(card.textContent).toContain("NEXT-MARK"));
+    const text = card.textContent!;
+    const at = ["LEAD-MARK", "CHANGED-MARK", "RECORDED-MARK", "RUN-CHECK-MARK", "NOTE-MARK", "NEXT-MARK"].map((mark) => text.indexOf(mark));
+    expect(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!))).toBe(true);
+    // The raw answer is not drawn beside its report, and the recorded check is drawn once, in the report's list.
+    expect(text).not.toContain("ANSWER-MARK");
+    expect(text.split("RECORDED-MARK").length - 1).toBe(1);
+    expect(screen.queryByText(/^Checks \d+\/\d+ passed$/)).toBeNull();
+    // A card: no step on a check or a note; the card's own Accept stays.
+    expect(screen.queryByRole("button", { name: /Request|follow-up/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
+  });
+
+  it("with no report, draws the run's summary whole and the project's checks as before", async () => {
+    const checks = [{ command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 900, tail: "" }];
+    const { container } = render(<ReviewHold review={{ ...DATA, checks, answer: "ANSWER-MARK it is done.", report: null }} />);
+    const answer = container.querySelector<HTMLElement>("[data-review-answer]")!;
+    await waitFor(() => expect(answer.textContent).toContain("ANSWER-MARK it is done."));
+    expect(screen.getByText("Checks 1/1 passed")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+  });
+
   it("keeps a long branch segment's start and end", () => {
-    expect(shortBranch("a/fix-2380-review-hold-in-teammates-popup")).toBe("…/fix-2380-r…ammates-popup");
+    expect(shortBranch("a/fix-2380-review-hold-in-workstation-popup")).toBe("…/fix-2380-r…station-popup");
     expect(shortBranch("main")).toBe("main");
   });
 });
@@ -121,7 +155,7 @@ describe("the review card sends only the two answers a review takes", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("leaves room for an app's diff between the commits and the judge", () => {
+  it("leaves room for an app's diff between the commits and the checks", () => {
     render(
       <ReviewHold review={DATA}>
         <div data-testid="diff">diff</div>
@@ -228,6 +262,35 @@ describe("a review whose host can land the work offers two labelled accepts", ()
     expect(screen.getByText("c15d6f098abc")).toBeTruthy();
     expect(screen.getByText("/work/relay")).toBeTruthy();
     expect(screen.getByText(/Next: push main when you're ready\./)).toBeTruthy();
+  });
+
+  // The address comes from a task's output, which an agent can write.
+  it("links only to a pull request's own address, and names the host of one that isn't on github.com", () => {
+    const pr = { kind: "pull-request", number: 7, branch: "b", base: "main" } as const;
+    render(<LandedOutcome landed={{ ...pr, url: "https://evil.example/login" }} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/pull request #7/)).toBeTruthy();
+    cleanup();
+    render(<LandedOutcome landed={{ ...pr, url: "https://git.acme.example/acme/relay/pull/7" }} />);
+    expect(screen.getByRole("link", { name: "pull request #7 on git.acme.example" })).toBeTruthy();
+    cleanup();
+    const pullRequests = [
+      { number: 7, url: "https://evil.example/login" },
+      { number: 8, url: "https://github.com/acme/relay/pull/8" },
+    ];
+    render(<ReviewHold review={{ ...DATA, pullRequests }} answer={vi.fn(async () => {})} />);
+    expect(screen.getByText("Pull request #7")).toBeTruthy();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Pull request #8"]);
+  });
+
+  // FIX-3022: work that reached the base while its review waited.
+  it("work found already on its base says it landed there, and asks for nothing next", () => {
+    render(<LandedOutcome landed={{ kind: "in-base", base: "main", commit: "c15d6f098abc0123" }} />);
+    expect(screen.getByText(/Landed on/)).toBeTruthy();
+    expect(screen.getByText("main")).toBeTruthy();
+    expect(screen.getByText("c15d6f098abc")).toBeTruthy();
+    expect(screen.queryByText(/Next:/)).toBeNull();
+    expect(screen.queryByText(/Merged into/)).toBeNull();
   });
 
   it("a pull request that has since merged or closed says so, and asks for no review", () => {

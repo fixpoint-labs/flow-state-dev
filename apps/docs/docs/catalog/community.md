@@ -6,7 +6,7 @@ description: Kits that other people publish, how an app uses one, and what the s
 
 # From the community
 
-A kit is a feature packaged so an app installs it with one config object. The three that ship with Flow State sit on the [Catalog](./index.md) page. This page is the shelf for kits written and published by other people, so you can find a feature someone has already built instead of writing it yourself.
+A kit is a feature packaged so an app installs it with one config object. The two that ship with Flow State sit on the [Catalog](./index.md) page. This page is the shelf for kits written and published by other people, so you can find a feature someone has already built instead of writing it yourself.
 
 The shelf has no entries yet.
 
@@ -18,7 +18,7 @@ Kits are experimental. `defineKit`, slots and the kit options can change between
 
 A community kit is an ordinary kit that a package outside the Flow State repository exports. `defineKit` from `@flow-state-dev/core` returns a function called a kit factory, and that factory is what the package exports. The app calls the factory with the kit's config, and the call returns the kit to list in `kits`.
 
-A community kit follows the same rules as the three that ship. It has a unique name. It lists in `requires` every kit it depends on, including any kit whose slot it fills. A slot is an opening one kit leaves for another kit to supply a piece. If a kit breaks one of these rules, the app does not start. The [Kits reference](../reference/kits.md#what-stops-an-app-from-starting) lists each of those errors and its message, and shows the shape of a kit definition.
+A community kit follows the same rules as the two that ship. It has a unique name. It lists in `requires` every kit it depends on, including any kit whose slot it fills. A slot is an opening one kit leaves for another kit to supply a piece. If a kit breaks one of these rules, the app does not start. The [Kits reference](../reference/kits.md#what-stops-an-app-from-starting) lists each of those errors and its message, and shows the shape of a kit definition.
 
 ## Use one
 

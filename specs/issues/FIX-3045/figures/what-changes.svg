@@ -1,0 +1,89 @@
+<svg viewBox="0 0 940 330" role="img" aria-label="Two review timelines. Today: the run ends, its checks pass, and the review card shows text: the PR, the run's summary, What changed and a checks count. After: when a changed file matches the project's screenshot paths, a new step runs the project's own command at the head and at the base, keeps the images in the user's own files, and the card shows the first changed before and after pair while Open review shows them all. A run that touched no screenshot path goes straight to the review as today."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .n-new { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .n-out { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .arr   { stroke:var(--ink-3); stroke-width:1.3; fill:none; }
+    .tip   { fill:var(--ink-3); }
+    .shot-b { fill:#C94A4A; } .shot-a { fill:#2C9C69; } .shot-f { fill:var(--surface-2); stroke:var(--rule); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="330"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="30">TODAY</text>
+    <rect class="n-box" x="16" y="42" width="200" height="64" rx="5"/>
+    <text class="t-lbl" x="28" y="62">RUN</text>
+    <text class="t-b" x="28" y="81" style="font-weight:600">Run ends</text>
+    <text class="t-s" x="28" y="97">commits on its branch</text>
+    <path class="arr" d="M216 74 L246 74"/><path class="tip" d="M246 70 L252 74 L246 78 z"/>
+    <rect class="n-box" x="250" y="42" width="200" height="64" rx="5"/>
+    <text class="t-lbl" x="262" y="62">CHECKS</text>
+    <text class="t-b" x="262" y="81" style="font-weight:600">Checks pass</text>
+    <text class="t-s" x="262" y="97">project commands</text>
+    <path class="arr" d="M450 74 L480 74"/><path class="tip" d="M480 70 L486 74 L480 78 z"/>
+    <rect class="n-box" x="484" y="42" width="440" height="64" rx="5"/>
+    <text class="t-lbl" x="496" y="62">REVIEW CARD</text>
+    <text class="t-b" x="496" y="81" style="font-weight:600">Text only</text>
+    <text class="t-s" x="496" y="97">PR · summary · What changed · Checks count</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="16" y="152">AFTER</text>
+    <rect class="n-box" x="16" y="164" width="200" height="64" rx="5"/>
+    <text class="t-lbl" x="28" y="184">RUN</text>
+    <text class="t-b" x="28" y="203" style="font-weight:600">Run ends</text>
+    <text class="t-s" x="28" y="219">commits on its branch</text>
+    <path class="arr" d="M216 196 L246 196"/><path class="tip" d="M246 192 L252 196 L246 200 z"/>
+    <rect class="n-box" x="250" y="164" width="200" height="64" rx="5"/>
+    <text class="t-lbl" x="262" y="184">CHECKS</text>
+    <text class="t-b" x="262" y="203" style="font-weight:600">Checks pass</text>
+    <text class="t-s" x="262" y="219">project commands</text>
+    <path class="arr" d="M450 196 L480 196"/><path class="tip" d="M480 192 L486 196 L480 200 z"/>
+    <rect class="n-new" x="484" y="164" width="200" height="64" rx="5"/>
+    <text class="t-lbl" x="496" y="184">NEW · SCREENSHOTS</text>
+    <text class="t-b" x="496" y="203" style="font-weight:600">Head, then base</text>
+    <text class="t-s" x="496" y="219">the project's command</text>
+    <path class="arr" d="M684 196 L714 196"/><path class="tip" d="M714 192 L720 196 L714 200 z"/>
+  <rect class="n-out" x="718" y="164" width="206" height="128" rx="5"/>
+    <text class="t-lbl" x="730" y="184">REVIEW CARD</text>
+    <text class="t-s" x="730" y="200">text, then the first changed pair</text>
+    <rect class="shot-f" x="730" y="210" width="86" height="58" rx="3"/>
+    <rect class="shot-b" x="752" y="230" width="42" height="18" rx="3"/>
+    <rect class="shot-f" x="826" y="210" width="86" height="58" rx="3"/>
+    <rect class="shot-a" x="848" y="230" width="42" height="18" rx="3"/>
+    <text class="t-s" x="730" y="284">before · after · +N more</text>
+    <path class="arr" d="M350 228 L350 300 L560 300"/><path class="tip" d="M560 296 L566 300 L560 304 z"/>
+    <text class="t-s" x="372" y="292">no changed file matches the paths: as today</text>
+    <text class="t-s" x="496" y="250">images kept in the</text>
+    <text class="t-s" x="496" y="264">user's own files</text>
+  </g>
+</svg>

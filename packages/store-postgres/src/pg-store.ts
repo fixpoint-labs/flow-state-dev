@@ -102,9 +102,8 @@ export type PgRecordStoreConfig<TRecord, TListOptions> = {
    * value wins in both directions, as for {@link preserveJsonKeys}. Enforced
    * inside the UPDATE itself, for the same reason.
    *
-   * Used by the session store for `principalKind`: a birth writes it, a
-   * session from before the field gets its backfilled kind once, and no
-   * later whole-record write changes either.
+   * Used by the session store for `incarnationToken`: a birth writes it, and
+   * no later whole-record write changes it.
    *
    * Keys are trusted, non-parameterized SQL literals — framework constants,
    * never caller input.
@@ -254,7 +253,7 @@ export function createPgRecordStore<
   async function loadConflict(id: string): Promise<SetResult<TRecord>> {
     const result = await executor.query(getSQL, [id]);
     const row = result.rows[0] as QueryResultRow | undefined;
-    const currentValue = row === undefined ? undefined : (parseData(row.data) as TRecord);
+    const currentValue = row === undefined ? undefined : parseJsonColumn<TRecord>(row.data);
     const currentVersion = currentValue?.version ?? 0;
     return {
       ok: false,
@@ -385,7 +384,7 @@ export function createPgRecordStore<
         return {
           ok: true,
           version: Number(row.version),
-          record: parseData(row.data) as TRecord
+          record: parseJsonColumn<TRecord>(row.data)
         };
       }
       return loadConflict(id);
@@ -489,7 +488,7 @@ export function createPgRecordStore<
     }
 
     const result = await executor.query(sql, params);
-    return result.rows.map((row) => ({ record: parseData(row.data) as TRecord, row }));
+    return result.rows.map((row) => ({ record: parseJsonColumn<TRecord>(row.data), row }));
   }
 
   return {
@@ -497,7 +496,7 @@ export function createPgRecordStore<
       const result = await executor.query(getSQL, [id]);
       if (result.rows.length === 0) return undefined;
       const row = result.rows[0] as QueryResultRow;
-      return parseData(row.data) as TRecord;
+      return parseJsonColumn<TRecord>(row.data);
     },
 
     async getWith(id: string, extra: string) {
@@ -507,7 +506,7 @@ export function createPgRecordStore<
       );
       const row = result.rows[0] as QueryResultRow | undefined;
       if (row === undefined) return undefined;
-      return { record: parseData(row.data) as TRecord, row };
+      return { record: parseJsonColumn<TRecord>(row.data), row };
     },
 
     async set(
@@ -695,7 +694,7 @@ export function createPgRecordStore<
           return {
             ok: true,
             version: Number(row.version),
-            record: parseData(row.data) as TRecord
+            record: parseJsonColumn<TRecord>(row.data)
           };
         }
         return loadConflict(id);
@@ -735,8 +734,7 @@ export function createPgRecordStore<
 
 }
 
-/** Parse the data column — handles both string (TEXT) and pre-parsed object (JSONB) */
-function parseData(data: unknown): unknown {
-  if (typeof data === "string") return JSON.parse(data);
-  return data;
+/** Parse a JSON column: drivers auto-parse JSONB, while TEXT columns and bypass paths return a string. */
+export function parseJsonColumn<T = unknown>(data: unknown): T {
+  return (typeof data === "string" ? JSON.parse(data) : data) as T;
 }

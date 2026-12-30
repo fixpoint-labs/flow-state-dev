@@ -9,7 +9,7 @@
  * **The key is omitted when the author declared nothing.** `writable` defaults
  * to allowing the write, so a `false` written where nothing was declared is the
  * one way to get the mark backwards and put a read-only badge on a document
- * anybody can edit (BR-12, BP-030). Absence is asserted on the KEY, with
+ * anybody can edit (BR-12). Absence is asserted on the KEY, with
  * `Object.hasOwn`, because an entry carrying `writable: undefined` serializes
  * to the same JSON and would let that distinction rot silently.
  *
@@ -31,7 +31,7 @@ import {
   handleDebugListResources,
   resolveDebugConfig
 } from "../src/routes/debug-routes";
-import type { DebugResourceEntry } from "../src/routes/debug-snapshot";
+import type { DebugResourceEntry } from "@flow-state-dev/contracts/types/debug-resources";
 
 /** Sealed on both doors — how a `references/` document is minted. */
 const sealed = defineResource({

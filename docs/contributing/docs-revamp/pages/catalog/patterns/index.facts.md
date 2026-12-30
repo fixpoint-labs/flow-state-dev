@@ -134,7 +134,6 @@ The existing page's action example, which the page may adapt with its own names:
 ```ts
 const flow = defineFlow({
   kind: "research",
-  requireUser: true,
   actions: {
     research: {
       inputSchema: z.object({ goal: z.string() }),
@@ -146,7 +145,7 @@ const flow = defineFlow({
 });
 ```
 
-- `defineFlow` signature: `packages/core/src/flow/defineFlow.ts:1624`. `kind` is required (`ct:562`). `requireUser` defaults to true (`ct:603-606`), so an example may leave it out; `requireUser: false` is an explicit opt-out (`defineFlow.ts:1280-1294`). **[page]**
+- `defineFlow` signature: `packages/core/src/flow/defineFlow.ts:1624`. `kind` is required (`ct:562`). `authentication.requireUser` defaults to true, so an example may leave it out; `authentication: { requireUser: false }` is an explicit opt-out, and a top-level `requireUser` is refused (`defineFlow.ts:1280-1294`). **[page]**
 - Because the supervisor's input is `{ goal: string }`, an action with a bare `block: digestTickets` takes `{ goal }` with no `inputSchema` needed. Derived from `supervisor/schemas.ts:11-13` and `ct:202-209`. **[page]**
 - Proposed example for the page (one pattern, question 1's answer): a `supervisor` over a ticket summarizer, as the block of one action. Names follow the sibling Supervisor page: `src/flows/digest/blocks/summarize-ticket.ts` exports `summarizeTicket`; `src/flows/digest/blocks/digest-tickets.ts` exports `digestTickets = supervisor({ name: "digest", worker: summarizeTicket, reviewCriteria: [...], maxAttemptsPerTask: 3 })` (`docs/contributing/docs-revamp/pages/catalog/patterns/supervisor.md`, the "Use it" section). The flow file imports `digestTickets` and puts it in `actions`. **[page]** Write the flow with `defineFlow`'s required fields as in the snippet above; type-check it against `packages/core/src/flow/defineFlow.ts` and `packages/patterns`.
 - The page may say the pattern is a block, so it goes where any block goes: an action, a `.step()`, a router route. 1.4; `ct:292-298`. **[page]**

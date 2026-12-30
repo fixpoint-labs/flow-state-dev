@@ -52,7 +52,7 @@
     <text class="t-b" x="490" y="60">createClient({ userId, baseUrl?, fetcher? })</text>
     <text class="t-c" x="490" y="80">binds the transport and the user, once</text>
     <text class="t-m" x="490" y="104">sessions · resources · requests.interrupted()</text>
-    <text class="t-m" x="490" y="122">flow list · capabilities · user stream · transcribe</text>
+    <text class="t-m" x="490" y="122">flow list · mixins · user stream · transcribe</text>
 
     <rect class="flow" x="492" y="138" width="416" height="262" rx="5"/>
     <text class="t-b" x="506" y="160">fsd.flow(kind)</text>

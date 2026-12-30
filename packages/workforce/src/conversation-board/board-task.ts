@@ -2,7 +2,7 @@
 /**
  * A conversation board's task, as a browser reads it: the one mapper from a
  * stored ledger entry to the fields a screen shows. The inbox view answers its
- * tasks through it, and Shift Manager's snapshot read delegates to it, so the
+ * tasks through it, and an app's own read can delegate to it, so the
  * two never read an entry differently (the title falling back to the goal,
  * what counts as a hold, a run link with all three values or none).
  *
@@ -14,6 +14,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { taskHoldSchema, taskView, type TaskHold, type TaskViewInput } from "@flow-state-dev/orchestration/inbox";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 const runLinkSchema = z.object({ sessionId: z.string(), requestId: z.string(), attempt: z.number() });
 
@@ -50,11 +51,11 @@ export const boardTaskSchema = z.object({
 export type BoardTask = z.infer<typeof boardTaskSchema>;
 
 /**
- * Whether a task is finished: completed or cancelled. An errored task is not;
- * it still needs someone. Shift Manager's DONE column is the same set.
+ * Whether a task is finished: done or cancelled. A failed task is not;
+ * it still needs someone.
  */
 export function isFinished(status: string): boolean {
-  return status === "completed" || status === "cancelled";
+  return status === "done" || status === "cancelled";
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -63,11 +64,10 @@ const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 
-// BP-030.
-/** A task's run link: all three values, or none, so one stored before the link existed is no run. */
+/** A task's run link: all three values, or none: one that doesn't parse is no run. */
 function runLinkOf(value: unknown): z.infer<typeof runLinkSchema> | null {
   const parsed = runLinkSchema.safeParse(value);
-  return parsed.success ? { sessionId: parsed.data.sessionId, requestId: parsed.data.requestId, attempt: parsed.data.attempt } : null;
+  return parsed.success ? parsed.data : null;
 }
 
 /** A task's holds, each read against the hold's own shape: one that doesn't parse is none. */
@@ -104,7 +104,7 @@ function filesOf(value: unknown): FileContent[] {
 function spendOf(boardRef: string, data: unknown): TaskSpendView | null {
   const spend = field(data, "spend") as TaskViewInput["spend"];
   if (spend == null) return null;
-  return taskView({ board: boardRef, id: text(field(data, "id")) ?? "", status: text(field(data, "status")) ?? "pending", spend }).spend;
+  return taskView({ board: boardRef, id: text(field(data, "id")) ?? "", status: text(field(data, "status")) ?? "queued", spend }).spend;
 }
 
 /**
@@ -116,11 +116,11 @@ export function boardTaskOf(boardRef: string, ownerSessionId: string, fallbackId
     boardRef,
     ownerSessionId,
     id: text(field(stored, "id")) ?? fallbackId,
-    title: text(field(stored, "title")) ?? text(field(stored, "goal")) ?? fallbackId,
+    title: taskTitle({ title: text(field(stored, "title")), goal: text(field(stored, "goal")) }) ?? fallbackId,
     goal: text(field(stored, "goal")),
     context: text(field(stored, "context")),
     attachments: filesOf(field(stored, "attachments")),
-    status: text(field(stored, "status")) ?? "pending",
+    status: text(field(stored, "status")) ?? "queued",
     assignee: text(field(stored, "assignee")),
     priority: field(stored, "priority") == null ? null : String(field(stored, "priority")),
     labels: strings(field(stored, "labels")),

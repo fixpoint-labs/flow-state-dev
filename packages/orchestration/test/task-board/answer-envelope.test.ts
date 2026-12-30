@@ -8,7 +8,7 @@ import { packWorkerInput } from "../../src/task-board/blocks/worker-step";
 import type { Task, TaskCollectionRef } from "../../src/tasks";
 
 const row = (patch: Partial<Task>): Task =>
-  ({ id: "t", goal: "Pick a region", status: "in_progress", attempts: 2, createdAt: 1, updatedAt: 1, ...patch }) as Task;
+  ({ id: "t", goal: "Pick a region", status: "running", attempts: 2, createdAt: 1, updatedAt: 1, ...patch }) as Task;
 const board = { get: () => undefined } as unknown as TaskCollectionRef;
 
 describe("the worker's envelope", () => {

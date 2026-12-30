@@ -12,23 +12,23 @@ import {
   retryRequest
 } from "../execution/request-recovery";
 import {
-  callerReachesRequest,
   jsonResponse,
   JsonMediaTypeError,
   legacySessionlessResponse,
+  loadReentrableRequest,
   parseJsonBody,
   SSE_HEADERS,
-  traceRequestAllowed,
-  unknownRequestResponse
+  traceRequestAllowed
 } from "./route-utils";
 import { namesSession } from "../context/record-session";
 import { generateId } from "../utils/generate-id";
 import { tenantMatches } from "../stores/scope-keys";
-import { isRequestPublicReentryAllowed } from "./public-reentry";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import type { RuntimeConfig } from "../runtime-config";
 import { ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
-import { principalOwns, withRequestOrg } from "../context/principal";
+import { principalOwns } from "../context/principal";
+import { isOrgAttributed } from "../context/org-attribution";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 type RecoveryRouteContext = {
   registry: FlowRegistry;
@@ -61,14 +61,8 @@ export async function handleRetryRequest(
   route: Extract<ParsedFlowRoute, { kind: "retry_request" }>,
   ctx: RecoveryRouteContext
 ): Promise<Response> {
-  // Load the original request
-  const originalRecord = await ctx.stores.request.get(route.requestId);
-  if (
-    originalRecord === undefined ||
-    !(await callerReachesRequest(ctx.stores, originalRecord, ctx.tenantId, ctx.principal))
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
+  const originalRecord = await loadReentrableRequest(route.requestId, { ...ctx, publicReentrySources: ctx.runtimeConfig.publicReentrySources });
+  if (originalRecord instanceof Response) return originalRecord;
 
   // Only allow retrying interrupted or failed requests
   if (originalRecord.status === "in_progress") {
@@ -93,16 +87,6 @@ export async function handleRetryRequest(
     return jsonResponse(400, {
       error: `Flow mismatch: request belongs to flow instance "${originalRecord.flowId ?? originalRecord.flowKind}", not "${route.flowKind}"`
     });
-  }
-
-  // Only a source that arrived on a caller-facing transport may be re-entered
-  // here. This is an ALLOW-LIST (FIX-999): retry's `inputOverride` feeds the
-  // handler caller-controlled input, so a source nobody thought to name must be
-  // refused rather than admitted. Webhook stays refused for the original reason
-  // — its handler is reachable only behind signature verification. Return the
-  // same not-found shape as a missing record so they're indistinguishable here.
-  if (!isRequestPublicReentryAllowed(originalRecord, ctx.runtimeConfig.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
   }
 
   // A request recorded with no session is history, never run again: a named
@@ -163,7 +147,7 @@ export async function handleRetryRequest(
         : undefined
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     return jsonResponse(500, { error: message });
   }
 }
@@ -187,25 +171,14 @@ export async function handleContinueRequest(
   route: Extract<ParsedFlowRoute, { kind: "continue_request" }>,
   ctx: ContinueRouteContext
 ): Promise<Response> {
-  const originalRecord = await ctx.stores.request.get(route.requestId);
-  if (
-    originalRecord === undefined ||
-    !(await callerReachesRequest(ctx.stores, originalRecord, ctx.tenantId, ctx.principal))
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
+  const originalRecord = await loadReentrableRequest(route.requestId, { ...ctx, publicReentrySources: ctx.runtimeConfig.publicReentrySources });
+  if (originalRecord instanceof Response) return originalRecord;
 
   const continueFlow = ctx.registry.get(route.flowKind);
   if (continueFlow === undefined || !ownsRecord(continueFlow, originalRecord)) {
     return jsonResponse(400, {
       error: `Flow mismatch: request belongs to flow instance "${originalRecord.flowId ?? originalRecord.flowKind}", not "${route.flowKind}"`
     });
-  }
-
-  // Same allow-list as `handleRetryRequest` — see `public-reentry.ts`. Treat a
-  // source that is not caller-facing as not found.
-  if (!isRequestPublicReentryAllowed(originalRecord, ctx.runtimeConfig.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
   }
 
   // A request recorded with no session is history, never run again: a named
@@ -267,8 +240,6 @@ export async function handleContinueRequest(
         status: 200,
         headers: {
           ...SSE_HEADERS,
-          "cache-control": "no-cache, no-transform",
-          "x-accel-buffering": "no",
           "x-request-id": handle.requestId
         }
       });
@@ -282,7 +253,7 @@ export async function handleContinueRequest(
     // Setup failed before the detached run took ownership of the lease release;
     // free it so a retry isn't blocked until the TTL.
     await ctx.stores.leases.release(route.requestId, lease.leaseId).catch(() => {});
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     return jsonResponse(500, { error: message });
   }
 }
@@ -301,7 +272,6 @@ type ListedRecord = OwnedRecord & {
   userId: string;
   orgId?: string | null;
   tenantId?: string | null;
-  sessionId?: string | null;
 };
 
 // FIX-682.
@@ -317,20 +287,18 @@ type ListedRecord = OwnedRecord & {
  * own rows in their own organization; reached anonymously in a mixed app, the
  * rows of any instance that is not open are withheld.
  */
-async function listingAdmits(ctx: ListingRouteContext, listed: ListedRecord): Promise<boolean> {
-  if (!tenantMatches(listed.tenantId ?? undefined, ctx.tenantId)) return false;
-  // BP-030: a row written before organizations were stamped is read with its
-  // session's organization, as the addressed request routes read it
-  // (`withRequestOrg`), so its owner keeps it on both verdicts below.
-  const row = await withRequestOrg(ctx.stores, listed);
+async function listingAdmits(ctx: ListingRouteContext, row: ListedRecord): Promise<boolean> {
+  if (!tenantMatches(row.tenantId ?? undefined, ctx.tenantId)) return false;
+  // A row with no organization at all is a legacy row and is withheld from
+  // everyone (BR-14), on every verdict below: an open app's listing included,
+  // where no principal and no anonymous allow-list would otherwise stop it.
+  if (!isOrgAttributed(row)) return false;
   const own = await ownResolverVerdict(ctx.registry, ctx.callerFor, row);
   if (own !== undefined) return own;
   const callerId = ctx.principal?.userId;
   // Both axes, for the reason BR-8 gives on the addressed routes: one person
   // in two organizations passes the user check while looking at the other
-  // organization's work. A row with no organization even after that read is
-  // withheld rather than attributed to the caller (BR-14), since an
-  // authenticated caller's org is never undefined.
+  // organization's work.
   if (callerId !== undefined) {
     return principalOwns(row, { userId: callerId, orgId: ctx.principal?.orgId, tenantId: ctx.tenantId });
   }
@@ -511,7 +479,7 @@ export async function handleCheckInterruptedRequests(
       sessionId: info.entry.sessionId,
       flowKind: info.entry.flowKind,
       // An entry registered before the instance id existed names only its
-      // kind, which is a singleton's address (BP-030).
+      // kind, which is a singleton's address.
       flowId: info.entry.flowId ?? info.entry.flowKind,
       actionName: info.entry.actionName,
       interruptedAt: Date.now()
@@ -520,7 +488,7 @@ export async function handleCheckInterruptedRequests(
   return jsonResponse(200, { interrupted });
 }
 
-// BP-033; BP-030.
+// BP-033.
 /**
  * GET /users/:userId/interrupted-requests — the user's interrupted request
  * records.

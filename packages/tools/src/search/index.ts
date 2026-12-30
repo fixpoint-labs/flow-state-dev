@@ -1,7 +1,8 @@
-import { handler } from "@flow-state-dev/core";
+import { handler, mapLimit } from "@flow-state-dev/core";
+import { withDeadline } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
-  searchInputSchema,
+  searchInputSchemaFor,
   searchOutputSchema,
   searchTiers,
   type SearchConfig,
@@ -10,6 +11,13 @@ import {
   type SearchTier,
 } from "./types";
 import { resolveProvider } from "./resolver";
+import { withWarning } from "../outside-text";
+
+/** One search's limit when the config sets none. */
+const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** Results checked at one time. */
+const RESULTS_AT_ONCE = 8;
 
 /**
  * Creates a search tool for use in generator blocks.
@@ -19,13 +27,17 @@ import { resolveProvider } from "./resolver";
  *
  * By default `tier` is a build-time setting. Pass `agentControlsTier: true` to
  * expose it as a tool parameter so the calling model picks the depth per query.
+ *
+ * Every provider is bounded by `timeoutMs` (60s by default), and a person's
+ * stop reaches the request.
  */
 export function search(config: SearchConfig = {}) {
   const defaultTier = config.tier ?? "balanced";
+  const baseSchema = searchInputSchemaFor(config);
   // When the agent controls depth, surface `tier` on the tool's input schema so
   // the model can choose per query; otherwise it stays invisible (config-only).
   const inputSchema = config.agentControlsTier
-    ? searchInputSchema.extend({
+    ? baseSchema.extend({
         tier: z
           .enum(searchTiers)
           .default(defaultTier)
@@ -33,7 +45,7 @@ export function search(config: SearchConfig = {}) {
             "How thorough vs. fast the search should be: 'fast' for quick lookups, 'balanced' for most queries, 'deep' for thorough research. Use 'deep' when the user asks for in-depth, comprehensive, or research-grade results."
           ),
       })
-    : searchInputSchema;
+    : baseSchema;
 
   return handler({
     name: "search",
@@ -41,19 +53,30 @@ export function search(config: SearchConfig = {}) {
       "Search the web for information. Returns titles, URLs, and snippets from web pages matching the query.",
     inputSchema,
     outputSchema: searchOutputSchema,
-    execute: async (input: SearchInput & { tier?: SearchTier }): Promise<SearchOutput> => {
-      const tier = config.agentControlsTier ? input.tier ?? defaultTier : defaultTier;
+    execute: async (input: SearchInput & { tier?: SearchTier }, ctx): Promise<SearchOutput> => {
+      const tier = input.tier ?? defaultTier;
       const { adapter, apiKey } = resolveProvider({ ...config, tier });
-      return adapter.search(input.query, {
-        maxResults: input.maxResults,
-        searchDepth: config.searchDepth ?? "basic",
-        searchMode: config.searchMode,
-        tier,
-        includeDomains: config.includeDomains,
-        excludeDomains: config.excludeDomains,
-        topic: input.topic,
-        apiKey,
-      });
+      const found = await withDeadline(
+        (signal) =>
+          adapter.search(input.query, {
+            maxResults: input.maxResults,
+            searchDepth: config.searchDepth ?? "basic",
+            searchMode: config.searchMode,
+            tier,
+            includeDomains: config.includeDomains,
+            excludeDomains: config.excludeDomains,
+            topic: input.topic,
+            apiKey,
+            signal,
+          }),
+        { signal: ctx.signal, timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: 'tool "search"' },
+      );
+      const { outsideText } = config;
+      if (outsideText === undefined) return found;
+      const results = await mapLimit(found.results, RESULTS_AT_ONCE, (result) =>
+        withWarning(outsideText, ctx, result.url, [result.title, result.snippet, result.content], result),
+      );
+      return withWarning(outsideText, ctx, `${adapter.name} answer`, [found.answer], { ...found, results });
     },
   });
 }

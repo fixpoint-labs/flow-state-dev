@@ -7,11 +7,58 @@
  * so the answer is the SDK's own, not a fake's: no credential reads as `none`,
  * and a key in the environment the caller passes reads as `account`.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkClaudeCodeReadiness, CLAUDE_CODE_SIGN_IN_REMEDY, probeClaudeCodeAccount } from "../../src/sdk/account-probe";
+
+/**
+ * A scripted Claude Code signed in as `email` that, like the real one, takes
+ * an `ANTHROPIC_API_KEY` in its environment over that sign-in.
+ */
+function signedInSdk(email: string) {
+  return async () => ({
+    query: (args: { prompt: AsyncIterable<unknown>; options?: { env?: Record<string, string> } }) => ({
+      async *[Symbol.asyncIterator]() {},
+      accountInfo: async () =>
+        args.options?.env?.ANTHROPIC_API_KEY === undefined ? { email, subscriptionType: "Claude Max" } : { apiKeySource: "ANTHROPIC_API_KEY" },
+      close: () => {},
+    }),
+  });
+}
+
+describe("checkClaudeCodeReadiness on a server with a key for direct model calls", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const signedOut = async () => ({
+    query: () => ({ async *[Symbol.asyncIterator]() {}, accountInfo: async () => ({ apiProvider: "firstParty" }), close: () => {} }),
+  });
+
+  it("reports the sign-in, not the direct key, though the host handed the key over", async () => {
+    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, importSdk: signedInSdk("me@example.com") });
+    expect(answer).toEqual({ ready: true, credential: "login", account: "me@example.com" });
+  });
+
+  it("reports Claude Code's own key over the sign-in", async () => {
+    const answer = await checkClaudeCodeReadiness({ env: { CLAUDE_CODE_API_KEY: "sk-own" }, importSdk: signedInSdk("me@example.com") });
+    expect(answer).toEqual({ ready: true, credential: "api-key" });
+  });
+
+  // Someone who ran Claude Code on the shared key finds it stopped: this is where they learn why.
+  it("with nothing of its own, says the direct key isn't used and what to do", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-direct");
+    const answer = await checkClaudeCodeReadiness({ env: {}, importSdk: signedOut });
+    expect(answer).toMatchObject({ ready: false, reason: expect.stringMatching(/ANTHROPIC_API_KEY.*direct model calls only/), remedy: expect.stringContaining("CLAUDE_CODE_API_KEY") });
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: signedOut })).toMatchObject({ reason: expect.not.stringContaining("ANTHROPIC_API_KEY") });
+  });
+
+  it("is not ready while the server sets FSD_CLAUDE_CODE_AUTH, and says to remove it", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "api-key");
+    const answer = await checkClaudeCodeReadiness({ env: {}, importSdk: signedInSdk("me@example.com") });
+    expect(answer).toMatchObject({ ready: false, reason: expect.stringContaining("FSD_CLAUDE_CODE_AUTH is gone"), remedy: "Remove FSD_CLAUDE_CODE_AUTH" });
+  });
+});
 
 /** A scripted SDK whose `query` answers `accountInfo` with `info`, recording what it was handed. */
 function scriptedSdk(info: () => Promise<Record<string, unknown>>) {
@@ -40,10 +87,10 @@ function scriptedSdk(info: () => Promise<Record<string, unknown>>) {
 describe("probeClaudeCodeAccount, scripted", () => {
   it("says account when an API key source comes back, sends no message, and closes", async () => {
     const sdk = scriptedSdk(async () => ({ apiKeySource: "ANTHROPIC_API_KEY", apiProvider: "firstParty" }));
-    const env = { PATH: "/bin", ANTHROPIC_API_KEY: "k" };
+    const env = { PATH: "/bin", CLAUDE_CODE_API_KEY: "k" };
     const result = await probeClaudeCodeAccount({ env, importSdk: sdk.importSdk });
     expect(result).toEqual({ status: "account", apiKeySource: "ANTHROPIC_API_KEY" });
-    expect(sdk.seen.env).toEqual(env);
+    expect(sdk.seen.env).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "k" });
     expect(sdk.seen.messagesSent).toBe(0);
     expect(sdk.seen.closed).toBe(true);
   });
@@ -143,16 +190,39 @@ describe("probeClaudeCodeAccount, on the installed Agent SDK", () => {
     expect(result.status).toBe("none");
   }, 30_000);
 
-  it("says account for the ANTHROPIC_API_KEY in the environment it is handed, without checking the key", async () => {
-    const result = await probeClaudeCodeAccount({ env: { ...base(), ANTHROPIC_API_KEY: "sk-ant-api03-not-a-real-key" } });
+  // The real program's own rule, which "a saved key wins over a sign-in" rests on.
+  it("runs on CLAUDE_CODE_API_KEY over a sign-in, without checking the key", async () => {
+    const result = await probeClaudeCodeAccount({ env: { ...base(), CLAUDE_CODE_API_KEY: "sk-ant-api03-not-a-real-key", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-not-a-real-token" } });
     expect(result).toMatchObject({ status: "account", apiKeySource: "ANTHROPIC_API_KEY" });
   }, 30_000);
 });
 
 describe("checkClaudeCodeReadiness, scripted", () => {
-  it("is ready when the probe finds an account", async () => {
-    const sdk = scriptedSdk(async () => ({ apiKeySource: "ANTHROPIC_API_KEY" }));
-    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true });
+  it("is ready on an API key when the probe names a key source, and names no account", async () => {
+    // Claude Code takes a key over a sign-in, so a key source wins even beside an email.
+    const sdk = scriptedSdk(async () => ({ apiKeySource: "ANTHROPIC_API_KEY", email: "a@b.c" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "api-key" });
+  });
+
+  it("is ready on a login, naming the signed-in email, for a subscription sign-in", async () => {
+    const sdk = scriptedSdk(async () => ({ email: "a@b.c", subscriptionType: "Claude Max" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "a@b.c" });
+  });
+
+  it("is ready on a login for an OAuth sign-in, which the SDK names as an apiKeySource of `oauth`", async () => {
+    // The SDK's ApiKeySource includes "oauth": a sign-in, not a key.
+    const sdk = scriptedSdk(async () => ({ apiKeySource: "oauth", email: "a@b.c" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "a@b.c" });
+  });
+
+  it("names the plan when a login reports a plan and no email", async () => {
+    const sdk = scriptedSdk(async () => ({ subscriptionType: "Claude Pro" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login", account: "Claude Pro" });
+  });
+
+  it("is ready on a login with no account for an OAuth token, which names no one", async () => {
+    const sdk = scriptedSdk(async () => ({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN" }));
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login" });
   });
 
   it("is not ready with the sign-in remedy when there is no credential", async () => {
@@ -165,7 +235,7 @@ describe("checkClaudeCodeReadiness, scripted", () => {
   it("asks once more when the first probe went unanswered, and is ready if the second finds an account", async () => {
     let asked = 0;
     const sdk = scriptedSdk(() => (asked++ === 0 ? new Promise(() => {}) : Promise.resolve({ tokenSource: "claude.ai" })));
-    expect(await checkClaudeCodeReadiness({ env: {}, timeoutMs: 50, importSdk: sdk.importSdk })).toEqual({ ready: true });
+    expect(await checkClaudeCodeReadiness({ env: {}, timeoutMs: 50, importSdk: sdk.importSdk })).toEqual({ ready: true, credential: "login" });
     expect(asked).toBe(2);
   });
 

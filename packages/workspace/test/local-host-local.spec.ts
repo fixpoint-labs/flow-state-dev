@@ -9,7 +9,7 @@
  * upstream, and one fetch of it (`local-host-upstream.spec.ts`); a retry
  * fetches nothing. Every git process is counted, as in the remote suite.
  */
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { run } from "../src/exec";
@@ -211,25 +211,48 @@ describe("a repository on this machine with kept files beside it", () => {
 });
 
 describe("a checkout must keep a directory out of git when the caller says so", () => {
-  const ignored = { dir: ".fsdev/ask", rule: "**/.fsdev/", why: "A run writes its question there." };
+  const ignored = { dir: "run-files/ask", rule: "/run-files/", why: "A run writes its question there." };
+  /** The info/exclude every worktree of `dir`'s repository reads. */
+  const excludeOf = (dir: string) => join(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude");
 
-  it("refuses a repository that does not ignore it, and leaves nothing behind", async () => {
+  // FIX-3177: the host writes the rule, so the operator's repository adds nothing (epic FIX-3165 D6).
+  it("writes its rule into the repository's info/exclude, so a repository that ignores nothing keeps a run's file out of a commit", async () => {
+    const place = await host().provision({ kind: "repo", repo, baseRef: "main" }, { place: ["run-1"], branch: "fsd/run-1", ignored });
+    expect(readFileSync(excludeOf(repo), "utf8").split("\n")).toContain("/run-files/");
+    const ask = join(place.cwd, "run-files", "ask");
+    mkdirSync(ask, { recursive: true });
+    writeFileSync(join(ask, "1-1.md"), "a question");
+    git(place.cwd, "add", "-A");
+    expect(git(place.cwd, "diff", "--cached", "--name-only")).not.toContain("run-files/");
+  });
+
+  it("puts its rule back last on a hand-back, so a negation a run wrote under it no longer wins", async () => {
+    const h = host();
+    await h.provision({ kind: "repo", repo, baseRef: "main" }, { place: ["run-1"], branch: "fsd/run-1", ignored });
+    writeFileSync(excludeOf(repo), "# the operator's\n/run-files/\n!/run-files/\n");
+    await h.provision({ kind: "repo", repo, baseRef: "main" }, { place: ["run-1"], branch: "fsd/run-1", ignored });
+    expect(readFileSync(excludeOf(repo), "utf8")).toBe("# the operator's\n!/run-files/\n/run-files/\n");
+  });
+
+  it("refuses a repository whose .gitignore un-ignores it, and leaves nothing behind", async () => {
+    writeFileSync(join(repo, ".gitignore"), "!/run-files/\n");
+    git(repo, "add", ".gitignore");
+    git(repo, "commit", "-q", "-m", "un-ignore");
     const attempt = host().provision(
       { kind: "repo", repo, baseRef: "main" },
       { place: ["run-1"], branch: "fsd/run-1", ignored },
     );
 
-    await expect(attempt).rejects.toThrow(/does not ignore the directory ".fsdev\/ask"/);
-    await expect(attempt).rejects.toThrow(/Add `\*\*\/\.fsdev\/`/);
+    await expect(attempt).rejects.toThrow(/does not ignore the directory "run-files\/ask"/);
+    await expect(attempt).rejects.toThrow(/un-ignores it/);
     expect(existsSync(join(root, "run-1"))).toBe(false);
     expect(git(repo, "branch", "--list", "fsd/run-1")).toBe("");
   });
 
-  it("applies to a cloned remote too", async () => {
+  it("writes a cloned remote's rule into the host's clone, not the remote", async () => {
     const cloned = localWorkspaceHost({ root, remotes: { allow: ["file"] }, source: noSource });
-    const attempt = cloned.provision({ kind: "repo", repo: remote.url }, { place: ["run-1"], branch: "fsd/run-1", ignored });
-
-    await expect(attempt).rejects.toThrow(/does not ignore/);
-    expect(existsSync(join(root, "run-1", "checkout"))).toBe(false);
+    const place = await cloned.provision({ kind: "repo", repo: remote.url }, { place: ["run-1"], branch: "fsd/run-1", ignored });
+    expect(readFileSync(excludeOf(place.cwd), "utf8").split("\n")).toContain("/run-files/");
+    expect(existsSync(join(remote.bare, "info", "exclude")) ? readFileSync(join(remote.bare, "info", "exclude"), "utf8") : "").not.toContain("/run-files/");
   });
 });

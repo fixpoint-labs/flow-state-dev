@@ -13,6 +13,7 @@ import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { defineWorkerInventoryCollection, workerInventoryResourceStateSchema } from "./collections";
 import type { WorkerInventoryResourceState } from "./collections";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * The action the boot binder dispatches ONCE, carrying the roster's workers.
@@ -92,7 +93,7 @@ export function inventoryWriterActions() {
           written += 1;
         } catch (error) {
           problems.push(
-            `worker "${row.id}" — ${error instanceof Error ? error.message : String(error)}`
+            `worker "${row.id}" — ${errorText(error)}`
           );
         }
       }

@@ -22,10 +22,10 @@ count, is the check.
 
 | Retired | Becomes | Kept on purpose | Owner | Files |
 |---|---|---|---|---|
-| `TaskCollection.addTask`, a board capability's `addTask` | `createTask`, the filer tool's name. One name for one act: the tool's input is the method's `TaskInit` as a model sees it, so the two keep one contract and the tool calls the method | The engine's side-chain pool `addTask` (`core/src/execution/request-side-chain-pool.ts`): a promise pool, not a task. The codemod is type-aware so it leaves it | FIX-2243 | 130 / 24 / 20 |
+| `TaskCollection.addTask`, a board mixin's `addTask` | `createTask`, the filer tool's name. One name for one act: the tool's input is the method's `TaskInit` as a model sees it, so the two keep one contract and the tool calls the method | The engine's side-chain pool `addTask` (`core/src/execution/request-side-chain-pool.ts`): a promise pool, not a task. The codemod is type-aware so it leaves it | FIX-2243 | 130 / 24 / 20 |
 | `readTask` | `getTask` | — | FIX-2243 | 2 / 3 / 5 |
 | `cancelTask` | `updateTask({ status: "cancelled" })` | — | FIX-2243 | 1 / 6 / 5 |
-| `dispatchTask`, `assignTask`, `failTask`, `blockTask`, `completeTask`, `answerTask*`; `parkOnQuestion`, `parkedOnQuestion`, `awaitReview`, `unparkAndDrain`, `onReview`, harness-manager's `answerQuestion()` (removed by FIX-2056 and FIX-2058) | Nothing new: the line goes | A migration note or a refusal test, marked `retired-name-refusal`. A live helper that answers a question hold (`task-tools-capability.ts`) is not the harness's, and goes in the sweep's keep list with that reason | FIX-2243 | 8 / 4 / 18 at most |
+| `dispatchTask`, `assignTask`, `failTask`, `blockTask`, `completeTask`, `answerTask*`; `parkOnQuestion`, `parkedOnQuestion`, `awaitReview`, `unparkAndDrain`, `onReview`, harness-manager's `answerQuestion()` (removed by FIX-2056 and FIX-2058) | Nothing new: the line goes | A migration note or a refusal test, marked `retired-name-refusal`. A live helper that answers a question hold (`task-tools-mixin.ts`) is not the harness's, and goes in the sweep's keep list with that reason | FIX-2243 | 8 / 4 / 18 at most |
 | `chief-of-staff` (worker id) | `shift-coordinator`. The old id stops working | — | FIX-2244 | 29 / 10 / 49 |
 | `chiefOfStaff*`, `ChiefOfStaff*` | `shiftCoordinator*`, `ShiftCoordinator*` | — | FIX-2244 | 17 / 2 / 5 |
 | Shift Manager's `cos` route and test ids | `shift-coordinator` | — | FIX-2244 | — |
@@ -78,10 +78,10 @@ The four meanings of *hold* on the task surface, FIX-2092's held phase steps, *w
 waiting on a user and FIX-2214's status; FIX-2070's `onMessageReceived` field is `call`, so it is not one), and `updateTask`'s `question` field
 ([the project spec](https://github.com/fixpoint-labs/flow-state-dev/pull/3102), *Decided since the
 last refresh*). FIX-2239's message row says `queuedBehind`, not `heldBy`, so a queued message is not one of them.
-Decided in [FIX-2183's spec](../../issues/FIX-2183/SPEC.md): *hold* keeps one meaning, the filer's
+Decided in [FIX-2183's spec](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2183/SPEC.md): *hold* keeps one meaning, the filer's
 hold before a start; a task's open asks are `questions`; what keeps a running task open is
 `keptOpenBy`. Counts are on `main` at 78b0b07, re-derived by its
-[`poc/inventory/check.mjs`](../../issues/FIX-2183/poc/inventory/check.mjs).
+[`poc/inventory/check.mjs`](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2183/poc/inventory/check.mjs).
 
 | Retired | Becomes | Kept on purpose | Owner | Files |
 |---|---|---|---|---|

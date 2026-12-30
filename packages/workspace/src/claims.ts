@@ -34,6 +34,8 @@
  * docs rather than papered over.
  */
 
+import { framed } from "@flow-state-dev/core/types";
+
 /** A holder of claims — one in-flight operation, identified by nothing but itself. */
 export type ClaimHolder = symbol;
 
@@ -45,7 +47,7 @@ export type ClaimHolder = symbol;
  * spell one string, and a collision here hands one writer another's claim.
  */
 export function claimKey(collectionId: string, entryKey: string): string {
-  return `${collectionId.length}:${collectionId}${entryKey.length}:${entryKey}`;
+  return framed(collectionId) + framed(entryKey);
 }
 
 export interface ClaimRegistry {

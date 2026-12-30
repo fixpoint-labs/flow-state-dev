@@ -122,6 +122,62 @@ A request loads only the resources its flow declares, directly or through its bl
 
 Resources declared on the flow itself load on every request. Resources declared in an action's blocks load when that action runs, and a sibling action's do not. The [reference](../reference/resources.md) covers deferring a load further.
 
+## Reaching another session
+
+A session-scoped resource belongs to one session, and `ctx.resources.notes` is the running session's own. On the support desk each ticket is a session, and one customer can have several. When two tickets turn out to be about the same fault, a block can copy a note onto the other ticket by naming its session.
+
+```ts title="src/flows/support/blocks/copy-note.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { ticketNotes } from "../resources/ticket-notes";
+
+export const copyNote = handler({
+  name: "copy-note",
+  inputSchema: z.object({ toSession: z.string(), key: z.string(), author: z.string(), text: z.string() }),
+  outputSchema: z.object({ path: z.string() }),
+  resources: { notes: ticketNotes },
+  execute: async (input, ctx) => {
+    const theirs = ctx.resources.at({ session: input.toSession }).notes;
+    const note = await theirs.create(input.key, { author: input.author });
+    await note.writeContent(input.text);
+    return { path: note.path };
+  },
+});
+```
+
+`at({ session })` hands back the other ticket's `notes`, and the calls after it are the ones `addNote` made on its own. The note lands in the other session, and a screen watching that ticket hears the write.
+
+A block reaches only sessions owned by the user it runs as, in the same organization. Any other session id, another customer's ticket included, is answered as a session that does not exist, so `toSession` can come from input. The [reference](../reference/resources.md#reaching-another-session) covers single resources, the refusals, and starting a turn in the session you wrote to.
+
+## Looking across sessions
+
+To list a customer's notes from every ticket, read the collection across sessions.
+
+```ts title="src/flows/support/blocks/all-notes.ts"
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { ticketNotes } from "../resources/ticket-notes";
+
+export const allNotes = handler({
+  name: "all-notes",
+  inputSchema: z.object({ after: z.string().optional() }),
+  outputSchema: z.object({
+    notes: z.array(z.object({ session: z.string(), key: z.string(), author: z.string() })),
+    next: z.string().optional(),
+  }),
+  resources: { notes: ticketNotes },
+  execute: async (input, ctx) => {
+    const page = await ctx.resources.acrossSessions().notes.list({ after: input.after });
+    return {
+      notes: page.entries.map((entry) => ({ session: entry.session, key: entry.key, author: entry.value.author })),
+      next: page.next,
+    };
+  },
+});
+```
+
+Each entry names the session it came from, with the note's key and its state. The read covers the same sessions `at` reaches, comes a page at a time, and writes nothing. To change a note it found, pass the entry's `session` to `at`. The [reference](../reference/resources.md#looking-across-sessions) has the paging rules and the filters.
+
 ## What it gets you
 
 - **A name of its own.** `refundPolicy` cannot collide with a field in session state.
@@ -138,4 +194,4 @@ What a session records, the messages and results, is kept as items, which the [s
 - [Search a collection](../build/search-a-collection.md) finds notes by path and by content.
 - [Link records with edges](../build/link-records.md) connects one resource to another.
 - [Run a block when a resource changes](../build/react-to-a-change.md) reacts to a write.
-- [Resources reference](../reference/resources.md) lists every option, the scopes and storage, and the browser and HTTP access.
+- [Resources reference](../reference/resources.md) lists every option, the scopes and storage, reaching other sessions, and the browser and HTTP access.

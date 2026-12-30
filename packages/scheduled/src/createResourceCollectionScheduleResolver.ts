@@ -16,7 +16,7 @@
  * org, and on a private one the pin's user.
  *
  * Imports no engine, so a package that must not load the engine (Workforce)
- * builds its resolver from `@flow-state-dev/scheduled/collection`.
+ * builds its resolver from `@flow-state-dev/scheduled`.
  */
 import { isValidOrgId } from "@flow-state-dev/core";
 import type {

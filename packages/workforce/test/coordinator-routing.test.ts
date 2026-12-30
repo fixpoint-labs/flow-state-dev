@@ -517,7 +517,7 @@ describe("delivery and answers (V4)", () => {
     await post(host, id, "fix it [route:eng.coder]");
     const [row] = await host.routedRows("alice");
     expect(row).toMatchObject({
-      status: "completed",
+      status: "done",
       assignee: "eng.coder",
       maxAttempts: 1,
       sealed: { messageRequestId: expect.any(String), round: 0, delegate: { worker: "eng.coder" } }
@@ -561,7 +561,7 @@ describe("delivery and answers (V4)", () => {
     await host.settled();
     expect(host.heard).toEqual([]);
     const [row] = await host.routedRows("alice");
-    expect(row).toMatchObject({ status: "errored", assignee: "temp" });
+    expect(row).toMatchObject({ status: "failed", assignee: "temp" });
     expect(row.error).toMatch(/No worker "temp"/);
     // Nothing answered Alice's post, so she is told, once (FIX-1872 BR-9 as amended).
     expect((await host.items(id)).messages.filter((m) => m.agentName !== undefined)).toEqual([
@@ -645,7 +645,7 @@ describe("judgment (V7)", () => {
     );
     // Never in its prompt: the turn's system text names no delegate. Two
     // lists are left out because they name every roster worker the
-    // coordinator could message, delegate or not: sendMessage's tool list,
+    // coordinator could message, delegate or not: tell's tool list,
     // and the identity layer's (FIX-2334), which leads the system message.
     const messages = judgment.calls[0]!.input as Array<{ role: string; content: unknown }>;
     // The layer ends with its rule, so the strip ends there too.
@@ -699,7 +699,8 @@ describe("judgment (V7)", () => {
     const told = (await host.items(id)).all.find((item: any) => item.type === "tool_output" && item.blockName === "createTask");
     expect(told.output.error).toBe(
       'unknown_assignee: "notes" is not on this board\'s team. Available: eng.em. Not taking tasks now: notes: ' +
-        'Worker "notes" runs on flow "quiet", which takes no task.. Yourself ("chief"): a step you work next, in this request. ' +
+        'Worker "notes" runs on flow "quiet", which takes no task.. Yourself ("self"): a step of your own, worked in a session of yours once its deps end; ' +
+        "when the last one you filed ends, you are woken to answer with what they produced. " +
         "Name one of these exactly."
     );
   });

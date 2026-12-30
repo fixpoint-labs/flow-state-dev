@@ -21,7 +21,6 @@ import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type { Lease, LeaseOptions } from "../durability/types";
 import type { ChangeBus } from "../bus/types";
 import type { BlobStore } from "../blobs/types";
-import type { PrincipalKind } from "../context/principal";
 
 export type { RequestStatus };
 
@@ -58,20 +57,19 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * filtering. Undefined for single-tenant sessions.
    */
   tenantId?: string;
-  // FIX-1009; BP-030.
+  // FIX-1009.
   /**
    * Bare id of the session this session belongs to. Undefined for a
-   * top-level session — one a person started — which is every session that
-   * exists today. A record persisted before this field existed reads back as
-   * `undefined`, and a store that nulls absent keys hands back `null`; both
-   * mean top-level, so readers must guard with `== null`.
+   * top-level session — one a person started. A store that nulls absent keys
+   * hands back `null`, which also means top-level, so readers must guard with
+   * `== null`.
    *
    * Bare, not tenant-namespaced, matching {@link RequestRecord.sessionId}:
    * isolation comes from conjoining `tenantId` in the list filter, not from
    * namespacing this field.
    */
   parentSessionId?: string;
-  // FIX-1068; BP-030.
+  // FIX-1068.
   /**
    * The lineage this session belongs to — the address every resource
    * it declares `sharedToLineage` stores under.
@@ -87,35 +85,24 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * lineage, so a surviving descendant of the old lineage keeps its own address
    * with no owner or incarnation conjoined into it.
    *
-   * Absent on records written before this field existed. Those are read as their
-   * own lineage keyed by their session storage key — safe because a
-   * *recreated* session always gets a record that carries the field, so two
-   * records can never both fall back to one id.
+   * A record without one is read as its own lineage keyed by its session
+   * storage key (`resolveLineageId`, the same derivation a run with no session
+   * record gets) — safe because a *recreated* session always gets a record
+   * that carries the field, so two records can never both fall back to one id.
    */
   lineageId?: string;
-  // FIX-2942; BP-030; BP-031.
+  // FIX-2942.
   /**
-   * The kind of the principal that created this session (`context/principal.ts`):
-   * a person's, or a machine's (a schedule's gateway, the system user, a
-   * delivery). A run in a machine's session reaches no session but its own.
-   * Written once, by the birth (`birthSession`), from the creating run's
-   * principal, never from a caller's input. `set` keeps the stored value
-   * whatever a later write carries, so a stale whole-record write can't
-   * change it.
+   * A random token minted once per birth (`birthSession`): what tells two
+   * incarnations of one session id apart when their birth time (millisecond
+   * resolution) and lineage (inherited or derived) match. `set` keeps the
+   * stored value whatever a later write carries.
    *
-   * `== null` on a record written before the field existed: classified from
-   * its first request record instead (`context/session-kind.ts`).
+   * `== null` on a record written before the field: compared by its birth
+   * time and lineage instead (`sameSessionIncarnation`).
    */
-  principalKind?: PrincipalKind;
-  // FIX-2942; BP-030.
-  /**
-   * The incarnation of the session that dispatched this one
-   * (`sessionIncarnation`), recorded by the dispatch seam at the child's birth.
-   * Binds the child to that parent record, not to its reusable bare id.
-   * `== null` on a top-level session and on a child born before the field.
-   */
-  parentIncarnation?: string;
-  // FIX-1010; BP-030.
+  incarnationToken?: string;
+  // FIX-1010.
   /**
    * Human-readable name for the body of work a child session was
    * dispatched for. Stamped by the dispatch seam
@@ -137,11 +124,9 @@ export type SessionRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * a read of these fields to any decision path reintroduces that hazard and
    * is the change this note exists to stop.
    *
-   * Optional and additive. A child written before this field existed
-   * reads back `undefined`, a store that nulls absent keys hands back `null`,
-   * and an adopted legacy child is never backfilled — all three mean
-   * *unlabelled*, which is a row a UI shows without a name, not an error. Guard
-   * with `== null`.
+   * Optional. A session nothing dispatched reads back `undefined`, and a store
+   * that nulls absent keys hands back `null`: both mean *unlabelled*, which is
+   * a row a UI shows without a name, not an error. Guard with `== null`.
    */
   topic?: string;
   /**
@@ -178,21 +163,12 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * single-tenant requests.
    */
   tenantId?: string;
-  // FIX-2942; BP-030.
-  /**
-   * The kind of the principal this request runs as, as its door set it
-   * (`context/principal.ts`). A run started from this record (a continuation,
-   * a queued job, a recovery) reads it, never a payload. `== null` on a
-   * record written before the field.
-   */
-  principalKind?: PrincipalKind;
   /**
    * The resolver identity that produced the request's principal
    * (`Principal.resolvedBy`). `== null` → none: a run from this record
    * reaches no target whose flow has a resolver of its own.
    */
   resolvedBy?: string;
-  // BP-030.
   /**
    * Which request this record is, among every request that has held its id.
    *
@@ -217,32 +193,27 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * Provenance of the inbound transport that produced this request.
    * Set from `InboundRequestEnvelope.source`. Open string —
    * documented known-set: `http` | `mcp` | `webhook` | `scheduled` |
-   * `notification`. Reads of records persisted before this field existed
-   * default to `"http"` in the store implementations.
+   * `notification`.
    */
   source: string;
   status: RequestStatus;
   startedAtMs: number;
-  // FIX-1613; BP-030.
+  // FIX-1613.
   /**
    * Where the turns this request read begin: the first past turn
    * its history window held, when earlier turns had fallen out of it. A
    * screen draws its divider before that request and says the turns above it
-   * are out of view. Absent when every earlier turn was in the window, and on
-   * records written before this field existed (guard with `== null`).
+   * are out of view. Absent when every earlier turn was in the window (guard
+   * with `== null`).
    */
   historyStart?: { requestId: string };
   completedAtMs?: number;
-  // BP-030.
   /**
    * When the request's run finished writing under this id: set as the run's
-   * last write, after `onFinished`, which follows the terminal status.
+   * last write, after `requestFinished`, which follows the terminal status.
    *
-   * - `null`: written by a version that stamps it, and the run has not
-   *   finished (it is still running, or died before stamping; the
-   *   stale-request sweep stamps a dead one).
-   * - absent: written before this field existed, so whether the run
-   *   finished is unknown. Tell the two apart with `=== null`, never truthiness.
+   * `null` (or absent) while the run has not finished: it is still running,
+   * or died before stamping (the stale-request sweep stamps a dead one).
    *
    * Session retention deletes a request only once this is set, so a run's
    * late writes cannot land under an id that has been freed and reused.
@@ -254,19 +225,17 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * the run died in its tail, so only then may the stale-request sweep stamp
    * the record for it. `false` when heartbeats are off
    * (`request.heartbeatIntervalMs: 0`) or on a failure path, which stops
-   * beating before `onFinished`; such a record is stamped only by its own run.
+   * beating before `requestFinished`; such a record is stamped only by its own run.
    * Absent on records from before the field: never stamped by the sweep.
    */
   heartbeatsUntilFinalized?: boolean;
   failedAtMs?: number;
   metadata?: Record<string, unknown>;
   input?: unknown;
-  // BP-030.
   /**
    * The files the person's message carried, in reference form, as the parse
    * step checked them. What `ctx.request.attachments` reads, so a resumed or
-   * queued run sees the same files. `== null` → none: records written before
-   * the field have none.
+   * queued run sees the same files. `== null` → none.
    */
   attachments?: FileContent[];
   /**
@@ -296,7 +265,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    */
   abortRequested?: boolean;
   abortedAt?: number;
-  // FIX-1661; BP-030.
+  // FIX-1661.
   /**
    * What the action came to, written in the same record write as the final
    * status. Built only by `buildRequestActionResult`
@@ -306,7 +275,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * Read absence by status (guard with `== null`):
    *
    * - `completed`, `incomplete` or `failed` with no `result` — no result was
-   *   recorded: a record written before this field existed.
+   *   recorded.
    * - `aborted` or `interrupted` — never carries one; the status says it.
    * - `in_progress` or `suspended` — not finished yet.
    *
@@ -331,13 +300,12 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * no settlement counted any, so every trace in the log counts.
    */
   spentThroughItemIndex?: number;
-  // BP-030.
   /**
    * The harness runs the request had spent when {@link RequestRecord.spentByModel}
    * was written, as each was last reported. A resume or continuation starts
    * its ledger's total from them, so a reader of the whole request's spend
-   * still counts a run an earlier ending handed on. Absent on a record written
-   * before it existed: no earlier harness run is carried.
+   * still counts a run an earlier ending handed on. Absent: no earlier harness
+   * run is carried.
    */
   spentHarnessRuns?: HarnessRunSpend[];
 };
@@ -942,7 +910,7 @@ export interface RequestStore extends DeltaStoreOps<RequestRecord> {
    *
    * The runtime calls it once the last live attempt of the request in this
    * process has ended, after everything that attempt writes past its
-   * terminal status (`request.onFinished`, side-chain drains, request-end
+   * terminal status (`request.hooks.requestFinished`, side-chain drains, request-end
    * hooks). A write under the id after this still lands, in full.
    *
    * Optional: a store that keeps no per-request item state omits it.
@@ -1202,7 +1170,7 @@ export type ActiveRequestEntry = {
   metadata?: Record<string, unknown>;
   startedAt: number;
   lastHeartbeatAt: number;
-  // FIX-999; BP-030.
+  // FIX-999.
   /**
    * When the entry was registered at enqueue time for an EXTERNAL runner
    * and no worker has claimed it yet.
@@ -1213,9 +1181,8 @@ export type ActiveRequestEntry = {
    * it. Reading that age as death is how a valid queued job gets marked
    * `interrupted` and re-dispatched alongside the job the queue still holds.
    *
-   * **Absent means claimed (or in-process), which is the legacy shape.** An
-   * entry written before this field existed, and every entry `runAction`
-   * writes, omits it and is governed by `lastHeartbeatAt` exactly as before.
+   * **Absent means claimed (or in-process).** Every entry `runAction` writes
+   * omits it and is governed by `lastHeartbeatAt`.
    * Guard with `!= null`, never truthiness — `0` is a valid instant.
    *
    * The claim transition needs no separate write: `runAction` re-registers the
@@ -1312,7 +1279,9 @@ export interface ContentStore {
 
   /**
    * Read every content entry in a scope whose resourceKey starts with
-   * `keyPrefix`. An empty `keyPrefix` returns all keys in the scope
+   * `keyPrefix`. The match is on the start of the key string: whole path
+   * segments (`notes/shared/`) or part of a name (`notes/sh`); `/` is not
+   * special. An empty `keyPrefix` returns all keys in the scope
    * (equivalent to `getAll`). Used during context initialization to load
    * only the content a flow declares — fixed resources by exact key, and
    * collections by their pattern prefix.
@@ -1321,6 +1290,13 @@ export interface ContentStore {
 
   /** Delete all content for a scope instance. Used during scope record deletion. */
   deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void>;
+
+  /**
+   * The keys `getByPrefix` would answer, each with its content's size in
+   * bytes, without reading the content. Absent on a store that can't: the
+   * engine then measures what `getByPrefix` reads (`stores/stored-sizes.ts`).
+   */
+  sizes?(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
 }
 
 /**
@@ -1473,15 +1449,31 @@ export interface ResourceStateIndexes {
     entries: ResourceIndexBuildEntry[]
   ): Promise<boolean>;
 
-  /** The keys with an entry of `value` for `index`, in this scope, in ascending key order. */
+  /**
+   * The keys with an entry of `value` for `index`, in this scope, in ascending
+   * key order. With `page`: at most `page.limit` keys strictly after
+   * `page.after` in `page.order` (descending: strictly before it), so a long
+   * index is read a page at a time.
+   */
   findKeys(
     scopeType: StorageScopeType,
     scopeId: string,
     collection: string,
     index: string,
-    value: string
+    value: string,
+    page?: ResourceIndexPage
   ): Promise<string[]>;
 }
+
+/** One page of an index lookup ({@link ResourceStateIndexes.findKeys}): keys in byte order. */
+export type ResourceIndexPage = {
+  /** The most keys to answer. */
+  limit: number;
+  /** The last key of the previous page: this page starts past it, in `order`. */
+  after?: string;
+  /** Ascending or descending key order. */
+  order: "asc" | "desc";
+};
 
 // FIX-689.
 /**
@@ -1636,7 +1628,9 @@ export interface ResourceStateStore {
 
   /**
    * Read every live state entry in a scope whose resourceKey starts with
-   * `keyPrefix`, each carrying its version. An empty `keyPrefix` returns all
+   * `keyPrefix`, each carrying its version. The match is on the start of the
+   * key string: whole path segments (`notes/shared/`) or part of a name
+   * (`notes/sh`); `/` is not special. An empty `keyPrefix` returns all
    * live keys in the scope (equivalent to `getAll`). Used during context
    * initialization to load only the state a flow declares — fixed resources
    * by exact key, collections by their pattern prefix.
@@ -1718,12 +1712,82 @@ export interface ResourceStateStore {
   purgeTombstones(scopeType: StorageScopeType, scopeId: string): Promise<void>;
 
   /**
+   * The live keys `getByPrefix` would answer, each with its state's size in
+   * bytes as the store holds it, without reading any state. Absent on a store
+   * that can't, as on {@link ContentStore.sizes}.
+   */
+  sizes?(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
+
+  /**
    * The index verbs, when this store keeps index entries. Absent on a store
-   * that does not (memory, filesystem): the engine answers a lookup there by
+   * that does not (filesystem): the engine answers a lookup there by
    * scanning, with the same result.
    */
   indexes?: ResourceStateIndexes;
+
+  /**
+   * One collection's live rows across every session one owner has, a page at
+   * a time ({@link AcrossSessionsQuery}). Absent on a store built without the
+   * session store it joins to: the engine then refuses the read.
+   */
+  listAcrossSessions?(query: AcrossSessionsQuery): Promise<AcrossSessionsStoredRow[]>;
 }
+
+/**
+ * The owner a read across sessions is scoped to: the same user, tenant and
+ * organization, each exact, absent matching only absent.
+ */
+export type AcrossSessionsOwner = {
+  userId: string;
+  tenantId: string | undefined;
+  orgId: string | undefined;
+};
+
+/**
+ * One page of {@link ResourceStateStore.listAcrossSessions}: the live
+ * session-scoped rows under `keyPrefix` in every session `owner` holds (any
+ * parentage), ordered by the session's storage key, then the row's key, both
+ * in byte (code-point) order. Rows strictly after `after`, at most `limit`.
+ *
+ * A SQL store answers it in one statement joined to the sessions table on the
+ * full owner; a store that keeps records in JavaScript walks the owner's
+ * sessions. Rows are a superset: the engine checks each against the
+ * collection's pattern, the owner's per-row admission and, for an `index`
+ * filter, the declared index, after the read.
+ */
+export type AcrossSessionsQuery = {
+  owner: AcrossSessionsOwner;
+  /** The collection's storage prefix: `""` or ending in `/`. */
+  keyPrefix: string;
+  /** Only the rows of the session with this storage key (`resolveSessionStorageKey`), still joined on the owner. */
+  session?: string;
+  /** Only the row at this exact key in each session. */
+  key?: string;
+  /**
+   * Only rows with an entry of `value` for the stored index `index` of
+   * `collection`, plus every row of a session whose index is not built there
+   * (a store without index verbs ignores it and answers every row).
+   */
+  index?: { collection: string; index: string; value: string };
+  /** The last row of the previous page, by session storage key and row key. */
+  after?: { sessionKey: string; key: string };
+  limit: number;
+};
+
+/** One row {@link ResourceStateStore.listAcrossSessions} answers. */
+export type AcrossSessionsStoredRow = {
+  /** The session's storage key (`resolveSessionStorageKey`). */
+  sessionKey: string;
+  /**
+   * The session's owner and flow, as its record holds them, read in the same
+   * statement: what the engine's per-row admission judges, so a page costs no
+   * session read of its own.
+   */
+  session: Pick<SessionRecord, "flowKind" | "flowId" | "userId" | "orgId" | "tenantId">;
+  key: string;
+  state: JsonObject;
+  version: number;
+};
 
 // FIX-401; FIX-141; see FIX-401 spec.
 /**
@@ -1871,9 +1935,10 @@ export interface LeaseStore {
 
 // FIX-2078 D1.
 /**
- * Where a wake is kept: one per session and internal entry.
+ * Where a wake is kept: one per session, internal entry and resolver identity.
  * `tenantId` is part of the key, so two tenants' sessions under one id never
- * share a wake.
+ * share a wake; so is `resolvedBy`, so writers under two resolvers never
+ * share one either, and a wake's resolver never changes while it is kept.
  */
 export type WakeKey = {
   readonly tenantId?: string;
@@ -1881,6 +1946,14 @@ export type WakeKey = {
   readonly sessionId: string;
   /** The internal entry the wake dispatches in that session. */
   readonly entry: string;
+  /**
+   * The resolver identity that produced the writer's principal
+   * (`Principal.resolvedBy`), which the woken run carries, so it reaches the
+   * own-resolver sessions that resolver admits. Absent is a key value of its
+   * own: the wake of writers that hold none (and every wake stored before the
+   * field), whose run admits no own-resolver session.
+   */
+  readonly resolvedBy?: string;
 };
 
 /** What a writer owes a wake: the key, its owner and its due time, all server-written. */
@@ -1920,8 +1993,9 @@ export type WakeRecord = WakeInput & {
  * written before it still type-checks and loads, and a host whose stores keep
  * no wakes logs once and pays debts on its fast paths only.
  *
- * - {@link owe} writes or coalesces: one wake per key, keeping the EARLIER due
- *   time and the LATER `landBy`, and bumping the version.
+ * - {@link owe} writes or coalesces: one wake per key (resolver identity
+ *   included), keeping the EARLIER due time and the LATER `landBy`, and
+ *   bumping the version.
  * - {@link move} and {@link clear} are conditional on the version a pass read,
  *   so a wake written during the pass survives it. Neither bumps the version.
  */
@@ -1961,7 +2035,7 @@ export type StoreRegistry = {
   // FIX-2426.
   /**
    * The change bus: request and session writes publish a notice
-   * on their session's topic, and the session stream wakes on it. Optional
+   * on their session's topic, and a client following the session reads on it. Optional
    * on a registry you build yourself; every entry that takes one
    * (`resolveStores`, `runAction`, BullMQ's job processor, `fsdev`) fills an
    * in-memory bus when it has none (`withChangeBus`).
@@ -1975,6 +2049,28 @@ export type StoreRegistry = {
    * and read routes answer `attachments_not_configured`.
    */
   blobs?: BlobStore;
+  /**
+   * How much space this registry's storage takes, measured now. Optional: a
+   * store that keeps nothing on disk (the in-memory one) or cannot measure
+   * leaves it out (so does an SQLite `:memory:` database), and so does any
+   * registry built before it existed. Read by the DevTool through the debug
+   * route `GET /api/flows/debug/storage`.
+   */
+  storageSize?: () => Promise<StorageSize>;
+};
+
+/**
+ * One reading of a store's size, as {@link StoreRegistry.storageSize} gives it.
+ * `kind` names the backend (`"sqlite"`, `"filesystem"`, `"postgres"`, or a
+ * third-party adapter's own name). `location` says what was measured, for a
+ * person to read: a file or folder path, or a database name. Never a
+ * credential.
+ */
+export type StorageSize = {
+  kind: string;
+  /** Bytes the store's files or tables take. */
+  bytes: number;
+  location?: string;
 };
 
 // FIX-406 6B.

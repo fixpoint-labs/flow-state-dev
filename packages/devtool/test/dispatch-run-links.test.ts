@@ -70,7 +70,7 @@ function taskChange(options: {
       task: {
         id: "task-a",
         goal: "do the thing",
-        status: "in_progress",
+        status: "running",
         assignee: options.assignee,
       },
     },
@@ -78,7 +78,7 @@ function taskChange(options: {
 }
 
 function task(overrides: Partial<Task> & { id: string }): Task {
-  return { goal: "do the thing", status: "in_progress", ...overrides };
+  return { goal: "do the thing", status: "running", ...overrides };
 }
 
 function board(id: string, tasks: Task[]): CollectionView {
@@ -150,8 +150,8 @@ describe("decodeDispatchRunKey", () => {
   });
 
   it("treats both spellings of absent as absent", () => {
-    // A record written before the labels existed reads `undefined`; a store that
-    // nulls absent keys hands back `null` (BP-030).
+    // A store that omits an absent key reads `undefined`; one that nulls absent
+    // keys hands back `null`.
     expect(decodeDispatchRunKey(undefined)).toBeNull();
     expect(decodeDispatchRunKey(null)).toBeNull();
     expect(decodeDispatchRunKey("")).toBeNull();

@@ -452,12 +452,11 @@ describe("row labels, as the dispatch seam stamps them", () => {
   });
 
   /**
-   * BP-030. A child written before these fields existed carries neither, and a
-   * store that nulls absent keys hands back `null` for both. All of it means
-   * *unlabelled* — a row a UI shows without a name — and none of it is an
-   * error. The writer does not backfill an adopted legacy child either.
+   * A child with no labels carries neither field, and a store that nulls
+   * absent keys hands back `null` for both. All of it means *unlabelled* — a
+   * row a UI shows without a name — and none of it is an error.
    */
-  it("reads a child written before the fields existed as unlabelled", async () => {
+  it("reads a child with no labels as unlabelled", async () => {
     const { router, stores } = buildRouter();
     await seedSession(stores, "parent");
     await seedSession(stores, "legacy", { parentSessionId: "parent", createdAt: 1 });

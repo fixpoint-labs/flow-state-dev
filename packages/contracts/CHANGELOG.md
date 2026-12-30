@@ -1,5 +1,35 @@
 # @flow-state-dev/contracts
 
+## 0.6.1
+
+### Patch Changes
+
+- ecb0df1: A plugin gets a settings page in any app on the app kit, drawn from its `plugin.json` → `config` alone; the page never loads the plugin's code (FIX-3180).
+
+  - **The admin flow.** `appAdmin({ workingRoot, operator, kit?, dataRoot? })` (`@flow-state-dev/app/host`) builds the `app-admin` flow and the keys route beside it; an app's `start` hook gets one over its folder from `opened.admin({ operator })` and passes `flow` among its flows and `adapter` among its adapters. Only `operator` (a verified caller's `userId`) reads or changes anything: every view, action and the keys route refuse anyone else. Its `settings` view lists the app's own settings by scope, each plugin in the folder's scopes with its config and saved value (a folder plugin on an untrusted folder is listed as untrusted, nothing in it read), whether a settings or key file changed since start, and the last failed start. Its `saveSettings` action writes a plugin's `plugins.<name>` in the scope the plugin is installed in, checked against its config, or with no `plugin` the app's own kit key, checked by its kit's `config`. No save grants trust: a field marked `trustedOnly` saved to the folder applies only once `init` confirms it, and the save says so. Keys go through `POST /api/flows/app-admin-keys` (`{ scope?, keys: { NAME: value | null } }`): a model provider's or gateway's key, or one the app names, at most 4096 bytes, one that reads back from `.env` as written, written at mode 0600; the `keys` view says where each is set, never its value.
+  - **The page.** `PluginSettingsPage`, `SettingsStatus` and `useAppSettings` (`@flow-state-dev/app/react`). A string, number, boolean, enum, nested object or list of strings or numbers is a field; anything else (a union, a list of objects) is shown read-only with its `settings.json` key, and every value the page doesn't draw is saved back as it was.
+  - **`createAppCli({ defaultPort })`**: the port `start` listens on when `--port` names none. A `start` whose app fails to come up records what failed, and when, in the app's data folder, for the next start's Settings screen.
+  - Contracts: `analyzeSettingsSchema` (`@flow-state-dev/contracts/types/suspension`) classifies a settings schema field by field.
+
+  Docs: extend the app kit's story page with _A plugin's settings page_: the `config` field, where values land, who may save, the untrusted case.
+
+## 0.6.0
+
+### Minor Changes
+
+- a79076d: `BlockTraceItem.toolCall` is removed (FIX-3099). No `block_trace` item ever carried it: a tool call is always a `tool_output` item, whose `toolCall` (name, call id, arguments, generator block) is unchanged. Read a call from its `tool_output` item instead.
+- b0b9aa1: `SuspensionItem.allow` is required (FIX-3099). Code that builds a `suspension` item itself must now pass `allow`, e.g. `allow: ["approve", "reject"]`. The engine always sets it on the items it emits.
+- 6a33d3f: Following a session no longer holds a connection per session (FIX-3078). A notice on the client's one push socket wakes a short read of what changed, so a page that follows any number of sessions holds the socket and nothing else. Before, each followed session held its own stream, and a browser's six connections per host ran out at six sessions: later feeds and every other read on the page waited.
+
+  - **Breaking: the session stream is gone.** `GET /api/flows/sessions/:sessionId/stream` and `client.sessions.stream` are removed, with the `SessionStreamEvent` types (`SessionItemEvent`, `SessionRunsChangedEvent`, `SessionPingEvent`, `SessionEventBase`) from `contracts` and `core`, and `SessionStreamOptions`, `SessionSSECallbacks` and `SessionStreamHandle` from `client`. The engine's `createSessionStreamConformanceTests` and `sessionStreamReads` (`@flow-state-dev/engine/testing`) are now `createSessionChangesConformanceTests` and `sessionChangesReads`.
+  - **New: the changes read.** `GET /api/flows/sessions/:sessionId/changes`, called as `client.sessions.changes(sessionId, { since, sessionCreatedAt, itemTypes, openRuns, cursor, signal })`, answers `SessionChanges`: the finished items kept since `since`, the session's unfinished runs, the server time to hand back as the next `since`, and a `cursor` when the open runs are more than a page (`SESSION_RUNS_PAGE`, 50). It resumes by time, with a few seconds of overlap, so a caller dedupes by request id and item id. `sessionFeed`, `useSessionFeed` and `useSession(id, { live: true })` make these reads for you.
+  - **New: push coverage.** `client.subscribe` and `client.live` take `onCoverage`, called with a `PushCoverage`: `covered`, `lost` (push covered the topics and stopped), or `unavailable` (this host has no push, as on Next and Vercel).
+  - **Feeds of one session share one follow.** On one client object, every `sessionFeed` and `useSessionFeed` of a session shares one follow, whatever its `itemTypes`; each still reads its own history. Both now have `retry()`, for a feed that gave up (`stopped`, or `lapsed` for long): it starts the follow over, and the history of every feed that shares it.
+  - **`reconnecting` means more.** A feed says `reconnecting` while push has stopped covering its session and its timer reads still land, so what it shows is at most a few seconds behind. Before, it said `reconnecting` only while its stream reconnected. On a host without push, a feed is `live` once its first read lands.
+  - Shift Manager follows its sessions the same way: one connection per tab, however many sessions are open.
+
+  Docs: packages/contracts/README.md (`SessionChanges`, `SESSION_RUNS_PAGE`, as `core` re-exports them). apps/docs/docs pages that describe the session stream or `client.sessions.stream` (what the browser sees on the wire, the client reference's sessions section, live updates) become the changes read and the push socket. packages/client/README.md (`sessions.stream` → `sessions.changes`, `onCoverage`, `retry()`) and packages/react/README.md (`useSessionFeed` sharing and `retry`).
+
 ## 0.5.0
 
 ### Minor Changes

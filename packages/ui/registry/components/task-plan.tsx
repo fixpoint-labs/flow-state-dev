@@ -23,13 +23,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type {
-  ToolOutputItem,
-  MessageItem,
-  OutputItem,
-  ReasoningItem,
+import {
+  attributeItemsToTasks,
+  type ToolOutputItem,
+  type MessageItem,
+  type OutputItem,
+  type ReasoningItem,
 } from "@flow-state-dev/core/items";
-import Markdown from "react-markdown";
+import { EntryMarkdown } from "./entry-markdown";
 import { extractToolCallSummary } from "./tool-summaries";
 import { cn } from "@/lib/utils";
 import {
@@ -52,7 +53,6 @@ import {
   type TaskStatus,
   type StatusGroup,
   type Task,
-  extractTaskItemWindows,
   extractTaskPlanState,
   groupTasksByAssignee,
   groupTasksByStatus,
@@ -73,33 +73,33 @@ export type StatusConfig = {
 };
 
 /**
- * Default rendering config for the substrate's seven canonical statuses plus
+ * Default rendering config for the substrate's six canonical statuses plus
  * a fallback. Open-ended statuses from pattern wrappers fall through to
  * `unknown` and render as a neutral row rather than throwing.
  */
 const DEFAULT_STATUS_CONFIG: Record<string, StatusConfig> = {
-  pending: {
+  queued: {
     icon: CircleIcon,
     iconClassName: "text-muted-foreground",
-    label: "Pending",
+    label: "Queued",
   },
-  in_progress: {
+  running: {
     icon: Loader2Icon,
     iconClassName: "text-info animate-spin",
-    label: "In progress",
+    label: "Running",
   },
-  held: {
+  waiting: {
     icon: PauseCircleIcon,
     iconClassName: "text-warning",
-    label: "Held",
+    label: "Waiting",
   },
-  completed: {
+  done: {
     icon: CheckCircle2Icon,
     iconClassName: "text-success",
     goalClassName: "text-muted-foreground line-through",
-    label: "Completed",
+    label: "Done",
   },
-  errored: {
+  failed: {
     icon: XCircleIcon,
     iconClassName: "text-destructive",
     goalClassName: "text-destructive",
@@ -229,7 +229,7 @@ export function TaskPlan({
   );
 
   const taskWindows = useMemo(
-    () => extractTaskItemWindows(items, collectionId),
+    () => attributeItemsToTasks(items, collectionId),
     [items, collectionId]
   );
 
@@ -272,9 +272,9 @@ export function TaskPlan({
     if (state.boardMeta.status !== "completed") return false;
     return state.tasks.every(
       (entry) =>
-        entry.task.status !== "pending" &&
-        entry.task.status !== "in_progress" &&
-        entry.task.status !== "held"
+        entry.task.status !== "queued" &&
+        entry.task.status !== "running" &&
+        entry.task.status !== "waiting"
     );
   }, [state.boardMeta.status, state.tasks]);
 
@@ -332,8 +332,8 @@ export function TaskPlan({
   // tasks that might not appear in the visible set), otherwise from the
   // visible groups.
   const completedCount =
-    state.boardMeta.counts?.completed ??
-    groups.find((g) => g.status === "completed")?.entries.length ??
+    state.boardMeta.counts?.done ??
+    groups.find((g) => g.status === "done")?.entries.length ??
     0;
   const totalCount = state.boardMeta.counts?.total ?? totalVisible;
 
@@ -572,13 +572,13 @@ function TaskPlanRow({
       </span>
     ) : null;
 
-  const showError = task.status === "errored" && task.error !== undefined;
+  const showError = task.status === "failed" && task.error !== undefined;
   const showFeedback =
     task.feedback !== undefined &&
-    (task.status === "held" || entry.kind === "retried");
+    (task.status === "waiting" || entry.kind === "retried");
   const deps = formatDeps(task);
 
-  const isActive = task.status === "in_progress";
+  const isActive = task.status === "running";
   const outputText = useMemo(() => extractTaskOutputText(task), [task]);
   const hasWindow =
     (windowItems?.length ?? 0) > 0 || outputText !== null;
@@ -591,7 +591,7 @@ function TaskPlanRow({
   useEffect(() => {
     if (lastStatusRef.current !== task.status) {
       lastStatusRef.current = task.status;
-      setOpen(task.status === "in_progress");
+      setOpen(task.status === "running");
     }
   }, [task.status]);
 
@@ -735,42 +735,6 @@ function extractTaskOutputText(task: Task): string | null {
   return String(value);
 }
 
-const taskOutputHeading = ({ children }: { children?: React.ReactNode }) => (
-  <p className="font-semibold">{children}</p>
-);
-
-/**
- * Renders the task's output text as Markdown. Mirrors the styling used
- * for evented-actors entries so per-pattern expansions feel
- * consistent.
- */
-function TaskOutput({ text }: { text: string }) {
-  return (
-    <div
-      className={cn(
-        "prose-none text-xs leading-snug text-muted-foreground",
-        "[&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-4 [&_li]:my-0.5",
-        "[&_code]:rounded-sm [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs",
-        "[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:bg-muted [&_pre]:p-2",
-        "[&_blockquote]:border-l-2 [&_blockquote]:border-muted-foreground/30 [&_blockquote]:pl-2 [&_blockquote]:italic"
-      )}
-    >
-      <Markdown
-        components={{
-          h1: taskOutputHeading,
-          h2: taskOutputHeading,
-          h3: taskOutputHeading,
-          h4: taskOutputHeading,
-          h5: taskOutputHeading,
-          h6: taskOutputHeading,
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Per-task expansion timeline
 // ---------------------------------------------------------------------------
@@ -789,7 +753,7 @@ function TaskOutput({ text }: { text: string }) {
  *   - `reasoning`                → muted compact line
  *   - everything else            → ignored (block_trace is hidden by
  *     design — `task.output` carries the canonical worker result and
- *     renders as the timeline's final entry via `<TaskOutput>`)
+ *     renders as the timeline's final entry via `<EntryMarkdown>`)
  */
 function TaskWindowTimeline({
   windowItems,
@@ -827,7 +791,7 @@ function TaskWindowTimeline({
     if (hasOutput) {
       return (
         <div className="pt-1">
-          <TaskOutput text={outputText!} />
+          <EntryMarkdown text={outputText!} />
         </div>
       );
     }
@@ -871,7 +835,7 @@ function TaskWindowTimeline({
       })}
       {hasOutput && (
         <StepItem isLast>
-          <TaskOutput text={outputText!} />
+          <EntryMarkdown text={outputText!} />
         </StepItem>
       )}
     </div>

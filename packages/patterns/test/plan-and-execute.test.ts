@@ -1369,8 +1369,8 @@ describe("plan-and-execute pattern", () => {
 
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("a")).toBe("completed");
-      expect(final.get("b")).toBe("completed");
+      expect(final.get("a")).toBe("done");
+      expect(final.get("b")).toBe("done");
     });
 
     it("emits task-board-meta items for phase transitions", async () => {
@@ -1434,8 +1434,6 @@ describe("plan-and-execute pattern", () => {
       const exports = await import("../src/plan-and-execute");
       expect(exports.planAndExecute).toBeDefined();
       expect(exports.planAndExecuteStateSchema).toBeDefined();
-      expect(exports.PlanSchema).toBeDefined();
-      expect(exports.PlanTaskSchema).toBeDefined();
       expect(exports.planAndExecuteInputSchema).toBeDefined();
       expect(exports.iterationOutputSchema).toBeDefined();
       expect(exports.evaluatePlanProgress).toBeDefined();

@@ -9,7 +9,7 @@
  * `seed` does not interrogate a row it finds at its id. A third goal that needs
  * any of those should say so here rather than copy this host as if it had them.
  */
-import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { harnessModelId, type HarnessCallbackContext, type HarnessFeeds } from "@flow-state-dev/core/harness";
 import { defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import { claudeCodeAgent } from "@flow-state-dev/claude-code";
 import { z } from "zod";
@@ -45,7 +45,7 @@ import {
   joinIdentity,
 } from "@flow-state-dev/harness-manager/checkout";
 import { isAbsolute } from "node:path";
-import { localRepoWorkspaceHost, type LocalRepoWorkspaceHostOptions } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost, type LocalRepoWorkspaceHostOptions, type WorkspaceHost } from "@flow-state-dev/workspace";
 
 const ASSIGNEE = "harness" as const;
 
@@ -67,6 +67,11 @@ export interface HarnessGoalFlowOptions {
   >;
   /** The harness slot, in place of Claude Code: a model-free goal's `harnessStub().slot`. */
   slot?: (feeds: HarnessFeeds) => HarnessBlock;
+  /**
+   * The workspace host, in place of `localRepoWorkspaceHost(workspace)`: a goal that runs on the
+   * host's own clone of a remote. `workspace` still names the repository the checks read.
+   */
+  host?: WorkspaceHost;
 }
 
 /** A positive whole number from the environment, or `fallback` when unset. */
@@ -111,6 +116,7 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     mode: callerMode,
     agent,
     slot,
+    host,
   } = options;
 
   const workspace = Object.freeze({ ...callerWorkspace });
@@ -147,14 +153,16 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     boardCollection: tasks,
     tenant: undefined,
     mode,
-    workspace: localRepoWorkspaceHost(workspace),
+    workspace: host ?? localRepoWorkspaceHost(workspace),
     runTimeoutMs,
     // The feeds are spread, so a feed the manager adds (onUsage was the last)
     // reaches the harness without an edit here.
-    harness: slot ?? ((feeds) =>
+    harness: slot ?? (({ model, ...feeds }) =>
       claudeCodeAgent({
         ...(agent ?? {}),
         ...feeds,
+        // The task's frozen model, as the id Claude Code takes.
+        ...(model === undefined ? {} : { model: async (ctx: HarnessCallbackContext) => harnessModelId(await model(ctx)) }),
         detached: true,
         recordWork: true,
       })),
@@ -191,12 +199,12 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     name: "harness-goal-seed-task",
     inputSchema: harnessTaskInputSchema,
     outputSchema: z.object({ taskId: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const taskId = harnessTaskId(input.issue, input.phase);
-      const existing = await ctx.cap[boardId].getTask(taskId);
+      const existing = await ctx.fns[boardId].getTask(taskId);
       if (existing !== undefined) return { taskId: existing.id };
-      const task = await ctx.cap[boardId].createTask({
+      const task = await ctx.fns[boardId].createTask({
         id: taskId,
         goal: `Drive ${input.issue} through its ${input.phase} phase.`,
         assignee: ASSIGNEE,
@@ -234,12 +242,15 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
         }),
       ),
     }),
-    uses: [board.capability],
+    uses: [board.mixin],
     resources: { [RUNS]: runRecordCollection },
     execute: async (input, ctx) => {
-      const tasksOnBoard = await ctx.cap[boardId].listTasks();
+      // A durable board lists its tasks in play, and reads the finished ones as history.
+      const inPlay = await ctx.fns[boardId].listTasks();
+      const history = await ctx.fns[boardId].listTasks({ limit: 50 });
+      const finished = history.tasks.filter((task) => !inPlay.some((open) => open.id === task.id));
       const rows = [];
-      for (const task of tasksOnBoard) {
+      for (const task of [...inPlay, ...finished]) {
         const payload = harnessTaskInputSchema.safeParse(task.input);
         const issue = payload.success ? payload.data.issue : null;
         const phaseName = payload.success ? payload.data.phase : null;

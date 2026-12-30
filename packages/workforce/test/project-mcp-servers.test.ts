@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { defineProjectBlocks, mcpCredentialsCapability, projectResourceStateSchema } from "../src/index";
+import { defineProjectBlocks, mcpCredentialsMixin, projectResourceStateSchema } from "@flow-state-dev/projects";
 import { bootProjectsHost, ORG, refusal } from "./projects-harness";
 
 const OFFERED = ["linear", "github"];
@@ -138,7 +138,7 @@ describe("a user's keys read by a client", () => {
     const holder = handler({
       name: "holds-keys",
       inputSchema: z.object({}),
-      uses: [mcpCredentialsCapability],
+      uses: [mcpCredentialsMixin],
       execute: async () => "held"
     });
     const h = await bootProjectsHost({ lab: () => ({ ...defineProjectBlocks().actions, holdKeys: { block: holder } }) });
@@ -187,5 +187,21 @@ describe("naming a project's checks", () => {
     await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo" });
     const set = await h.act("carol", "lab", await h.lab("carol"), "setChecks", { project: apollo, checks: ["pnpm test"] });
     expect(refusal(set)).toContain("not-a-member");
+  });
+});
+
+// BP-034: projects no longer name screenshot commands; a write naming them is refused, never dropped.
+describe("a project's screenshot commands", () => {
+  it("are refused on create, and no write sets them", async () => {
+    const h = await boot();
+    const named = await h.act("alice", "lab", await h.lab("alice"), "createProject", {
+      id: "apollo",
+      title: "Apollo",
+      screenshots: [{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }]
+    });
+    expect(refusal(named)).toMatch(/screenshots/);
+    expect(await h.row("apollo")).toBeUndefined();
+    const set = await h.call("POST", "alice", ["lab", await h.lab("alice"), "actions", "setScreenshots"], { userId: "alice", input: {} });
+    expect(set.status).toBeGreaterThanOrEqual(400);
   });
 });

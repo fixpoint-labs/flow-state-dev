@@ -298,8 +298,6 @@ export type PromptInputProps = Omit<
   /** Whether the picker selects several files. Defaults to true. */
   multiple?: boolean;
   globalDrop?: boolean;
-  /** No longer needed: the picker is reset after every pick. Kept so existing callers compile. */
-  syncHiddenInput?: boolean;
   /** Files of any kind in one message; the per-kind limits apply too. */
   maxFiles?: number;
   /** Bytes in one file, as picked. Defaults to the attachment limits'. */
@@ -330,7 +328,6 @@ export const PromptInput = ({
   maxFiles,
   maxFileSize,
   onError,
-  syncHiddenInput: _syncHiddenInput,
   ...props
 }: PromptInputProps) => {
   const controller = useOptionalPromptInputController();
@@ -358,7 +355,7 @@ export const PromptInput = ({
 
 type PromptInputFormProps = Omit<
   PromptInputProps,
-  "attachments" | "client" | "sessionId" | "accept" | "maxFiles" | "maxFileSize" | "onError" | "syncHiddenInput"
+  "attachments" | "client" | "sessionId" | "accept" | "maxFiles" | "maxFileSize" | "onError"
 >;
 
 /** The pickers mounted against each shared attachment state's picker ref, so one can take over the ref. */

@@ -226,9 +226,7 @@ async function buildInventoryHarness(options: { fill?: boolean; taskDoor?: strin
           }
           return result;
         },
-        // One worker-writer session per org: the default id is one per store,
-        // and two orgs writing through one session would be one org's session.
-        workerWriter: { flowKind: WRITER_KIND, sessionId: `inventory-binder-${org}` },
+        workerWriter: { flowKind: WRITER_KIND },
         userId: INV_USER,
         orgId: org
       }

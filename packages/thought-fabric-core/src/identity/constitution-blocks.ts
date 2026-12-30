@@ -82,8 +82,6 @@ const reviewStepOutputSchema = z.object({
   reasoning: z.string(),
 })
 
-type ReviewStepOutput = z.infer<typeof reviewStepOutputSchema>
-
 // ---------------------------------------------------------------------------
 // Block 1: Constitutional review (generator)
 // ---------------------------------------------------------------------------
@@ -179,7 +177,7 @@ export function constitutionEnforce(config: ConstitutionEnforceBlockConfig) {
     name,
     inputSchema: reviewStepOutputSchema,
     outputSchema: constitutionReviewOutputSchema,
-    execute: (input: ReviewStepOutput): ConstitutionReviewOutput => {
+    execute: (input): ConstitutionReviewOutput => {
       const score = computeConstitutionCompliance(
         input.principleResults,
         constitutionDef,

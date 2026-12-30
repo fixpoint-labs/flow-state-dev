@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloneValue } from "../src/helpers/clone";
+import { cloneValue } from "../src/helpers";
 
 describe("cloneValue", () => {
   it("returns a structurally equal copy of nested objects and arrays", () => {

@@ -17,6 +17,15 @@ declare module "just-bash" {
     constructor(options: { root: string });
   }
 
+  /** A filesystem held in memory: the emulator's default. Only the calls the adapter makes are declared. */
+  export class InMemoryFs {
+    constructor();
+    mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
+    writeFile(path: string, content: string): Promise<void>;
+    realpath(path: string): Promise<string>;
+    lstat(path: string): Promise<unknown>;
+  }
+
   export interface BashOptions {
     files?: Record<string, string | (() => string | Promise<string>)>;
     fs?: OverlayFs | ReadWriteFs | unknown;

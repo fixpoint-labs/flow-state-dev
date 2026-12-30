@@ -44,7 +44,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 - Scope: Code & test hygiene.
 - Rule:
   - Don't use planning/tracking labels (milestone names, spec IDs, Linear refs) as **identifiers in code or test logic** — no variable, type, function, or test title named after a milestone or ticket.
-  - A `FIX-NNN` reference is fine as a **provenance or TODO pointer in a `//` or `/* */` comment** (e.g. a dual-read cleanup marker per BP-030). Never in JSDoc (`/**` becomes the adopter's editor hover), a string, template or JSX text (errors, logs, UI copy, conformance test titles), or a file an adopter copies whole (`packages/ui/registry/**`, `examples/**`), comments included. Write what the code does there, and put the pointer on a `//` line above the block.
+  - A `FIX-NNN` reference is fine as a **provenance or TODO pointer in a `//` or `/* */` comment** (e.g. a cleanup marker). Never in JSDoc (`/**` becomes the adopter's editor hover), a string, template or JSX text (errors, logs, UI copy, conformance test titles), or a file an adopter copies whole (`packages/ui/registry/**`, `examples/**`), comments included. Write what the code does there, and put the pointer on a `//` line above the block.
   - `pnpm lint` enforces this in every published package's `src` (`fsd/no-tracker-ids`, `scripts/eslint-rules/no-tracker-ids.mjs`) for `FIX`, `LAB`, `FLC`, `TL`, `BP` and `BR` ids. A sample key in public text uses a neutral one (`ENG-142`).
 - Why: Tracking labels as identifiers couple runtime artifacts to transient planning state and rot; as comment pointers they add useful provenance. An adopter reads hovers, errors and copied files, and cannot open our tracker.
 
@@ -83,6 +83,8 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Specs preserve approved intent, not current behavior. Architecture docs remain
     authoritative for the current system; implementation writes the documentation the
     spec's docs line names, against what ships.
+  - Delete a spec whose functionality was removed or replaced, per the retention policy;
+    git keeps the history.
   - Valid retained-spec citations may provide provenance. A code comment still states
     its reason rather than making a reader follow a link to understand it.
   - Project specs keep their separate never-merged lifecycle. No historical backfill.
@@ -109,7 +111,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 - Date: 2026-06-29 (scope widened 2026-08-07 from specs to every artifact a human reads)
 - Scope: Process — authoring specs, PR descriptions, Linear issues, and review comments.
 - Rule:
-  - Begin every artifact with the **problem** in 2–4 plain-language sentences — no file paths, type names, or block/capability/scope/sequencer jargon — then the solution, then what's asked of the reader. **Nothing precedes the problem.** "Explain it to a teammate in the hallway," not "scan the change list."
+  - Begin every artifact with the **problem** in 2–4 plain-language sentences — no file paths, type names, or block/mixin/scope/sequencer jargon — then the solution, then what's asked of the reader. **Nothing precedes the problem.** "Explain it to a teammate in the hallway," not "scan the change list."
   - Everything else goes **below the fold**, collapsed rather than deleted — except news the reader wouldn't think to look for (a decision, a risk, a known gap, anything hard to reverse, scope that grew), which stays above it, short.
   - The full rule — the fold, the per-artifact word budgets, the density checks, the `<details>` mechanics — is canonical in [`../writing-for-humans.md`](../writing-for-humans.md), and the PR-description layout applies it in [`../pr-reviewer-guidance.md`](../pr-reviewer-guidance.md). Read them there; this BP is the index entry, not a third copy.
 - Why: A reader should get the gist before diving deep; a jargon-dense opening forces full attention just to understand the shape. Written the other way round, the first screen is derivation and process text, the human skims, and the direction review — the only one they can give and a bot can't — doesn't happen.

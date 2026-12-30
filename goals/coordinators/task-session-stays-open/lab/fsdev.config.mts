@@ -1,7 +1,7 @@
 /**
  * The goal-local Lab: a coordinator conversation's board handing tasks to
  * `desk.ops`, an `agent` worker on a real model, on the real engine and a
- * SQLite store, served by Shift Manager's own command over HTTP. One person
+ * SQLite store, served by `fsdev dev` over HTTP. One person
  * signs in with a verified bearer (`people.mts`).
  *
  * - `desk.lead`, the coordinator, files nothing itself: the check files
@@ -17,7 +17,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createModelResolver, handler } from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -34,8 +34,8 @@ if (KEY === "") throw new Error("AI_GATEWAY_API_KEY is not set");
 
 // ---- models ----------------------------------------------------------------
 
-// `goals/` cannot resolve the gateway package; kitchen-sink's node_modules can.
-const ksRequire = createRequire(new URL("../../../../apps/kitchen-sink/package.json", import.meta.url));
+// `goals/` cannot resolve the gateway package; testbed's node_modules can.
+const ksRequire = createRequire(new URL("../../../../apps/testbed/package.json", import.meta.url));
 const { createGateway } = (await import(ksRequire.resolve("@ai-sdk/gateway"))) as {
   createGateway: (options: { apiKey: string }) => unknown;
 };
@@ -73,8 +73,8 @@ const drawTicket = handler({
 
 // The kit reads the goal-local tree at start, refusing a file it can't load, and serves `agent`
 // (with the ticket tool in its catalog) and the coordinator.
+const TREE = join(HERE, "..", "fixtures", "workforce");
 const kit = workforce({
-  directory: join(HERE, "..", "fixtures", "workforce"),
   agent: { catalog: { drawTicket } },
   coordinator: { routeModel: "scripted/route" },
 });
@@ -83,6 +83,7 @@ const verify = engine.createBearerSecretPrincipalResolver({ secret: ALICE.bearer
 
 export default engine.createFlowState({
   kits: [kit],
+  folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   stores: { default: { primary: sqliteStores({ filename: STORE }) } },
   modelResolver,
   resolvePrincipal: verify,

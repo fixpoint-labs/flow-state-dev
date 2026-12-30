@@ -37,6 +37,7 @@ import {
 } from "../../src";
 import type { FlowState, FlowStateRuntime } from "../../src/flowstate/types";
 import type { StoreRegistry } from "../../src/stores/types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A registry that declares itself shared, as a real Postgres-backed one does. */
 function withSharedRegistry(stores: StoreRegistry): StoreRegistry {
@@ -79,7 +80,7 @@ function probeFlow(kind: string, seen: Seen) {
         seen.hasHost = true;
         seen.hasLiveness = host.livenessOf !== undefined;
       } catch (err) {
-        seen.error = err instanceof Error ? err.message : String(err);
+        seen.error = errorText(err);
       }
       return {};
     }

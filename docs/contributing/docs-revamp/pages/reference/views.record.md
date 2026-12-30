@@ -40,6 +40,8 @@ Written by `docs-writer` (sonnet), 2417 words. Scenario: The `roster` view of th
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/views.md`: "computed on each ask" reads "computed on each read" (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-07, page sha256 cbc879f43590: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 413a88a4ec81, and the 21 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Final fact check of the page as it closed, sha256 5744c254a312: 3 untrue, fixed 
 - Re-run after the review edit: checked against `packages/engine/src/flowstate/types.ts:285-289`, `packages/engine/src/transports/auth/pickPrincipalResolver.ts:21-28` and `packages/engine/src/flowstate/createFlowState.ts:1154`. No untrue claim remains open.
 
 Cutover, 2026-11-24: "computed on each ask" reads "computed on each read" (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 cbc879f43590): every line the pass added or changed was checked against packages/ by a read-only code reader, about 14 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

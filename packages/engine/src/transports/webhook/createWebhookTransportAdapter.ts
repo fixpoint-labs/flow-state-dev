@@ -18,8 +18,7 @@ import type {
   TransportRoute
 } from "../types";
 import { handleWebhook } from "./routes";
-
-export const WEBHOOK_TRANSPORT_SOURCE = "webhook" as const;
+import { WEBHOOK_SOURCE } from "../../execution/transport-sources";
 
 /**
  * How to speak one provider's webhook protocol. Supplied by the host at
@@ -70,7 +69,7 @@ export function createWebhookTransportAdapter(
   const providers = options.providers;
 
   return {
-    source: WEBHOOK_TRANSPORT_SOURCE,
+    source: WEBHOOK_SOURCE,
     createBindings(host: InboundTransportHost): TransportBindings {
       const routes: TransportRoute[] = [
         {

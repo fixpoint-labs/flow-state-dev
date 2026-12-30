@@ -28,7 +28,7 @@ Each task's prompt is its goal; any goal text passes the same way.
 
 **Controls:** a scratch patch to the code under test, applied as it loads (`goals/lib/module-patch.mts`), printed by the run, and refused when it never reached the code.
 
-- `GOAL_CONTROL=resume-only`: React answers every stop through `resume`, which is what every React caller did on `main` before FIX-2450. Must fail **`a:stop-resolved`**, **`b:stop-resolved`**, **`c:stop-resolved`**, **`d-task:stop-resolved`** and **`d-webhook:stop-resolved`** (the resume route answers 404 for a task's or a webhook's run), with their `run-completes`. Leg `e` must pass.
+- `GOAL_CONTROL=resume-only`: React answers every stop through `resume`, which is what every React caller did on `main` before FIX-2450. Must fail **`a:stop-resolved`**, **`b:stop-resolved`**, **`c:stop-resolved`**, **`d-task:stop-resolved`** and **`d-webhook:stop-resolved`** (the resume route answers 404 for a task's or a webhook's run), with their `run-completes`, and `b:items-show-continuation` (the stop was never resumed). Leg `e` must pass.
 
 **Not in this goal, and why:** the DevTool's suspension panel takes the same pick on `isUserSuspension`, and is pinned by `packages/devtool/test/suspensions.test.tsx`. A custom-reason stop in a task's run is answered by no route, before or after; nothing to grade.
 

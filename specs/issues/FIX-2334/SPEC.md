@@ -111,7 +111,7 @@ was waiting for it.
 **Approve by merging.** The one call is **placement: the identity and the tool-use rule are
 Workforce's default layer, first in the built-in worker flow's prompt, built from the roster**
 ([D1](DECISIONS.md#d1)). *If wrong:* the same text moves behind the team layer, or into a
-capability an app adds through `uses`; the roster reader and the tests stand.
+mixin an app adds through `uses`; the roster reader and the tests stand.
 
 Improvement · `workforce` · small · 1 PR · FIX-2336's acceptance depends on it · child of
 [FIX-2152](https://linear.app/fixpoint-labs/issue/FIX-2152)

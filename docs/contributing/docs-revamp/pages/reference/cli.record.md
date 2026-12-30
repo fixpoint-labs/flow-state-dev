@@ -39,6 +39,10 @@ Written by `docs-writer` (sonnet), 5897 words. Scenario: One made-up app: flow `
 
 - After the loop (review): the R-29 depth pass moved the generator contract for `fsdev gen` here (8 rows and the exit sentence). Checked against packages/fsdev/src/commands/gen.ts:46-83, 149, 162, 201-239 and exit-codes.ts:15-17: all true. 5406 words. Page sha256 0651c465c5a1.
 
+- After the release docs pass for 2026-12-07, page sha256 b60842b7eef0: exit 0.
+
+- After the release docs pass for 2026-12-23, page sha256 9b608c3c4fe7: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 29877834a330, and the 23 Reference row(s) pass 6 moved.
@@ -55,6 +59,10 @@ Final fact check of the page as it closed, sha256 0fb09125a70b: 2 untrue, fixed 
 - Seed accepted | "Exit 2, ending `Nothing was written`." Untrue: Only a refusal from the session-create or readonly-state checks ends with `Nothing was written`. A seed that is not valid JSON or cannot be read also exits 2, but with a different message: `Invalid JSON in --seed-session`, `Cannot read seed file for --seed-session: <path>` or `Invalid JSON in seed file for --seed-session: <path>`. None of these ends in `Nothing was written`. (docs/contributing/docs-revamp/pages/reference/cli.md:89 (code: packages/fsdev/src/commands/run.ts:77-100, 281-293, 305-316))
 
 - Re-run after the review edit: a code reader checked the moved lines against the code; no untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 b60842b7eef0): every line the pass added or changed was checked against packages/ by a read-only code reader, about 60 claims. None untrue. The `fsdev worktrees` section; the `merge-failed` and `missing` reasons and the `not shown` line were added (packages/fsdev/src/commands/worktrees.ts:171-243). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 9b608c3c4fe7): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 30 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

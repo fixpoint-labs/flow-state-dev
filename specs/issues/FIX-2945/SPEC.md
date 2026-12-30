@@ -64,7 +64,11 @@ One read replaces three paths. FIX-2946 moves each screen onto it.
 + // page.rows: [{ session, key, value }] · page.next: the cursor, while more remain
 ```
 
-A board offers the same read through its capability, `ctx.cap.work.acrossSessions()` (FIX-2946).
+A board offers the same read through its mixin, `ctx.fns.work.acrossSessions()` (FIX-2946).
+
+*Amended by FIX-2946 ([its D3](../FIX-2946/DECISIONS.md#d3)):* `list({ where })` also takes
+`session`, alone or beside `key` or `index`, narrowing the same owner join to one session in the
+store's query; a session the caller can't reach answers an empty page.
 
 **Docs:** `docs/architecture/state-and-scopes.md` gains *Looking across sessions*, and
 `docs/internal/design/reading-writing-installing.md` → Views names the read. The changeset

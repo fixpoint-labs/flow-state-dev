@@ -8,12 +8,17 @@ export type { CreateModelResolverOptions } from "./createModelResolver";
 export type { ResolveModelCallOptions } from "../types/model";
 export type { IntentDefaults } from "./types";
 
-export { createFallbackModel, isRetryableError } from "./fallbackModel";
+export { createFallbackModel } from "./fallbackModel";
+export { isRetryableError } from "./retry-rules";
 export type { FallbackModelEntry } from "./fallbackModel";
 
+// The models an app offers by default
+export { MODEL_LIST, modelKey } from "./model-list";
+export type { ListedModel } from "./model-list";
+
 // Provider detection and model string parsing
-export { describeModelRoute, detectAvailableProviders, parseModelString, extractProviderName } from "./providerDetection";
-export type { ProviderAvailability, ParsedModelString } from "./providerDetection";
+export { describeModelRoute, detectAvailableProviders, parseModelString, extractProviderName, PROVIDER_ENV_VARS, GATEWAY_ENV_VARS } from "./providerDetection";
+export type { ModelRouteOptions, ProviderAvailability, ParsedModelString } from "./providerDetection";
 
 // Types
 export type {

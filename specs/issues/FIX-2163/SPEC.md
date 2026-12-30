@@ -69,7 +69,7 @@ Read down each column: every red cell today is a change that lands with nobody a
   const claudeCode = harnessManager({
     name: "thread-claude-code",
     harness: claudeCodeHarness(),
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin],
     judge,
 +   reviewChanges: true,   // a run that ends with commits waits for a person's review
   });

@@ -11,7 +11,7 @@ and you do not make judgment calls — you return facts.
 ## What you're for
 
 - **Orientation** — a terse `zoom-out` shape map of an area (package / flow /
-  actions / block kinds / capabilities / scopes / items / boundaries / callers).
+  actions / block kinds / mixins / scopes / items / boundaries / callers).
 - **Location** — find the files, callers, patterns, or usages relevant to a question
   (Grep/Glob/Read), and return the paths + a one-line note each.
 - **Status/handles** — fetch Linear issue state and PR status/handles (numbers,

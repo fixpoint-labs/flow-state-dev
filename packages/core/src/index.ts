@@ -35,6 +35,8 @@ export type {
   EvictionPolicy,
   ResourceCollectionConfig,
   ResourceCollectionRef,
+  ResourceFindPage,
+  ResourceFoundPage,
 } from "./types/resource-collection";
 export type {
   ResourceIndexDeclaration,
@@ -53,22 +55,15 @@ export { defineResource } from "./types/resource";
 export { defineView } from "./flow/defineView";
 export type { ViewChange, ViewConfig, ViewDefinition, ViewHearing, ViewInput, ViewOutput, ViewElement, ViewRunContext, ViewScope } from "./types/view";
 export { canonicalize as canonicalizeToolArgs } from "./blocks/internal/cache-tool-call";
-export {
-  bindToolCacheStore,
-  createInMemoryToolCacheStore,
-  createToolCacheCapability,
-} from "./blocks/tool-cache";
 export type {
-  CreateToolCacheCapabilityOptions,
-  ToolCacheAccessor,
   ToolCacheEntry,
   ToolCacheStore,
 } from "./blocks/tool-cache";
 export {
   defineResourceCollection,
   isDefinedResourceCollection,
-  ownerSegment,
 } from "./types/resource-collection";
+export { ownerSegment } from "./types/collection-patterns";
 export { defineFacetedCollection } from "./types/faceted-collection";
 export type {
   FacetedClientConfig,
@@ -106,23 +101,37 @@ export type {
   ResourceChangeKind,
 } from "./types/resource-change";
 
-export { defineCapability } from "./capability";
+export { defineMixin } from "./mixin";
+
+/** Hooks: a point any block declares and its config fills. Also at `@flow-state-dev/core/hooks`. */
+export { defineHook } from "./hooks";
+export type { HookAnswer, HookBlock, HookDefinition, HookFillsConfig, HookHandlerBuilder, HookHandlerConfig, HookInput, HookPlacement, HookPoint } from "./hooks";
 
 /** Kits: the installable unit above a flow, with slots other kits fill. */
 export { defineKit, slot } from "./kit";
 export type {
   AnyKitFactory,
+  HooksSlot,
+  HookFileFill,
+  HookSlotFill,
+  HookSlotKeys,
+  AuthoredEntry,
+  AuthoredListSlot,
   KeyedSlot,
   KitDefinition,
   KitFactory,
-  KitFolder,
   KitInstallation,
   KitInstallInput,
   KitInstance,
+  KitStartedHost,
+  KitUserCell,
   KitWithheld,
   ListSlot,
   SlotDeclaration,
+  SlotFile,
+  SlotFiles,
   SlotKey,
+  SlotOptions,
   SlotValue,
 } from "./kit";
 
@@ -162,22 +171,23 @@ export type {
   TaskTargetQuery
 } from "./types/dispatch";
 export type {
-  CapabilityPresetCtx,
-  CapabilityRef,
+  MixinPresetCtx,
+  MixinRef,
   ConfigArgOf,
-  ConfiguredCapability,
-  DefinedCapability,
-  InferCapabilities,
+  ConfigCarried,
+  ConfiguredMixin,
+  DefinedMixin,
+  InferMixinFns,
   PresetContextEntry,
   PresetDef,
   PresetOverrides,
   UsesEntry,
   UsesSlot,
   WithArg,
-} from "./capability";
+} from "./mixin";
 export { contextFn } from "./context";
 export type { ContextFunction } from "./context";
-export { mapLimit } from "./helpers/concurrency";
+export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 export { lifecycleSchema } from "./helpers/lifecycle-schema";
 export type { TracingLevel } from "./helpers/tracing-level";
 export { transientSlot } from "./helpers/transient-slot";
@@ -214,10 +224,6 @@ export {
   type InternalDispatcherConfig,
   type TaskDispatcherConfig
 } from "./blocks";
-// Exported for a seam that dispatches a worker WITHOUT going through the
-// sequencer kernel, so it composes a subtree's background signal by the same
-// rule the kernel uses rather than a second copy of it.
-export { composeSideChainSignal } from "./blocks/sequencer";
 export {
   defineFlow,
   resolveEntry,
@@ -246,13 +252,11 @@ export {
   type ModelLookupEntry
 } from "./adapters/model-lookup";
 export { createEstimateTokenCounter, estimateTokenCounter } from "./adapters/token-counter";
-export { createTiktokenCounter } from "./adapters/tiktoken";
 export * as utility from "./utility";
 export type {
   BranchStep,
   BranchStepOutput,
   FactoryConfig,
-  GeneratorCompletedMeta,
   GeneratorConfig,
   GeneratorHistoryConfig,
   GeneratorLoopConfig,
@@ -300,7 +304,6 @@ export type {
   McpConfig,
   ModelUsageEntry,
   TokenLedger,
-  ToolLifecycleEvent,
   ToolsConfig
 } from "./types/flow";
 
@@ -343,6 +346,7 @@ export type {
   CachingTtl,
   GeneratorModel,
   GeneratorModelCallOptions,
+  GeneratorModelTimeout,
   GeneratorModelLoopOptions,
   GeneratorModelResult,
   GeneratorModelSource,
@@ -364,12 +368,12 @@ export type {
   ChoiceQuestion,
   EvaluationInput,
   EvaluationModel,
-  EvaluationQuestionType,
   EvaluatorAnswer,
   EvaluatorAnswers,
   EvaluatorOutput,
   EvaluatorQuestion,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreAnswer,
   ScoreQuestion
 } from "./types/evaluation";
@@ -424,6 +428,7 @@ export type {
 
 export {
   FlowError,
+  ContextLengthError,
   OutputValidationError,
   StrictSchemaError,
   SequencerOutputSchemaError,

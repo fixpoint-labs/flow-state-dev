@@ -1,4 +1,3 @@
-// FIX-817.
 /**
  * The skills manifest source — the skills domain's projection into
  * the discovery door.
@@ -8,11 +7,10 @@
  * surfaces and `loadSkill` agree on what exists:
  *
  *   - **`disable-model-invocation`** is dropped by `listEnabledSkills` itself.
- *   - **Mode and `allowed`** are dropped by the shared helper, the one place
- *     that defines loadability: the load tool refuses a
- *     fork/pattern skill and refuses a name outside the binding's `allowed`
- *     set, so advertising either would invite a call that cannot succeed. A
- *     catalog that lies is worse than one that is short.
+ *   - **`allowed`** is applied by the shared helper, the one place that
+ *     defines loadability: the load tool refuses a name outside the binding's
+ *     `allowed` set, so advertising one would invite a call that cannot
+ *     succeed. A catalog that lies is worse than one that is short.
  *
  * Seeding runs first, on the same terms the ambient catalog seeds on. A source
  * that skipped it would report an empty catalog on the turn before the first

@@ -1,12 +1,21 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file.
+ *
+ * Built on the goal DSL as one `.it` body: the legs run at once (each waits on
+ * minutes of real time), so each check is a tag (`b:one-ticker`) rather than a
+ * DSL leg. A control re-runs this file under its patch; the patch reaches every
+ * process the run starts.
+ */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REPO_ROOT, freePort, goalTmpDir, runGoal, stopProcessGroup } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { REPO_ROOT, freePort, goalTmpDir, startHost, stopProcessGroup, type Host } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { CRON_SECRET, PLAIN_FLOW, SCHEDULE_KEY, readLedger, type ClaimRow, type FireRow } from "./app.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOST = join(HERE, "host.mts");
@@ -47,25 +56,36 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     }
   ]
 };
-const control = process.env.GOAL_CONTROL;
-if (control !== undefined && CONTROLS[control] === undefined) {
-  throw new Error(`setup: unknown GOAL_CONTROL "${control}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-}
-const mark = join(SCRATCH, "patched.txt");
-const patchEnv = control === undefined ? {} : modulePatchEnv(CONTROLS[control]!, REPO_ROOT, mark);
-if (control !== undefined) console.error(`control ${control}:\n${describePatches(CONTROLS[control]!, REPO_ROOT)}`);
+type Fail = LegContext["fail"];
+type Over = LegContext["over"];
 
-/** The environment every process runs with: no machine model overrides, the scheduler's secret, the control. */
+/** The environment every process runs with: no machine model overrides or goal switches, the scheduler's secret, the control's patch. */
 function baseEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("FSDEV_") && !key.startsWith("GOAL_")) env[key] = value;
+    if (value !== undefined && !key.startsWith("FSDEV_") && (!key.startsWith("GOAL_") || key === "GOAL_MODULE_PATCH")) env[key] = value;
   }
-  return { ...env, NODE_ENV: "development", CRON_SECRET, ...patchEnv, ...extra };
+  return { ...env, NODE_ENV: "development", CRON_SECRET, ...extra };
 }
 
-/** Start one host process; resolve once it prints `__READY__`. */
-async function startHost(name: string, env: Record<string, string>): Promise<ChildProcess> {
+/** Serve one HTTP process of the app on `port`; up once it prints `__READY__` and its flow API answers. */
+function serveApp(name: string, port: number, env: Record<string, string>): Promise<Host> {
+  return startHost({
+    name: `setup: ${name}`,
+    command: TSX,
+    args: [HOST],
+    cwd: process.cwd(),
+    env: baseEnv({ GOAL_PROCESS: name, GOAL_PORT: String(port), ...env }),
+    port,
+    readyLog: /__READY__/,
+    ready: "/api/flows/",
+    timeoutMs: 60_000,
+    ...(process.env.GOAL_VERBOSE === "1" ? { onOutput: (chunk: string) => process.stderr.write(`[${name}] ${chunk}`) } : {}),
+  });
+}
+
+/** Start the job-queue worker, which serves nothing; resolve once it prints `__READY__`. */
+async function startWorker(name: string, env: Record<string, string>): Promise<ChildProcess> {
   const child = spawn(TSX, [HOST], { env: baseEnv({ GOAL_PROCESS: name, ...env }), detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   return new Promise((resolve, reject) => {
@@ -112,14 +132,14 @@ function countsByTime(fires: FireRow[], origin: FireRow["origin"]): Map<number, 
  * `a`: no scheduled time fired twice, and each time a tick stood at (every
  * minute some process claimed in, outside the handover) fired exactly once.
  */
-function gradeFiresOnce(label: string, fires: FireRow[], expected: number[], failures: string[]): void {
+function gradeFiresOnce(label: string, fires: FireRow[], expected: number[], fail: Fail, tag = "a:fires-once"): void {
   for (const origin of ["static", "dynamic"] as const) {
     const counts = countsByTime(fires, origin);
     const twice = [...counts].filter(([, n]) => n > 1);
-    if (twice.length > 0) failures.push(`a:fires-once — ${label}: ${origin} times fired more than once: ${twice.map(([t, n]) => `${iso(t)}×${n}`).join(", ")}`);
+    if (twice.length > 0) fail(tag, `${label}: ${origin} times fired more than once: ${twice.map(([t, n]) => `${iso(t)}×${n}`).join(", ")}`);
     const missed = expected.filter((t) => (counts.get(t) ?? 0) !== 1);
     if (missed.length > 0) {
-      failures.push(`a:fires-once — ${label}: ${origin} times a tick stood at that did not fire exactly once: ${missed.map((t) => `${iso(t)}×${counts.get(t) ?? 0}`).join(", ")}`);
+      fail(tag, `${label}: ${origin} times a tick stood at that did not fire exactly once: ${missed.map((t) => `${iso(t)}×${counts.get(t) ?? 0}`).join(", ")}`);
     }
   }
 }
@@ -127,36 +147,36 @@ function gradeFiresOnce(label: string, fires: FireRow[], expected: number[], fai
 // ---------------------------------------------------------------------------
 // Leg 1 · two serve() processes on one store, the ticker killed (a, b, c)
 // ---------------------------------------------------------------------------
-async function twoServers(label: string, store: Record<string, string>, failures: string[], tell: { over<T>(n: string, v: readonly T[], o?: { emptyIs: string }): T[] }) {
+async function twoServers(label: string, store: Record<string, string>, fail: Fail, over: Over) {
   const dir = join(SCRATCH, label);
   const ledger = join(dir, "ledger.sqlite");
   spawnSync("mkdir", ["-p", dir]);
   const shared = { GOAL_ROLE: "serve", GOAL_LEDGER: ledger, ...store };
   const p1Port = await freePort();
-  const p1 = await startHost("p1", { ...shared, GOAL_PORT: String(p1Port), GOAL_SEED: "1" });
-  const noLine = await scheduleRoutes(label, p1Port, failures);
+  const p1 = await serveApp("p1", p1Port, { ...shared, GOAL_SEED: "1" });
+  const noLine = await scheduleRoutes(label, p1Port, fail);
   await sleep(5_000);
-  const p2 = await startHost("p2", { ...shared, GOAL_PORT: String(await freePort()) });
-  const children: Record<string, ChildProcess> = { p1, p2 };
+  const p2 = await serveApp("p2", await freePort(), shared);
+  const children: Record<string, Host> = { p1, p2 };
   try {
     // Let one process tick twice, then kill it between ticks, with no shutdown.
     await until(ledger, 4 * MINUTE, ({ claims }) => claims.length >= 2);
     const before = readLedger(ledger).claims;
     const ticker = before[0]?.process;
     if (ticker === undefined) {
-      failures.push(`b:one-ticker — ${label}: no process ticked in four minutes`);
+      fail("b:one-ticker", `${label}: no process ticked in four minutes`);
       return;
     }
     await sleep(15_000);
     const killAt = Date.now();
-    stopProcessGroup(children[ticker], "SIGKILL");
+    children[ticker]?.stop("SIGKILL");
     const survivor = ticker === "p1" ? "p2" : "p1";
     await until(ledger, HANDOVER_MS + 2 * MINUTE, ({ claims }) => claims.filter((c) => c.process === survivor && c.at > killAt).length >= 2);
     await sleep(5_000);
 
     const { fires, claims } = readLedger(ledger);
-    tell.over(`${label} · fires`, fires);
-    tell.over(`${label} · claims`, claims);
+    over(`${label} · fires`, fires);
+    over(`${label} · claims`, claims);
     const killedLast = Math.max(...claims.filter((c) => c.process === ticker && c.at <= killAt).map((c) => c.at));
     const afterKill = claims.filter((c) => c.at > killAt);
     const survivorFirst = afterKill.find((c) => c.process === survivor)?.at;
@@ -168,7 +188,7 @@ async function twoServers(label: string, store: Record<string, string>, failures
     for (const claim of claims) byBucket.set(bucket(claim.at), [...(byBucket.get(bucket(claim.at)) ?? []), claim]);
     const shared2 = [...byBucket].filter(([, rows]) => new Set(rows.map((r) => r.process)).size > 1);
     if (shared2.length > 0) {
-      failures.push(`b:one-ticker — ${label}: ${shared2.length} minute(s) claimed by two processes (${shared2.map(([, rows]) => rows.map((r) => `${r.process}@${iso(r.at)}`).join("+")).join("; ")})`);
+      fail("b:one-ticker", `${label}: ${shared2.length} minute(s) claimed by two processes (${shared2.map(([, rows]) => rows.map((r) => `${r.process}@${iso(r.at)}`).join("+")).join("; ")})`);
     }
     const handover = (b: number) => b > bucket(killedLast) && survivorFirst !== undefined && b < bucket(survivorFirst);
     const lastBucket = bucket(claims[claims.length - 1]!.at);
@@ -178,31 +198,31 @@ async function twoServers(label: string, store: Record<string, string>, failures
       const n = byBucket.get(b)?.length ?? 0;
       if (n !== 1) wrongCount.push(`minute ${b}: ${n} claims`);
     }
-    if (wrongCount.length > 0) failures.push(`b:one-ticker — ${label}: outside the handover, minutes without exactly one claim: ${wrongCount.join(", ")}`);
+    if (wrongCount.length > 0) fail("b:one-ticker", `${label}: outside the handover, minutes without exactly one claim: ${wrongCount.join(", ")}`);
 
     // c: the other process takes over within the bound, and fires the latest missed time once; earlier ones are dropped (D3).
     if (survivorFirst === undefined) {
-      failures.push(`c:failover — ${label}: ${survivor} never ticked after ${ticker} was killed`);
+      fail("c:failover", `${label}: ${survivor} never ticked after ${ticker} was killed`);
     } else {
       const took = survivorFirst - killAt;
-      if (took > HANDOVER_MS + TICK_SLACK_MS) failures.push(`c:failover — ${label}: ${survivor} first ticked ${Math.round(took / 1000)} s after ${ticker} was killed (bound 180 s)`);
+      if (took > HANDOVER_MS + TICK_SLACK_MS) fail("c:failover", `${label}: ${survivor} first ticked ${Math.round(took / 1000)} s after ${ticker} was killed (bound 180 s)`);
       const latestMissed = minuteOf(survivorFirst);
       const dropped: number[] = [];
       for (let t = minuteOf(killedLast) + MINUTE; t < latestMissed; t += MINUTE) dropped.push(t);
       for (const origin of ["static", "dynamic"] as const) {
         const counts = countsByTime(fires, origin);
-        if ((counts.get(latestMissed) ?? 0) !== 1) failures.push(`c:failover — ${label}: the latest missed ${origin} time ${iso(latestMissed)} fired ${counts.get(latestMissed) ?? 0} times, not once`);
-        const replayed = tell.over(`${label} · ${origin} times missed in the handover`, dropped).filter((t) => (counts.get(t) ?? 0) > 0);
-        if (replayed.length > 0) failures.push(`c:failover — ${label}: earlier missed ${origin} times fired: ${replayed.map(iso).join(", ")} (D3 drops them)`);
+        if ((counts.get(latestMissed) ?? 0) !== 1) fail("c:failover", `${label}: the latest missed ${origin} time ${iso(latestMissed)} fired ${counts.get(latestMissed) ?? 0} times, not once`);
+        const replayed = over(`${label} · ${origin} times missed in the handover`, dropped).filter((t) => (counts.get(t) ?? 0) > 0);
+        if (replayed.length > 0) fail("c:failover", `${label}: earlier missed ${origin} times fired: ${replayed.map(iso).join(", ")} (D3 drops them)`);
       }
     }
 
     // a: each time some process's tick stood at fired exactly once, static and dynamic; none twice.
-    gradeFiresOnce(label, fires, [...new Set(claims.map((c) => minuteOf(c.at)))], failures);
+    gradeFiresOnce(label, fires, [...new Set(claims.map((c) => minuteOf(c.at)))], fail);
     return `${label}: ${noLine}; ${ticker} ticked ${before.length}, killed; ${survivor} ticked ${afterKill.length} from ${survivorFirst === undefined ? "never" : `${Math.round((survivorFirst - killAt) / 1000)} s`} later; ${fires.length} fires over ${new Set(fires.map((f) => f.nominal)).size} times`;
   } finally {
-    stopProcessGroup(p1, "SIGKILL");
-    stopProcessGroup(p2, "SIGKILL");
+    p1.stop("SIGKILL");
+    p2.stop("SIGKILL");
   }
 }
 
@@ -214,7 +234,7 @@ async function twoServers(label: string, store: Record<string, string>, failures
  * schedules answers both schedule routes, with and without the secret, exactly
  * as a flow id nobody registered does. Nothing here writes a fire.
  */
-async function scheduleRoutes(label: string, port: number, failures: string[]): Promise<string> {
+async function scheduleRoutes(label: string, port: number, fail: Fail): Promise<string> {
   const base = `http://127.0.0.1:${port}/api/flows`;
   const send = async (method: "GET" | "POST", path: string, secret: boolean) => {
     const response = await fetch(`${base}${path}`, {
@@ -232,7 +252,7 @@ async function scheduleRoutes(label: string, port: number, failures: string[]): 
     // not JSON: graded below
   }
   if (listed.status !== 200 || !ids.includes(SCHEDULE_KEY)) {
-    failures.push(`f:no-line — ${label}: GET /api/flows/digest/schedules answered ${listed.status} ${listed.body.slice(0, 200)}, not 200 listing "${SCHEDULE_KEY}"`);
+    fail("f:no-line", `${label}: GET /api/flows/digest/schedules answered ${listed.status} ${listed.body.slice(0, 200)}, not 200 listing "${SCHEDULE_KEY}"`);
   }
   const unused = `never-registered-${process.pid}`;
   let compared = 0;
@@ -243,8 +263,9 @@ async function scheduleRoutes(label: string, port: number, failures: string[]): 
       compared += 1;
       const wanted = JSON.stringify({ error: "flow_not_found" });
       if (plain.status !== 404 || plain.body !== wanted || plain.status !== unknown.status || plain.body !== unknown.body) {
-        failures.push(
-          `f:no-line — ${label}: ${method} ${PLAIN_FLOW}${rest} ${secret ? "with" : "without"} the secret answered ${plain.status} ${plain.body.slice(0, 200)}; ` +
+        fail(
+          "f:no-line",
+          `${label}: ${method} ${PLAIN_FLOW}${rest} ${secret ? "with" : "without"} the secret answered ${plain.status} ${plain.body.slice(0, 200)}; ` +
             `an unused flow id answered ${unknown.status} ${unknown.body.slice(0, 200)}; both must be 404 ${wanted}`
         );
       }
@@ -256,7 +277,7 @@ async function scheduleRoutes(label: string, port: number, failures: string[]): 
 // ---------------------------------------------------------------------------
 // Leg 2 · `fsdev run` for ninety seconds fires nothing
 // ---------------------------------------------------------------------------
-async function fsdevRun(failures: string[]) {
+async function fsdevRun(fail: Fail) {
   const dir = join(SCRATCH, "fsdev-run");
   spawnSync("mkdir", ["-p", dir]);
   const ledger = join(dir, "ledger.sqlite");
@@ -273,22 +294,22 @@ async function fsdevRun(failures: string[]) {
   child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
   const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
   const ran = Date.now() - started;
-  if (code !== 0) failures.push(`cli:fires-nothing — setup: fsdev run exited ${code}:\n${stderr.slice(-2000)}`);
-  else if (ran < CLI_RUN_MS) failures.push(`cli:fires-nothing — setup: fsdev run ended after ${ran} ms, before a minute's tick could fall in it`);
+  if (code !== 0) fail("cli:fires-nothing", `setup: fsdev run exited ${code}:\n${stderr.slice(-2000)}`);
+  else if (ran < CLI_RUN_MS) fail("cli:fires-nothing", `setup: fsdev run ended after ${ran} ms, before a minute's tick could fall in it`);
   const { fires, claims } = readLedger(ledger);
-  if (fires.length > 0 || claims.length > 0) failures.push(`cli:fires-nothing — fsdev run ticked ${claims.length} time(s) and fired ${fires.length} schedule(s) in ${Math.round(ran / 1000)} s`);
+  if (fires.length > 0 || claims.length > 0) fail("cli:fires-nothing", `fsdev run ticked ${claims.length} time(s) and fired ${fires.length} schedule(s) in ${Math.round(ran / 1000)} s`);
   return `fsdev run: ${Math.round(ran / 1000)} s, ${claims.length} ticks, ${fires.length} fires`;
 }
 
 // ---------------------------------------------------------------------------
 // Leg 3 · vercelScheduler's route called each minute (d)
 // ---------------------------------------------------------------------------
-async function vercelRoute(failures: string[], tell: { over<T>(n: string, v: readonly T[]): T[] }) {
+async function vercelRoute(fail: Fail, over: Over) {
   const dir = join(SCRATCH, "vercel");
   spawnSync("mkdir", ["-p", dir]);
   const ledger = join(dir, "ledger.sqlite");
   const port = await freePort();
-  const host = await startHost("vercel", { GOAL_ROLE: "vercel", GOAL_PORT: String(port), GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_SEED: "1" });
+  const host = await serveApp("vercel", port, { GOAL_ROLE: "vercel", GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_SEED: "1" });
   try {
     const call = async () =>
       (await fetch(`http://127.0.0.1:${port}/api/cron/schedules`, { headers: { Authorization: `Bearer ${CRON_SECRET}` } })).status;
@@ -304,24 +325,22 @@ async function vercelRoute(failures: string[], tell: { over<T>(n: string, v: rea
     const unauthorized = (await fetch(`http://127.0.0.1:${port}/api/cron/schedules`)).status;
     await sleep(3_000);
     const { fires, claims } = readLedger(ledger);
-    tell.over("vercel · fires", fires);
-    if (statuses.some((s) => s !== 200)) failures.push(`d:route — the route answered ${statuses.join(", ")}`);
-    if (unauthorized !== 401) failures.push(`d:route — a call without the secret answered ${unauthorized}, not 401`);
+    over("vercel · fires", fires);
+    if (statuses.some((s) => s !== 200)) fail("d:route", `the route answered ${statuses.join(", ")}`);
+    if (unauthorized !== 401) fail("d:route", `a call without the secret answered ${unauthorized}, not 401`);
     // The route ticks once per call: four calls, four claims, and nothing else ticked.
-    if (claims.length !== statuses.length) failures.push(`d:route — ${claims.length} ticks for ${statuses.length} route calls`);
-    const before = failures.length;
-    gradeFiresOnce("vercel", fires, beats.map(minuteOf), failures);
-    for (let i = before; i < failures.length; i++) failures[i] = failures[i]!.replace("a:fires-once", "d:route");
+    if (claims.length !== statuses.length) fail("d:route", `${claims.length} ticks for ${statuses.length} route calls`);
+    gradeFiresOnce("vercel", fires, beats.map(minuteOf), fail, "d:route");
     return `vercel route: ${statuses.length} calls (${statuses.join(", ")}), ${claims.length} ticks, ${fires.length} fires`;
   } finally {
-    stopProcessGroup(host, "SIGKILL");
+    host.stop("SIGKILL");
   }
 }
 
 // ---------------------------------------------------------------------------
 // Leg 4 · a web process that doesn't tick, and a job-queue worker that does
 // ---------------------------------------------------------------------------
-async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readonly T[]): T[] }) {
+async function jobQueue(fail: Fail, over: Over) {
   const dir = join(SCRATCH, "queue");
   spawnSync("mkdir", ["-p", dir]);
   const ledger = join(dir, "ledger.sqlite");
@@ -329,25 +348,23 @@ async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readon
   const redis = spawn("redis-server", ["--port", String(redisPort), "--save", "", "--appendonly", "no"], { detached: true, stdio: "ignore" });
   await sleep(1_000);
   const shared = { GOAL_DB: join(dir, "app.sqlite"), GOAL_LEDGER: ledger, GOAL_REDIS_URL: `redis://127.0.0.1:${redisPort}`, GOAL_QUEUE: "fires-goal" };
-  let web: ChildProcess | undefined;
+  let web: Host | undefined;
   let worker: ChildProcess | undefined;
   try {
-    web = await startHost("web", { ...shared, GOAL_ROLE: "web", GOAL_PORT: String(await freePort()), GOAL_SEED: "1" });
-    worker = await startHost("worker", { ...shared, GOAL_ROLE: "worker" });
+    web = await serveApp("web", await freePort(), { ...shared, GOAL_ROLE: "web", GOAL_SEED: "1" });
+    worker = await startWorker("worker", { ...shared, GOAL_ROLE: "worker" });
     await until(ledger, 4 * MINUTE, ({ claims }) => claims.length >= 3);
     await sleep(10_000);
     const { fires, claims } = readLedger(ledger);
-    tell.over("job queue · claims", claims);
+    over("job queue · claims", claims);
     const notWorker = claims.filter((c) => c.process !== "worker");
-    if (notWorker.length > 0) failures.push(`queue:worker-ticks — the web process (scheduler: false) ticked ${notWorker.length} time(s)`);
-    if (claims.length === 0) failures.push("queue:worker-ticks — the job-queue worker never ticked");
-    const before = failures.length;
-    gradeFiresOnce("job queue", fires, [...new Set(claims.map((c) => minuteOf(c.at)))], failures);
-    for (let i = before; i < failures.length; i++) failures[i] = failures[i]!.replace("a:fires-once", "queue:fires-once");
+    if (notWorker.length > 0) fail("queue:worker-ticks", `the web process (scheduler: false) ticked ${notWorker.length} time(s)`);
+    if (claims.length === 0) fail("queue:worker-ticks", "the job-queue worker never ticked");
+    gradeFiresOnce("job queue", fires, [...new Set(claims.map((c) => minuteOf(c.at)))], fail, "queue:fires-once");
     const ranBy = [...new Set(fires.map((f) => f.process))].join(", ");
     return `job queue: ${claims.length} ticks by ${[...new Set(claims.map((c) => c.process))].join(", ")}, ${fires.length} fires run by ${ranBy}`;
   } finally {
-    stopProcessGroup(web, "SIGKILL");
+    web?.stop("SIGKILL");
     stopProcessGroup(worker, "SIGKILL");
     stopProcessGroup(redis, "SIGKILL");
   }
@@ -358,14 +375,13 @@ async function jobQueue(failures: string[], tell: { over<T>(n: string, v: readon
 // ---------------------------------------------------------------------------
 const REMOVED: Record<string, string[]> = {
   "@flow-state-dev/scheduled": ["formatScheduleId", "runScheduleTick", "startScheduleTick", "scheduleDispatchRequest"],
-  "@flow-state-dev/scheduled/collection": ["runScheduleTick", "startScheduleTick", "scheduleDispatchRequest", "formatScheduleId"],
   "@flow-state-dev/node": ["serveScheduleTicks"],
   "@flow-state-dev/bullmq": ["registerStaticSchedules", "createScheduleDispatchProcessor", "createBullmqScheduleIndex"],
   "@flow-state-dev/vercel": ["createGetToPostCronShim", "createScheduleTickHandler"]
 };
-const REMOVED_ENTRIES = ["@flow-state-dev/bullmq/schedules", "@flow-state-dev/vercel/schedules"];
+const REMOVED_ENTRIES = ["@flow-state-dev/bullmq/schedules", "@flow-state-dev/vercel/schedules", "@flow-state-dev/scheduled/collection"];
 
-async function onePath(failures: string[]) {
+async function onePath(fail: Fail) {
   const found: string[] = [];
   for (const [entry, names] of Object.entries(REMOVED)) {
     const mod = (await import(entry)) as Record<string, unknown>;
@@ -379,7 +395,7 @@ async function onePath(failures: string[]) {
       // gone, as it should be
     }
   }
-  if (found.length > 0) failures.push(`e:one-path — still resolves: ${found.join(", ")}`);
+  if (found.length > 0) fail("e:one-path", `still resolves: ${found.join(", ")}`);
   return `${Object.values(REMOVED).flat().length + REMOVED_ENTRIES.length} removed names and entries checked`;
 }
 
@@ -401,7 +417,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-async function oneWay(failures: string[]) {
+async function oneWay(fail: Fail) {
   const found: string[] = [];
   let entries = 0;
   // Import each published entry of the two packages and look for the name.
@@ -418,7 +434,7 @@ async function oneWay(failures: string[]) {
         // Only an entry that loads under a test runner alone (`./testing` imports vitest) is read
         // from source instead; any other entry that fails to load fails the goal.
         if (!TEST_RUNNER_ENTRIES.has(sub)) {
-          found.push(`${entry} fails to load: ${error instanceof Error ? error.message : String(error)}`);
+          found.push(`${entry} fails to load: ${errorText(error)}`);
           continue;
         }
         const target = manifest.exports[sub] as string | { default?: string };
@@ -437,22 +453,30 @@ async function oneWay(failures: string[]) {
   }
   const engineImports = sourceFiles(join(REPO_ROOT, "packages/engine/src")).filter((file) => /["']@flow-state-dev\/scheduled(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
   for (const file of engineImports) found.push(`${file.slice(REPO_ROOT.length + 1)} imports @flow-state-dev/scheduled`);
-  if (found.length > 0) failures.push(`g:one-way — ${found.join("; ")}`);
+  if (found.length > 0) fail("g:one-way", `${found.join("; ")}`);
   return `${entries} entries imported, ${packages.length} packages' sources read for ${GONE}`;
 }
 
-await runGoal(async (failures, tell) => {
-  const pgUrl = process.env.GOAL_PG_URL;
-  const legs: Array<Promise<string | undefined>> = [
-      twoServers("sqlite", { GOAL_DB: join(SCRATCH, "sqlite", "app.sqlite") }, failures, tell),
-      fsdevRun(failures),
-      vercelRoute(failures, tell),
-      jobQueue(failures, tell),
-      onePath(failures),
-      oneWay(failures)
+const patched = (name: string) => CONTROLS[name]!;
+
+await goal("scheduled-work › it fires with no outside cron", { model: "n/a" })
+  // Both processes tick from the start, so c has nothing handed over: its missed times read 0, or fire when the two tick a minute apart.
+  .control("no-lease", { patches: patched("no-lease"), mustFail: ["b:one-ticker"], alsoRed: ["c:failover"] })
+  // Every leg grades static fires too, so c, d and the queue fail by the same cause.
+  .control("index-only", { patches: patched("index-only"), mustFail: ["a:fires-once"], alsoRed: ["c:failover", "d:route", "queue:fires-once"] })
+  .control("no-builtin-mount", { patches: patched("no-builtin-mount"), mustFail: ["a:fires-once", "f:no-line"], alsoRed: ["c:failover", "d:route", "queue:fires-once"] })
+  .control("cli-ticks", { patches: patched("cli-ticks"), mustFail: ["cli:fires-nothing"] })
+  .it("scheduled work fires once a time with no outside cron, on every host shape", async ({ fail, over, evidence }) => {
+    const pgUrl = process.env.GOAL_PG_URL;
+    const legs: Array<Promise<string | undefined>> = [
+      twoServers("sqlite", { GOAL_DB: join(SCRATCH, "sqlite", "app.sqlite") }, fail, over),
+      fsdevRun(fail),
+      vercelRoute(fail, over),
+      jobQueue(fail, over),
+      onePath(fail),
+      oneWay(fail)
     ];
-  if (pgUrl !== undefined && pgUrl !== "") legs.push(twoServers("postgres", { GOAL_PG_URL: pgUrl }, failures, tell));
-  const evidence = await Promise.all(legs);
-  if (control !== undefined) assertPatched(CONTROLS[control]!, REPO_ROOT, mark);
-  return { failures, evidence: evidence.filter((e) => e !== undefined).join("; ") };
-});
+    if (pgUrl !== undefined && pgUrl !== "") legs.push(twoServers("postgres", { GOAL_PG_URL: pgUrl }, fail, over));
+    for (const line of await Promise.all(legs)) if (line !== undefined) evidence(line);
+  })
+  .run();

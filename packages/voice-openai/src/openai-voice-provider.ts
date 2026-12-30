@@ -18,7 +18,7 @@ import type {
   VoiceProvider,
 } from "@flow-state-dev/core";
 
-import { mapOutputFormat, mediaTypeForFormat } from "./output-format";
+import { MEDIA_TYPES, mapOutputFormat } from "./output-format";
 import { translateError } from "./translate-error";
 import { OPENAI_VOICE_CATALOG } from "./voice-catalog";
 
@@ -130,7 +130,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
         { signal: o.signal },
       );
       const audio = new Uint8Array(await response.arrayBuffer());
-      return { audio, mediaType: mediaTypeForFormat(responseFormat) };
+      return { audio, mediaType: MEDIA_TYPES[responseFormat] };
     } catch (err) {
       throw translateError(err);
     }

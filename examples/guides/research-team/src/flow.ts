@@ -14,7 +14,6 @@ import { researchRouter } from "./research-router";
 
 export const researchTeamFlow = defineFlow({
   kind: "research-team",
-  requireUser: true,
   actions: {
     // Code-first path: mount the static board's block directly. Its tasks are
     // fixed at definition time, so it takes no input.

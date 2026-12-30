@@ -143,7 +143,7 @@ Correct order:
    reason — the behaviour doesn't exist yet, not a typo or import error.
    Capture the failing output (the actual error or assertion diff); you
    need it for your report. Only then write the minimal block /
-   capability / pattern code to make it pass (GREEN), run it again, and
+   mixin / pattern code to make it pass (GREEN), run it again, and
    capture the passing output. Writing the test after the code — or
    writing test and code together and only checking green — does not
    satisfy this gate.
@@ -166,7 +166,7 @@ Correct order:
    handlers (BP-013 connector functions instead), handlers that just
    return their input (BP-014, use `.tap()`), wrapper sequencers
    gating a single step (BP-036, use `.stepIf` / `.sideChainIf` / `.tapIf`),
-   repeated tool / context / resource wiring (extract a capability).
+   repeated tool / context / resource wiring (extract a mixin).
    Never refactor while red.
 5. **Verify the goal — slice-level only; defer the end-to-end check to the orchestrator.**
    A task completes a *goal-bearing slice* when its acceptance criteria

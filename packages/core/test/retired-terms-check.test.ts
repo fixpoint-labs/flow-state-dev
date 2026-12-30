@@ -5,7 +5,7 @@
  * nobody needs).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,7 @@ import {
   census,
   checkGlossary,
   control,
+  retiredBestPractices,
   scanTreeRules,
   // @ts-expect-error — root check script, plain .mjs with no type declarations.
 } from "../../../scripts/check-retired-terms.mjs";
@@ -90,12 +91,12 @@ describe("the guard refuses a retired word wherever it isn't kept on purpose", (
     const r = run({
       "packages/orchestration/src/task-board/zz.ts": "// the default seat runs every task\n",
       "packages/orchestration/src/task-board/zz-type.ts": "export type TaskSeat = string;\n",
-      "apps/kitchen-sink/flows/zz/flow.ts": "if (envelope.seat === name) return;\n",
+      "apps/testbed/flows/zz/flow.ts": "if (envelope.seat === name) return;\n",
     });
     expect(counted(r)).toEqual([
       "packages/orchestration/src/task-board/zz.ts:1:seat",
       "packages/orchestration/src/task-board/zz-type.ts:1:seat",
-      "apps/kitchen-sink/flows/zz/flow.ts:1:seat",
+      "apps/testbed/flows/zz/flow.ts:1:seat",
     ]);
   });
 
@@ -135,13 +136,13 @@ describe("words with live meanings elsewhere count on Workforce's ground only", 
 
   it("puts a file that imports Workforce on its ground, wherever it sits", () => {
     const r = run({
-      "apps/kitchen-sink/components/zz-pane.tsx": [
+      "apps/testbed/components/zz-pane.tsx": [
         'import { openRoster } from "@flow-state-dev/workforce";',
         "// the pane shows the worker's kind",
       ].join("\n"),
-      "apps/kitchen-sink/components/zz-other.tsx": "// the pane shows the worker's kind\n",
+      "apps/testbed/components/zz-other.tsx": "// the pane shows the worker's kind\n",
     });
-    expect(counted(r)).toEqual(["apps/kitchen-sink/components/zz-pane.tsx:2:kind"]);
+    expect(counted(r)).toEqual(["apps/testbed/components/zz-pane.tsx:2:kind"]);
   });
 });
 
@@ -282,6 +283,55 @@ describe("totality: every file has an area, every exception earns its place", ()
   });
 });
 
+// A citation of a retired best practice sends its reader to a rule that no longer holds. Which
+// ones are retired is read from their own entries, so retiring one needs no edit to the guard.
+describe("a retired best practice is cited nowhere but its record", () => {
+  const RECORD = "docs/contributing/best-practices.md";
+  const record = [
+    "### BP-030: Tolerate the old shape",
+    "",
+    "- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). Its rule is retired.",
+    "",
+    "### BP-034: Finish move/rename refactors",
+    "",
+    "- Status: Active",
+  ].join("\n");
+  const retired = retiredBestPractices as (files: Map<string, string>) => Array<{ id: string; say: string }>;
+
+  it("reads the retired ones from their Status line, and says what superseded each", () => {
+    expect(retired(new Map([[RECORD, record]])).map((t) => [t.id, t.say])).toEqual([["BP-030", "by BP-034 (old shapes) and BP-043 (answering findings)"]]);
+  });
+
+  it("refuses a planted citation in code, a workflow and a skill, and leaves an active one alone", () => {
+    const r = run({
+      [RECORD]: record,
+      "packages/core/src/zz.ts": "// Tolerate the persisted shape (BP-030).\n// BP-034.\n",
+      ".agents/workflows/zz.js": "// BP-030: dual-read.\n",
+      ".agents/skills/zz/SKILL.md": "Follow BP-030 and BP-0300.\n",
+    });
+    expect(counted(r)).toEqual(["packages/core/src/zz.ts:1:BP-030", ".agents/workflows/zz.js:1:BP-030", ".agents/skills/zz/SKILL.md:1:BP-030"]);
+    expect(r.ok).toBe(false);
+  });
+
+  it("keeps the id in its record, the tenets that fold it in, and history", () => {
+    const r = run({
+      [RECORD]: record,
+      "docs/contributing/best-practices/process.md": "| BP-030 | superseded |\n",
+      "docs/philosophy.md": "*Derives:* BP-030.\n",
+      "specs/issues/zz/SPEC.md": "Per BP-030, dual-read.\n",
+      "packages/core/src/zz.ts": "// Tolerate nothing.\n",
+    });
+    expect(r.hits).toEqual([]);
+  });
+
+  it("reads the real record, so the retirement this guard was built for stays caught", () => {
+    const real = new Map([[RECORD, readFileSync(join(__dirname, "../../..", RECORD), "utf8")]]);
+    const ids = retired(real).map((t) => t.id);
+    expect(ids).toContain("BP-030");
+    expect(ids).not.toContain("BP-034");
+  });
+});
+
 describe("the glossary defines each shipped term exactly once", () => {
   const check = checkGlossary as (text: string) => { missing: string[]; repeated: string[] };
 
@@ -393,7 +443,7 @@ describe("the resource entry reads the whole tree: a stored thing is a resource,
 
   it("refuses any CollectionItem name in code, a use as well as a declaration, and leaves a page's prose to the release", () => {
     expect(resourceHits("packages/react/src/zz.ts", "export function useFooCollectionItem() {}\n")).toEqual(["1:export function useFooCollectionItem() {}"]);
-    expect(resourceHits("apps/kitchen-sink/lib/zz.ts", "const page = await client.resources.listCollectionItems(id, ref);\n")).toEqual([
+    expect(resourceHits("apps/testbed/lib/zz.ts", "const page = await client.resources.listCollectionItems(id, ref);\n")).toEqual([
       "1:const page = await client.resources.listCollectionItems(id, ref);",
     ]);
     // A published page names the released API until /release-docs rewrites it.
@@ -421,9 +471,9 @@ describe("the resource entry reads the whole tree: a stored thing is a resource,
     expect(resourceHits("packages/store-sqlite/src/zz.ts", "type ResourceRow = { key: string };\n")).toEqual([]);
     expect(resourceHits("packages/engine/src/stores/zz.ts", "export type ResourceStateRow = VersionedRow<JsonObject>;\n")).toEqual([]);
     expect(resourceHits("packages/workforce/src/react/components/cards.ts", "export type BoardCardRow = { id: string };\n")).toEqual([]);
-    expect(resourceHits("packages/shift-manager/src/surfaces/roster/list.tsx", "export function WorkerRow() {}\n")).toEqual([]);
+    expect(resourceHits("packages/workforce/src/surfaces/roster/list.tsx", "export function WorkerRow() {}\n")).toEqual([]);
     // The same names one folder over are a read model, not a rendered row.
-    expect(resourceHits("packages/shift-manager/src/lib/zz.ts", "export type WorkerRow = { id: string };\n")).toEqual(["1:export type WorkerRow = { id: string };"]);
+    expect(resourceHits("packages/workforce/src/lib/zz.ts", "export type WorkerRow = { id: string };\n")).toEqual(["1:export type WorkerRow = { id: string };"]);
     // The path keeps Row only: a CollectionItem name and a lifecycle State still count there.
     expect(resourceHits("packages/workforce/src/react/components/zz.ts", "export type FooCollectionItem = { id: string };\n")).toHaveLength(1);
     expect(resourceHits("packages/store-sqlite/src/zz.ts", 'export type FooState = "a" | "b";\n')).toHaveLength(1);
@@ -488,7 +538,7 @@ describe("the resource entry reads Row type parameters and the six phrases on ev
     const kept: Record<string, number> = {};
     const scan = scanTreeRules as (p: string, t: string, k: Record<string, number>) => Hit[];
     expect(scan("packages/store-sqlite/src/zz.ts", "// the schedule row's primary key\n", kept)).toEqual([]);
-    expect(scan("packages/shift-manager/src/components/zz.tsx", "// the worker's row on the roster\n", kept)).toEqual([]);
+    expect(scan("packages/workforce/src/components/zz.tsx", "// the worker's row on the roster\n", kept)).toEqual([]);
     expect(kept).toEqual({ "store-adapter-rows": 1, "ui-list-rows": 1 });
   });
 });

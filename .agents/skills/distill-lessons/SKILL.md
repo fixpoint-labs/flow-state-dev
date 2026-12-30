@@ -282,7 +282,7 @@ For every candidate, answer four questions. Drop it unless it clears all four:
    *class* of future work? Being able to name the concrete incident is your
    *gate* for adding it — not text you keep. If you can't name one, it's an
    opinion, not a standard.
-3. **Not already covered?** Read `docs/contributing/best-practices.md` (universal + index) and the relevant `docs/contributing/best-practices/<category>.md` (BP-001…)
+3. **Not already covered?** Read `docs/contributing/best-practices.md` (universal + index) and the relevant `docs/contributing/best-practices/<category>.md`
    and the `CLAUDE.md` behavioral guidelines. If an existing BP/guideline says
    it, **don't duplicate** — propose *sharpening the existing entry* instead.
 4. **What altitude?** Be honest:
@@ -414,5 +414,7 @@ this table; `AGENTS.md` points here.
 | Spec review converges in two rounds | `orchestration.md` + `epic-wake` `atReviewBudget()` | architecture |
 | PR-feedback auto-handle cap of twelve | `orchestration.md` + `epic-wake` `atPrFeedbackCap()` | architecture |
 | A rule asking "did X happen?" reads X's mark, never a state other causes also produce (BP-035) | the behaviour test at each fix (the one-wait rule: `settles-when-its-work-is-over.test.ts`); judgment otherwise | test + docs |
-| Kitchen Sink only assembles framework pieces; features and workarounds go in the owning package | `apps/kitchen-sink/CLAUDE.md` test + `reuse-review` near-duplicate line (the `review` reuse lens) | review |
+| Testbed only assembles framework pieces; features and workarounds go in the owning package | `apps/testbed/CLAUDE.md` test + `reuse-review` near-duplicate line (the `review` reuse lens) | review |
+| A comment-only change runs the package's full test suite locally | manual; CI runs the suites on push | docs |
+| A sweep folding 10+ copies into one helper adds an `fsd/one-*` lint rule | manual; the lint rule it asks for is the enforcer | docs |
 | Judgment that cannot be encoded | tenets / existing BPs / a skill checklist line — last | docs |

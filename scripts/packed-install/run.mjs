@@ -11,7 +11,7 @@
  *
  *   1. pack every publishable package under `packages/` with pnpm (the same
  *      packer `changeset publish` uses), after `pnpm release:build`;
- *   2. `npm install` all the tarballs, in one call, into an empty ESM project,
+ *   2. `npm install` all the library tarballs, in one call, into an empty ESM project,
  *      so each package's workspace dependencies resolve to the tarball beside
  *      it and not to the last version on the registry;
  *   3. run each check in {@link CHECKS} against that project: the installed
@@ -20,6 +20,12 @@
  *      Manager's installed command serves its pages beside a Lab;
  *   4. run the shared two-users-one-tenant HTTP suite against those installed
  *      copies, with a real Redis for its queue case (`suite.mjs` owns how).
+ *   5. install each application ({@link APPS}) into a project of its own, as
+ *      a person installs it, and run {@link APP_CHECKS} there.
+ *
+ * `--libraries` runs steps 2 to 4 alone and `--apps` step 5 alone. CI runs them
+ * apart because the libraries are checked on Node 22, the oldest they support,
+ * and Workstation's command refuses anything before 24.
  *
  * `--control` runs the same install and import path against the published
  * `@flow-state-dev/core@0.1.1` tarball, pinned by its integrity hash, and
@@ -67,7 +73,7 @@
  * reads `project.tree` (the repository tree under test) for a ratchet. A check
  * that throws reports `error`.
  *
- * Usage: `node scripts/packed-install/run.mjs [--control | --control=workspace-link | --goal | --control=adopter-goal | --control=moved-name] [--keep]`.
+ * Usage: `node scripts/packed-install/run.mjs [--libraries | --apps | --control | --control=workspace-link | --goal | --control=adopter-goal | --control=moved-name] [--keep]`.
  * `--keep` leaves the temporary project on disk and prints its path.
  * Needs network access to the npm registry for third-party dependencies, and
  * `REDIS_URL` pointing at a live Redis for the suite's queue case.
@@ -128,6 +134,18 @@ export const CONTROL = {
 
 /** The package `--control=workspace-link` swaps for a link into the repository. */
 export const LINK_CONTROL = "@flow-state-dev/core";
+
+/**
+ * Applications, installed into a project of their own instead of the shared
+ * consumer project, and checked there by {@link APP_CHECKS}. A person installs
+ * Workstation by itself, as a command, never beside a library consumer's code;
+ * and it depends on the Claude Agent SDK, whose `zod ^4` peer puts zod 4 at a
+ * project's root, which the suite's zod 3 pin cannot install beside (ERESOLVE).
+ */
+export const APPS = new Set(["@flow-state-dev/workstation"]);
+
+/** The packed libraries: every package but the {@link APPS}. */
+const librariesOf = (packed) => packed.filter((p) => !APPS.has(p.name));
 
 const log = (msg) => console.log(msg);
 
@@ -275,12 +293,12 @@ export function isExtensionlessDistImport(result) {
 }
 
 /**
- * Checks run, in order, against the installed consumer project. Each returns
- * the failures it found; an empty list is a pass.
+ * The install checks both projects run, first: the tarballs are the copies
+ * installed, none ships a test file, and every entry point imports.
  *
  * @type {{ name: string, run: (project: Project) => string[] }[]}
  */
-export const CHECKS = [
+const INSTALL_CHECKS = [
   {
     // Every tarball the check packed is the copy the consumer loads. npm pulls
     // a registry version instead when a packed version doesn't satisfy a
@@ -332,6 +350,16 @@ export const CHECKS = [
       return failures;
     },
   },
+];
+
+/**
+ * Checks run, in order, against the installed consumer project. Each returns
+ * the failures it found; an empty list is a pass.
+ *
+ * @type {{ name: string, run: (project: Project) => string[] }[]}
+ */
+export const CHECKS = [
+  ...INSTALL_CHECKS,
   {
     // Benchmarking is reached only through its two subpaths; the testing and
     // patterns roots carry none of it, and the repo-only scanners aren't published.
@@ -354,17 +382,24 @@ export const CHECKS = [
     run: (project) => runFixture(project, "serve-devtool.mjs", "devtool"),
   },
   {
-    // What someone who installs Shift Manager runs: its command over a Lab of
-    // their own. Also reads the installed package's contents, since a tarball
-    // missing its pages still packs and imports.
-    name: "Shift Manager's installed command serves its pages and a Lab",
-    run: (project) => runFixture(project, "shift-manager.mjs", "shift-manager"),
-  },
-  {
     // Legs b and c: every hole's case, asked for over HTTP as the second user,
     // against the installed copies rather than the repository's `src`.
     name: "the two-users-one-tenant suite passes against the installed copies",
     run: (project) => runSuite(project).failures,
+  },
+];
+
+/**
+ * The checks for an {@link APPS} project: every tarball installed, the app's
+ * among them, with no pin of the suite's. `project.packages` is the apps.
+ */
+export const APP_CHECKS = [
+  ...INSTALL_CHECKS,
+  {
+    // What someone who installs Workstation runs: `init`, `doctor` and `start`,
+    // from the installed command, with no model key.
+    name: "Workstation's installed command makes an app folder and serves it",
+    run: (project) => runFixture(project, "workstation.mjs", "workstation"),
   },
 ];
 
@@ -574,7 +609,7 @@ export const GOAL_CHECKS = [
       mkdirSync(join(dir, "app"));
       try {
         return runQuickstart({
-          markdown: readFileSync(join(project.tree, QUICKSTART_PAGE), "utf8"),
+          markdown: readFileSync(join(project.tree, project.quickstart), "utf8"),
           dir: join(dir, "app"),
           repoRoot: ROOT,
           tarballs: project.tarballs,
@@ -612,7 +647,7 @@ export const GOAL_CHECKS = [
   },
   {
     id: "types.typed-handler",
-    name: "a uses: [cap] handler passes its ctx to orchestration/tasks' getOrCreateTaskCollection and compiles against the installed .d.ts with no cast",
+    name: "a uses: [mixin] handler passes its ctx to orchestration/tasks' getOrCreateTaskCollection and compiles against the installed .d.ts with no cast",
     run(project) {
       npmInstall(project.dir, [TYPESCRIPT_SPEC]);
       return goalFixture(project, "goal-typed-handler.mjs", "typed-handler");
@@ -620,7 +655,7 @@ export const GOAL_CHECKS = [
   },
   {
     id: "types.fresh-session-default",
-    name: "a fresh session reads the flow's, a block's and a capability's defaults; conflicting declarations are refused at defineFlow, naming the field and both blocks",
+    name: "a fresh session reads the flow's, a block's and a mixin's defaults; conflicting declarations are refused at defineFlow, naming the field and both blocks",
     run: (project) => goalFixture(project, "goal-fresh-default.mjs", "fresh-default"),
   },
   {
@@ -875,16 +910,20 @@ function npmInstall(dir, specs) {
 }
 
 /**
- * Pack every publishable workspace package into `dest`. Exported for the
- * tarball scan (`scan-tracker-ids-in-tarballs.mjs --all`).
+ * Pack every publishable workspace package into `dest`, or, given `only`, the
+ * ones it names. Exported for the tarball scan (`scan-tracker-ids-in-tarballs.mjs
+ * --all`) and Workstation's packing from a checkout (`packages/workstation/scripts/pack-install.mjs`).
+ * @param {string} dest
+ * @param {ReadonlySet<string>} [only] package names
  * @returns {{ name: string, dir: string, tarball: string, manifest: object }[]}
  */
-export function packAll(dest) {
+export function packAll(dest, only) {
   const dirs = readdirSync(PACKAGES, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(PACKAGES, e.name, "package.json")))
     .map((e) => e.name);
   const read = (d) => JSON.parse(readFileSync(join(PACKAGES, d, "package.json"), "utf8"));
-  return publishableDists(dirs, read).map((d) => {
+  const wanted = (d) => only === undefined || only.has(read(d).name);
+  return publishableDists(dirs, read).filter(wanted).map((d) => {
     const before = new Set(readdirSync(dest));
     sh("pnpm", ["--dir", join(PACKAGES, d), "pack", "--pack-destination", dest], ROOT);
     const tarball = readdirSync(dest).find((f) => !before.has(f));
@@ -935,6 +974,7 @@ function main() {
   const goal = process.argv.includes("--goal");
   const goalControl = process.argv.includes("--control=adopter-goal");
   const movedNameControl = process.argv.includes("--control=moved-name");
+  const only = ["--libraries", "--apps"].find((flag) => process.argv.includes(flag));
   const keep = process.argv.includes("--keep");
   const work = mkdtempSync(join(tmpdir(), "fsd-packed-tarballs-"));
   const dir = emptyProject();
@@ -948,14 +988,31 @@ function main() {
     log("packing publishable packages…");
     const packed = packAll(work);
     log(`  ${packed.length} tarball(s)`);
-    log("installing into an empty ESM project…");
-    npmInstall(dir, packed.map((p) => p.tarball));
-    const failed = runChecks({ dir, packages: packed }, CHECKS);
+    let failed = 0;
+    if (only !== "--apps") {
+      const libraries = librariesOf(packed);
+      log("installing into an empty ESM project…");
+      npmInstall(dir, libraries.map((p) => p.tarball));
+      failed += runChecks({ dir, packages: libraries }, CHECKS);
+    }
+    const apps = only === "--libraries" ? [] : packed.filter((p) => APPS.has(p.name));
+    for (const app of apps) {
+      const appDir = emptyProject();
+      try {
+        log(`\ninstalling ${app.name} into a project of its own…`);
+        npmInstall(appDir, packed.map((p) => p.tarball));
+        failed += runChecks({ dir: appDir, packages: [app] }, APP_CHECKS);
+      } finally {
+        if (keep) log(`\n${app.name}'s project kept at ${appDir}`);
+        else rmSync(appDir, { recursive: true, force: true });
+      }
+    }
+    const total = (only === "--apps" ? 0 : CHECKS.length) + apps.length * APP_CHECKS.length;
     if (failed > 0) {
-      log(`\n✗ packed install: ${failed} of ${CHECKS.length} check(s) failed`);
+      log(`\n✗ packed install: ${failed} of ${total} check(s) failed`);
       return 1;
     }
-    log(`\n✓ packed install: ${CHECKS.length} check(s) passed on ${packed.length} package(s)`);
+    log(`\n✓ packed install: ${total} check(s) passed on ${packed.length} package(s)`);
     return 0;
   } finally {
     if (keep) log(`\nproject kept at ${dir}`);
@@ -1012,7 +1069,7 @@ function runControl(work, dir) {
  */
 function runLinkControl(work, dir) {
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
   const pkg = packed.find((p) => p.name === LINK_CONTROL);
@@ -1043,15 +1100,16 @@ function runLinkControl(work, dir) {
  * A goal run's project: the consumer install plus what goal checks read. The
  * tree under test, the manifest, a cache of ratchet runs and example copies,
  * and each tarball with its version by package name, for legs that install
- * into a folder of their own.
+ * into a folder of their own. `quickstart` is the tree's quick start page.
  *
- * @param {{ tarballs: { name: string, tarball: string, version: string }[] }} opts
+ * @param {{ tarballs: { name: string, tarball: string, version: string }[], quickstart?: string }} opts
  */
-function goalProject({ dir, packages, tree, manifest, tarballs }) {
+function goalProject({ dir, packages, tree, manifest, tarballs, quickstart = QUICKSTART_PAGE }) {
   return {
     dir,
     packages,
     tree,
+    quickstart,
     manifest,
     ratchetRuns: new Map(),
     exampleRuns: new Map(),
@@ -1074,7 +1132,7 @@ function report(lines) {
 function runGoal(work, dir) {
   const manifest = readManifest();
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log(`  ${packed.length} tarball(s)`);
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
@@ -1145,7 +1203,7 @@ function runGoalControl(work, dir) {
   log(`the tree under test is a checkout of ${manifest.control.commit.slice(0, 8)}`);
   const outcomes = new Map();
   const pinned = pins.map((pin, i) => ({ name: pin.name, tarball: tarballs[i], version: pin.version }));
-  const project = goalProject({ dir, packages, tree, manifest, tarballs: pinned });
+  const project = goalProject({ dir, packages, tree, manifest, tarballs: pinned, quickstart: manifest.control.quickstart });
   try {
     runChecks(project, GOAL_CHECKS, outcomes);
   } finally {
@@ -1180,7 +1238,7 @@ function runGoalControl(work, dir) {
 function runMovedNameControl(work, dir) {
   const manifest = readManifest();
   log("packing publishable packages…");
-  const packed = packAll(work);
+  const packed = librariesOf(packAll(work));
   log("installing into an empty ESM project…");
   npmInstall(dir, packed.map((p) => p.tarball));
   const tarballs = packed.map((p) => ({ name: p.name, tarball: p.tarball, version: p.manifest.version }));
@@ -1209,5 +1267,6 @@ function runMovedNameControl(work, dir) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  process.exit(main());
+  // Not `process.exit`: it ends the process with output still waiting on a pipe, so a long list hid the verdict after it.
+  process.exitCode = main();
 }

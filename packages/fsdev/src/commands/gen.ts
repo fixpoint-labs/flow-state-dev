@@ -23,11 +23,11 @@ import { lstat, writeFile, readFile } from "node:fs/promises";
 import { dirname, resolve, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CliError } from "../resolve-block";
-import { resolvePackageExport } from "../package-export";
+import { resolvePackageExport } from "@flow-state-dev/app/host";
 import { EXIT_SUCCESS, EXIT_CONFIG_ERROR, EXIT_EXECUTION_ERROR } from "../exit-codes";
 
 /** The subpath a package exports its generator on. */
-export const GENERATOR_SUBPATH = "fsdev-gen";
+const GENERATOR_SUBPATH = "fsdev-gen";
 
 /** What a generator hands back from one run. */
 export interface GeneratedModule {
@@ -94,7 +94,7 @@ function nearestManifest(cwd: string): string | undefined {
  *   dependency supplies a generator, when more than one does, or when one
  *   exports something that is not a generator.
  */
-export async function resolveGenerator(
+async function resolveGenerator(
   cwd: string,
 ): Promise<{ name: string; generator: FsdevGenerator }> {
   const manifest = nearestManifest(cwd);

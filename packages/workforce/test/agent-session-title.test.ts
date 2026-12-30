@@ -1,5 +1,5 @@
 /**
- * The agent worker flow's title (the lab's wiring): `afterAnswer` set to core's
+ * The agent worker flow's title (the lab's wiring): `hooks.answerCompleted` filled with core's
  * `utility.sessionTitleGenerator`, run as a sidechain of each turn. A turn that
  * ends must leave the session titled with what the generator wrote, because the
  * sessions list reads the stored title and falls back to the first message only
@@ -24,7 +24,7 @@ async function runTurn(titler: ReturnType<typeof mockGenerator>) {
   const worker = mintWorkers([manifest], {
     workerFlows: {
       [AGENT_FLOW]: defineAgentWorkerFlow({
-        afterAnswer: utility.sessionTitleGenerator({ name: "auto-title", model: "openai/gpt-6-luna" })
+        hooks: { answerCompleted: [utility.sessionTitleGenerator({ name: "auto-title", model: "openai/gpt-6-luna" })] }
       })
     }
   })[0]!;

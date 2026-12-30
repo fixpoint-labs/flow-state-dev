@@ -46,7 +46,7 @@ const file = async (host: BoardHost, conv: string, input: Record<string, unknown
 function host(): BoardHost {
   return bootBoardHost({
     agentAnswer: mockGenerator({ script: [{ when: () => true, then: { text: "Otto's answer." } }] }),
-    agent: { afterAnswer: flakyCapture() }
+    agent: { hooks: { answerCompleted: [flakyCapture()] } }
   });
 }
 
@@ -60,9 +60,10 @@ describe("the after-answer step in a task (FIX-2088 D1)", () => {
       await h.settled();
 
       const row = await h.row("alice", filing, taskId);
-      expect(row).toMatchObject({ status: "completed", attempts: 2, output: "Otto's answer." });
-      // The failed attempt's feedback names the app's own block, not the wrapper around it.
-      expect(row?.feedback).toContain('Background work "flaky-capture" failed: capture timed out');
+      expect(row).toMatchObject({ status: "done", attempts: 2, output: "Otto's answer." });
+      // The failed attempt's feedback names the point's side chain and the fill's error; the
+      // request's logger names the fill itself.
+      expect(row?.feedback).toContain('Background work "answerCompleted" failed: capture timed out');
     } finally {
       await h.dispose();
     }
@@ -78,7 +79,7 @@ describe("the after-answer step in a task (FIX-2088 D1)", () => {
       await h.settled();
 
       const row = await h.row("alice", filing, taskId);
-      expect(row).toMatchObject({ status: "completed", attempts: 1, output: "Otto's answer." });
+      expect(row).toMatchObject({ status: "done", attempts: 1, output: "Otto's answer." });
       expect(row?.feedback).toBeUndefined();
       expect(logged.mock.calls.some((call) => call.join(" ").includes("capture timed out"))).toBe(true);
     } finally {

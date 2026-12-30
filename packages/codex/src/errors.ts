@@ -9,6 +9,7 @@
  * failed is not here: that is an outcome on the handle, not a throw (§9).
  */
 import type { ClassifiedHarnessError, HarnessFailureKind } from "@flow-state-dev/core/harness";
+import { harnessStopCause } from "@flow-state-dev/core/harness";
 
 /**
  * The optional `@openai/codex-sdk` peer dependency is not installed. Raised on
@@ -110,14 +111,8 @@ export class CodexAgentAbortedError extends Error {
       sessionId === null
         ? "The Codex run was aborted before it named a thread."
         : `The Codex run was aborted. Thread ${sessionId} can be resumed.`,
-      { cause: stopCause(reason) },
+      { cause: harnessStopCause(reason) },
     );
     this.name = "CodexAgentAbortedError";
   }
-}
-
-/** An `AbortError` carrying a stop's reason as its message: the root of every stop's `cause` chain. */
-function stopCause(reason: unknown): DOMException {
-  const said = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
-  return new DOMException(said === "" ? "This operation was aborted." : said, "AbortError");
 }

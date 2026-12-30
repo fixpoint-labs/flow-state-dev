@@ -140,7 +140,7 @@ export async function readRecordedWork(client: RecordedWorkClient, run: Recorded
   };
 }
 
-// FIX-2725: the one mapping the browser reader above and the recorded work
+// The one mapping the browser reader above and the recorded work
 // view (`recorded-work-view.ts`) share.
 /** One recorded row: its key under its collection, and its fields. */
 export type RecordedEntry = { topic: string; data: unknown };

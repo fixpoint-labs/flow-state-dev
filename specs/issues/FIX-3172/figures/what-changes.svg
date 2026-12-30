@@ -1,0 +1,86 @@
+<svg viewBox="0 0 940 346" role="img" aria-label="Today the workforce kit owns one folder through directory; readWorkforceFolder walks it with three walks of its own, about 460 lines, and three joins of 512 lines stitch the readers together; a stray file stops the app. After, the kit declares six slots, each a files pattern with today&#x27;s reader; FIX-3171&#x27;s shared walk feeds them from every scope, the folder winning a worker name; the roster is assembled from the fills in place of the joins; and a stray file is a line in the install report."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gonebox{ fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .compbox{ fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .outbox { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .plain  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+    .c-prose{ fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="346"/>
+
+  <g id="today">
+    <rect class="ask" x="16" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">TODAY</text>
+    <text class="t-q" x="32" y="52">One folder, walked three ways</text>
+    <rect class="plain" x="16" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="93">THE KIT</text>
+    <text class="t-b" x="32" y="110">directory: { path: 'workforce', read }</text>
+    <text class="t-s" x="32" y="125">one folder per app</text>
+    <rect class="gonebox" x="16" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="159">THREE WALKS</text>
+    <text class="t-b" x="32" y="176">structural-directory, resource-walk, skills</text>
+    <text class="t-s" x="32" y="191">about 460 lines that list folders</text>
+    <rect class="gonebox" x="16" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="225">THREE JOINS</text>
+    <text class="t-b" x="32" y="242">readWorkforceFolder, readWorkforce, roster</text>
+    <text class="t-s" x="32" y="257">512 lines stitching readers together</text>
+    <rect class="gonebox" x="16" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="291">A STRAY FILE</text>
+    <text class="t-b" x="32" y="308">the app refuses to start</text>
+    <text class="t-s" x="32" y="323">FIX-2626 D2</text>
+  </g>
+
+  <g id="after">
+    <rect class="ask" x="478" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="494" y="32">AFTER</text>
+    <text class="t-q" x="494" y="52">Six slots, fed by the shared walk</text>
+    <rect class="inbox" x="478" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="93">SIX SLOTS</text>
+    <text class="t-b" x="494" y="110">workers, teams, skills, packages, docs, refs</text>
+    <text class="t-s" x="494" y="125">each a files pattern and today's reader</text>
+    <rect class="compbox" x="478" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-acc" x="494" y="159">THE SHARED WALK</text>
+    <text class="t-b" x="494" y="176">every scope, user then folder (FIX-3171)</text>
+    <text class="t-s" x="494" y="191">the folder wins a worker name</text>
+    <rect class="inbox" x="478" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="225">THE ROSTER</text>
+    <text class="t-b" x="494" y="242">assembled from fills, matched by path</text>
+    <text class="t-s" x="494" y="257">in place of the joins</text>
+    <rect class="inbox" x="478" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="291">A STRAY FILE</text>
+    <text class="t-b" x="494" y="308">a line in the install report</text>
+    <text class="t-s" x="494" y="323">FIX-3166 D3</text>
+  </g>
+</svg>

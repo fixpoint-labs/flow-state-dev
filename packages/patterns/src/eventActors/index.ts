@@ -51,7 +51,6 @@ import { taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orchestration/
 import { matchTopic } from "./match-topic";
 import {
   createEventActorsWorkspaceResource,
-  eventActorsWorkspaceStateSchema,
   type EventActorsWorkspaceState,
 } from "./schemas";
 import { createAppendEntry } from "./blocks/append-entry";

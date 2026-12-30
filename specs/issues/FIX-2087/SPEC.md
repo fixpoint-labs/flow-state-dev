@@ -70,7 +70,7 @@ Everything right of the commit line runs together; the sweep also joins CI.
 **One rule engine, called by both.** The three rules and their allow lists live in one `rules.mjs`
 that the goal and CI both call, as `goals/vocabulary/one-word-per-thing/` keeps its own, so the two
 can't give different answers on one commit. The tools rule allows the five, `answerTask` and
-`parkOnQuestion`, and reads every tool the task-tools capability declares, by literal name or
+`parkOnQuestion`, and reads every tool the task-tools mixin declares, by literal name or
 `named()`. The removed rule reads the epic's [migration table](../../epics/FIX-2056/migration.md)
 as it stands on the closure's commit, rows its children's implementation PRs added included. A name
 row is matched by a scoped matcher where its name means that surface: a removed tool or its
@@ -113,7 +113,7 @@ a page that doesn't hold when followed is a finding against it.
 | The children's goal checks and named controls | **Builds on.** Composed; `no-sweeper-payment` and `no-cascade` reused, not copied |
 | `goals/vocabulary/one-word-per-thing/sweep.mjs`, a CI sweep with `--control` (FIX-1876) | **Builds on.** The task-surface sweep takes its shape and its place |
 | The goal-local Lab of `goals/workers/files-and-splits-down-the-chain/` | **Builds on.** Leg a's Lab follows it, with the concept's cast |
-| [FIX-1887](../FIX-1887/SPEC.md), the last epic's closure | **Kept.** The same shape: a runner over composed checks and a sweep with a control |
+| [FIX-1887](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1887/SPEC.md), the last epic's closure | **Kept.** The same shape: a runner over composed checks and a sweep with a control |
 | Anything else that grades the assembled set | **None.** Searched `goals/` for `closure`, `onTaskSettled`, `routes-each`, `one-task` |
 
 | The debt | |

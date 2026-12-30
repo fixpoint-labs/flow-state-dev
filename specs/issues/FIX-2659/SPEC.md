@@ -110,7 +110,7 @@ provisioned for an attached run.
   finds the owner's PR. A turn that ends on another branch fails the attempt.
 - **Entries carry a title** ([D4](DECISIONS.md#d4)): `title` on the worktree entry (nullable, BP-030),
   written from the task's or session's title at provision.
-- **The coordinator can look** ([D4](DECISIONS.md#d4)): a `worktrees` capability in the
+- **The coordinator can look** ([D4](DECISIONS.md#d4)): a `worktrees` mixin in the
   workspace package declares the resource and one instruction line, "before filing coding work,
   check the open worktrees for the same repository". Workforce gives it to the coordinator and
   desk workers on a roster with a coding worker.
@@ -138,7 +138,7 @@ review tasks, which don't attach.
 | Prior design: FIX-2419 [D4](../FIX-2419/DECISIONS.md#d4) | **Kept and extended**: the one way to share a worktree, now for board runs too |
 | Prior design: `workspace.ts` "a typed field on the durable task, designed separately" | **Settled** here for attaching; the run's own place stays derived |
 
-**Adds:** one task field and its filing rules (check and follow-up default), one entry field, one capability, an attach branch in
+**Adds:** one task field and its filing rules (check and follow-up default), one entry field, one mixin, an attach branch in
 the manager's open step. **Removes:** nothing. **Debt:** two attached runs interleave commits on
 one branch (turns never overlap, but the history mixes); the follow-up starts a fresh vendor
 conversation in the shared tree. **Net:** small to medium, split between workforce's filing path and the manager's open step.

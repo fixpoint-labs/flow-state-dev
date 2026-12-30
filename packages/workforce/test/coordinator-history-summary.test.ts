@@ -11,7 +11,7 @@
  * after the fold. The summary's own words are never checked.
  */
 import { describe, expect, it } from "vitest";
-import { mockGenerator } from "@flow-state-dev/testing";
+import { mockGenerator, type MockGeneratorInstance } from "@flow-state-dev/testing";
 import { bootHost, messageOf, quiet, standardWorkers } from "./coordinator-harness";
 
 type Sent = { role: string; content: unknown };
@@ -128,4 +128,69 @@ describe("a coordinator's history summary", () => {
     expect(last.some((m) => m.role === "assistant" && m.content === `eng.em, a delegate in this conversation, answered:\n${answer}`)).toBe(true);
     expect(last.some((m) => m.role === "assistant" && String(m.content).startsWith("Handed this message to eng.em"))).toBe(true);
   }, 30_000);
+
+  it("compacts on request through the `compact` action, the instructions reaching the summarizer through the coordinator's reading", async () => {
+    const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "That one is mine." } }] });
+    const summary = mockGenerator({
+      name: "earlier-turns",
+      script: [{ when: () => true, then: { structuredOutput: { summary: "Earlier: plan B." } } }]
+    });
+    const host = bootHost({ judgment, summary });
+    const id = await host.conversation("alice", "desk");
+    for (let n = 1; n <= 3; n++) {
+      const result = await host.act("alice", id, "respond", { message: `who works here, ${n}? [route:desk] [conf:1]` });
+      expect(result.error, messageOf(result.error)).toBeUndefined();
+      await quiet(host);
+    }
+
+    const compacted = await host.act("alice", id, "compact", { instructions: "Keep the repo name." });
+
+    expect(compacted.error, messageOf(compacted.error)).toBeUndefined();
+    expect(compacted.output).toMatchObject({ foldsBy: { manual: 1 } });
+    expect(summary.calls.length).toBeGreaterThan(0);
+    expect(summary.calls.every((call) => text(call.input).includes("Keep the repo name."))).toBe(true);
+  });
+
+  it("compacts and answers once more when the judgment turn's first model call overflows", async () => {
+    const userLines = (input: unknown) => (input as Sent[]).filter((m) => m.role === "user").map((m) => text(m.content));
+    // The model's window can't hold the first post and the big one together.
+    const base = mockGenerator({ script: [{ when: () => true, then: { text: "That one is mine." } }] });
+    const judgment: MockGeneratorInstance = {
+      ...base,
+      calls: base.calls,
+      next(input, context) {
+        const users = userLines(input);
+        if (users.some((line) => line.includes("we chose plan B")) && users.at(-1)!.includes("a big paste")) {
+          throw Object.assign(new Error("This model's maximum context length is 8192 tokens."), { statusCode: 400 });
+        }
+        return base.next(input, context);
+      }
+    };
+    const summary = mockGenerator({
+      name: "earlier-turns",
+      script: [{ when: () => true, then: { structuredOutput: { summary: "Earlier: plan B." } } }]
+    });
+    const host = bootHost({ judgment, summary });
+    const id = await host.conversation("alice", "desk");
+    const post = async (message: string) => {
+      const result = await host.act("alice", id, "respond", { message });
+      await quiet(host);
+      return result;
+    };
+    expect((await post("we chose plan B [route:desk] [conf:1]")).error).toBeUndefined();
+    const before = judgment.calls.length;
+
+    const result = await post("a big paste [route:desk] [conf:1]");
+
+    expect(result.error, messageOf(result.error)).toBeUndefined();
+    // The overflowing call, then exactly one more, which read the summary in place of the first post.
+    const answers = judgment.calls.slice(before);
+    expect(answers).toHaveLength(2);
+    expect(userLines(answers[1]!.input).some((line) => line.includes("we chose plan B"))).toBe(false);
+    expect(text(answers[1]!.input)).toContain("Earlier: plan B.");
+    const state = (await (await host.state.getRuntime()).stores.resourceState.get("session", id, "historySummary"))?.state as any;
+    expect(state.foldsBy).toMatchObject({ overflow: 1 });
+    // One answer for the turn, as on any other.
+    expect((await host.items(id)).messages.filter((m) => m.text === "That one is mine.")).toHaveLength(2);
+  });
 });

@@ -2,7 +2,7 @@
 
 **R2.** A kit is one feature packaged so an app installs it with a single config object. It has a name, config, requires, slots, contributions, an optional folder and an install step. It is imported in one half (the package with its flows, views, hooks, blocks and components) and owned in the other (the folder it scaffolds into the app).
 
-**R3.** A flow is what the server serves. It has an id and declares actions (the only way in, each running one root block), state at session, user or org scope, resources, capabilities and views. Each id is registered once, and many sessions can be opened against one flow.
+**R3.** A flow is what the server serves. It has an id and declares actions (the only way in, each running one root block), state at session, user or org scope, resources, mixins and views. Each id is registered once, and many sessions can be opened against one flow.
 
 **R4.** A block is a typed unit of work with an input shape, an output shape and something that runs. There are exactly five kinds: handler, generator, evaluator, sequencer and router. A tool a model can call is an ordinary block.
 
@@ -22,7 +22,7 @@
 
 **Terms I had to guess the meaning of:**
 - "Lab" in the Shift Manager sense is described only as "the server one config file exports," and I am not sure what that means in practice.
-- "Capability" is defined only as a bundle of tools, state and context. How it is declared is unclear.
+- "Mixin" is defined only as a bundle of tools, state and context. How it is declared is unclear.
 - "Evaluator" is defined only as "a model's judgment of something."
 - "Goal" and "goal fixture" (under `goals/`) are never explained.
 - "Fill" is clear in use, but I inferred the details of how it interacts with the "switch off a contribution" mechanism.

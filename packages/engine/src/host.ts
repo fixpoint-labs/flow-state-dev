@@ -1,10 +1,13 @@
 /**
  * `@flow-state-dev/engine/host`: what a host, transport or store adapter author
  * needs — the inbound transport contract and host, the stream bridge and flow
- * runner, the store contracts, the lease and concurrency planners, and the
- * types the root's functions take and return. Public and semver-covered.
+ * runner, the store contracts, the lease and concurrency planners, the
+ * crash-safe file write a file-backed store uses, and the types the root's
+ * functions take and return. Public and semver-covered.
  * App code imports from `@flow-state-dev/engine`.
  */
+export { atomicWriteFile, type AtomicWriteFileOptions } from "./utils/atomic-write";
+export { createKeyedAsyncGate, type GateLease, type KeyedAsyncGate } from "./utils/keyed-async-gate";
 export {
   ensureSessionRecord,
   ReadonlySessionStateError,
@@ -14,7 +17,7 @@ export {
   type SessionCreateRequest,
   type SessionRecordSeed
 } from "./context/session-birth";
-export { type Principal, type PrincipalKind } from "./context/principal";
+export { type Principal } from "./context/principal";
 export {
   type CreateExecutionContextOptions,
   type ExecutionContext,
@@ -39,18 +42,23 @@ export {
   type RequestStore,
   resolveSharedUserCellKey,
   type ResourceIndexBuildEntry,
+  type ResourceIndexPage,
   type ResourceIndexBuildStatus,
   type ResourceIndexEntry,
   type ResourceStateIndexes,
   type ResourceStateRow,
   type ResourceStateSetOptions,
   type ResourceStateStore,
+  type AcrossSessionsOwner,
+  type AcrossSessionsQuery,
+  type AcrossSessionsStoredRow,
   type SessionListOptions,
   type SessionParentage,
   type SessionRecord,
   type SessionStore,
   type SetResult,
   type StorageScopeType,
+  type StorageSize,
   type SubscribeToEventsOptions,
   type SuspensionStore,
   type TraceEvent,
@@ -89,6 +97,7 @@ export {
   createInMemoryWakeStore
 } from "./stores";
 export { createInMemoryBus } from "./bus/in-memory-bus";
+export { resourceContentOf } from "./resources/resource-content";
 export { installBuiltIns } from "./resources/default-write-flow";
 export { withChangeBus } from "./bus/publish-writes";
 // FIX-2695: a host that writes a scope's state outside a run (fsdev run's --seed-session) publishes it as a run would.
@@ -167,6 +176,7 @@ export {
   type DeferWaitStep,
   type DispatchEnvelope,
   type FlowRunner,
+  guardSecretRoute,
   type HmacAlgorithm,
   type HmacEncoding,
   type HmacSignatureParser,
@@ -194,6 +204,7 @@ export {
   type QueueWaitStep,
   resolveInProcessPrincipal,
   type RunnerHandle,
+  type SecretRouteGuard,
   SessionRequiredError,
   type SlackWebhookVerifierOptions,
   type StreamBridge,
@@ -213,7 +224,6 @@ export {
   type StoreSubscriptionErrorCode
 } from "./errors/store-subscription-error";
 export {
-  abortableSleep,
   endsRequestStream,
   isBatchStillAuthorized,
   isTerminalRequestStatus,

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, where the date and the skills line go in a worker's prompt, and whether an app may add its own line. Chosen: after the worker's own text, as tagged context, and an app may add a free-text date line through a capability it already composes. Instead of: the epic's D4 and ER-1 as written, the sections in the prompt's single default entry at the front, and no app-supplied text. It comes down to the first row: at the front, the date changes the start of every worker's prompt each day, while after the worker's text the start stays the same. The price is the second row: the default layer is in two places, the prompt and the context, where D4 keeps it in one. Third row: an app can show a fact such as the user's time zone, as unchecked free text that amends ER-1, where under ER-1 as written that fact cannot be shown. Locks in: a public date context key that carries app text. Flips if: a run shows a worker ignores a date at the end but uses one at the front."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, where the date and the skills line go in a worker's prompt, and whether an app may add its own line. Chosen: after the worker's own text, as tagged context, and an app may add a free-text date line through a mixin it already composes. Instead of: the epic's D4 and ER-1 as written, the sections in the prompt's single default entry at the front, and no app-supplied text. It comes down to the first row: at the front, the date changes the start of every worker's prompt each day, while after the worker's text the start stays the same. The price is the second row: the default layer is in two places, the prompt and the context, where D4 keeps it in one. Third row: an app can show a fact such as the user's time zone, as unchecked free text that amends ER-1, where under ER-1 as written that fact cannot be shown. Locks in: a public date context key that carries app text. Flips if: a run shows a worker ignores a date at the end but uses one at the front."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -76,7 +76,7 @@
   <g id="row-app">
     <text class="t-lbl" x="32" y="280">AN APP'S FACT</text>
     <text class="mark plus" x="228" y="282">+</text>
-    <text class="t-b" x="248" y="281">A capability it already composes</text>
+    <text class="t-b" x="248" y="281">A mixin it already composes</text>
     <text class="t-s" x="248" y="299">free text, unchecked; amends ER-1</text>
     <text class="mark minus" x="592" y="282">−</text>
     <text class="t-b" x="612" y="281">No app line; the user's zone goes unshown</text>

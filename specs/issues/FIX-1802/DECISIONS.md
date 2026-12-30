@@ -78,11 +78,11 @@ failure reads as forgiven when it wasn't retried. Then the retry is named explic
 ## Decided, not asked
 
 - **The tools are Orchestration's existing eight, wired by FIX-1794** (the product owner's
-  direction, 2026-10-07; FIX-1794 amended on this PR): `createTaskToolsCapability(resolver,
+  direction, 2026-10-07; FIX-1794 amended on this PR): `createTaskToolsMixin(resolver,
   roster)` on the worker's model block and `taskToolActions` in the flow's actions. The resolver
   is the running session's own board (its D6 partition); the roster is the session's delegates
   that take a task. The `agent` and coordinator flows compose them; an app flow does it itself,
-  keeping its name (FIX-1792 BR-12, `flow: em`). No new tool, and no filing capability.
+  keeping its name (FIX-1792 BR-12, `flow: em`). No new tool, and no filing mixin.
 - **The board is the session the worker runs in**: a talk session, a delegate's session (a
   workstream lead's included), or a task session. One board per session, in the partition named
   by that session's incarnation (epic D6). Never another session's board.
@@ -118,7 +118,7 @@ failure reads as forgiven when it wasn't retried. Then the retry is named explic
 | Hold a delegate's answer to a post until the work it filed ends | Breaks FIX-1791's one answer per round and its round deadline; work that must come back is filed |
 | Settle a split parent mechanically at the last piece's gate, with no turn | FIX-1794 kept the turn so the worker can reassign a failed piece first; the settle-owed marker already covers a failed turn |
 | A chain count derived from the rows, or kept on the top task's row | Both read or write rows in other sessions' partitions, which a task session can't reach without a task-board change |
-| A filing capability of its own, `createTaskFilingCapability()`, with `fileTask`, `listTasks`, `reassignTask` and `cancelTask` | A second set of task tools beside Orchestration's eight. The product owner, 2026-10-07: build on the existing ones |
+| A filing mixin of its own, `createTaskFilingMixin()`, with `fileTask`, `listTasks`, `reassignTask` and `cancelTask` | A second set of task tools beside Orchestration's eight. The product owner, 2026-10-07: build on the existing ones |
 | Load errors for a grant without delegates, delegates without a grant, or a grant on a flow without the tools | They existed only for the flag. With no flag, a file has nothing to contradict |
 | A refusal of its own naming each limit | A change to the task tools for a wording; the existing lifetime-cap answer already tells a model to stop |
 
@@ -133,12 +133,12 @@ failure reads as forgiven when it wasn't retried. Then the retry is named explic
 ## How it got here
 
 - **Draft** — framed as the epic's D8: filing is a grant any worker carries, on any worker flow,
-  through a capability; who it files for is FIX-1791's delegate list; the board is the session the
+  through a mixin; who it files for is FIX-1791's delegate list; the board is the session the
   worker runs in; FIX-1794's split, parent binding and settle-owed marker carried as written; a
   chain bounded at five deep and 50 tasks. No Layer 1 change, on a POC. Three PRs on FIX-1794.
-- **Review round 1** (#2839) — the capability's two halves, since a flow takes no `uses`;
+- **Review round 1** (#2839) — the mixin's two halves, since a flow takes no `uses`;
   FIX-1794 amended to ship it and the board per session; the chain count made crash-safe and
-  namespaced; `delegates:` given a use by capability; the task-session refusal lifted with the
+  namespaced; `delegates:` given a use by mixin; the task-session refusal lifted with the
   split; a stuck chain replayed from any board above it; the coordinator lookup key renamed.
 - **Review round 2** (#2839) — the chain record reads no other board: an id is *reserved*, then
   marked *added* by its filer, and a reservation lapses after a lease; the lookup key named once,
@@ -146,7 +146,7 @@ failure reads as forgiven when it wasn't retried. Then the retry is named explic
   leftovers removed.
 - **The product owner's sign-off** (2026-10-07) — D1: no `filing` flag; a worker files for its
   delegates that take a task, and the flag's load errors go. Build on Orchestration's eight task
-  tools, not new ones: `createTaskFilingCapability()` and its four names are gone, and FIX-1794's
+  tools, not new ones: `createTaskFilingMixin()` and its four names are gone, and FIX-1794's
   amendment wires the existing tools. D2: depth fixed at five; the chain cap 100 by default,
   raised by the app. No backwards support anywhere while there are no consumers.
 - **Amended after merge (cross-spec alignment, 2026-10-07)** — reading the epic's child specs

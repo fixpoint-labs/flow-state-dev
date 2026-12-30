@@ -1,15 +1,15 @@
 // FIX-2078; FIX-1794 S6; FIX-2083; FIX-2106; FIX-1817; FIX-2077.
 /**
- * The `work` task entry a worker flow takes tasks through: the
+ * The `onTaskReceived` task entry a worker flow takes tasks through: the
  * task as one turn of the worker, behind the claim gate, and the notice its
  * ending owes, sent to the conversation that filed it.
  *
- * - **Where it takes tasks from.** Any conversation's board, read off the
- *   conversation ledger at the partition the hand-over names, at the running
- *   user's scope only. Every check a board's gate runs (row, attempt, identity,
+ * - **Where it takes tasks from.** Any conversation's board, read on the
+ *   session the hand-over names, reached by naming it (`ctx.resources.at`, the
+ *   running owner's sessions only). Every check a board's gate runs (row, attempt, identity,
  *   status, assignee, lease, run link) runs on the ledger the hand-over names.
  *   A session takes tasks only from the conversation it was opened for, and a
- *   workstream's session the routed tasks filed for it there.
+ *   session a task targets by id (`targetSessionId`) that task.
  * - **A routed task**. Its turn reads the message it hands on, as
  *   written (`../coordinator/routed-brief`), and its model is shown the
  *   conversation's recent lines for that turn when the flow's generator reads
@@ -38,17 +38,18 @@
  *   conversation is gone) clears it here and says so in this session; the
  *   task's ending stands. A thrown send, or any other refusal, leaves it owed
  *   for the conversation's next touch of its board. A conversation whose
- *   worker was fired accepts the send and then refuses to run it: the notice
- *   stays owed, and this session never hears of that refusal.
+ *   worker was fired accepts the send and then refuses to run it: the refused
+ *   turn settles the notice undeliverable there (`./refused-session`), and this
+ *   session never hears of that refusal.
  * - **Its pieces**. A turn that files pieces on the task
  *   session's own board leaves its task running when it ends, with no lease
- *   (`keptOpenBy: "filed"`); the turn each piece's ending wakes runs for the
+ *   (waiting on a `children` hold); the turn each piece's ending wakes runs for the
  *   task (`./task-admission`), and the request after which no piece holds it
  *   settles it, through the gate's one check. The
  *   entry holds the session's reply line while it runs, so a piece's notice
  *   waits for the turn to end.
  */
-import { defineCapability, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, TaskDispatchInput } from "@flow-state-dev/core/types";
 import { currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
@@ -58,12 +59,11 @@ import {
   type TaskWorkerInput
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY, TASK_ID_STATE_KEY, WORKSTREAM_STATE_KEY } from "../workers/keys";
+import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY, TASK_FLOW_STATE_KEY } from "../workers/keys";
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./ledger";
-import { PLAN_LEDGER_ID, planLedgerAt } from "./plan";
 import { noteRoutedSession, routedSessionResources } from "./routed-session";
 import { sessionIdOfFiling } from "./filing-session";
 import { conversationEndRules } from "./task-admission";
@@ -72,9 +72,8 @@ import { markConversationTaskDoor, markTaskEntryName, markTaskInput } from "../w
 import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSchema, type TaskInputRecord } from "../task-input/declaration";
 import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
-import { filingWorkstreamOf } from "./filing-session";
-import { filedProjectOf, filingProjectStampOf, isStamped } from "./held-task";
-import { namesProject, SET_THE_FILERS_PROJECT } from "../projects/run-project";
+import { filedProjectOf, filingProjectStampOf } from "./held-task";
+import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { noteRoutedLines } from "../coordinator/routed-brief";
 import { taskMessage } from "./task-message";
@@ -82,24 +81,13 @@ import { taskBriefMetadata } from "./task-brief";
 
 
 /**
- * The partition a task session's tasks are on: the conversation it was opened
- * for, as its board's hand-over named it at birth (a readonly field). The
- * conversation ledger's partition is that same value.
+ * The conversation a task session was opened for, as its board's hand-over
+ * named it at birth (a readonly field): its `filingSessionId`, whose session
+ * holds the board the task is on.
  */
-function filingPartitionOf(ctx: BlockContext): string | undefined {
+function filingOf(ctx: BlockContext): string | undefined {
   const filing = ctx.session.state[FILING_SESSION_STATE_KEY];
   return typeof filing === "string" ? filing : undefined;
-}
-
-/**
- * The task a task session was opened for, as its board's hand-over named it
- * at birth: readonly, and refused at create on any other path, so no caller
- * sets it. The session is keyed by this task and its worker, and the gate
- * admits only the row whose run link names this session, so it is one task.
- */
-export function sessionTaskOf(ctx: BlockContext): string | undefined {
-  const taskId = ctx.session.state[TASK_ID_STATE_KEY];
-  return typeof taskId === "string" ? taskId : undefined;
 }
 
 /**
@@ -114,14 +102,14 @@ function filingFlowOf(ctx: BlockContext): string | undefined {
 
 /**
  * The claim the gate verified for the task a `block` entry runs: the ledger
- * the row was read from, and its partition (a conversation's
- * `filingSessionId`; absent on an unpartitioned list). Server-supplied, from
- * the ticket the gate minted off the verified row, never from the dispatch or
- * the task's input.
+ * the row was read from, and the session whose board holds it (absent on a
+ * ledger with no board per session). Server-supplied, from the ticket the
+ * gate minted off the verified row, never from the dispatch or the task's
+ * input.
  */
 export interface WorkerTaskClaim {
   readonly collectionId: string;
-  readonly partition?: string;
+  readonly session?: string;
   /** The row's identity nonce as of the claim, when the row carries one. */
   readonly incarnationId?: string;
 }
@@ -129,7 +117,7 @@ export interface WorkerTaskClaim {
 /** What a `block` entry's block is handed: the task as the board packed it, and the claim it runs under. */
 export type WorkerTaskBlockInput = TaskWorkerInput & { readonly claim: WorkerTaskClaim };
 
-/** What a flow's `work` entry is built from: a `turn` or a `block`, exactly one. */
+/** What a flow's `onTaskReceived` entry is built from: a `turn` or a `block`, exactly one. */
 export type WorkerTaskEntryOptions = {
   /** Names the entry's blocks. */
   readonly name: string;
@@ -160,38 +148,36 @@ export type WorkerTaskEntryOptions = {
 
 // FIX-2082 D2.
 /**
- * The ledger resolver a `work` entry's gate uses for a conversation's board,
+ * The ledger resolver a `onTaskReceived` entry's gate uses for a conversation's board,
  * and the one a harness manager takes for boards it resolves per claim: the
- * conversation ledger at `partition`, at the running user's scope, for the
- * conversation the running session was opened for, or, for a worker's step
- * filed `session: "new"`, the plan ledger at that same
- * partition; or, for another conversation's ledger, only when the row it names
- * was filed for this very session (a routed task for a workstream, whose
- * filing resolved its session: `Task.targetSessionId`, server-written).
- * `undefined` for any other ledger, a missing partition, or any other
- * conversation's row.
+ * conversation board of session `session`, when it is the conversation the
+ * running session was opened for; or, for another
+ * conversation's board, only when the row it names was filed for this very
+ * session (`Task.targetSessionId`, server-written). `undefined` for any other ledger,
+ * a missing session, or any other conversation's row.
  *
  * @param ledgerId The ledger the claim names.
  * @param ctx The running block's context. Its flow must declare the
  *   conversation ledger (`workerTaskEntry` installs it).
- * @param partition The partition the claim names.
+ * @param session The session whose board the claim names.
  * @param taskId The row the claim names.
  */
 export async function conversationLedgers(
   ledgerId: string,
   ctx: BlockContext,
-  partition: string | undefined,
+  session: string | undefined,
   taskId?: string
 ): Promise<TaskCollectionRef | undefined> {
-  if (ledgerId !== CONVERSATION_LEDGER_ID && ledgerId !== PLAN_LEDGER_ID) return undefined;
-  if (partition === undefined) return undefined;
+  if (ledgerId !== CONVERSATION_LEDGER_ID) return undefined;
+  if (session === undefined) return undefined;
   // A task session works only the conversation it was opened for.
-  if (filingPartitionOf(ctx) === partition) {
-    return checkedHandle(ctx, ledgerId === PLAN_LEDGER_ID ? await planLedgerAt(ctx, partition) : await conversationLedgerAt(ctx, partition));
+  const filing = filingOf(ctx);
+  if (filing !== undefined && sessionIdOfFiling(filing) === session) {
+    return checkedHandle(ctx, await conversationLedgerAt(ctx, session));
   }
-  // A workstream's session works the routed tasks filed for it, and no other row there.
-  if (ledgerId !== CONVERSATION_LEDGER_ID || taskId === undefined) return undefined;
-  const ref = await conversationLedgerAt(ctx, partition);
+  // A session a row targets by id works that row, and no other row there.
+  if (taskId === undefined) return undefined;
+  const ref = await conversationLedgerAt(ctx, session);
   const row = ref?.get(taskId);
   return row !== undefined && row.targetSessionId === ctx.session.identity.id ? checkedHandle(ctx, ref) : undefined;
 }
@@ -209,9 +195,8 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
     // The stored task the write is about counts first (the task an edit changes, a follow-up's root), as the
     // guarded board reads it; only a write about none reads this session's own project.
     has: async (input: TaskInputRecord, anchor?: Task) => {
-      if (anchor?.target !== undefined) return true;
-      if (anchor !== undefined && isStamped(anchor)) return filedProjectOf(anchor) !== undefined || namesProject(input);
-      return filingWorkstreamOf(ctx.session.state) !== undefined || (await filingProjectStampOf(ctx)) !== null || namesProject(input);
+      if (anchor !== undefined) return filedProjectOf(anchor) !== undefined || namesProject(input);
+      return (await filingProjectStampOf(ctx)) !== null || namesProject(input);
     },
     refusal: (assignee: string) =>
       `"${assignee}" works in a project's files, and this conversation has no project for it to work in. Nothing was filed. ${SET_THE_FILERS_PROJECT}`
@@ -219,9 +204,9 @@ function checkedHandle(ctx: BlockContext, ref: TaskCollectionRef | undefined): T
 }
 
 /**
- * In a session no conversation owns (a workstream's), name the conversation
+ * In a session no conversation owns (one a routed task targets by id), name the conversation
  * whose task the gate just let in, from the claim it verified, so the
- * requests that follow find that task on its board (`./board-above`), and
+ * requests that follow find that task on its board (`./birth-state-board`), and
  * record the task as the one this session works, so no other conversation's
  * board starts one here while it is open (`./routed-session`). A session
  * opened for a conversation names it at birth, and writes nothing.
@@ -233,12 +218,12 @@ const noteRoutedFrom = handler({
   resources: { ...routedSessionResources },
   sessionStateSchema: workerSessionStateSchema.pick({ [ROUTED_FROM_STATE_KEY]: true }),
   execute: async (_task: unknown, ctx) => {
-    if (filingPartitionOf(ctx) !== undefined) return {};
+    if (filingOf(ctx) !== undefined) return {};
     const claim = currentWorkerClaim(ctx);
-    const partition = claim?.collectionId === CONVERSATION_LEDGER_ID ? claim.partition : undefined;
-    if (partition === undefined) return {};
-    await noteRoutedSession(ctx, ctx.session.identity.id, { partition, taskId: claim!.taskId });
-    if (ctx.session.state[ROUTED_FROM_STATE_KEY] !== partition) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: partition });
+    const session = claim?.collectionId === CONVERSATION_LEDGER_ID ? claim.session : undefined;
+    if (session === undefined) return {};
+    await noteRoutedSession(ctx, ctx.session.identity.id, { session, taskId: claim!.taskId });
+    if (ctx.session.state[ROUTED_FROM_STATE_KEY] !== session) await ctx.session.patchState({ [ROUTED_FROM_STATE_KEY]: session });
     return {};
   }
 });
@@ -258,7 +243,7 @@ const startAtFiledHop = handler({
   execute: async (_task: unknown, ctx) => {
     const claim = currentWorkerClaim(ctx);
     if (claim === undefined) return {};
-    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.partition, claim.taskId);
+    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
     const mark = hopMarkOf(ledger?.get(claim.taskId)?.metadata?.[FILED_HOP]);
     if (mark !== undefined) await startTurnAtHop(ctx, mark.hop, mark.chain);
     return {};
@@ -277,7 +262,7 @@ function verifiedClaimOf(ctx: BlockContext, entry: string): WorkerTaskClaim {
   }
   return {
     collectionId: ticket.collectionId,
-    ...(ticket.partition === undefined ? {} : { partition: ticket.partition }),
+    ...(ticket.session === undefined ? {} : { session: ticket.session }),
     ...(ticket.incarnationId === undefined ? {} : { incarnationId: ticket.incarnationId })
   };
 }
@@ -295,21 +280,22 @@ function verifiedClaimOf(ctx: BlockContext, entry: string): WorkerTaskClaim {
  * @param ctx The running block's context, in the task session. Its flow must
  *   declare the conversation ledger (`workerTaskEntry` installs it).
  */
-export async function filingConversationBoard(
+export async function filingTaskBoard(
   ctx: BlockContext
 ): Promise<{ tasks: TaskCollectionRef; runEntry: string; filingFlow: string; filingSession: string } | undefined> {
-  const partition = filingPartitionOf(ctx);
+  const filing = filingOf(ctx);
   const filingFlow = filingFlowOf(ctx);
-  if (partition === undefined || filingFlow === undefined) return undefined;
-  const tasks = checkedHandle(ctx, await conversationLedgerAt(ctx, partition));
+  if (filing === undefined || filingFlow === undefined) return undefined;
+  const tasks = checkedHandle(ctx, await conversationLedgerAt(ctx, sessionIdOfFiling(filing)));
   return tasks === undefined
     ? undefined
-    : { tasks, runEntry: DISPATCH_ENTRY, filingFlow, filingSession: sessionIdOfFiling(partition) };
+    : { tasks, runEntry: DISPATCH_ENTRY, filingFlow, filingSession: sessionIdOfFiling(filing) };
 }
 
 /**
- * Build a worker flow's `work` task entry: spread it as
- * `task: { actions: { work: workerTaskEntry({ ... }) } }`.
+ * Build a worker flow's `onTaskReceived` task entry: spread it as
+ * `task: { actions: { onTaskReceived: workerTaskEntry({ ... }) } }`, or as a
+ * `workerFlow` definition's `onTaskReceived`.
  */
 export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   const { name } = options;
@@ -332,8 +318,7 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   const from = markConversationTaskDoor(taskLedgers({
     name: `${name}-tasks`,
     resolve: conversationLedgers,
-    // A step's own session reads the plan ledger its flow's planning declares (FIX-2082 D2).
-    uses: [defineCapability({ name: `${name}-ledgers`, resources: { ...conversationLedgerResources, ...routedSessionResources } })],
+    uses: [defineMixin({ name: `${name}-ledgers`, resources: { ...conversationLedgerResources, ...routedSessionResources } })],
     // The turn keeps the worker's skill state on the session, the same shape
     // for every task, and each task runs in a session of its own.
     allowSessionState: true,
@@ -347,8 +332,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
   /**
    * The claim holds every entry to its own flow (the running entry is the
    * authority), then checks the input again: the row as stored, read through the
-   * ledger the gate verified (never the dispatch's payload), mapped by the
-   * flow's `stored`, its server-owned values filled again when its stamp
+   * ledger the gate verified (never the dispatch's payload), its
+   * server-owned values filled again when its stamp
    * names another flow or declaration, then parsed. The task is handed on
    * with the parsed input; a row that doesn't fit fails its attempt by name,
    * and the block never runs. Every entry notes the installation it runs on
@@ -361,13 +346,13 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     // A request resumed after its task's claim ended (the task was cancelled while it waited on the user) holds
     // no claim: nothing is claimed here, so there is nothing to hold to a flow, and the turn only winds down.
     if (claim === undefined) return task;
-    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.partition, claim.taskId);
+    const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
     const stored = ledger?.get(task.taskId);
     if (stored === undefined) {
       throw new Error(`input_refused: task "${task.taskId}" isn't on the board its claim names, so its input can't be read. Nothing ran.`);
     }
     // At claim, the running entry is the authority, for every entry, one that declares its input or not: the flow
-    // is the one this `work` entry belongs to, and the flow the hand-over recorded and the worker, read once
+    // is the one this `onTaskReceived` entry belongs to, and the flow the hand-over recorded and the worker, read once
     // here, must both name it, or nothing runs.
     const runningFlow = source === undefined ? undefined : flowOfDoor(from, source);
     if (source === undefined || runningFlow === undefined) {
@@ -380,7 +365,6 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     const facts = {
       runningFlow,
       ...(typeof recorded === "string" ? { recordedFlow: recorded } : {}),
-      workstream: typeof sessionState[WORKSTREAM_STATE_KEY] === "string",
       task: stored,
       worker: read === undefined ? undefined : { id: assignee, flow: read.flow, config: read.config }
     };

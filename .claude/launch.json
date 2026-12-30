@@ -6,7 +6,7 @@
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [
         "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm dev"
+        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm super-app:dev"
       ],
       "port": 8080
     },
@@ -20,11 +20,11 @@
       "port": 3001
     },
     {
-      "name": "kitchen-sink",
+      "name": "testbed",
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [
         "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm --filter @flow-state-dev/kitchen-sink dev -p 3002"
+        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; R=$(git rev-parse --show-toplevel) && cd \"$R\" && pnpm --filter @flow-state-dev/testbed dev -p 3002"
       ],
       "port": 3002
     },
@@ -56,20 +56,11 @@
       "port": 3005
     },
     {
-      "name": "claude-code-style-agent",
+      "name": "workstation",
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [
         "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd labs/claude-code-style && trap 'kill 0' EXIT && pnpm exec vite build && (pnpm exec vite build --watch > /dev/null 2>&1 &) && cd ../.. && CLAUDE_CODE_STYLE_DATA=.fsdev/claude-code-style-agent pnpm exec tsx packages/fsdev/bin/fsdev.ts dev --config labs/claude-code-style/fsdev.config.mts --app @flow-state-dev/claude-code-style --port 3240 --no-open --watch"
-      ],
-      "port": 3240
-    },
-    {
-      "name": "teammates",
-      "runtimeExecutable": "/bin/bash",
-      "runtimeArgs": [
-        "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd labs/teammates && pnpm exec vite build && pnpm exec tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/teammates --port 3250 --no-open"
+        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd packages/workstation && pnpm exec vite build && pnpm exec tsx ../../packages/fsdev/bin/fsdev.ts dev --app @flow-state-dev/workstation/app --port 3250 --no-open"
       ],
       "port": 3250
     },

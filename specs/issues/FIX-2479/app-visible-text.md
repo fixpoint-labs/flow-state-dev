@@ -94,7 +94,7 @@ board.
 | # | Where | Says today |
 |---|---|---|
 | 35 | `orchestration/src/inbox/check.ts:153` | item … shows …, its row has … |
-| 36 | `orchestration/src/skills/task-tools-capability.ts:1783` | whose request filed them (filedByTask). Rows carry each task's status note, never its output: |
+| 36 | `orchestration/src/skills/task-tools-mixin.ts:1783` | whose request filed them (filedByTask). Rows carry each task's status note, never its output: |
 | 37 | `orchestration/src/task-board/blocks/dispatch-row.ts:166` | assignee, and the fallback hands a row over by the name on it. |
 | 38 | `orchestration/src/task-board/board-mode.ts:71` | `wait: false`: a plan board's drain waits on every row, the ones it hands to another hands rows off and waits on none. `wait: true`: a delegation b… |
 | 39 | `orchestration/src/task-board/board-mode.ts:88` | a delegation board hands every row to another session and its drain waits on none, so |

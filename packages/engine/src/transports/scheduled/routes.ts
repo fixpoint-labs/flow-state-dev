@@ -23,13 +23,14 @@ import {
   type SchedulesConfig
 } from "@flow-state-dev/core/types";
 import { SCHEDULED_SOURCE as SCHEDULED_TRANSPORT_SOURCE } from "../../execution/transport-sources";
-import { scheduledFireKind, type Principal } from "../../context/principal";
+import { jsonResponse } from "../../routes/route-utils";
+import type { Principal } from "../../context/principal";
 import { resolveSharedUserCellKey } from "../../stores";
 import { ConcurrencyRejectedError, PrincipalResolutionError } from "../errors";
 import type { InboundRequestEnvelope, InboundTransportHost } from "../types";
 import { findScheduledRequest } from "./findScheduledRequest";
 import { scheduleSessionId } from "./schedule-session-id";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 import { claimScheduledTime, firedRecordAddress, scheduledTimeOf } from "./scheduledTime";
 
 // Wider than the static-id pattern in core. A dynamic id is
@@ -98,8 +99,8 @@ export async function handleDispatch(
     throw err;
   }
 
-  // Refused, not ignored (BP-030): a host that relied on its own key learns
-  // at upgrade that the scheduled time is the key now.
+  // Refused by name, not ignored (BP-034): a host that relied on its own key
+  // learns at upgrade that the scheduled time is the key now.
   if (body.idempotencyKey !== undefined) {
     return jsonResponse(400, {
       error: "idempotency_key_removed",
@@ -137,7 +138,7 @@ export async function handleDispatch(
     } catch (err) {
       return jsonResponse(500, {
         error: "resolver_failed",
-        message: err instanceof Error ? err.message : String(err)
+        message: errorText(err)
       });
     }
   }
@@ -156,7 +157,7 @@ export async function handleDispatch(
   } catch (err) {
     return jsonResponse(400, {
       error: "invalid_schedule",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -201,17 +202,14 @@ export async function handleDispatch(
           ...schedule.principal,
           orgId: schedule.principal.orgId ?? gatewayPrincipal.orgId
         };
-  // FIX-2942: the fire's kind, decided here beside the one fallback, so it
-  // cannot diverge from the principal the run actually gets. The gateway (the
-  // fallback, or a schedule naming its own user and org) and the system user
-  // are machines, which reach no session but their own; a schedule naming a
-  // person runs as that person. No resolver produced a schedule's principal,
-  // so it carries no `resolvedBy` and reaches no target with a resolver of
-  // its own.
+  // FIX-2942: the fire runs as its effective principal and reaches what that
+  // owner reaches: the gateway's sessions when it falls back to the gateway,
+  // a named person's when it names one. No resolver produced a schedule's
+  // principal, so it carries no `resolvedBy` and reaches no target with a
+  // resolver of its own.
   const firePrincipal: Principal = {
     userId: effectivePrincipal.userId,
-    orgId: effectivePrincipal.orgId,
-    kind: scheduledFireKind(effectivePrincipal, gatewayPrincipal)
+    orgId: effectivePrincipal.orgId
   };
 
   // The scheduled time this fire counts against, claimed once in the store.
@@ -263,7 +261,7 @@ export async function handleDispatch(
   } catch (err) {
     return notAdmitted(500, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -326,7 +324,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "flow_unregistered",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -344,7 +342,7 @@ export async function handleDispatch(
     }
     return notAdmitted(503, {
       error: "dispatch_failed",
-      message: err instanceof Error ? err.message : String(err)
+      message: errorText(err)
     });
   }
 
@@ -467,11 +465,4 @@ function parseDispatchBody(raw: Uint8Array): DispatchBody {
   } catch {
     return {};
   }
-}
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  });
 }

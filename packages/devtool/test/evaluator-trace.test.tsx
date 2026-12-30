@@ -2,15 +2,18 @@
  * An evaluator's block_trace row in the DevTool: the tree marks the node with
  * the evaluator kind, and its detail panel shows the model asked, the
  * questions and the answers. A four-kind trace keeps rendering as before.
+ * Inside a sequencer the evaluator's input is a ref to the previous step, and
+ * the panel still shows the value it evaluated, above the questions.
  */
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import React, { useEffect } from "react";
+import React from "react";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
 import { buildTraceTree, type TraceNode } from "../src/react/lib/trace-tree";
-import { ItemDetail } from "../src/react/components/detail/item-detail";
+import { BlockNodeDetail } from "../src/react/components/detail/item-detail";
 import { KindIndicator } from "../src/react/components/shared/kind-indicator";
-import { SelectionProvider, useSelection } from "../src/react/context/selection-context";
+import { SelectionProvider } from "../src/react/context/selection-context";
+import { TraceLookupProvider } from "../src/react/context/trace-context";
 import type { RequestGroup } from "../src/react/components/workspace/stream-view";
 
 function traceRow(overrides: Partial<BlockTraceItem>): BlockTraceItem {
@@ -61,12 +64,6 @@ function findBlock(nodes: TraceNode[], name: string): TraceNode | undefined {
   return undefined;
 }
 
-function SelectAndShow({ node }: { node: TraceNode }) {
-  const { selectBlock } = useSelection();
-  useEffect(() => selectBlock(node), [node, selectBlock]);
-  return <ItemDetail />;
-}
-
 describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
   it("marks the node with the evaluator kind", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage");
@@ -79,7 +76,7 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     const node = findBlock(buildTraceTree([group([evaluatorRow])]), "triage")!;
     render(
       <SelectionProvider>
-        <SelectAndShow node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
 
@@ -104,9 +101,38 @@ describe("DevTool — evaluator trace (BR-25, BR-27)", () => {
     expect(node.blockKind).toBe("handler");
     render(
       <SelectionProvider>
-        <SelectAndShow node={node} />
+        <BlockNodeDetail node={node} />
       </SelectionProvider>
     );
     expect(screen.queryByText("Evaluator")).toBeNull();
+  });
+
+  it("shows the evaluated input above the questions when the input is a ref to the previous step", () => {
+    // In a sequencer the runtime records the evaluator's input as a ref to the
+    // step before it, not as an inline value. The person reading the panel
+    // still needs the value the model was asked about.
+    const prevStep = traceRow({
+      id: "trace-prev",
+      blockName: "draft-reply",
+      blockKind: "handler",
+      blockInstanceId: "inst-draft",
+      provenance: { blockName: "draft-reply", blockInstanceId: "inst-draft", phase: "main" },
+      output: { kind: "inline", value: { message: "Please refund order 4417" } },
+    });
+    const refEvaluator = { ...evaluatorRow, id: "trace-eval", itemIndex: 1, ts: 2, input: { source: { kind: "ref", sourceItemId: "trace-prev" } } } as BlockTraceItem;
+    const groups = [group([prevStep, refEvaluator])];
+    const node = findBlock(buildTraceTree(groups), "triage")!;
+    render(
+      <TraceLookupProvider requestGroups={groups}>
+        <SelectionProvider>
+          <BlockNodeDetail node={node} />
+        </SelectionProvider>
+      </TraceLookupProvider>
+    );
+
+    expect(screen.getByText("Input")).toBeDefined();
+    const panel = document.body.textContent ?? "";
+    expect(panel).toContain("Please refund order 4417");
+    expect(panel.indexOf("Please refund order 4417")).toBeLessThan(panel.indexOf("Which team should handle this?"));
   });
 });

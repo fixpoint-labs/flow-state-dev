@@ -129,14 +129,14 @@ guard: the shipped CI check looks only for the `suppress` shape, and the `every`
 | `suspension/resumes-and-completes-after-approval` | Its whole signal is leg (b) of `suspension/resumes-after-a-cold-restart`, which adds the restart |
 | `workforce-conventions/files-alone-produce-the-roster` | A loader call graded on returned data; the workforce package's loader specs prove it in CI |
 | `workforce-conventions/documents-come-from-files-alone` | The same, for `resources/` |
-| `capability-config/resolver-reaches-generator` | Build-time only. Its assertions move into `packages/core`'s vitest, where CI runs them |
+| `mixin-config/resolver-reaches-generator` | Build-time only. Its assertions move into `packages/core`'s vitest, where CI runs them |
 
 ## How it ships
 
 1. **The rule** — the helper and the CAN'T TELL verdict in `goals/lib`, the sweep's column, the
    static check in CI, the goal check above, the five goal fixes, the three lint-shape rewrites
    ([notes](DECISIONS.md#notes-for-the-implementer)), README and template.
-2. **The prune** — after Jake's veto window: delete the six, move capability-config's
+2. **The prune** — after Jake's veto window: delete the six, move mixin-config's
    assertions into core's vitest, add *Retired* lines.
 3. **Any underlying bug** a fix exposes — its own Linear issue and PR, landed before PR 1
    ([D3](DECISIONS.md#d3)). None is known today.

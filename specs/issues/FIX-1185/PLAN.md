@@ -33,9 +33,9 @@ flowchart TD
 
 | ID | Runs after | Passes when |
 |---|---|---|
-| V1 | S1 | Type test: each SDK prompt shape is accepted by the block and the capability; a non-prompt object is a type error |
+| V1 | S1 | Type test: each SDK prompt shape is accepted by the block and the mixin; a non-prompt object is a type error |
 | V2 | S2 | Agent spec: the options the stubbed SDK receives carry the preset when none is given (BR-1); the string, `""`, the preset and an array pass through byte-identical (BR-2 to BR-5). Red first: on today's `main` the BR-1 case fails |
-| V3 | S2 | The second path (BP-035): the same assertions on a detached resumed run, an in-session run, `recordWork` off, and through the capability (BR-6 to BR-9) |
+| V3 | S2 | The second path (BP-035): the same assertions on a detached resumed run, an in-session run, `recordWork` off, and through the mixin (BR-6 to BR-9) |
 | VG | S4 | [The goal](SPEC.md#the-goal-and-how-well-know-its-met), as amended: `pnpm tsx goals/claude-code-harness/it-keeps-its-own-plan/run.mts` PASSES on a real model, with `GOAL_CONTROL=empty-prompt` failing `prompt:preset` and `GOAL_CONTROL=no-record` failing `plan:rows` |
 | V4 | S3 S5 | `pnpm --filter @flow-state-dev/claude-code test` and `typecheck` green; the docs build |
 
@@ -54,7 +54,7 @@ The option keeps its name, `systemPrompt`. Everything else is yours to name.
 
 | Rule | Because |
 |---|---|
-| The default is decided in one place, where the query options are built | The capability and every resolver path reach the SDK through it. A second place is how one path keeps the blank prompt (tenet 5) |
+| The default is decided in one place, where the query options are built | The mixin and every resolver path reach the SDK through it. A second place is how one path keeps the blank prompt (tenet 5) |
 | Forward the SDK's shape; never translate or validate it | The package forwards `sandbox` the same way. A copy of the SDK's union drifts the day the SDK adds a field |
 | The recorder is not touched | D1 rests on the plan being the agent's own. Any instruction the recorder adds would make the record ours |
 | The goal check reads the plan record from state, through the resource route | The issue's verification asks for rows read back from state. A count of tool calls in the stream passes while the record stays empty |

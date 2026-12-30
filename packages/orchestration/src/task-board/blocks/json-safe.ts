@@ -1,4 +1,3 @@
-// FIX-982 P3a §7.5.
 /**
  * Recursive JSON-value validation for a dispatched payload.
  *

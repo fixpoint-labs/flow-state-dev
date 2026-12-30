@@ -10,10 +10,10 @@
  * It was rewritten once, deliberately, when the organization became part of a
  * run's checkout and branch, and again when a run's branch and folder became
  * its short name, and once more when the branch's prefix became the app's
- * (`fsd/` by default, no longer `conductor/`); a run recorded before any of
- * these keeps its older place and branch (`org-place.spec.ts`,
- * `workspace.spec.ts`). A field added to the record (`landedPullRequests`)
- * adds a line, and changes none of the keys; so did `effectiveCut`.
+ * (`fsd/` by default, no longer `conductor/`). A run recorded on the long
+ * shape is not found again: it derives afresh (`workspace.spec.ts`). A field added to the record (`landedPullRequests`)
+ * adds a line, and changes none of the keys; so did `pullRequest`, `effectiveCut`, `baseBranch`, `wakeNews`,
+ * the run's chain, and the frozen run settings, which a fixed board never writes. `source` is no longer written.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { relative } from "node:path";
@@ -34,7 +34,7 @@ function normalized(record: Record<string, unknown>, dir: string): Record<string
       .map(([key, value]) => {
         if (key === "updatedAt") return [key, typeof value];
         if (key === "childSessionId" || key === "requestId" || key === "runKey" || key === "incarnationId" || key === "baseCommit" || key === "effectiveCut") return [key, typeof value];
-        if ((key === "workspacePath" || key === "remote") && typeof value === "string") return [key, relative(dir, value)];
+        if ((key === "workspacePath" || key === "remote" || key === "repository") && typeof value === "string") return [key, relative(dir, value)];
         return [key, value];
       }),
   );
@@ -46,7 +46,7 @@ describe("a fixed board's run, as the manager writes it", () => {
     await lab.seed({ ledgerId: FIXED_BOARD, id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE } });
     const { result } = await lab.runAttempt(FIXED_BOARD, TASK_ID);
     expect(result.error, messageOf(result.error)).toBeUndefined();
-    expect((await lab.row(FIXED_BOARD, TASK_ID)).status).toBe("completed");
+    expect((await lab.row(FIXED_BOARD, TASK_ID)).status).toBe("done");
 
     const record = await lab.record(runTopic(FIXED_BOARD, ISSUE, PHASE));
     expect(record).not.toBeNull();

@@ -33,10 +33,10 @@
  * machine the operator named, or the host's own clone of an allowed remote.
  * Nothing here knows which.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { HOST_GIT_PASS } from "./child-env";
-import { CHECKOUT_CLEANUP_TIMEOUT_MS, run } from "./exec";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CHECKOUT_CLEANUP_TIMEOUT_MS } from "./exec";
+import { hostGit } from "./host-git";
 import { WorkspaceRefusedError } from "./refused";
 import { identityFromCommonDir } from "./repository";
 
@@ -44,15 +44,17 @@ import { identityFromCommonDir } from "./repository";
  * A directory inside the checkout that git must never commit — somewhere the
  * caller writes files of its own, such as a question a run asks.
  *
- * Provisioning refuses a checkout whose repository tracks a guarded file there
- * or does not ignore the directory, before any worker runs. Refused rather than
- * fixed: the rule belongs in the repository's own `.gitignore`, which is the
- * operator's file.
+ * The host writes {@link IgnoredDirectory.rule} into the repository's
+ * `info/exclude` (in its common git directory, which every worktree of it
+ * shares) before it checks, so the operator adds nothing to their own
+ * `.gitignore`. Provisioning still refuses a checkout whose repository tracks
+ * a guarded file there, or un-ignores the directory in a `.gitignore` of its
+ * own, before any worker runs.
  */
 export interface IgnoredDirectory {
   /** The directory, relative to the checkout, `/`-separated. */
   dir: string;
-  /** The `.gitignore` line that satisfies the check, named in the refusal. */
+  /** The `info/exclude` line the host writes, root-anchored with no trailing slash (`/<dir>`), so it covers `dir` before it exists and nothing else of the operator's. */
   rule: string;
   /**
    * Which tracked paths under `dir` (as `git ls-files` prints them) are the
@@ -62,36 +64,6 @@ export interface IgnoredDirectory {
   guards?: (gitPath: string) => boolean;
   /** One sentence saying what the caller writes there, for the refusal. */
   why: string;
-}
-
-/**
- * No repository hooks, on every git call the host makes. `worktree add` runs
- * post-checkout (a build hook fails in a fresh tree), and cutting, moving or
- * resetting a branch runs reference-transaction. A run can plant a hook in the
- * shared hooks directory that the next provision would run outside the
- * sandbox. `/dev/null` holds no hooks and beats `core.hooksPath`.
- */
-export const NO_HOOKS: readonly string[] = ["-c", "core.hooksPath=/dev/null"];
-
-/**
- * The `-c` settings every call that reaches a remote runs under, in an empty
- * repository of its own: no hooks, no askpass, no fsmonitor, ssh as itself,
- * only the judged `scheme`, and only the person's own credential `helpers`
- * (read at start, from outside any repository) after an empty one clears the
- * rest. These calls hold the host's credentials, so nothing in config that
- * starts a program is obeyed.
- */
-export function remoteCallConfig(scheme: string, helpers: ReadonlyArray<readonly [string, string]>): string[] {
-  return [
-    "-c", "core.sshCommand=ssh",
-    "-c", "core.askPass=",
-    ...NO_HOOKS,
-    "-c", "core.fsmonitor=false",
-    "-c", "protocol.allow=never",
-    "-c", `protocol.${scheme}.allow=always`,
-    "-c", "credential.helper=",
-    ...helpers.flatMap(([key, value]) => ["-c", `${key}=${value}`]),
-  ];
 }
 
 /** One worktree to provision. */
@@ -115,8 +87,15 @@ export interface WorktreeRequest {
   now: () => number;
   /** Called once a checkout is to be made (not on a hand-back), before anything touches `repo`. */
   prepare?: (left: () => number) => Promise<void>;
-  /** What a NEW branch is cut from. Called only when the branch does not exist yet. */
-  base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string }>;
+  /** What a NEW branch is cut from. Called when the branch does not exist yet, or to name its base again (`cutUnrecorded`). */
+  base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string; branch?: string }>;
+  /**
+   * The run's record holds no base, so an earlier provision cut the branch and
+   * failed before anyone wrote down where. A branch or checkout found already
+   * made then reports its base too: `base`'s ref, and the commit the branch's
+   * reflog says it was cut at. Never set for a branch the run did not cut.
+   */
+  cutUnrecorded?: boolean;
   ignored?: IgnoredDirectory;
 }
 
@@ -124,10 +103,12 @@ export interface WorktreeRequest {
 export interface Worktree {
   /** Whether this call made the tree (`git worktree add`), for a new branch or one that already existed. `false` for a hand-back. */
   created: boolean;
-  /** The ref a new branch was cut from. Only when `created`. */
+  /** The ref a new branch was cut from. Only when this call cut it, or the request said the cut is unrecorded. */
   baseRef?: string;
   /** The commit it was cut at, when the caller's `base` knew it. */
   baseCommit?: string;
+  /** The branch `baseRef` named when the new branch was cut, when the caller's `base` knew it. */
+  baseBranch?: string;
   /**
    * Present when the checkout was handed back off the run's branch and moved
    * back onto it. Tell the run: what it left checked out is no longer what is
@@ -213,6 +194,25 @@ export function remainingBudget(deadline: number, now: () => number): number {
 }
 
 /**
+ * Run `operation` after every earlier one queued in `queues` under `key` has
+ * settled, whatever its outcome.
+ */
+export function queueBehind<T>(queues: Map<string, Promise<unknown>>, key: string, operation: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  queues.set(key, next);
+  void next
+    .catch(() => undefined)
+    .finally(() => {
+      if (queues.get(key) === next) queues.delete(key);
+    });
+  return next;
+}
+
+/** The tail of each repository's queue of `worktree add`s, in this process. */
+const adds = new Map<string, Promise<unknown>>();
+
+/**
  * Did git answer **no**, or did the probe itself fail?
  *
  * A ref probe (`show-ref --verify --quiet`) and an ignore probe (`check-ignore
@@ -232,14 +232,13 @@ export function gitAnsweredNo(err: unknown): boolean {
  * raised, never read as no.
  */
 export async function isAncestor(
-  git: (cwd: string, args: string[], timeoutMs: number) => Promise<string>,
+  git: (cwd: string, args: string[]) => Promise<string>,
   repo: string,
   ancestor: string,
   commit: string,
-  timeoutMs: number,
 ): Promise<boolean> {
   try {
-    await git(repo, ["merge-base", "--is-ancestor", ancestor, commit], timeoutMs);
+    await git(repo, ["merge-base", "--is-ancestor", ancestor, commit]);
     return true;
   } catch (err) {
     if (gitAnsweredNo(err)) return false;
@@ -247,12 +246,22 @@ export async function isAncestor(
   }
 }
 
+/** The commit the branch was created at, from its first reflog entry; `undefined` when the reflog doesn't say. */
+export async function reflogCut(git: (args: string[]) => Promise<string>, branch: string): Promise<string | undefined> {
+  const entries = (await git(["reflog", "show", "--format=%H%x09%gs", `refs/heads/${branch}`]).catch(() => "")).split("\n").filter(Boolean);
+  const first = entries.at(-1);
+  if (first === undefined) return undefined;
+  const [commit, subject = ""] = first.split("\t");
+  // An expired reflog's oldest entry is some later move, not the cut.
+  return subject.startsWith("branch: Created from") ? commit : undefined;
+}
+
 /**
  * Is every change in this tree a deletion? Porcelain status codes are two
  * columns; a tree whose every entry draws from `{" ", "D"}` has had files
  * removed and nothing added, edited, renamed or staged.
  */
-export function everyChangeIsADeletion(porcelain: string): boolean {
+function everyChangeIsADeletion(porcelain: string): boolean {
   for (const line of porcelain.split("\n")) {
     if (line.length === 0) continue;
     if (line[0] !== " " && line[0] !== "D") return false;
@@ -284,12 +293,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   const { repo, repoLabel, checkout, marker, branch, now } = request;
   const left = () => remainingBudget(request.deadline, now);
   const git = async (cwd: string, args: string[], timeoutMs: number): Promise<string> => {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], {
-      cwd,
-      timeoutMs,
-      ...(request.env !== undefined ? { env: request.env } : {}),
-      pass: HOST_GIT_PASS,
-    });
+    const { stdout } = await hostGit(args, { cwd, timeoutMs, ...(request.env !== undefined ? { env: request.env } : {}) });
     return stdout.trim();
   };
 
@@ -345,16 +349,29 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   await git(repo, ["worktree", "prune"], left());
 
   const branchPreexisted = await branchExists();
-  let base: { ref: string; commitish: string; commit?: string } | undefined;
+  let base: { ref: string; commitish: string; commit?: string; branch?: string } | undefined;
   if (!branchPreexisted) base = await request.base(left);
-  const args = base === undefined ? ["worktree", "add", "--quiet", checkout, branch] : ["worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
+  // A new branch's reflog records where it was cut, even in a bare clone, which keeps none by default:
+  // the proof that its work merged (`./merged`) counts its own commits from there.
+  const args =
+    base === undefined
+      ? ["worktree", "add", "--quiet", checkout, branch]
+      : ["-c", "core.logAllRefUpdates=always", "worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
 
   // Up before the call that creates the tree and down only once it returns,
   // so it covers exactly the window in which a kill leaves a partial tree. A
   // failed `add` leaves it: the next provision is the one entitled to clear.
+  //
+  // **Git does not keep two `worktree add`s on one repository apart**: one can
+  // read the other's half-written `.git/worktrees/<id>/commondir` and die
+  // ("failed to read ...: Success"). So this process makes one at a time per
+  // repository; the rest of a provision runs at once, and a run's wait is the
+  // other's `add` alone. The time queued counts against the deadline.
   mkdirSync(dirname(checkout), { recursive: true });
   writeFileSync(marker, "");
-  await git(repo, args, left());
+  await queueBehind(adds, resolve(repo), () => git(repo, args, left())).catch((cause: unknown) => {
+    throw addFailed(cause);
+  });
   rmSync(marker, { force: true });
 
   // **A refusal here undoes what this call just made**, the one place clearing
@@ -380,8 +397,13 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   return base === undefined
-    ? { created: true }
-    : { created: true, baseRef: base.ref, ...(base.commit !== undefined ? { baseCommit: base.commit } : {}) };
+    ? { created: true, ...(await recoveredCut()) }
+    : {
+        created: true,
+        baseRef: base.ref,
+        ...(base.commit !== undefined ? { baseCommit: base.commit } : {}),
+        ...(base.branch !== undefined ? { baseBranch: base.branch } : {}),
+      };
 
   /** The checkout the last attempt left, checked and returned as it is. */
   async function handBack(): Promise<Worktree> {
@@ -422,8 +444,25 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     // Re-checked on reuse: a run that deleted the rule leaves a checkout that
     // provisioned legally and is no longer safe to write into.
     if (request.ignored !== undefined) await assertIgnored(request.ignored, { checkoutStillAttached: true });
-    if (moved === undefined) return { created: false };
-    return "message" in moved ? { created: false, offBranch: moved } : { created: false, movedBack: moved };
+    const handed = { created: false, ...(await recoveredCut()) };
+    if (moved === undefined) return handed;
+    return "message" in moved ? { ...handed, offBranch: moved } : { ...handed, movedBack: moved };
+  }
+
+  /** Where an earlier provision cut the run's branch, when its record never got it (`cutUnrecorded`). */
+  async function recoveredCut(): Promise<Pick<Worktree, "baseRef" | "baseCommit" | "baseBranch">> {
+    if (request.cutUnrecorded !== true) return {};
+    const commit = await reflogCut((args) => git(repo, args, left()), branch);
+    if (commit === undefined) return {};
+    const { ref, branch: named } = await request.base(left);
+    return { baseRef: ref, baseCommit: commit, ...(named !== undefined ? { baseBranch: named } : {}) };
+  }
+
+  /** A failed `worktree add`: what git said, and how it ended when it said nothing. */
+  function addFailed(cause: unknown): Error {
+    const { message, stderr, code, signal } = cause as Error & { stderr?: string; code?: unknown; signal?: unknown };
+    const ended = stderr?.trim() ? "" : ` (git wrote no error; it ${signal != null ? `was stopped by ${String(signal)}` : `exited with ${String(code ?? "no code")}`})`;
+    return new Error(`could not make the checkout at ${checkout} on branch "${branch}": ${message.trim()}${ended}`, { cause });
   }
 
   /**
@@ -483,7 +522,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 
     const commit = await git(checkout, ["rev-parse", "--verify", "HEAD^{commit}"], left());
     const tip = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], left());
-    if (tip === commit || (await isAncestor(git, repo, tip, commit, left()))) {
+    if (tip === commit || (await isAncestor((cwd, args) => git(cwd, args, left()), repo, tip, commit))) {
       // Compare-and-swap on the tip read above, so a branch that moved since
       // is not overwritten.
       if (tip !== commit) await git(checkout, ["update-ref", `refs/heads/${branch}`, commit, tip], left());
@@ -584,6 +623,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     ignored: IgnoredDirectory,
     preserved: { checkoutStillAttached: boolean } | undefined,
   ): Promise<void> {
+    // From `repo`, never the checkout: a run can rewrite its checkout's `.git` file.
+    await writeExcludeRule((args) => git(repo, args, left()), repo, ignored.rule);
     const problem = await ignoredProblem(checkout, ignored, (args) => git(checkout, args, left()));
     if (problem !== undefined) throw new Error(problem + staleBranchRemedy(preserved));
   }
@@ -680,12 +721,35 @@ export async function ignoredProblem(
     if (!gitAnsweredNo(error)) throw error;
   }
   return (
-    `the repository behind ${checkout} does not ignore the directory "${ignored.dir}". ` +
-    `${ignored.why} Nothing here can stop a commit of everything from staging a file git ` +
-    `does not ignore. The DIRECTORY is what is checked, because a rule naming one file ` +
-    `leaves the next one unprotected. Add \`${ignored.rule}\` to that repository's ` +
-    `.gitignore.`
+    `the repository behind ${checkout} does not ignore the directory "${ignored.dir}", though ` +
+    `the host writes \`${ignored.rule}\` into its info/exclude. ${ignored.why} A .gitignore ` +
+    `in the repository outranks info/exclude, so one of them un-ignores it: remove that ` +
+    `line. Nothing here can stop a commit of everything from staging a file git does not ignore.`
   );
+}
+
+/**
+ * Write `rule` into the `info/exclude` of the repository `git` runs in, as its
+ * last line, so a negation a run wrote above it no longer wins (the last
+ * matching pattern does, and git does not descend into an excluded
+ * directory). The common git directory, so every worktree of the repository
+ * reads it; a clone has its own. Written when a checkout is provisioned or
+ * rebuilt from held work, and before the host commits a contained turn
+ * (`commitTurn`'s `exclude`); never removed: permanent by design.
+ *
+ * @param git Runs git in `cwd`; its output trimmed.
+ */
+export async function writeExcludeRule(git: (args: string[]) => Promise<string>, cwd: string, rule: string): Promise<void> {
+  const common = resolve(cwd, await git(["rev-parse", "--git-common-dir"]));
+  const file = join(common, "info", "exclude");
+  const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+  // The operator's own lines are kept as they are; only this rule moves.
+  const lines = before.replace(/\n$/, "").split("\n").filter((line) => line !== rule);
+  if (lines.length === 1 && lines[0] === "") lines.pop();
+  const after = [...lines, rule].join("\n") + "\n";
+  if (after === before) return;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, after);
 }
 
 /**

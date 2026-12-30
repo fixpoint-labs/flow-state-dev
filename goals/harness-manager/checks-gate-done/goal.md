@@ -22,7 +22,7 @@
 
 **Controls:** scratch patches applied as the code loads, printed by the run, and refused when they never reached the code.
 
-- `GOAL_CONTROL=no-checks`: `commandCheck` hands the phase back unchanged (`packages/harness-manager/src/command-check.ts`). Must fail **`a:not-done`**.
+- `GOAL_CONTROL=no-checks`: `commandCheck` hands the phase back unchanged (`packages/harness-manager/src/command-check.ts`). Must fail **`a:not-done`**; `a:recorded` goes red with it (no check ran, so none is recorded).
 - `GOAL_CONTROL=drop-reason`: the manager ignores the verdict's reason (`packages/harness-manager/src/manager.ts`). Must fail **`b:brief-has-tail`**.
 
 Before this change there is no `commandCheck` and `isDone` answers only a boolean, so leg a fails as under `no-checks`.

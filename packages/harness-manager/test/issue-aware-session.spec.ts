@@ -17,6 +17,7 @@
  *     outside the checkout into the prompt.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,12 +31,12 @@ import { z } from "zod";
 import {
   HARNESS_SESSION_ISSUE_REFUSED,
   harnessSessionFlow,
-  readIssueSpecSection,
   ISSUE_SPEC_MAX_BYTES,
   type HarnessSessionFlowOptions,
   type HarnessSessionPlace,
   type HarnessSessionWorkspace,
 } from "../src";
+import { readIssueSpecSection } from "../src/issue-spec";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -130,7 +131,7 @@ describe("a session born with its issue", () => {
   it("hands the workspace the issue on the session's place, so a host can name the branch after it", async () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent([]) }, "s-2", "Go.", { model: "m", issue: ISSUE });
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", issue: ISSUE });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-2", userId: "u", issue: ISSUE });
   });
 
   it("gets no spec when the host leaves the brief off", async () => {
@@ -154,7 +155,7 @@ describe("a session born with its issue", () => {
     const workspace = specWorkspace();
     await turn(createInMemoryStores(), { workspace, agent: recordingAgent(prompts), issueSpec: true }, "s-4", "Go.", { model: "m" });
     expect(prompts).toEqual(["Go."]);
-    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4" });
+    expect(workspace.places[0]).toEqual({ flowKind: "stub-session", sessionId: "s-4", userId: "u" });
   });
 });
 
@@ -207,6 +208,14 @@ describe("the spec section", () => {
     expect(section).toContain("is outside this checkout");
   });
 
+  // Only a `..` segment leaves the checkout; a directory whose name starts with two dots is inside it.
+  it("reads a spec under a directory whose name starts with two dots", async () => {
+    const dir = specWorkspace().dir;
+    mkdirSync(join(dir, "..specs"));
+    writeFileSync(join(dir, "..specs", "SPEC.md"), `Dotted spec says ${MARKER}.\n`);
+    expect(await readIssueSpecSection(dir, ISSUE, { path: () => "..specs/SPEC.md" })).toContain(MARKER);
+  });
+
   // A repository's spec can be a link; following one out of the checkout would put any file the host can read in the prompt.
   it("refuses a spec, or a spec directory, linked to a file outside the checkout", async () => {
     const outside = mkdtempSync(join(tmpdir(), "harness-issue-outside-"));
@@ -232,6 +241,15 @@ describe("the spec section", () => {
     mkdirSync(join(dir, "specs/issues/FIX-4"), { recursive: true });
     symlinkSync(join(dir, "specs/issues", ISSUE, "SPEC.md"), join(dir, "specs/issues/FIX-4/SPEC.md"));
     expect(await readIssueSpecSection(dir, "FIX-4")).toContain(MARKER);
+  });
+
+  // A FIFO opened for reading waits for a writer, so a run could stall its own next brief forever.
+  it("says a spec is not a regular file, without waiting on it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-issue-fifo-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, "specs/issues/FIX-5"), { recursive: true });
+    execFileSync("mkfifo", [join(dir, "specs/issues/FIX-5/SPEC.md")]);
+    expect(await readIssueSpecSection(dir, "FIX-5")).toContain("is not a regular file, so no spec was read");
   });
 
   it("cuts a spec over the cap and says so", async () => {

@@ -99,6 +99,7 @@ function suspension(requestId: string, suspensionId: string, over: Partial<Suspe
     actionName: "respond",
     userId: ALICE.userId,
     reason: "user_input",
+    allow: ["submit"],
     message: `stop ${suspensionId}`,
     status: "pending",
     blockInstanceId: "b1",

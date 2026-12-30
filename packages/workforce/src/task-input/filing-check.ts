@@ -17,7 +17,7 @@
  * - **The stamp** ({@link FILLED_FOR}): each row filled here names the flow
  *   and the declaration it was filled for. Stored server-owned values are
  *   trusted only while the stamp names the row's current flow and declaration.
- * - **Claim** ({@link claimInput}): the stored row through `stored`, its
+ * - **Claim** ({@link claimInput}): the stored row, its
  *   server-owned values filled again when its stamp is stale (`at: "claim"`),
  *   then the schema. A row that doesn't fit fails its attempt, `Nothing ran.`
  */
@@ -26,15 +26,16 @@ import { deepEqual, isPlainObject } from "@flow-state-dev/contracts/helpers/deep
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { ZodIssue } from "zod";
-import type { TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
+import type { TaskInputCheckContext, TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
+import { errorText } from "@flow-state-dev/core/helpers";
 
-// FIX-2894; BP-030.
+// FIX-2894.
 /**
  * The metadata key on a task the board filled for a declared flow: the flow
  * and the declaration's fingerprint, `{ flow, declaration }`. Server-written;
  * a caller's filing or patch never reaches it (`callerMetadata`). `null` on a
- * row moved onto a flow that declares nothing. **Absent** on a row filed
- * before rows carried it, which is filled again at its first claim or edit.
+ * row moved onto a flow that declares nothing. A row without it is filled
+ * again at its first claim or edit, as a stale stamp is.
  */
 export const FILLED_FOR = "inputFilledFor";
 
@@ -79,7 +80,7 @@ export interface FilingCheck {
   readonly sent: unknown;
   /**
    * The server-owned values to keep instead of filling: the stored row's,
-   * read through `stored`, on an edit of a row whose stamp matches.
+   * on an edit of a row whose stamp matches.
    * `undefined` fills them.
    */
   readonly kept?: TaskInputRecord;
@@ -89,12 +90,20 @@ export interface FilingCheck {
   readonly hasProject?: (input: TaskInputRecord) => Promise<boolean>;
   /** The `no_project` refusal's text, for a declaration that requires a project. */
   readonly noProject?: () => string;
+  /**
+   * The write is a worker's own turn's, so the flow's `confirm` is read.
+   * `after` is the stored task it carries on from (the one an edit changes, a
+   * follow-up's root): what that one was already filed for needs no second yes.
+   */
+  readonly byWorker?: { readonly after?: Pick<Task, "input" | "metadata"> };
 }
 
 /** What the check stores: the input, and the row's stamp. */
 export interface CheckedInput {
   readonly input: TaskInputRecord;
   readonly filledFor: FilledFor;
+  /** What the user is asked before the task starts; absent when it may start as filed. */
+  readonly confirm?: string;
 }
 
 const NOTHING_FILED = "Nothing was filed.";
@@ -116,7 +125,7 @@ export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   await declaration.refuse?.(sent, hooks);
   const owned = new Set(declaration.serverOwned);
   const filerFields = Object.fromEntries(Object.entries(sent).filter(([name]) => !owned.has(name)));
-  const serverValues = pick(run.kept ?? ((await declaration.fill?.({ ...hooks, at: "filing" })) ?? {}), owned);
+  const serverValues = pick(run.kept ?? ((await declaration.fill?.({ ...hooks, at: "filing", input: filerFields })) ?? {}), owned);
   const rewritten = run.rewrite === undefined ? { ...filerFields, ...serverValues } : run.rewrite({ ...filerFields, ...serverValues });
   const parsed = parseOrRefuse(declaration, rewritten, assignee, flow);
   // The baseline: a deep, independent copy of each server-owned value, taken
@@ -151,14 +160,30 @@ export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   if (declaration.project === "required" && run.hasProject !== undefined && !(await run.hasProject(checked))) {
     throw new TaskWriteRefusedError("no_project", run.noProject?.() ?? `"${assignee}" works in a project's files, and this task has no project for it to work in. ${NOTHING_FILED}`);
   }
-  return { input: checked, filledFor: { flow, declaration: declaration.fingerprint } };
+  const confirm = await confirmOf(run, checked, hooks, uncopied);
+  return { input: checked, filledFor: { flow, declaration: declaration.fingerprint }, ...(confirm === undefined ? {} : { confirm }) };
+}
+
+/** What the flow's `confirm` asks of `checked`, unless the task it carries on from was already filed for the same. */
+async function confirmOf(
+  { declaration, worker, byWorker }: FilingCheck,
+  checked: TaskInputRecord,
+  hooks: TaskInputCheckContext,
+  uncopied: (what: string) => Error
+): Promise<string | undefined> {
+  if (byWorker === undefined || declaration.confirm === undefined) return undefined;
+  const asked = await declaration.confirm(clone(checked, uncopied), hooks);
+  const { after } = byWorker;
+  if (asked === undefined || after === undefined || !stampMatches(after, worker.flow, declaration)) return asked;
+  const before = asRecord(after.input);
+  return before !== undefined && (await declaration.confirm(clone(before, uncopied), hooks)) === asked ? undefined : asked;
 }
 
 /** The facts every claim is held to, declared flow or not. */
-export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "worker" | "workstream"> & { readonly task: Pick<Task, "assignee"> };
+export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "worker"> & { readonly task: Pick<Task, "assignee"> };
 
 /**
- * **At claim, the running entry is the authority**, for every `work` entry,
+ * **At claim, the running entry is the authority**, for every `onTaskReceived` entry,
  * one that declares its input or not: the flow the hand-over recorded and
  * the worker, read once for this claim, must both name the running entry's
  * flow, or the attempt fails and nothing runs.
@@ -168,9 +193,8 @@ export type ClaimAuthority = Pick<ClaimInput, "runningFlow" | "recordedFlow" | "
  */
 export function assertClaimAuthority(run: ClaimAuthority): CheckedWorker {
   const { runningFlow: flow, task, worker } = run;
-  // Every hand-over records the flow it hands to; only a workstream's session, born by its opener and bound by
-  // the engine to the flow it runs on, records none.
-  if (run.recordedFlow === undefined && run.workstream !== true) {
+  // Every hand-over records the flow it hands to.
+  if (run.recordedFlow === undefined) {
     throw notRunnable(flow, "its session names no flow it was handed over for");
   }
   if (run.recordedFlow !== undefined && run.recordedFlow !== flow) {
@@ -189,19 +213,17 @@ export function assertClaimAuthority(run: ClaimAuthority): CheckedWorker {
 
 /**
  * What the claim parses a stored task with. **At claim, the running entry is
- * the authority:** the flow is the one whose `work` entry is executing, and
+ * the authority:** the flow is the one whose `onTaskReceived` entry is executing, and
  * every other fact must name that same flow.
  */
 export interface ClaimInput {
   readonly ctx: BlockContext;
   /** The running entry's declaration. */
   readonly declaration: TaskInputSchema;
-  /** The flow whose `work` entry is executing: the one fact a roster move mid-flight can't change. */
+  /** The flow whose `onTaskReceived` entry is executing: the one fact a roster move mid-flight can't change. */
   readonly runningFlow: string;
-  /** The flow the hand-over recorded for this task session (`taskFlow`). Missing fails the claim, except in a workstream's session. */
+  /** The flow the hand-over recorded for this task session (`taskFlow`). Missing fails the claim. */
   readonly recordedFlow?: string;
-  /** Whether the session is a workstream's (its readonly, birth-set `workstream`): born by its opener, which records no `taskFlow`. */
-  readonly workstream?: boolean;
   /** The task as stored. */
   readonly task: Pick<Task, "input" | "metadata" | "assignee">;
   /** The task's worker, read once for this claim; `undefined` when it can't be read now. */
@@ -212,7 +234,7 @@ export interface ClaimInput {
  * The input the worker block is handed. The claim runs only where everything
  * names the running entry's flow: the flow the hand-over recorded, and the
  * worker as read once for this claim; anything else fails the attempt. Then
- * the stored task through `stored`, its server-owned values filled again
+ * the stored task, its server-owned values filled again
  * (`at: "claim"`, from that one worker read, never a new one) unless its stamp
  * names this flow and declaration, and parsed. Only the schema and the stamp
  * are checked here: `check` and the project requirement are the filing's.
@@ -225,15 +247,14 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
   // Only a missing input reads as none: a stored `null` fails the attempt, as a filing refuses one.
   const raw = asRecord(task.input === undefined ? {} : task.input);
   if (raw === undefined) throw notRunnable(flow, "the input is not an object");
-  const read = declaration.stored === undefined ? raw : declaration.stored(raw);
-  let input = read;
+  let input = raw;
   if (!stampMatches(task, flow, declaration) && declaration.serverOwned.length > 0) {
     const owned = new Set(declaration.serverOwned);
-    const filerFields = Object.fromEntries(Object.entries(read).filter(([name]) => !owned.has(name)));
+    const filerFields = Object.fromEntries(Object.entries(raw).filter(([name]) => !owned.has(name)));
     const filled =
       declaration.fill === undefined
         ? {}
-        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow }), owned);
+        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow }), owned);
     input = { ...filerFields, ...filled };
   }
   const parsed = declaration.schema.safeParse(input);
@@ -357,12 +378,17 @@ function clone<T>(value: T, refuse: (what: string) => Error): T {
     return structuredClone(value);
   } catch (error) {
     // Never an alias: a hook handed the original could change the baseline it is compared with.
-    throw refuse(error instanceof Error ? error.message : String(error));
+    throw refuse(errorText(error));
   }
 }
 
 function asRecord(value: unknown): TaskInputRecord | undefined {
   return isPlainObject(value) ? value : undefined;
+}
+
+/** The stored row's server-owned values: what an edit within its stamped flow keeps. */
+export function keptValues(declaration: TaskInputSchema, stored: unknown): TaskInputRecord {
+  return pick(asRecord(stored) ?? {}, new Set(declaration.serverOwned));
 }
 
 function pick(record: TaskInputRecord, names: ReadonlySet<string>): TaskInputRecord {

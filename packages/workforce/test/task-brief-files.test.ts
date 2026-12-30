@@ -18,6 +18,7 @@ import { runAction } from "@flow-state-dev/engine";
 import { sessionBlobOwner } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { conversationLedgerAt, conversationLedgerResources } from "../src/conversation-board/ledger";
+import { sessionIdOfFiling } from "../src/conversation-board/filing-session";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { workerMessagesResources } from "../src/messages/message-log";
 import { workerConfigSchema } from "../src/worker-config";
@@ -38,7 +39,7 @@ function lookerFlow(installation: WorkerInstallation, seen: Seen[]) {
     resources: { ...installation.resources, ...conversationLedgerResources },
     execute: async (input, ctx) => {
       const state = ctx.session.state as Record<string, unknown>;
-      const tasks = await conversationLedgerAt(ctx as never, state.filingSessionId as string);
+      const tasks = await conversationLedgerAt(ctx as never, sessionIdOfFiling(state.filingSessionId as string));
       const task = tasks?.get(state.taskId as string);
       const files = await readHarnessAttachments(ctx, task?.attachments ?? []);
       const attempt = task?.attempts ?? 0;
@@ -55,7 +56,7 @@ function lookerFlow(installation: WorkerInstallation, seen: Seen[]) {
     resources: { ...installation.resources, ...conversationLedgerResources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "looker") },
     actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work: workerTaskEntry({ name: "looker-task", turn }) } },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "looker-task", turn }) } },
   } as never);
 }
 
@@ -111,7 +112,7 @@ describe("a task's brief files", () => {
       await host.settled();
 
       const task = await host.row("alice", filing, taskId);
-      expect(task?.status).toBe("completed");
+      expect(task?.status).toBe("done");
       // A copy of its own, not the conversation's file.
       expect(task?.attachments).toHaveLength(1);
       expect(task!.attachments![0]!.data).not.toBe(shot.data);

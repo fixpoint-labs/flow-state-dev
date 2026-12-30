@@ -107,19 +107,18 @@ describe("fsd/no-hardcoded-text-size", () => {
 });
 
 describe("the repo's eslint.config.mjs", () => {
-  it("reports a hard-coded size in each lab, Shift Manager and the registry", async () => {
+  it("reports a hard-coded size in a lab, Workstation and the registry", async () => {
     for (const at of [
-      "labs/teammates/src/components/Plant.tsx",
-      "labs/claude-code-style/src/components/Plant.tsx",
-      "packages/shift-manager/src/components/Plant.tsx",
+      "packages/workstation/src/components/Plant.tsx",
+      "labs/knowledge-hub/src/components/Plant.tsx",
       "packages/ui/registry/components/plant.tsx",
     ]) {
       assert.equal((await lintAt(at, PLANT)).length, 1, at);
     }
   });
 
-  it("leaves Kitchen Sink's own screens and tests alone", async () => {
-    for (const at of ["apps/kitchen-sink/components/Plant.tsx", "labs/teammates/test/plant.test.tsx"]) {
+  it("leaves Testbed's own screens and tests alone", async () => {
+    for (const at of ["apps/testbed/components/Plant.tsx", "packages/workstation/test/plant.test.tsx"]) {
       assert.equal((await lintAt(at, PLANT)).length, 0, at);
     }
   });

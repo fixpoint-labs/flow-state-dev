@@ -274,7 +274,7 @@ describe("outcomeOf", () => {
 
   it("never guesses a finished request with no recorded result: not done, not refused (BR-17)", () => {
     expect(outcomeOf(listed("completed"), "r1")).toEqual({ state: "unknown", reason: "not-reported" });
-    // A store that hands an absent field back as null reads the same (BP-030).
+    // A store that hands an absent field back as null reads the same.
     expect(outcomeOf([{ requestId: "r1", status: "completed", result: null }], "r1")).toEqual({
       state: "unknown",
       reason: "not-reported",

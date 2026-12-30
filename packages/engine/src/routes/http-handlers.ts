@@ -56,10 +56,11 @@ import {
 } from "./session-routes";
 import { handleListSessionChildren } from "./child-session-routes";
 import { handleGetSessionState } from "./state-routes";
-import { handleSessionStream } from "./session-stream-routes";
+import { handleSessionChanges } from "./session-changes-routes";
 import {
   handleGetResourceContent,
   handleGetCollectionResourceContent,
+  handleGetResourceFile,
   handleCreateCollectionResource,
   handleUpdateResourceContent,
   handleDeleteCollectionResource,
@@ -75,10 +76,12 @@ import {
   handleDebugListCollectionResources,
   handleDebugGetResourceContent,
   handleDebugGetCollectionResourceContent,
+  handleDebugStorage,
   assertDebugAllowed,
   resolveDebugConfig,
   type ResolvedDebugConfig
 } from "./debug-routes";
+import { handleDebugGetStoredContent, handleDebugGetStoredRecord, handleDebugListStored, handleDebugListStoredRecords } from "./debug-stored";
 import type { InboundTransportHost, PrincipalResolver } from "../transports/types";
 import { createInboundTransportHost } from "../transports/host/createInboundTransportHost";
 import { createDispatchOperation } from "../context/dispatch-operation";
@@ -96,61 +99,6 @@ import { installWaits } from "../durability/wait-chain";
 import { DEFAULT_RUNTIME_LOGGER } from "../execution/logging";
 import { createParkedStopDeps } from "../durability/stop-suspended";
 import { createPushState, handleMintPush, pushCapability, type PushState } from "../push/push-delivery";
-
-export type RequestContext = {
-  method: string;
-  path: string[];
-  request: Request;
-  route: ParsedFlowRoute;
-};
-
-/**
- * Internal route seam hooks used to prepare middleware-ready request/bootstrap enrichment.
- */
-export type InternalRouteSeams = {
-  enrichRequestContext?: (
-    context: RequestContext
-  ) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void;
-  enrichActionRunInput?: (
-    input: {
-      flowKind: string;
-      actionName: string;
-      input: unknown;
-      userId: string;
-      sessionId?: string;
-      requestId: string;
-      orgId?: string;
-      metadata?: Record<string, unknown>;
-      signal?: AbortSignal;
-    },
-    context: RequestContext & { body: Record<string, unknown> }
-  ) => Promise<Partial<{
-    flowKind: string;
-    actionName: string;
-    input: unknown;
-    userId: string;
-    sessionId?: string;
-    requestId: string;
-    orgId?: string;
-    metadata?: Record<string, unknown>;
-    signal?: AbortSignal;
-  }> | void> | Partial<{
-    flowKind: string;
-    actionName: string;
-    input: unknown;
-    userId: string;
-    sessionId?: string;
-    requestId: string;
-    orgId?: string;
-    metadata?: Record<string, unknown>;
-    signal?: AbortSignal;
-  }> | void;
-};
-
-/**
- * Default no-op internal route seams.
- */
-export const NOOP_INTERNAL_ROUTE_SEAMS: InternalRouteSeams = {};
 
 /**
  * Shared route handler options used by catch-all router adapter.
@@ -170,7 +118,6 @@ export type CreateFlowRouteHandlersOptions = {
    * always wins over this when set. Defaults to the body-userId stub.
    */
   resolvePrincipal?: PrincipalResolver;
-  internalSeams?: InternalRouteSeams;
   /**
    * Stale threshold for interrupted request detection on startup.
    * Default: 30000 (30 seconds).
@@ -244,7 +191,9 @@ export function resolveStores(partial: Partial<StoreRegistry> | undefined): Stor
     ...(partial === undefined ? { wakes: fallback.wakes } : partial.wakes !== undefined ? { wakes: partial.wakes } : {}),
     // Attachment bytes (FIX-824), on the same rule: kept when given, in memory
     // only for a host given no stores at all.
-    ...(partial === undefined ? { blobs: createMemoryBlobStore() } : partial.blobs !== undefined ? { blobs: partial.blobs } : {})
+    ...(partial === undefined ? { blobs: createMemoryBlobStore() } : partial.blobs !== undefined ? { blobs: partial.blobs } : {}),
+    // The given store's own size reading; an in-memory stand-in has none.
+    ...(partial?.storageSize !== undefined ? { storageSize: partial.storageSize } : {})
   });
 }
 
@@ -277,7 +226,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
     debugAllowAnonymousLocal: options.debugAllowAnonymousLocal,
     debugCountLimit: options.debugCountLimit
   });
-  const seams = options.internalSeams ?? NOOP_INTERNAL_ROUTE_SEAMS;
 
   // Resolve the host-level SSE heartbeat default once, then thread the
   // resolved value back onto the runtime config so the host and the
@@ -287,15 +235,16 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
       ? options.runtimeConfig.defaultSseHeartbeatMs
       : DEFAULT_SSE_HEARTBEAT_MS;
   const hostResolver = options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver;
+  const hostDisk = createHostDiskState();
   const runtimeConfig: RuntimeConfig = {
     ...options.runtimeConfig,
     defaultSseHeartbeatMs,
     // FIX-2624: the framework's own flows read this host's resolver off their context.
-    hostResolver
+    hostResolver,
+    hostDisk
   };
 
   const push = createPushState(stores.bus, runtimeConfig.noticeIds);
-  const hostDisk = createHostDiskState();
 
   const host: InboundTransportHost = createInboundTransportHost({
     registry: options.registry,
@@ -456,15 +405,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
   ): Promise<Response> => {
     const path = Array.isArray(context.path) ? context.path : [];
     const route = parseFlowRoute(request.method, path);
-    const requestContext: RequestContext = {
-      method: request.method.toUpperCase(),
-      path,
-      request,
-      route
-    };
-
-    const bootstrapMetadata =
-      (await seams.enrichRequestContext?.(requestContext)) ?? {};
     const bootstrapPath = `/api/flows/${path.join("/")}`;
 
     try {
@@ -547,9 +487,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           host,
           registry: options.registry,
           stores,
-          seams,
-          bootstrapMetadata,
-          requestContext,
           tenantIdHeader: options.tenantIdHeader
         });
       }
@@ -599,9 +536,6 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
             host,
             registry: options.registry,
             stores,
-            seams,
-            bootstrapMetadata,
-            requestContext,
             tenantIdHeader: options.tenantIdHeader
           },
           send
@@ -680,8 +614,8 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
         });
       }
 
-      if (route.kind === "session_stream") {
-        return await handleSessionStream(request, route, {
+      if (route.kind === "session_changes") {
+        return await handleSessionChanges(request, route, {
           registry: options.registry,
           stores,
           tenantId,
@@ -730,6 +664,7 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           hostResolver,
           tenantId,
           state: push,
+          callerFor,
           ...(principal !== undefined ? { principal } : {}),
           anonymous: anonymousFlowIds !== undefined
         });
@@ -792,9 +727,7 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           durabilityProvider: runtimeConfig.durabilityProvider,
           publicReentrySources: runtimeConfig.publicReentrySources,
           tenantId,
-          principal,
-          seams,
-          requestContext
+          principal
         });
       }
 
@@ -871,6 +804,15 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
         });
       }
 
+      if (route.kind === "get_resource_file" || route.kind === "get_collection_item_file") {
+        return await handleGetResourceFile(request, route, {
+          registry: options.registry,
+          stores,
+          tenantId,
+          checkedSession: auth.session
+        });
+      }
+
       if (route.kind === "create_collection_item") {
         return await handleCreateCollectionResource(request, route, {
           registry: options.registry,
@@ -924,6 +866,16 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
           checkedSession: auth.session
         });
       }
+
+      if (route.kind === "debug_storage") {
+        return await handleDebugStorage(request, { stores, debug: debugConfig });
+      }
+
+      const stored = { host, registry: options.registry, stores, hostResolver, debug: debugConfig };
+      if (route.kind === "debug_list_stored") return await handleDebugListStored(request, stored);
+      if (route.kind === "debug_list_stored_records") return await handleDebugListStoredRecords(request, route, stored);
+      if (route.kind === "debug_get_stored_record") return await handleDebugGetStoredRecord(request, route, stored);
+      if (route.kind === "debug_get_stored_content") return await handleDebugGetStoredContent(request, route, stored);
 
       if (route.kind === "debug_list_resources") {
         return await handleDebugListResources(request, route, {

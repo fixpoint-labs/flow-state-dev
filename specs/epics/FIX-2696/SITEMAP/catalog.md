@@ -159,13 +159,13 @@ a box, arrow (`FILLS A SLOT`), hatching on stored data.
 
 `catalog/workforce/the-workforce-folder` · catalog · 1,300 words · kit template
 
-**Job.** Everything a team keeps on disk, in one tree: workers, shared documents, code, capabilities, packages.
-**Contents.** Kit template, plus under Use it: Workers · Documents · Code · Capabilities · Packages · What reads it, and when.
+**Job.** Everything a team keeps on disk, in one tree: workers, shared documents, code, mixins, packages.
+**Contents.** Kit template, plus under Use it: Workers · Documents · Code · Mixins · Packages · What reads it, and when.
 **Questions.** (1) Where does a document every worker on a team should read go? (2) You add a flow under the tree: what do you run? (3) A file is in the wrong place: what happens at startup? (4) Who holds a package placed at team level?
 **Figures.** *The tree*: the folder drawn as a tree with a label on each branch saying what it becomes in the app. Adds the map five pages lacked. Marks: box in a box, arrow (`BECOMES`), highlighter on the one folder a newcomer touches first.
-**Examples.** The tree as a listing · one document · one capability file · the generate command.
+**Examples.** The tree as a listing · one document · one mixin file · the generate command.
 **Links to, does not explain.** Every path rule and file format → `reference/workforce-folder`, `reference/worker-md`.
-**Sources.** `workforce/documents-on-disk`, `code-on-disk`, `capabilities-on-disk`, `packages-on-disk` (merge into one) · `workforce/workers-on-disk` (the folder half).
+**Sources.** `workforce/documents-on-disk`, `code-on-disk`, `mixins-on-disk`, `packages-on-disk` (merge into one) · `workforce/workers-on-disk` (the folder half).
 
 ### K-12 · Workforce screens
 
@@ -324,7 +324,7 @@ Each: `catalog/tools/<name>` · catalog · kit template without slots. Provider 
 | K-31 | Fetch | `catalog/tools/fetch` | 500 | One page as clean Markdown | What happens with no provider key? · What comes back on a failed fetch? · How does it pair with search? | None | `fetch` in `tools` | Keep |
 | K-32 | Crawl | `catalog/tools/crawl` | 600 | Follow links from a root URL and return each page | How do you bound a crawl? · Which URLs are followed? · When should you use a provider instead of the built-in crawler? | None | `crawl` with a pattern | Keep |
 | K-33 | MCP tools | `catalog/tools/mcp` | 500 | Connect an MCP server and give its tools to a generator | How do you turn one tool off for a turn? · What helps the model pick the right tool? · Where is the server configured? | None | An MCP server in `tools` | Keep |
-| K-34 | Bash | `catalog/tools/bash` | 1,100 | Run shell commands in a sandbox whose files persist | Where do files written by a command go after the request? · What can the sandbox reach? · Which line gives a generator the tool? | *Sandbox and store*: the sandbox for one run, the files kept. Marks: dashed outline on the sandbox, hatching on the stored files, arrow (`SYNCS`) | `createBashCapability` in `uses` | Keep, trim |
+| K-34 | Bash | `catalog/tools/bash` | 1,100 | Run shell commands in a sandbox whose files persist | Where do files written by a command go after the request? · What can the sandbox reach? · Which line gives a generator the tool? | *Sandbox and store*: the sandbox for one run, the files kept. Marks: dashed outline on the sandbox, hatching on the stored files, arrow (`SYNCS`) | `createBashMixin` in `uses` | Keep, trim |
 | K-35 | Workspace | `catalog/tools/workspace` | 1,000 | Move files between stored collections and the place an agent works | Two runs change one file: what happens? · What does the flush report say? · When do you reach for this over Bash? | *Stored files, working files*: two columns and the sync between. Marks: hatching, arrow, red on a conflict | Projecting a collection to disk; writing one file | Keep, trim |
 
 All six: FIX-2703. Sources: `tools/search`, `tools/fetch`, `tools/crawl`, `tools/mcp`, `tools/bash`, `tools/workspace`.
@@ -333,11 +333,11 @@ All six: FIX-2703. Sources: `tools/search`, `tools/fetch`, `tools/crawl`, `tools
 
 `catalog/memory/` · catalog · 900 words
 
-**Job.** Give an agent something to hold onto between turns: four optional tiers behind one capability.
+**Job.** Give an agent something to hold onto between turns: four optional tiers behind one mixin.
 **Contents.** What memory is · Install it · Use it · The four tiers · Where it lives.
 **Questions.** (1) What line gives a generator memory? (2) Which tier holds a fact about the user, and which a past conversation? (3) Whose memory is it?
 **Figures.** *Four tiers*: working, episodic, semantic, digest, by how long each holds something. Marks: columns, dashed outline on working memory, hatching on the stored tiers.
-**Examples.** `createMemoryCapability` in `uses`.
+**Examples.** `createMemoryMixin` in `uses`.
 **Links to, does not explain.** Every option → `reference/memory`.
 **Sources.** `memory/overview` (keep) · `memory/configuration` (to Reference).
 
@@ -379,10 +379,10 @@ All three: FIX-2703. Sources: `memory/relations`, `memory/recall-tool`, `memory/
 `catalog/skills` · catalog · 1,400 words
 
 **Job.** Markdown playbooks an agent loads when a task calls for them.
-**Contents.** What a skill is · Skill or capability? · Install it · Use it (a skills folder; how a skill activates; binding skills to one generator) · Change it.
-**Questions.** (1) What is in a skill's folder? (2) Name the two ways a skill activates. (3) Only the main agent should load skills: how? (4) Skill or capability: a checklist for writing release notes?
+**Contents.** What a skill is · Skill or mixin? · Install it · Use it (a skills folder; how a skill activates; binding skills to one generator) · Change it.
+**Questions.** (1) What is in a skill's folder? (2) Name the two ways a skill activates. (3) Only the main agent should load skills: how? (4) Skill or mixin: a checklist for writing release notes?
 **Figures.** *A skill activating*: a message, the match, the skill's body joining the prompt for that turn. Marks: arrow, dashed outline on the turn, highlighter on the match.
-**Examples.** A `SKILL.md` · `createSkillsLibrary` · `createSkillsCapability` in `uses`.
+**Examples.** A `SKILL.md` · `createSkillsLibrary` · `createSkillsMixin` in `uses`.
 **Links to, does not explain.** The file format and every option → `reference/skill-md`. Routing with an evaluator → B-23.
 **Sources.** `skills/overview`, `skills/binding`, `skills/activation` (one library page) · `guides/adding-skills-to-your-app` (merge) · `skills/authoring` (to Reference).
 

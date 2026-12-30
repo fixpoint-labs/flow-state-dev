@@ -4,7 +4,7 @@
  * park, since FIX-2131). See ../goal.md.
  *
  * Leg b's goal-local Lab (`goals/coordinators/task-session-stays-open/lab/`
- * over its `fixtures/`), served by Shift Manager's own command on a fresh
+ * over its `fixtures/`), served by `fsdev dev` on a fresh
  * SQLite store. Alice files leg b's brief for `desk.ops`: draw a ticket, then
  * ask which region, and stop. The moment the store shows the row held on its
  * open question, the server and every process under it get SIGKILL.
@@ -30,11 +30,12 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT, RUN_STAMP, goalAttempts, goalTmpDir, keysServing, runGoal } from "../../../lib/index.mts";
-import { buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../../lib/shift-manager.mts";
+import { serveLab, type ServedLab } from "../../../lib/lab-server.mts";
 import { loadScriptedClients } from "../../../coordinators/files-tasks-down-the-owners-chain/scripted.mts";
 import { items, requests, sessions, taskRows, toolOutput, type StoredTask } from "../../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { ALICE, ORG } from "../../../coordinators/task-session-stays-open/lab/people.mts";
 import { sleep } from "../../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const LEG_B = join(REPO_ROOT, "goals", "coordinators", "task-session-stays-open");
 const SCRATCH = goalTmpDir("survives-a-restart-and-runs-once");
@@ -106,7 +107,7 @@ function drawsIn(file: string): Array<{ session: string; item: string | undefine
 type Acted = { status: string; requestId: string | null; output: any; error: string | undefined };
 const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "interrupted"]);
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const ENDED = new Set(["completed", "errored", "cancelled"]);
+const ENDED = new Set(["done", "failed", "cancelled"]);
 
 async function connect(origin: string) {
   const shipped = await loadScriptedClients(REPO_ROOT);
@@ -127,7 +128,7 @@ async function connect(origin: string) {
     try {
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
-      return { status: "http", requestId: null, output: undefined, error: error instanceof Error ? error.message : String(error) };
+      return { status: "http", requestId: null, output: undefined, error: errorText(error) };
     }
     let status = "timed-out";
     for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(100)) {
@@ -146,7 +147,7 @@ async function connect(origin: string) {
 
 // ---- one attempt --------------------------------------------------------------------------
 
-async function attempt(o: { serve: (label: string, store: string) => Promise<ServedShiftManager>; store: string; fresh: string; label: string; brief: string; region: string }) {
+async function attempt(o: { serve: (label: string, store: string) => Promise<ServedLab>; store: string; fresh: string; label: string; brief: string; region: string }) {
   const calls: string[] = [];
   const row = (file: string, taskId: string | undefined): StoredTask | undefined =>
     taskId === undefined || !existsSync(file) ? undefined : taskRows(file, ALICE.userId, ORG).find((t) => t.id === taskId);
@@ -253,7 +254,7 @@ function grade(o: Awaited<ReturnType<typeof attempt>>, region: string): { failur
   const store = o.storeAfter;
   const task = o.finished;
   const parkedSession = parkedRow?.run?.sessionId;
-  if (task?.status !== "completed" || o.endedIn > 90_000) failures.push(`j:completed — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
+  if (task?.status !== "done" || o.endedIn > 90_000) failures.push(`j:completed — wanted completed within 90 s of the answer; it is ${task?.status} after ${o.endedIn} ms`);
   if (parkedSession === undefined || task?.run?.sessionId !== parkedSession) {
     failures.push(`j:same-session — wanted it to complete in the session that asked (${parkedSession}); it ran in ${task?.run?.sessionId}`);
   }
@@ -313,18 +314,12 @@ await runGoal(async () => {
   const { brief, regions } = fromLegB();
   mkdirSync(join(SCRATCH, "stores"), { recursive: true });
   if (freshStore) say(`control fresh-store: ${CONTROL_DOES}`);
-
-  say("building Shift Manager's pages");
-  const pages = await buildShiftManagerPages(join(SCRATCH, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
   const serve = (label: string, store: string) =>
-    startShiftManager({
+    serveLab({
       scratch: SCRATCH,
       label,
       config: join(LEG_B, "lab", "fsdev.config.mts"),
-      pages,
       env: { GOAL_STORE: store },
-      root: join(REPO_ROOT, "packages", "shift-manager"),
-      tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
       timeoutMs: 180_000,
     });
 

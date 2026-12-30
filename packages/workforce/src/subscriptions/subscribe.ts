@@ -24,13 +24,14 @@
  * task's failure or cancel ends the subscriptions its session made, and a
  * thread's closing ends the ones on it (ER-7 as amended by #4675).
  */
+import type { utility } from "@flow-state-dev/core";
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
 import { ROUTINE_CADENCES } from "../routines/keys";
 import { ensurePollSchedule, type SubscriptionPolling } from "./poll";
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { RoutineMaker } from "../routines/listed-routine";
 import { TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
@@ -49,6 +50,7 @@ import {
 } from "./rows";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { SubscriptionScreens } from "./screens";
+import { sha256Hex } from "../sha256-hex";
 
 /**
  * A provider a session can subscribe on: its key, who may read a thread, and
@@ -73,6 +75,12 @@ export interface SubscriptionProvider {
   refuses?(thread: string, kinds: readonly string[] | undefined): string | undefined;
   /** The app's own screens on this provider, declared once: its custom functions, and the model `interest` asks. */
   readonly screens?: SubscriptionScreens;
+  // FIX-3452.
+  /**
+   * The check on what an event says: a delivery likely trying to misuse its reader arrives with a warning,
+   * and one that couldn't be checked says so. Nothing is held. Absent, no delivery is checked.
+   */
+  readonly outsideText?: utility.OutsideTextCheck;
   // FIX-2536.
   /**
    * Fetch what happened on `thread` since the cursor, as the running request's
@@ -84,11 +92,14 @@ export interface SubscriptionProvider {
   poll?(thread: string, cursor: SubscriptionPollCursor, ctx: BlockContext): Promise<SubscriptionPollResult>;
 }
 
-/** Where a poll fetches from: the poll's mark, and its validators while no delivery is owed. */
+/** Where a poll fetches from: the poll's mark, what the provider keeps between polls, and its validators while no delivery is owed. */
 export interface SubscriptionPollCursor {
   /** Fetch events whose time is at or after this one, in ms. Absent, from the provider's own start. */
   readonly since?: number;
-  /** The validators the last poll returned, by endpoint: a provider sends them as conditional requests. */
+  /**
+   * The validators the last poll returned, by endpoint: a provider sends them as conditional requests. A key
+   * that starts with `#` is the provider's own mark, never a validator: it is passed while a delivery is owed too.
+   */
   readonly etags?: Readonly<Record<string, string>>;
 }
 
@@ -174,6 +185,15 @@ export interface SubscribeWrite {
   // FIX-2784; FIX-2535 D3.
   /** Its thread's close reaches it whatever its kinds, screens and cap, then it ends: `followPullRequest`'s. */
   readonly hearsClose?: true;
+  // FIX-3008.
+  /** What its thread's close is, with `hearsClose`: a stop that names the same ends when it is delivered. */
+  readonly closes?: { readonly event: string; readonly key: string };
+  // FIX-3008.
+  /**
+   * Refused (`closed:`) when the session's saved subscription to the thread ended because the
+   * thread closed: a follow made again (a follow-up task's) never follows a merged pull request.
+   */
+  readonly notAfterClose?: true;
   // FIX-2873.
   /**
    * The custom screen any bot sender is handed on to, past the sender screen, which then decides:
@@ -182,6 +202,9 @@ export interface SubscribeWrite {
    * such field, and a later write that doesn't list the screen drops it.
    */
   readonly botsScreenedBy?: string;
+  // FIX-3315.
+  /** Every sender passes its `sender` and `own` screens (`anySender` on the row): a follow whose session reads the thread itself. */
+  readonly anySender?: true;
   /**
    * The task it is made for, when the session's own state names none (a coding run in a session
    * that works many tasks): that task's failure or cancel ends it. Wins over the session's.
@@ -242,7 +265,12 @@ function nextEntry(current: SubscriptionResourceState | undefined, asked: Subscr
         screens: keptScreens,
         ...(asked.outsiders === true && current.outsiders === true ? { outsiders: true as const } : {}),
         hearsClose: true as const,
+        // A follow narrowed to its close (its task failed or was cancelled) stays narrowed when a write names
+        // no task: only a live task's own write takes back the reviews and comments, and its end narrows it again.
+        ...(current.kinds?.length === 0 && asked.taskId === undefined ? { kinds: [] } : {}),
         ...(asked.taskId === undefined && current.taskId !== undefined ? { taskId: current.taskId } : {}),
+        // What its close is stays the follow's: only the server's follow write names it.
+        ...(current.closes === undefined ? {} : { closes: current.closes }),
         ...(keptBots === undefined ? {} : { botsScreenedBy: keptBots }),
         // A follow stays as current or as legacy as it was: only the server's follow write marks one.
         ...(current.followRev === 2 ? { followRev: 2 as const } : {}),
@@ -276,9 +304,7 @@ function endedEntry(current: SubscriptionResourceState, reason: SubscriptionEnd,
  */
 async function subscriptionIdOf(sessionId: string, provider: string, thread: string, tenantId: string | undefined): Promise<string> {
   const tenant = tenantId === undefined ? "" : `\n${tenantId}`;
-  const bytes = new TextEncoder().encode(`${sessionId}\n${provider}\n${thread}${tenant}`);
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return `sub_${[...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `sub_${await sha256Hex(`${sessionId}\n${provider}\n${thread}${tenant}`, 12)}`;
 }
 
 /** The tenant the running session is under, or none. */
@@ -296,6 +322,7 @@ export const indexEntryOf = (row: SubscriptionResourceState): IndexEntry => ({
   ...(row.botsScreenedBy === undefined ? {} : { botsScreenedBy: row.botsScreenedBy }),
   ...(row.followRev === undefined ? {} : { followRev: row.followRev }),
   ...(row.self === undefined ? {} : { self: row.self }),
+  ...(row.anySender === true ? { anySender: true as const } : {}),
   ...(row.unmatched === true ? { unmatched: true as const } : {}),
   ...(row.hearsClose === true ? { hearsClose: true as const } : {}),
   userId: row.userId,
@@ -463,6 +490,7 @@ async function writeSubscription(
     screens,
     ...(input.outsiders === true ? { outsiders: true as const } : {}),
     ...(write.botsScreenedBy === undefined ? {} : { botsScreenedBy: write.botsScreenedBy }),
+    ...(write.anySender === true ? { anySender: true as const } : {}),
     ...(self === undefined ? {} : { self }),
     ...(input.unmatched === true ? { unmatched: true as const } : {}),
     ...(input.everyMinutes === undefined ? {} : { everyMinutes: input.everyMinutes }),
@@ -472,6 +500,7 @@ async function writeSubscription(
     worker: hears.worker,
     ...((write.taskId ?? hears.taskId) === undefined ? {} : { taskId: write.taskId ?? hears.taskId }),
     ...(write.hearsClose === true ? { hearsClose: true as const, followRev: 2 as const, hostScreens: screens } : {}),
+    ...(write.hearsClose === true && write.closes !== undefined ? { closes: { event: write.closes.event, key: write.closes.key } } : {}),
     userId: identity.userId,
     orgId: identity.orgId,
     // The tenant its session runs under, so its deliveries reach that session.
@@ -482,6 +511,12 @@ async function writeSubscription(
   };
   if (row.flow.length === 0) return { refused: "no_session: this host can't read this session's record, so nothing could be delivered to it." };
   const saved = subscriptionsOf(ctx);
+  if (write.notAfterClose === true) {
+    const was = (await saved.getOptional(id))?.state;
+    if (was !== undefined && !was.enabled && was.endedReason === "thread_closed" && was.thread === thread) {
+      return { refused: "closed: its thread closed, so it isn't followed again." };
+    }
+  }
   const ref = life === "resume" ? await saved.getOptional(id) : await saved.getOrCreate(id, row);
   if (ref === undefined) return { refused: "ended: it no longer exists." };
   // One committed transition: what it replaced, and what it left.
@@ -499,7 +534,9 @@ async function writeSubscription(
   }
   // FIX-2788: a task that ended (failed or cancelled) while this write was in flight swept before
   // the subscription existed. Its mark is written before its sweep, and read here after the commit,
-  // so one of the two always sees the other: this one ends it as the sweep would have.
+  // so one of the two always sees the other: this one ends it as the sweep would have, or, for a
+  // pull-request follow, narrows it to its close.
+  let narrowed = false;
   if (moved.now.enabled && moved.now.taskId !== undefined) {
     const ended = (await subscriptionTaskEndingsOf(ctx).getOptional(taskEndingKeyOf(moved.now.taskId)))?.state;
     // A retry runs the same task again: an ending marked by an earlier attempt than the one
@@ -508,15 +545,20 @@ async function writeSubscription(
     const running = currentWorkerClaim(ctx);
     const current = running?.taskId === moved.now.taskId ? running.attempt : undefined;
     if (ended !== undefined && (ended.attempt == null || current === undefined || ended.attempt >= current)) {
-      await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
-      return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
+      // A follow stays, hearing only its close (FIX-2990): it still needs its cursor and its poll below.
+      if (moved.now.hearsClose === true && (await narrowToClose(ctx, id))) narrowed = true;
+      else {
+        await endSubscription(ctx, id, ended.ending === "errored" ? "task_errored" : "task_cancelled");
+        return { refused: `ended: its task was already ${ended.ending === "errored" ? "failed" : "cancelled"}, so it ended with it.` };
+      }
     }
   }
   await subscriptionCursorsOf(ctx).getOrCreate(id);
   // The same id on a new thread (a declared routine's entry changed): the thread the write replaced
   // loses its entry, or its stale screen settings keep nominating it there.
   if (moved.prior.thread !== moved.now.thread) await dropFromIndex(ctx, moved.prior.thread, id);
-  await syncIndex(ctx, moved.now);
+  // A narrowed follow's index entry was written by the narrowing, from what it now hears.
+  if (!narrowed) await syncIndex(ctx, moved.now);
   // FIX-2536: the user's poll for the thread, when the app polls and the committed subscription is on. Tenants aren't polled in v1.
   if (write.polling !== undefined && moved.now.enabled && moved.now.tenantId === undefined) {
     await ensurePollSchedule(ctx, moved.now.provider, moved.now.thread, moved.now.everyMinutes ?? write.polling.everyMinutes);
@@ -526,7 +568,8 @@ async function writeSubscription(
 
 /**
  * The thread index entry for `subscription`, as saved: there if and only if it is on. An end that
- * lands between this write and the index's is read back committed, and takes the entry out.
+ * lands between this write and the index's is read back committed, and takes the entry out; any
+ * other change that lands then is written over the entry from the committed subscription.
  */
 export async function syncIndex(ctx: BlockContext, subscription: SubscriptionResourceState): Promise<void> {
   if (!subscription.enabled) {
@@ -548,6 +591,8 @@ export async function syncIndex(ctx: BlockContext, subscription: SubscriptionRes
   const ref = await subscriptionsOf(ctx).getOptional(subscription.id);
   const now = ref === undefined ? undefined : await readCommitted(ref, (committed) => committed);
   if (now === undefined || !now.enabled || now.thread !== subscription.thread) await dropFromIndex(ctx, subscription.thread, subscription.id);
+  // A write that committed since (a task's end narrowing a follow to its close) is what the entry says.
+  else if (JSON.stringify(indexEntryOf(now)) !== JSON.stringify(indexEntryOf(subscription))) await syncIndex(ctx, now);
 }
 
 /**
@@ -601,6 +646,29 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
   return outcome?.was;
 }
 
+// FIX-2990.
+/**
+ * Narrow live follow `id` (`hearsClose`) to its thread's close: it hears no
+ * other kind, and names no task, so nothing but the close reaches its
+ * session, and that close lands without a turn (`closesEndedTask`). Answers
+ * whether it was live to narrow.
+ */
+async function narrowToClose(ctx: BlockContext, id: string): Promise<boolean> {
+  const ref = await subscriptionsOf(ctx).getOptional(id);
+  if (ref === undefined) return false;
+  const narrowed = await retryOnConflict(() =>
+    updateStateWith<SubscriptionResourceState, SubscriptionResourceState | undefined>(ref, (current) => {
+      if (!current.enabled || current.hearsClose !== true) return { state: current, result: undefined };
+      const { taskId: _task, ...rest } = current;
+      const next = { ...rest, kinds: [] };
+      return { state: next, result: next };
+    })
+  );
+  if (narrowed === undefined) return false;
+  await syncIndex(ctx, narrowed);
+  return true;
+}
+
 /**
  * End the live and paused subscriptions a task's session made, when the task
  * failed or was cancelled (ER-7 as amended): a paused one ends too, so no
@@ -608,6 +676,10 @@ async function endSubscription(ctx: BlockContext, id: string, reason: Subscripti
  * keeps hearing its thread until the thread closes. It marks the task's
  * ending before it sweeps, so a subscribe for the task that commits after the
  * sweep ends too.
+ *
+ * A live pull-request follow (`hearsClose`) is narrowed instead of ended: it hears only its thread's close, so the session's record still
+ * learns the pull request merged or closed, through the same poll or webhook.
+ * It doesn't count as ended.
  */
 export async function endTaskSubscriptions(
   ctx: BlockContext,
@@ -625,6 +697,7 @@ export async function endTaskSubscriptions(
   // and a subscription's key names its session and thread, not its task.
   for (const ref of await subscriptionsOf(ctx).list()) {
     if (ref.state.taskId !== taskId) continue;
+    if (ref.state.enabled && ref.state.hearsClose === true && (await narrowToClose(ctx, ref.state.id))) continue;
     // Decided on the saved subscription, whatever this request's snapshot says.
     if ((await endSubscription(ctx, ref.state.id, reason)) !== undefined) ended += 1;
   }

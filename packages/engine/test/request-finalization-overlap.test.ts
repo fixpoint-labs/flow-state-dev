@@ -74,7 +74,7 @@ function parkedFlow(kind: string) {
     },
     request: {
       heartbeatIntervalMs: 50,
-      onFinished: handler({
+      hooks: { requestFinished: [handler({
         name: "finish",
         inputSchema: z.any(),
         outputSchema: z.any(),
@@ -86,7 +86,7 @@ function parkedFlow(kind: string) {
           }
           return null;
         }
-      })
+      })] }
     }
   })({ id: kind });
 
@@ -253,7 +253,7 @@ describe("the last overlapping run ending by throwing", () => {
       },
       request: {
         heartbeatIntervalMs: 50,
-        onStarted: handler({
+        hooks: { requestStarted: [handler({
           name: "start",
           inputSchema: z.any(),
           outputSchema: z.any(),
@@ -266,7 +266,7 @@ describe("the last overlapping run ending by throwing", () => {
             }
             return null;
           }
-        })
+        })] }
       }
     })({ id: "overlap-throw-flow" });
     const flowRegistry = createFlowRegistry();

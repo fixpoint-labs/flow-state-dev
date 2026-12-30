@@ -27,7 +27,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 - Rule:
   - Build prompts via the generator's `context: { tagName: fn }` slot, not a hand-built multi-section `user:` string. Each key becomes an XML tag; values resolve at render time with typed `ctx` (session state, resources).
   - Reserve `user:` for the short trailing instruction, not concatenated section dumps.
-  - When the same key is contributed by the block's own `context` plus capabilities installed via `uses`, the framework aggregates them in one tag — no name conflict.
+  - When the same key is contributed by the block's own `context` plus mixins installed via `uses`, the framework aggregates them in one tag — no name conflict.
 - Why: Typed XML-tagged context segments parse better than concatenated string preambles and don't drift silently when the state shape changes.
 
 ### BP-018: Shared prompt formatters live in `lib/`

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability } from "../src/capability";
+import { defineMixin } from "../src/mixin";
 import { generator } from "../src/blocks/generator";
 import { createMockContext, runForTest } from "./helpers";
 interface CapturedCall {
@@ -55,14 +55,14 @@ describe("generator object-form context (FIX-434)", () => {
     );
   });
 
-  it("aggregates same-key contributions from two capabilities into one tag", async () => {
-    const capA = defineCapability({
+  it("aggregates same-key contributions from two mixins into one tag", async () => {
+    const mixinA = defineMixin({
       name: "cap-a",
       presets: {
         defaults: { context: () => ({ documents: "from-A" }) },
       },
     });
-    const capB = defineCapability({
+    const mixinB = defineMixin({
       name: "cap-b",
       presets: {
         defaults: { context: () => ({ documents: "from-B" }) },
@@ -74,7 +74,7 @@ describe("generator object-form context (FIX-434)", () => {
       name: "two-caps",
       model: "mock-model",
       prompt: "P",
-      uses: [capA, capB],
+      uses: [mixinA, mixinB],
     });
     const ctx = createMockContext({
       resolveModel: () => makeCapturingModel(captured),
@@ -153,7 +153,7 @@ describe("generator object-form context (FIX-434)", () => {
   });
 
   it("preserves placeholder ordering when a contributor fills it", async () => {
-    const cap = defineCapability({
+    const mixin = defineMixin({
       name: "filler",
       presets: {
         defaults: { context: () => ({ documents: "filled" }) },
@@ -164,7 +164,7 @@ describe("generator object-form context (FIX-434)", () => {
       name: "ordered",
       model: "mock-model",
       prompt: "P",
-      uses: [cap],
+      uses: [mixin],
       context: { documents: null, memory: "m" },
     });
     const ctx = createMockContext({

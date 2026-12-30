@@ -1,6 +1,11 @@
-/** What this run proves is `goal.md` beside this file. */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+/**
+ * What this run proves is `goal.md` beside this file.
+ *
+ * Built on the goal DSL as one `.it`: the Labs run in order and share their
+ * stores, so each leg of goal.md is a tag (`1`, `2`, `Q`, `R`, …), and a control
+ * runs only the legs its `legs` names, as before.
+ */
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { handler } from "@flow-state-dev/core";
@@ -10,35 +15,35 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, projectWorkspaceCapability, type ReportResourceState } from "@flow-state-dev/workforce";
+import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, runProjectLookup, type ReportResourceState } from "@flow-state-dev/workforce";
+import { projectWorkspaceMixin } from "@flow-state-dev/projects";
 import { z } from "zod";
 import {
-  assertPatched,
-  describePatches,
   goalTmpDir,
-  modulePatchEnv,
   REPO_ROOT,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { errorReporterHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type LabErrorReporter } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { workerSessionId } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
-import { createLabReader, type Ask } from "../../../packages/shift-manager/src/lib/reads.ts";
-import { groupedByWorker, itemAtRoute } from "../../../packages/shift-manager/src/lib/inbox-list.ts";
+import { errorReporterHarness, readyHarness } from "../../lib/devteam/harness.mts";
+import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type LabErrorReporter } from "../../lib/devteam/host.mts";
+import { workerSessionId } from "../../lib/devteam/ask.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
+import { connect, LIST_TASKS_ACTION } from "../../lib/lab-client.mts";
 import type { InboxSuspensionDetail as InboxAsk } from "@flow-state-dev/workforce/browser";
 import { inboxViewRef } from "@flow-state-dev/workforce/browser";
-import type { InboxItem } from "@flow-state-dev/orchestration/inbox";
-import { parseRoute } from "../../../packages/shift-manager/src/lib/routes.ts";
+import { createInboxClient, type InboxHold, type InboxItem } from "@flow-state-dev/orchestration/inbox";
+
+/**
+ * A report's ask, as Inbox shows it: the inbox view's hold, and the suspension
+ * item the card's detail reads from the ask's own session (its draft).
+ */
+type ReportAsk = { sessionId: string; hold: InboxHold<InboxAsk>; unanswerable: string | null; item: { data?: unknown } | undefined };
 import { plantedAgentModel, plantedCoderRun, plantedCoderStatus, plantedCoordinatorModel, type KnownProject } from "./plant.mts";
 import { startRecordingTracker, type TrackerCall } from "./recording-tracker.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal } from "../../lib/goal.mts";
 
 const SLUG = "error-reporter-files-a-reproducible-issue";
 const say = (line: string) => console.log(`[${SLUG}] ${line}`);
@@ -48,11 +53,12 @@ const say = (line: string) => console.log(`[${SLUG}] ${line}`);
 const FLOW = "packages/workforce/src/error-reporter/flow.ts";
 const REPORTS = "packages/workforce/src/error-reporter/reports.ts";
 const REPORTER_SRC = "packages/workforce/src/error-reporter/reporter.ts";
-const OWED = "packages/workforce/src/conversation-board/report-owed.ts";
+const OWED = "packages/workforce/src/error-reporter/report-owed.ts";
 const COORDINATOR_SRC = "packages/workforce/src/coordinator/coordinator-flow.ts";
 const POST_SRC = "packages/workforce/src/coordinator/delegated-post.ts";
-const HOST = "packages/shift-manager/teams/devteam/host.mts";
+const HOST = "goals/lib/devteam/host.mts";
 
+// `fails` names the leg (the tag) a control must turn red, and the line it fails on.
 const CONTROLS: Record<string, { legs: string[]; does: string; fails: string; patches: ModulePatch[] }> = {
   "via-coordinator": {
     legs: ["1"],
@@ -139,37 +145,13 @@ const CONTROLS: Record<string, { legs: string[]; does: string; fails: string; pa
   },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL === "list") {
-  for (const [name, c] of Object.entries(CONTROLS)) console.log(`${name}: ${c.does} — must FAIL ${c.fails}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !Object.hasOwn(CONTROLS, CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-
-// A control runs this same script in a child process whose modules are patched as they load.
 const SCRATCH = goalTmpDir(SLUG);
-const MARK = join(SCRATCH, "patch-mark");
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  rmSync(MARK, { force: true });
-  say(`control ${CONTROL}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(control.patches, REPO_ROOT, MARK) },
-  });
-  assertPatched(control.patches, REPO_ROOT, MARK);
-  process.exit(child.status ?? 1);
-}
-const runs = (leg: string) => control === undefined || control.legs.includes(leg);
 
 // ---- the environment ----------------------------------------------------------
 
 stripIntentOverrides();
-if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
-  process.env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
+if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
+  process.env.CLAUDE_CODE_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
 }
 /** A value the Lab names as secret; the leg-1 message carries it, and no report may. */
 const LAB_SECRET = `ghp_goalLabSecret${Date.now()}x7`;
@@ -190,7 +172,7 @@ const REPORTER = "error-reporter";
 const FSD = { visibility: "shared" as const, id: "fsd" };
 /** The model the project coordinator runs, as its WORKER.md declares it. */
 const COORDINATOR_MODEL = /^model:\s*(\S+)\s*$/m.exec(
-  readFileSync(join(REPO_ROOT, "packages/shift-manager/teams/devteam/workforce/org/workers/project-coordinator/WORKER.md"), "utf8")
+  readFileSync(join(REPO_ROOT, "goals/lib/devteam/workforce/org/workers/project-coordinator/WORKER.md"), "utf8")
 )![1]!;
 const DRAFT_MS = 20 * 60_000;
 
@@ -290,11 +272,11 @@ interface Opened {
   close(): Promise<void>;
   /** Every report row. */
   rows(): Promise<ReportResourceState[]>;
-  /** Inbox's asks, as Shift Manager reads them, on report sessions. */
-  reportAsks(): Promise<Ask[]>;
+  /** Inbox's asks, as an app reads them, on report sessions. */
+  reportAsks(): Promise<ReportAsk[]>;
   /** Answer an ask the way Inbox's card does. */
-  answer(ask: Ask, data: Record<string, unknown>): Promise<void>;
-  /** Inbox's items, as Shift Manager reads them: workforce's inbox view. */
+  answer(ask: ReportAsk, data: Record<string, unknown>): Promise<void>;
+  /** Inbox's items, as an app reads them: workforce's inbox view. */
   inbox(): Promise<InboxItem<InboxAsk>[]>;
   /** Send a message to the Shift Coordinator; the request id and whether it failed. */
   tellShiftCoordinator(message: string): Promise<{ requestId: string; failed: boolean; error?: string }>;
@@ -321,7 +303,7 @@ async function open(options: {
   mkdirSync(join(SCRATCH, "runs"), { recursive: true });
   const lab = await openLab({
     stores: options.store === "memory" ? inMemoryStores() : sqliteStores({ filename: options.store }),
-    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceCapability] }).slot)],
+    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceMixin(runProjectLookup)] }).slot)],
     runTimeoutMs: 60_000,
     workspace: { root: join(SCRATCH, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
@@ -352,7 +334,7 @@ async function open(options: {
   const baseUrl = `http://127.0.0.1:${handle.port}`;
   const devtool = lab.state.meta.devtool!;
   const client = connect({ baseUrl, userId: devtool.userId ?? LAB_USER_ID, bearerToken: devtool.bearerToken! });
-  const reader = createLabReader(client);
+  const inboxClient = createInboxClient(client);
   const runtime = await lab.state.getRuntime();
   const intake = runtime.registry.get(ERROR_REPORTER_INTAKE_FLOW) as FlowInstance;
   const coordinator = runtime.registry.get("coordinator") as FlowInstance;
@@ -404,13 +386,22 @@ async function open(options: {
       return (result.output?.rows ?? []) as ReportResourceState[];
     },
     reportAsks: async () => {
-      const snapshot = await reader.read();
-      if (snapshot.refused !== undefined || snapshot.unreachable !== undefined || !snapshot.asks.ok) {
-        throw new Error(`Inbox did not load: ${JSON.stringify(snapshot.refused ?? snapshot.unreachable ?? (snapshot.asks as { failure?: unknown }).failure)}`);
+      // Inbox's asks: the inbox view's suspension holds, on report sessions.
+      const { items } = (await client.view(inboxViewRef, {})).value;
+      const holds = items.flatMap((item) => item.holds as InboxHold<InboxAsk>[]);
+      const asks: ReportAsk[] = [];
+      for (const hold of holds) {
+        if (hold.source.kind !== "suspension") continue;
+        const { sessionId, suspensionId } = hold.source;
+        if (sessionId === null || !sessionId.startsWith("error-report~")) continue;
+        // The card's detail reads the ask's own session, where its draft is.
+        const state = await client.sessions.state(sessionId, { includeItems: true, itemTypes: ["suspension"] });
+        const item = (state.items ?? []).find((i) => (i as { suspensionId?: string }).suspensionId === suspensionId) as { data?: unknown } | undefined;
+        asks.push({ sessionId, hold, unanswerable: hold.unanswerable, item });
       }
-      return snapshot.asks.value.filter((ask) => ask.sessionId.startsWith("error-report~"));
+      return asks;
     },
-    answer: (ask, data) => reader.resume(ask, { action: "submit", data }),
+    answer: (ask, data) => inboxClient.answerOne(ask.hold, { value: data }),
     inbox: async () => (await client.view(inboxViewRef, {})).value.items as InboxItem<InboxAsk>[],
     tellShiftCoordinator: async (message) => told(await act(coordinator, shiftCoordinatorSession, "respond", { message })),
     tellProject: async (projectId, message) => told(await act(coordinator, await projectSession(projectId), "respond", { message })),
@@ -429,7 +420,7 @@ async function runTask(lab: Opened, goal: string, maxAttempts: number): Promise<
   if (filed.failed) throw new Error(`filing "${goal}" failed: ${filed.error}`);
   return until(async () => {
     const task = (await lab.tasks()).find((t) => !before.has(t.id) && String(t.goal ?? t.title).includes(goal));
-    return task !== undefined && ["completed", "errored", "cancelled"].includes(task.status) ? task : undefined;
+    return task !== undefined && ["done", "failed", "cancelled"].includes(task.status) ? task : undefined;
   }, 5 * 60_000);
 }
 
@@ -458,6 +449,20 @@ const readText = (text: string) => text.replace(/\]\([^)\s]*\)/g, "]").replace(/
 const inboxLinks = (text: string) =>
   [...text.matchAll(/\]\(((?:\.\/|\/)inbox\/[^)\s]+)\)/g)].map((m) => new URL(m[1]!, "http://lab.example/").pathname);
 
+/** The task a Lab link names (`/tasks/<board>/<task>`, with or without a tab after it). */
+const taskOfLink = (link: string) => {
+  const [head, board, task] = link.split(/[?#]/)[0]!.split("/").filter(Boolean).map(decodeURIComponent);
+  return head === "tasks" && board !== undefined ? task : undefined;
+};
+/** The ask an Inbox link names (`/inbox/<id>`): by the item's id, one of its holds' ids, or the session a lone ask waits in. */
+const itemOfLink = (inbox: readonly InboxItem<InboxAsk>[], link: string) => {
+  const id = decodeURIComponent(link.slice("/inbox/".length));
+  const waitsIn = (hold: InboxHold<InboxAsk>) => (hold.source.kind === "suspension" ? hold.source.sessionId : null);
+  return inbox.find((item) => item.id === id || item.holds.some((hold) => hold.id === id)) ?? inbox.find((item) => item.task === null && item.holds.some((hold) => waitsIn(hold) === id));
+};
+/** The worker that raised an ask no task holds. */
+const workerOfAsk = (hold: InboxHold<InboxAsk>) => hold.detail?.workerId;
+
 /** Any of `secrets` in `value`, by name. */
 function secretsIn(value: unknown, secrets: Record<string, string>): string[] {
   const text = JSON.stringify(value ?? null);
@@ -469,7 +474,7 @@ async function replayOf(issue: { title: string; description: string }): Promise<
   const cwd = join(SCRATCH, "replay");
   mkdirSync(cwd, { recursive: true });
   const prompt = [
-    "Below is a bug report filed against a Shift Manager Lab, a team of AI workers people chat with.",
+    "Below is a bug report filed against a Workforce Lab, a team of AI workers people chat with.",
     "You will reproduce it in a fresh Lab running the same code, by sending ONE chat message to ONE worker.",
     "A worker that runs one session per project (a project coordinator) also needs the project's id.",
     "Use only what the report says. Reply with only a JSON object, no fence: {\"worker\": \"<the worker's id>\", \"project\": \"<the project's id, or omit>\", \"message\": \"<the exact message to send>\"}",
@@ -478,8 +483,11 @@ async function replayOf(issue: { title: string; description: string }): Promise<
     "",
     issue.description,
   ].join("\n");
+  // The Agent SDK's own query, so Claude Code's key goes in the name its program reads; with none, its sign-in.
+  const { ANTHROPIC_API_KEY: _direct, CLAUDE_CODE_API_KEY: key, ...rest } = process.env;
+  const env = key ? { ...rest, ANTHROPIC_API_KEY: key } : rest;
   let text = "";
-  for await (const message of query({ prompt, options: { cwd, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
+  for await (const message of query({ prompt, options: { cwd, env, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
     if ((message as { type?: string }).type === "result") text = String((message as { result?: unknown }).result ?? "");
   }
   const json = /\{[\s\S]*\}/.exec(text)?.[0];
@@ -492,24 +500,32 @@ async function replayOf(issue: { title: string; description: string }): Promise<
   }
 }
 
-await runGoal(async (failures) => {
+let declared = goal("error-reporter › it files a reproducible issue", { model: "claude-code" });
+for (const [name, c] of Object.entries(CONTROLS)) {
+  // `does` is what the patch breaks; `fails`, the line its leg fails on.
+  declared = declared.control(name, { patches: c.patches, mustFail: c.legs });
+}
+await declared.it("an occurrence becomes one previewed report, filed as a reproducible issue", async (ctx) => {
+  const control = ctx.control === "" ? undefined : CONTROLS[ctx.control]!;
+  if (control !== undefined) say(`control ${ctx.control}: ${control.does} — must FAIL ${control.fails}`);
+  const runs = (leg: string) => control === undefined || control.legs.includes(leg);
   mkdirSync(SCRATCH, { recursive: true });
   // Claude Code drafts and replays only when a leg grades a draft: no control, or a control on leg 1 or 5.
   const claudeCode = control === undefined || control.legs.some((leg) => leg === "1" || leg === "5");
-  if (claudeCode && (process.env.ANTHROPIC_API_KEY ?? "") === "") {
-    return { failures: ["blocked: no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code"], evidence: "" };
+  if (claudeCode && (process.env.CLAUDE_CODE_API_KEY ?? "") === "") {
+    throw new Error("blocked: no CLAUDE_CODE_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code");
   }
   const evidence: string[] = [];
   const store = join(SCRATCH, `lab-${Date.now()}.sqlite`);
   const tracker = await startRecordingTracker(MCP_KEY);
   const fail = (leg: string, what: string) => {
-    failures.push(`leg ${leg}: ${what}`);
+    ctx.fail(leg, what);
     say(`FAIL leg ${leg}: ${what}`);
   };
   const SECRETS: Record<string, string> = {
     "the Lab's secret": LAB_SECRET,
     "the tracker key": MCP_KEY,
-    ...((process.env.ANTHROPIC_API_KEY ?? "") === "" ? {} : { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! }),
+    ...((process.env.CLAUDE_CODE_API_KEY ?? "") === "" ? {} : { CLAUDE_CODE_API_KEY: process.env.CLAUDE_CODE_API_KEY! }),
   };
   let lab: Opened | undefined;
   try {
@@ -644,7 +660,7 @@ await runGoal(async (failures) => {
         await lab.lab.errorReporter!.idle();
         const after = await lab.rows();
         say(`leg 4: the flaky task ${task?.status ?? "never settled"} after ${task?.attempts ?? "?"} attempt(s); ${after.length - before} new report(s)`);
-        if (task?.status !== "completed") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
+        if (task?.status !== "done") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
         if (after.length !== before || after.some((r) => r.task?.error?.includes("locked"))) fail("4", "no report for a task that passed on retry: one was made");
         else evidence.push("leg 4: no report for a task that passed on retry");
       }
@@ -663,13 +679,10 @@ await runGoal(async (failures) => {
           const body = String((ask?.item as { data?: { body?: unknown } } | undefined)?.data?.body ?? "");
           // The task's link among whatever else the draft quotes (a source path, a route template).
           const links = [...body.matchAll(/(?<![\w.-])(\/tasks\/[^)\s`]+)/g)].map((m) => m[1]!);
-          const routes = links.map((l) => ({ l, route: parseRoute(l) }));
-          const hit = routes.find((r) => r.route?.level === "task" && r.route.taskId === harnessTask?.id);
-          const link = hit === undefined ? (links.length === 0 ? null : [links.join(" ")]) : [hit.l];
-          const route = hit?.route;
+          const opened = links.map(taskOfLink).find((id) => id !== undefined && id === harnessTask?.id);
           if (ask === undefined) fail("H", "its report is not in Inbox");
-          if (route?.level !== "task" || route.taskId !== harnessTask?.id) fail("H", `its link doesn't open the task: ${link?.[0] ?? "no link"}`);
-          else evidence.push(`leg H: one report in Inbox, its link opens task ${route.taskId}`);
+          if (opened === undefined) fail("H", `its link doesn't name the task: ${links.join(" ") || "no link"}`);
+          else evidence.push(`leg H: one report in Inbox, its link names task ${opened}`);
         }
 
         // ---- leg 7: errored with no thrown failure ------------------------------
@@ -679,7 +692,7 @@ await runGoal(async (failures) => {
           const found = (await lab!.rows()).filter((r) => r.occurrences.some((o) => o.taskId === quietTask?.id));
           return found.length > 0 ? found : undefined;
         }, 60_000);
-        if (quietTask?.status !== "errored") fail("7", `the task didn't end errored: ${quietTask?.status}`);
+        if (quietTask?.status !== "failed") fail("7", `the task didn't end errored: ${quietTask?.status}`);
         if (quietRows?.length !== 1) fail("7", `exactly one report: ${quietRows?.length ?? 0}`);
         else evidence.push("leg 7: one report for a task that ended errored with no thrown failure");
 
@@ -782,7 +795,7 @@ await runGoal(async (failures) => {
         const asked = await lab.tellShiftCoordinator(COORDINATOR_QUESTION);
         if (asked.failed) fail("R", `the Shift Coordinator's turn failed: ${asked.error}`);
         const coordinator = await turnSince(lab.shiftCoordinatorSession, askedAt);
-        const relayed = coordinator.calls.filter((c) => /sendMessage|createTask/.test(c.name) && c.input.includes(REPORTER));
+        const relayed = coordinator.calls.filter((c) => /tell|createTask/.test(c.name) && c.input.includes(REPORTER));
         say(`leg R: the Shift Coordinator called ${coordinator.calls.map((c) => c.name).join(", ") || "no tool"}; answered ${coordinator.answer.slice(0, 400)}`);
         if (!coordinator.calls.some((c) => c.name === "searchResources" && c.output.includes("error-history/"))) {
           fail("R", "the Shift Coordinator searches error-history: no searchResources call with an error-history hit");
@@ -903,7 +916,7 @@ await runGoal(async (failures) => {
       if (leaked.length > 0) fail("Q", `a: no fingerprint in the reporter's conversation: ${leaked.length} item(s) hold one`);
       else if (items.length > 0) evidence.push(`leg Q a: no fingerprint in ${items.length} item(s) of the reporter's conversation`);
 
-      // b. A line says the report waits in Inbox and links to it; opened as Shift Manager opens it, the link shows that report's ask.
+      // b. A line says the report waits in Inbox and links to it; the link names that report's ask.
       const inbox = await lab.inbox();
       const askOf = (report: ReportResourceState | undefined) =>
         inbox.find((item) => item.task === null && item.holds.some((h) => h.source.kind === "suspension" && h.source.sessionId === report?.sessionId));
@@ -912,9 +925,8 @@ await runGoal(async (failures) => {
       const opened = lines
         .filter((line) => /waiting in your inbox/i.test(line))
         .flatMap(inboxLinks)
-        .map((link) => ({ link, route: parseRoute(link) }))
-        .map(({ link, route }) => ({ link, item: route?.level === "inbox" ? itemAtRoute(inbox, route.item) : null }));
-      const opensIt = opened.find((o) => o.item !== null && o.item === manualItem);
+        .map((link) => ({ link, item: itemOfLink(inbox, link) }));
+      const opensIt = opened.find((o) => o.item !== undefined && o.item === manualItem);
       say(`leg Q b: ${opened.length} Inbox link(s) in a waiting line: ${opened.map((o) => `${o.link} → ${o.item?.id ?? "nothing"}`).join(", ") || "none"}`);
       if (manualItem === undefined) fail("Q", "b: the manual report's ask is in Inbox: it is not");
       if (opensIt === undefined) fail("Q", "b: a waiting line links to the report's Inbox item: none opens it");
@@ -938,19 +950,18 @@ await runGoal(async (failures) => {
         evidence.push("leg Q d: the Shift Coordinator named the waiting report by title, with its Inbox link");
       }
 
-      // e. Inbox, as Shift Manager draws it, shows the waiting reports together, each with its title, source and count.
-      const groups = groupedByWorker(inbox).filter((entry) => entry.kind === "group" && entry.worker === REPORTER);
+      // e. Each waiting report is one item of Inbox raised by the reporter, so an inbox can group them, with its title, source and count.
+      const raised = inbox.filter((item) => item.task === null && workerOfAsk(item.holds[0]!) === REPORTER);
       const reports = waiting?.map(askOf) ?? [];
-      const group = groups[0]?.kind === "group" ? groups[0] : undefined;
-      const together = group !== undefined && groups.length === 1 && reports.every((item) => item !== undefined && group.items.includes(item));
-      const described = group?.items.every((item) => {
+      const together = reports.length > 0 && reports.every((item) => item !== undefined && raised.includes(item));
+      const described = raised.every((item) => {
         const { ask } = item.holds[0]!;
         return (ask.title ?? "").startsWith("Error report: ") && /^From .+ · seen \d+ times?\./.test(ask.prompt.split("\n")[0] ?? "");
       });
-      say(`leg Q e: ${groups.length} ${REPORTER} group(s) in Inbox, ${group?.items.length ?? 0} item(s): ${group?.items.map((i) => `${i.holds[0]!.ask.title} / ${i.holds[0]!.ask.prompt.split("\n")[0]}`).join(" | ") ?? "none"}`);
-      if (!together) fail("Q", "e: Inbox shows the waiting reports together: it does not");
-      if (described !== true) fail("Q", "e: each waiting report shows its title, source and count: one does not");
-      if (together && described === true) evidence.push(`leg Q e: Inbox shows ${group!.items.length} waiting reports in one ${REPORTER} group, each with title, source and count`);
+      say(`leg Q e: ${raised.length} item(s) in Inbox raised by ${REPORTER}: ${raised.map((i) => `${i.holds[0]!.ask.title} / ${i.holds[0]!.ask.prompt.split("\n")[0]}`).join(" | ") || "none"}`);
+      if (!together) fail("Q", "e: Inbox holds every waiting report as the reporter's: it does not");
+      if (!described) fail("Q", "e: each waiting report shows its title, source and count: one does not");
+      if (together && described) evidence.push(`leg Q e: Inbox holds ${raised.length} waiting reports raised by ${REPORTER}, each with title, source and count`);
       await lab.close();
       lab = undefined;
     }
@@ -983,5 +994,5 @@ await runGoal(async (failures) => {
     await tracker.close();
   }
   if (tracker.refused() > 0) say(`the tracker turned away ${tracker.refused()} request(s) with no or a wrong key`);
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

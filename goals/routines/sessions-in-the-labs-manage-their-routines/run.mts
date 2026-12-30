@@ -1,68 +1,59 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file.
+ *
+ * Built on the goal DSL as two `.it` bodies, the real-model leg g and the
+ * scripted legs a–f; each check is a tag (`c:heard-once`) with the host it
+ * graded named in the line. `GOAL_LEG=scripted|real` still picks one of the
+ * two; a control re-runs this file under its patch, scripted only.
+ */
 // The run's clock, moved between beats: imported first, so every module reads it.
 import { moveTo } from "../../webhook-routing/polls-each-event-once-without-a-webhook/clock.mts";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { createClient, type Client, type ClientFetch } from "@flow-state-dev/client";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { LIST_ROUTINES_ACTION, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, loadFixture, runGoal, silentLogger, sleep } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { LIST_ROUTINES_ACTION, ROSTER_FLOW, routinesOfView } from "@flow-state-dev/workforce/browser";
+import { goalTmpDir, loadFixture, silentLogger, sleep } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
 import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
-import { build } from "esbuild";
-import { openTeammates } from "../../../labs/teammates/host.mts";
-import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
-import { LAB_USERS, openLab as openDevTeam } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { selectHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
+import { LAB_USERS, openLab as openDevTeam } from "../../lib/devteam/host.mts";
+import { selectHarness } from "../../lib/devteam/harness.mts";
 import { startStubGitHub, type StubPull } from "./stub-github.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** `GOAL_LEG=scripted` runs legs a–f alone, `GOAL_LEG=real` leg g alone; unset, both. A control runs a–f. */
 const LEG = CONTROL !== "" ? "scripted" : (process.env.GOAL_LEG ?? "");
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("routines-in-the-labs");
-const HOSTS = ["labs/teammates/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
+const HOSTS = ["packages/workstation/host.mts", "goals/lib/devteam/host.mts"];
 
 /** The controls: each degrades one behaviour in the hosts under test, as they load. */
 const PATCHES: Record<string, ModulePatch[]> = {
   // The hosts don't poll: GitHub's service flow is built without its poll.
-  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`githubServiceFlow\(\{ provider: github, installation, poll: true \}\)`, to: "githubServiceFlow({ provider: github, installation })" })),
+  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`github: \{ provider: github, poll: true \}`, to: "github: { provider: github }" })),
   // The hosts give the roster no clock index: nothing ticks a clock routine.
-  "no-clock-index": HOSTS.map((module) => ({ module, from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" })),
-  // The operator's token reads GitHub for every user of the host. The Claude Code-style and Teammates labs
-  // read GitHub through workforce's `operatorGitHub`, so their patch lands there, once.
-  "shared-token": [...new Set(HOSTS.map((host) => (host === "packages/shift-manager/teams/devteam/host.mts" ? host : "packages/workforce/src/service-flows/github/operator.ts")))].map((module) => ({
+  "no-clock-index": [
+    { module: "packages/workstation/host.mts", from: String.raw`routines: \{ index: sqliteScheduleIndex\(\{ filename: beside\("clock"\) \}\), `, to: "routines: { " },
+    { module: "goals/lib/devteam/host.mts", from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" }
+  ],
+  // The operator's token reads GitHub for every user of the host. The Workstation lab
+  // reads GitHub through workforce's `operatorGitHub`, so its patch lands there.
+  "shared-token": ["packages/workforce/src/service-flows/github/operator.ts", "goals/lib/devteam/host.mts"].map((module) => ({
     module,
     from: String.raw`const reads = \(ctx[^)]*\) => [^;]+;`,
     to: "const reads = () => true;"
   }))
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A control runs this same file again with its patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  mkdirSync(SCRATCH, { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${CONTROL}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
 // ---- the fixture ------------------------------------------------------------
 
-type HostName = "teammates" | "claude-code-style" | "devteam";
+type HostName = "workstation" | "devteam";
 interface HostEntry {
   worker: string;
   flow: string;
@@ -80,7 +71,7 @@ interface Fixture {
   realModel: { follow: string; list: string; stop: string };
 }
 const F = loadFixture<Fixture>(import.meta.url, "hosts.json");
-/** `GOAL_HOSTS=devteam` (comma-separated) runs those hosts alone; unset, all three. */
+/** `GOAL_HOSTS=devteam` (comma-separated) runs those hosts alone; unset, both. */
 const NAMES = (process.env.GOAL_HOSTS?.split(",") ?? Object.keys(F.hosts)) as HostName[];
 const threadOf = (pr: StubPull) => `github:${pr.owner}/${pr.repo}#${pr.number}`;
 const tokenOf = (name: HostName) => `tok-${name}`;
@@ -97,27 +88,6 @@ function nextWeekly(cron: string, from: number): number {
     if (at > from && new Date(at).getUTCDay() === dow) return at;
   }
   throw new Error(`setup: ${cron} names no time in the next week`);
-}
-
-/**
- * Shift Manager's own `toRoutines`, what its Routines view draws from the
- * roster's answer. Its module sits beside the view's React hooks, which
- * import through the app's `@/` alias: bundled here with that alias, not copied.
- */
-async function shiftManagerToRoutines(): Promise<(output: unknown) => Routine[]> {
-  const outfile = join(SCRATCH, "shift-manager-routines.mjs");
-  await build({
-    entryPoints: [join(REPO_ROOT, "packages/shift-manager/src/lib/routines.ts")],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    outfile,
-    alias: { "@": join(REPO_ROOT, "packages/shift-manager/src") },
-    jsx: "automatic",
-    loader: { ".css": "empty" },
-    logLevel: "error"
-  });
-  return ((await import(outfile)) as { toRoutines: (output: unknown) => Routine[] }).toRoutines;
 }
 
 // ---- the scripted model -----------------------------------------------------
@@ -191,7 +161,6 @@ interface Host {
 async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, scripted: boolean): Promise<Host> {
   mkdirSync(dir, { recursive: true });
   const entry = F.hosts[name];
-  const github = { githubToken: tokenOf(name), githubApiUrl: stub.apiUrl };
   const script = scriptedHost(name === "devteam" ? entry.worker : undefined);
   const model = scripted ? { modelResolver: script.resolver } : {};
   let state: any;
@@ -200,17 +169,13 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
   let operator = entry.operator ?? "";
   let second = entry.second ?? "";
   let bearer: Record<string, string> = {};
-  if (name === "teammates") {
+  if (name === "workstation") {
     const workdir = join(dir, "workdir");
     execFileSync("git", ["init", "-q", workdir]);
-    writeFileSync(join(workdir, ".gitignore"), "**/.fsdev/\n");
-    store = join(dir, "teammates.sqlite");
-    clockIndex = join(dir, "teammates-clock.sqlite");
-    state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
-  } else if (name === "claude-code-style") {
-    store = join(dir, "lab.db");
-    clockIndex = join(dir, "clock.db");
-    state = (await openClaudeCodeStyle({ data: dir, userId: operator, model: "openai/gpt-6-luna", utilityModel: "openai/gpt-6-luna", repositories: [], scriptedStepMs: 50, ...model, ...github } as never)).flowState;
+    writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
+    store = join(dir, "workstation.sqlite");
+    clockIndex = join(dir, "workstation-clock.sqlite");
+    state = await openWorkstation({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, github: { token: tokenOf(name) }, githubApiUrl: stub.apiUrl } as never);
   } else {
     store = join(dir, "devteam.sqlite");
     clockIndex = join(dir, "devteam-clock.sqlite");
@@ -227,7 +192,8 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
       logger: silentLogger,
       scheduleIndexes: { clock: join(dir, "devteam-clock.sqlite"), poll: join(dir, "devteam-poll.sqlite") },
       ...model,
-      ...github
+      githubToken: tokenOf(name),
+      githubApiUrl: stub.apiUrl
     } as never);
     state = lab.state;
   }
@@ -272,10 +238,10 @@ async function settled(host: Host): Promise<void> {
 type Row = { cell: string; key: string; state: Record<string, any> };
 
 /** Every user-scope row under `prefix` in `host`'s store, read from the SQLite file itself. */
-function rows(host: Host, prefix: string): Row[] {
+function rows(host: Host, prefix: string, scopes: readonly ("user" | "session")[] = ["user"]): Row[] {
   const db = new Database(host.store, { readonly: true, fileMustExist: true });
   try {
-    return (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE scope_type = 'user' AND resource_key LIKE ?").all(`${prefix}%`) as Array<{ scope_id: string; resource_key: string; state: string }>).map((r) => ({
+    return (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE scope_type IN (SELECT value FROM json_each(?)) AND resource_key LIKE ?").all(JSON.stringify(scopes), `${prefix}%`) as Array<{ scope_id: string; resource_key: string; state: string }>).map((r) => ({
       cell: r.scope_id,
       key: r.resource_key,
       state: JSON.parse(r.state)
@@ -305,7 +271,7 @@ const serviceMessages = (host: Host, sessionId: string) =>
 const heard = (host: Host, sessionId: string, text: string) => serviceMessages(host, sessionId).filter((m) => String(m.text).includes(text)).length;
 /** Every stored task row whose goal is `goal`, any user, any board. */
 const tasksFor = (host: Host, goal: string) =>
-  rows(host, "").filter((r) => /(^|\/)tasks?\//.test(r.key) && r.state?.goal === goal);
+  rows(host, "", ["user", "session"]).filter((r) => /(^|\/)tasks?\//.test(r.key) && r.state?.goal === goal);
 
 // ---- why a tick did nothing -------------------------------------------------
 
@@ -355,7 +321,7 @@ async function toolCalls(host: Host, user: string, sessionId: string): Promise<s
  * holds after each line, and on the worker's own recorded calls for the list,
  * never on what the model answered.
  */
-async function realModelLeg(stub: { apiUrl: string }, failures: string[], evidence: string[]) {
+async function realModelLeg(stub: { apiUrl: string }, { fail, evidence }: Pick<LegContext, "fail" | "evidence">) {
   const said: string[] = [];
   for (const name of NAMES) {
     const h = await openHost(name, join(SCRATCH, "real", name), stub, false);
@@ -366,24 +332,24 @@ async function realModelLeg(stub: { apiUrl: string }, failures: string[], eviden
       await settled(h);
       const followed = subscriptions(h, h.operator).filter((s) => s.thread === h.thread && s.enabled === true && s.madeBy?.by === "worker");
       if (followed.length !== 1) {
-        failures.push(`${h.name} g:saved — asked in words, the worker saved ${followed.length} live routines on ${h.thread} (stored: ${JSON.stringify(subscriptions(h, h.operator).map((s) => [s.thread, s.enabled]))})`);
+        fail("g:saved", `${h.name}: asked in words, the worker saved ${followed.length} live routines on ${h.thread} (stored: ${JSON.stringify(subscriptions(h, h.operator).map((s) => [s.thread, s.enabled]))})`);
         continue;
       }
       const listsBefore = (await toolCalls(h, h.operator, session)).filter((t) => t === "listRoutines").length;
       await h.act(h.operator, h.entry.flow, session, "respond", { message: line(F.realModel.list) });
       await settled(h);
       const listsAfter = (await toolCalls(h, h.operator, session)).filter((t) => t === "listRoutines").length;
-      if (listsAfter <= listsBefore) failures.push(`${h.name} g:listed — asked what it follows, the worker never called listRoutines`);
+      if (listsAfter <= listsBefore) fail("g:listed", `${h.name}: asked what it follows, the worker never called listRoutines`);
       await h.act(h.operator, h.entry.flow, session, "respond", { message: line(F.realModel.stop) });
       await settled(h);
       const left = subscriptions(h, h.operator).filter((s) => s.thread === h.thread && s.enabled !== false);
-      if (left.length !== 0) failures.push(`${h.name} g:deleted — asked to stop, ${left.length} routines on ${h.thread} are still live`);
+      if (left.length !== 0) fail("g:deleted", `${h.name}: asked to stop, ${left.length} routines on ${h.thread} are still live`);
       else said.push(h.name);
     } finally {
       await h.served.close();
     }
   }
-  evidence.push(`g: on the real model, ${said.join(", ") || "no host"} saved, listed and deleted a routine when asked in words`);
+  evidence(`g: on the real model, ${said.join(", ") || "no host"} saved, listed and deleted a routine when asked in words`);
 }
 
 // ---- the run ----------------------------------------------------------------
@@ -398,25 +364,27 @@ async function beat(hosts: Host[], to: number) {
   await Promise.all(hosts.map(settled));
 }
 
-await runGoal(async (failures, tell) => {
-  for (const entry of ["teammates", "claude-code-style", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
-  mkdirSync(SCRATCH, { recursive: true });
-  const toRoutines = await shiftManagerToRoutines();
-  const stub = await startStubGitHub({
-    tokens: Object.fromEntries(NAMES.map((name) => [tokenOf(name), F.operatorLogin])),
-    pulls: NAMES.map((name) => F.hosts[name].pr)
-  });
-  const evidence: string[] = [];
-  if (LEG !== "scripted") {
-    try {
-      await realModelLeg(stub, failures, evidence);
-    } finally {
-      if (LEG === "real") await stub.close();
-    }
-    if (LEG === "real") return { failures, evidence: evidence.join("; ") };
-  }
-  const hosts: Host[] = [];
-  try {
+await goal("routines › sessions in the labs manage their routines", { model: "scripted (a–f); the labs' own models (g)" })
+  .control("no-poll", { patches: PATCHES["no-poll"], mustFail: ["c:heard-once"] })
+  .control("no-clock-index", { patches: PATCHES["no-clock-index"], mustFail: ["e:files-one-task"] })
+  .control("shared-token", { patches: PATCHES["shared-token"], mustFail: ["f:second-refused"], alsoRed: ["f:names-the-token"] })
+  .setup(async ({ defer }) => {
+    for (const entry of ["workstation", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
+    mkdirSync(SCRATCH, { recursive: true });
+    const stub = await startStubGitHub({
+      tokens: Object.fromEntries(NAMES.map((name) => [tokenOf(name), F.operatorLogin])),
+      pulls: NAMES.map((name) => F.hosts[name].pr)
+    });
+    defer(() => stub.close());
+    return { stub };
+  })
+  .it("on the real model, each lab's worker saves, lists and deletes a routine when asked in words", async ({ stub, fail, evidence }) => {
+    if (LEG !== "scripted") await realModelLeg(stub, { fail, evidence });
+  })
+  .it("scripted, each lab's worker saves routines that list, fire, pause, resume and delete, for its operator only", async ({ stub, fail, over, evidence, defer }) => {
+    if (LEG === "real") return;
+    const hosts: Host[] = [];
+    defer(() => Promise.all(hosts.map((h) => h.served.close())));
     for (const name of NAMES) hosts.push(await openHost(name, join(SCRATCH, name), stub, true));
 
     // ---- (a) the operator asks the worker's session to follow the PR and to run something on a clock ----
@@ -435,27 +403,27 @@ await runGoal(async (failures, tell) => {
         const events = subscriptions(h, h.operator).filter((s) => s.thread === h.thread);
         const clocks = schedules(h, h.operator).filter((r) => r.key === `workforce/schedules/${F.clock.name}`);
         const event = events.find((s) => s.enabled === true && s.madeBy?.by === "worker" && s.madeBy.worker === h.entry.worker && s.sessionId === session);
-        if (event === undefined) failures.push(`${h.name} a:event-saved — no live event routine on ${h.thread} made by ${h.entry.worker} for this session (stored: ${JSON.stringify(events)})`);
+        if (event === undefined) fail("a:event-saved", `${h.name}: no live event routine on ${h.thread} made by ${h.entry.worker} for this session (stored: ${JSON.stringify(events)})`);
         else madeEvent.set(h.name, `event:${event.id}`);
         const clock = clocks.find((r) => r.state.cron === F.clock.cron && r.state.enabled === true && r.state.metadata?.madeBy?.worker === h.entry.worker);
-        if (clock === undefined) failures.push(`${h.name} a:clock-saved — no live clock routine "${F.clock.name}" made by ${h.entry.worker} (stored: ${JSON.stringify(clocks.map((r) => r.state))})`);
+        if (clock === undefined) fail("a:clock-saved", `${h.name}: no live clock routine "${F.clock.name}" made by ${h.entry.worker} (stored: ${JSON.stringify(clocks.map((r) => r.state))})`);
       })
     );
-    tell.over("a · event routines saved", [...madeEvent.values()]);
-    evidence.push(`a: ${madeEvent.size} hosts saved an event routine and a clock routine through the worker's tools`);
-    if (madeEvent.size === 0) return { failures, evidence: evidence.join("; ") };
+    over("a · event routines saved", [...madeEvent.values()]);
+    evidence(`a: ${madeEvent.size} hosts saved an event routine and a clock routine through the worker's tools`);
+    if (madeEvent.size === 0) return;
 
-    // ---- (b) the roster's listRoutines, read through Shift Manager's toRoutines ----
+    // ---- (b) the roster's listRoutines, read through Workforce's routinesOfView (what a Routines page draws from) ----
     const listed = async (h: Host): Promise<Routine[]> => {
       const roster = (await h.as(h.operator).flow(ROSTER_FLOW).createSession({})).id;
-      return toRoutines(await h.act(h.operator, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {}));
+      return routinesOfView(await h.act(h.operator, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {}));
     };
     for (const h of hosts) {
-      const routines = tell.over(`b · ${h.name} listed routines`, await listed(h));
+      const routines = over(`b · ${h.name} listed routines`, await listed(h));
       for (const id of [madeEvent.get(h.name), `clock:${F.clock.name}`]) {
         const found = routines.find((r) => r.id === id);
         if (found === undefined || found.madeBy?.by !== "worker" || (found.madeBy as { worker?: string }).worker !== h.entry.worker) {
-          failures.push(`${h.name} b:made-by-the-worker — ${id} listed as ${JSON.stringify(found)} (listed ${routines.map((r) => r.id).join(", ")})`);
+          fail("b:made-by-the-worker", `${h.name}: ${id} listed as ${JSON.stringify(found)} (listed ${routines.map((r) => r.id).join(", ")})`);
         }
       }
     }
@@ -469,7 +437,7 @@ await runGoal(async (failures, tell) => {
         if (h.name !== "devteam") {
           const session = (await h.as(h.second).flow(h.entry.flow).createSession({ state: { workerId: h.entry.worker } })).id;
           const owner = sessionOwner(h, session);
-          if (owner !== h.operator) failures.push(`${h.name} f:host-identity — a session opened naming ${h.second} is stored as ${owner}'s, not ${h.operator}'s: the host took the user from the request`);
+          if (owner !== h.operator) fail("f:host-identity", `${h.name}: a session opened naming ${h.second} is stored as ${owner}'s, not ${h.operator}'s: the host took the user from the request`);
           return;
         }
         const session = (await h.as(h.second).flow(h.entry.flow).createSession({ state: { workerId: h.entry.worker } })).id;
@@ -477,13 +445,13 @@ await runGoal(async (failures, tell) => {
         await h.act(h.second, h.entry.flow, session, "respond", { message: `Follow ${h.thread} for me. ${marker(`second-${h.name}`)}` });
         await settled(h);
         const saved = subscriptions(h, h.second);
-        if (saved.length > 0) failures.push(`${h.name} f:second-refused — ${h.second} saved ${JSON.stringify(saved.map((s) => s.thread))}`);
+        if (saved.length > 0) fail("f:second-refused", `${h.name}: ${h.second} saved ${JSON.stringify(saved.map((s) => s.thread))}`);
         const said = JSON.stringify((await h.as(h.second).sessions.state(session, { includeItems: true, limit: 100 })) ?? {});
-        if (!said.includes("GITHUB_TOKEN")) failures.push(`${h.name} f:names-the-token — ${h.second}'s refusal doesn't name GITHUB_TOKEN`);
+        if (!said.includes("GITHUB_TOKEN")) fail("f:names-the-token", `${h.name}: ${h.second}'s refusal doesn't name GITHUB_TOKEN`);
       })
     );
     const asSecond = stub.calls.filter((c) => c.status !== 401 && hosts.some((h) => c.token === tokenOf(h.name)));
-    evidence.push(`f: DevTeam's second user saved nothing, and the single-user labs serve a request naming another user as their own; GitHub was asked ${asSecond.length} times, all on the operators' tokens`);
+    evidence(`f: DevTeam's second user saved nothing, and the single-user labs serve a request naming another user as their own; GitHub was asked ${asSecond.length} times, all on the operators' tokens`);
 
     // ---- (c) a review on the PR reaches that session once, within one poll of serve()'s tick ----
     const start = Date.now();
@@ -491,10 +459,10 @@ await runGoal(async (failures, tell) => {
     await beat(hosts, start + 5 * 60_000 + 5_000);
     for (const h of hosts) {
       const n = heard(h, conversations.get(h.name)!, F.reviews.first);
-      if (n !== 1) failures.push(`${h.name} c:heard-once — the first review reached the session ${n} times within one poll; ${await whyNot(h, "github-service")}`);
+      if (n !== 1) fail("c:heard-once", `${h.name}: the first review reached the session ${n} times within one poll; ${await whyNot(h, "github-service")}`);
     }
-    const polled = tell.over("c · GitHub calls as the operators", stub.calls.filter((c) => c.path.includes("/reviews")));
-    evidence.push(`c: ${polled.length} review reads on the operators' tokens`);
+    const polled = over("c · GitHub calls as the operators", stub.calls.filter((c) => c.path.includes("/reviews")));
+    evidence(`c: ${polled.length} review reads on the operators' tokens`);
 
     // ---- (d) paused, nothing; resumed, delivered; deleted, gone ----
     const toolTurn = async (h: Host, what: string, call: Call) => {
@@ -507,14 +475,14 @@ await runGoal(async (failures, tell) => {
     await beat(hosts, Date.now() + 5 * 60_000 + 5_000);
     for (const h of hosts) {
       const n = heard(h, conversations.get(h.name)!, F.reviews.whilePaused);
-      if (n !== 0) failures.push(`${h.name} d:paused-hears-nothing — a review posted while paused reached the session ${n} times`);
+      if (n !== 0) fail("d:paused-hears-nothing", `${h.name}: a review posted while paused reached the session ${n} times`);
     }
     await Promise.all(hosts.map((h) => toolTurn(h, "resume", { name: "pauseRoutine", args: { id: madeEvent.get(h.name), paused: false } })));
     for (const h of hosts) stub.review(h.entry.pr, F.reviewer.login, F.reviewer.association, `${F.reviews.afterResume} (${h.name})`);
     await beat(hosts, Date.now() + 5 * 60_000 + 5_000);
     for (const h of hosts) {
       const n = heard(h, conversations.get(h.name)!, F.reviews.afterResume);
-      if (n !== 1) failures.push(`${h.name} d:resumed-hears — a review after the resume reached the session ${n} times; ${await whyNot(h, "github-service")}`);
+      if (n !== 1) fail("d:resumed-hears", `${h.name}: a review after the resume reached the session ${n} times; ${await whyNot(h, "github-service")}`);
     }
     const tasksBefore = hosts.map((h) => tasksFor(h, F.clock.goal).length);
     await Promise.all(hosts.map((h) => toolTurn(h, "delete", { name: "deleteRoutine", args: { id: madeEvent.get(h.name) } })));
@@ -524,17 +492,13 @@ await runGoal(async (failures, tell) => {
     await beat(hosts, nextWeekly(F.clock.cron, Date.now()) + 30_000);
     for (const [i, h] of hosts.entries()) {
       const session = conversations.get(h.name)!;
-      if (heard(h, session, F.reviews.afterDelete) !== 0) failures.push(`${h.name} d:deleted-hears-nothing — a review after the delete reached the session`);
+      if (heard(h, session, F.reviews.afterDelete) !== 0) fail("d:deleted-hears-nothing", `${h.name}: a review after the delete reached the session`);
       const routines = await listed(h);
-      if (routines.some((r) => r.id === madeEvent.get(h.name))) failures.push(`${h.name} d:deleted-not-listed — ${madeEvent.get(h.name)} still listed`);
-      if (heard(h, session, F.reviews.first) !== 1) failures.push(`${h.name} c:heard-once — the first review reached the session ${heard(h, session, F.reviews.first)} times by the end; ${await whyNot(h, "github-service")}`);
+      if (routines.some((r) => r.id === madeEvent.get(h.name))) fail("d:deleted-not-listed", `${h.name}: ${madeEvent.get(h.name)} still listed`);
+      if (heard(h, session, F.reviews.first) !== 1) fail("c:heard-once", `${h.name}: the first review reached the session ${heard(h, session, F.reviews.first)} times by the end; ${await whyNot(h, "github-service")}`);
       const filed = tasksFor(h, F.clock.goal);
-      if (tasksBefore[i] !== 0 || filed.length !== 1) failures.push(`${h.name} e:files-one-task — ${tasksBefore[i]} tasks before the clock was due, ${filed.length} after; ${clockIndexRow(h, F.clock.name)}; ${await whyNot(h, ROSTER_FLOW)}`);
+      if (tasksBefore[i] !== 0 || filed.length !== 1) fail("e:files-one-task", `${h.name}: ${tasksBefore[i]} tasks before the clock was due, ${filed.length} after; ${clockIndexRow(h, F.clock.name)}; ${await whyNot(h, ROSTER_FLOW)}`);
     }
-    evidence.push("c–e: each session heard the first review once, nothing while paused, the review after the resume once, nothing after the delete; the clock routine filed one task at its time");
-  } finally {
-    await Promise.all(hosts.map((h) => h.served.close()));
-    await stub.close();
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+    evidence("c–e: each session heard the first review once, nothing while paused, the review after the resume once, nothing after the delete; the clock routine filed one task at its time");
+  })
+  .run();

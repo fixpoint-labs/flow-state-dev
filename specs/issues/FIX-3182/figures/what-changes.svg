@@ -1,0 +1,96 @@
+<svg viewBox="0 0 940 412" role="img" aria-label="Before the closure, each child proves its piece alone on its own commit: the folder, keys and settings; run files out of git; UI slot fills; Teammates' tabs; plugin settings pages; the host and CLI. Five are still open: a fill's stylesheet, a linked folder settings file, an evaluator on a shared host, sign-in, and a spelling check CI replays from cache. The closure pins one main commit after every child merges, runs leg a on a new app, leg b on Teammates, leg c in a bare repository, leg d with four callers on one host, and the repository check, each with a control that must fail, re-runs every child's goal check, sweeps each seam and rule, and files every finding as a child of the epic that blocks it."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gonebox{ fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .compbox{ fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .outbox { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .plain  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+    .c-prose{ fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="412"/>
+
+  <rect class="bg" x="0" y="0" width="940" height="412"/>
+
+  <g id="today">
+    <rect class="ask" x="16" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">TODAY</text>
+    <text class="t-q" x="32" y="52">Each child proves its piece alone</text>
+    <rect class="plain" x="16" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="93">FIX-3176 · FIX-3177</text>
+    <text class="t-b" x="32" y="110">the folder, keys, settings; run files out of git</text>
+    <text class="t-s" x="32" y="125">each on its own commit and fixture</text>
+    <rect class="plain" x="16" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="159">FIX-3178 · FIX-3179 · FIX-3180</text>
+    <text class="t-b" x="32" y="176">a UI fill draws; Teammates' tabs; a plugin's page</text>
+    <text class="t-s" x="32" y="191">each on its own fixture host</text>
+    <rect class="plain" x="16" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="225">FIX-3181 · FIX-3169</text>
+    <text class="t-b" x="32" y="242">one host and CLI; Teammates on the folder</text>
+    <text class="t-s" x="32" y="257">Teammates' goal is FIX-3151's epic</text>
+    <rect class="gonebox" x="16" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="291">STILL OPEN</text>
+    <text class="t-b" x="32" y="308">a fill's stylesheet · a linked settings file</text>
+    <text class="t-s" x="32" y="323">an evaluator · sign-in (spec) · a cached check</text>
+    <rect class="plain" x="16" y="340" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="357">BETWEEN THEM</text>
+    <text class="t-b" x="32" y="374">nobody runs them together</text>
+    <text class="t-s" x="32" y="389">two pieces can pass alone and break together</text>
+  </g>
+
+  <g id="after">
+    <rect class="ask" x="478" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="494" y="32">AFTER</text>
+    <text class="t-q" x="494" y="52">The closure proves the whole, once</text>
+    <rect class="inbox" x="478" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="93">ONE MAIN COMMIT</text>
+    <text class="t-b" x="494" y="110">every check pinned to the same commit</text>
+    <text class="t-s" x="494" y="125">after every child, the open ones included</text>
+    <rect class="inbox" x="478" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="159">LEGS A AND B</text>
+    <text class="t-b" x="494" y="176">a new app: settings, data, a styled fill, a page</text>
+    <text class="t-s" x="494" y="191">Teammates on the folder, its own copy gone</text>
+    <rect class="inbox" x="478" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="225">LEGS C AND D</text>
+    <text class="t-b" x="494" y="242">a coding run asks in a bare repository</text>
+    <text class="t-s" x="494" y="257">four callers, four folders, one app key</text>
+    <rect class="inbox" x="478" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="291">CONTROLS AND THE SWEEP</text>
+    <text class="t-b" x="494" y="308">a control per leg must fail</text>
+    <text class="t-s" x="494" y="323">each child's goal, each seam, each rule</text>
+    <rect class="compbox" x="478" y="340" width="446" height="56" rx="5"/>
+    <text class="t-tag c-acc" x="494" y="357">FINDINGS</text>
+    <text class="t-b" x="494" y="374">each a child of FIX-3165 that blocks this</text>
+    <text class="t-s" x="494" y="389">re-run until a run files nothing</text>
+  </g>
+</svg>

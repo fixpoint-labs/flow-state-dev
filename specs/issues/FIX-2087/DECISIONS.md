@@ -73,7 +73,7 @@ CI. The name match never becomes the fallback.
   and the worker's `reportProgress` (FIX-2081). **`answerTask` and the question park
   `parkOnQuestion` are the exceptions on the closure's commit**, both kept until FIX-2058 ([D2 of the
   epic](../../epics/FIX-2056/DECISIONS.md#d2), its *What stays as it is*). The rule reads every tool
-  the task-tools capability declares, so a tool built apart, as `parkOnQuestion` is, can't escape it.
+  the task-tools mixin declares, so a tool built apart, as `parkOnQuestion` is, can't escape it.
   `dispatchTask` is allowed only until FIX-2082 and FIX-2083, both children: offered on the closure's
   commit, it is a finding against them.
 - **Leg b's kill point is held by a named pause**, not timing: the run patches in a stop after the

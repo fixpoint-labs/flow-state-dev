@@ -1151,7 +1151,7 @@ describe("createFlowApiRouter", () => {
   });
 
   // A dynamic schedule's action core is produced at dispatch time by a
-  // resolver and carried only on that dispatch envelope — `resolveActionCore`
+  // resolver and carried only on that dispatch envelope — `resolveEntry`
   // can re-resolve only a *static* schedule from `flow.schedules.static` on
   // recovery. The DevTool already hides Continue for these rows
   // (`request-separator.tsx`); the route itself must also refuse them, with the

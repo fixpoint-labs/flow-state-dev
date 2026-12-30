@@ -18,7 +18,7 @@ cd "$ROOT"
 
 # Every public name the remote path exports, the session-state key, the handle
 # source string, the subpath import, and the phrases the docs use for it.
-PATTERN='claudeRemoteDispatch|claudeRemoteTasks|CLAUDE_REMOTE_TASKS_KEY|ClaudeRemoteDispatchOptions|createClaudeCliCapability|CreateClaudeCliCapabilityOptions|scriptPtyClaudeCliExec|resolvePtyClaudeCli|parseRemoteDispatchOutput|ParsedRemoteDispatch|CLAUDE_CLI_REMOTE_SOURCE|claudeRemoteHandleSchema|ClaudeRemoteHandle|ClaudeCliNotFoundError|ClaudeRemoteDispatchError|claude-code/cli-remote|claude --remote|tools/claude-code-cli|[Rr]emote dispatch'
+PATTERN='claudeRemoteDispatch|claudeRemoteTasks|CLAUDE_REMOTE_TASKS_KEY|ClaudeRemoteDispatchOptions|createClaudeCliMixin|CreateClaudeCliMixinOptions|scriptPtyClaudeCliExec|resolvePtyClaudeCli|parseRemoteDispatchOutput|ParsedRemoteDispatch|CLAUDE_CLI_REMOTE_SOURCE|claudeRemoteHandleSchema|ClaudeRemoteHandle|ClaudeCliNotFoundError|ClaudeRemoteDispatchError|claude-code/cli-remote|claude --remote|tools/claude-code-cli|[Rr]emote dispatch'
 
 # History is allowed to remember the path. Everything else is live.
 is_history() {

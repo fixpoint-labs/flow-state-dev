@@ -23,7 +23,9 @@ concurrency:
 
 # Node versions. 22 is the default, and the published packages' floor. Only the
 # jobs that exist to run an app or lab on its own runtime use 24: e2e (the
-# kitchen-sink and lab browser tests) and docs (the docs site build). Their
+# testbed and lab browser tests), docs (the docs site build) and the test shard
+# holding Workstation, whose `flow-state` command refuses anything older
+# (packed-install moves to 24 for its last step, for the same reason). Their
 # Turborepo caches are keyed by Node major (`node24`) so a cache written on 22
 # can't replay passing results in place of a run on 24.
 jobs:
@@ -76,7 +78,7 @@ jobs:
       # which is the one thing a staleness gate must not do. This fails when an
       # author adds a kind or a block and does not commit the regenerated module.
       - name: Generated workforce module is current
-        run: pnpm --filter @flow-state-dev/kitchen-sink run fsdev gen --check
+        run: pnpm --filter @flow-state-dev/testbed run fsdev gen --check
 
       - name: Typecheck
         run: pnpm typecheck
@@ -101,10 +103,15 @@ jobs:
       - name: The one-coalescer rule reports its plants
         run: node --test scripts/eslint-rules/one-coalescer.test.mjs
 
-      # The same for the type-scale rule: a hard-coded size planted in each lab,
-      # Shift Manager and the registry must be reported through the repo's config.
+      # The same for the type-scale rule: a hard-coded size planted in a lab,
+      # Workstation and the registry must be reported through the repo's config.
       - name: The text-size rule reports its plants
         run: node --test scripts/eslint-rules/no-hardcoded-text-size.test.mjs
+
+      # The same for the errorText rule: an inline copy planted in a package, an
+      # app, a lab, a goal and a test must be reported through the repo's config.
+      - name: The errorText rule reports its plants
+        run: node --test scripts/eslint-rules/one-error-text.test.mjs
 
       - name: The lint gate can fail
         run: node --test scripts/lint-gate.test.mjs
@@ -226,8 +233,9 @@ jobs:
       # TypeScript parser (FIX-2631 D2), so it needs the install, and its
       # added-names reach is the same per-file ratchet against the same base.
       # Unconditional: a retired Workforce word is as wrong on main as on a PR.
-      # docs/contributing/glossary.mjs owns the terms, the areas and the exceptions.
-      - name: No retired Workforce term
+      # docs/contributing/glossary.mjs owns the terms, the areas and the exceptions; the
+      # best-practices docs own which BP ids are retired (an entry whose Status is Superseded).
+      - name: No retired Workforce term or best practice
         if: ${{ !cancelled() }}
         run: node scripts/check-retired-terms.mjs
 
@@ -243,16 +251,37 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-retired-terms.mjs --control
 
+      # The glossary stays the one lever (FIX-2602 D1): a word no check knows,
+      # retired by one new glossary entry, must be refused by the sweep, the
+      # guard and the side-chain check in source, docs, contributor docs and
+      # skills, and cleared when the entry goes. Each check's own --control
+      # plants a word it already knows, so only this catches a check that stops
+      # reading the glossary or reads less of the tree. Here for the install the
+      # guard needs; the lever leg reads only HEAD, so the shallow checkout does.
+      # The goal's parity leg replays fixed commits and is run by hand.
+      - name: A word retired in the glossary is refused everywhere
+        if: ${{ !cancelled() }}
+        env:
+          GOAL_LEGS: lever
+        run: pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts
+
   # The package tests, split across runners by scripts/test-shards.mjs. Each
   # shard runs its packages one at a time, as `pnpm test` does: two at once on
   # one runner oversubscribe it and tests start timing out.
   test:
-    name: Test (${{ matrix.shard }}/3)
+    name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
+        node: [22]
+        # Shard 3 is Workstation and its desktop app (scripts/test-shards.mjs), on the Node they support.
+        exclude:
+          - shard: 3
+        include:
+          - shard: 3
+            node: 24
 
     # A real Redis for the BullMQ cases: the queue path's concurrency tests
     # and the two-users queue-delivery case. They fail rather than skip when
@@ -322,7 +351,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -333,13 +362,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.shard }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.job }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.shard }}-
+            turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.job }}-${{ matrix.shard }}-
 
       # Every package's own build, as the single job had before the split:
       # `test` depends only on `^build`, and some tests read their own
-      # package's build output (Shift Manager's built pages).
+      # package's build output (Workstation's built pages).
       - name: Build packages
         run: pnpm packages:build
 
@@ -415,7 +444,7 @@ jobs:
         run: pnpm release:build
 
       - name: Pack, install, import each, serve, run the two-users suite on the install
-        run: node scripts/packed-install/run.mjs
+        run: node scripts/packed-install/run.mjs --libraries
 
       # The control: the same install-and-import path against the published
       # 0.1.1 core, pinned by its hash. It passes only if that tarball fails
@@ -431,6 +460,16 @@ jobs:
       # install turns this step red.
       - name: Control fails with a package linked to the workspace
         run: node scripts/packed-install/run.mjs --control=workspace-link
+
+      # Last, because it moves the job to Node 24: Workstation's `flow-state`
+      # command refuses anything older, and every check above is of the
+      # libraries, on the oldest Node they support.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pack, install Workstation by itself, run its command
+        run: node scripts/packed-install/run.mjs --apps
 
   guards:
     name: Process guards
@@ -518,6 +557,15 @@ jobs:
         if: github.event_name == 'push'
         run: node scripts/check-docs-page.mjs
 
+      # Warn-only for now: a PR that adds or grows a comment block past 12 lines in
+      # package source gets an annotation, never a red run. Adding `--fail` to the
+      # command makes it a gate. The script header owns what counts as a block.
+      - name: The long-comment warning reads its plants
+        run: node --test scripts/check-long-comments.test.mjs
+      - name: Comment blocks this PR adds past 12 lines (warning)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-long-comments.mjs HEAD^1
+
       # A goal that guards a check with `xs.length > 0 &&` skips it on an empty
       # list and prints PASS having read nothing (FIX-1183). Goals floor the
       # list with tell.over instead; the script header owns the one shape it
@@ -529,6 +577,15 @@ jobs:
       # the check above could pass because it stopped reading the shape.
       - name: The length-guard check refuses its plants
         run: node goals/scripts/check-tell-suppress.mjs --control
+
+      # Goals are written on the goal DSL (goals/lib/goal.mts). Runners from
+      # before it are listed in goals/scripts/legacy-runners.txt, which only
+      # shrinks (FIX-3132); the script header owns the rules.
+      - name: Every new goal is on the goal DSL
+        run: node goals/scripts/check-goal-dsl.mjs --base HEAD^1
+
+      - name: The goal DSL check refuses its plants
+        run: node goals/scripts/check-goal-dsl.mjs --control
 
   fallow:
     name: Fallow (broken imports & new dead code)
@@ -574,7 +631,7 @@ jobs:
         run: pnpm fallow:audit --base HEAD^1
 
   e2e:
-    name: Kitchen-sink E2E (Playwright)
+    name: Testbed E2E (Playwright)
     # Pinned: the installed Playwright can't install chromium-headless-shell
     # on ubuntu-26.04, which ubuntu-latest now resolves to. Unpin once
     # Playwright supports 26.04 (FIX-2438).
@@ -607,11 +664,11 @@ jobs:
       - name: Build packages
         run: pnpm packages:build
 
-      - name: Build kitchen-sink (test mode)
-        run: pnpm --filter @flow-state-dev/kitchen-sink build
+      - name: Build testbed (test mode)
+        run: pnpm --filter @flow-state-dev/testbed build
         env:
-          KITCHEN_SINK_TEST_MODE: "1"
-          NEXT_PUBLIC_KITCHEN_SINK_TEST_MODE: "1"
+          TESTBED_TEST_MODE: "1"
+          NEXT_PUBLIC_TESTBED_TEST_MODE: "1"
 
       # The browser install is the step that blew the job's time limit: it
       # normally takes ~20s, but `--with-deps` ran `apt-get update` and
@@ -623,7 +680,7 @@ jobs:
       # cancelled job.
       - name: Resolve Playwright version
         id: playwright
-        working-directory: apps/kitchen-sink
+        working-directory: apps/testbed
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browser cache
@@ -638,11 +695,11 @@ jobs:
       - name: Install Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 4
-        run: pnpm --filter @flow-state-dev/kitchen-sink exec playwright install --only-shell chromium
+        run: pnpm --filter @flow-state-dev/testbed exec playwright install --only-shell chromium
 
       - name: Install browser system dependencies (if missing)
         timeout-minutes: 3
-        working-directory: apps/kitchen-sink
+        working-directory: apps/testbed
         run: |
           shell_bin=$(ls ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | head -n 1)
           if ldd "$shell_bin" | grep -q "not found"; then
@@ -653,19 +710,14 @@ jobs:
 
       - name: Run Playwright tests
         timeout-minutes: 6
-        run: pnpm --filter @flow-state-dev/kitchen-sink test:e2e
-
-      # The labs' layout tests need the same browser, so they run here.
-      - name: Claude Code-style lab layout tests
-        timeout-minutes: 3
-        run: pnpm --filter @flow-state-dev/claude-code-style test:layout
+        run: pnpm --filter @flow-state-dev/testbed test:e2e
 
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: apps/kitchen-sink/playwright-report
+          path: apps/testbed/playwright-report
           retention-days: 14
 
   storybook:

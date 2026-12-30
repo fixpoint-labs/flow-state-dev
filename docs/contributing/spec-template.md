@@ -574,6 +574,24 @@ review notes left for the implementer. Sections, in order:
    **Write *Locks in* as a consequence**: what we can no longer change cheaply, who is affected,
    when the bill arrives — never which code would have to move. A public name the decision
    fixes is named here; every other name is the implementer's.
+
+   **A decision about who owns a value carries an ownership table.** When the change decides
+   where a value lives that more than one app, person or issue reads (a key, a setting, a
+   credential, stored data), settle all five rows before the spec goes to review, one answer
+   each, under the card that decides it (or the *Decided, not asked* line, when the filters
+   sent it there). The model-key case, filled in:
+
+   | Question | Answer |
+   |---|---|
+   | **Who owns the value?** | The install: not a user, not an org, not one app |
+   | **Where is it persisted?** | One key file in the install folder |
+   | **Who can change it?** | The operator who runs the install |
+   | **Which apps read it?** | Every app run from that install |
+   | **What happens to values that exist today?** | Named transition: before 1.0 an old value is abandoned or refused by name, never read as a fallback (BP-034) |
+
+   A row you can't answer is an **Open** fork, not a detail for the implementer: each
+   unanswered row is how one owner becomes three in a row of amendments. The table adds no
+   approval stage; it is what the card's *Locks in* has to agree with.
 3. **Decided, not asked** — calls that were obvious, or the implementer's but load-bearing for
    the direction, recorded in a line each so nobody re-derives them. When the change introduces
    or tightens an invariant — a cap, a guard, a uniqueness rule — its **convergence point** goes

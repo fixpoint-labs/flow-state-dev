@@ -4,37 +4,33 @@
  * for the DevTool TaskCollections panel, plus
  * the derivation that folds a session's item stream back into boards.
  *
- * Inlined rather than imported from `@flow-state-dev/orchestration` to keep the
- * DevTool app dep surface narrow — the panel only needs the wire shape, not
- * the runtime mutation API. Update in lockstep with
- * `packages/tasks/src/schema/task.ts` and the substrate emission sites in
- * `packages/tasks/src/collection/get-or-create.ts` and
- * `packages/patterns/src/task-board/blocks/board-meta.ts`.
+ * The types are mirrored here rather than imported from
+ * `@flow-state-dev/orchestration` to keep the DevTool app dep surface narrow:
+ * the panel only needs the wire shape, not the runtime mutation API. The two
+ * data-type strings come from `@flow-state-dev/contracts`. Update the types in
+ * lockstep with `packages/orchestration/src/tasks/schema/task.ts` and the
+ * emission sites in `packages/orchestration/src/tasks/collection/get-or-create.ts`
+ * and `packages/orchestration/src/task-board/blocks/board-meta.ts`.
  *
  * {@link groupCollections} lived in `components/workspace/task-collections-view`
  * until the ChildSessions panel needed the same boards. It is a pure
  * fold over items with no rendering in it, so it belongs beside the wire shapes
  * it produces rather than inside one of its two consumers.
  */
+import { TASK_BOARD_META_DATA_TYPE, TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { DevtoolItem } from "./item-types";
-
-/** Data-item type emitted on every per-task lifecycle event. */
-const TASK_CHANGE_DATA_TYPE = "task-change";
-
-/** Data-item type emitted at board start / end. */
-const TASK_BOARD_META_DATA_TYPE = "task-board-meta";
 
 /**
  * Canonical task status set from the substrate. Open-ended at the consumer
  * boundary — pattern wrappers may extend the status vocabulary.
  */
 export type TaskStatus =
-  | "pending"
-  | "in_progress"
-  | "held"
-  | "completed"
-  | "errored"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "done"
+  | "failed"
   | "cancelled"
   | (string & {});
 
@@ -98,7 +94,7 @@ export type TaskHoldWire = {
   ask: { kind: string; prompt: string; title?: string };
 };
 
-const SETTLED: ReadonlySet<string> = new Set(["completed", "errored", "cancelled"]);
+const SETTLED: ReadonlySet<string> = new Set(["done", "failed", "cancelled"]);
 
 /**
  * What a running task waits on a person for, as the person was asked: the
@@ -115,11 +111,11 @@ export function waitPrompt(task: Pick<Task, "status" | "holds" | "steers">): str
 /** Counts payload on `task-board-meta` completion. */
 export type BoardCounts = {
   total: number;
-  pending: number;
-  in_progress: number;
-  held: number;
-  completed: number;
-  errored: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  failed: number;
   cancelled: number;
 };
 

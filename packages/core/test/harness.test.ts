@@ -41,18 +41,17 @@ describe("the harness contract", () => {
     });
   });
 
-  it("keeps parsing a handle persisted under the pre-contract source enum", () => {
-    // `source` was an enum of one package's two doors. Widening it must not
-    // strand a handle already sitting in session state (BP-030).
+  it("parses a source a harness we do not ship names itself with", () => {
+    // `source` is a plain string, so a harness outside the framework can name its own door.
     const parsed = harnessRunEnvelopeSchema.parse({
-      source: "sdk",
+      source: "acme/cli",
       status: "completed",
-      sessionId: "sess_old",
+      sessionId: "sess_1",
       url: null,
       dispatchedAt: 1,
     });
 
-    expect(parsed.source).toBe("sdk");
+    expect(parsed.source).toBe("acme/cli");
   });
 
   it("carries a harness's own extras through rather than rejecting them", () => {
@@ -105,7 +104,7 @@ describe("the harness contract", () => {
   });
 
   it("asks a harness for the prompt and nothing else", () => {
-    // The input schema is model-facing through a block's capability tool
+    // The input schema is model-facing through a block's mixin tool
     // preset. A working directory or a session id here would be a field a model
     // could set (BP-031) — so neither is accepted onto the contract, and an
     // attempt to smuggle one in is dropped rather than honoured.

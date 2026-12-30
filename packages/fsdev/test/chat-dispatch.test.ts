@@ -94,7 +94,7 @@ function makeCtx(
   const ctx: BuiltinContext = {
     state,
     targets,
-    runtime: { source: "discovery (src/flows)", store: ".fsdev/data/fsdev.db (SQLite)" },
+    runtime: { source: "discovery (src/flows)", store: ".flow-state/data/fsdev/fsdev.db (SQLite)" },
     validateSessionForTarget: async () => ({ ok: true }),
     write: (line) => lines.push(line),
     ...overrides,
@@ -174,7 +174,7 @@ describe("builtins", () => {
     expect(out).toContain("Target:  hello-chat · chat");
     expect(out).toContain("Turns:   3");
     expect(out).toContain("Source:  discovery (src/flows)");
-    expect(out).toContain("Store:   .fsdev/data/fsdev.db (SQLite)");
+    expect(out).toContain("Store:   .flow-state/data/fsdev/fsdev.db (SQLite)");
   });
 
   it("/exit signals the loop to stop", async () => {

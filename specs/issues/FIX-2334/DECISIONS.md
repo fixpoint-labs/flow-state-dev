@@ -9,7 +9,7 @@ Architect. D1 is placement and the one to sign; D2 is what the block reads.
 flowchart TD
   I["FIX-2334"] --> D1["D1 · Workforce's default layer, first in the built-in worker flow's prompt"]
   D1 -.->|"rejected"| X1["each app's WORKER.md"]
-  D1 -.->|"rejected"| X2["a capability an app adds through uses"]
+  D1 -.->|"rejected"| X2["a mixin an app adds through uses"]
   D1 -.->|"rejected"| X3["core's generator, or the engine"]
   I --> D2["D2 · read from the roster each turn · reach = what sendMessage takes"]
   D2 -.->|"rejected"| X4["frozen into settings at the hire"]
@@ -21,7 +21,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 <a name="d1"></a>
 ## D1 · The identity is Workforce's default layer, first in the built-in worker flow's prompt
 
-| | Default layer, front of the array (chosen) | Each app's `WORKER.md` | A capability in `uses` | Core or engine |
+| | Default layer, front of the array (chosen) | Each app's `WORKER.md` | A mixin in `uses` | Core or engine |
 |---|---|---|---|---|
 | Every app gets it | yes | only apps that write it | only apps that add it | yes |
 | A worker a person hires gets it | yes | no | yes, if added | yes |
@@ -30,8 +30,8 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | New mechanism | none: the slot C1 reserved | none | a second way in to the prompt | a hook core doesn't need |
 
 - **Instead of** `WORKER.md`: that is the fix the issue rules out ("every app gets it").
-- **Instead of** a capability: the C1 contract says the default prompt is consumed by this flow
-  and "defines no second one"; a capability would be the second, and an app could leave it out.
+- **Instead of** a mixin: the C1 contract says the default prompt is consumed by this flow
+  and "defines no second one"; a mixin would be the second, and an app could leave it out.
 - **Because:** the C1 contract already names the place, first, and says nothing else moves. Its
   code comment says not to grow it into a compose helper, registry or type; this is one more
   array entry.

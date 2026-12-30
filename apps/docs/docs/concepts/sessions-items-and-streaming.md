@@ -20,7 +20,7 @@ Each message the user sends starts a request: one run of one action, which is a 
 
 <Figure svg={OneRequest} caption="One request, and the session's list under it" description={"A dashed outline, because a request lasts one action run, holds four boxes joined by arrows that mean then. First the user message, complete at once. Second a tool call, a tool_output item for lookUpOrder that is in progress and then done. Third, highlighted, the reply: a message item that is in progress while its text grows piece by piece, as Your order, shipped, Tuesday. Fourth the end, item.done, when the reply is completed with its full text. Below the request is the session's list, hatched because it outlives the request, holding the same items in the same order."} />
 
-The user's message is there because the action asks for it. An action written as `{ block, userMessage: (input) => input.message }` records the input as the user's line when the request starts; an action without `userMessage` records none. The message is complete the moment it appears. The tool call is one item that gains its result when it finishes. The reply is one `message` item that grows as the model's words arrive, then is sent again whole when the model finishes. [The items reference](../reference/items.md) has the events and statuses.
+The user's message is there because the action asks for it. An action written as `{ block, userMessage: (input) => input.message }` records the input as the user's line when the request starts; an action without `userMessage` records none. The message is complete the moment it appears. The tool call is one item that gains its result when it finishes. The reply is one `message` item that grows as the model's words arrive, then is sent again whole when the model finishes. If the provider fails partway and the model call starts again, the new text replaces the old in the same item. [The items reference](../reference/items.md) has the events and statuses.
 
 So when the model is halfway through a sentence, the browser holds the user's message, the finished tool call, and the reply so far. It has not yet received the reply's done event.
 
@@ -49,6 +49,8 @@ export function TicketThread({ sessionId }: { sessionId: string }) {
 ```
 
 `session.items` is every item in the session, in order, and the hook updates it as pieces arrive, so the reply grows on screen. The key pairs `requestId` with `id` because an item's `id` is unique only within its request. Drawing cards and tool calls too is [Rendering items](./what-the-browser-sees.md).
+
+The hook streams the requests this page sends. A request someone else sends, such as an agent answering the same ticket from another tab, shows up with `useSession(sessionId, { live: true })`: each finished item joins the list about a second after it is saved.
 
 ## The items you will meet
 
@@ -94,7 +96,7 @@ export const checkOrder = handler({
 });
 ```
 
-Each call emits a data item, a structured record on the stream. The first argument is its `dataType`, the name a client registers a renderer under; [Rendering items](./what-the-browser-sees.md) shows how. The `key` makes the second call replace the first instead of stacking beside it. The new value replaces the old whole, with no merge, so send every field each time. A reload shows only the latest copy.
+Each call emits a data item, a structured record on the stream. The first argument is its `dataType`, the name a client registers a renderer under; [Rendering items](./what-the-browser-sees.md) shows how. The `key` makes the second call replace the first instead of stacking beside it, and the card stays where it first appeared. The new value replaces the old whole, with no merge, so send every field each time. A reload shows only the latest copy.
 
 `ctx.emit.message(text)` and `ctx.emit.status(text)` are the other two emitters. The items reference says what each one stores.
 
@@ -112,7 +114,7 @@ fsdev run hello-chat chat -i '{"message":"Say hi in four words."}' --quiet
 {"type":"item_done","item":{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Hi there, my friend!"}], …}}
 ```
 
-The terminal also prints trace rows such as `block_trace`. A browser's stream leaves them out unless the client asks for them, as [the items reference](../reference/items.md) explains.
+The terminal also prints trace rows such as `block_trace`. A browser's stream leaves them out. [The items reference](../reference/items.md#getting-trace-events) says how a client asks for them and when the server sends them.
 
 ## If the connection drops
 

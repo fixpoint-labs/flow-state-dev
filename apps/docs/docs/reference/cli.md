@@ -22,6 +22,7 @@ fsdev dev
 
 | Command | What it does |
 | --- | --- |
+| `fsdev init` | Trusts the repository, so `fsdev` reads its key files. |
 | `fsdev run <flowKind> <action>` | Runs one action in the terminal and prints one JSON event per line to stdout. |
 | `fsdev block <specifier>` | Runs one block alone and prints one JSON document. |
 | `fsdev chat [flow] [action]` | A terminal REPL over your flows. |
@@ -29,7 +30,7 @@ fsdev dev
 | `fsdev serve` | HTTP server for the flow API and MCP endpoints, with no DevTool. Needs a committed config. |
 | `fsdev gen` | Writes the module an app registers its code from, using a code generator one of its dependencies supplies. |
 | `fsdev ui add <components...>`, `fsdev ui list` | Installs components from the UI registry, or lists them. |
-| `fsdev worktrees <root>` | Lists, or removes, the git worktrees a workspace host made for coding runs. |
+| `fsdev worktrees <root>` | Lists or removes the git worktrees a workspace host made for coding runs, runs a declared process in one, and builds a preview branch that merges them. |
 | `fsdev benchmark <file>` | Runs a `defineBenchmark` file and prints a scorecard. |
 
 `shift-manager` is a separate command from `@flow-state-dev/shift-manager`. It is not an `fsdev` subcommand; see [The `shift-manager` command](#the-shift-manager-command).
@@ -49,7 +50,7 @@ A flag here means the same thing on every command that takes it.
 | `--flow-dir <path>` | Replace flow discovery with only the folders given. Repeatable. Exits 2 when a config loads. | `run`, `chat`, `dev` |
 | `--config <path>` | Load this config file instead of searching the working directory. | `run`, `chat`, `dev`, `serve` |
 | `--no-config` | Ignore any config and use folder discovery. | `run`, `chat`, `dev` |
-| `--dotenv <path>` | Load a `.env` file before the `.env.local` walk-up. Repeatable. | `run`, `chat`, `dev`, `serve`, `benchmark` |
+| `--dotenv <path>` | Load a `.env` file, ahead of the repository's own key files. Repeatable. | `run`, `chat`, `dev`, `serve`, `benchmark` |
 | `--quiet` | Silences stderr runtime logs. | `run`, `chat` |
 | `--log-level <level>` | `debug`, `info`, `warn` or `error`. Any other value exits 2. Default `info` on `run`, `warn` on `chat`. | `run`, `chat` |
 | `--store <kind>` | Without a config, `sqlite` (default) or `filesystem`. Exits 2 for any other value, and when a config loaded. | `run`, `dev` |
@@ -97,6 +98,18 @@ After the run:
 - With no config, background work cannot start: see [Errors](./errors.md).
 - With no config and a failed `intent/*` model, stderr adds a hint that no `fsdev.config.*` was found. `--no-config` and `--quiet` suppress it.
 - A config's `FlowState` is disposed on exit. A disposal failure prints `Warning: failed to dispose fsdev config: ...` and does not change the result.
+
+## `fsdev init`
+
+`fsdev init [--trust]` trusts the repository you are in: its git root, or the working directory outside a repository. `run`, `chat`, `dev`, `serve` and `benchmark` read the repository's `.env.local` and `.flow-state/.env` files only once it is trusted.
+
+| Situation | Result |
+| --- | --- |
+| On a terminal | Asks `Trust this folder? Its settings, keys and commands will be used? [y/N]`. |
+| `--trust` | Trusts without asking. |
+| No terminal and no `--trust`, or an answer other than yes | The folder stays as it was, and the command prints how to trust it. |
+
+The record is kept in `~/.flow-state/trust.json`. A command that skips a file for want of trust names it on stderr: `fsdev: skipped <file>: <root> is not a trusted folder.` Which files are read, and what they may set, are in [Environment variables](./environment.md#where-values-come-from).
 
 ## `fsdev block`
 
@@ -146,7 +159,7 @@ The two positional arguments are the pair `run` takes, and they set the default 
 - **Printing.** Assistant text streams as it arrives. A tool call prints `· tool call: <name>`, an error prints `· error: <message>`, a persistent status prints `· status: <message>`. Reasoning, traces and the echo of your own message are not printed.
 - **Live status line.** A transient status an in-flight block reports updates in place on one line and clears when real output arrives. It is drawn only on an interactive terminal and skipped, silently, with piped input.
 - **A turn that stops for a user** prints `Waiting for a person: <what> (suspension <id>). <where to answer>`. The session stays open.
-- **History** is stored in `.fsdev/data/fsdev.db` (SQLite) without a config, the file `run` and `dev` share. With a config, history goes to the app's stores.
+- **History** is stored in `.flow-state/data/fsdev/fsdev.db` (SQLite) without a config, the file `run` and `dev` share. With a config, history goes to the app's stores.
 
 Slash commands:
 
@@ -179,7 +192,7 @@ DevTool server running at http://localhost:4200
 
 Flows:  research
 API:    http://localhost:4200/api/flows
-Data:   .fsdev/data/fsdev.db (SQLite)
+Data:   .flow-state/data/fsdev/fsdev.db (SQLite)
 ```
 
 - With the default bind, `127.0.0.1` prints as `localhost`. `Data:` reads `config: <path>` when a config loaded.
@@ -194,7 +207,7 @@ Data:   .fsdev/data/fsdev.db (SQLite)
 | The port is taken, or the bind fails | Exit 3, with the server's message. |
 | A config, with `--model`, `--flow-dir` or `--store` | Exit 2. |
 
-Without a config, `dev` serves the flows discovery finds, stores their data in `.fsdev/data/fsdev.db` (SQLite) by default, applies `--model`, and holds a paused request until it is answered from the DevTool. With a config, `dev` serves the config's own `FlowState`.
+Without a config, `dev` serves the flows discovery finds, stores their data in `.flow-state/data/fsdev/fsdev.db` (SQLite) by default, applies `--model`, and holds a paused request until it is answered from the DevTool. With a config, `dev` serves the config's own `FlowState`.
 
 **`--host`.** The default is loopback only.
 
@@ -207,13 +220,14 @@ Without a config, `dev` serves the flows discovery finds, stores their data in `
 
 - a file the config loaded changes;
 - a file in the config's folder changes, such as a `WORKER.md`, or a new file appears there;
-- a `.env.local` that `fsdev` loaded changes.
+- an env file that `fsdev` loaded changes.
 
 A data file, anything under `node_modules` and a folder whose name starts with a dot do nothing. A restart is a new process, so a config with in-memory stores starts empty each time. If the server fails to start after a save, the error prints and `dev` waits for the next save. With `--port 0`, the free port is picked once and kept.
 
 **`--app <package|dir>`.** Serves your own app's pages at the root and moves the DevTool to a port of its own. It takes a folder with an `index.html`, or a package that exports `getAssetPath()`, a function returning that folder. A relative path or package name resolves from the folder you ran the command in. It exits 3 when the folder is missing, has no `index.html`, the package is not installed, or `getAssetPath()` is missing, throws or returns no string.
 
 - The API stays at `/api/flows` on the same origin.
+- Without a config, the data folder is named for the app: the last segment of the value, so `--app @acme/support-desk` uses `.flow-state/data/support-desk/`. A name that isn't lowercase letters, digits and single hyphens keeps `fsdev`.
 - Each HTML page carries `window.__FSD_DEVTOOL_CONFIG__` (loopback hosts only) and `<meta name="fsdev-devtool-url" content="...">`. The meta is absent when the DevTool is not served, or when `--host` is `0.0.0.0` or `::`.
 - With `--watch`, a package that also exports `getSourceRoot()` is served from that folder through the app's own Vite. With nothing returned, or no Vite installed there, the built pages are served and the command says so.
 
@@ -231,7 +245,7 @@ Flags: `-p, --port`, `--host`, `--config`, `--dotenv`, `--allow-unauthenticated`
 - **Authentication guard.** A non-loopback host exits 3 when a served flow has no authentication. Loopback binds and `--allow-unauthenticated` skip the guard. What counts as authentication, and the ways out: [Authentication and tenancy](./authentication.md).
 - **Exit 3** also covers a bind or listen failure and a router that fails to initialise after the socket binds (`Server failed to initialize: ...`).
 - **What it serves.** The endpoints are in [HTTP API](./http-api.md). There is no static folder, so a GET such as `/index.html` returns 404. The config's `devtool` block is ignored.
-- **Output**, on stderr: `Server running at http://<host>:<port>`, `API:    http://<host>:<port>/api/flows`, `Config: <path>`.
+- **Output**, on stderr: `Server running at http://<host>:<port>`, `Flows:  <ids>`, `API:    http://<host>:<port>/api/flows`, `Data:   config: <path>`.
 - `SIGINT` or `SIGTERM` prints `Shutting down...`, drains, disposes and exits 0.
 
 ## `fsdev gen`
@@ -281,12 +295,73 @@ A refusal of what the root holds is thrown as an error carrying `problems: strin
 
 ## `fsdev worktrees`
 
-`fsdev worktrees <root>`. Flags: `--repo <path...>`, `--remove <dir>`, `--delete-branch`, `--force`, `--json`.
+`fsdev worktrees <root>` works on the git worktrees a workspace host made under `<root>`. With no flag it lists them. It looks in the repositories that hosts using that root have listed, plus any you name with `--repo`.
 
-- **Listing** is the default. One line per worktree: `clean`, `dirty` or `gone` (its folder is missing), then the branch (`(detached)` for a detached HEAD), then the folder. `No worktrees.` when none. `--json` prints an array of `{ place, dir, cwd, repository, branch, head, dirty }`.
-- **`--remove <dir>`** removes that worktree. `--delete-branch` deletes its branch too. `--force`, with `--delete-branch`, deletes a branch holding the only copy of some commits. Success prints `Removed <cwd>` and one of `.`, ` and deleted branch <b>.` or `; branch <b> kept.`
-- **Refusals** exit 1 with `Refused (<reason>): <message>`, and remove nothing. How worktrees are found and what each reason means: [Harness runs](./harness-runs.md).
-- A missing `<root>` exits 2.
+| Flag | What it does |
+| --- | --- |
+| `--repo <path...>` | More repositories on this machine to look in. |
+| `--json` | Prints the listing, the `--remove-merged` result, the preview or its status as JSON. |
+| `--remove <dir>` | Removes the worktree at that directory. |
+| `--delete-branch` | With `--remove`, deletes its branch too. |
+| `--force` | With `--delete-branch`, deletes a branch holding the only copy of some commits. |
+| `--remove-merged` | Removes every worktree whose work has merged, and keeps its branch. |
+| `--dry-run` | With `--remove-merged`, says what would be removed and removes nothing. |
+| `--gh <path>` | The `gh` to ask GitHub with, for `--remove-merged` and `--preview`. Default: `gh` on `PATH`. |
+| `--serve <dir>` | Starts the process `--name` names in the worktree at that directory. |
+| `--stop <dir>` | Stops the process `--name` names there. |
+| `--name <name>` | With `--serve` or `--stop`, a name a host on the root declared in `processes`. |
+| `--preview` | Builds the preview branch, `preview/<user>`: one local branch that merges every worktree's branch. It is built in the repository's primary checkout, the folder the repository was first cloned or created in, not one of its worktrees. |
+| `--status` | With `--preview`, reports the last build against the branches as they are, and changes nothing. |
+| `--primary <dir>` | With `--preview`, the primary checkout. Default: the one of the repository the command runs in. |
+| `--user <name>` | With `--preview`, whose preview: the branch `preview/<user>`. Default: the OS account's name. |
+| `--base <ref>` | With `--preview`, the branch the preview is cut from. Default `main`. |
+| `--checks <commands>` | With `--preview`, each branch's checks, `;`-separated, run at its tip. |
+| `--boot <module>` | With `--preview`, a module whose `PREVIEW_BOOTS` export lists the apps to boot on the merged tree. |
+| `--opt-in <branch...>` | With `--preview`, merges these branches although they change a lockfile. Stop the app first. |
+
+**Listing.** One line per worktree: `clean`, `dirty` or `gone` (its folder is missing), then the branch (`(detached)` for a detached HEAD), then the folder. Each process a host runs in it follows, indented: its name, `port <n>` or `no port`, and `log <path>`. `No worktrees.` when none. `--json` prints `{ place, dir, cwd, repository, branch, head, dirty, processes }` per worktree.
+
+**`--serve` and `--stop`.** `--serve` prints `Running <name> in <cwd>, port <n>, log <path>.` and returns; the process keeps running. `--stop` prints `Stopped <name> in <dir>.` or `No <name> runs in <dir>.` What a process is: [Host processes](./harness-runs.md#host-processes).
+
+**`--remove`.** Success prints `Removed <cwd>` and one of `.`, ` and deleted branch <b>.` or `; branch <b> kept.` The command also deletes the state Claude Code and Cursor kept for that worktree's path, and prints a `left behind  <path>  <reason>` line for anything it could not take. Codex's state is not removed.
+
+**`--remove-merged`.** Removes each worktree whose branch has a commit of its own, whose merge is seen (a merge commit on the default branch, or a merged pull request with nothing past its head), and which has no open pull request. It skips the worktree the command runs in, fetches nothing and never deletes a branch.
+
+- One line per worktree: `removed`, `would remove`, `kept` or `failed`, then the branch, the reason and the folder.
+- A closing line names what it judged against: `Judged <repo> against <ref> at <commit> and GitHub <repo>.`, or ending `, with no GitHub repository named.` when the repository names none. Another counts the kept worktrees GitHub could not be read for.
+- A fast-forward merge leaves no merge commit, so without a merged pull request the worktree is kept.
+- The command cannot see which sessions are attached to a worktree. A session attached to a removed one fails its next turn.
+
+**`--preview`.** Switches the primary checkout to the preview branch, resets that branch to the base as fetched, and merges every branch that has a worktree and has not merged, so the app you run from the primary shows them together. The branch is local and is never pushed. Uncommitted edits in the primary are carried across, and a build stops instead of overwriting one. One build runs at a time: a second caller is told who holds it.
+
+| Output line | Meaning |
+| --- | --- |
+| `preview` | The branch, the commit it is on and the base's commit. |
+| `merged` | The branches in the preview, each with its tip. |
+| `left out <branch>: <why>` | A branch not merged: it holds commits made on the preview, it changes a lockfile (`--opt-in`), its `--checks` are red or could not run, it conflicts with a branch merged before it, an app from `--boot` does not boot with it in, the merge failed (`didn't merge: ...`), or git config `preview.branch` lists it and no such branch exists. |
+| `landed` | Branches already merged into the base. |
+| `listed` | A branch named in git config `preview.branch`, which a build merges as well. |
+| `kept` | An app does not boot on the base itself. The preview branch is left unchanged. |
+| `not shown <branch>: <why>` | The branch's worktree holds uncommitted work or is in the middle of a rebase. Only its commits are in the preview. |
+| `install owed for <branches>` | Run `pnpm install` in the primary checkout, then restart the app. The command never installs. |
+| `not boot-checked` | Apps the `--boot` module names in `PREVIEW_NOT_BOOTED`. |
+
+`--preview --status` prints the last build's time, base and merged branches, then a `stale` line for branches that moved since or are new, and a `changed` line when the preview was moved by hand.
+
+A preview build that cannot go on is refused. Every refusal but `merge-failed` leaves the primary checkout as it was:
+
+| Refusal | When |
+| --- | --- |
+| `preview-busy` | Another build holds the preview. The message names it. |
+| `checkout-busy` | The primary checkout is in the middle of a merge or rebase. |
+| `checkout-in-use` | A run is working in the primary checkout itself. |
+| `base-unreadable` | The base could not be fetched. |
+| `switch-stopped` | Switching the primary checkout to the preview branch stopped. |
+| `preview-own-commits` | The preview branch holds a commit no build made and no listed branch has. |
+| `reset-stopped` | The rebuild would overwrite an uncommitted edit in the primary checkout. |
+| `merge-failed` | A merge failed and the primary checkout could not be put back. Check it for a merge in progress (`git merge --abort`) before building again. |
+
+**Exit codes.** A refusal exits 1 with `Refused (<reason>): <message>` and changes nothing. A `--remove-merged` with any `failed` line also exits 1. A missing `<root>`, `--serve` or `--stop` without `--name`, `--remove-merged` with `--remove`, `--delete-branch` or `--force`, and `--dry-run` without `--remove-merged` exit 2. A removal's refusal reasons are under [What happens to the checkout after a run](./harness-runs.md#what-happens-to-the-checkout-after-a-run), and `undeclared-process` is under [Host processes](./harness-runs.md#host-processes).
 
 ## `fsdev benchmark`
 
@@ -334,7 +409,13 @@ A non-numeric or non-positive numeric flag exits 2. The command exits 1 when `--
 - **When a config loads**, the registry, stores and model resolver come from your `FlowState`: [Runtime configuration](./runtime.md) lists what it supplies and what the CLI adds.
 - **Loading a `.ts` config.** It can use extensionless relative imports and `tsconfig` path aliases such as `@/flows/chat/flow`. `.js` and `.mjs` configs load as a plain import.
 
-Environment files are read before the config is imported, so the config's providers see the keys. The order of the shell, `--dotenv` files and `.env.local`, and the accepted line forms, are in [Environment variables](./environment.md). A `--dotenv` file that does not exist exits 3: `--dotenv file not found: <path>`.
+Environment files are read before the config is imported, so the config's providers see the keys. The order of the shell, `--dotenv` files and the repository's own key files, and the accepted line forms, are in [Environment variables](./environment.md). A `--dotenv` file that does not exist exits 3: `--dotenv file not found: <path>`.
+
+## The local data folder
+
+With no config, `run`, `chat` and `dev` keep their data in `.flow-state/data/fsdev/` under the working directory. Creating it writes a `.gitignore` in `.flow-state/data/`, so none of it is committed.
+
+A working directory that holds a `.fsdev/` folder exits 3 on `run`, `chat`, `dev` and `serve`. Nothing reads or moves it: copy what you keep into `.flow-state/` and delete it.
 
 ## Who a run is
 
@@ -369,7 +450,7 @@ stdout carries a command's result and stderr carries logs, notices and errors, s
 
 ### `fsdev run` events
 
-`run` prints one event per line. Every event type, with its fields, is in [Items and the stream](./items.md). Three of them end a run and are always the last line: `flow_complete`, `suspended` and `error`.
+`run` prints one event per line. Every event type, with its fields, is in [Items and the stream](./items.md). A second `content_added` line for the same `itemId` and `contentIndex` replaces that part's text, as when a model call is retried partway through its answer. Three of them end a run and are always the last line: `flow_complete`, `suspended` and `error`.
 
 A run that reaches the engine ends with exactly one of those three. A failure before that (unknown flow, unknown action, bad input, a refused identity, a refused seed, a bad config) prints its message on stderr, exits non-zero and emits no event. Exit code: 0 on `flow_complete` and on `suspended`, 1 on `error`.
 
@@ -399,7 +480,7 @@ Where to answer is `fsdev dev` on the default store, `fsdev dev --store filesyst
 | 0 | `EXIT_SUCCESS` | Success, and `run` ending `suspended`. |
 | 1 | `EXIT_EXECUTION_ERROR` | `run` ended `error`. `block` threw. `gen` found a stale file under `--check`, or the generator refused the tree. `worktrees` refused or failed. `ui add` failed. `benchmark` stopped over `--max-cost`. `chat` in piped mode after a failed turn or built-in. |
 | 2 | `EXIT_INVALID_ARGS` | Bad JSON input, or both `-i` and `-f`. Unknown action. Unknown `--log-level`. Bad `--store`. `--store`, `--flow-dir` or `dev --model` with a config. Bad `--org` or `--user`. A refused identity, session or seed. `chat --session` with no bound target. `worktrees` with a missing root. A bad `benchmark` numeric flag or `--format`. A `benchmark` file that is not a `defineBenchmark` definition, or has no registry or neither `subjects` nor `patterns`. |
-| 3 | `EXIT_CONFIG_ERROR` | Config not found, not a `FlowState`, or failing to load or initialise. A named `--dotenv` file missing. An invalid port. A bind or listen failure. The `serve` authentication guard. `dev --watch` on a non-loopback host. DevTool assets not found. `--app` problems. `gen` setup problems. A `chat.default` that names nothing. `ui list` with no manifest. |
+| 3 | `EXIT_CONFIG_ERROR` | Config not found, not a `FlowState`, or failing to load or initialise. A named `--dotenv` file missing. An invalid port. A `.fsdev/` folder in the working directory. A bind or listen failure. The `serve` authentication guard. `dev --watch` on a non-loopback host. DevTool assets not found. `--app` problems. `gen` setup problems. A `chat.default` that names nothing. `ui list` with no manifest. |
 | 4 | `EXIT_DISCOVERY_ERROR` | Flow not found, or no flows found. Block file not found, not importable, with no default export, or not a block. A `benchmark` file that cannot be imported. |
 | 10 | `EXIT_INTERNAL_ERROR` | An unhandled exception: `Unexpected error: <message>` on stderr. |
 
@@ -409,13 +490,14 @@ The constants are exported from `@flow-state-dev/fsdev`.
 
 | Part | Owner | Who sees it | Where | How many |
 | --- | --- | --- | --- | --- |
-| Sessions and requests from `run` and `chat`, with no config | The user and organization the run was made as. A session keeps its identity and refuses anyone else. Default user `devuser`. | `fsdev dev` started in the same folder lists them for the DevTool's user. A different user cannot resume them. | `.fsdev/data/fsdev.db` (SQLite) under the working directory, or JSON files under `.fsdev/data` with `--store filesystem`. The two stores do not see each other's sessions. | One database per working directory. One session per `--session` id. Without `--session`, `run` mints a new session per invocation. `chat` keeps one session per flow within a run. |
+| Sessions and requests from `run` and `chat`, with no config | The user and organization the run was made as. A session keeps its identity and refuses anyone else. Default user `devuser`. | `fsdev dev` started in the same folder lists them for the DevTool's user. A different user cannot resume them. | `.flow-state/data/fsdev/fsdev.db` (SQLite) under the working directory, or JSON files in that folder with `--store filesystem`. The two stores do not see each other's sessions. | One database per working directory. One session per `--session` id. Without `--session`, `run` mints a new session per invocation. `chat` keeps one session per flow within a run. |
 | The same, with a config | As above, in the app's own stores. | Whatever reads those stores, such as a server on the same config. | The store profile the config declares. An in-memory profile persists nothing. | As the stores hold. |
 | A `--capture` file | Whoever ran the command. | Anyone who can read the path. | The path given, parent folders created, overwritten on each run. | One per path. |
+| Folder trust from `fsdev init` | The operating-system user. | That user. | `~/.flow-state/trust.json`. | One record per trusted folder. |
 | The module from `fsdev gen` | The app. Commit it. | Anyone with the repo. | `<root>/<file>`, such as `workforce/workforce.gen.ts`. Rewritten only when its content changes. | One per generator per app. |
 | Components from `fsdev ui add`, and the `tokens` entries | The project. They are copies; edit them. | Anyone with the repo. | `components/flow-state/`, and the project's stylesheet for tokens. | One set per component. |
 
-The `.fsdev/data` folder can be written by the app and the CLI together. What that guarantees across processes, and what an in-memory profile persists: [Stores](./stores.md).
+The `.flow-state/data/fsdev/` folder can be written by the app and the CLI together. What that guarantees across processes, and what an in-memory profile persists: [Stores](./stores.md).
 
 ## The `shift-manager` command
 
@@ -435,6 +517,7 @@ Unknown flags and positional arguments exit 3. Paths resolve from where the comm
 
 ## Next
 
+- [Run an app from a folder](../build/app-from-a-folder.md), for the `init`, `start` and `doctor` commands of an app built on the app kit.
 - [Background work](../concepts/background-work.md), for what a `run` waits on after `flow_complete`.
 - [Debug a run](../build/debug-a-run.md), for the write, run, read and fix loop over `fsdev run`.
 - [Chat from the terminal](../build/chat-from-the-terminal.md), for `fsdev chat` in use.

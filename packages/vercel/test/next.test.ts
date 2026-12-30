@@ -4,7 +4,7 @@ import type { FlowState } from "@flow-state-dev/engine";
 import { createVercelNextHandler } from "../src/next";
 
 describe("createVercelNextHandler", () => {
-  it("resolves the router lazily and applies Vercel SSE shaping", async () => {
+  it("resolves the router lazily and serves its response", async () => {
     let getRouterCalls = 0;
 
     const fakeRouter = {
@@ -36,8 +36,6 @@ describe("createVercelNextHandler", () => {
     });
 
     expect(getRouterCalls).toBe(1);
-    // createVercelHandler injects the Vercel proxy SSE headers.
-    expect(res.headers.get("x-accel-buffering")).toBe("no");
-    expect(res.headers.get("cache-control")).toContain("no-transform");
+    expect(await res.text()).toBe("data: hi\n\n");
   });
 });

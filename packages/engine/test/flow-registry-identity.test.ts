@@ -185,14 +185,14 @@ describe("flow registry config admission", () => {
   /**
    * "`ctx.flow.config` is always present."
    *
-   * A structural instance written before the option existed carries an `id`
-   * and no `config`, so it is NOT the blueprint shape the guard above catches
-   * — it is admitted on the ordinary path. Left alone it would hand its blocks
-   * `undefined` where the contract says a frozen empty object, and a block
-   * reading `ctx.flow.config.x` would fail on the property access rather than
-   * on a missing setting. BP-030: tolerate the old shape.
+   * A hand-built structural instance can carry an `id` and no `config`, so it
+   * is NOT the blueprint shape the guard above catches — it is admitted on the
+   * ordinary path. Left alone it would hand its blocks `undefined` where the
+   * contract says a frozen empty object, and a block reading
+   * `ctx.flow.config.x` would fail on the property access rather than on a
+   * missing setting.
    */
-  it("gives a legacy structural instance the empty bag it never carried", () => {
+  it("gives a hand-built structural instance with no config an empty bag", () => {
     const registry = createFlowRegistry();
     const { cardinality: _dropped, ...legacy } = define("legacy-config")();
     expect(Object.hasOwn(legacy, "config")).toBe(true);

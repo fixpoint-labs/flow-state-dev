@@ -7,7 +7,8 @@
  * then synced back after mutations.
  */
 
-import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
+import type { utility } from "@flow-state-dev/core";
+import type { BlockContext, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 
 // ---------------------------------------------------------------------------
@@ -25,7 +26,7 @@ export interface CommandResult {
  * Sandbox interface — the execution seam.
  *
  * Matches the Vercel bash-tool Sandbox contract for compatibility. Every
- * adapter (local fs, Vercel, Upstash, just-bash) implements this interface.
+ * adapter (local fs, Vercel, just-bash) implements this interface.
  * Swapping adapters requires no changes to tool logic.
  */
 export interface Sandbox {
@@ -130,13 +131,14 @@ export type SandboxProvider =
        * nothing while claiming to, and the pair is refused at construction.
        *
        * When omitted, the workspace is auto-created at
-       * `.fsdev/workspaces/{scope}/{scopeId}/`, with a tenant segment for `run` and `session`.
+       * `<data root>/workspaces/{scope}/{scopeId}/`, with a tenant segment for `run` and `session`.
        */
       cwd?: string;
       /**
        * Scope for the auto-created workspace directory. Default: `"session"`.
        * Cannot be combined with `cwd`.
-       * - `"run"` — one workspace per request, shared with nothing
+       * - `"run"` — one workspace per request, shared with nothing, removed when
+       *   the request ends (a request that suspends keeps it for its resume)
        * - `"session"` — one workspace per session (isolated, ephemeral)
        * - `"user"` — shared across all sessions for a user
        * - `"org"` — shared across all sessions in an org
@@ -189,7 +191,7 @@ export type SandboxProvider =
        * Usage:
        * ```ts
        * import { Sandbox } from "@vercel/sandbox";
-       * createBashCapability({ provider: { type: "vercel", Sandbox } });
+       * createBashMixin({ provider: { type: "vercel", Sandbox } });
        * ```
        */
       Sandbox: VercelSandboxClassLike;
@@ -201,18 +203,6 @@ export type SandboxProvider =
       sandboxId?: string;
       /** Forwarded to `Sandbox.create()` when a new sandbox is provisioned. */
       createOptions?: unknown;
-    }
-  | {
-      type: "upstash";
-      /**
-       * The Upstash Box client instance. As with the Vercel provider, the
-       * consumer constructs the client (which knows its own auth/region)
-       * and passes it in. Structural typing — see `UpstashBoxClient` in
-       * `./adapters/upstash`.
-       */
-      client: UpstashBoxClientLike;
-      /** Reconnect to an existing box by ID. Omit to provision a fresh one. */
-      boxId?: string;
     }
   | {
       type: "just-bash";
@@ -286,19 +276,6 @@ export type SandboxProvider =
     }
   | { type: "custom"; sandbox: Sandbox };
 
-/**
- * Structural shape of the Upstash Box client — only the methods the adapter
- * calls. Same DI rationale as `VercelSandboxClassLike`. Re-exported from
- * `./adapters/upstash` as `UpstashBoxClient` for the public-facing name.
- */
-export interface UpstashBoxClientLike {
-  id: string;
-  exec(command: string): Promise<{ stdout: string; stderr: string; exitCode: number }>;
-  read(path: string): Promise<string>;
-  write(path: string, content: string): Promise<void>;
-  destroy(): Promise<void>;
-}
-
 // ---------------------------------------------------------------------------
 // Bash session state (singleton resource)
 // ---------------------------------------------------------------------------
@@ -351,6 +328,16 @@ export interface CreateBashToolOptions {
 
   /** Hook called after every bash command. Return a `CommandResult` to override the result. */
   onAfterCommand?: (cmd: string, result: CommandResult) => CommandResult | void;
+
+  /**
+   * Checks what a command printed for attempts to misuse the model that reads
+   * it (`utility.outsideTextCheck`), when the command runs `gh`, `curl` or
+   * `wget`: a guess, which a script or a saved file gets past. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
+
+  /** The calling block's `ctx`: what {@link outsideText} asks its model and tells the user through. Needed with it. */
+  ctx?: BlockContext;
 }
 
 // ---------------------------------------------------------------------------

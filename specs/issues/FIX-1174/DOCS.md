@@ -86,8 +86,8 @@ move *Quick start (SDK)* ahead of them so the file opens on the working example.
 
 Remove the experimental `claude --remote` dispatch path from `@flow-state-dev/claude-code/cli`.
 These exports are gone: `claudeRemoteDispatch`, `ClaudeRemoteDispatchOptions`,
-`claudeRemoteTasksSchema`, `CLAUDE_REMOTE_TASKS_KEY`, `createClaudeCliCapability`,
-`CreateClaudeCliCapabilityOptions`, `scriptPtyClaudeCliExec`, `resolvePtyClaudeCli`, `stripAnsi`,
+`claudeRemoteTasksSchema`, `CLAUDE_REMOTE_TASKS_KEY`, `createClaudeCliMixin`,
+`CreateClaudeCliMixinOptions`, `scriptPtyClaudeCliExec`, `resolvePtyClaudeCli`, `stripAnsi`,
 `parseRemoteDispatchOutput`, `ParsedRemoteDispatch`, `CLAUDE_CLI_REMOTE_SOURCE`,
 `claudeRemoteHandleSchema`, `ClaudeRemoteHandle`, `ClaudeCliNotFoundError` and
 `ClaudeRemoteDispatchError`. Handles already written to `claudeRemoteTasks` in session state are

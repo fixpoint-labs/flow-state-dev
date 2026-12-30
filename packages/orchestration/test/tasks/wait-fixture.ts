@@ -24,6 +24,7 @@ import {
 } from "../../src/tasks";
 import { arrivesAsNoticeAnswer, deliverHeldEnding, payOwedResumes, toolCallOf, waitOnTask } from "../../src/tasks/helpers/wait-on-task";
 import { taskSettledEntry, type TaskSettledInput } from "../../src";
+import { everyTask } from "../helpers";
 
 export const USER = "u_asker";
 export const SESSION = "s_conversation";
@@ -330,7 +331,7 @@ export function waitFlow(
     inputSchema: z.object({}).passthrough(),
     outputSchema: z.any(),
     execute: async (_input, ctx) =>
-      (await boardOf(ctx)).list().map((t) => ({
+      (await everyTask(await boardOf(ctx))).map((t) => ({
         id: t.id,
         status: t.status,
         wait: t.wait,

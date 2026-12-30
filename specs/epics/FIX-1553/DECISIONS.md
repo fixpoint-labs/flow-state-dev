@@ -28,7 +28,7 @@ flowchart TD
 | | |
 |---|---|
 | **Instead of** | FIX-1560 as its own direction spec and gate ahead of FIX-1554 · or a seventh proof issue |
-| **Because** | FIX-1560's four acceptance items (public API and capability contract, prefer-Jev plus adapters, the no-fallback and cascade-outside fences, a spec ready for FIX-1554) are exactly what FIX-1554's retained spec under `specs/issues/FIX-1554/` must contain before it can be built. Two specs for one surface means two gates and a chance to disagree. FIX-1556 already has to run every shipped surface together to teach it, so its goal is the assembled one |
+| **Because** | FIX-1560's four acceptance items (public API and mixin contract, prefer-Jev plus adapters, the no-fallback and cascade-outside fences, a spec ready for FIX-1554) are exactly what FIX-1554's retained spec under `specs/issues/FIX-1554/` must contain before it can be built. Two specs for one surface means two gates and a chance to disagree. FIX-1556 already has to run every shipped surface together to teach it, so its goal is the assembled one |
 | **Locks in** | FIX-1554's spec carries FIX-1560's acceptance list verbatim and cites it. FIX-1560 is closed as a duplicate of FIX-1554 when that spec opens. FIX-1556's goal grades all six legs ([ER-15](BUSINESS-RULES.md#the-proof)), including the two it does not teach. Collapse trigger: if FIX-1556 is cut, the proof becomes its own issue before wrap |
 
 **What would change my mind on the objective:** evidence that the popular providers' evaluation

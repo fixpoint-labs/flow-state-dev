@@ -5,6 +5,7 @@
  * which anyone may take the id. The events read then are the new request's,
  * so the replay must not hand them to the caller the old record admitted.
  */
+import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { MessageItem, RequestStreamEvent } from "@flow-state-dev/core/items";
 import { describe, expect, it } from "vitest";
 import { createInMemoryStores } from "../src/host";
@@ -29,6 +30,7 @@ function completedRecord(userId: string, incarnation: string): RequestRecord {
     actionName: "run",
     source: "http",
     userId,
+    orgId: DEFAULT_ORG_ID,
     sessionId: `sess_${userId}`,
     status: "completed",
     startedAtMs: 100,

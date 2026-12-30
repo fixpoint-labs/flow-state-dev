@@ -45,7 +45,7 @@ function change(options: {
       task: {
         id: options.taskId,
         goal: "do the thing",
-        status: options.status ?? "in_progress",
+        status: options.status ?? "running",
         ...(options.assignee !== undefined ? { assignee: options.assignee } : {}),
         ...(options.topic !== undefined ? { metadata: { topic: options.topic } } : {}),
       },
@@ -75,12 +75,11 @@ function meta(options: {
       status: options.status,
       counts: {
         total: options.total,
-        pending: 0,
-        in_progress: 0,
-        blocked: 0,
-        parked: 0,
-        completed: options.total,
-        errored: 0,
+        queued: 0,
+        running: 0,
+        waiting: 0,
+        done: options.total,
+        failed: 0,
         cancelled: 0,
       },
     },
@@ -145,7 +144,7 @@ describe("groupCollections — which snapshot of a task wins", () => {
       taskId: "task-a",
       assignee: "implement",
       topic: "FIX-1",
-      status: "in_progress",
+      status: "running",
     });
     const newer = change({
       requestId: "req_2",
@@ -153,13 +152,13 @@ describe("groupCollections — which snapshot of a task wins", () => {
       taskId: "task-a",
       assignee: "review",
       topic: "FIX-2",
-      status: "completed",
+      status: "done",
     });
 
     const [collection] = groupCollections([newer, older]);
 
     expect(collection?.tasks).toHaveLength(1);
-    expect(collection?.tasks[0]?.task.status).toBe("completed");
+    expect(collection?.tasks[0]?.task.status).toBe("done");
     expect(collection?.tasks[0]?.task.assignee).toBe("review");
     expect(collection?.tasks[0]?.task.metadata?.["topic"]).toBe("FIX-2");
   });
@@ -168,8 +167,8 @@ describe("groupCollections — which snapshot of a task wins", () => {
     // The `×N` ribbon counts activity, not survivors — reordering the winner
     // must not quietly turn two changes into one.
     const [collection] = groupCollections([
-      change({ requestId: "req_2", ts: 2_000, taskId: "task-a", status: "completed" }),
-      change({ requestId: "req_1", ts: 1_000, taskId: "task-a", status: "in_progress" }),
+      change({ requestId: "req_2", ts: 2_000, taskId: "task-a", status: "done" }),
+      change({ requestId: "req_1", ts: 1_000, taskId: "task-a", status: "running" }),
     ]);
 
     expect(collection?.tasks[0]?.changeCount).toBe(2);
@@ -179,11 +178,11 @@ describe("groupCollections — which snapshot of a task wins", () => {
     // Within one request the items are already in sequence order, so equal
     // timestamps must not reorder them — the later one walked past still wins.
     const [collection] = groupCollections([
-      change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "in_progress" }),
-      change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "completed" }),
+      change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "running" }),
+      change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "done" }),
     ]);
 
-    expect(collection?.tasks[0]?.task.status).toBe("completed");
+    expect(collection?.tasks[0]?.task.status).toBe("done");
   });
 });
 
@@ -214,8 +213,8 @@ describe("flattenTaskItems — the two axes a tie can fall on", () => {
       {
         startedAt: 1_000,
         items: [
-          change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "in_progress" }),
-          change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "completed" }),
+          change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "running" }),
+          change({ requestId: "req_1", ts: 5_000, taskId: "task-a", status: "done" }),
         ],
       },
     ]);
@@ -224,7 +223,7 @@ describe("flattenTaskItems — the two axes a tie can fall on", () => {
     const statusOf = (item: TaskStreamItem) =>
       item.type === "data" ? (item.value.task as { status: string }).status : item.type;
     expect(items.map(statusOf)).toEqual(
-      ["in_progress", "completed"]
+      ["running", "done"]
     );
   });
 
@@ -258,7 +257,7 @@ describe("the two folds composed — a tie across requests", () => {
               ts: 5_000,
               taskId: "task-a",
               assignee: "review",
-              status: "completed",
+              status: "done",
             }),
           ],
         },
@@ -270,14 +269,14 @@ describe("the two folds composed — a tie across requests", () => {
               ts: 5_000,
               taskId: "task-a",
               assignee: "implement",
-              status: "in_progress",
+              status: "running",
             }),
           ],
         },
       ])
     );
 
-    expect(collection?.tasks[0]?.task.status).toBe("completed");
+    expect(collection?.tasks[0]?.task.status).toBe("done");
     expect(collection?.tasks[0]?.task.assignee).toBe("review");
   });
 });
@@ -287,7 +286,7 @@ describe("the two folds composed — a tie across requests", () => {
 describe("waitPrompt — the task's own hold", () => {
   const answeredFirst = (kind: string) => ({
     id: "t",
-    status: "in_progress",
+    status: "waiting",
     holds: [
       { id: "q1", source: { kind }, ask: { kind: "question", prompt: "Which region?" } },
       { id: "q2", source: { kind }, ask: { kind: "question", prompt: "Ship it?" } },
@@ -304,7 +303,7 @@ describe("waitPrompt — the task's own hold", () => {
   });
 
   it("shows a run's stop while it is on the task, whatever answers name", () => {
-    const task = { id: "t", status: "in_progress", holds: [{ id: "susp_1", source: { kind: "suspension" }, ask: { kind: "review", prompt: "Which branch?" } }], steers: [{ id: "s1", answers: "susp_1" }] };
+    const task = { id: "t", status: "waiting", holds: [{ id: "susp_1", source: { kind: "suspension" }, ask: { kind: "review", prompt: "Which branch?" } }], steers: [{ id: "s1", answers: "susp_1" }] };
     expect(waitPrompt(task as never)).toBe("Which branch?");
   });
 });

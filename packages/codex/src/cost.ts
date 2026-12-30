@@ -18,20 +18,15 @@
  * `basis` is therefore always `"estimated"`: a report can never show a
  * precision the harness never gave.
  */
-import { findModelEntry, modelPricingEstimator } from "@flow-state-dev/core";
-import type { HarnessRunCost } from "@flow-state-dev/core/harness";
+import { estimateHarnessCost, type HarnessRunCost } from "@flow-state-dev/core/harness";
 import type { CodexRunUsage } from "./types";
 
 /**
  * Price one run's usage, or return `null`.
  *
- * The presence decision and the arithmetic are deliberately split.
- * `modelPricingEstimator().estimate()` returns **0** for a model it cannot
- * price — the exact opposite of decision 3's "absent, never zero" — so
- * `findModelEntry` is asked first whether a priced row exists at all, and the
- * estimator is only used once the answer is yes. Reimplementing the arithmetic
- * here instead would fork the cache-rate fallback away from every other caller
- * of the table.
+ * Core's `estimateHarnessCost` makes the presence decision ("absent, never
+ * zero") and does the arithmetic from the one model table, so the cache-rate
+ * fallback is never forked away from every other caller of it.
  *
  * The mapping into the estimator's vocabulary is where Codex's usage semantics
  * live: `input_tokens` INCLUDES the cached ones, so the regular prompt is the
@@ -44,19 +39,16 @@ export function estimateCodexCost(
   usage: CodexRunUsage | null,
   model: string | undefined,
 ): HarnessRunCost | null {
-  if (usage === null || model === undefined || model === "") return null;
-  const entry = findModelEntry(model);
-  if (entry?.pricing === undefined) return null;
-
-  const usd = modelPricingEstimator().estimate(
-    {
-      prompt: usage.inputTokens,
-      completion: usage.outputTokens,
-      total: usage.inputTokens + usage.outputTokens,
-      cacheReadTokens: usage.cachedInputTokens,
-      cacheCreationTokens: 0,
-    },
+  return estimateHarnessCost(
+    usage === null
+      ? null
+      : {
+          prompt: usage.inputTokens,
+          completion: usage.outputTokens,
+          total: usage.inputTokens + usage.outputTokens,
+          cacheReadTokens: usage.cachedInputTokens,
+          cacheCreationTokens: 0,
+        },
     model,
   );
-  return { usd, basis: "estimated" };
 }

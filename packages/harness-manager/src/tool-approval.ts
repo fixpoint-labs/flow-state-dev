@@ -1,34 +1,20 @@
-// FIX-2389.
 /**
  * A coding run's tool calls, approved by a person.
  *
  * With `approveTools` on, a manager hands its harness an `onToolApproval`
- * feed. A call the harness hasn't pre-allowed comes to it; one a grant of
- * this run covers is allowed, and any other is **held**: the run stops with
- * the call unrun, waits as its suspension (`suspendForUser({ kind:
- * "approval" })`, which the claim gate mirrors as the task's hold and the
- * Inbox lists), and resumes the same coding session after the answer. The
- * model asks for the call again there, and the answer's grant lets it pass.
+ * feed. A call a grant of this run covers is allowed; any other is **held**:
+ * the run stops with the call unrun, waits as `suspendForUser({ kind:
+ * "approval" })` (the task's hold, listed in the Inbox), and resumes the same
+ * coding session after the answer, where the grant lets the call pass.
  *
- * These are the pieces of that wait that are not the manager's own loop, so a
- * flow other than the manager (a session flow) composes the same ones:
- *
- * - (the feed's types, `HarnessToolApprovalHook` and its request and
- *   decision, are core's: `@flow-state-dev/core/harness`);
- * - what a held call is ({@link heldToolCallOf}) and the decision that holds
- *   it ({@link heldToolDecision});
- * - the grant rule ({@link grantMatches}): the same tool on the same file
- *   or command, or with the same arguments for any other call;
- * - the stop a held call waits on ({@link toolApprovalStop}), and what its
- *   answer means for the run ({@link toolApprovalOutcome}).
- *
- * The feed's types live here rather than in core's harness contract, because
- * the epic's ER-1 keeps new harness nouns out of core.
+ * These are the pieces of that wait outside the manager's own loop, so a
+ * session flow composes the same ones. The feed's types are core's
+ * (`@flow-state-dev/core/harness`); the nouns around them live here, out of core.
  */
 import type { ApprovalAnswer, SuspendForUserOptions } from "@flow-state-dev/core/types";
 import type { HarnessToolApprovalDecision, HarnessToolApprovalHook, HarnessToolApprovalRequest } from "@flow-state-dev/core/harness";
 import { z } from "zod";
-import { toolCallDetail } from "./progress-note";
+import { toolCallDetail } from "@flow-state-dev/orchestration/internal";
 
 /** A call held for a person, as its stop names it and a grant matches it. */
 export const heldToolCallSchema = z.object({
@@ -66,6 +52,30 @@ export const toolApprovalStateSchema = z.object({
   grants: z.array(toolGrantSchema).default([]),
   steps: z.number().int().default(0),
 });
+
+/**
+ * What a harness step stopped for a held call hands on in place of its
+ * handle: the call, and the `once` grants the step spent. Kept in the
+ * request's log, so a replay on another host reads the same call.
+ */
+const heldStopSchema = z.object({
+  // Marks a value `heldStopFrom` built, so a harness handle that happens to carry the same field names doesn't parse.
+  stop: z.literal("held-for-approval"),
+  heldForApproval: heldToolCallSchema,
+  spentGrants: z.array(z.number().int()),
+});
+export type HeldStop = z.infer<typeof heldStopSchema>;
+
+/** The held stop a step's output is, or `undefined` for any other output (a handle, a stop for a steer). */
+export function heldStopOf(value: unknown): HeldStop | undefined {
+  const parsed = heldStopSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** The held stop a harness step hands on for `held`, with the `once` grants it spent. */
+export function heldStopFrom(held: HeldStop["heldForApproval"], spent: ReadonlySet<number> | undefined): HeldStop {
+  return { stop: "held-for-approval", heldForApproval: held, spentGrants: [...(spent ?? [])] };
+}
 
 /** The data a yes sends for *Allow for this run*. A plain yes sends none. */
 export const toolApprovalYesSchema = z.object({ scope: z.literal("run").optional() }).strict();

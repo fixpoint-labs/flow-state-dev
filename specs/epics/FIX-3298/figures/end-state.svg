@@ -1,0 +1,115 @@
+<svg viewBox="0 0 940 556" role="img" aria-label="What is in the box. In the box, this epic: three verbs, tell, task and ask, where tell wants no reply, FIX-3299; one ask with two tools, askUser to a person with a task or with none, and askSession to a worker on the pair&#x27;s message board, FIX-3300; one waiting status beside the holds that say why, FIX-3301; parent and the tree, with your own steps as tasks for self, FIX-3302; the board declared once with three entry points, FIX-3303; open tasks load and finished ones page in, FIX-3306; message boards, one per pair and read from each side, FIX-3318. Composed in, already on main: taskBoard and ctx.fns from FIX-2946, ctx.suspendForUser, the wait gate and task holds, task sessions and derived worker sessions, followUpOf and coordinator routing, and FIX-2947&#x27;s approved depth and top, and the message log with its server-set sender. Removed: holdTaskForUser and filing questions, the suspendForUser tool, sendMessage and its reply, held and keptOpenBy, filedByTask with its two markers and the plan ledger, and defineSessionBoard with its spreads. Below a fence, not built here: lifecycles and verdicts, FIX-3307; shared workspaces, FIX-2659 and FIX-2929; workgroups, FIX-3311, as N-member message boards; a migration, since stored tasks are abandoned."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="556"/>
+  <g id="in-the-box">
+    <rect class="inbox" x="16" y="16" width="596" height="386" rx="7"/>
+    <text class="t-tag c-code" x="32" y="38">IN THE BOX · THIS EPIC</text>
+    <rect class="cell" x="32" y="52" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="74">Tell, task, ask</text>
+    <text class="t-s" x="46" y="91">sendMessage becomes tell, no reply</text>
+    <text class="t-s" x="46" y="106">FIX-3299</text>
+    <rect class="cell" x="322" y="52" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="74">askUser and askSession</text>
+    <text class="t-s" x="336" y="91">a person; a worker, on its message board</text>
+    <text class="t-s" x="336" y="106">FIX-3300</text>
+    <rect class="cell" x="32" y="138" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="160">One waiting status</text>
+    <text class="t-s" x="46" y="177">beside the holds that say why</text>
+    <text class="t-s" x="46" y="192">FIX-3301</text>
+    <rect class="cell" x="322" y="138" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="160">parent, and the tree</text>
+    <text class="t-s" x="336" y="177">your own steps are tasks for self</text>
+    <text class="t-s" x="336" y="192">FIX-3302</text>
+    <rect class="cell" x="32" y="224" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="246">The task board, declared once</text>
+    <text class="t-s" x="46" y="263">and three entry points</text>
+    <text class="t-s" x="46" y="278">FIX-3303</text>
+    <rect class="cell" x="322" y="224" width="274" height="74" rx="5"/>
+    <text class="t-b" x="336" y="246">Open tasks load</text>
+    <text class="t-s" x="336" y="263">finished ones page in</text>
+    <text class="t-s" x="336" y="278">FIX-3306</text>
+    <rect class="cell" x="32" y="310" width="274" height="74" rx="5"/>
+    <text class="t-b" x="46" y="332">Message boards</text>
+    <text class="t-s" x="46" y="349">one per pair, read from each side</text>
+    <text class="t-s" x="46" y="364">FIX-3318</text>
+  </g>
+  <g id="composed-in">
+    <rect class="from" x="628" y="16" width="296" height="172" rx="7"/>
+    <text class="t-tag c-pro" x="644" y="38">COMPOSED IN · ALREADY ON MAIN</text>
+    <text class="t-b" x="644" y="60">· taskBoard and ctx.fns, FIX-2946</text>
+    <text class="t-b" x="644" y="82">· suspendForUser, wait gate, holds</text>
+    <text class="t-b" x="644" y="104">· task and derived worker sessions</text>
+    <text class="t-b" x="644" y="126">· followUpOf and coordinator routing</text>
+    <text class="t-b" x="644" y="148">· FIX-2947&#x27;s depth and top, approved</text>
+    <text class="t-b" x="644" y="170">· the message log, server-stamped</text>
+  </g>
+  <g id="removed">
+    <rect class="opt" x="628" y="202" width="296" height="136" rx="7"/>
+    <text class="t-tag c-gone" x="644" y="224">REMOVED</text>
+    <text class="t-s" x="644" y="244">holdTaskForUser, filing questions</text>
+    <text class="t-s" x="644" y="263">the suspendForUser tool, sendMessage</text>
+    <text class="t-s" x="644" y="282">held, keptOpenBy</text>
+    <text class="t-s" x="644" y="301">filedByTask, two markers, plan ledger</text>
+    <text class="t-s" x="644" y="320">defineSessionBoard and its spreads</text>
+  </g>
+  <g id="fence">
+    <line class="fence" x1="16" y1="426" x2="924" y2="426"/>
+    <text class="t-tag c-gone" x="32" y="448">NOT BUILT HERE</text>
+  </g>
+  <g id="not-built">
+    <rect class="lost" x="16" y="462" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="30" y="490">Lifecycles and verdicts</text>
+    <text class="t-s" x="30" y="510">FIX-3307</text>
+    <rect class="lost" x="245" y="462" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="259" y="490">Shared workspaces</text>
+    <text class="t-s" x="259" y="510">FIX-2659, FIX-2929</text>
+    <rect class="lost" x="474" y="462" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="488" y="490">Workgroups</text>
+    <text class="t-s" x="488" y="510">FIX-3311; N-member message boards</text>
+    <rect class="lost" x="703" y="462" width="216" height="72" rx="5"/>
+    <text class="t-b c-lost" x="717" y="490">A migration</text>
+    <text class="t-s" x="717" y="510">stored tasks abandoned</text>
+  </g>
+</svg>

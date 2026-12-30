@@ -19,8 +19,8 @@ import { setTaskChainLimit } from "./chain-limit";
 import { setMessageLimits, type MessageLimits } from "../messages/message-limits";
 import { messageReceivedProblem } from "../messages/message-received-entry";
 import { sendWithoutPassProblem } from "../messages/delivery";
-import { checkDeclaredRoutines, defineRoutineActions, seedDeclaredRoutines, type RoutinesOptions } from "../routines/routines";
-import { setRoutineSeed, setRoutinesReach } from "../routines/routines-options";
+import { checkDeclaredRoutines, defineRoutineActions, type RoutinesOptions } from "../routines/routines";
+import { setRoutinesReach } from "../routines/routines-options";
 import { assertPollCadence } from "../subscriptions/poll";
 import { defineScheduledWork } from "../schedules/scheduled-work";
 import type { WorkerInstallation } from "./installation";
@@ -33,7 +33,7 @@ import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
  * Whether `flow` runs this installation's workers: it declares the
  * installation's session, whose create check names the session's worker.
  */
-export function runsWorkersOf(flow: { readonly session?: unknown }, installation: WorkerInstallation): boolean {
+function runsWorkersOf(flow: { readonly session?: unknown }, installation: WorkerInstallation): boolean {
   return (flow.session as { createCheck?: unknown } | undefined)?.createCheck === installation.createCheck;
 }
 
@@ -47,9 +47,12 @@ export interface HireWorkforceOptions {
    */
   taskChainLimit?: number;
   /**
-   * The limits on worker messages (`sendMessage`): `budget`, the most
+   * The limits on worker messages (`tell`): `budget`, the most
    * messages a chain of workers passes with no user's turn between them
-   * (6 when omitted), and `perTurn`, the most one turn sends (3 when omitted).
+   * (60 when omitted), `perTurn`, the most one turn sends (3 when omitted),
+   * `check.model`, the model the loop check that pauses a circling chain
+   * runs on (`intent/utility` when omitted), and `resolveSession`, the session
+   * id a `{ session }` target names (the id as given when omitted).
    */
   messages?: MessageLimits;
   /**
@@ -103,10 +106,10 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   if (poll !== undefined && poll.index === options.routines?.index) {
     throw new Error("hireWorkforce: routines.poll.index is routines.index. Give polling a schedule index of its own: one index ticks one flow.");
   }
-  // The routines capability a worker flow uses, and the service flow's polling, read these from here.
+  // The routines mixin a worker flow uses, the service flow's polling,
+  // and the seed every worker request ends with (Workforce's `requestFinished`
+  // fill, `../routines/seed-fill`), read these from here.
   setRoutinesReach(installation, options.routines ?? {});
-  // FIX-2624: every worker request seeds the app's declared routines for its user, as a roster request does.
-  setRoutineSeed(installation, (ctx) => seedDeclaredRoutines(ctx, installation, options.routines ?? {}));
   checkWorkerFlows(installation.workerFlows());
   checkDeclaredRoutines(options.routines?.declared ?? []);
   const copies: FlowInstance[] = [];
@@ -121,7 +124,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
       `hireWorkforce: worker flow${unbound.length === 1 ? "" : "s"} ${unbound.map((flowName) => `"${flowName}"`).join(", ")} ` +
         `${unbound.length === 1 ? "doesn't" : "don't"} declare this installation's session, so ${unbound.length === 1 ? "its" : "their"} ` +
         `sessions would run no checked worker. Declare \`session: installation.session()\` on each, and load the worker ` +
-        `with \`installation.resolveWorker\` on every turn (the flow's \`request.onStarted\` runs on a resumed one too).`
+        `with \`installation.resolveWorker\` on every turn (the flow's \`request.hooks.requestStarted\` runs on a resumed one too).`
     );
   }
   // Every worker on an installation can be messaged, so every worker flow
@@ -160,7 +163,7 @@ function hire(installation: WorkerInstallation, options: HireWorkforceOptions): 
   return copies;
 }
 
-/** Give up `installation`'s claim on each of its flows' `work` doors, which its flows' resolution made. */
+/** Give up `installation`'s claim on each of its flows' `onTaskReceived` doors, which its flows' resolution made. */
 function unregisterInstallationDoors(installation: WorkerInstallation): void {
   const source = taskInputSourceOf(installation);
   if (source === undefined) return;

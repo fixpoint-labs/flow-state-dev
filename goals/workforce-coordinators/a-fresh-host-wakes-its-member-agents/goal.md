@@ -2,13 +2,13 @@
 
 **Issue:** FIX-1602 (VG of the spec's PLAN; feeds the epic FIX-1592's closure, FIX-1601). Converted by FIX-1792 (BR-9): the mailbox is a coordinator's worker file now.
 
-**Outcome:** An app with none of kitchen-sink's code hands each post in a person's conversation with a coordinator to every agent delegate once, and a delegate's answer wakes nobody, by declaring the coordinator in a `WORKER.md` (`flow: coordinator`, `routing: everyone`) and registering Workforce's `coordinator` flow. Kitchen-sink runs on that same flow.
+**Outcome:** An app with none of Testbed's code hands each post in a person's conversation with a coordinator to every agent delegate once, and a delegate's answer wakes nobody, by declaring the coordinator in a `WORKER.md` (`flow: coordinator`, `routing: everyone`) and registering Workforce's `coordinator` flow. Testbed runs on that same flow.
 
 **Converted (FIX-1792).** The folder name is kept so its verdict history stays in one place. Until FIX-1792 this read a `MAILBOX.md` whose post woke each agent member through the mailbox's member wake in the mailbox's notify slot. The mailbox is a coordinator now: `members:` became `delegates:`, and a file with no `routing:` line got `routing: everyone`, which is what its mailbox did. The **seat-post** leg (a member's own post wakes nobody) has no door to post through on a coordinator; its outcome, that what a worker says wakes nobody, is now **quiet** (a delegate's answer wakes nobody), and its control flips the setting that holds it.
 
 **Input:** `fixtures/workforce/`: one team, two agent workers (no `flow:`), one worker of the app's own `note` flow (only a public action, no delegated-post entry), and one coordinator naming all three as delegates. `host.mts` is the app: the tree, the published packages, and the `coordinator` flow registered with the built-in `agent` as the flow its delegates take posts on. Held-out: who is an agent delegate is read off the tree (a worker with no `flow:`), never hardcoded, and each run's posts carry fresh tokens.
 
-**Signal:** the host served in-process on in-memory stores and a scripted model. The person opens a conversation with the coordinator the way a page does (a session on `coordinator` naming it) and posts twice through its public `run` action. Everything graded is read back through the host's own router, the routes a page reads: the conversation's items, and each worker's conversations, dispatch runs included.
+**Signal:** The host runs in-process twice, once in memory and once on a fresh SQLite database, with the same scripted model. The person opens a conversation with the coordinator through its public API and posts twice. The check grades the conversation's items and each worker's conversations, including dispatch runs, through the host's router.
 
 - **import**: `defineCoordinatorFlow` resolves from `@flow-state-dev/workforce`. Checked first; the rest needs it.
 - **woken**: each agent delegate holds exactly one conversation under the person's, and in it each post is heard in exactly one `user` turn with an `assistant` reply right under it.
@@ -16,13 +16,13 @@
 - **quiet**: no worker's conversation holds a delegate's answer as a turn it heard.
 - **other**: the `note` delegate holds no conversation.
 - **org**: the person's conversation and every delegate conversation under it carry the org the host names in `resolvePrincipal`, not the development default (FIX-1792 BR-25). Read from the host's session store, since the router scopes what it lists to the caller's org and could not show a session that landed in another.
-- **source**: `host.mts` imports only `@flow-state-dev/*`, calls `defineCoordinatorFlow`, and builds no `dispatcher`, `keyedRouter` or `router`; the tree's coordinator routes to `everyone`. Kitchen-sink's `workforce/hire.ts` calls `defineCoordinatorFlow` and builds none of the three, and its `WORKER_ASKS` has no `wake` column.
+- **source**: `host.mts` imports only `@flow-state-dev/*`, calls `defineCoordinatorFlow`, and builds no `dispatcher`, `keyedRouter` or `router`; the tree's coordinator routes to `everyone`. Testbed's `workforce/hire.ts` calls `defineCoordinatorFlow` and builds none of the three, and its `WORKER_ASKS` has no `wake` column.
 
-**Anti-game:** no assertion on the router's output, a dispatch handle, a routing record, or a unit test. Only what each worker's own conversation kept and what the person's conversation holds count, read through the routes, and only this run's tokens. The wait before grading polls until every request has settled and then gives a wrongly woken worker 1.5s to run; none of it is graded. Kitchen-sink's runtime half is not re-proved here: `kitchen-sink-talk`'s goals are re-run on the converted app.
+**Anti-game:** no assertion on the router's output, a dispatch handle, a routing record, or a unit test. Only what each worker's own conversation kept and what the person's conversation holds count, read through the routes, and only this run's tokens. The wait before grading polls until every request has settled and then gives a wrongly woken worker 1.5s to run; none of it is graded. Testbed's runtime half is not re-proved here: `testbed-talk`'s goals are re-run on the converted app.
 
 **Model:** n/a. The built-in agent flow answers from a scripted model (`@flow-state-dev/testing`), keyless (epic FIX-1592 D3). The goal is who ran, not what they said.
 
-**Run:** `pnpm --dir goals exec tsx workforce-coordinators/a-fresh-host-wakes-its-member-agents/run.mts`
+**Run:** `pnpm --dir goals exec tsx workforce-coordinators/a-fresh-host-wakes-its-member-agents/run.mts`. Set `GOAL_STORE=memory` or `GOAL_STORE=sqlite` to run one backend.
 
 **Controls:** on the same command. Each is applied by the check around the host, never inside the package.
 
@@ -31,7 +31,7 @@
 
 - `GOAL_CONTROL=no-org`: the host's `resolvePrincipal` left out, so nothing names its org. Must FAIL at **org** (every session carries `__fsd_default_org__`), and at nothing else.
 
-The **import** and **source** legs have no control: a checkout without the export fails **import**, and kitchen-sink's pre-conversion `workforce/hire.ts` fails **source**. Both were produced and are logged below.
+The **import** and **source** legs have no control: a checkout without the export fails **import**, and testbed's pre-conversion `workforce/hire.ts` fails **source**. Both were produced and are logged below.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -60,3 +60,5 @@ The **import** and **source** legs have no control: a checkout without the expor
 | 2026-11-13 | claude/fix-2627-impl-e-b1 | n/a | FAIL (control `no-wake`, expected) | On the kit (the agent registered with no task entry and as a manager only, which the kit's hire takes): **woken** and **answers**, nothing else. |
 | 2026-11-13 | claude/fix-2627-impl-e-b1 | n/a | FAIL (control `answers-go-on`, expected) | On the kit (a copy of the tree with the coordinator's file saying `rounds: 1`): **answers** and **quiet**. |
 | 2026-11-13 | claude/fix-2627-impl-e-b1 | n/a | FAIL (control `no-org`, expected) | On the kit: **org**, every session on `__fsd_default_org__`. |
+| 2026-11-27 | working tree on 946929308 | scripted | PASS | Both in-memory and SQLite runs delivered both posts once to each agent, kept the named replies, and left the non-delegate idle. |
+| 2026-11-27 | working tree on 946929308 | scripted | FAIL (expected) | `no-wake` failed only **woken** and **answers** on both backends. |

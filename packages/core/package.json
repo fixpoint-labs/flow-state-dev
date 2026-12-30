@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/core",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "Isomorphic builders, type contracts, and item taxonomy for the flow-state-dev block framework.",
   "keywords": [
     "ai",
@@ -52,6 +52,10 @@
       "types": "./dist/attachments.d.ts",
       "default": "./src/attachments.ts"
     },
+    "./flow-state-dir": {
+      "types": "./dist/flow-state-dir.d.ts",
+      "default": "./src/flow-state-dir.ts"
+    },
     "./prompt": {
       "types": "./dist/prompt/index.d.ts",
       "default": "./src/prompt/index.ts"
@@ -64,13 +68,17 @@
       "types": "./dist/models/index.d.ts",
       "default": "./src/models/index.ts"
     },
-    "./capability": {
-      "types": "./dist/capability/index.d.ts",
-      "default": "./src/capability/index.ts"
+    "./mixin": {
+      "types": "./dist/mixin/index.d.ts",
+      "default": "./src/mixin/index.ts"
     },
     "./graph": {
       "types": "./dist/graph/index.d.ts",
       "default": "./src/graph/index.ts"
+    },
+    "./hooks": {
+      "types": "./dist/hooks/index.d.ts",
+      "default": "./src/hooks/index.ts"
     },
     "./helpers": {
       "types": "./dist/helpers/index.d.ts",
@@ -131,6 +139,10 @@
         "types": "./dist/attachments.d.ts",
         "default": "./dist/attachments.js"
       },
+      "./flow-state-dir": {
+        "types": "./dist/flow-state-dir.d.ts",
+        "default": "./dist/flow-state-dir.js"
+      },
       "./prompt": {
         "types": "./dist/prompt/index.d.ts",
         "default": "./dist/prompt/index.js"
@@ -143,13 +155,17 @@
         "types": "./dist/models/index.d.ts",
         "default": "./dist/models/index.js"
       },
-      "./capability": {
-        "types": "./dist/capability/index.d.ts",
-        "default": "./dist/capability/index.js"
+      "./mixin": {
+        "types": "./dist/mixin/index.d.ts",
+        "default": "./dist/mixin/index.js"
       },
       "./graph": {
         "types": "./dist/graph/index.d.ts",
         "default": "./dist/graph/index.js"
+      },
+      "./hooks": {
+        "types": "./dist/hooks/index.d.ts",
+        "default": "./dist/hooks/index.js"
       },
       "./helpers": {
         "types": "./dist/helpers/index.d.ts",
@@ -182,8 +198,10 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@ai-sdk/gateway": "^4.0.177",
     "@flow-state-dev/contracts": "workspace:*",
-    "ai": "^7.0.133",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "ai": "^7.1.16",
     "cron-parser": "^5.5.0",
     "gray-matter": "^4.0.3",
     "jsonrepair": "^3.14.0",
@@ -201,8 +219,8 @@
     }
   },
   "devDependencies": {
-    "@ai-sdk/openai": "^4.0.75",
-    "@ai-sdk/typesafe-ai": "^3.0.6",
+    "@ai-sdk/openai": "^4.0.142",
+    "@ai-sdk/typesafe-ai": "^3.0.57",
     "@types/node": "^22.0.0",
     "@types/picomatch": "^3.0.1"
   },

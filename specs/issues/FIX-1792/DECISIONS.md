@@ -44,13 +44,13 @@ other 18.
 
 **With the task tools** means the worker's turn has orchestration's eight task tools (`addTask`,
 `assignTask`, `completeTask`, `failTask`, `blockTask`, `cancelTask`, `updateTask`, `listTasks`),
-from `createTaskToolsCapability(resolver, roster)` with the session's board as the resolver and
+from `createTaskToolsMixin(resolver, roster)` with the session's board as the resolver and
 the delegates that can take a task as the roster. A worker has them when at least one of its
 `delegates:` can take a task, as an `agent` worker does through the task entry
 ([FIX-1794 S6](../FIX-1794/PLAN.md#surfaces)); no line in its file grants them, and there is no
 `filing:` key (product owner, 2026-10-07). A routing coordinator whose delegates only take posts
 has none. The built-in `agent` and coordinator flows carry them through FIX-1802's wiring of the
-existing task tools. The EM's `em` flow composes the capability on its generator block and spreads
+existing task tools. The EM's `em` flow composes the mixin on its generator block and spreads
 `taskToolActions(<board id>, resolver, roster)` into its `actions` (the EM keeps `flow: em`). So each converted coordinator
 whose delegates are agents has them, board or not, kitchen-sink's help desk included; so do the
 chief of staff, the members that filed on a mailbox's board when a post reached it
@@ -64,7 +64,7 @@ on its own session's board. No coordinator files for a member, and no coordinato
 | | |
 |---|---|
 | **Answered** | Approved by the product owner (2026-10-07), and widened: no backwards support of any kind while there are no consumers |
-| **Instead of** | Leaving it in the store, unread, with refusals that name each old file and key and an upgrade page that says to finish or re-file tasks first (this spec's draft) · moving each pending row onto the converted coordinator's conversation at first boot · stopping the boot until the store is reset, as the channel rename did ([FIX-1748 D1](../FIX-1748/DECISIONS.md#d1)) |
+| **Instead of** | Leaving it in the store, unread, with refusals that name each old file and key and an upgrade page that says to finish or re-file tasks first (this spec's draft) · moving each pending row onto the converted coordinator's conversation at first boot · stopping the boot until the store is reset, as the channel rename did ([FIX-1748 D1](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1748/DECISIONS.md#d1)) |
 | **Because** | Nobody outside this repo runs a mailbox yet. Every file is in the repo and converted here, so an old file could only exist by mistake, and the conversion deletes them. Every path kept for old files or data (a refusal, a dual-read, an upgrade page, a pinned old store) is code to build, test and remove later for a reader who doesn't exist. Moving rows would also have to pick a user for an org row, the leak the epic closes |
 | **Locks in** | No code reads, moves, migrates or refuses an old `MAILBOX.md`, a `flows/mailboxes/` folder, a `boards:` line, a `workstreams` write, the `mailboxes` discovery domain, or a store's mailbox sessions, board rows, claims and inventory rows. No upgrade page. Pending tasks on an old board don't carry over |
 
@@ -125,8 +125,8 @@ on.
 - **The task tools come from a worker's delegates** (product owner, 2026-10-07). A worker has
   orchestration's eight task tools when at least one of its `delegates:` can take a task; there is
   no `filing:` key, and nothing else grants them. They are the existing
-  `createTaskToolsCapability(resolver, roster)` and, for an app's own actions,
-  `taskToolActions(<board id>, resolver, roster)`, both in `packages/orchestration/src/skills/task-tools-capability.ts`;
+  `createTaskToolsMixin(resolver, roster)` and, for an app's own actions,
+  `taskToolActions(<board id>, resolver, roster)`, both in `packages/orchestration/src/skills/task-tools-mixin.ts`;
   FIX-1802's wiring of the existing task tools puts them on worker flows. `mailboxBoardTaskTools`,
   the mailbox's wrapper over them, is retired here. [The table](#the-table) names who has them.
   A converted coordinator with no board still has them when its delegates take tasks; the two
@@ -197,14 +197,14 @@ on.
   feature was removed. The DevTeam's feature is a Storefront workstream again, led by the EM, which
   files its own tasks; members that filed file themselves; `rounds:` and the `Escalate:` line went.
 - **Aligned with FIX-1802** (2026-10-07) — took its pinned names. Every worker that files is
-  granted, coordinators included, through `createTaskFilingCapability()`, and lists who it files
+  granted, coordinators included, through `createTaskFilingMixin()`, and lists who it files
   for in `delegates:`. D1 moved to decided, not asked, so D2 is the one sign-off item.
 - **Sign-off** (product owner, 2026-10-07) — D2 approved and widened: no backwards support of any
   kind while there are no consumers. The refusals, the upgrade page, the pinned old store and the
   goal check's refusal and old-store legs went; P4a collapsed into the removal, now P4; the
   pre-rename refusal went by the same rule; BP-030 recorded as not applying. No `filing:` key: a
   worker has the task tools when one of its delegates can take a task, and the tools are
-  orchestration's existing eight, `createTaskToolsCapability(resolver, roster)` and
+  orchestration's existing eight, `createTaskToolsMixin(resolver, roster)` and
   `taskToolActions(<board id>, resolver, roster)`.
 - **Amended after merge (cross-spec alignment, 2026-10-07)** — reading the epic's child specs
   against each other ([epic](../../epics/FIX-1786/DECISIONS.md#how-it-got-here)): the seed opens

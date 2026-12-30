@@ -16,7 +16,7 @@
  */
 import {
   boolean,
-  defineCapability,
+  defineMixin,
   choice,
   DEFAULT_ORG_ID,
   defineFacetedCollection,
@@ -784,19 +784,19 @@ describe("wiring", () => {
     expect(() => flowWithForeignUnderName(foreign, triageOn(model))).toThrow(/Resource collision/);
   });
 
-  it("BR-27: a resource the evaluator gets from a static capability is carried too", async () => {
+  it("BR-27: a resource the evaluator gets from a static mixin is carried too", async () => {
     const glossary = defineResourceCollection({
       pattern: "glossary/*",
       scope: "user",
       stateSchema: z.object({ term: z.string() }),
     });
-    const glossaryCap = defineCapability({ name: "glossary", resources: { glossary } });
+    const glossaryMixin = defineMixin({ name: "glossary", resources: { glossary } });
     const model = scriptedModel(() => ({ answers: BILLING_OPEN }));
     const triage = evaluator({
       name: "ticket-facets",
       model,
       questions,
-      uses: [glossaryCap],
+      uses: [glossaryMixin],
       state: async (body: string, ctx) => {
         await (ctx.resources as unknown as { glossary: ResourceCollectionRef }).glossary.list();
         return body;

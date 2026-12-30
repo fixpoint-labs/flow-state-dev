@@ -14,6 +14,7 @@ import type { SuspensionItem } from "@flow-state-dev/core/items";
 import { FlowProvider, SuspensionResolverProvider } from "@flow-state-dev/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Approval } from "../../registry/components/approval";
+import { MarkdownText } from "../../registry/components/message-response";
 import { ReviewHold } from "../../registry/components/review-hold";
 import { SessionItemsProvider } from "../../registry/components/session-items-context";
 
@@ -57,7 +58,7 @@ describe("the review card draws its text as Markdown", () => {
   it("loads no image a review's ask or the run's summary names", async () => {
     const image = "![x](https://images.example/p.png)";
     const { container } = render(
-      <ReviewHold review={{ branch: "b", commits: 1, subjects: [], judge: null, goal: `Do it ${image}`, answer: `Done ${image}` }} />,
+      <ReviewHold review={{ branch: "b", commits: 1, subjects: [], goal: `Do it ${image}`, answer: `Done ${image}` }} />,
     );
     for (const at of ["[data-review-goal]", "[data-review-answer]"]) {
       const el = container.querySelector<HTMLElement>(at)!;
@@ -68,7 +69,7 @@ describe("the review card draws its text as Markdown", () => {
 
   it("draws a commit subject's inline Markdown on one truncated line", async () => {
     const subject = "Fix **the adapter** in `relay`";
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [subject], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [subject] }} />);
     const line = container.querySelector<HTMLElement>(`li[title="${subject}"]`)!;
     await waitFor(() => expect(line.querySelector(STRONG)?.textContent).toBe("the adapter"));
     expect(line.querySelector("code")?.textContent).toBe("relay");
@@ -79,14 +80,14 @@ describe("the review card draws its text as Markdown", () => {
   });
 
   it("keeps a subject that reads like a list or heading as one line", async () => {
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 2, subjects: ["- not a list", "# not a heading"], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 2, subjects: ["- not a list", "# not a heading"] }} />);
     await waitFor(() => expect(container.querySelector('li[title="- not a list"]')?.textContent).toContain("not a list"));
     const lines = container.querySelectorAll("li[title]");
     for (const line of lines) expect(line.querySelector("p, ul, ol, li, h1, h2, h3, pre")).toBeNull();
   });
 
   it("shows HTML in a commit subject as text", async () => {
-    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [HTML], judge: null }} />);
+    const { container } = render(<ReviewHold review={{ branch: "b", commits: 1, subjects: [HTML] }} />);
     await htmlStaysText(container.querySelector<HTMLElement>("ul")!);
   });
 });
@@ -126,5 +127,40 @@ describe("the approval card draws its message as Markdown", () => {
 
   it("shows HTML in a stop's message as text", async () => {
     await htmlStaysText(drawApproval(HTML));
+  });
+});
+
+// A run's report is a card's prose, not a document: compact keeps every rule above and draws a heading
+// as a heading, at the body's size. Sizes need a real browser; the type-scale goal measures them there.
+describe("compact Markdown keeps a card's rules", () => {
+  it("draws Markdown and keeps its headings as headings", async () => {
+    const { container } = render(<MarkdownText compact text={`## Details\n\n${MARKDOWN}`} />);
+    await drawsMarkdown(container);
+    expect(container.querySelector("h2")?.textContent).toBe("Details");
+  });
+
+  it("shows HTML as text and loads no image", async () => {
+    const { container } = render(<MarkdownText compact text={`${HTML} ![x](https://images.example/p.png)`} />);
+    await htmlStaysText(container);
+  });
+});
+
+// Streamdown redraws a paragraph only when its place in the text moved, so other words of the same length stayed
+// hidden: a card kept showing a run's last words after the next run wrote its own.
+describe("a card's text that is replaced", () => {
+  it("draws the new words when they are as long as the old ones", async () => {
+    const { container, rerender } = render(<MarkdownText compact text="Run 1 wrote af4d63f0." />);
+    await waitFor(() => expect(container.textContent).toBe("Run 1 wrote af4d63f0."));
+    rerender(<MarkdownText compact text="Run 2 wrote 43c7ddf5." />);
+    await waitFor(() => expect(container.textContent).toBe("Run 2 wrote 43c7ddf5."));
+  });
+
+  it("keeps what it drew while the text only grows, as a reply does as it is written", async () => {
+    const { container, rerender } = render(<MarkdownText compact text="The adapter" />);
+    await waitFor(() => expect(container.textContent).toBe("The adapter"));
+    const drawn = container.firstElementChild;
+    rerender(<MarkdownText compact text="The adapter dropped it." />);
+    await waitFor(() => expect(container.textContent).toBe("The adapter dropped it."));
+    expect(container.firstElementChild).toBe(drawn);
   });
 });

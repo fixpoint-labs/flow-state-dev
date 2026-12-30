@@ -6,9 +6,9 @@ Legend: **[page]** the page states it. **[ref]** belongs on `reference/memory`; 
 
 Abbreviations:
 
-- `mc` = `packages/memory/src/memory-capability.ts` · `ms` = `packages/memory/src/memory-system.ts` · `msb` = `packages/memory/src/memory-system-blocks.ts` · `cfg` = `packages/memory/src/internal/config.ts` · `cap` = `packages/memory/src/capabilities.ts`
+- `mc` = `packages/memory/src/memory-mixin.ts` · `ms` = `packages/memory/src/memory-system.ts` · `msb` = `packages/memory/src/memory-system-blocks.ts` · `cfg` = `packages/memory/src/internal/config.ts` · `cap` = `packages/memory/src/mixins.ts`
 - `wm` = `packages/memory/src/working-memory.ts` · `wmh` = `packages/memory/src/working-memory-helpers.ts` · `ep` = `packages/memory/src/episodic-memory.ts` · `sm` = `packages/memory/src/semantic-memory.ts` · `dg` = `packages/memory/src/digest-memory.ts` · `fm` = `packages/memory/src/formatter.ts` · `jn` = `packages/memory/src/janitor.ts` · `ro` = `packages/memory/src/resource-options.ts`
-- `ct` = `packages/memory/test/capabilities.test.ts` · `ti` = `packages/memory/test/tier-isolation.test.ts` · `mt` = `packages/memory/test/memory-system.test.ts`
+- `ct` = `packages/memory/test/mixins.test.ts` · `ti` = `packages/memory/test/tier-isolation.test.ts` · `mt` = `packages/memory/test/memory-system.test.ts`
 - `ov` = `apps/docs/docs/memory/overview.md` · `cf` = `apps/docs/docs/memory/configuration.md` · `rt` = `apps/docs/docs/memory/recall-tool.md` · `pr` = `apps/docs/docs/persistence/overview.md` · `rs` = `apps/docs/docs/resources/overview.md`
 - `rd` = `packages/core/src/types/resource.ts` · `ks` = `apps/kitchen-sink/flows/rich-text-component/memory.ts` · `kf` = `apps/kitchen-sink/flows/rich-text-component/flow.ts` · `kc` = `apps/kitchen-sink/flows/chat-agent/flow.ts`
 - `rm` = `packages/memory/README.md`
@@ -16,8 +16,8 @@ Abbreviations:
 ## Flags against the page plan (read first)
 
 1. **The figure brief's marks do not fit working memory.** The brief asks for a dashed outline on working memory and hatching on the stored tiers. The figure standard defines dashed as "lasts one action run and is gone" and hatching as "stored and outlives the request" (`docs/contributing/user-docs-figures.md:42-43`). Working memory is a session-scoped resource, declared `writable` with a default of `{ entries: [], currentTurn: 0 }` (`wm:54-59`), so it is stored like the others and is still there on the session's next request. Nothing citable says it is gone after one action run. What does differ is how long each tier holds an entry: working memory per session, bounded by capacity and turn-based decay; the other three across sessions. **The code wins.** The figure should hatch all four and separate them by "how long": this session, across sessions. Decide at the figure brief; the page must not say working memory is gone after a run. **[page]** for the durations in sections 2 and 4.
-2. **Install: `createMemoryCapability` reads, it does not write.** It builds the `<memory>` context block, the recall tool and typed helpers; nothing captures into memory on its own (`mc:1-18`, `mc:130-139`; `ov:47-52`; `rm:21-23`). A page whose example is only `createMemoryCapability` gives an agent memory it can read and that something else must fill (a handler writing through `ctx.cap.*` helpers, or `system()`'s capture). The page's Job says "something to hold onto between turns", so it needs one sentence naming how entries get in: `system()`. **[page]**
-3. **Flow-level resource registration (resolved in revise round 1).** The page's example does not spread `mem.*Resources` into `defineFlow`: a generator with `uses: [mem]` already declares `workingMemory`, `memorySystem`, `episodicMemory` and `semanticMemory` (`ct:923-933`), and the three example files type-check. The older note follows. The docs and both kitchen-sink flows spread `mem.userResources` into `defineFlow({ resources })` (`ov:75-79`; `kf:41-46`; `kc:116-122`). Neither kitchen-sink flow spreads `mem.sessionResources`. Whether the spread is needed when `uses: [mem]` already installs the capability's resources was not run. `ov` and `cf:34-55` show `{ ...mem.sessionResources, ...mem.userResources }`. **[verify]** show the spread the docs show; do not say it is required or optional.
+2. **Install: `createMemoryMixin` reads, it does not write.** It builds the `<memory>` context block, the recall tool and typed helpers; nothing captures into memory on its own (`mc:1-18`, `mc:130-139`; `ov:47-52`; `rm:21-23`). A page whose example is only `createMemoryMixin` gives an agent memory it can read and that something else must fill (a handler writing through `ctx.fns.*` helpers, or `system()`'s capture). The page's Job says "something to hold onto between turns", so it needs one sentence naming how entries get in: `system()`. **[page]**
+3. **Flow-level resource registration (resolved in revise round 1).** The page's example does not spread `mem.*Resources` into `defineFlow`: a generator with `uses: [mem]` already declares `workingMemory`, `memorySystem`, `episodicMemory` and `semanticMemory` (`ct:923-933`), and the three example files type-check. The older note follows. The docs and both kitchen-sink flows spread `mem.userResources` into `defineFlow({ resources })` (`ov:75-79`; `kf:41-46`; `kc:116-122`). Neither kitchen-sink flow spreads `mem.sessionResources`. Whether the spread is needed when `uses: [mem]` already installs the mixin's resources was not run. `ov` and `cf:34-55` show `{ ...mem.sessionResources, ...mem.userResources }`. **[verify]** show the spread the docs show; do not say it is required or optional.
 4. **`ov:98-100` ("Where it lives") carries a move note**: memory "previously lived at `@thought-fabric/core/memory`" and the old path "no longer resolves". That is diff narrative. **[cut]**. The K-36 section "Where it lives" is about stored data (section 6), not the package path.
 5. **Code comments and tests name tracker ids** (`FIX-…` in `mc`, `ep`, `ct`). **[cut]**, never on the page.
 6. **`ov:41` and `rm:92` use "hygiene" and "janitor".** Hygiene is its own catalog sub-page (`catalog/memory/hygiene`). The page may link to it and state the one-line consequence (old entries age out, section 4); the knobs are **[ref]**.
@@ -27,10 +27,10 @@ Abbreviations:
 ## 1. What memory is
 
 - Memory is a package, `@flow-state-dev/memory`, installed beside `@flow-state-dev/core`; apps that do not need it do not carry it (`ov:14`; `rm:1-12`). **[page]**
-- It gives an agent something to hold onto between turns: "one factory, four optional tiers, and a capability you wire into a generator with one line" (`rm:3`; `ov:8`). **[page]**
+- It gives an agent something to hold onto between turns: "one factory, four optional tiers, and a mixin you wire into a generator with one line" (`rm:3`; `ov:8`). **[page]**
 - The tiers are working, episodic, semantic, digest. Working is always present; episodic, semantic and digest are opt-in; working-only is a real configuration (`ov:32-39`; `mc:69-75`: `working` required, the others optional). **[page]**
 - Each tier is independent only up to its dependency chain: semantic requires episodic, digest requires semantic. Building with a gap throws at construction: `Semantic memory requires episodic memory to be configured`, `Digest requires semantic memory to be configured` (`mc:164-172`; `ct:847-850`; `mt:801`). Working-only is allowed. **[ref]** for the exact messages; **[page]** for "semantic needs episodic, digest needs semantic".
-- A capability is the framework's way of bundling resources, context and tools so a block picks them all up with one `uses:` entry (`ov:88`; `apps/docs/docs/fundamentals/capabilities.md:7-9`). **[page]**, defined in a clause where first used.
+- A mixin is the framework's way of bundling resources, context and tools so a block picks them all up with one `uses:` entry (`ov:88`; `apps/docs/docs/fundamentals/mixins.md:7-9`). **[page]**, defined in a clause where first used.
 - Every memory carries a subject, who it is about: `user` for the primary user, a lowercase first name for others (`moni`), a lowercase hyphenated name for organizations (`ep:19-28`; `ov:43`; `rm:98`). Consolidation and prune do not merge a fact across subjects; the digest narrates the user and describes others in relation to them (`ov:43`). **[ref]** (belongs with the tier schemas); the page may use one clause.
 
 ## 2. The four tiers: what each holds, for how long
@@ -43,7 +43,7 @@ Each row answers what it holds, how long, and what writes it.
 - **How long:** for the session. It is a session-scoped resource (`wm:54-59`). Decay counts turns, not wall-clock time (`wm:38`). **[page]**
 - **Bound:** `capacity` entries, default 7; when full, the lowest-salience entry that is not pinned is evicted (`wmh:30-34`; `wmh:136-150`). `maxPinnedSlots` default 2 (`wmh:30-34`). Decay strategy default `power-law`, rate `0.5` (`wmh:30-34`). **[page]** the capacity default and "oldest-fading entries go first"; the decay strategies, pin slots and rates are **[ref]**.
 - **Injected as:** `<memory><working>…</working></memory>`, default on (`mc:326-333`). **[page]**
-- **Helpers when installed alone:** `workingMemoryCapability` is a standalone capability exposing `add`, `evict`, `pin`, `unpin`, `refresh`, `tick`, `items`, `format` on `ctx.cap.workingMemory` (`cap:55-93`). **[ref]**
+- **Helpers when installed alone:** `workingMemoryMixin` is a standalone mixin exposing `add`, `evict`, `pin`, `unpin`, `refresh`, `tick`, `items`, `format` on `ctx.fns.workingMemory` (`cap:55-93`). **[ref]**
 
 ### Episodic
 
@@ -74,37 +74,37 @@ Each row answers what it holds, how long, and what writes it.
 
 ### Defaults that decide what the agent sees
 
-- The capability's default presets are `digest`, `working` and `recall`; `semantic` and `episodic` context sections are off (`mc:372-377`; `ct:469-485`, `ct:782`). **[page]**
+- The mixin's default presets are `digest`, `working` and `recall`; `semantic` and `episodic` context sections are off (`mc:372-377`; `ct:469-485`, `ct:782`). **[page]**
 - The `recall` preset installs the `memory/recall` tool, which searches semantic facts and past episodes on demand and does not search working memory (`mc:352-362`; `ms:559-561` doc comment; `rt:7-9`). With neither episodic nor semantic configured it does nothing (`mc:352-356`). **[page]** one sentence; the tool is **[ref]** / `catalog/memory/recall-tool`.
-- Turn a preset off or on with `.with({ ... })`: `mem.capability.with({ recall: false })`, `.with({ semantic: true })` (`ms:593-597`; `cf:253-269`). Those are `system()`'s capability. **[verify]** that `.with` works the same on the value `createMemoryCapability` returns: it is a `DefinedCapability` (`mc:112`) and `ct:469-485` read its `__presetDefs`, but no test or doc calls `.with` on it. Leave presets to **[ref]**, or show `.with` only on `system()`'s `mem.capability`.
+- Turn a preset off or on with `.with({ ... })`: `mem.mixin.with({ recall: false })`, `.with({ semantic: true })` (`ms:593-597`; `cf:253-269`). Those are `system()`'s mixin. **[verify]** that `.with` works the same on the value `createMemoryMixin` returns: it is a `DefinedMixin` (`mc:112`) and `ct:469-485` read its `__presetDefs`, but no test or doc calls `.with` on it. Leave presets to **[ref]**, or show `.with` only on `system()`'s `mem.mixin`.
 - A generator that declares its own `tools:` list gets exactly that list, so the preset adds no tool to it; name `mem.tool.recall()` in the list (`cf:271`; `rt:11`). **[page]** as a limit, one sentence, if the example's generator has no `tools:` list it need not appear. **[ref]** otherwise.
 
 ## 3. Install it
 
 - `pnpm add @flow-state-dev/memory` (`ov:16-20`; `rm:10-12`). **[page]**
-- Import `createMemoryCapability` (and `system`) from the package root (`ov:22-26`; `ks:20`). **[page]**
-- Required option: `model`, a model id or fallback chain, used by the recall tool's filter call; `working` is required, `true` for defaults (`mc:65-85`). Omitting `model` throws `createMemoryCapability requires a \`model\` for the recall tool` (`mc:179-183`; `ct:851`). **[page]** that `model` and `working` are required; the error text **[ref]**.
+- Import `createMemoryMixin` (and `system`) from the package root (`ov:22-26`; `ks:20`). **[page]**
+- Required option: `model`, a model id or fallback chain, used by the recall tool's filter call; `working` is required, `true` for defaults (`mc:65-85`). Omitting `model` throws `createMemoryMixin requires a \`model\` for the recall tool` (`mc:179-183`; `ct:851`). **[page]** that `model` and `working` are required; the error text **[ref]**.
 - Use a small fast model id in the example: `openai/gpt-6-luna` (`ov:63`). **[page]**
 
 ## 4. Use it: the smallest example
 
 What the checked-in flows do, as the shape for the page's example (rewrite names to the page's one app at pass 3):
 
-- `createMemoryCapability({ model, working: { capacity: 7 }, episodic: true, semantic: true })` (`ks:44-49`; `ov:62-67`). **[page]**
-- Install it on a generator with `uses: [mem]` (`ov:69-73`; `mc:393-399` doc comment `mc:405-412`). The capability then contributes the `<memory>` context block, the recall tool and typed `ctx.cap.*` helpers (`ov:88-92`). **[page]**
+- `createMemoryMixin({ model, working: { capacity: 7 }, episodic: true, semantic: true })` (`ks:44-49`; `ov:62-67`). **[page]**
+- Install it on a generator with `uses: [mem]` (`ov:69-73`; `mc:393-399` doc comment `mc:405-412`). The mixin then contributes the `<memory>` context block, the recall tool and typed `ctx.fns.*` helpers (`ov:88-92`). **[page]**
 - Spread the user-scoped resources into the flow: `resources: { ...mem.userResources }` (`kf:41-46`; `kc:116-122`); `ov:75-79` spreads `{ ...mem.sessionResources, ...mem.userResources }`. See flag 3. **[verify]**
-- The returned object carries `sessionResources` (always `workingMemory` and `memorySystem`), `userResources` (the configured user-scoped tiers), `tiers` (per-tier capabilities) and `recallToolBlock` (`mc:380-405`; `cf:61`). **[ref]**
+- The returned object carries `sessionResources` (always `workingMemory` and `memorySystem`), `userResources` (the configured user-scoped tiers), `tiers` (per-tier mixins) and `recallToolBlock` (`mc:380-405`; `cf:61`). **[ref]**
 - What the agent sees each turn: a `<memory>` summary (digest, working entries) plus a recall tool for the rest (`ov:82`; `mc:272-278` presets). **[page]**
-- To write into memory, use `system()`: it builds the same capability as `mem.capability` and adds the capture pipeline (`ov:84`; `mc:1-18`; `ms:757-780`). In a flow, the capture pipeline is added after the reply with `.sideChain(mem.capture)`, or `mem.captureFromItems`, which reads the last user message and a truncated reply (500 characters by default) from the session's items (`ms:765-775`; `ms:450-451`; `ms:875-877`; `ms:412`; `ms:186-188`). Capture is a model call that reads new messages and pulls out what is worth keeping (`cf:93-95`). **[page]** the `system()` swap and `.sideChain(mem.capture)` in one example; options **[ref]**.
-- With `system()` the capability is `mem.capability`: `uses: [mem.capability]` (`ov:84`; `ms:544-600`). **[page]**
+- To write into memory, use `system()`: it builds the same mixin as `mem.mixin` and adds the capture pipeline (`ov:84`; `mc:1-18`; `ms:757-780`). In a flow, the capture pipeline is added after the reply with `.sideChain(mem.capture)`, or `mem.captureFromItems`, which reads the last user message and a truncated reply (500 characters by default) from the session's items (`ms:765-775`; `ms:450-451`; `ms:875-877`; `ms:412`; `ms:186-188`). Capture is a model call that reads new messages and pulls out what is worth keeping (`cf:93-95`). **[page]** the `system()` swap and `.sideChain(mem.capture)` in one example; options **[ref]**.
+- With `system()` the mixin is `mem.mixin`: `uses: [mem.mixin]` (`ov:84`; `ms:544-600`). **[page]**
 - Skipping captures that hold nothing: an optional `evaluator` (`captureEvaluator("<model>")`) asks first whether anything is worth remembering (`cf:84-92` area; `ms:424-429`). It needs an evaluation model, not a chat model. **[ref]**; the page links.
 
 ## 5. How the agent reaches memory
 
 - Each turn the generator gets a `<memory>` context block built from the enabled sections (`mc:316-362`; `fm:5-30`). **[page]**
 - The model can call the `memory/recall` tool for what the block does not include; the injected text tells it to check memory before saying it does not know (`mc:357-362`). **[page]**
-- Handlers read and write through `ctx.cap`: `ctx.cap.memory.recall()` returns ranked items from every configured store; `ctx.cap.workingMemory.add({ content, importance })` writes one (`ms:577-600` doc comment; `mc:281-289`). The per-tier capabilities add `ctx.cap.episodicMemory`, `ctx.cap.semanticMemory`, `ctx.cap.digestMemory` (`cap:113-137`, `cap:168-196`, `cap:223-240`). **[ref]**
-- Using one tier alone: `uses: [workingMemoryCapability]`; the same for `episodicMemoryCapability`, `semanticMemoryCapability`, `digestMemoryCapability` (`cap:92-93`, `cap:136-137`, `cap:198-199`, `cap:242-243`; `cf:276-288`). **[page]** one sentence with a link; **[ref]** the rest.
+- Handlers read and write through `ctx.fns`: `ctx.fns.memory.recall()` returns ranked items from every configured store; `ctx.fns.workingMemory.add({ content, importance })` writes one (`ms:577-600` doc comment; `mc:281-289`). The per-tier mixins add `ctx.fns.episodicMemory`, `ctx.fns.semanticMemory`, `ctx.fns.digestMemory` (`cap:113-137`, `cap:168-196`, `cap:223-240`). **[ref]**
+- Using one tier alone: `uses: [workingMemoryMixin]`; the same for `episodicMemoryMixin`, `semanticMemoryMixin`, `digestMemoryMixin` (`cap:92-93`, `cap:136-137`, `cap:198-199`, `cap:242-243`; `cf:276-288`). **[page]** one sentence with a link; **[ref]** the rest.
 
 ## 6. Where it lives: the four questions, per stored part
 
@@ -113,8 +113,8 @@ Stored parts: the working memory entries, the episodes, the semantic facts, the 
 - **Resource scope sets the owner.** A session-scoped resource belongs to one session; a user-scoped resource is stored at the user's id; an org-scoped one at the organization's id (`rd:199-215`). **[page]**
 - **Default scope:** episodic `user` (`ms:172-176`), semantic follows episodic else `user` (`cfg:171-175`), digest follows semantic (`cfg:192-195`), working is `session` always (`wm:54-59`). Episodic, semantic and digest can be `org` instead (`ep:85`; `sm:69-73`; `dg:62`). **[page]** user by default, org on request.
 - **Across flows:** a user-scoped tier is stored at `(userId, ref)`, so it is shared by every flow that user touches, unless the flow sets `isolateUserState: true` (`isolateOrgState` at org scope) or the tier sets `flowIsolation` (`rd:206-226`; `cf:215-219`; `ro:6-14`; `ti:25-60`). `flowIsolation: true` is rejected on a session resource, so working memory has none (`rd:628-632`). **[page]** one sentence: a user's memory is shared across the flows they use unless the flow isolates it; the per-tier rules and the digest rule are **[ref]** (`cf:215-243`; `cfg:117-135`).
-- **Visible to clients:** none of the memory resources declares a `client` projection, and a resource with no `client` is invisible to clients (`wm:54-59`, `ep:85-92`, `sm:69-82`, `dg:62-70`; `rd:323-324`). The agent sees memory through the capability only: the context block and the recall tool. **[page]**
-- **Visible to the model:** through the capability's context sections and `memory/recall`, per the presets in section 2 (`mc:316-362`). The generic resource tools are separate and the `llmReadable` / `llmWritable` flags default off (`rs:289`). **[page]** one sentence; **[ref]** the flags.
+- **Visible to clients:** none of the memory resources declares a `client` projection, and a resource with no `client` is invisible to clients (`wm:54-59`, `ep:85-92`, `sm:69-82`, `dg:62-70`; `rd:323-324`). The agent sees memory through the mixin only: the context block and the recall tool. **[page]**
+- **Visible to the model:** through the mixin's context sections and `memory/recall`, per the presets in section 2 (`mc:316-362`). The generic resource tools are separate and the `llmReadable` / `llmWritable` flags default off (`rs:289`). **[page]** one sentence; **[ref]** the flags.
 - **Where stored:** in the server's configured store. The default is in-memory, lost on restart; SQLite, Postgres or filesystem keep it (`pr:7`, `pr:25-39`). So memory survives restarts only on a persistent store. **[page]**
 
 | Part | Owner (default) | Who can see it | Stored | How many |
@@ -131,13 +131,13 @@ Whose memory is it (the plan's question 3): the user's, by default, and shared a
 
 ## 7. Questions the page must answer (plan) and where the answer lives
 
-1. **What line gives a generator memory?** `uses: [mem]`, where `mem = createMemoryCapability({ model, working: true, … })` (`ov:62-73`; `mc:405-412`). With `system()`: `uses: [mem.capability]` (`ov:84`).
+1. **What line gives a generator memory?** `uses: [mem]`, where `mem = createMemoryMixin({ model, working: true, … })` (`ov:62-73`; `mc:405-412`). With `system()`: `uses: [mem.mixin]` (`ov:84`).
 2. **Which tier holds a fact about the user, and which a past conversation?** A consolidated fact about the user is semantic (`ov:36`; `sm:17-37`). A thing that happened in a past session is an episode (`ov:35`; `ep:6-53`). Working holds recent observations for this session (`ov:34`). The digest is the one-paragraph summary (`dg:2-10`).
 3. **Whose memory is it?** Section 6.
 
 ## 8. Reference rows (do not state on the page; link to `reference/memory`)
 
-- Every option of `createMemoryCapability` and `system()` (`mc:65-85`; `cf:34-80`): `model`, `working`, `episodic`, `semantic`, `digest`, `tool`, `hygiene`, and the `system()`-only `consolidationModel`, `pruneModel`, `source`, `maxAssistantChars` (default 500), `name`, `inputSchema`, `evaluator`.
+- Every option of `createMemoryMixin` and `system()` (`mc:65-85`; `cf:34-80`): `model`, `working`, `episodic`, `semantic`, `digest`, `tool`, `hygiene`, and the `system()`-only `consolidationModel`, `pruneModel`, `source`, `maxAssistantChars` (default 500), `name`, `inputSchema`, `evaluator`.
 - Tier config tables and defaults (`cf:155-205`): working `capacity` 7, `maxPinnedSlots` 2, `decay.strategy` power-law, `decay.rate` 0.5; episodic `scope`, `flowIsolation`, `significanceThreshold` 0.6, `maxEpisodes` 200; semantic `scope`, `flowIsolation`, `consolidation.episodicThreshold` 5, `.onEviction` true, `.minInterval` 4, `pruneThreshold` 20; digest `maxTokens` 400, `topN.facts` 30, `topN.episodes` 10.
 - Hygiene knobs: confidence-decay half-life 180 days, cull floor 0.1; episodic TTL 500 turns, 90 days, `OR`, permanent stale after 180 days; schedule `onConsolidation` by default (`jn:44-53`; `ms:308-342`).
 - Recall tool strategy and defaults: `tool.strategy` default `llm-filter`, `tool.model` (`mc:76-77`, `mc:245-256`).
@@ -152,17 +152,17 @@ Whose memory is it (the plan's question 3): the user's, by default, and shared a
 - The old import path and its removal (`ov:100`). **[cut]**
 - How the observer prompt is worded, the reflect routing code, the dedup overlap thresholds (0.95, 0.85 auto-pin) (`msb:640-700`, `msb:790-860`). **[cut]** mechanism; the observable consequence (an important observation is pinned in working memory) is **[ref]**.
 - The recall tool's pipeline (prepare, filter, merge, format) (`packages/memory/src/tools/recall-tool.ts:3-35`). **[cut]**
-- Why `createMemoryCapability` omits `source`, `maxAssistantChars` and the other `system()` fields (`mc:59-64`). **[cut]**
+- Why `createMemoryMixin` omits `source`, `maxAssistantChars` and the other `system()` fields (`mc:59-64`). **[cut]**
 
 ## 10. Checks run
 
 - Every file path above was opened. Line numbers are from the working tree on 2026-11-15; `ov` and `cf` line numbers are for the pages as they stand today.
-- No example was type-checked: this sheet writes none. The page's example uses only exports shown in `packages/memory/src/index.ts` (`createMemoryCapability`, `system`, `workingMemoryCapability`) and `defineFlow`, `generator` from `@flow-state-dev/core` (`ov:59-60`).
+- No example was type-checked: this sheet writes none. The page's example uses only exports shown in `packages/memory/src/index.ts` (`createMemoryMixin`, `system`, `workingMemoryMixin`) and `defineFlow`, `generator` from `@flow-state-dev/core` (`ov:59-60`).
 
 ## 11. Revise round 1 changes
 
 - Scope column: episodic is `user` by default, or `org` (`ms:215-216`); semantic follows episodic, else `user` (`cfg:171-175`; `ms:270-271`); digest follows semantic (`cfg:192-195`; `ms:399-404`). No tier is fixed at `user`. **[page]**
-- Subjects, hygiene detail, presets and per-tier capabilities moved to `reference/memory` (R-37); the page keeps one sentence each and links. The old import path moved to the release's Upgrading page (R-40); the page no longer carries it. Both are **[ref]** / **[cut]** here.
+- Subjects, hygiene detail, presets and per-tier mixins moved to `reference/memory` (R-37); the page keeps one sentence each and links. The old import path moved to the release's Upgrading page (R-40); the page no longer carries it. Both are **[ref]** / **[cut]** here.
 - The page links `../../reference/memory` for configuration; there is no `catalog/memory/configuration` page, only `hygiene`, `recall-tool`, `relations`.
 - Example: three titled files (`src/lib/memory.ts`, `src/flows/support/blocks/reply.ts`, `src/flows/support/flow.ts`); `generator` needs `name`, `model`, `prompt` (`ct:923-928`). Type-checked with tsc against the workspace.
 ## 12. Revise round 2 changes
@@ -175,4 +175,4 @@ Whose memory is it (the plan's question 3): the user's, by default, and shared a
 ## 13. Revise round 3 changes
 
 - Read-only flow: the `<memory>` block and recall tool exist, nothing in the flow writes to them. Episodic and semantic are user scoped by default (org on request), shared across that user's flows, so another flow running `system()` fills them. Working memory is session scoped (`wm:54-59`); a different flow has a different session, so it is not filled from outside (`cap:71`: `add` is a handler or capture write). **[page]**
-- Glossed capability and generator at first use; dropped the repeated tier count; "FSD" replaced by "the framework".
+- Glossed mixin and generator at first use; dropped the repeated tier count; "FSD" replaced by "the framework".

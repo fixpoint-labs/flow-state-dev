@@ -151,49 +151,16 @@ export type RequestStreamEvent =
 /** Every event a request stream sends. */
 export type StreamEvent = RequestStreamEvent;
 
+// FIX-3078.
 /**
- * Fields every session-stream event carries.
- *
- * The session stream follows a whole session rather than one request, so its
- * events have no per-request sequence number. `at` is where a reconnect picks
- * up: a client that reconnects hands the last `at` it heard back as `since`,
- * and the server reads from a little before it. Items can arrive twice across
- * a reconnect; tell them apart by `requestId` and `item.id`.
- */
-export type SessionEventBase = {
-  stream: "session";
-  sessionId: string;
-  /**
-   * Server time (epoch ms) a reconnect can resume from without missing an
-   * item this connection had not sent yet: the start of the last read whose
-   * items were all sent. Before the first read finishes, the point that read
-   * reaches back to (less the server's margin).
-   */
-  at: number;
-};
-
-/**
- * A finished item a request in the session kept, from any request, including
- * ones this client did not send. Filtered as the session snapshot filters its
- * items, so an item a snapshot hides never arrives. Items are told apart by
- * `requestId` and `item.id` together: two requests can keep items with the
- * same id.
- */
-export type SessionItemEvent = SessionEventBase & {
-  type: "session.item";
-  requestId: string;
-  item: OutputItem;
-};
-
-/**
- * One unfinished run under the session, as a session-stream notice names it.
+ * One unfinished run under a session, as a session changes read names it.
  * The same fields a background-work listing row carries, less `status`: every
- * run a notice names has not finished.
+ * run named here has not finished.
  */
 export type SessionRun = {
   /** The run's own session id. */
   id: string;
-  /** The session the run hangs off: the one the stream follows. */
+  /** The session the run hangs off: the one that was read. */
   parentSessionId: string;
   createdAt: number;
   updatedAt: number;
@@ -206,22 +173,45 @@ export type SessionRun = {
 };
 
 /**
- * The session's unfinished runs changed: one started, or one finished. Names
- * every run still unfinished, including ones older than a background-work
- * listing's first page. Sent once when the stream opens, then on each change.
+ * The most runs one session changes read reads of each kind: listed under the
+ * session, and read by id from the list the caller hands back. A caller that
+ * holds more unfinished runs than this hands back none, and the read pages
+ * through the session's runs instead, one page per request
+ * ({@link SessionChanges.cursor}).
  */
-export type SessionRunsChangedEvent = SessionEventBase & {
-  type: "session.runs";
+export const SESSION_RUNS_PAGE = 50;
+
+/**
+ * The answer to a session changes read (`GET /sessions/:sessionId/changes`):
+ * what the session kept since a time, and its unfinished runs.
+ *
+ * A notice on the session's topic says *that* the session changed; this read
+ * says *what*. It reads a little before `since`, so an item can come again:
+ * tell copies apart by `requestId` and `id`, and keep the one that sorts later
+ * by `compareItemOrder`.
+ */
+export type SessionChanges = {
+  /**
+   * Server time (epoch ms) when this read began: hand it back as `since` on
+   * the next read, and nothing kept after it is missed.
+   */
+  at: number;
+  /** When the session that was read was created. Hand it back, and a read of another session under the id is refused. */
+  sessionCreatedAt: number;
+  /** The finished items the session kept since `since`, from any request. None on a read that follows a cursor. */
+  items: OutputItem[];
+  /**
+   * Unfinished runs. Without `cursor`, every unfinished run under the session.
+   * With it, this page's: keep them and read again with the cursor at once,
+   * for the rest. The set is whole only once an answer comes without one.
+   */
   runs: SessionRun[];
+  /** More runs to read: pass it back as `cursor`. Absent once the runs are whole. */
+  cursor?: string;
+  /**
+   * The cursor handed in could not be used (expired, from another session, or
+   * the runs moved under it): this answer starts the runs again from the
+   * first page, so drop the pages read so far.
+   */
+  restarted?: true;
 };
-
-/** A keep-alive carrying the server's time, sent while nothing else is. */
-export type SessionPingEvent = SessionEventBase & {
-  type: "ping";
-};
-
-/** Every event the session stream (`GET /sessions/:sessionId/stream`) sends. */
-export type SessionStreamEvent =
-  | SessionItemEvent
-  | SessionRunsChangedEvent
-  | SessionPingEvent;

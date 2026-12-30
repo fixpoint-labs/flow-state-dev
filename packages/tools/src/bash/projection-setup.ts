@@ -14,7 +14,7 @@
  * `@flow-state-dev/tools/bash`, and it is not part of the package's public
  * API — these are `export`ed only so the two entry points in this directory
  * can share them. The public surface stays `createBashTool`,
- * `createBashBlocks` and `createBashCapability`.
+ * `createBashBlocks` and `createBashMixin`.
  */
 import path from "node:path";
 import { projectionSession } from "@flow-state-dev/workspace";
@@ -33,8 +33,8 @@ import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
  * Deliberately the bash shape rather than the projection's: its collections
  * are `JsonObject`-stated because an application decides what a file entry
  * carries, while the projection wants the three fields it maintains itself.
- * The cast between them lives in `createMountedProjection` and nowhere else —
- * it used to be written out at both entry points.
+ * The cast between them lives in `createMountedProjection` and nowhere else,
+ * not at each entry point.
  */
 export interface BashMount {
   prefix: string;
@@ -44,11 +44,31 @@ export interface BashMount {
   collectionId: string;
 }
 import type { JsonObject } from "@flow-state-dev/core/types";
+import { mountsOf, type CollectionMount, type CollectionMountSkip } from "@flow-state-dev/workspace/internal";
 import { createSandboxPlace, KEEP_MARKER, TMP_DIR } from "./sandbox-place";
+import type { BashCollectionSpec } from "./blocks";
 import type { Sandbox } from "./types";
 
-/** Re-exported so both bash doors reach the scratch prefix through one module. */
-export { TMP_DIR } from "./sandbox-place";
+/** Why a collection gets no bash mount: workspace's reasons, or it names the run's scratch folder. */
+export type MountSkip = CollectionMountSkip | "scratch";
+
+/**
+ * The bash mount rule, shared by the bash blocks, the mixin's prompt and
+ * `createBashTool`: workspace's {@link mountsOf}, less a collection at `tmp/`,
+ * whose entries the first flush would delete (`onSkip` hears why).
+ */
+export function bashMountsOf(
+  resources: object | undefined,
+  explicit: BashCollectionSpec[] | undefined,
+  exclude: string[] | undefined,
+  onSkip?: (key: string, pattern: string, why: MountSkip) => void,
+): CollectionMount[] {
+  return mountsOf(resources, explicit, exclude, onSkip).filter((mount) => {
+    if (mount.prefix !== TMP_DIR) return true;
+    onSkip?.(mount.key, mount.collection.pattern, "scratch");
+    return false;
+  });
+}
 
 /**
  * Lay down the directory markers a walk needs to find.
@@ -75,7 +95,7 @@ export async function seedWorkspaceMarkers(
  * A projection over a sandbox, with `createState` threaded onto every mount.
  *
  * `createState` has always been handed the workspace-relative path rather than
- * the collection key — the bash capability's default reads a title off its
+ * the collection key — the bash mixin's default reads a title off its
  * basename — so it is rebuilt from the prefix here rather than passing the key.
  */
 export function createBashProjection(
@@ -164,6 +184,9 @@ export function refusalReason(outcome: FlushOutcome | undefined): string | null 
     return `"${outcome.path}" is not under any mounted collection or ./${TMP_DIR}/, so it was not saved.`;
   }
   if (outcome.kind === "conflict") {
+    if (outcome.theirs?.startsWith("file:")) {
+      return `"${outcome.path}" is a file (${outcome.theirs.slice("file:".length)}), which text can't replace — the write was NOT saved, and retrying will not save it.`;
+    }
     return `"${outcome.path}" changed in its collection while this run held it — the write was NOT applied.`;
   }
   if (outcome.kind === "contested") {

@@ -15,10 +15,8 @@ import {
   createInMemoryStores
 } from "../../src/host";
 import { createInboundTransportHost } from "../../src/host";
-import {
-  createWebhookTransportAdapter,
-  WEBHOOK_TRANSPORT_SOURCE
-} from "../../src/transports/webhook/createWebhookTransportAdapter";
+import { createWebhookTransportAdapter } from "../../src/transports/webhook/createWebhookTransportAdapter";
+import { WEBHOOK_SOURCE } from "../../src/execution/transport-sources";
 
 const noop = handler({ name: "n", inputSchema: z.object({}), execute: () => undefined });
 
@@ -43,7 +41,7 @@ const stripeFlow = defineFlow({
 describe("createWebhookTransportAdapter", () => {
   it("uses the webhook source and mounts the provider route", () => {
     const adapter = createWebhookTransportAdapter({ providers: { stripe: { verify: () => true } } });
-    expect(adapter.source).toBe(WEBHOOK_TRANSPORT_SOURCE);
+    expect(adapter.source).toBe(WEBHOOK_SOURCE);
     const bindings = adapter.createBindings(hostFor(stripeFlow));
     expect(bindings.routes).toEqual([
       expect.objectContaining({ method: "POST", path: "/api/flows/:flowKind/webhooks/:provider" })

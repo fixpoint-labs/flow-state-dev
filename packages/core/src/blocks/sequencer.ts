@@ -1,8 +1,7 @@
 import { z, type ZodTypeAny } from "zod";
-import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, RescueHandlerSpec } from "../types/block";
+import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, InternalBlockContext, RescueHandlerSpec } from "../types/block";
 import { asRuntime } from "../types/block";
-import type { ModelIdentity } from "../types/model";
-import type { BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
+import type { BlockTraceItem, BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import { SuspensionError } from "../errors/suspension-error";
 import { RecordedValueOmittedError } from "../errors/recorded-value-omitted-error";
@@ -20,16 +19,15 @@ import type {
 } from "./sequencer-methods";
 import { buildBlock, mergeDeclaredResources, stampInformationalOutputSchema } from "./internal/build-block";
 import { SequencerOutputSchemaError, SequencerSchemaMismatchError } from "../errors/sequencer-output-schema-error";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { resolveMixins } from "./internal/resolve-mixins";
 import { absorbSequencerStateRequirement, foldSequencerStateRequirements } from "./internal/sequencer-state";
 import { resolveActiveStatusMessage } from "./internal/resolve-active-status-message";
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
-import { stashEvaluatorModelResult } from "./internal/evaluator-model-result";
-import { cacheTokensOf } from "../helpers/cache-tokens";
-import type { ReplayLog } from "./internal/replay-log";
+import { runRecordingModelResult } from "./internal/record-model-result";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
-import { runSideChain, runChild } from "./internal/sequencer-kernel";
+import { runSideChain, runChild, type RunChildResult } from "./internal/sequencer-kernel";
+import { refuseRetiredBlockFields } from "../hooks/lifecycle";
 import type { DeclaredResources } from "../types/block";
 import { getEmitterItemCount, isBlockDefinition, matchesRescueHandler, toError } from "./internal/utils";
 import { withTimeout } from "../helpers/with-timeout";
@@ -43,43 +41,12 @@ import {
   extendBlockPath,
   ROOT_BLOCK_PATH
 } from "./internal/block-instance-id";
-import { resolveTracingLevel, type TracingLevel } from "../helpers/tracing-level";
-import { getRequestSideChainPool } from "../execution/request-side-chain-pool";
+import { resolveTracingLevel } from "../helpers/tracing-level";
 import { getTransientKeys, stripTransientKeys } from "../helpers/transient-slot";
 import { compareZodSchemasStructurally } from "../helpers/zod-introspect";
-import { mapLimit } from "../helpers/concurrency";
+import { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 
 const DEFAULT_MAX_LOOP_GUARD = 250;
-
-// FIX-811.
-/**
- * Resume state injected by runAction when re-invoking a durable action. Carried
- * on `ctx._resumeState` so a re-entered durable sequencer restores its
- * accumulator state from the saved checkpoint before running children.
- *
- * Step skipping is NOT positional anymore: completed blocks are
- * injected per-logical-path via `ctx._replayLog` in `executeBlock`, so this
- * carries only the restored `state`. Both the same-request continuation path
- * and the legacy two-request resume path populate it for the state restore.
- */
-type ResumeState = {
-  state?: Record<string, unknown>;
-  /**
-   * The durable sequencer whose checkpoint `state` is: the one that caught
-   * the suspension, nested or not. Only that sequencer restores it. Absent:
-   * the root sequencer's, the only one that sees it.
-   */
-  blockInstanceId?: string;
-  /** The wait the checkpoint was taken at (`SequencerCheckpoint.suspensionId`). */
-  suspensionId?: string;
-  // FIX-2444.
-  /**
-   * The state the restore produced (the checkpoint over schema defaults), set
-   * by the owning sequencer when it restores. The engine resets the restored
-   * state to this when a replay reaches its logged gate.
-   */
-  restored?: Record<string, unknown>;
-};
 
 /** Output schema for `.waitForCondition` — a single boolean `timedOut` flag. */
 const waitForConditionOutputSchema = z.object({ timedOut: z.boolean() });
@@ -210,7 +177,7 @@ function inputDescriptorFromBranches(
  * forwarding to the child run.
  */
 export function stashInputHint(ctx: BlockContext, hint: BlockValueInternal<unknown>): void {
-  (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint = hint;
+  (ctx as InternalBlockContext)._pendingChildInputHint = hint;
 }
 
 /**
@@ -253,16 +220,6 @@ type SideChainOptions = {
 type WaitForSideChainOptions = {
   failOnError?: boolean;
   timeoutMs?: number;
-};
-
-type GeneratorModelUsageMeta = {
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  providerMetadata?: Record<string, Record<string, unknown>>;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
 };
 
 // FIX-401; FIX-406 6H; FIX-2444.
@@ -309,7 +266,7 @@ async function emitStateSnapshot(
   //   - verbose: emit everything
   if (!durable) {
     const level = resolveTracingLevel(
-      (ctx as { _tracingLevel?: TracingLevel })._tracingLevel
+      ctx._tracingLevel
     );
     if (level === "minimal") return lastStateJson;
     const isPerStep = !terminal && stepIndex >= 0;
@@ -396,8 +353,8 @@ async function emitStateSnapshot(
 // FIX-573: emitGeneratorBlockOutput is gone. The generator's output phase
 // is fired by `_withExecutionScope`'s post-execute path along with all
 // other block kinds; modelUsage flows via `_generatorModelUsage` on the
-// scoped ctx (set in executeBlock above) so the unified hook handler picks
-// it up when patching the trace row.
+// scoped ctx (set by `runRecordingModelResult`) so the unified hook handler
+// picks it up when patching the trace row.
 
 /**
  * Returns the current sequencer's path from ctx. Defaults to the root path
@@ -470,9 +427,9 @@ export async function executeBlock(
   // `added`-phase capture can stamp the right BlockValue source. Cleared
   // after one read so it can't leak across siblings.
   const pendingInputHint =
-    (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint;
+    (ctx as InternalBlockContext)._pendingChildInputHint;
   if (pendingInputHint !== undefined) {
-    (ctx as { _pendingChildInputHint?: BlockValueInternal<unknown> })._pendingChildInputHint = undefined;
+    (ctx as InternalBlockContext)._pendingChildInputHint = undefined;
   }
 
   // Resume replay (FIX-811): when a request continues under its own id, a block
@@ -486,7 +443,7 @@ export async function executeBlock(
   // read+clear so a replayed child never leaks the stashed hint to a later
   // sibling. (Wiring replayed blocks into the sibling registry for
   // `ctx.getBlockOutput()` is owned by the Step 3 server re-entry path.)
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog !== undefined) {
     const cached = replayLog.getCompletedOutput(`${requestId}:${path}`);
     // The block finished, but its output was over the record limit and only a
@@ -508,10 +465,7 @@ export async function executeBlock(
       // populates the sibling registry. The descriptor mirrors the one
       // `_withExecutionScope` builds below (name/kind/instanceId/path/transient);
       // `getBlockOutput` keys on `parent.name`. No-op in unit contexts.
-      const registerReplayed = (ctx as {
-        _registerReplayedChild?: (p: import("../types/block").ExecutionParent, o: unknown, r?: boolean) => void;
-      })._registerReplayedChild;
-      registerReplayed?.(
+      ctx._registerReplayedChild?.(
         {
           name: block.name,
           kind: block.kind,
@@ -533,78 +487,15 @@ export async function executeBlock(
     scopedCtx._runtimeHooks?.onBlockStart?.(block.name, block.kind, input, block.transient);
     resolveActiveStatusMessage(block, input, scopedCtx);
 
-    // For generator and evaluator blocks, intercept onGeneratorModelResult to
-    // capture token usage. Evaluators also report the model identity that
-    // answered, which is stashed for the trace row alongside usage.
-    let modelUsage: GeneratorModelUsageMeta | undefined;
-    let evaluatorModelIdentity: ModelIdentity | undefined;
-    const execCtx = block.kind === "generator" || block.kind === "evaluator"
-      ? {
-          ...scopedCtx,
-          _runtimeHooks: {
-            ...scopedCtx._runtimeHooks,
-            onGeneratorModelResult: (payload: GeneratorModelResultPayload) => {
-              // A ledger-only report is not this block's row: forward it only.
-              if (block.kind === "evaluator" && payload.countsIn !== "ledger" && payload.identity !== undefined) {
-                evaluatorModelIdentity = payload.identity;
-              }
-              if (payload.usage && payload.countsIn !== "ledger") {
-                const cache = cacheTokensOf(payload.usage, payload.providerMetadata);
-                modelUsage = {
-                  model: payload.model,
-                  promptTokens: payload.usage.promptTokens,
-                  completionTokens: payload.usage.completionTokens,
-                  totalTokens: payload.usage.totalTokens,
-                  providerMetadata: payload.providerMetadata,
-                  cacheReadTokens: cache.read,
-                  cacheCreationTokens: cache.creation,
-                };
-              }
-              // Chain to original hook
-              scopedCtx._runtimeHooks?.onGeneratorModelResult?.(payload);
-            },
-          },
-        } as BlockContext
-      : scopedCtx;
-
     // FIX-573: nested-block trace emission is driven entirely by
     // `onBlockTraceCapture` firing the `added` phase from build-block.ts.
     try {
-      const output = await asRuntime(block).run(input, execCtx);
+      const output = await runRecordingModelResult(block, input, scopedCtx);
       scopedCtx._runtimeHooks?.onBlockComplete?.(block.name, block.kind, output, Date.now() - startedAt, block.transient);
-
-      // FIX-573: stash captured generator modelUsage on the scoped ctx so
-      // `_withExecutionScope`'s `output` phase capture picks it up. The
-      // unified trace lifecycle uses one row per block; the prior split
-      // (sequencer.ts emit + _withExecutionScope skip) is gone. Also forward
-      // the FIX-480 ref hint that streaming-text generators set on their own
-      // (separate) ctx up to the scoped ctx so the output phase reads it.
-      if (block.kind === "generator") {
-        if (modelUsage !== undefined) {
-          (scopedCtx as { _generatorModelUsage?: GeneratorModelUsageMeta })._generatorModelUsage = modelUsage;
-        }
-        const generatorHint = (execCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
-        if (generatorHint !== undefined) {
-          (scopedCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = generatorHint;
-        }
-      }
-      if (block.kind === "evaluator") {
-        stashEvaluatorModelResult(scopedCtx, modelUsage, evaluatorModelIdentity);
-      }
 
       return output;
     } catch (error) {
       scopedCtx._runtimeHooks?.onBlockError?.(block.name, block.kind, error, Date.now() - startedAt, block.transient, scopedCtx);
-
-      // FIX-573: forward partial modelUsage on the failure path too. The
-      // `output` phase in `_withExecutionScope` reads it and patches the
-      // shared block_trace row before emitting item.done.
-      if (block.kind === "generator" && modelUsage !== undefined) {
-        (scopedCtx as { _generatorModelUsage?: GeneratorModelUsageMeta })._generatorModelUsage = modelUsage;
-      }
-      if (block.kind === "evaluator") {
-        stashEvaluatorModelResult(scopedCtx, modelUsage, evaluatorModelIdentity);
-      }
 
       // FIX-742: block-level rescue for scoped (in-flow) child invocations — run
       // the first matching handler with this block's scoped context and return
@@ -619,11 +510,10 @@ export async function executeBlock(
           ? block.config.rescue
           : undefined;
       if (rescueHandlers !== undefined && rescueHandlers.length > 0 && !(error instanceof SuspensionError)) {
-        const rescued = await runRescue(execCtx, rescueHandlers, toError(error), path);
+        const rescued = await runRescue(scopedCtx, rescueHandlers, toError(error), path);
         if (rescued !== undefined) {
-          // Stamp the recovery on the SCOPED ctx (not `execCtx`, which is a
-          // spread copy for generators) so `_withExecutionScope` records
-          // `result.rescued` for `ctx.wasRescued(...)`.
+          // `_withExecutionScope` reads this and records `result.rescued` for
+          // `ctx.wasRescued(...)`.
           (scopedCtx as { _didRescue?: boolean })._didRescue = true;
           if (rescued.descriptor.kind !== "inline") {
             (scopedCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = rescued.descriptor;
@@ -813,7 +703,7 @@ export function sideChainTaskCtx(ctx: BlockContext): {
  * every completed step's cleanup on every re-entry.
  */
 function childWillReplay(ctx: BlockContext, path: string): boolean {
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return false;
   const cached = replayLog.getCompletedOutput(`${ctx.request.identity.id}:${path}`);
   return cached !== undefined && cached.kind === "inline";
@@ -866,17 +756,31 @@ export function dispatchSideChainTask(
   name: string,
   rawPromise: Promise<unknown>
 ): void {
-  const pool = getRequestSideChainPool(ctx);
-  if (pool !== undefined) {
-    pool.addTask({ promise: rawPromise, meta: { name, scopeId: runtime.scopeId } });
-    return;
-  }
+  if (joinSideChainPool(ctx, name, runtime.scopeId, rawPromise)) return;
 
   // Fallback: per-sequencer auto-await path (unit-test contexts).
   const wrapped = rawPromise
     .then((result): SideChainResult => ({ name, status: "fulfilled", value: result }))
     .catch((error): SideChainResult => ({ name, status: "rejected", reason: toError(error) }));
   runtime.pendingSideChainTasks.push({ name, promise: wrapped });
+}
+
+/**
+ * Add a background promise to the request's side-chain pool, tagged `scopeId`,
+ * so the request drains it before it ends. False when the context has no pool
+ * (a hand-built context). The one place work joins the pool: `.sideChain()` and
+ * a hook declared `alongside` both come here.
+ */
+export function joinSideChainPool(
+  ctx: BlockContext,
+  name: string,
+  scopeId: string,
+  rawPromise: Promise<unknown>
+): boolean {
+  const pool = ctx._requestSideChainPool;
+  if (pool === undefined) return false;
+  pool.addTask({ promise: rawPromise, meta: { name, scopeId } });
+  return true;
 }
 
 /**
@@ -891,8 +795,11 @@ function runSequencerOperations(
   rescueHandlers: RescueHandlerSpec[],
   durable: boolean,
   stateSchema: ZodTypeAny | undefined
-): (input: unknown, ctx: BlockContext, sequencerName: string) => Promise<SequencerInnerResult> {
-  return async (input: unknown, ctx: BlockContext, sequencerName: string): Promise<SequencerInnerResult> => {
+): (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<SequencerInnerResult> {
+  return async (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>): Promise<SequencerInnerResult> => {
+    // The running definition's name, not the authored one: a `.as()` copy
+    // shares this closure, and its steps and errors must name the copy.
+    const sequencerName = self.name;
     const runtime = createRuntimeState();
     let currentValue: unknown = input;
     // Running BlockValue descriptor for the sequencer's output (FIX-413).
@@ -913,7 +820,7 @@ function runSequencerOperations(
     // sequencer's accumulator state from the saved checkpoint before running
     // children. Step skipping is driven per-logical-path by `ctx._replayLog` in
     // `executeBlock` (FIX-811), not positionally here.
-    const resumeState = (ctx as { _resumeState?: ResumeState })._resumeState;
+    const resumeState = (ctx as InternalBlockContext)._resumeState;
 
     // Log-as-source-of-truth resume (FIX-811): under same-request continuation
     // the requestId and blockInstanceId are unchanged, so a durable baseline
@@ -922,7 +829,7 @@ function runSequencerOperations(
     // version-gated) before the resume runtime restores from it. Suppress the
     // durable baseline emit on re-entry; per-step snapshots after restore still
     // write normally.
-    const replayMode = (ctx as { _replayLog?: ReplayLog })._replayLog !== undefined;
+    const replayMode = (ctx as InternalBlockContext)._replayLog !== undefined;
 
     try {
       try {
@@ -939,7 +846,7 @@ function runSequencerOperations(
           stateSchema
         );
 
-        // Checkpoint over schema defaults, so a field the checkpoint lacks keeps its default (BP-030).
+        // Checkpoint over schema defaults, so a field the checkpoint lacks (a transient one) keeps its default.
         // Only the sequencer the checkpoint belongs to restores it: a nested one sees it too.
         const ownsResumeState =
           resumeState?.blockInstanceId === undefined || resumeState.blockInstanceId === ctx._blockIdentity?.blockInstanceId;
@@ -1007,7 +914,7 @@ function runSequencerOperations(
         // the request-scoped pool model, inner sequencers do not block on
         // their own side-chain work — the request executor drains the pool to
         // quiescence before terminal status. See FIX-554, FIX-1001.
-        const hasRequestPool = getRequestSideChainPool(ctx) !== undefined;
+        const hasRequestPool = ctx._requestSideChainPool !== undefined;
         if (!hasRequestPool && runtime.pendingSideChainTasks.length > 0) {
           const pending = runtime.pendingSideChainTasks.splice(0, runtime.pendingSideChainTasks.length);
           let remaining = pending.length;
@@ -1029,7 +936,7 @@ function runSequencerOperations(
         // child's content (FIX-413). `inline` is the emitter default and needs
         // no hint — leaves it carried as the raw value.
         if (lastDescriptor.kind !== "inline") {
-          (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = lastDescriptor;
+          ctx._blockOutputHint = lastDescriptor;
         }
 
         return { value: currentValue, lastStepName };
@@ -1079,13 +986,13 @@ function runSequencerOperations(
         if (rescued !== undefined) {
           // A rescue branch passes through to the handler block's output.
           if (rescued.descriptor.kind !== "inline") {
-            (ctx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = rescued.descriptor;
+            ctx._blockOutputHint = rescued.descriptor;
           }
           // Record the recovery out-of-band so a downstream block can ask
           // `ctx.wasRescued(...)` without the rescued value carrying a marker.
           // Read post-execution by `_withExecutionScope` to stamp this block's
           // sibling-registry result.
-          (ctx as { _didRescue?: boolean })._didRescue = true;
+          ctx._didRescue = true;
           return { value: rescued.value, lastStepName: rescued.name };
         }
 
@@ -1136,14 +1043,12 @@ function runSequencerOperations(
  * `superRefine`) that `safeParse` would silently skip.
  */
 function wrapWithOutputValidation(
-  inner: (input: unknown, ctx: BlockContext, sequencerName: string) => Promise<SequencerInnerResult>,
+  inner: (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<SequencerInnerResult>,
   outputSchema: ZodTypeAny | undefined
 ): (input: unknown, ctx: BlockContext, self: BlockDefinition<any, any>) => Promise<unknown> {
   return async (input, ctx, self) => {
-    // The running definition's name, not the authored one: a `.as()` copy
-    // shares this closure, and its steps and errors must name the copy.
     const sequencerName = self.name;
-    const { value, lastStepName } = await inner(input, ctx, sequencerName);
+    const { value, lastStepName } = await inner(input, ctx, self);
     if (outputSchema === undefined) {
       return value;
     }
@@ -1191,8 +1096,8 @@ function createSequencer<
   lastOutputSchema?: ZodTypeAny,
   resolvedInputSchema?: ZodTypeAny,
   accumulatedResources?: DeclaredResources,
-  capabilityRefs?: import("../capability/types").CapabilityRef[],
-  // The sequencer's OWN declared resources — only its capability-injected
+  mixinRefs?: import("../mixin/types").MixinRef[],
+  // The sequencer's OWN declared resources — only its mixin-injected
   // resources (a sequencer has no direct `resources` config field). Captured
   // once at the `sequencer()` entry point, before any child resources merge
   // into `accumulatedResources`, and threaded unchanged through every rebuild.
@@ -1208,12 +1113,19 @@ function createSequencer<
   // any definition-time traversal. Since a board's drain IS a sequencer, that
   // opacity is what stopped "every dispatcher this flow reaches names an entry
   // that exists" from being checkable at all.
-  childBlocks: readonly BlockDefinition<any, any>[] = []
+  childBlocks: readonly BlockDefinition<any, any>[] = [],
+  // Set by the rebuilds that adapt this same sequencer (`.rescue()`,
+  // `.connectInput()`), so a copy a router selects at run time raises with
+  // the original's fills. A longer chain is a block of its own.
+  hookOwner?: BlockDefinition<any, any>
 ): SequencerDefinition<TInput, TOutput, TStateSchema, TFlowConfigSchema> {
   // The tracked output schema reflects the chain's last step (informational for devtools/composition).
   // We pass undefined to buildBlock's outputSchema so the sequencer itself doesn't validate output —
   // individual blocks in the chain already validate their own outputs.
   const trackedOutputSchema = lastOutputSchema ?? config.outputSchema;
+  // Its config is rebuilt from a field list below, so a retired lifecycle
+  // callback would be dropped in silence: refuse it by name here instead.
+  refuseRetiredBlockFields(config.name, config);
 
   // Default `durable: true` (FIX-401). Always-on under latest-only checkpoint
   // semantics is cheap (constant storage per sequencer); explicit `false` is
@@ -1240,6 +1152,7 @@ function createSequencer<
       ...(sequencerStateSchema !== undefined ? { sequencerStateSchema } : {}),
       container: config.container,
       activeStatusMessage: config.activeStatusMessage,
+      hooks: config.hooks,
       // Carried through like every other declared slot. Unlike the three leaf
       // builders, which spread their config, this one is rebuilt from an
       // explicit field list — so a slot omitted HERE is dropped at run time
@@ -1254,7 +1167,8 @@ function createSequencer<
     ),
     declaredResources: accumulatedResources,
     ownDeclaredResources,
-    resolvedCapabilities: capabilityRefs,
+    resolvedMixins: mixinRefs,
+    hookOwner,
     // A chain-level rescue handler is a child like any other — it runs as a real
     // block and may itself contain a board. It is listed here rather than in
     // `config.rescue` (which `buildBlock` folds in on its own) because a
@@ -1312,7 +1226,7 @@ function createSequencer<
       newOutputSchema,
       newInputSchema ?? resolvedInputSchema,
       mergeFrom(...children),
-      capabilityRefs,
+      mixinRefs,
       ownDeclaredResources,
       [...childBlocks, ...children]
     );
@@ -1940,12 +1854,21 @@ function createSequencer<
       );
     },
 
+    // retired-name-refusal: a sequencer's `.hook()` step and its options. Kept as a refusal, never a type.
+    hook(): never {
+      throw new Error(
+        `Sequencer "${config.name}": .hook() was removed. A hook is placed as a block with the verbs any block uses: ` +
+          ".tap(h.block) or .sideChain(h.block), .step(h.block) for a hook whose fills answer, or a h.handler() placement. " +
+          "A failed fill's handling is .rescue() on the step; there are no hook options."
+      );
+    },
+
     waitForSideChain(options?: WaitForSideChainOptions): SequencerDefinition<TInput, TOutput, TStateSchema> {
       return extend<TOutput>(
         {
           name: "waitForSideChain",
           run: async (value, ctx, runtime) => {
-            const pool = getRequestSideChainPool(ctx);
+            const pool = ctx._requestSideChainPool;
             if (pool !== undefined) {
               // No early-return on hasPendingForScope: a task can settle
               // (resolve or reject) between dispatch and this barrier, but
@@ -2120,7 +2043,7 @@ function createSequencer<
       // cleanup drain, say), so it is listed among the children like every
       // other — and `handlers` REPLACES the installed set, so a replaced
       // handler disappears from the walkable graph by not being passed.
-      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, capabilityRefs, ownDeclaredResources, childBlocks);
+      return createSequencer<TInput, TOutput, TStateSchema>(config, operations, handlers, lastOutputSchema, resolvedInputSchema, rescueResources, mixinRefs, ownDeclaredResources, childBlocks, definition.hookOwner ?? definition);
     },
 
     branch<TBranches extends Record<string, BranchArm<TOutput>>>(
@@ -2285,94 +2208,33 @@ function createSequencer<
               return { value: output, descriptor };
             }
 
-            // Create a derived abort controller to cancel losers once a winner is found.
-            const controller = new AbortController();
-            const onParentAbort = (): void => { controller.abort(); };
-            ctx.signal?.addEventListener("abort", onParentAbort);
-
-            const derivedCtx = { ...ctx, signal: controller.signal } as BlockContext;
-
+            // One controller per block: a win aborts every other block, never
+            // the winner, whose own `.sideChain()` work may still be running.
+            const controllers = blocks.map(() => new AbortController());
             const errors: Error[] = [];
-            let resolved = false;
-            let resolvedValue: unknown;
-            let winnerPath: string | undefined;
+            const wins: Array<RunChildResult & { path: string }> = [];
 
-            try {
-              if (options?.maxConcurrency !== undefined) {
-                // Worker-pool approach: concurrency-limited, first success wins.
-                const limit = Math.max(1, options.maxConcurrency);
-                let nextIndex = 0;
-
-                const worker = async (): Promise<void> => {
-                  while (nextIndex < blocks.length && !resolved) {
-                    const currentIndex = nextIndex;
-                    nextIndex += 1;
-                    try {
-                      const branchPath = extendBlockPath(basePath, blockPathSegment("branch", currentIndex));
-                      stashInputHint(derivedCtx, branchInputHint);
-                      const output = await executeBlock(blocks[currentIndex], value, derivedCtx, branchPath);
-                      if (!resolved) {
-                        resolved = true;
-                        resolvedValue = output;
-                        winnerPath = branchPath;
-                        controller.abort();
-                      }
-                    } catch (error) {
-                      errors.push(toError(error));
-                    }
-                  }
-                };
-
-                const workers: Promise<void>[] = [];
-                for (let i = 0; i < Math.min(limit, blocks.length); i += 1) {
-                  workers.push(worker());
-                }
-                await Promise.all(workers);
-              } else {
-                // Full parallelism — fire all, first success wins.
-                await new Promise<void>((resolve) => {
-                  let remaining = blocks.length;
-
-                  for (let i = 0; i < blocks.length; i += 1) {
-                    const block = blocks[i];
-                    const branchPath = extendBlockPath(basePath, blockPathSegment("branch", i));
-                    stashInputHint(derivedCtx, branchInputHint);
-                    executeBlock(block, value, derivedCtx, branchPath).then(
-                      (output) => {
-                        if (!resolved) {
-                          resolved = true;
-                          resolvedValue = output;
-                          winnerPath = branchPath;
-                          controller.abort();
-                        }
-                        remaining -= 1;
-                        if (remaining === 0) resolve();
-                      },
-                      (error) => {
-                        errors.push(toError(error));
-                        remaining -= 1;
-                        if (remaining === 0) resolve();
-                      }
-                    );
-                  }
+            await mapLimit(blocks, options?.maxConcurrency, async (block, index) => {
+              if (wins.length > 0) return;
+              const path = extendBlockPath(basePath, blockPathSegment("branch", index));
+              try {
+                const result = await runChild(ctx, { block }, path, value, branchInputHint, controllers[index].signal);
+                if (wins.length > 0) return;
+                wins.push({ ...result, path });
+                controllers.forEach((controller, other) => {
+                  if (other !== index) controller.abort();
                 });
+              } catch (error) {
+                errors.push(toError(error));
               }
-            } finally {
-              ctx.signal?.removeEventListener("abort", onParentAbort);
-            }
+            });
 
-            if (!resolved) {
+            const winner = wins[0];
+            if (winner === undefined) {
               throw new AggregateError(errors, "All blocks in race failed");
             }
-
-            if (winnerPath !== undefined) {
-              runtime.lastChildPath = winnerPath;
-              runtime.lastChildInputHint = undefined;
-            }
-            return {
-              value: resolvedValue,
-              descriptor: winnerPath !== undefined ? refDescriptorForPath(ctx, winnerPath) : { kind: "inline" }
-            };
+            recordSequentialChild(runtime, winner.path);
+            return { value: winner.value, descriptor: winner.descriptor };
           }
         },
         undefined,
@@ -2539,9 +2401,10 @@ function createSequencer<
         lastOutputSchema,
         undefined,
         accumulatedResources,
-        capabilityRefs,
+        mixinRefs,
         ownDeclaredResources,
-        childBlocks
+        childBlocks,
+        definition.hookOwner ?? definition
       );
     },
 
@@ -2582,30 +2445,30 @@ export function sequencer<
 >(
   config: SequencerConfig<TInputSchema, TInput, TStateSchema, TFlowConfigSchema>
 ): SequencerDefinition<TInput, TInput, TStateSchema, TFlowConfigSchema> {
-  const { declaredResources, resolvedCapabilities, stateSchema: ownStateSchema, mergedSurface } =
-    resolveCapabilities(config, "sequencer");
+  const { declaredResources, resolvedMixins, stateSchema: ownStateSchema, mergedSurface } =
+    resolveMixins(config, "sequencer");
 
-  // FIX-914 PR2: `resolveCapabilities` already merged any capability-
+  // FIX-914 PR2: `resolveMixins` already merged any mixin-
   // contributed own state (`ctx.self`) with the sequencer's own `stateSchema`
-  // declaration. Runtime-only — sequencer capabilities aren't statically typed
-  // (see `SequencerCtx`'s hardcoded `TCapabilities = {}`), so this doesn't
+  // declaration. Runtime-only — sequencer mixins aren't statically typed
+  // (see `SequencerCtx`'s hardcoded `TMixinFns = {}`), so this doesn't
   // affect the `TStateSchema` generic.
-  const capabilityRequirement = mergedSurface?.sequencerStateSchema;
+  const mixinRequirement = mergedSurface?.sequencerStateSchema;
   // With no own stateSchema the requirement lands on an empty object, so a
   // required field joins as optional like a child's would.
   const stateSchema =
-    capabilityRequirement === undefined
+    mixinRequirement === undefined
       ? ownStateSchema
       : absorbSequencerStateRequirement(
           ownStateSchema ?? z.object({}),
-          capabilityRequirement,
+          mixinRequirement,
           config.name,
-          "its capabilities"
+          "its mixins"
         );
   const effectiveConfig = { ...config, stateSchema };
 
   // A sequencer has no direct `resources` config field — its OWN declarations
-  // are exactly its capability-injected resources, which `resolveCapabilities`
+  // are exactly its mixin-injected resources, which `resolveMixins`
   // returns here before any child resources merge in. Capture this as the
   // sequencer's `ownDeclaredResources` (FIX-688): identical to the initial
   // accumulator, but it stays fixed as children bubble into the accumulator.
@@ -2616,7 +2479,7 @@ export function sequencer<
     config.inputSchema,
     config.inputSchema,
     declaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
     declaredResources
   );
 }

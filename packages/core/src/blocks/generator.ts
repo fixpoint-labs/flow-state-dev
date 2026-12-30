@@ -1,6 +1,7 @@
 import { z, type ZodTypeAny } from "zod";
 import { OutputValidationError } from "../errors/output-validation-error";
 import { isAbortLike, rootCause } from "../errors/abort";
+import { ContextLengthError, contextLengthErrorFrom } from "../errors/context-length-error";
 import { SuspensionError, SuspensionRejectedError, SuspensionTimeoutError } from "../errors/suspension-error";
 import { jsonSchema } from "ai";
 import { jsonrepair } from "jsonrepair";
@@ -10,7 +11,10 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
+import { assertModelTimeout } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
+import { attemptUsageOf } from "../models/step-attempt";
+import { attemptAccountOf } from "../models/model-account";
 import type { AttachmentAccepts } from "../attachments";
 import type {
   BlockConfig,
@@ -20,16 +24,18 @@ import type {
   InferBlockResources,
   InferFlowConfigFromSchema,
   InferStateFromSchema,
+  InternalBlockContext,
   RetryPolicy
 } from "../types/block";
 import { asRuntime } from "../types/block";
 import type { ItemQuery } from "../types/scope";
-import type { ItemVisibility } from "../items/types";
+import type { GeneratorStepItem, ItemVisibility } from "../items/types";
 import type { AnyResourceRef } from "../types/resource";
 import type { DeclaredResourceEntry } from "../types/block";
 import type {
   CachingConfig,
   GeneratorModel,
+  GeneratorModelTimeout,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
@@ -38,6 +44,7 @@ import type {
   GeneratorModelUsage,
   GeneratorSearchConfig,
   GeneratorStepResult,
+  ModelAccount,
   ModelIdentity,
   PrepareStepFn,
   ProviderTool
@@ -54,19 +61,20 @@ import { isModelSelection } from "../models/selectModel";
 import type { ProviderPreference } from "../models/types";
 import type { ToolsConfig } from "../types/flow";
 import type {
-  CapabilityRef,
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  MixinRef,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   PresetDef,
   UsesEntry,
-} from "../capability/types";
+} from "../mixin/types";
 
-import { resolveActivePresets, flattenCapabilities, getBaseCapability } from "../capability/merge";
+import { resolveActivePresets, flattenMixins, getBaseMixin, presetFills } from "../mixin/merge";
+import type { MaybePromise } from "../schema/common";
 import { buildBlock } from "./internal/build-block";
 import {
   describeFlowConfigMismatch,
@@ -74,9 +82,10 @@ import {
   type FlowConfigRequirement,
 } from "../helpers/flow-config";
 import { sanitizeToolName, computeToolAliases, assertUniqueToolNames } from "../helpers/tool-name";
-import { resolveCapabilities, capabilityMatchesAgent } from "./internal/resolve-capabilities";
+import { resolveMixins, mixinMatchesAgent } from "./internal/resolve-mixins";
 import {
   objectFormHasNestedFunction,
+  type ContextObject,
 } from "./context-aggregator";
 import {
   definePromptFile,
@@ -86,7 +95,6 @@ import {
   type PromptFileBrand,
 } from "../prompt/prompt-file";
 import { getEmitterItemCount, toError } from "./internal/utils";
-import type { ReplayLog } from "./internal/replay-log";
 import type { RuntimeItem } from "../items/internal";
 import { ROOT_BLOCK_PATH } from "./internal/block-instance-id";
 import {
@@ -101,18 +109,21 @@ import {
   buildSystemPrefix,
   asUserMessage,
   type PromptFileConfigMeta,
+  type PromptSlot,
 } from "./internal/message-assembly";
-import { buildToolExecutor } from "./internal/tool-executor";
+import { buildToolExecutor, type ToolResult } from "./internal/tool-executor";
+import { rejectToolObservers } from "../flow/retired-tool-observers";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 const DEFAULT_MAX_ITERATIONS = 8;
 const DEFAULT_REPAIR_ATTEMPTS = 1;
 
 // ---------------------------------------------------------------------------
-// Dynamic capability helpers — resolve context/tools from runtime-resolved caps
+// Dynamic mixin helpers — resolve context/tools from runtime-resolved caps
 // ---------------------------------------------------------------------------
 
-interface DynamicCapSurface {
+interface DynamicMixinSurface {
   contextEntries: Array<unknown>;
   // FIX-1613.
   /** History query entries — see `PresetDef.history`. */
@@ -128,59 +139,68 @@ interface DynamicCapSurface {
  * may be a function, so a bucket the caller would discard is not resolved at
  * all: a resolver can be costly or have effects.
  */
-interface DynamicCapCollect {
+interface DynamicMixinCollect {
   tools: boolean;
   controlTools: boolean;
 }
 
 /**
- * Extract context and tool entries from a capability's active presets in a
+ * Extract context and tool entries from a mixin's active presets in a
  * single traversal. Its nested static uses are flattened first
- * (flattenCapabilities: dependencies first, each once, so a dependency two
- * capabilities share counts once, as it does on a static uses entry); then
- * each one's own presets are read, the capability's last.
+ * (flattenMixins: dependencies first, each once, so a dependency two
+ * mixins share counts once, as it does on a static uses entry); then
+ * each one's own presets are read, the mixin's last.
  * Only the tool buckets named in `collect` are resolved; the others come back empty.
  */
-async function resolveDynamicCapSurface(
-  cap: CapabilityRef,
+async function resolveDynamicMixinSurface(
+  mixin: MixinRef,
   ctx: BlockContext,
-  collect: DynamicCapCollect,
-): Promise<DynamicCapSurface> {
-  const surface: DynamicCapSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
-  const nested = cap.uses
-    ? flattenCapabilities(cap.uses.filter((e): e is CapabilityRef => typeof e !== "function"))
+  collect: DynamicMixinCollect,
+): Promise<DynamicMixinSurface> {
+  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
+  const nested = mixin.uses
+    ? flattenMixins(mixin.uses.filter((e): e is MixinRef => typeof e !== "function"))
     : [];
-  for (const each of [...nested, cap]) {
+  for (const each of [...nested, mixin]) {
     await collectOwnPresets(each, ctx, collect, surface);
   }
   return surface;
 }
 
-/** One capability's own active presets into `surface`, its nested uses left to the caller. */
+/** One mixin's own active presets into `surface`, its nested uses left to the caller. */
 async function collectOwnPresets(
-  cap: CapabilityRef,
+  mixin: MixinRef,
   ctx: BlockContext,
-  collect: DynamicCapCollect,
-  surface: DynamicCapSurface,
+  collect: DynamicMixinCollect,
+  surface: DynamicMixinSurface,
 ): Promise<void> {
-  // Open config is a build-time transform resolved by mergeCapabilities. A
-  // config-declaring capability reaching the dynamic `uses` path — returned
+  // Open config is a build-time transform resolved by mergeMixins. A
+  // config-declaring mixin reaching the dynamic `uses` path — returned
   // directly by a dynamic resolver, or nested in a dynamically-resolved
-  // capability's own `uses` — is only known at request time, and this path
+  // mixin's own `uses` — is only known at request time, and this path
   // resolves presets only, so its resolver surface would be silently dropped.
-  // Reject it (whether explicitly `.config()`-ed or relying on a schema
+  // Reject it (whether configured via `.with()` or relying on a schema
   // default) with a clear error; v1 supports config on static uses only
   // (FIX-915).
-  const base = getBaseCapability(cap);
+  const base = getBaseMixin(mixin);
   if (base.__configDef) {
     throw new Error(
-      `Capability "${base.name}" declares open config but was reached through a ` +
+      `Mixin "${base.name}" declares open config but was reached through a ` +
       `dynamic uses resolver, which is not supported. Use it on a static uses entry.`
     );
   }
 
   const { contextEntries, historyEntries, tools, controlTools } = surface;
-  for (const { preset } of resolveActivePresets(cap)) {
+  for (const { name, preset } of resolveActivePresets(mixin)) {
+    // Fills resolve when the flow is built, never per run: a hook-carrying
+    // preset selected here would run nowhere. Refused by name (epic ER-2).
+    if (presetFills(preset)) {
+      throw new Error(
+        `Mixin "${base.name}" preset "${name}" carries hooks, but was reached through a dynamic uses ` +
+        `resolver. Hooks resolve when the flow is built: list the mixin on a static uses entry, or ` +
+        `turn the preset off (.with({ ${name}: false })).`
+      );
+    }
     if (preset.context) {
       const entries = Array.isArray(preset.context) ? preset.context : [preset.context];
       contextEntries.push(...entries);
@@ -209,22 +229,22 @@ async function collectOwnPresets(
 
 // FIX-1613.
 /**
- * The query the generator's capabilities add to its history reads:
+ * The query the generator's mixins add to its history reads:
  * every `history` entry, static then dynamic, resolved against this run's
  * context and merged in order, later keys winning. `undefined` when none
  * contributes.
  */
-async function resolveCapabilityHistoryQuery(
+async function resolveMixinHistoryQuery(
   staticEntries: ReadonlyArray<NonNullable<PresetDef["history"]>>,
-  dynamicUses: ReadonlyArray<(ctx: BlockContext) => readonly CapabilityRef[]>,
+  dynamicUses: ReadonlyArray<(ctx: BlockContext) => readonly MixinRef[]>,
   blockItemVisibility: ItemVisibility | undefined,
   ctx: BlockContext,
 ): Promise<ItemQuery | undefined> {
   const entries = [...staticEntries];
   for (const resolver of dynamicUses) {
-    for (const cap of resolver(ctx)) {
-      if (!capabilityMatchesAgent(cap, blockItemVisibility)) continue;
-      const surface = await resolveDynamicCapSurface(cap, ctx, { tools: false, controlTools: false });
+    for (const mixin of resolver(ctx)) {
+      if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+      const surface = await resolveDynamicMixinSurface(mixin, ctx, { tools: false, controlTools: false });
       entries.push(...surface.historyEntries);
     }
   }
@@ -256,30 +276,10 @@ function withHistoryQuery(ctx: BlockContext, query: ItemQuery): BlockContext {
   return narrowed;
 }
 
-type MaybePromise<TValue> = TValue | Promise<TValue>;
-
 type ResolvableString<TInput, TCtx = BlockContext> =
   string | ((input: TInput, ctx: TCtx) => MaybePromise<string>);
 
-/** Single prompt entry: a static string, a resolver function, or null/undefined (filtered out). */
-type PromptSlotEntry<TInput, TCtx = BlockContext> =
-  | string
-  | null
-  | undefined
-  | ((input: TInput, ctx: TCtx) => MaybePromise<string | null | undefined>);
-
-/**
- * Prompt slot — accepts a single entry or an array. Array entries are resolved
- * individually (functions called with input+ctx), nulls filtered, then joined
- * with newlines. This lets patterns compose prompts declaratively:
- *
- * ```ts
- * prompt: [instructions, basePrompt]
- * ```
- */
-export type PromptSlot<TInput = unknown, TCtx = BlockContext> =
-  | PromptSlotEntry<TInput, TCtx>
-  | PromptSlotEntry<TInput, TCtx>[];
+export type { PromptSlot } from "./internal/message-assembly";
 export type ResolvableModel<TInput, TCtx = BlockContext> =
   | string
   | string[]
@@ -300,49 +300,7 @@ export type GeneratorSlotReference<TInput = unknown, TCtx = BlockContext> = (
   ctx: TCtx
 ) => unknown | Promise<unknown>;
 
-/**
- * Object-form context: keys become XML tag names. Values may be strings,
- * nested `ContextObject`s (recursive), functions resolved at render time,
- * heterogeneous arrays of those (strings, functions, nested objects mixed),
- * or `null`/`undefined` placeholders that reserve insertion order but emit
- * nothing if no contributor fills them.
- *
- * Authored keys may be `camelCase`, `snake_case`, or `kebab-case` — all
- * normalize to kebab-case before aggregation, so contributions to the same
- * key from different sources collapse into a single tag.
- *
- * @example
- * generator({
- *   prompt: "You are a research assistant.",
- *   context: {
- *     documents: [docA, docB],
- *     userPreferences: () => loadPrefs(),
- *     memory: { shortTerm: items, longTerm: () => loadLongTerm() },
- *     skills: [catalogContext, activeContext],
- *   },
- * })
- */
-export type ContextObject<TInput = unknown, TCtx = BlockContext> = {
-  [tagName: string]:
-    | string
-    | ContextObject<TInput, TCtx>
-    | ContextValueFn<TInput, TCtx>
-    | Array<
-        | string
-        | ContextObject<TInput, TCtx>
-        | ContextValueFn<TInput, TCtx>
-        | null
-        | undefined
-      >
-    | null
-    | undefined;
-};
-
-/** Function value within a `ContextObject` — resolved at render time. */
-export type ContextValueFn<TInput = unknown, TCtx = BlockContext> = (
-  input: TInput,
-  ctx: TCtx
-) => unknown | Promise<unknown>;
+export type { ContextObject } from "./context-aggregator";
 
 export type GeneratorSlotEntry<TInput = unknown, TCtx = BlockContext> =
   | string
@@ -467,23 +425,6 @@ export type TypedUserSlotFn<TInput, TCtx = BlockContext> = (
   ctx: TCtx
 ) => MaybePromise<unknown>;
 
-/**
- * Runtime metadata passed as the third argument to a generator block's
- * `onCompleted`. Carries framework-resolved data that is not part of the
- * block's output — currently the identity of the model that produced the
- * output. Typed per block kind: only generators receive this shape, so other
- * kinds' `onCompleted` signatures stay free of generator-only fields.
- */
-export interface GeneratorCompletedMeta {
-  /**
-   * Resolved identity of the model that produced this generator's output.
-   * Always populated on the success path — the generator seeds `actual`
-   * before invoking the model, so `onCompleted` (which fires only after a
-   * successful execute) always sees at least `{ actual }`.
-   */
-  model: ModelIdentity;
-}
-
 export interface GeneratorConfig<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -497,25 +438,25 @@ export interface GeneratorConfig<
   TSequencerStateSchema extends ZodTypeAny | undefined = undefined,
   TResourceDefs extends Record<string, DeclaredResourceEntry> | undefined = undefined,
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
-  // Capability type inference — declared above the derived state/resource
-  // params so their defaults can intersect capability contributions.
+  // Mixin type inference — declared above the derived state/resource
+  // params so their defaults can intersect mixin contributions.
   TUses extends readonly UsesEntry[] = readonly [],
   // Derive-once: evaluate z.infer exactly once per provided schema, then
-  // intersect with capability-declared shapes (block-own on the LEFT of `&`
+  // intersect with mixin-declared shapes (block-own on the LEFT of `&`
   // so its property declaration wins on a valid-object collision).
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   // FIX-914: this generator's own state (`stateSchema`) and its immediate
   // parent's state (`parentStateSchema`).
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads. Appended at
@@ -526,11 +467,11 @@ export interface GeneratorConfig<
   TCtx = BlockContext<
     TRequestState, TSessionState, TUserState, TOrgState,
     TResources, TSequencerState, unknown, TMergedTargetSchemas,
-    TCapabilities, TSelfState, TParentState, TFlowConfig
+    TMixinFns, TSelfState, TParentState, TFlowConfig
   >,
 > extends Omit<
   BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
-  "execute" | "onCompleted" | "stateSchema" | "flowConfigSchema"
+  "execute" | "stateSchema" | "flowConfigSchema"
 > {
   // FIX-1331.
   /**
@@ -541,11 +482,6 @@ export interface GeneratorConfig<
    */
   flowConfigSchema?: TFlowConfigSchema;
 
-  onCompleted?: (
-    output: TOutput,
-    ctx: TCtx,
-    meta: GeneratorCompletedMeta
-  ) => Promise<void> | void;
   requestStateSchema?: TRequestStateSchema;
   sessionStateSchema?: TSessionStateSchema;
   userStateSchema?: TUserStateSchema;
@@ -564,7 +500,7 @@ export interface GeneratorConfig<
   resources?: TResourceDefs;
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
-  /** Capabilities to install. Merges resources, state schemas, targets,
+  /** Mixins to install. Merges resources, state schemas, targets,
    *  and any active preset surfaces into this block's config. */
   uses?: TUses;
   /**
@@ -592,9 +528,9 @@ export interface GeneratorConfig<
    */
   agentName?: string;
   /**
-   * Model selection. Optional when a capability in `uses` contributes a
+   * Model selection. Optional when a mixin in `uses` contributes a
    * model (see `PresetDef.model`); a block-level setting always wins over
-   * the capability's. Missing on both is a runtime error at construction.
+   * the mixin's. Missing on both is a runtime error at construction.
    */
   model?: ResolvableModel<NoInfer<TInput>, TCtx>;
   /**
@@ -611,6 +547,18 @@ export interface GeneratorConfig<
   /** Typed user slot: accepts a function over TInput, a static string, or other non-function slot entries. */
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
+  /**
+   * Names of tools to turn off for this run. Applied last, over everything the
+   * model would be offered: `tools`, what mixins bring (their `controlTools`
+   * included), `providerTools` and `search` (named `web_search`, or
+   * `google_search` on Google). It can only take tools away.
+   *
+   * Read once, when the run starts. A name that matches no tool turns nothing
+   * off and logs a warning. To let whoever opens a session choose, declare the
+   * list as session state and read it here:
+   * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
+   */
+  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
   /**
    * Enable provider-native web search. When `true`, uses defaults.
    * When an object, maps normalized config to the provider's native search tool.
@@ -644,6 +592,17 @@ export interface GeneratorConfig<
    * placement via user-supplied provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
+  /**
+   * Limits on each model call, in milliseconds: how long the model may send
+   * nothing before its first output (`firstChunkMs`), between outputs
+   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
+   * defaults to 4 minutes; a key you set replaces only that key's default.
+   * A call that passes a limit fails with an error naming it, and a fallback
+   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
+   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
+   * needs its own `fetch`: Node's default one drops a silent call there.
+   */
+  timeout?: GeneratorModelTimeout | false;
   /** When true (default), auto-inject tool name+description pairs into the system context. */
   describeTools?: boolean;
 }
@@ -741,6 +700,9 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
   if (Array.isArray(modelValue)) {
     if (modelValue.length === 0) {
       throw new Error(`Generator "${blockName}" model array cannot be empty`);
+    }
+    if (ctx.resolveModel.resolveList !== undefined) {
+      return { modelId: modelValue[0], model: ctx.resolveModel.resolveList(modelValue, callOptions) };
     }
     const { createFallbackModel } = await import("../models/fallbackModel");
     const { extractProviderName } = await import("../models/providerDetection");
@@ -939,10 +901,16 @@ function compileToolsWithExecute(
   generatorBlockName: string,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress?: ModelCallProgress,
 ): GeneratorModelTool[] {
   const statusGuard = { active: 0, saved: "" };
   return tools.map((tool) => {
     const modelOutputMapper = asRuntime(tool)._modelOutputMapper;
+    const execute = buildToolExecutor(
+      tool,
+      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress, ...(modelOutputMapper !== undefined ? { mapModelOutput: modelOutputMapper } : {}) },
+      ctx,
+    );
     return {
       name: tool.name,
       description: tool.description,
@@ -953,11 +921,14 @@ function compileToolsWithExecute(
               modelOutputMapper(output as never, ctx),
           }
         : {}),
-      execute: buildToolExecutor(
-        tool,
-        { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard },
-        ctx,
-      ),
+      execute: async (args, options) => {
+        try {
+          return (await execute(args, options)).output;
+        } catch (err) {
+          if (typeof err === "object" && err !== null) progress?.toolErrors?.add(err);
+          throw err;
+        }
+      },
     };
   });
 }
@@ -1043,6 +1014,14 @@ function logUnparseableCandidate(
     `[generator:${source}] "${blockName}" output failed schema validation: ${error.message}\n` +
     `[generator:${source}] candidate (${typeof candidate === 'string' ? 'string' : 'non-string'}): ${dump}`,
   );
+}
+
+/** Say which `disabledTools` names match nothing this run could offer: a misspelled one leaves its tool on. */
+function warnOfUnmatchedDisabledTools(blockName: string, disabled: ReadonlySet<string>, tools: readonly { name: string }[]): void {
+  const names = new Set(tools.map((tool) => tool.name));
+  const unmatched = [...disabled].filter((name) => !names.has(name));
+  if (unmatched.length === 0) return;
+  console.warn(`[generator] "${blockName}" disabledTools names no tool it has: ${unmatched.map((name) => `"${name}"`).join(", ")}. Nothing was turned off for it.`);
 }
 
 async function attemptDefaultRepair(candidate: unknown): Promise<unknown> {
@@ -1196,6 +1175,7 @@ async function attemptCoercionRepair(
       usage: result.usage,
       providerMetadata: result.providerMetadata,
       identity: result.resolvedIdentity,
+      account: result.account,
     });
 
     // The coercion call returns plain text; run it through the deterministic
@@ -1204,7 +1184,7 @@ async function attemptCoercionRepair(
   } catch (err) {
     if (isAbortLike(err)) throw err;
     console.warn(
-      `[generator:repair] "${blockName}" coercion repair failed: ${err instanceof Error ? err.message : String(err)}`
+      `[generator:repair] "${blockName}" coercion repair failed: ${errorText(err)}`
     );
     return undefined;
   }
@@ -1284,16 +1264,34 @@ function buildSourceItem(
  * the existing `block_trace` failure surface fires unchanged — only its
  * message gets clearer. Genuine non-abort errors pass through untouched.
  */
-function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string): never {
+function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string, progress: ModelCallProgress): never {
   if (isAbortLike(err) && ctx.signal?.aborted) {
     const root = rootCause(err);
-    const message = root instanceof Error ? root.message : String(root);
+    const message = errorText(root);
     // eslint-disable-next-line no-console
     console.warn(`[generator] "${blockName}" model call aborted: ${message}`);
     throw new Error(message, { cause: err });
   }
-  throw err;
+  // A prompt past the model's window is raised here as its class, so a flow
+  // can rescue it (FIX-2174), saying whether this generator had got past its
+  // first model call. One a nested generator raised inside a tool is past it.
+  // Any other error a tool threw is the tool's, whatever it says.
+  const firstModelCall = !progress.pastFirstCall;
+  if (err instanceof ContextLengthError) {
+    throw err.firstModelCall === firstModelCall ? err : new ContextLengthError(err.message, { cause: err, firstModelCall });
+  }
+  if (progress.toolErrors?.has(err as object) === true) throw err;
+  throw contextLengthErrorFrom(err, { firstModelCall }) ?? err;
 }
+
+/**
+ * Whether a generator's run has got past its first model call: a step came
+ * back, a chunk streamed or a tool ran. An overflow before that repeats
+ * nothing when answered again; one after it would. `toolErrors` holds what
+ * its tools threw on the SDK-owned loop, where a tool's error can come out
+ * of the model call: those are not the model's.
+ */
+type ModelCallProgress = { pastFirstCall: boolean; toolErrors?: WeakSet<object> };
 
 // ---------------------------------------------------------------------------
 // Framework-owned step loop (FIX-814 PR2)
@@ -1310,16 +1308,15 @@ function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: strin
 // ---------------------------------------------------------------------------
 
 /** Per-tool state for the owned loop: model-facing alias, the model tool
- * (no execute — the model must never run framework tools), the framework
- * executor closure, and the optional model-output mapper. */
+ * (no execute — the model must never run framework tools), and the framework
+ * executor closure. */
 interface OwnedLoopToolEntry {
   block: GeneratorTool;
   /** Disambiguated model-facing alias (see `computeToolAliases`). */
   alias: string;
   /** Tool as passed to each step call — pre-renamed to `alias`, no execute. */
   modelTool: GeneratorModelTool;
-  execute: (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown>;
-  mapModelOutput?: (output: unknown, ctx: BlockContext) => string | Promise<string>;
+  execute: (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<ToolResult>;
 }
 
 interface OwnedLoopToolset {
@@ -1380,7 +1377,6 @@ function compileOwnedLoopToolset(
         },
         ctx,
       ),
-      mapModelOutput,
     };
   });
   return {
@@ -1407,8 +1403,6 @@ function remapStepToolCalls(
   return calls.map((call) => ({ ...call, toolName: frameworkToolName(call.toolName, toolset) }));
 }
 
-/** Sums per-step usage into the run aggregate the legacy SDK-owned path
- * reports (the SDK accumulates usage across internal steps the same way). */
 // FIX-2145.
 /**
  * Count one finished step of a framework-owned loop in the request's spend
@@ -1422,6 +1416,7 @@ function reportStepSpend(
   usage: GeneratorModelUsage | undefined,
   providerMetadata: GeneratorModelResult["providerMetadata"],
   identity: ModelIdentity | undefined,
+  account: ModelAccount | undefined,
 ): void {
   if (usage === undefined) return;
   ctx._runtimeHooks?.onGeneratorModelResult?.({
@@ -1429,10 +1424,13 @@ function reportStepSpend(
     usage,
     providerMetadata,
     identity,
+    account,
     countsIn: "ledger",
   });
 }
 
+/** Sums per-step usage into the run aggregate the legacy SDK-owned path
+ * reports (the SDK accumulates usage across internal steps the same way). */
 function addGeneratorUsage(
   total: GeneratorModelUsage | undefined,
   step: GeneratorModelUsage | undefined
@@ -1457,11 +1455,10 @@ function addGeneratorUsage(
 
 /** One settled framework tool call within a step. `call.toolName` carries the
  * framework block name; `entry` is absent when the model called an unknown tool. */
-interface SettledToolCall {
+interface SettledToolCall extends Partial<ToolResult> {
   call: GeneratorModelToolCall;
   entry?: OwnedLoopToolEntry;
   ok: boolean;
-  output?: unknown;
   error?: Error;
 }
 
@@ -1542,11 +1539,11 @@ async function executeOwnedStepToolCalls(
       try {
         // Fold the step index into the tool's path disambiguator (FIX-814) so
         // a provider that reuses a call id across steps can't collide.
-        const output = await entry.execute(call.args, {
+        const result = await entry.execute(call.args, {
           toolCallId: call.toolCallId,
           stepNumber,
         });
-        return { call, entry, ok: true, output };
+        return { call, entry, ok: true, ...result };
       } catch (err) {
         return { call, entry, ok: false, error: toError(err) };
       }
@@ -1576,7 +1573,7 @@ async function executeOwnedStepToolCalls(
  *
  * Assistant turn — live-fidelity first: when the step result carries RAW
  * `responseMessages` (the AI SDK adapter populates them from the step's
- * `response.messages`), their assistant portion is appended VERBATIM. That
+ * `response.messages`), their assistant messages are appended as-is. That
  * preserves reasoning/thinking parts and provider-specific payloads (e.g.
  * Anthropic thinking signatures, which MUST round-trip in the assistant
  * turn of a tool loop) that the normalized step fields cannot carry; the
@@ -1585,31 +1582,59 @@ async function executeOwnedStepToolCalls(
  * non-AI-SDK models, mocks), falls back to ONE constructed assistant
  * message carrying ALL of the step's tool-call parts plus the step's text.
  *
- * FRAMEWORK tool results are ALWAYS FSD-constructed — FSD ran those tools,
- * and the raw response contains no results for the execute-less framework
- * tools — one tool-result message per settled framework call in call order,
- * payloads mirroring what the AI SDK feeds the model (`mapModelOutput`
- * applied in memory, errors as `error-text`). PROVIDER-executed tool results
- * (role:"tool" messages the SDK put in the raw response) are carried forward
- * verbatim as part of the raw turn, so the model keeps its search results.
- * Ordering stays provider-valid: assistant turn (all tool-call parts) →
- * provider results (from raw) → framework results (FSD).
+ * Raw `role:"tool"` messages are not carried verbatim. Their result parts
+ * for FRAMEWORK calls are stripped: the SDK writes one for a framework call
+ * whose input fails the tool's schema, and FSD builds its own result for
+ * every settled framework call, so keeping both would send two results for
+ * one call. Results for calls FSD has no tool for stay (a `providerTools`
+ * entry with its own `execute`, or a tool name that doesn't exist), and FSD
+ * skips its "unknown tool" result for them.
+ * Server-executed provider results (e.g. a hosted web search) arrive in the
+ * raw assistant message, not a tool message, and ride along with it.
+ *
+ * FRAMEWORK tool results are FSD-constructed: one tool-result message per
+ * settled framework call in call order, payloads mirroring what the AI SDK
+ * feeds the model (the text `mapModelOutput` gave, errors as
+ * `error-text`). Ordering stays provider-valid: assistant turn (all
+ * tool-call parts) → SDK-run tool results (from raw) → framework results
+ * (FSD).
  */
-async function buildOwnedStepMessages(
+function buildOwnedStepMessages(
   step: { text?: string; responseMessages?: unknown[] } | undefined,
-  settled: SettledToolCall[],
-  ctx: BlockContext
-): Promise<unknown[]> {
+  settled: SettledToolCall[]
+): unknown[] {
   const aliasFor = (s: SettledToolCall): string =>
     s.entry?.alias ?? sanitizeToolName(s.call.toolName);
 
-  // Carry the raw turn forward verbatim (assistant + provider tool-result
-  // messages, preserving the SDK's own ordering) when present. This keeps
+  // Carry the raw turn forward (assistant messages as-is, tool messages minus
+  // framework results, in the SDK's own ordering) when present. This keeps
   // reasoning/thinking parts and provider-executed tool results intact.
-  const rawTurn = (step?.responseMessages ?? []).filter((m) => {
-    if (typeof m !== "object" || m === null) return false;
-    const role = (m as { role?: unknown }).role;
-    return role === "assistant" || role === "tool";
+  //
+  // One result per call: two results for one call is a request providers
+  // refuse. A raw result for a framework tool FSD knows is dropped, since FSD
+  // builds that result below (the SDK writes one when a framework call's input
+  // fails the tool's schema). A call FSD knows no tool for keeps the SDK's
+  // result when there is one: a `providerTools` entry with its own `execute`
+  // is run by the SDK, not FSD, so FSD's "unknown tool" result is skipped.
+  const frameworkIds = new Set(
+    settled.filter((s) => s.entry !== undefined).map((s) => s.call.toolCallId)
+  );
+  const rawResultIds = new Set<string>();
+  const rawTurn = (step?.responseMessages ?? []).flatMap((m) => {
+    if (typeof m !== "object" || m === null) return [];
+    const message = m as { role?: unknown; content?: unknown };
+    if (message.role === "assistant") return [m];
+    if (message.role !== "tool" || !Array.isArray(message.content)) return [];
+    const content = message.content.filter((part) => {
+      const id = (part as { toolCallId?: unknown }).toolCallId;
+      return !(typeof id === "string" && frameworkIds.has(id));
+    });
+    for (const part of content) {
+      const id = (part as { toolCallId?: unknown }).toolCallId;
+      if (typeof id === "string") rawResultIds.add(id);
+    }
+    if (content.length === 0) return [];
+    return content.length === message.content.length ? [m] : [{ ...message, content }];
   });
 
   const messages: unknown[] = rawTurn.length > 0
@@ -1626,15 +1651,10 @@ async function buildOwnedStepMessages(
       ];
 
   for (const s of settled) {
-    let output: LLMToolResultOutput;
-    if (!s.ok) {
-      output = { type: "error-text", value: s.error?.message ?? "unknown error" };
-    } else {
-      const mapped = s.entry?.mapModelOutput !== undefined
-        ? await s.entry.mapModelOutput(s.output, ctx)
-        : undefined;
-      output = toolResultOutputForModel(s.output, mapped);
-    }
+    if (s.entry === undefined && rawResultIds.has(s.call.toolCallId)) continue;
+    const output: LLMToolResultOutput = s.ok
+      ? toolResultOutputForModel(s.output, s.modelText)
+      : { type: "error-text", value: s.error?.message ?? "unknown error" };
     messages.push(
       buildToolResultMessage(
         { toolCallId: s.call.toolCallId, toolName: aliasFor(s) },
@@ -1670,10 +1690,10 @@ async function emitGeneratorStep(
   const identity = ctx._blockIdentity;
   const blockInstanceId = identity?.blockInstanceId ?? identity?.blockName ?? "generator";
   const itemId = `item_generator_step_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const item: any = {
+  const item: GeneratorStepItem = {
     id: itemId,
-    type: "generator_step" as const,
-    status: "completed" as const,
+    type: "generator_step",
+    status: "completed",
     requestId: ctx.request.identity.id,
     itemIndex: getEmitterItemCount(ctx.response),
     provenance: {
@@ -1756,13 +1776,10 @@ async function runResumeStep(
             toolCallId: c.toolCallId,
             stepNumber: resumeStep.stepNumber,
           })
-          .then((real) => ({ ok: true as const, real }), (err: unknown) => ({ ok: false as const, err }));
+          .then((result) => ({ ok: true as const, ...result }), (err: unknown) => ({ ok: false as const, err }));
         if (ran.ok) {
-          const mapped = entry.mapModelOutput !== undefined
-            ? await entry.mapModelOutput(ran.real, ctx)
-            : undefined;
-          output = toolResultOutputForModel(ran.real, mapped);
-          toolResults.push({ toolCallId: c.toolCallId, toolName: c.toolName, result: ran.real });
+          output = toolResultOutputForModel(ran.output, ran.modelText);
+          toolResults.push({ toolCallId: c.toolCallId, toolName: c.toolName, result: ran.output });
         } else {
           const err = ran.err;
           if (err instanceof SuspensionRejectedError) {
@@ -1821,7 +1838,7 @@ async function runResumeStep(
             // model is told, and the run goes on. The tool executor already
             // recorded it as a failed `tool_output`, so a later resume replays
             // the same text.
-            const message = err instanceof Error ? err.message : String(err);
+            const message = errorText(err);
             output = { type: "error-text", value: failedToolResultText(c.toolName, message) };
           }
         }
@@ -1944,12 +1961,11 @@ async function applyGeneratorResume(args: {
   ctx: BlockContext;
   blockName: string;
   toolset: OwnedLoopToolset;
-  initialPrelude: unknown[];
   onMessages: (messages: unknown[]) => void;
   onStep: (step: GeneratorStepResult) => void;
 }): Promise<number | undefined> {
-  const { ctx, blockName, toolset, initialPrelude, onMessages, onStep } = args;
-  const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+  const { ctx, blockName, toolset, onMessages, onStep } = args;
+  const replayLog = (ctx as InternalBlockContext)._replayLog;
   if (replayLog === undefined) return undefined;
 
   const generatorPath = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
@@ -1965,12 +1981,9 @@ async function applyGeneratorResume(args: {
   });
   if (reconstruction === undefined) return undefined;
 
-  // Seed the conversation. When the step-0 prelude was persisted, it is the
-  // authoritative prompt/context (dynamic slots are NOT re-resolved). When
-  // absent (older records), fall back to the freshly-assembled prelude.
-  const seeded = reconstruction.preludeIncluded
-    ? [...reconstruction.messages]
-    : [...initialPrelude, ...reconstruction.messages];
+  // Seed the conversation. The persisted step-0 prelude is the authoritative
+  // prompt/context (dynamic slots are NOT re-resolved).
+  const seeded = [...reconstruction.messages];
 
   for (const s of reconstruction.priorSteps) onStep(s);
 
@@ -2030,9 +2043,11 @@ async function runOwnedGenerateLoop(params: {
   prepareStep: PrepareStepFn | undefined;
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
+  timeout: GeneratorModelTimeout | false | undefined;
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
+  progress: ModelCallProgress;
 }): Promise<GeneratorModelResult> {
   const { model, ctx, blockName } = params;
   const toolset = compileOwnedLoopToolset(
@@ -2064,13 +2079,14 @@ async function runOwnedGenerateLoop(params: {
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (s) => { steps.push(s); },
   });
   if (resumeStartStep !== undefined) {
     startStepNumber = resumeStartStep;
   }
+  // A resumed run's earlier steps and their tools already ran.
+  if (startStepNumber > 0) params.progress.pastFirstCall = true;
 
   for (let stepNumber = startStepNumber; stepNumber < params.maxSteps; stepNumber += 1) {
     throwIfAborted(ctx);
@@ -2097,7 +2113,9 @@ async function runOwnedGenerateLoop(params: {
       signal: ctx.signal,
       providerOptions: params.providerOptions,
       caching: params.caching,
+      timeout: params.timeout,
     });
+    params.progress.pastFirstCall = true;
 
     last = step;
     if (params.outputSchema === undefined && step.text) {
@@ -2107,10 +2125,10 @@ async function runOwnedGenerateLoop(params: {
       // Per-step identity stamping: tools executed after this step attribute
       // their `tool_output` to the model that actually issued the calls.
       identity = step.resolvedIdentity;
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = identity;
+      ctx._currentModelIdentity = identity;
     }
     usage = addGeneratorUsage(usage, step.usage);
-    reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity);
+    reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity, step.account);
     if (step.sources !== undefined) {
       sources.push(...step.sources);
     }
@@ -2155,7 +2173,7 @@ async function runOwnedGenerateLoop(params: {
     );
 
     const settled = await executeOwnedStepToolCalls(frameworkCalls, toolset, activeToolNames, stepNumber);
-    messages = [...messages, ...(await buildOwnedStepMessages(step, settled, ctx))];
+    messages = [...messages, ...buildOwnedStepMessages(step, settled)];
     steps.push({
       text: step.text,
       toolCalls: calls,
@@ -2207,7 +2225,7 @@ function createStreamEmissionState(
   // chunk seed lets a tool called on the very first AI SDK turn still stamp
   // an identity on its `tool_output` item.
   const resolvedIdentity: ModelIdentity | undefined = { actual: model.modelId };
-  (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = resolvedIdentity;
+  ctx._currentModelIdentity = resolvedIdentity;
   return {
     emit: itemVisibility !== undefined,
     itemId: `item_msg_${Date.now()}_${Math.random().toString(16).slice(2)}`,
@@ -2226,17 +2244,73 @@ function createStreamEmissionState(
     // item list matches the natural stream order (reasoning before text).
     reasoningItemId: `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     reasoningContentIndex: 0,
-    reasoningStarted: false,
+    /** The reasoning item is emitted and not yet closed. */
+    reasoningOpen: false,
     reasoningAccumulated: "",
     messageItem: null as Record<string, unknown> | null,
     messageEmitted: false,
     accumulated: "",
+    /** The step's first text delta opens with a paragraph break (set per step by the owned loop). */
+    paragraphBreak: false,
+    /** The step's citations, held until its `finish` so a withdrawn attempt's never show. */
+    heldSources: [] as GeneratorModelSource[],
+    /** What the step had shown when it began: a `step_reset` rewinds to it. */
+    stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0 },
     resolvedIdentity,
+    /** The account of the model that sent the last chunk. */
+    account: undefined as ModelAccount | undefined,
     finalResult: undefined as GeneratorModelResult | undefined,
   };
 }
 
 type StreamEmissionState = ReturnType<typeof createStreamEmissionState>;
+
+/** Records what the step has shown as it begins, for {@link rewindToStepStart}. */
+function markStepStart(s: StreamEmissionState): void {
+  s.heldSources = [];
+  s.stepStart = {
+    textLength: s.accumulated.length,
+    paragraphBreak: s.paragraphBreak,
+    reasoningLength: s.reasoningAccumulated.length,
+  };
+}
+
+/**
+ * A `step_reset`: the step's model call starts again, so what it
+ * streamed so far is taken back. The message text goes back to its length at
+ * the step's start, re-placed on the same part with `content.added` (every
+ * reader replaces the part); the paragraph break is armed again; open
+ * reasoning rewinds the same way, while reasoning the attempt finished stays
+ * finished (closing it armed a new item for the next reasoning); held
+ * citations are dropped. Nothing to re-place when the step had shown no text.
+ */
+async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const start = s.stepStart;
+  s.heldSources = [];
+  s.paragraphBreak = start.paragraphBreak;
+  if (s.accumulated.length !== start.textLength) {
+    s.accumulated = s.accumulated.slice(0, start.textLength);
+    if (s.emit && s.messageEmitted) {
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.itemId,
+        contentIndex: s.contentPartIndex,
+        content: { type: "output_text", text: s.accumulated }
+      });
+    }
+  }
+  if (s.reasoningOpen) {
+    if (s.reasoningAccumulated.length !== start.reasoningLength) {
+      s.reasoningAccumulated = s.reasoningAccumulated.slice(0, start.reasoningLength);
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.reasoningItemId,
+        contentIndex: s.reasoningContentIndex,
+        content: { type: "reasoning_text", text: s.reasoningAccumulated }
+      });
+    }
+  }
+}
 
 /**
  * Processes one framework stream chunk: emits the incremental
@@ -2253,12 +2327,13 @@ async function handleGeneratorStreamChunk(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   if (chunk.resolvedIdentity !== undefined) {
     s.resolvedIdentity = chunk.resolvedIdentity;
-    (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = s.resolvedIdentity;
+    ctx._currentModelIdentity = s.resolvedIdentity;
   }
+  if (chunk.account !== undefined) s.account = chunk.account;
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
-      if (!s.reasoningStarted) {
-        s.reasoningStarted = true;
+      if (!s.reasoningOpen) {
+        s.reasoningOpen = true;
         const reasoningItem = {
           id: s.reasoningItemId,
           type: "reasoning" as const,
@@ -2292,33 +2367,8 @@ async function handleGeneratorStreamChunk(
       });
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
+    if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) {
-        await ctx.response.emit({
-          type: "content.done",
-          itemId: s.reasoningItemId,
-          contentIndex: s.reasoningContentIndex,
-          content: { type: "reasoning_text", text: s.reasoningAccumulated }
-        });
-        const completedReasoning = {
-          id: s.reasoningItemId,
-          type: "reasoning" as const,
-          status: "completed" as const,
-          transient: false,
-          requestId: ctx.request.identity.id,
-          itemIndex: getEmitterItemCount(ctx.response),
-          provenance,
-          ts: Date.now(),
-          ownedBy,
-          taskId,
-          itemVisibility,
-          agentName,
-          model: s.resolvedIdentity,
-          summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-        };
-        await ctx.response.emit({ type: "item.done", item: completedReasoning });
-      }
-
       if (emit) {
         s.messageItem = {
           id: s.itemId,
@@ -2405,17 +2455,72 @@ async function handleGeneratorStreamChunk(
       await ctx.response.emit({ type: "item.done", item: toolResultItem });
     }
   } else if (chunk.type === "source_url" && chunk.source !== undefined) {
-    if (emit) {
-      const sourceItem = buildSourceItem(chunk.source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
+    if (emit) s.heldSources.push(chunk.source);
+  } else if (chunk.type === "step_reset") {
+    await rewindToStepStart(s, ctx);
+  } else if (chunk.type === "finish") {
+    for (const source of s.heldSources) {
+      const sourceItem = buildSourceItem(source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
       await ctx.response.emit({ type: "item.added", item: sourceItem });
       await ctx.response.emit({ type: "item.done", item: sourceItem });
     }
-  } else if (chunk.type === "finish") {
+    s.heldSources = [];
     s.finalResult = chunk.fullResult;
     if (s.finalResult?.resolvedIdentity !== undefined) {
       s.resolvedIdentity = s.finalResult.resolvedIdentity;
     }
   }
+}
+
+/**
+ * The `finishReason` a reply's message carries: its last step's finish when
+ * that is `length` or `content-filter` and the reply has text, so a reply the
+ * model stopped short says so. Absent on a normal reply.
+ */
+function replyFinishReason(
+  finishReason: string | undefined,
+  text: string
+): { finishReason?: "length" | "content-filter" } {
+  return text.length > 0 && (finishReason === "length" || finishReason === "content-filter")
+    ? { finishReason }
+    : {};
+}
+
+/**
+ * Close the streamed reasoning item: `content.done` with its text, then
+ * `item.done` as completed. Later reasoning (a later step's, or a restarted
+ * attempt's) opens a new item: a closed one never takes more deltas.
+ */
+async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  s.reasoningOpen = false;
+  await ctx.response.emit({
+    type: "content.done",
+    itemId: s.reasoningItemId,
+    contentIndex: s.reasoningContentIndex,
+    content: { type: "reasoning_text", text: s.reasoningAccumulated }
+  });
+  await ctx.response.emit({
+    type: "item.done",
+    item: {
+      id: s.reasoningItemId,
+      type: "reasoning" as const,
+      status: "completed" as const,
+      transient: false,
+      requestId: ctx.request.identity.id,
+      itemIndex: getEmitterItemCount(ctx.response),
+      provenance,
+      ts: Date.now(),
+      ownedBy,
+      taskId,
+      itemVisibility,
+      agentName,
+      model: s.resolvedIdentity,
+      summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
+    }
+  });
+  s.reasoningItemId = `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  s.reasoningAccumulated = "";
 }
 
 // FIX-480.
@@ -2436,32 +2541,8 @@ async function finalizeStreamedMessage(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
+  if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) {
-      await ctx.response.emit({
-        type: "content.done",
-        itemId: s.reasoningItemId,
-        contentIndex: s.reasoningContentIndex,
-        content: { type: "reasoning_text", text: s.reasoningAccumulated }
-      });
-      const completedReasoning = {
-        id: s.reasoningItemId,
-        type: "reasoning" as const,
-        status: "completed" as const,
-        transient: false,
-        requestId: ctx.request.identity.id,
-        itemIndex: getEmitterItemCount(ctx.response),
-        provenance,
-        ts: Date.now(),
-        ownedBy,
-        taskId,
-        itemVisibility,
-        agentName,
-        model: s.resolvedIdentity,
-        summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
-      };
-      await ctx.response.emit({ type: "item.done", item: completedReasoning });
-    }
     if (emit) {
       s.messageItem = {
         id: s.itemId,
@@ -2510,6 +2591,7 @@ async function finalizeStreamedMessage(
       ...s.messageItem,
       status: "completed" as const,
       model: s.resolvedIdentity,
+      ...replyFinishReason(s.finalResult?.finishReason, s.accumulated),
       content: [{ type: "output_text" as const, text: s.accumulated }]
     };
     await ctx.response.emit({ type: "item.done", item: completedItem });
@@ -2549,6 +2631,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
   ctx: BlockContext,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress: ModelCallProgress,
   prepareStep?: PrepareStepFn,
   resolvedProviderOpts?: Record<string, unknown>,
   resolvedCaching?: CachingConfig
@@ -2565,9 +2648,11 @@ async function executeStreamingGeneration<TInput, TOutput>(
     maxSteps,
     providerOptions: resolvedProviderOpts,
     caching: resolvedCaching,
+    timeout: config.timeout,
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
+    progress.pastFirstCall = true;
   }
 
   const output = await finalizeStreamedMessage(s, ctx, outputSchema, blockName);
@@ -2576,7 +2661,8 @@ async function executeStreamingGeneration<TInput, TOutput>(
     model: model.modelId,
     usage: s.finalResult?.usage,
     providerMetadata: s.finalResult?.providerMetadata,
-    identity: s.resolvedIdentity
+    identity: s.resolvedIdentity,
+    account: s.account
   });
 
   return output as TOutput;
@@ -2639,6 +2725,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
   ctx: BlockContext,
   itemVisibility: ItemVisibility | undefined,
   agentName: string | undefined,
+  progress: ModelCallProgress,
   prepareStep?: PrepareStepFn,
   resolvedProviderOpts?: Record<string, unknown>,
   resolvedCaching?: CachingConfig,
@@ -2670,11 +2757,12 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     ctx,
     blockName,
     toolset,
-    initialPrelude,
     onMessages: (m) => { messages = m; },
     onStep: (st) => { steps.push(st); },
   });
   if (resumeStartStep !== undefined) startStepNumber = resumeStartStep;
+  // A resumed run's earlier steps and their tools already ran.
+  if (startStepNumber > 0) progress.pastFirstCall = true;
 
   for (let stepNumber = startStepNumber; stepNumber < maxSteps; stepNumber += 1) {
     throwIfAborted(ctx);
@@ -2697,22 +2785,37 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     s.finalResult = undefined;
     // A step that writes text after earlier text opens with a paragraph
     // break. A tool-only step never consumes this, so it adds no break.
-    let paragraphBreak = s.accumulated.length > 0;
-    for await (const raw of prep.stepModel.streamStep!({
-      messages,
-      tools: activeStepTools(toolset, activeToolNames),
-      providerTools: providerTools.length > 0 ? providerTools : undefined,
-      maxTokens: config.maxTokens,
-      signal: ctx.signal,
-      providerOptions: resolvedProviderOpts,
-      caching: resolvedCaching,
-    })) {
-      let chunk = remapChunkToolNames(raw, toolset);
-      if (paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
-        paragraphBreak = false;
-        chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+    // A `step_reset` arms it again (`rewindToStepStart`).
+    s.paragraphBreak = s.accumulated.length > 0;
+    markStepStart(s);
+    try {
+      for await (const raw of prep.stepModel.streamStep!({
+        messages,
+        tools: activeStepTools(toolset, activeToolNames),
+        providerTools: providerTools.length > 0 ? providerTools : undefined,
+        maxTokens: config.maxTokens,
+        signal: ctx.signal,
+        providerOptions: resolvedProviderOpts,
+        caching: resolvedCaching,
+        timeout: config.timeout,
+      })) {
+        let chunk = remapChunkToolNames(raw, toolset);
+        if (chunk.type === "step_reset") {
+          // The withdrawn attempt still spent what it reported.
+          usage = addGeneratorUsage(usage, chunk.usage);
+          reportStepSpend(ctx, prep.stepModel, chunk.usage, undefined, s.resolvedIdentity, chunk.account ?? s.account);
+        }
+        if (s.paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
+          s.paragraphBreak = false;
+          chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+        }
+        await handleGeneratorStreamChunk(chunk, s, ctx);
+        progress.pastFirstCall = true;
       }
-      await handleGeneratorStreamChunk(chunk, s, ctx);
+    } catch (err) {
+      // A step whose last attempt failed after reporting usage spent it too.
+      reportStepSpend(ctx, prep.stepModel, attemptUsageOf(err), undefined, s.resolvedIdentity, attemptAccountOf(err) ?? s.account);
+      throw err;
     }
 
     // Widened read: the handler mutates `s.finalResult` inside the loop, so
@@ -2720,7 +2823,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     const stepFinal = (s as { finalResult: GeneratorModelResult | undefined }).finalResult;
     lastFinish = stepFinal;
     usage = addGeneratorUsage(usage, stepFinal?.usage);
-    reportStepSpend(ctx, prep.stepModel, stepFinal?.usage, stepFinal?.providerMetadata, s.resolvedIdentity);
+    reportStepSpend(ctx, prep.stepModel, stepFinal?.usage, stepFinal?.providerMetadata, s.resolvedIdentity, s.account);
 
     const calls = stepFinal?.toolCalls ?? [];
     // Provider-executed calls (web search etc.) ran server-side and are not
@@ -2773,7 +2876,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
       );
     }
 
-    messages = [...messages, ...(await buildOwnedStepMessages(stepFinal, settled, ctx))];
+    messages = [...messages, ...buildOwnedStepMessages(stepFinal, settled)];
     steps.push({
       text: stepFinal?.text,
       toolCalls: calls,
@@ -2820,16 +2923,16 @@ export function generator<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   // FIX-1331: what this block requires of the flow that installs it
   // (`flowConfigSchema`), and the shape `ctx.flow.config` reads.
@@ -2838,7 +2941,7 @@ export function generator<
   TCtx = BlockContext<
     TRequestState, TSessionState, TUserState, TOrgState,
     TResources, TSequencerState, unknown, TMergedTargetSchemas,
-    TCapabilities, TSelfState, TParentState, TFlowConfig
+    TMixinFns, TSelfState, TParentState, TFlowConfig
   >,
 >(
   config: GeneratorConfig<
@@ -2846,11 +2949,13 @@ export function generator<
     TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema,
     TResourceDefs, TTargetSchemas, TUses,
     TRequestState, TSessionState, TUserState, TOrgState, TSequencerState,
-    TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+    TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
     TFlowConfigSchema, TFlowConfig, TCtx
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
-  const { declaredResources, resolvedCapabilities, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveCapabilities(config, "generator");
+  rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
+  assertModelTimeout(config.timeout, `Generator "${String(config.name)}"`);
+  const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
   // Eager strict-mode guard: a reachable z.record / non-literal union in the
@@ -2886,7 +2991,7 @@ export function generator<
   }
 
   // -----------------------------------------------------------------------
-  // Merge all capability contributions (static + dynamic) into the
+  // Merge all mixin contributions (static + dynamic) into the
   // generator's context and tools slots in a single pass. No layered
   // wrapping — each slot is set exactly once.
   // -----------------------------------------------------------------------
@@ -2901,14 +3006,14 @@ export function generator<
   const hasDynamic = dynamicUses.length > 0;
 
   // -- Singletons (model, providerOptions, caching): block-level wins over
-  // capability; among capabilities, last-wins (handled in mergeSurfaceInto).
+  // mixin; among mixins, last-wins (handled in mergeSurfaceInto).
   if (normalizedConfig.model === undefined && mergedSurface?.model !== undefined) {
     (normalizedConfig as { model?: unknown }).model = mergedSurface.model;
   }
   if (normalizedConfig.model === undefined) {
     throw new Error(
       `Generator "${String(normalizedConfig.name)}" requires a model. ` +
-      `Set one on the block or via a capability that contributes \`model\`.`,
+      `Set one on the block or via a mixin that contributes \`model\`.`,
     );
   }
   if (normalizedConfig.providerOptions === undefined && mergedSurface?.providerOptions !== undefined) {
@@ -2918,8 +3023,8 @@ export function generator<
     (normalizedConfig as { caching?: unknown }).caching = mergedSurface.caching;
   }
 
-  // -- Own state (FIX-914 PR2): a capability can contribute to this
-  // generator's own state (`ctx.self`); `resolveCapabilities` already merged
+  // -- Own state (FIX-914 PR2): a mixin can contribute to this
+  // generator's own state (`ctx.self`); `resolveMixins` already merged
   // it with the generator's own `stateSchema` declaration.
   (normalizedConfig as { stateSchema?: unknown }).stateSchema = effectiveStateSchema;
 
@@ -2934,8 +3039,8 @@ export function generator<
 
     const additions: unknown[] = [...staticContextEntries];
 
-    // Dynamic context: a single entry that resolves all dynamic capabilities.
-    // Uses resolveDynamicCapSurface for a single-pass traversal. Returns an
+    // Dynamic context: a single entry that resolves all dynamic mixins.
+    // Uses resolveDynamicMixinSurface for a single-pass traversal. Returns an
     // array of resolved values (strings + object-form entries) so the
     // aggregator can fold object contributions into shared XML tags rather
     // than collapsing them to flat strings.
@@ -2943,9 +3048,9 @@ export function generator<
       additions.push(async (input: unknown, ctx: BlockContext) => {
         const resolved: unknown[] = [];
         for (const resolver of dynamicUses) {
-          for (const cap of resolver(ctx)) {
-            if (!capabilityMatchesAgent(cap, blockItemVisibility)) continue;
-            const surface = await resolveDynamicCapSurface(cap, ctx, {
+          for (const mixin of resolver(ctx)) {
+            if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+            const surface = await resolveDynamicMixinSurface(mixin, ctx, {
               tools: false,
               controlTools: false,
             });
@@ -2965,7 +3070,8 @@ export function generator<
   }
 
   // The authored array, captured before the rewrite below can turn `tools`
-  // into a resolver: the definition-time walk reads it off `staticTools`.
+  // into a resolver: the definition-time walk reads it off `staticTools`,
+  // with the tools a statically installed mixin contributes as an array.
   const authoredTools = normalizedConfig.tools;
 
   // -- Tools: single async resolver combining user tools + static caps + dynamic caps
@@ -2973,7 +3079,7 @@ export function generator<
     const userTools = normalizedConfig.tools;
     // THE FENCE (FIX-1393). Declaring `tools:` at all is what raises it — NOT
     // the list being non-empty. `tools: []` says "no tools"; omitting the slot
-    // says nothing about tools, which is how every tool-bearing capability
+    // says nothing about tools, which is how every tool-bearing mixin
     // reaches a block that never mentions tools. Both produce an empty `base`
     // below, so the two cases can only be told apart here, from the
     // declaration itself.
@@ -2985,9 +3091,9 @@ export function generator<
         ? Array.isArray(userTools) ? userTools : await (userTools as any)(input, ctx)
         : [];
 
-      // 2. Capability CONTROL tools — never fenced. The block composing the
-      // capability IS the declaration, and a control is typically built inside
-      // the capability and never exported, so there is no name a `tools:` list
+      // 2. Mixin CONTROL tools — never fenced. The block composing the
+      // mixin IS the declaration, and a control is typically built inside
+      // the mixin and never exported, so there is no name a `tools:` list
       // could use to let it back in. See `PresetDef.controlTools`.
       const staticControlTools: GeneratorTool[] = hasStaticControlTools
         ? (await Promise.all(
@@ -2995,9 +3101,9 @@ export function generator<
           )).flat()
         : [];
 
-      // 3. Capability CATALOG tools — fenced. When the block declared `tools:`,
+      // 3. Mixin CATALOG tools — fenced. When the block declared `tools:`,
       // these are dropped rather than name-intersected with it. Intersecting
-      // would be dead code: a capability tool the block also named arrives
+      // would be dead code: a mixin tool the block also named arrives
       // through `base` already (that is what naming it means), so the filtered
       // remainder is either an identical instance the later identity dedupe
       // strips, or a same-name different instance that `assertUniqueToolNames`
@@ -3009,7 +3115,7 @@ export function generator<
           )).flat()
         : [];
 
-      // 4. Dynamic capability tools (single-pass via resolveDynamicCapSurface).
+      // 4. Dynamic mixin tools (single-pass via resolveDynamicMixinSurface).
       // Controls always; catalog tools only behind an unraised fence. Both
       // buckets are collected in the same traversal — a dynamic resolver may
       // contribute either kind, and skipping the walk entirely would also skip
@@ -3018,11 +3124,11 @@ export function generator<
       const dynControlTools: GeneratorTool[] = [];
       if (hasDynamic) {
         for (const resolver of dynamicUses) {
-          for (const cap of resolver(ctx)) {
-            if (!capabilityMatchesAgent(cap, blockItemVisibility)) continue;
+          for (const mixin of resolver(ctx)) {
+            if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
             // Behind a raised fence the catalog tools would be dropped, so
             // they are not resolved at all.
-            const surface = await resolveDynamicCapSurface(cap, ctx, {
+            const surface = await resolveDynamicMixinSurface(mixin, ctx, {
               tools: !declaresTools,
               controlTools: true,
             });
@@ -3041,10 +3147,10 @@ export function generator<
     config: normalizedConfig as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
     declaredResources,
     // A generator is a leaf — its OWN declarations equal its bubble-up set
-    // (own `resources` + capability-injected resources, no descendants).
+    // (own `resources` + mixin-injected resources, no descendants).
     ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
-    staticTools: Array.isArray(authoredTools) ? authoredTools : undefined,
+    resolvedMixins,
+    staticTools: walkedTools(authoredTools, staticControlToolEntries, staticToolEntries),
     execute: async (input: TInput, ctx, self) => {
       // The running definition's name, read once: a `.as()` copy shares this
       // closure, so the authored `normalizedConfig.name` would be the
@@ -3052,7 +3158,7 @@ export function generator<
       // errors) derives from this.
       const blockName = self.name;
       // model is guaranteed non-undefined at this point — the construction-
-      // time check above throws if neither the block nor any capability
+      // time check above throws if neither the block nor any mixin
       // contributed a model.
       const { modelId, model } = await resolveModel(
         normalizedConfig.model as ResolvableModel<TInput, BlockContext>,
@@ -3074,33 +3180,39 @@ export function generator<
       );
 
       // Resolve provider-native tools (search + explicit providerTools).
-      const resolvedProviderTools: ProviderTool[] = [
+      const allProviderTools: ProviderTool[] = [
         ...(normalizedConfig.providerTools ?? [])
       ];
       if (normalizedConfig.search) {
         const searchConfig = normalizedConfig.search === true ? {} : normalizedConfig.search;
         const searchTool = model.resolveSearchTool?.(searchConfig);
         if (searchTool) {
-          resolvedProviderTools.push({ __providerTool: true, ...searchTool });
+          allProviderTools.push({ __providerTool: true, ...searchTool });
         }
       }
+      const disabledTools = new Set(
+        await resolveValueOrFn<readonly string[], TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx)
+      );
+      const isOn = (tool: { name: string }): boolean => !disabledTools.has(tool.name);
+      const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
-      // Dedupe by object identity first: capability presets can contribute the
+      warnOfUnmatchedDisabledTools(blockName, disabledTools, [...resolvedToolBlocks, ...allProviderTools]);
+      // Dedupe by object identity first: mixin presets can contribute the
       // SAME tool instance twice (e.g. a tool present in both a skills catalog
       // and a feature-flag preset), which is harmless — it's one tool. Only
       // then reject exact-duplicate NAMES across DISTINCT blocks: the
       // framework-owned loop keys its toolset by name/alias, so two different
       // blocks sharing a `.name` would collapse to one entry and run the wrong
       // tool. Checked here — the earliest point the full resolved set (user +
-      // capability + dynamic tools) is known; generator tools are
+      // mixin + dynamic tools) is known; generator tools are
       // resolver-driven, so unlike the router's static routes this can't be a
       // pure construction-time check. Sanitization-collisions (`foo.bar` vs
       // `foo/bar`) are NOT rejected — `computeToolAliases` disambiguates those.
       const seenToolRefs = new Set<GeneratorTool>();
       const toolBlocks: GeneratorTool[] = [];
-      for (const t of resolvedToolBlocks) {
+      for (const t of resolvedToolBlocks.filter(isOn)) {
         if (seenToolRefs.has(t)) continue;
         seenToolRefs.add(t);
         toolBlocks.push(t);
@@ -3132,14 +3244,14 @@ export function generator<
       }
 
       const historySlot = normalizeHistorySlot(normalizedConfig.history);
-      // A capability's `history` key narrows every read the slot makes (FIX-1613).
-      const capabilityHistoryQuery = historySlot === undefined
+      // A mixin's `history` key narrows every read the slot makes (FIX-1613).
+      const mixinHistoryQuery = historySlot === undefined
         ? undefined
-        : await resolveCapabilityHistoryQuery(staticHistoryEntries, dynamicUses, blockItemVisibility, ctx);
+        : await resolveMixinHistoryQuery(staticHistoryEntries, dynamicUses, blockItemVisibility, ctx);
       const historyValues = await resolveSlotValues(
         historySlot,
         input,
-        capabilityHistoryQuery === undefined ? ctx : withHistoryQuery(ctx, capabilityHistoryQuery),
+        mixinHistoryQuery === undefined ? ctx : withHistoryQuery(ctx, mixinHistoryQuery),
       );
 
       const userBrand = getPromptFileBrand(normalizedConfig.user);
@@ -3185,7 +3297,7 @@ export function generator<
         // `systemPrefixCount`, which a dynamic prompt/context could have changed
         // during the approval wait (FIX-814). Falls back to the fresh count on a
         // normal (non-resume) run.
-        const replayLog = (ctx as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = (ctx as InternalBlockContext)._replayLog;
         const persistedPrefixCount = replayLog !== undefined
           ? readPersistedPreludePrefixCount(
               replayLog.items() as readonly RuntimeItem[],
@@ -3212,7 +3324,7 @@ export function generator<
           let activeTools: string[] | undefined;
           let freshToolDescription: string | undefined;
           if (hasDynamicTools) {
-            const freshTools = await resolveTools(normalizedConfig.tools, input, ctx);
+            const freshTools = (await resolveTools(normalizedConfig.tools, input, ctx)).filter(isOn);
             activeTools = freshTools.map((t) => t.name);
             if (autoDescribe) {
               freshToolDescription = buildToolDescriptionContext(freshTools);
@@ -3276,10 +3388,13 @@ export function generator<
       // (the real AI-SDK adapter always takes the owned path). `hasTools`
       // gates on the raw block/provider-tool counts (1:1 with what would be
       // compiled), so streaming/emission decisions are unaffected.
+      // Marked once a step comes back, a chunk streams or a tool runs, so an
+      // overflow says whether answering again would repeat anything.
+      const progress: ModelCallProgress = { pastFirstCall: false, toolErrors: new WeakSet() };
       const compileLegacyTools = (): GeneratorModelTool[] =>
         toolBlocks.length > 0
           ? (runTools
-              ? compileToolsWithExecute(toolBlocks, ctx, normalizedConfig.flowTools, blockName, itemVisibility, agentName)
+              ? compileToolsWithExecute(toolBlocks, ctx, normalizedConfig.flowTools, blockName, itemVisibility, agentName, progress)
               : compileToolsForModel(toolBlocks))
           : [];
 
@@ -3347,6 +3462,7 @@ export function generator<
               ctx,
               itemVisibility,
               agentName,
+              progress,
               prepareStepFn,
               resolvedProviderOpts,
               resolvedCaching,
@@ -3365,12 +3481,13 @@ export function generator<
             ctx,
             itemVisibility,
             agentName,
+            progress,
             prepareStepFn,
             resolvedProviderOpts,
             resolvedCaching
           );
         } catch (err) {
-          surfaceModelCallError(err, ctx, blockName);
+          surfaceModelCallError(err, ctx, blockName, progress);
         }
       }
 
@@ -3378,7 +3495,7 @@ export function generator<
       // called inside the AI SDK's multi-step loop (before the generate call
       // returns and `resolvedIdentity` is known) still stamp an identity on
       // their `tool_output` items. Refined to the resolved identity below.
-      (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = {
+      ctx._currentModelIdentity = {
         actual: model.modelId,
       };
       // Non-streaming. Step-capable models run the framework-owned per-step
@@ -3417,7 +3534,9 @@ export function generator<
               prepareStep: prepareStepFn,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               systemPrefixCount,
+              progress,
             })
           : await (async () => {
               const legacyTools = compileLegacyTools();
@@ -3431,23 +3550,25 @@ export function generator<
               maxSteps,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               prepareStep: prepareStepFn
             });
             })();
       } catch (err) {
-        surfaceModelCallError(err, ctx, blockName);
+        surfaceModelCallError(err, ctx, blockName, progress);
       }
 
       const candidate = resolveGenerationCandidate(generation);
       const nonStreamingIdentity = generation.resolvedIdentity;
       if (nonStreamingIdentity !== undefined) {
-        (ctx as { _currentModelIdentity?: ModelIdentity })._currentModelIdentity = nonStreamingIdentity;
+        ctx._currentModelIdentity = nonStreamingIdentity;
       }
       ctx._runtimeHooks?.onGeneratorModelResult?.({
         model: model.modelId,
         usage: generation.usage,
         providerMetadata: generation.providerMetadata,
         identity: nonStreamingIdentity,
+        account: generation.account,
         // The owned loop's total is the trace row's: its steps already
         // reached the request's spend ledger. The legacy single call counts here.
         ...(model.generateStep !== undefined ? { countsIn: "trace" as const } : {})
@@ -3601,6 +3722,7 @@ export function generator<
           itemVisibility,
           agentName,
           model: nonStreamingIdentity,
+          ...replyFinishReason(generation.finishReason, output),
           content: [{ type: "output_text" as const, text: output }]
         };
         await ctx.response.emit({ type: "item.added", item: messageItem });
@@ -3621,4 +3743,28 @@ export function generator<
   });
 
   return definition;
+}
+
+/**
+ * Every tool block knowable when the generator is built, for the flow's walk:
+ * the authored array, the mixin control tools given as arrays, and the
+ * mixin catalog tools given as arrays unless an authored `tools:` fences
+ * them out (as the run-time resolver does). A mixin tool given as a
+ * function of the context is unknowable here, as an authored function is.
+ * Walked so a mixin's tool resolves its hook fills and installs its
+ * resources like any child.
+ */
+function walkedTools(
+  authored: unknown,
+  controlEntries: readonly unknown[],
+  catalogEntries: readonly unknown[]
+): GeneratorTool[] | undefined {
+  const arrays = (entries: readonly unknown[]) =>
+    entries.flatMap((entry) => (Array.isArray(entry) ? (entry as GeneratorTool[]) : []));
+  const tools = [
+    ...(Array.isArray(authored) ? (authored as GeneratorTool[]) : []),
+    ...arrays(controlEntries),
+    ...(authored === undefined ? arrays(catalogEntries) : [])
+  ];
+  return tools.length > 0 || Array.isArray(authored) ? tools : undefined;
 }

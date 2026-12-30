@@ -122,7 +122,7 @@ flowchart LR
 ## What stays as it is
 
 - The dispatch endpoint, its auth order, its once-per-scheduled-time record and staleness rule, and every response code.
-- `schedules.static`, `schedules.resolve`, `schedules.index` and the `ScheduleIndex` contract with its SQLite and Postgres indexes (core's structural due entry names the `cron` and `timezone` every index row already carries); schedule collections a block declares; one index serves one flow; the routines capability's and kitchen-sink's index proxies.
+- `schedules.static`, `schedules.resolve`, `schedules.index` and the `ScheduleIndex` contract with its SQLite and Postgres indexes (core's structural due entry names the `cron` and `timezone` every index row already carries); schedule collections a block declares; one index serves one flow; the routines mixin's and kitchen-sink's index proxies.
 - The job queue (FIX-2751's `jobQueue` and `bullmqJobQueue`) for running actions.
 
 ## What's already here, and the debt

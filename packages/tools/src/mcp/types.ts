@@ -1,10 +1,11 @@
 /**
  * Public & internal types for the MCP integration module.
  *
- * Split from capability.ts so enrichment, context, and filter modules can
+ * Split from mixin.ts so enrichment, context, and filter modules can
  * import types without pulling the factory and its transitive dependencies.
  */
-import type { CapabilityPresetCtx, GeneratorTool } from "@flow-state-dev/core";
+import type { MixinPresetCtx, GeneratorTool, utility } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
 
 // ---------------------------------------------------------------------------
 // Server configuration
@@ -31,6 +32,13 @@ export type MCPServerMetadata = {
 export type MCPServerConfig = {
   name: string;
   transport: MCPTransportConfig;
+  /**
+   * How long one call to this server's tools, and connecting to it (`initialize`
+   * and `tools/list`), may take, in milliseconds. Default 60s; `false` for no
+   * limit. A call past it is aborted and comes back to the model as a tool
+   * failure that is not retried, since the server may already have acted on it.
+   */
+  timeoutMs?: number | false;
 } & MCPServerMetadata;
 
 // ---------------------------------------------------------------------------
@@ -94,6 +102,12 @@ export type AiSdkMcpTool = {
 export type MCPCallToolOptions = {
   /** Aborts the call: handed to the server's client, which cancels the request. */
   signal?: AbortSignal;
+  /**
+   * The calling block's `ctx`. With it, the answer is checked when the manager
+   * has {@link CreateMcpManagerOptions.outsideText}. A relay to a coding run
+   * leaves it out: the run's own check reads the answer.
+   */
+  ctx?: BlockContext;
 };
 
 export type MCPManager = {
@@ -120,28 +134,34 @@ export type MCPManager = {
 
 export type CreateMcpManagerOptions = {
   servers: MCPServerConfig[];
+  /**
+   * Checks what every server's tools answer for attempts to misuse the model
+   * that reads it (`utility.outsideTextCheck`). A flagged answer starts with a
+   * warning, and so does one that couldn't be checked. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Test-only / advanced escape hatch. */
   _createClient?: (config: MCPServerConfig) => Promise<MCPClient>;
 };
 
 // ---------------------------------------------------------------------------
-// Capability
+// Mixin
 // ---------------------------------------------------------------------------
 
 export type FilterTools = (
-  ctx: CapabilityPresetCtx,
+  ctx: MixinPresetCtx,
   tools: GeneratorTool[],
 ) => GeneratorTool[] | Promise<GeneratorTool[]>;
 
 export type EnrichDescriptionsMode = "prefix" | "category" | false;
 
-type CommonCapabilityOptions = {
+type CommonMixinOptions = {
   filterTools?: FilterTools;
   enrichDescriptions?: EnrichDescriptionsMode;
   formatGuidance?: (catalog: MCPCatalog) => string;
 };
 
-export type CreateMcpCapabilityOptions =
-  | ({ servers: MCPServerConfig[]; manager?: never } & CommonCapabilityOptions)
-  | ({ manager: MCPManager; servers?: never } & CommonCapabilityOptions);
+export type CreateMcpMixinOptions =
+  | ({ servers: MCPServerConfig[]; manager?: never } & CommonMixinOptions)
+  | ({ manager: MCPManager; servers?: never } & CommonMixinOptions);
 

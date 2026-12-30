@@ -1,0 +1,36 @@
+export { defineMixin } from "./define-mixin";
+export type {
+  MixinConfig,
+  MixinConfigDef,
+  MixinConfigResolveCtx,
+  MixinPresetCtx,
+  MixinRef,
+  UsesEntry,
+  UsesSlot,
+  ConfiguredMixin,
+  DefinedMixin,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
+  InferMixinTargets,
+  PresetContextEntry,
+  PresetDef,
+  PresetOverrideFn,
+  PresetOverrides,
+  ConfigArgOf,
+  ConfigCarried,
+  WithArg,
+} from "./types";
+export {
+  flattenMixins,
+  getBaseMixin,
+  mergeMixins,
+  mergeWithBlockResources,
+  mergeMixinOwnStateWithBlock,
+  extractMergedResources,
+  mergeSurfaceInto,
+  resolveActivePresets,
+} from "./merge";
+export type { MergedMixinSurface, DynamicUsesResolver, FlattenResult } from "./merge";

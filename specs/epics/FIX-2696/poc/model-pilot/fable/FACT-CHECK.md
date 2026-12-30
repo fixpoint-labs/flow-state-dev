@@ -97,7 +97,7 @@ Code example: matches the real signatures. `analyst`/`writer` are left undefined
 | 20 | The worker sees the recent turns of the conversation | RIGHT | `agent-worker-flow.ts:1083` (a 50-turn history window) |
 | 21 | A delegate works a task in a session of its own, with the goal as its message; its answer is the task's result; the lead is told when it ends | RIGHT | `conversation-board/board.ts:1-30`; `tasks/schema/task-init.ts:81-85` (`session` defaults to `"new"`) |
 | 22 | The tasks sit on a board that belongs to the conversation | RIGHT | `conversation-board/session-board.ts`, `board.ts:16-21` |
-| 23 | A worker can only hand work to its own delegates; a task for anyone else is refused, naming the worker | RIGHT | `worker-config.ts:202-205`; `orchestration/src/skills/task-tools-capability.ts:353-354` |
+| 23 | A worker can only hand work to its own delegates; a task for anyone else is refused, naming the worker | RIGHT | `worker-config.ts:202-205`; `orchestration/src/skills/task-tools-mixin.ts:353-354` |
 | 24 | A coordinator is a worker that picks the right delegate for each message | RIGHT | `workforce/src/coordinator/coordinator-flow.ts`; `worker-description.ts:7-9` |
 | 25 | Repo files define the standard workers; each user's set is their roster | RIGHT | `standard-workers.ts:3`; `delegates/delegate-check.ts:7-9` |
 | 26 | Bob can't open Alice's conversations or read her lead's memory of her | RIGHT | `delegate-check.ts:12-13` |

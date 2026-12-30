@@ -1,72 +1,41 @@
 /**
- * `harness-usage/**` — how much of each harness's subscription a person has
+ * `harness-usage/**`: how much of each harness's subscription a person has
  * used, as its vendor last said, and the one query everything reads it through.
  *
- * A run fails with no warning when a subscription window runs out. This
- * collection holds the last reading of every window, per person and per
- * harness. A host serves it with {@link harnessUsageFlow}: its `usage` view
- * answers the stored rows, each with its age, and its `recheck` action asks
- * each harness again and stores the reading.
- *
- * ## One writer, one reader
+ * A run fails with no warning when a subscription window runs out, so this
+ * holds the last reading of every window, per person and harness. A host
+ * serves it with {@link harnessUsageFlow}.
  *
  * {@link recordHarnessUsage} is the only writer and {@link readHarnessUsage}
- * the only reader. A client reads the rows through the `usage` view, which
- * works out each age, and writes only by sending `recheck` to the collection,
- * which its `runBy` flow ({@link HARNESS_USAGE_FLOW}) runs in the caller's own
- * write session.
+ * the only reader; a client writes only by sending `recheck`, which the
+ * collection's `runBy` flow ({@link HARNESS_USAGE_FLOW}) runs.
  *
  * - **A write never goes backwards.** A reading older than the stored one is
- *   refused whole: its status, account and plan as much as its windows. A
- *   slow answer can't replace a fresher one.
- * - **A failed read keeps the last good one.** An `unavailable` reading over a
- *   stored reading leaves it and records why as `refreshError`. It replaces
- *   only a row that never held one.
- * - **One current record per harness.** The key is the harness alone. The
- *   account is kept only as `hashKeySegment(accountId)`; no email is stored.
- * - **Windows belong to one account at a time.** A reading or a run window
- *   from another account is a *rebind*: it replaces the account, clears the
- *   plan and every window the new account didn't send. No account (a
- *   token-only sign-in) counts as an account of its own, so a move either way
- *   between it and a named one is a rebind too. Every write that is taken
- *   advances `accountAt` (a look that got no answer excepted: it learned no
- *   account), and a rebind or a no-number reading observed before it is
- *   refused whole: a late event from the old account can't take the record
- *   back, and a late look can't clear a newer run's window. A run that started
- *   before a look confirmed no subscription stays refused after a newer run
- *   fills the record again.
- * - **Latest only.** No history: a window's next reading overwrites it.
+ *   refused whole.
+ * - **A failed read keeps the last good one**, recording why as `refreshError`.
+ * - **One current record per harness.** The account is kept only as
+ *   `hashKeySegment(accountId)`; no email is stored.
+ * - **Windows belong to one account at a time.** A write from another account
+ *   (no account counts as one) is a *rebind*: it replaces the account and
+ *   clears the plan and every window it didn't send. Every taken write advances
+ *   `accountAt`, and a rebind or a no-number reading observed before it is
+ *   refused, so a late event can't take the record back.
+ * - **Latest only.** No history.
  *
- * ## Two forms of one write
- *
- * A *reading* (an on-demand read) replaces the record: its status, plan and
- * its own windows, keeping the windows a run wrote that it doesn't name while
- * the account is the same. A *run window* (a {@link HarnessUsageReport}, from
- * a harness's `onUsage` during a run) upserts one window by id with
- * `origin: "run"` and leaves the record's clock and plan alone. It
- * is refused when that window holds a newer reading, and it lifts a
+ * A *reading* replaces the record, keeping run-written windows it doesn't name
+ * while the account is the same. A *run window* ({@link HarnessUsageReport},
+ * from `onUsage`) upserts one window with `origin: "run"`; it lifts a
  * no-number status (`api-key`, `signed-out`) only when the run started after
- * that status was read: a run already going when a look found an API key
- * belongs to the old sign-in. On a window id both forms write, the newer
- * `checkedAt` wins.
+ * that status was read. On a window both write, the newer `checkedAt` wins.
  *
- * ## Read when someone looks
+ * A reader runs only on a Re-check, at most once a minute per person and
+ * harness (counted from the last attempt); concurrent Re-checks share one
+ * call. `rolledOver` and `ageMs` are worked out by the server's clock.
  *
- * A registered reader runs only on a Re-check, at most once a minute per
- * person and harness, counted from the last *attempt*, so a failing reader
- * costs one try a minute rather than one per render. Concurrent Re-checks
- * share one call. The view starts nothing.
- *
- * `rolledOver` and `ageMs` are worked out when the view reads, by the
- * server's clock, so a browser whose clock is off draws what the view said.
- *
- * ## A named limit: `user` scope is the bare user id
- *
- * Where one user id is reachable from two tenants, both see
- * this row. It is filled only by a reader on the person's own machine and
- * holds no email, so the exposure is that person's plan and percents.
+ * **A named limit:** `user` scope is the bare user id, so one user id reachable
+ * from two tenants sees one row (a plan and percents, no email).
  */
-import { defineCapability, defineFlow, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import type {
@@ -76,10 +45,10 @@ import type {
 } from "@flow-state-dev/core/harness";
 import { harnessUsageWindowSchema } from "@flow-state-dev/core/harness";
 import { z } from "zod";
+import { answerWithin } from "./answer-within";
+import { singleFlight } from "./single-flight";
 import { assertSafeSegment, hashKeySegment } from "./workspace";
 import { HARNESS_USAGE, HARNESS_USAGE_FLOW, HARNESS_USAGE_PATTERN, HARNESS_USAGE_RECHECK, HARNESS_USAGE_VIEW } from "./usage-keys";
-
-export { HARNESS_USAGE, HARNESS_USAGE_FLOW };
 
 /** How often a registered reader may be tried, per person and harness: once a minute. */
 export const USAGE_REFRESH_EVERY_MS = 60_000;
@@ -96,11 +65,7 @@ const storedUsageWindowSchema = harnessUsageWindowSchema.extend({
   origin: z.enum(["read", "run"]).default("read"),
 });
 
-// BP-023/BP-030.
-/**
- * One harness's usage record. Every field defaults, so a row
- * written under an older shape still parses rather than blanking.
- */
+/** One harness's usage record. Every field defaults. */
 export const harnessUsageStateSchema = z.object({
   /** `windows` holds numbers; the other three say why there are none. */
   status: z.enum(["windows", "api-key", "signed-out", "unavailable"]).default("unavailable"),
@@ -132,7 +97,6 @@ export const harnessUsageStateSchema = z.object({
 
 export type HarnessUsageState = z.infer<typeof harnessUsageStateSchema>;
 
-// FIX-2624.
 /**
  * The collection. `llmWritable: false`: the writer below is its only writer.
  * A client writes it only through Re-check, which {@link HARNESS_USAGE_FLOW}
@@ -142,7 +106,7 @@ export const harnessUsageCollection = defineResourceCollection({
   pattern: HARNESS_USAGE_PATTERN,
   // A person's own subscriptions, at the run record's scope and principal.
   scope: "user",
-  // BP-027: a user-scoped collection defaults to shared across flows.
+  // A user-scoped collection defaults to shared across flows.
   flowIsolation: false,
   // Never loaded on a run that doesn't read it.
   prefetchMode: "lazy",
@@ -161,7 +125,7 @@ export const harnessUsageCollection = defineResourceCollection({
  * The collection, installed on the usage flow that reads and re-checks it and
  * on the manager, session flow and session door whose runs write it.
  */
-const harnessUsageCapability = defineCapability({
+const harnessUsageMixin = defineMixin({
   name: "harness-manager:usage",
   resources: { [HARNESS_USAGE]: harnessUsageCollection },
 });
@@ -390,7 +354,6 @@ export type HarnessUsageViewDefinition = ViewDefinition<
   "user"
 >;
 
-// FIX-2624.
 /**
  * The usage flow a host registers once, at {@link HARNESS_USAGE_FLOW}:
  * `flows: [harnessUsageFlow({ readers })(), ...]`. The collection's `runBy`
@@ -414,20 +377,20 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
   // One call in flight per organization, person and harness, shared by every Re-check that asks meanwhile.
   // The map lives in this process: another host process keeps its own, and only the
   // once-a-minute claim on the stored row holds across them.
-  const inFlight = new Map<string, Promise<boolean>>();
+  const once = singleFlight<boolean>();
 
+  // A Re-check that joins another's call didn't ask, so it answers false.
   const recheckOne = (ctx: BlockContext, harness: string, reader: HarnessUsageReader): Promise<boolean> => {
     const flight = `${ctx.request?.identity?.orgId ?? ""}\u0000${ctx.user?.identity?.userId ?? ""}\u0000${harness}`;
-    const running = inFlight.get(flight);
-    if (running !== undefined) return running.then(() => false);
-    const started = (async () => {
+    // Only the callback that actually runs the read sets this; a joiner's stays false.
+    let started = false;
+    return once(flight, async () => {
+      started = true;
       if (!(await claimAttempt(ctx, harness, Date.now()))) return false;
       const reading = await readWithin(reader, harness, timeoutMs);
       await recordHarnessUsage(ctx, harness, reading, Date.now());
       return true;
-    })().finally(() => inFlight.delete(flight));
-    inFlight.set(flight, started);
-    return started;
+    }).then((asked) => started && asked);
   };
 
   const usage = defineView({
@@ -439,7 +402,7 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
       name: "harness-usage",
       inputSchema: usageViewInputSchema,
       outputSchema: usageViewOutputSchema,
-      uses: [harnessUsageCapability],
+      uses: [harnessUsageMixin],
       execute: async (_input, ctx: BlockContext) => ({ harnesses: await readHarnessUsage(ctx, Date.now(), Object.keys(readers)) }),
     }),
   }) as HarnessUsageViewDefinition;
@@ -449,7 +412,7 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
     description: "Ask each coding harness how much of its subscription is used, at most once a minute, and store the reading.",
     inputSchema: z.object({}),
     outputSchema: z.object({ asked: z.array(z.string()) }),
-    uses: [harnessUsageCapability],
+    uses: [harnessUsageMixin],
     execute: async (_input, ctx: BlockContext) => {
       const entries = Object.entries(readers);
       const asked = await Promise.all(entries.map(([harness, reader]) => recheckOne(ctx, harness, reader)));
@@ -484,29 +447,17 @@ async function claimAttempt(ctx: BlockContext, harness: string, now: number): Pr
 /** Run one reader, reading `unavailable` with a plain reason when it is slow or throws. */
 async function readWithin(reader: HarnessUsageReader, harness: string, timeoutMs: number): Promise<HarnessUsageReading> {
   const name = harness.charAt(0).toUpperCase() + harness.slice(1);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<HarnessUsageReading>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve({ status: "unavailable", reason: `${name} did not answer within ${timeoutMs / 1000} s` });
-    }, timeoutMs);
-  });
-  try {
-    const reading = await Promise.race([
-      Promise.resolve()
-        .then(() => reader({ signal: controller.signal }))
-        .catch((): HarnessUsageReading => ({ status: "unavailable", reason: `${name}'s usage could not be read` })),
-      late,
-    ]);
-    // A reader is the host's code: a window outside the contract is never stored.
-    if (reading.status === "windows" && !z.array(harnessUsageWindowSchema).safeParse(reading.windows).success) {
-      return { status: "unavailable", reason: `${name} sent a reading that isn't one` };
-    }
-    return reading;
-  } finally {
-    clearTimeout(timer);
+  const reading = await answerWithin<HarnessUsageReading>(
+    reader,
+    timeoutMs,
+    () => ({ status: "unavailable", reason: `${name} did not answer within ${timeoutMs / 1000} s` }),
+    () => ({ status: "unavailable", reason: `${name}'s usage could not be read` }),
+  );
+  // A reader is the host's code: a window outside the contract is never stored.
+  if (reading.status === "windows" && !z.array(harnessUsageWindowSchema).safeParse(reading.windows).success) {
+    return { status: "unavailable", reason: `${name} sent a reading that isn't one` };
   }
+  return reading;
 }
 
 /** Strip the injected `harness-usage/` prefix a stored path carries. */

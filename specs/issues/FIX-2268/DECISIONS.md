@@ -65,8 +65,8 @@ it needs the ref comparison the issue mentions.
 
 | | |
 |---|---|
-| **Instead of** | A `recordPullRequests` option on `generator`, or the bash capability recording what its own tool ran |
-| **Because** | Jake (2026-10-28, on this PR's thread): building it into the generator "becomes an opinionated thing that we're trying to avoid in the framework … the whole point of the sequence and the block system is to be able to add these steps if you want to add them to your flow." A step can do the whole job: `pullRequestRecorder()` reads the items the request has already emitted (`ctx.response.getItems()`, the snapshot `.waitForCondition` uses) and starts the per-request recorder for the rest, so it sees every tool call in the request whichever block made it. Tapped before the generator, rows appear live; tapped after, when the step ends. The bash capability route would miss a create-PR tool the generator holds. Harness blocks keep the default because Jake asked for it ("harnesses should definitely track this") and a coding harness is the block that opens pull requests; the plan record is opt-in there only because the task board dispatches the bare block |
+| **Instead of** | A `recordPullRequests` option on `generator`, or the bash mixin recording what its own tool ran |
+| **Because** | Jake (2026-10-28, on this PR's thread): building it into the generator "becomes an opinionated thing that we're trying to avoid in the framework … the whole point of the sequence and the block system is to be able to add these steps if you want to add them to your flow." A step can do the whole job: `pullRequestRecorder()` reads the items the request has already emitted (`ctx.response.getItems()`, the snapshot `.waitForCondition` uses) and starts the per-request recorder for the rest, so it sees every tool call in the request whichever block made it. Tapped before the generator, rows appear live; tapped after, when the step ends. The bash mixin route would miss a create-PR tool the generator holds. Harness blocks keep the default because Jake asked for it ("harnesses should definitely track this") and a coding harness is the block that opens pull requests; the plan record is opt-in there only because the task board dispatches the bare block |
 | **Locks in** | `recordPullRequests` on the Codex, Claude Code and Cursor blocks (default `true`); `pullRequestRecorder()` exported from core, declaring the collection. `generator` gains nothing |
 
 ![D3: what records without app code. Chosen: harness blocks on by default, other flows add the recorder block as a step. Instead of: an option on the generator. Decides it: an option bakes one opinion into the universal block, while a step composes with any flow. The price: a flow author adds one step, and placed after the generator the rows appear at the step's end. Locks in the harness default and the block. Flips if a step cannot see the tool items the generator emitted](figures/d3-harness-on-recorder-step.svg)
@@ -144,8 +144,8 @@ None.
   `:788-796`, `cursor/src/translate.ts:145-162`) and the generator
   (`core/src/blocks/internal/emit-tool-output.ts:124-164`); that `onToolCompleted` fires only in
   the generator's tool executor; that `subscribeToItems` sees every item on the request's
-  emitter (`engine/src/streaming/response-emitter.ts:286`); that capabilities have no item hook
-  (`core/src/capability/types.ts:216-295`); that the plan record is opt-in on the harness blocks
+  emitter (`engine/src/streaming/response-emitter.ts:286`); that mixins have no item hook
+  (`core/src/mixin/types.ts:216-295`); that the plan record is opt-in on the harness blocks
   (Cursor's `recordPlan`, `cursor/src/agent.ts:212`, Claude Code's `recordWork`, `claude-code/src/sdk/agent.ts:261`; Codex records none; Kitchen Sink's mode files set them); and that no code parses
   pull-request links today.
 
@@ -191,7 +191,7 @@ Linear and the web were not swept. **Verdict: right approach, fold needed.**
 - Prior art: hosted agents (Cursor's cloud API, Codex cloud, Copilot's coding agent) link one
   pull request to a run from their own product, never from tool output; a local run that opens
   pull requests through a shell has no such link, so reading tool output is justified.
-- Other shapes: the bash capability recording its own tool's output (now D3's *Instead of*).
+- Other shapes: the bash mixin recording its own tool's output (now D3's *Instead of*).
 - Necessity: clear; nothing reads pull-request links today.
 - Ergonomics and tenet 4: GitHub knowledge in core (folded into D1 as one replaceable rule).
 - Findings: three folds (above); four wrong references fixed (Codex declares no plan record;
@@ -215,5 +215,5 @@ Linear and the web were not swept. **Verdict: right approach, fold needed.**
   and `subscribeToItems`, with a host-side branch check in `workspace` as the backstop.
 - **Analysis fold** — same day: the recorder's lifetime moved to the request-end seam, so
   overlapping blocks can't stop each other's recording; GitHub became one rule in a list, so the
-  record stays neutral (tenet 4); D3 now weighs the bash capability route, the real alternative;
+  record stays neutral (tenet 4); D3 now weighs the bash mixin route, the real alternative;
   the branch check runs on every ending and reads the checkout's current branch too.

@@ -42,7 +42,7 @@ out of this page's job; see "Left out" below).
 
 - Who owns it: the caller. `createHostPlace(root)` is a real directory you name; the caller picks it, and
   each run should have its own, since two runs sharing a directory hydrate over each other.
-  `S/host-place.ts:38-40`; the capability's note `packages/claude-code/src/sdk/workspace.ts:50-53`.
+  `S/host-place.ts:38-40`; the mixin's note `packages/claude-code/src/sdk/workspace.ts:50-53`.
 - Who can see it: whoever can read that directory on the host. A place keeps nothing the collection
   does not, so it is disposable. `S/types.ts:5-8`.
 - Where: `createHostPlace` a directory on the machine the flow runs on; `createMemoryPlace` a `Map` in
@@ -91,7 +91,7 @@ out of this page's job; see "Left out" below).
   `packages/workspace/README.md:7-9`.
 - W4. The package is also the shell tool's mechanism: the bash tool mounts every collection at its pattern
   prefix and syncs it through a projection. `packages/tools/src/bash/projection-setup.ts:1-12,14-18`;
-  `apps/docs/docs/tools/bash.md:5-9,29-35`. The Claude Code workspace capability hydrates before the
+  `apps/docs/docs/tools/bash.md:5-9,29-35`. The Claude Code workspace mixin hydrates before the
   agent runs and reconciles after. `packages/claude-code/src/sdk/workspace.ts:1-12,319-335`.
 
 ## Use it: hydrate, work, flush
@@ -266,7 +266,7 @@ out of this page's job; see "Left out" below).
   coding harness handed a directory, which "on its own is handed a directory and left there", and nothing
   carries its writes back. `packages/claude-code/src/sdk/workspace.ts:1-12`. A place need not execute
   anything. `S/types.ts:12-17,24-36`.
-- W46. The collections are installed on the flow by the flow's blocks and capabilities; the projection is
+- W46. The collections are installed on the flow by the flow's blocks and mixins; the projection is
   given `Mount`s, it does not discover them. Bash auto-discovers collections on `ctx.resources`.
   `apps/docs/docs/tools/bash.md:21-27`; `S/types.ts:57-66`. (The projection does not discover.)
 

@@ -1,11 +1,10 @@
-// FIX-443 §5.
 /**
  * Worker contract types.
  *
  * Workers are plain `BlockDefinition<TaskWorkerInput<TIn>, TOut>` — there
- * is no parallel "worker" abstraction. This preserves capability
+ * is no parallel "worker" abstraction. This preserves mixin
  * composition: a worker is a generator/handler/sequencer like any
- * other, free to declare its own resources, capabilities, and tools.
+ * other, free to declare its own resources, mixins, and tools.
  *
  * Patterns accept either:
  *   - a single uniform worker (every task goes through it), or
@@ -20,7 +19,6 @@ import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { attachmentReferenceSchema } from "@flow-state-dev/core/attachments";
 
-// FIX-1288.
 /**
  * Input contract handed to every worker. The board's
  * `packWorkerInput` (or any pattern) packs the claimed
@@ -48,18 +46,16 @@ export const taskWorkerInputSchema = z.object({
    * the worker renders into its prompt, not a typed directive.
    */
   context: z.string().optional(),
-  // FIX-2522.
   /**
    * The brief's files (`Task.attachments`), in reference form, for every
    * run of the task. Absent on a task filed with none.
    */
   attachments: z.array(attachmentReferenceSchema).optional(),
   input: z.unknown().optional(),
-  // FIX-447.
   /**
    * Dep outputs keyed by dep task id, materialized from the collection
    * at claim time. Always populated when the task declares
-   * `task.deps[]` and those deps have produced output (`completed`
+   * `task.deps[]` and those deps have produced output (`done`
    * status). Workers read upstream results from `input.deps[depId]`
    * without re-querying the collection.
    *
@@ -73,7 +69,6 @@ export const taskWorkerInputSchema = z.object({
   deps: z.record(z.unknown()).optional(),
   attempts: z.number().int().nonnegative(),
   feedback: z.string().optional(),
-  // FIX-2086.
   /**
    * Every steer on the task (`Task.steers`), oldest first: words sent
    * into it while it was open, with who sent each. Part of the brief, taken or
@@ -85,10 +80,8 @@ export const taskWorkerInputSchema = z.object({
       z.object({
         message: z.string(),
         from: z.enum(["filer", "user", "board", "service"]),
-        // FIX-2133.
         /** The question this steer answers, as it was asked; absent on a steer that answers none. */
         question: z.string().optional(),
-        // FIX-2578.
         /** A `"service"` steer's sender, whose words these are. */
         by: z.string().optional(),
       })
@@ -139,7 +132,6 @@ export type TaskWorkerInput<TIn = unknown> = Omit<
   "input"
 > & { input?: TIn };
 
-// FIX-454.
 /**
  * Worker block alias. Any `BlockDefinition` whose input matches
  * `TaskWorkerInput<TIn>` is a valid worker. Forward-compat: agents and

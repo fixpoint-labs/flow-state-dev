@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { runTopic } from "../src";
-import { runBoardSegment } from "../src/workspace";
+import { runTaskBoardSegment } from "../src/workspace";
 import { CONVERSATIONS, FIXED_BOARD, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
 afterAll(cleanUpHosts);
@@ -24,9 +24,9 @@ describe("a completed run's output", () => {
     const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
 
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t1", PHASE));
     const row = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(row.status).toBe("completed");
+    expect(row.status).toBe("done");
     expect(row.output).toMatchObject({
       issue: "t1",
       phase: PHASE,
@@ -34,7 +34,6 @@ describe("a completed run's output", () => {
       answer: "the repo has two packages",
       branch: record!.branch,
       commits: 2,
-      judged: false,
     });
     // The phase's own check reads the answer too.
     expect(lab.answersSeen).toEqual(["the repo has two packages"]);
@@ -84,7 +83,6 @@ describe("a completed run's output", () => {
       commitsVerified: true,
       baseCommit: record!.baseCommit,
       path: expect.any(String),
-      judged: false,
       // No review was asked: a manager built without `reviewChanges`.
       review: null,
       // So nothing was landed (FIX-2543).

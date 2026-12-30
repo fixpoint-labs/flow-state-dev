@@ -4,7 +4,7 @@
  *
  * `prune` reclaims the disk that finished agent worktrees hold. It only considers worktrees
  * under `<primary>/.claude/worktrees/`, where Agent sub-sessions with worktree isolation land.
- * Every other worktree (the run checkouts apps create under `.fsdev/` or the user's state
+ * Every other worktree (the run checkouts apps create under `.flow-state/data/` or the user's state
  * directory) belongs to the app that made it and is never touched.
  *
  * On its own it lists what it would do. With `--yes` it removes each worktree whose work is

@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · [Rules](BUSINESS-RULES.md) · **Plan** · [Docs](DOCS.md) · [Evolution](EVOLUTION.md)
 
 Written for the implementing agent. Discipline: rename, read both names where a record outlives a
-deploy, sweep. **No behaviour changes** ([ER-8](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
+deploy, sweep. **No behaviour changes** ([ER-8](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
 Starts when FIX-1875 and FIX-1872 have both merged. Rule IDs are [BUSINESS-RULES.md](BUSINESS-RULES.md)'s.
 
 ## Surfaces
@@ -13,7 +13,7 @@ Starts when FIX-1875 and FIX-1872 have both merged. Rule IDs are [BUSINESS-RULES
 | S1 | P1 | `packages/core/src/types/ask-gate.ts` → `wait-gate.ts`, its exports from `core` and `core/types` | The wait gate family, per [the map](#pinned-names). `isWaitGate` accepts `"wait"` and, marked, `"ask"` (WR-9) |
 | S2 | P1 | `packages/core/src/types/request-host.ts` | `resumeAsk` → `resumeWait`, its input and result types |
 | S3 | P1 | `packages/engine/src/durability/` (`resume-ask-gate.ts`, `ask-deadlines.ts`, `durability-sweeper.ts`, `stop-suspended.ts`), `context/ask-resume-operation.ts`, `context/create-request-host.ts`, `execution/runAction.ts`, `routes/resume-routes.ts` | Renames only. Every test of a gate's kind goes through `isWaitGate` (G1). The route keeps refusing old gates (WR-10) |
-| S4 | P1 | `packages/orchestration/src/tasks/helpers/wait-for-response.ts`, `tasks/schema/task.ts`, `tasks/schema/task-init.ts`, `tasks/notice/task-notice.ts`, `skills/task-tools-capability.ts`, `src/index.ts` | `row.ask` → `row.wait`, read through one reader that accepts both (WR-8). The `fsd.ask.*` keys, the `ask:` gate-id prefix and the notice's `asked` flag keep their spelling (D2, WR-11 to WR-13); the identifiers that build them are renamed. The task listing's `asked: true` (a tool output, not stored) becomes `waitedOn: true`. `resumeOwedAsks` → `resumeOwedWaits` |
+| S4 | P1 | `packages/orchestration/src/tasks/helpers/wait-for-response.ts`, `tasks/schema/task.ts`, `tasks/schema/task-init.ts`, `tasks/notice/task-notice.ts`, `skills/task-tools-mixin.ts`, `src/index.ts` | `row.ask` → `row.wait`, read through one reader that accepts both (WR-8). The `fsd.ask.*` keys, the `ask:` gate-id prefix and the notice's `asked` flag keep their spelling (D2, WR-11 to WR-13); the identifiers that build them are renamed. The task listing's `asked: true` (a tool output, not stored) becomes `waitedOn: true`. `resumeOwedAsks` → `resumeOwedWaits` |
 | S5 | P1 | `packages/workforce/src/conversation-board/` (`board.ts`, `task-settled.ts`) | Callers of S4's renames. `taskNoticeSchema` in `task-settled.ts` is strict and declares `asked` itself; it keeps that key (WR-13) |
 | S6 | P1 | `goals/hand-offs/ask-survives-a-restart/run.mts` | The one read of a row's `ask` becomes `wait`, listed in the rename map (WR-19). Nothing else in a regression check changes |
 | S7 | P2 | `packages/orchestration/src/task-board/hand-off.ts` → `dispatch-assignee.ts`, `blocks/hand-off.ts` → `blocks/dispatch-row.ts`, `index.ts`, `task-entry.ts`, `park-exit.ts`, `quiescence.ts`, `blocks/board-meta.ts` | The dispatch family, per the map. The board's ending writes `"dispatched"`; its type and every reader accept `"handed-off"` too, marked (WR-14) |
@@ -48,7 +48,7 @@ what the earlier PR renamed.
 
 ## Pinned names
 
-The rename map. The closure's script reads this table ([ER-11](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
+The rename map. The closure's script reads this table ([ER-11](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)).
 A name FIX-1875 or FIX-1872 already renamed keeps their choice (WR-22).
 
 | Old | New | Stored? |

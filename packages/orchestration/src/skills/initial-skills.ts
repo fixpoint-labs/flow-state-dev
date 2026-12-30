@@ -2,13 +2,13 @@
  * What a skills library is seeded FROM — an array, or a function of the
  * execution that returns one.
  *
- * A library is built once and bound once; its `initialSkills` used to be fixed
- * at that moment. That is wrong for any consumer whose catalog is
- * per-INSTANCE rather than per-definition: two registered copies of one flow
+ * A library is built once and bound once, but a fixed `initialSkills` is wrong
+ * for any consumer whose catalog is per-INSTANCE rather than per-definition:
+ * two registered copies of one flow
  * are two different workers, and a copy-wide array would give them both the same
  * catalog no matter whose storage they read.
  *
- * The resolver is the seam that fixes it without teaching this layer what the
+ * The resolver is the seam that handles it without teaching this layer what the
  * consumer's instances are. A caller says *where* its per-execution set lives
  * (`@flow-state-dev/workforce` reads a worker setting off `ctx.flow.config`);
  * nothing here learns what a worker is.

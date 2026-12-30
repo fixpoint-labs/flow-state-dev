@@ -85,7 +85,7 @@ generator({
 });
 ```
 
-- `generator({ name, model, prompt, inputSchema, history, user, itemVisibility })`. `prompt` is required. `model` is required unless a capability supplies one. `core/blocks/generator.ts:599,608,610,612,585`. [page]
+- `generator({ name, model, prompt, inputSchema, history, user, itemVisibility })`. `prompt` is required. `model` is required unless a mixin supplies one. `core/blocks/generator.ts:599,608,610,612,585`. [page]
 - `model` is a `provider/model-id` string. `openai/gpt-6-luna` is the small, fast example name the docs use. `core/blocks/generator.ts:599`; `apps/docs/docs/getting-started/setting-up-models.md:97-113`. An `intent/chat`-style name points at the app's model list and needs `models.intents`; it is the Models page's subject. [page: direct string only; link Models]
 - `prompt` is the system instruction, sent first on every model call. It may be a string or a function of the input. `old-bca:39`; `core/blocks/generator.ts:600-608` (doc comment: inline string, resolver function, array, prompt file). [page: string only]
 - `history: true` loads the session's earlier turns into the call, so the model remembers what was said. It reads persisted items, so it needs no wiring on the page. `core/blocks/generator.ts:359-362,779-789` (`true` calls `ctx.session.items.history()`); `hc/src/flows/hello-chat/flow.ts:42-43`. [page; ran: turn 2 of a session sent turn 1's user and assistant messages again, section 6]
@@ -94,7 +94,7 @@ generator({
 - With `outputSchema` omitted the generator returns text (`z.string()`) and the reply streams token by token. `hc/src/flows/hello-chat/flow.ts:32-36`; `core/blocks/generator.ts:2865`. [page]
 - An action wraps a block. A single generator can be the action's block (`old-qs:57-83`); this page wraps a sequencer. `core/types/flow.ts:201` (`ActionCore.block`). [page: step 2 may expose the generator alone so step 3 can run it before the pipeline exists, but a generator alone then needs `inputSchema` on the action or the generator; `ActionCore.inputSchema` defaults to `block.inputSchema`, `core/types/flow.ts:202-209`]
 - The action: `chat: { block, userMessage: (input) => input.message }`. `userMessage` writes the input as a `user` message item when the request starts; that item is what `history` reads on later turns. `core/types/flow.ts:213-219` (doc comment; the field is line 219); `hc/src/flows/hello-chat/flow.ts:82-85`. [page]
-- `defineFlow({ kind, requireUser, actions, session })` returns a factory; calling it with no arguments gives the flow instance, the default export. `hc/src/flows/hello-chat/flow.ts:78-95`; `core/flow/defineFlow.ts:1623`. `kind` is the flow's address (`hello-chat`); it is the first argument of `fsdev run` and the URL path. [page]
+- `defineFlow({ kind, actions, session })` returns a factory; calling it with no arguments gives the flow instance, the default export. `hc/src/flows/hello-chat/flow.ts:78-95`; `core/flow/defineFlow.ts:1623`. `kind` is the flow's address (`hello-chat`); it is the first argument of `fsdev run` and the URL path. [page]
 - `requireUser` defaults to true: a caller must supply a `userId`. In the CLI the user is `devuser` unless `-u` says otherwise. `core/types/flow.ts:575-578`; `cli/commands/run.ts:139` (`-u, --user`); ran: stderr shows `[fsdev] running as devuser in organization __fsd_default_org__ (no resolver configured)`. [page: `userId` appears again in `FlowProvider` and `testFlow`]
 
 ## 4. Run it from the terminal (step 3)

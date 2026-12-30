@@ -1,6 +1,6 @@
 /**
- * What the super app's own pages (the landing page and the login page) share:
- * their look, and escaping text written into their HTML.
+ * What the super app's landing page is drawn with: its look, and escaping
+ * text written into its HTML.
  */
 
 /** The shared look of the super app's own pages, light and dark. */

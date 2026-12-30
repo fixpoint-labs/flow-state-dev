@@ -39,11 +39,11 @@ Other files in the folder travel with the skill, and the body can point at them 
 
 A skill adds its body to the prompt of a generator, the block that calls a model, and nothing else. Every frontmatter key and the naming rules are on the [reference](../reference/skill-md.md#frontmatter-fields).
 
-## Skill or capability?
+## Skill or mixin?
 
-A capability is code that ships with the app: tools, stored data and prompt additions, on for every generator that lists it. A skill is Markdown, on only when something activates it, and editable by anyone who can write to the app's skills.
+A mixin is code that ships with the app: tools, stored data and prompt additions, on for every generator that lists it. A skill is Markdown, on only when something activates it, and editable by anyone who can write to the app's skills.
 
-A checklist for writing release notes is a skill. It is text, it applies to some turns, and an editor can tune it. Reach for a [capability](../concepts/capabilities.md) when the guidance needs a tool or data the generator can't already reach. The skills library, below, is itself installed as a capability. The skills it carries are Markdown.
+A checklist for writing release notes is a skill. It is text, it applies to some turns, and an editor can tune it. Reach for a [mixin](../concepts/mixins.md) when the guidance needs a tool or data the generator can't already reach. The skills library, below, is itself installed as a mixin. The skills it carries are Markdown.
 
 ## Install it
 
@@ -57,14 +57,23 @@ Skills are a library inside the orchestration package. There is nothing to add t
 
 ### A skills folder
 
-`readSkillsDirectory` reads a folder of skills into the list that `createSkillsLibrary` takes as `initialSkills`, and returns the `errors` for any it could not read. The [folder rules](../reference/skill-md.md#folder-rules) are on the reference.
+`skillsFromFiles` turns a folder's files into the list that `createSkillsLibrary` takes as `initialSkills`, and returns the `errors` for any skill it could not build. It reads no disk, so list the folder first with `listFiles`. The [folder rules](../reference/skill-md.md#folder-rules) are on the reference.
 
 ```ts title="src/flows/changelog/skills.ts"
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { createSkillsLibrary, readSkillsDirectory } from "@flow-state-dev/orchestration";
+import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { createSkillsLibrary, skillsFromFiles } from "@flow-state-dev/orchestration";
 
-export const { skills: initialSkills, errors } = await readSkillsDirectory(
-  path.resolve("src/skills"),
+const dir = path.resolve("src/skills");
+await openRoot(dir, "skills folder");
+const { files, refused } = await listFiles(dir);
+for (const { error } of refused) console.warn(error.message);
+
+export const { skills: initialSkills, errors } = skillsFromFiles(
+  await Promise.all(
+    files.map(async (file) => ({ path: file, content: await readFile(path.join(dir, file), "utf8") })),
+  ),
 );
 for (const { name, error } of errors) console.warn(`skill "${name}":`, error.message);
 
@@ -74,7 +83,7 @@ export const allowed = ["release-notes"];
 export const skills = createSkillsLibrary({ initialSkills });
 ```
 
-`createSkillsLibrary` returns the skills library: a capability that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.config({ allowed })` says which ones it gets (see Give skills to one generator).
+`createSkillsLibrary` returns the skills library: a mixin that stores the skills and puts them in a generator's prompt. Listing `skills` in `uses` on its own gives a generator no skills. `skills.with({ allowed })` says which ones it gets (see Give skills to one generator).
 
 ### How a skill activates
 
@@ -124,31 +133,13 @@ export const writer = generator({
   model: "openai/gpt-6-luna",
   prompt: "You help the team write up what shipped.",
   user: (input: { message: string }) => input.message,
-  uses: [skills.config({ allowed, activeState }).presets({ dynamicActivation: true })],
+  uses: [skills.with({ allowed, activeState, dynamicActivation: true })],
 });
 ```
 
-`allowed` is the set `loadSkill` may pull from. `activeState` names the field the matcher writes, so the generator reads what the matcher picked. `dynamicActivation` gives it `loadSkill`. `skills.config({ active: ["release-notes"] })` instead puts that skill's body in the prompt on every step. [Binding options](../reference/skill-md.md#binding-options) has every key.
+`allowed` is the set `loadSkill` may pull from. `activeState` names the field the matcher writes, so the generator reads what the matcher picked. Every generator bound to the same field reads the same skills. `dynamicActivation` gives it `loadSkill`. `skills.with({ active: ["release-notes"] })` instead puts that skill's body in the prompt on every step. [Binding options](../reference/skill-md.md#binding-options) has every key.
 
 **Keep skills off helper generators.** A generator's `itemVisibility` says whether its output reaches the client and the conversation history. Give the library an `itemVisibility` and its skills attach only to generators with the same value. A generator with none set counts as `{ client: true, history: true }`. Set the library to that value and a helper to `{ client: true, history: false }`, and the helper gets no skills. The `supervisor` pattern, where one generator hands parts of a task to helper generators, marks its default reviewer that way. See [library options](../reference/skill-md.md#library-options).
-
-**One skill list for the whole session.** `createSkillsCapability` keeps activations in one session list, read by every generator that lists the capability. Use the library unless that is what you want.
-
-```ts title="src/flows/changelog/blocks/session-writer.ts"
-import { generator } from "@flow-state-dev/core";
-import { createSkillsCapability } from "@flow-state-dev/orchestration";
-import { initialSkills } from "../skills";
-
-export const sessionWriter = generator({
-  name: "session-writer",
-  model: "openai/gpt-6-luna",
-  prompt: "You help the team write up what shipped.",
-  user: (input: { message: string }) => input.message,
-  uses: [createSkillsCapability({ initialSkills })],
-});
-```
-
-It gives the generator a `runSkill` tool in place of `loadSkill`. The model calls it with a skill's name, and that skill's body joins the prompt. It stays there until the session ends, alongside any skills loaded later, in every generator of the session that lists the capability. A generator without it never sees the body. The limits of `runSkill` are under [capability options](../reference/skill-md.md#capability-options).
 
 ## Change it
 
@@ -161,4 +152,4 @@ A skill's body is read from the store on every step, so an edit shows from the n
 ## Next
 
 - [SKILL.md and skills options](../reference/skill-md.md): every frontmatter key, folder rule and option.
-- [Capabilities](../concepts/capabilities.md): the code-side counterpart to a skill.
+- [Mixins](../concepts/mixins.md): the code-side counterpart to a skill.

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 330" role="img" aria-label="Who owns what: seven rules across FIX-2601 the glossary, FIX-2354 the contributor trees, FIX-2479 the resource names, and FIX-2602 the closure. ER-1 a rule is written only in the glossary: built by FIX-2601, used by FIX-2354 and FIX-2479. ER-2 the PR that coins a term edits its entry: built by FIX-2601, used by FIX-2479. ER-3 every check reads every contributor tree: built by FIX-2354, used by FIX-2601. ER-4 no new checker: FIX-2601. ER-5 the resource entry is the owner's table: built by FIX-2601, used by FIX-2479. ER-6 the resource rule reads the whole tree: FIX-2479. ER-7 published pages change only at release or by docs-fix: built by FIX-2479, used by FIX-2354. The closure checks every rule." xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 940 330" role="img" aria-label="Who owns what: seven rules across FIX-2601 the glossary, FIX-2354 the contributor trees, FIX-2479 the resource names, and FIX-2602 the closure. ER-1 a rule is written only in the glossary: built by FIX-2601, used by FIX-2354 and FIX-2479. ER-2 the PR that coins a term edits its entry: built by FIX-2601, used by FIX-2479. ER-3 every check reads every contributor tree: built by FIX-2354, used by FIX-2601. ER-4 no new checker: FIX-2601. ER-5 the resource entry is the owner's table: built by FIX-2601, used by FIX-2479. ER-6 the resource rule reads the whole tree, except local names, refused only when a change adds them until FIX-2632 renames them: built by FIX-2479, extended by FIX-2631. ER-7 published pages change only at release or by docs-fix: built by FIX-2479, used by FIX-2354. The closure checks every rule." xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7; }
@@ -73,7 +73,7 @@
   </g>
   <g id="er-6">
     <text class="t-id" x="16" y="232">ER-6</text>
-    <text class="t-b" x="62" y="232">The resource rule reads the whole tree</text>
+    <text class="t-b" x="62" y="232">Whole tree, except locals: added names until FIX-2632</text>
     <rect class="o" x="688" y="216" width="64" height="22" rx="3"/><text class="t-o" x="720" y="231" text-anchor="middle">builds</text>
     <rect class="c" x="808" y="216" width="64" height="22" rx="3"/><text class="t-u" x="840" y="231" text-anchor="middle">checks</text>
     <line class="line" x1="16" y1="242" x2="924" y2="242"/>

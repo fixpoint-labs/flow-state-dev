@@ -3,10 +3,10 @@
 Sources cited: the exported surface and doc comments in `packages/tools/src/bash/`, the sync
 engine it calls in `packages/workspace/src/projection.ts`, tests under `packages/tools/test/`, the
 existing user docs (`apps/docs/docs/tools/bash.md`, `packages/tools/README.md`), and one example
-(`apps/kitchen-sink/flows/chat-agent/shared/capabilities/`). No spec is cited.
+(`apps/kitchen-sink/flows/chat-agent/shared/mixins/`). No spec is cited.
 Paths are relative to the repo root. `B/` is `packages/tools/src/bash/`, `T/` is
 `packages/tools/test/`, `W/` is `packages/workspace/src/`, `D/` is `apps/docs/docs/tools/bash.md`,
-`R/` is `packages/tools/README.md`, `KS/` is `apps/kitchen-sink/flows/chat-agent/shared/capabilities/`.
+`R/` is `packages/tools/README.md`, `KS/` is `apps/kitchen-sink/flows/chat-agent/shared/mixins/`.
 
 ## Stored data: the four questions
 
@@ -15,15 +15,15 @@ The page is about a tool that keeps several things. Each stored part, answered:
 ### 1. The files (collection entries). The thing the reader cares about.
 
 - **Owner.** The app's resource collection, not the bash tool. Bash declares no collection and
-  installs none; it mounts whatever collections the block already has. `B/capability.ts:10-16`;
+  installs none; it mounts whatever collections the block already has. `B/mixin.ts:10-16`;
   `D:50` ("inherits ... no coordination needed"). A file written under `artifacts/` is a row in the
   collection whose pattern is `artifacts/**`. `B/blocks.ts:11-14`; `W/projection.ts:459-474`.
 - **What a row holds.** State plus separate content. State: `path`, `hash` (SHA-256 of the content),
   `updatedAt` (ISO string), plus whatever `createState` adds; content goes through `writeContent`.
   `W/projection.ts:43,459-473`. The projection owns `path`, `hash`, and `updatedAt` and spreads a
   mount's extra fields first, so `createState` cannot replace them (`W/projection.ts:463-466`).
-  The capability's default `createState` adds `title` (the file's basename) only
-  (`B/capability.ts:215-217`). A collection whose schema says `updatedAt: z.string()` accepts
+  The mixin's default `createState` adds `title` (the file's basename) only
+  (`B/mixin.ts:215-217`). A collection whose schema says `updatedAt: z.string()` accepts
   every file bash saves. Do not document `title`; see Contradictions.
 - **Who can see it.** Decided by the collection's own `scope` (`"session"`, `"user"`, `"org"`...),
   not by bash. The reader sees the files wherever they read that collection (client, other
@@ -73,9 +73,9 @@ The page is about a tool that keeps several things. Each stored part, answered:
 - **How many.** One per registry key. For every provider except `local`, the scope is always
   `session`: `scope` is read only for `local`. `B/blocks.ts:461-463`. Concurrent first calls share
   one in-flight creation. `B/blocks.ts:786-808`.
-- **Lifetime.** Released by `bashCap.cleanupBlock` at request end if wired, or after 30 minutes with
+- **Lifetime.** Released by `bashMixin.cleanupBlock` at request end if wired, or after 30 minutes with
   no command, whichever comes first; a command still running keeps it alive. `B/blocks.ts:216,
-  244-270`; `B/capability.ts:245-259`; `T/bash-sandbox-release.test.ts:178-250`. Release stops the
+  244-270`; `B/mixin.ts:245-259`; `T/bash-sandbox-release.test.ts:178-250`. Release stops the
   sandbox (a local sandbox's background jobs are killed, with SIGKILL after a 2 s grace). `B/blocks.ts:1174-1196`;
   `B/adapters/local-fs.ts:76,196-200`; `T/bash-sandbox-release.test.ts:103-143`. A background job
   survives the command that started it. `T/bash-sandbox-release.test.ts:91`.
@@ -98,12 +98,12 @@ The page is about a tool that keeps several things. Each stored part, answered:
 
 ## What it is (sitemap question 3: which line gives a generator the tool)
 
-- F1. `createBashCapability(options)` returns a capability named `bash`. `B/capability.ts:209,231-232`.
-  Attach it with `uses: [bashCap]` on a generator. `KS/features.ts:129-131,170-172`;
+- F1. `createBashMixin(options)` returns a mixin named `bash`. `B/mixin.ts:209,231-232`.
+  Attach it with `uses: [bashMixin]` on a generator. `KS/features.ts:129-131,170-172`;
   `D:17,44-48`; `apps/docs/guides/adding-skills-to-your-app.md:276-290`.
-- F2. The capability has two presets, both on by default: `tools` (three handler blocks) and
-  `guidance` (context text). `B/capability.ts:234-242`. Turn one off with the preset form (`tools:
-  false`), as for any capability. UNVERIFIED for bash: no bash test or page shows the preset call, so
+- F2. The mixin has two presets, both on by default: `tools` (three handler blocks) and
+  `guidance` (context text). `B/mixin.ts:234-242`. Turn one off with the preset form (`tools:
+  false`), as for any mixin. UNVERIFIED for bash: no bash test or page shows the preset call, so
   the page leaves it out.
 - F3. The three tools the model sees: `bash` (input `{ command }`, output `{ stdout, stderr,
   exitCode }`), `bash-read-file` (`{ path }` -> `{ content }`), `bash-write-file` (`{ path, content }`
@@ -111,41 +111,41 @@ The page is about a tool that keeps several things. Each stored part, answered:
   the block names are `bash`, `bash-read-file`, `bash-write-file`; for providers that need setup
   (`moat`, `vercel`, `upstash`) the `bash` command is a sequencer still named `bash`, with an
   `ensure-sandbox` step shown on a cold start. `B/blocks.ts:821-848,1063-1092`.
-- F4. Bash is not a `tools: [...]` entry. It is `uses: [bashCap]`. The capability returns an object
-  that is the capability plus `cleanupBlock`. `B/capability.ts:261`. Tools-overview fact sheet
+- F4. Bash is not a `tools: [...]` entry. It is `uses: [bashMixin]`. The mixin returns an object
+  that is the mixin plus `cleanupBlock`. `B/mixin.ts:261`. Tools-overview fact sheet
   already records this as a contradiction in the old overview table:
   `docs/contributing/docs-revamp/pages/catalog/tools.facts.md:11`.
-- F5. The capability does not install resources. Attach it beside the capabilities that declare the
-  collections. `B/capability.ts:10-16`. A generator with only `bashCap` has no mounts; the guidance
+- F5. The mixin does not install resources. Attach it beside the mixins that declare the
+  collections. `B/mixin.ts:10-16`. A generator with only `bashMixin` has no mounts; the guidance
   then says "No collections are currently mounted — files you create or modify will not persist
-  beyond this session unless placed under a known collection path." `B/capability.ts:139-143`.
+  beyond this session unless placed under a known collection path." `B/mixin.ts:139-143`.
 - F6. Import: `@flow-state-dev/tools/bash`. `B/index.ts:25`; `packages/tools/package.json:46`.
 - F7. Options (all optional): `provider`, `collections`, `exclude`, `destination`, `createState`.
-  `B/capability.ts:43-63`.
-- F8. Default provider is `{ type: "just-bash" }` for `createBashCapability` and `createBashTool`.
-  `B/capability.ts:55,213`; `B/types.ts:363`; `T/bash.test.ts:214`. The lower-level
-  `createBashBlocks` defaults to `{ type: "local" }`. `B/blocks.ts:96,720`. So `createBashCapability()`
+  `B/mixin.ts:43-63`.
+- F8. Default provider is `{ type: "just-bash" }` for `createBashMixin` and `createBashTool`.
+  `B/mixin.ts:55,213`; `B/types.ts:363`; `T/bash.test.ts:214`. The lower-level
+  `createBashBlocks` defaults to `{ type: "local" }`. `B/blocks.ts:96,720`. So `createBashMixin()`
   with no arguments gives an in-memory sandbox, not the host shell.
 - F9. `just-bash` is an optional peer package (`^2.14.0`). `packages/tools/package.json:110,125`.
   If it is not installed, the sandbox falls back to an in-memory file map where every command except
   `find` fails with exit code 1 and stderr `In-memory sandbox: install just-bash for full bash
   support`. `B/adapters/just-bash.ts:76-123`. (The existing page says only "Falls back to an
   in-memory Map-based sandbox", `D:386`.)
-- F10. `createBashBlocks` returns the same three blocks without the capability's guidance text;
+- F10. `createBashBlocks` returns the same three blocks without the mixin's guidance text;
   `createBashTool` returns AI SDK tool objects (`bash`, `readFile`, `writeFile`) for `providerTools`
   and takes explicit collections. `B/index.ts:23-25`; `B/types.ts:341-395`; `R:174-192`. Keep to one
-  sentence and a link; the page is the capability.
+  sentence and a link; the page is the mixin.
 - F11. The guidance text the model is given, rebuilt every turn from the mounts present: the
   provider line, the workspace boundary ("You must only read, write, and operate on files within
   this directory"), each mount as "`<destination>/<prefix>/` — saved to the `<key>` collection",
   and "Use `<destination>/tmp/` for scratch files you do not want persisted. Files created anywhere
-  else are discarded on save with a warning." `B/capability.ts:69-71,136-156,239`.
+  else are discarded on save with a warning." `B/mixin.ts:69-71,136-156,239`.
 - F12. Command execution always starts in the workspace root: each command is run as
   `cd <destination> && <command>`, so the model uses relative paths (`artifacts/foo.md`).
   `B/blocks.ts:916-919,926-933`. `path` for the file tools is relative to the workspace root; a
   leading `./` is accepted on write. `B/blocks.ts:133-152,686-688`.
 - F13. `destination` (the root the model sees) defaults to `/workspace`, and to
-  `/vercel/sandbox/workspace` for the Vercel provider. `B/blocks.ts:340-343`; `B/capability.ts:58`.
+  `/vercel/sandbox/workspace` for the Vercel provider. `B/blocks.ts:340-343`; `B/mixin.ts:58`.
 
 ## Where files written by a command go (sitemap question 1)
 
@@ -155,8 +155,8 @@ The page is about a tool that keeps several things. Each stored part, answered:
   `T/bash.test.ts:313-347` ("refuses to mount a collection at the reserved scratch prefix").
 - F15. Mounts are discovered once, when the sandbox is created. `B/blocks.ts:790`.
   A sandbox for the same key keeps its mounts. UNVERIFIED across requests whether a collection
-  installed later is picked up; the capability's guidance is rebuilt per turn but the mounts used for
-  saving are not (`B/capability.ts:73-78` vs `B/blocks.ts:790`). Do not promise either way.
+  installed later is picked up; the mixin's guidance is rebuilt per turn but the mounts used for
+  saving are not (`B/mixin.ts:73-78` vs `B/blocks.ts:790`). Do not promise either way.
 - F16. Hydrate: on the first use of a sandbox, every mount's entries are written into it, a `tmp/`
   directory is created, and each mount directory is created even when its collection is empty.
   `B/blocks.ts:663-666,810-813`; `B/projection-setup.ts:62-71`; `W/projection.ts:196-221`.
@@ -186,11 +186,11 @@ The page is about a tool that keeps several things. Each stored part, answered:
 - F23. Never saved: anything under `node_modules/` or `.git/` inside a mount. `B/sandbox-place.ts:110-127`.
   Say it in one clause, since an `npm install` inside `artifacts/` would otherwise be a surprise.
 - F24. Read-only mount: `collections: ["artifacts", { key: "skills", writable: false }]`. Edits
-  stay in the sandbox, never reach the collection. `B/blocks.ts:76`; `B/capability.ts:44-50`; `D:75-85`.
+  stay in the sandbox, never reach the collection. `B/blocks.ts:76`; `B/mixin.ts:44-50`; `D:75-85`.
   A string entry is a writable mount. Keys not found on `ctx.resources` are skipped with a warning.
   `B/blocks.ts:558-567`.
 - F25. `exclude: ["logs"]` skips keys during auto-discovery; ignored if `collections` is set.
-  `B/capability.ts:52`; `B/blocks.ts:536-538`.
+  `B/mixin.ts:52`; `B/blocks.ts:536-538`.
 - F26. Disk persistence versus collection persistence, for the page's one sentence: the files that
   survive are the ones in the collection. A file left in a `local` workspace directory outside any
   mount is on disk but is not a collection entry and is not saved (and the next request in a fresh
@@ -223,17 +223,17 @@ The page is about a tool that keeps several things. Each stored part, answered:
 
 The answer is per provider. The page opens on the default and names the others.
 
-- F31. **just-bash** (the capability default): no real processes, an in-process bash emulator with
+- F31. **just-bash** (the mixin default): no real processes, an in-process bash emulator with
   "60+ built-in commands" (the model is told this). `B/adapters/just-bash.ts:3-12`;
-  `B/capability.ts:94`. No network unless you allow it: `network.allowedUrls` (URL prefixes with
+  `B/mixin.ts:94`. No network unless you allow it: `network.allowedUrls` (URL prefixes with
   optional methods and headers) or `network.dangerouslyAllowFullInternetAccess`. `B/types.ts:74-84`.
   The model is told "No network access." / restricted domains / full access accordingly.
-  `B/capability.ts:101-108`. `python: true` adds `python3`; `javascript: true` adds `js-exec`
-  (QuickJS; no Node). `B/types.ts:244-248`; `B/capability.ts:97-100`. `executionLimits` caps call
+  `B/mixin.ts:101-108`. `python: true` adds `python3`; `javascript: true` adds `js-exec`
+  (QuickJS; no Node). `B/types.ts:244-248`; `B/mixin.ts:97-100`. `executionLimits` caps call
   depth, command count and loop iterations. `B/types.ts:86-93,250`. Cannot install packages.
-  `B/capability.ts:94`. Files are in memory, not on the host disk. `D:104`.
+  `B/mixin.ts:94`. Files are in memory, not on the host disk. `D:104`.
 - F32. **local**: a real `/bin/bash` child on the host in the workspace directory, so the host's
-  binaries (npm, python, gcc) are available. `B/adapters/local-fs.ts:77-80`; `B/capability.ts:111-117`.
+  binaries (npm, python, gcc) are available. `B/adapters/local-fs.ts:77-80`; `B/mixin.ts:111-117`.
   Environment: only `PATH, HOME, USER, LANG, LC_ALL, TERM, TMPDIR, TZ` (when set on the server) plus
   `env`; `env` wins. `B/adapters/local-fs.ts:70,99-103`; `T/bash-local-fs-limits.test.ts:74-115`.
   Not an isolation boundary: same OS user, can read the server's environment. `B/types.ts:184-193`;
@@ -260,7 +260,7 @@ The answer is per provider. The page opens on the default and names the others.
   buffered; `readFile` is UTF-8 only (`MoatBinaryReadError`). `D:247-253`. Keep to a link; MOAT is a
   deep topic and `tools/bash` is trimmed to 1,100 words. Wiring `cleanupBlock` into
   `request.onFinished` is required for MOAT unless `persist` keeps the container. `D:201-214`;
-  `B/capability.ts:245-259`.
+  `B/mixin.ts:245-259`.
 - F36. **vercel**: a Vercel Sandbox. You pass the SDK's `Sandbox` class in
   (`{ type: "vercel", Sandbox }`) so the tools package has no dependency on it. Auth is Vercel OIDC
   or the `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID` triple; without either the adapter
@@ -296,7 +296,7 @@ The answer is per provider. The page opens on the default and names the others.
 - F43. The model is told the scope: the `bash` tool description says the workspace belongs to this
   request alone (`run`), or is shared across the user's sessions (`user`), or the organization
   (`org`), or scoped to the session. `B/blocks.ts:894-914`; `T/bash-workspace-scope.test.ts:363-390`.
-  Note the capability's guidance text says `(<scope>-scoped)` for `local` only. `B/capability.ts:112-116`.
+  Note the mixin's guidance text says `(<scope>-scoped)` for `local` only. `B/mixin.ts:112-116`.
 - F44. Every non-`local` provider has one sandbox per session regardless of anything the reader sets.
   F-sandbox row above (`B/blocks.ts:461-463`).
 - F45. Ids that reach the directory name are encoded and bounded, so a traversal-shaped session id
@@ -320,7 +320,7 @@ The answer is per provider. The page opens on the default and names the others.
 ## How it pairs with Skills and artifacts
 
 - F50. Skills bundle files are reachable in bash automatically when the skills collection is
-  installed beside the bash capability, since it is just another mount. `D:405`;
+  installed beside the bash mixin, since it is just another mount. `D:405`;
   `apps/docs/guides/adding-skills-to-your-app.md:276-290`. The kitchen-sink wires skills, an artifacts
   inventory and bash on one generator; bash is the one write path for artifacts. `KS/features.ts:1-12,
   143-172`.
@@ -332,12 +332,12 @@ The answer is per provider. The page opens on the default and names the others.
   above), and the existing page says the schema "needs" them (`D:360`). UNVERIFIED whether a schema
   without them is rejected on write. Either test it or leave the claim out; if the page shows a
   schema, show all three, which is safe.
-- F52. A phantom in the old example: `uses: [artifactsCap, skillsCap, bashCap]` (`D:46`) uses
-  `artifactsCap` and `skillsCap` with no import. The page must declare or import every name. The
+- F52. A phantom in the old example: `uses: [artifactsMixin, skillsMixin, bashMixin]` (`D:46`) uses
+  `artifactsMixin` and `skillsMixin` with no import. The page must declare or import every name. The
   smallest honest example is one collection declared on a block (`resources: { artifacts }`) in the
-  same generator plus `bashCap`. The framework rule that a block's `resources` bubble up to the flow
+  same generator plus `bashMixin`. The framework rule that a block's `resources` bubble up to the flow
   is in `apps/docs/docs/resources/collections.md:14-31` (the example declares on a handler). UNVERIFIED
-  that a generator carrying the collection in `resources` and `uses: [bashCap]` mounts it in
+  that a generator carrying the collection in `resources` and `uses: [bashMixin]` mounts it in
   `bash`: the tool blocks read `ctx.resources`, which holds the flow's merged resources
   (`B/blocks.ts:530`), so it should. Run it with `fsdev run` before the page shows it.
 
@@ -365,19 +365,19 @@ The answer is per provider. The page opens on the default and names the others.
 6. `D:62` "explicitly dropped with a warning": true only for files in the mount directories or the
    workspace root; an unmounted subdirectory is dropped silently (F22). Say the true thing or only
    the first half and link.
-7. `D:64` guidance "tells the agent this up front": true (F11), but `B/capability.ts:152-154` says
+7. `D:64` guidance "tells the agent this up front": true (F11), but `B/mixin.ts:152-154` says
    "discarded on save with a warning".
 8. `D:328-330` "Content hashing ... flush is cheap even for large workspaces": a claim about cost, not
    shown. Drop; keep "only changed files are saved".
 9. `createState` JSDoc on the blocks says the default is `() => ({})` (`B/blocks.ts:110-116`). The
-   capability's default adds `title` only (`B/capability.ts:215-217`). Do not document the default.
+   mixin's default adds `title` only (`B/mixin.ts:215-217`). Do not document the default.
 10. `R:378` "wait for OS-level sandboxing in a future release": the container provider (`moat`) exists.
 11. `apps/docs/docs/tools/overview.md` "All three tools follow the same provider pattern" is already
     flagged in `tools.facts.md:14`; not repeated here.
 
 ## Gaps for the writer to resolve by running, not by reading
 
-- Does a generator that declares an `artifacts` collection in `resources` and `uses: [bashCap]` mount
+- Does a generator that declares an `artifacts` collection in `resources` and `uses: [bashMixin]` mount
   it? (F52.) `fsdev run` a tiny flow; also confirm the model-facing filename the tool reports.
 - Does a later request in the same session see a collection change made between requests (F16)?
 - What a `bash` command returns when its flush was refused (F29): confirm `exitCode: 0` with a
@@ -394,7 +394,7 @@ persist, cleanup behaviour, limits), the scope table and workspace paths (tenant
 incarnation, cleanup of old directories, `user` and `org` fallbacks), the sync steps, change detection,
 the refusal cases, the orphan scan depth, the error table, `createBashTool`, and the state fields a
 collection needs. Facts the page does state, and where they sit above: tool names and shapes (F3);
-`uses: [bashCap]` and that the capability installs no collections (F1, F4, F5); mounting by pattern
+`uses: [bashMixin]` and that the mixin installs no collections (F1, F4, F5); mounting by pattern
 prefix and longest-prefix routing (F14, F20); `tmp/` and orphan handling (F21, F22); no
 `node_modules/` or `.git/` saving (F23); default provider and the `just-bash` fallback (F8, F9);
 `collections` with a read-only entry, and `exclude` (F24, F25); the five provider types in one clause

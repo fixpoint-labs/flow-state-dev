@@ -8,13 +8,16 @@
  *   a. A `harnessSessionFlow` session created through the HTTP create route
  *      with `issue`; two turns through the turn route.
  *   b. A `harnessManager` run on a board read from the claim, its task
- *      naming the issue under `harnessFeature`.
+ *      naming the issue in `input.issue`, read by the host's `trackerIssueOf`.
  *   c. The same two entries with no issue: prompts are the words alone.
+ *
+ * Built on the goal DSL: `setup` builds both hosts (leg c reads each again);
+ * the controls are switches the goal reads (`control`).
  *
  * Controls (each must FAIL the named assertion):
  *   GOAL_CONTROL=no-brief     the hosts leave `issueSpec` off   → a:spec, b:spec
- *   GOAL_CONTROL=task-branch  the task names its issue in plain
- *                             `input.issue`, as before this key  → b:branch
+ *   GOAL_CONTROL=no-reader    the host passes no `trackerIssueOf`,
+ *                             so `input.issue` names nothing     → b:branch (and b:spec)
  *
  * Run: pnpm tsx goals/harness-manager/issue-aware-run/run.mts
  */
@@ -29,21 +32,14 @@ import { createFlowApiRouter, createFlowRegistry } from "@flow-state-dev/engine"
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import {
   harnessSessionFlow,
-  runBoardSegment,
+  runTaskBoardSegment,
   runTopic,
   type HarnessSessionPlace,
 } from "@flow-state-dev/harness-manager";
 import { z } from "zod";
 
-// BP-030: the key a manager given no `trackerIssueOf` reads on a board read from the claim. No longer published.
-const HARNESS_FEATURE_KEY = "harnessFeature";
-
-import { goalTmpDir, runGoal } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { CONVERSATIONS, PHASE, claimHost, cleanUpHosts, messageOf } from "../../../packages/harness-manager/test/claim-host.ts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "no-brief", "task-branch"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
-const BRIEF = CONTROL !== "no-brief";
 
 const ISSUE = "FIX-9001";
 // Generated per run, so no prompt could hold it unless the file was read.
@@ -61,12 +57,12 @@ function specRepo(dir: string): void {
 }
 
 /** Leg a and c's session flow: a host whose sessions work in one checkout, logging each place. */
-function sessionHost(checkout: string) {
+function sessionHost(checkout: string, brief: boolean) {
   const places: HarnessSessionPlace[] = [];
   const prompts = new Map<string, string[]>();
   const flow = harnessSessionFlow({
     kind: KIND,
-    issueSpec: BRIEF,
+    issueSpec: brief,
     workspace: {
       provision: async (place) => {
         places.push(place);
@@ -121,54 +117,61 @@ function sessionHost(checkout: string) {
   return { create, turn, promptsOf, places };
 }
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  try {
-    // ── Leg a: a session born with the issue ────────────────────────────
-    const checkout = goalTmpDir("issue-aware-run");
+await goal("harness-manager › a coding run told its issue works on it, with the spec in its brief", { model: "n/a", issue: "FIX-2388" })
+  // The hosts leave `issueSpec` off.
+  .control("no-brief", { mustFail: ["a:spec", "b:spec"] })
+  // The host passes no `trackerIssueOf`, so the task's plain `input.issue` names nothing.
+  .control("no-reader", { mustFail: ["b:branch"], alsoRed: ["b:spec"] })
+  .setup(({ scratch, control, defer }) => {
+    defer(() => cleanUpHosts());
+    const brief = control !== "no-brief";
+    const checkout = join(scratch, "checkout");
+    mkdirSync(checkout, { recursive: true });
     execFileSync("git", ["init", "--initial-branch=main", "."], { cwd: checkout, stdio: "pipe" });
     execFileSync("git", ["-c", "user.email=g@x", "-c", "user.name=g", "commit", "--allow-empty", "-m", "root"], { cwd: checkout, stdio: "pipe" });
     execFileSync("git", ["config", "user.email", "g@x"], { cwd: checkout });
     execFileSync("git", ["config", "user.name", "g"], { cwd: checkout });
     specRepo(checkout);
-    const sessions = sessionHost(checkout);
+    const sessions = sessionHost(checkout, brief);
+
+    // The host's read of a task's issue, as the harness kit's coding flow reads its checked input.
+    const trackerIssueOf = (input: unknown) => (input as { issue?: string } | undefined)?.issue;
+    const lab = claimHost({ mode: "claim", manager: { issueSpec: brief, ...(control === "no-reader" ? {} : { trackerIssueOf }) } });
+    specRepo(join(lab.dir, "repo"));
+    return { sessions, lab };
+  })
+  .leg("a", "a session born with the issue gets its spec once, on its first turn, in a place that knows the issue", async ({ sessions, check, over, evidence }) => {
     const withIssue = await sessions.create({ model: "stub", issue: ISSUE });
     await sessions.turn(withIssue, "Implement it.");
     await sessions.promptsOf(withIssue, 1);
     await sessions.turn(withIssue, "Now add a test.");
-    const [first, second] = tell.over("a:turns", await sessions.promptsOf(withIssue, 2));
-    if (first === undefined || !first.includes(MARKER)) failures.push("a:spec — the first turn's prompt lacks the issue's spec");
-    if (second === undefined || second !== "Now add a test.") failures.push(`a:once — the second turn's prompt is not the words alone: ${JSON.stringify(second)}`);
-    const placed = tell.over("a:places", sessions.places.filter((p) => p.sessionId === withIssue));
-    if (!placed.every((p) => p.issue === ISSUE)) failures.push("a:place — the workspace was not handed the session's issue");
-    evidence.push(`a: first prompt ${first?.length ?? 0} chars with the marker=${first?.includes(MARKER)}, second=${JSON.stringify(second)}`);
-
-    // ── Leg c, session half: no issue ───────────────────────────────────
+    const [first, second] = over("turns", await sessions.promptsOf(withIssue, 2));
+    check("spec", first !== undefined && first.includes(MARKER), "the first turn's prompt lacks the issue's spec");
+    check("once", second !== undefined && second === "Now add a test.", `the second turn's prompt is not the words alone: ${JSON.stringify(second)}`);
+    const placed = over("places", sessions.places.filter((p) => p.sessionId === withIssue));
+    check("place", placed.every((p) => p.issue === ISSUE), "the workspace was not handed the session's issue");
+    evidence(`first prompt ${first?.length ?? 0} chars with the marker=${first?.includes(MARKER)}, second=${JSON.stringify(second)}`);
+  })
+  .leg("b", "a board task naming the issue runs on a branch named after it, with the spec in its brief", async ({ lab, check, fail, over, evidence }) => {
+    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_goal", goal: "implement the issue", input: { issue: ISSUE } });
+    const { result } = await lab.runAttempt(CONVERSATIONS, "task_goal", "conv-goal");
+    if (result.error !== undefined) fail("ran", messageOf(result.error));
+    const record = await lab.record(runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-goal"), "task_goal", PHASE));
+    const boardPrompts = over("prompts", lab.seen.map((s) => s.prompt));
+    check("spec", (boardPrompts[0] ?? "").includes(MARKER), "the board run's brief lacks the issue's spec");
+    check("branch", (record?.branch ?? "").includes("fix-9001"), `the run's branch does not name the issue: ${record?.branch}`);
+    evidence(`branch ${record?.branch}, brief has the marker=${(boardPrompts[0] ?? "").includes(MARKER)}`);
+  })
+  .leg("c", "the same two entries with no issue: prompts are the words alone", async ({ sessions, lab, check, over }) => {
     const plain = await sessions.create({ model: "stub" });
     await sessions.turn(plain, "Just do it.");
-    const plainPrompts = tell.over("c:session", await sessions.promptsOf(plain, 1));
-    if (plainPrompts[0] !== "Just do it.") failures.push(`c:session — a session with no issue got more than its words: ${JSON.stringify(plainPrompts[0])}`);
+    const plainPrompts = over("session", await sessions.promptsOf(plain, 1));
+    check("session", plainPrompts[0] === "Just do it.", `a session with no issue got more than its words: ${JSON.stringify(plainPrompts[0])}`);
 
-    // ── Leg b: a board task naming the issue ────────────────────────────
-    const lab = claimHost({ mode: "claim", manager: { issueSpec: BRIEF } });
-    specRepo(join(lab.dir, "repo"));
-    const input = CONTROL === "task-branch" ? { issue: ISSUE } : { [HARNESS_FEATURE_KEY]: { issue: ISSUE } };
-    await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_goal", goal: "implement the issue", input });
-    const { result } = await lab.runAttempt(CONVERSATIONS, "task_goal", "conv-goal");
-    if (result.error !== undefined) failures.push(`b:ran — ${messageOf(result.error)}`);
-    const record = await lab.record(runTopic(runBoardSegment(CONVERSATIONS, "conv-goal"), "task_goal", PHASE));
-    const boardPrompts = tell.over("b:prompts", lab.seen.map((s) => s.prompt));
-    if (!(boardPrompts[0] ?? "").includes(MARKER)) failures.push("b:spec — the board run's brief lacks the issue's spec");
-    if (!(record?.branch ?? "").includes("fix-9001")) failures.push(`b:branch — the run's branch does not name the issue: ${record?.branch}`);
-    evidence.push(`b: branch ${record?.branch}, brief has the marker=${(boardPrompts[0] ?? "").includes(MARKER)}`);
-
-    // ── Leg c, board half: no issue ─────────────────────────────────────
+    const from = lab.seen.length;
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-goal", id: "task_plain", goal: "an ask", input: {} });
     await lab.runAttempt(CONVERSATIONS, "task_plain", "conv-goal");
-    const plainBoard = tell.over("c:board", lab.seen.slice(1).map((s) => s.prompt));
-    if ((plainBoard[0] ?? "").includes("## This work is for issue")) failures.push("c:board — a task naming no issue got an issue section");
-  } finally {
-    cleanUpHosts();
-  }
-  return { failures, evidence: `${evidence.join(" · ")}${CONTROL === "" ? "" : ` · control ${CONTROL}`}` };
-});
+    const plainBoard = over("board", lab.seen.slice(from).map((s) => s.prompt));
+    check("board", !(plainBoard[0] ?? "").includes("## This work is for issue"), "a task naming no issue got an issue section");
+  })
+  .run();

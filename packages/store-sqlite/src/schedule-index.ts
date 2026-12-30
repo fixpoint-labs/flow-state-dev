@@ -51,6 +51,12 @@ export function createSQLiteScheduleIndex(db: Database.Database): ScheduleIndex 
        next_fire_at = excluded.next_fire_at`
   );
 
+  const ensureStmt = db.prepare(
+    `INSERT INTO schedule_index (cell, key, user_id, org_id, cron, timezone, next_fire_at)
+     VALUES (@cell, @key, @userId, @orgId, @cron, @timezone, @nextFireAt)
+     ON CONFLICT (cell, key) DO NOTHING`
+  );
+
   const removeStmt = db.prepare(
     "DELETE FROM schedule_index WHERE cell = ? AND key = ?"
   );
@@ -96,8 +102,8 @@ export function createSQLiteScheduleIndex(db: Database.Database): ScheduleIndex 
         cell: row.cell,
         userId: row.user_id,
         key: row.key,
-        // A row written before schedules carried one reads back NULL, which the
-        // resolver quarantines rather than dispatching (BP-030).
+        // A row with no organization reads back NULL, which the resolver
+        // quarantines by name rather than dispatching.
         orgId: row.org_id ?? undefined,
         cron: row.cron,
         timezone,
@@ -111,6 +117,18 @@ export function createSQLiteScheduleIndex(db: Database.Database): ScheduleIndex 
   return {
     async upsert(row: ScheduleIndexEntry): Promise<void> {
       upsertStmt.run({
+        cell: row.cell,
+        userId: row.userId,
+        key: row.key,
+        orgId: row.orgId ?? null,
+        cron: row.cron,
+        timezone: row.timezone ?? null,
+        nextFireAt: row.nextFireAt
+      });
+    },
+
+    async ensure(row: ScheduleIndexEntry): Promise<void> {
+      ensureStmt.run({
         cell: row.cell,
         userId: row.userId,
         key: row.key,

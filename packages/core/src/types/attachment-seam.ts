@@ -3,7 +3,7 @@
  * The attachment seam: how the engine hands a block its request's file
  * reader. Framework-facing, on `core/internal` only; a harness reads its
  * files through `readHarnessAttachments` (`./harness-attachments.ts`), and
- * the attachments capability's `readAttachment` through the same function.
+ * the attachments mixin's `readAttachment` through the same function.
  */
 import type { FileContent } from "../items/content";
 import type { HarnessAttachmentBytes } from "./harness-attachments";

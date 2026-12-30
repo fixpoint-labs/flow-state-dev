@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { z } from "zod";
 import { hashContent } from "@flow-state-dev/workspace";
 import { createBashTool } from "../src/bash/create-bash-tool";
-import { createBashCapability } from "../src/bash/capability";
+import { createBashMixin } from "../src/bash/mixin";
+import { refusalReason } from "../src/bash/projection-setup";
 import type { Sandbox, CommandResult } from "../src/bash/types";
 import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
@@ -304,8 +305,8 @@ describe("createBashTool", () => {
       provider: { type: "custom", sandbox: customSandbox },
     });
 
-    expect(customSandbox.files.has("/workspace/files/.fsdev-keep")).toBe(true);
-    expect(customSandbox.files.has("/workspace/tmp/.fsdev-keep")).toBe(true);
+    expect(customSandbox.files.has("/workspace/files/.flow-state-keep")).toBe(true);
+    expect(customSandbox.files.has("/workspace/tmp/.flow-state-keep")).toBe(true);
 
     const bashTool = tools.bash as {
       execute: (a: { command: string }) => Promise<CommandResult>;
@@ -500,20 +501,6 @@ describe("adapters", () => {
       } finally {
         await rm(cwd, { recursive: true, force: true });
       }
-    });
-  });
-
-  describe("upstash", () => {
-    it("throws when resolving (placeholder)", async () => {
-      const { resolveUpstashBox } = await import("../src/bash/adapters/upstash");
-      const client = {
-        id: "box_1",
-        exec: vi.fn(),
-        read: vi.fn(),
-        write: vi.fn(),
-        destroy: vi.fn(),
-      };
-      await expect(resolveUpstashBox({ client })).rejects.toThrow("not yet implemented");
     });
   });
 });
@@ -1092,7 +1079,7 @@ describe("createBashBlocks", () => {
     expect(sandbox.files.get("/workspace/artifacts/notes.md")).toBe("existing note");
     expect(sandbox.files.get("/workspace/skills/check-news/SKILL.md")).toBe("body");
     // Scratch directory marker is seeded.
-    expect(sandbox.files.has("/workspace/tmp/.fsdev-keep")).toBe(true);
+    expect(sandbox.files.has("/workspace/tmp/.flow-state-keep")).toBe(true);
   });
 
   it("wraps bashCommand with `cd <destination> &&` so PWD is the workspace root", async () => {
@@ -1413,10 +1400,10 @@ describe("createBashBlocks", () => {
 
     await runForTest(bashCommand, { command: "ls" }, ctx);
     await runForTest(bashWriteFile, { path: "artifacts/empty/.keep", content: "" }, ctx);
-    await runForTest(bashWriteFile, { path: "artifacts/.fsdev-keep", content: "" }, ctx);
+    await runForTest(bashWriteFile, { path: "artifacts/.flow-state-keep", content: "" }, ctx);
 
     expect(await artifacts.getOptional("empty/.keep")).toBeDefined();
-    expect(await artifacts.getOptional(".fsdev-keep")).toBeUndefined();
+    expect(await artifacts.getOptional(".flow-state-keep")).toBeUndefined();
   });
 
   it("tells the model a write landed outside every collection", async () => {
@@ -1758,6 +1745,13 @@ describe("createBashBlocks", () => {
   });
 
 
+  it("says a write was refused because the path holds a file, not that it changed", () => {
+    const reason = refusalReason({ kind: "conflict", path: "artifacts/shot.png", base: null, theirs: "file:image/png", ours: "h" });
+    expect(reason).toContain("is a file (image/png)");
+    expect(reason).not.toContain("changed");
+    expect(refusalReason({ kind: "conflict", path: "a.md", base: "b", theirs: "c", ours: "h" })).toContain("changed in its collection");
+  });
+
   it("refuses a write to a path another run is holding, and names it", async () => {
     const { createBashBlocks } = await import("../src/bash/blocks");
     const { sharedClaimRegistry } = await import("@flow-state-dev/workspace");
@@ -2027,9 +2021,9 @@ describe("createBashBlocks", () => {
     } as unknown as ResourceCollectionRef<ProjectedEntryState>;
   }
 
-  function blocksOf(cap: ReturnType<typeof createBashCapability>) {
+  function blocksOf(mixin: ReturnType<typeof createBashMixin>) {
     const tools =
-      (cap as unknown as { __presetDefs?: { tools?: { tools?: unknown[] } } }).__presetDefs?.tools
+      (mixin as unknown as { __presetDefs?: { tools?: { tools?: unknown[] } } }).__presetDefs?.tools
         ?.tools ?? [];
     const byName = new Map<string, unknown>();
     for (const tool of tools) {
@@ -2043,11 +2037,11 @@ describe("createBashBlocks", () => {
   it("saves every file into a collection whose updatedAt is a string", async () => {
     const artifacts = createStringUpdatedAtCollection("artifacts/**");
     const sandbox = createFlushAwareSandbox("/workspace");
-    const cap = createBashCapability({
+    const mixin = createBashMixin({
       provider: { type: "custom", sandbox },
       destination: "/workspace",
     });
-    const write = blocksOf(cap).get("bash-write-file");
+    const write = blocksOf(mixin).get("bash-write-file");
     const ctx = buildCtx("string-updated-at", { session: { artifacts } });
 
     await runForTest(write as never, { path: "artifacts/notes.md", content: "one" }, ctx);

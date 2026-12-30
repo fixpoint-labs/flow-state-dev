@@ -11,7 +11,7 @@ Written by `docs-writer` (sonnet): 130 facts, `docs/contributing/docs-revamp/pag
 Written by an agent that had seen no draft. Pass 9 got these unchanged.
 
 1. You open Teammates and want a web search done, plus copy drafted from what it finds. Which worker do you go to for each part, and what can each of Chief of Staff, researcher and writer do that the others cannot?
-   Answer: Chief of Staff (`delegates: all`) runs the team's work with you: it hands a quick fact to researcher and copy to writer by message, files real work as a task, and starts coding tasks. It has no `tools:` line; it gets the routine tools and `consultSessionHistory` through its `capabilities:`. researcher reads files and searches the web, and says where each fact came from, a file path or a URL. Its `tools:` line includes `search`. writer drafts from files and fetched pages; its `tools:` line has `fetch` but no `search`, so the web search is researcher's job. Facts §2 table, tree/workers/*/WORKER.md:1-10; tree/workers/chief-of-staff/WORKER.md:12-17; researcher WORKER.md:9-12; writer WORKER.md:9-11.
+   Answer: Chief of Staff (`delegates: all`) runs the team's work with you: it hands a quick fact to researcher and copy to writer by message, files real work as a task, and starts coding tasks. It has no `tools:` line; it gets the routine tools and `consultSessionHistory` through its `mixins:`. researcher reads files and searches the web, and says where each fact came from, a file path or a URL. Its `tools:` line includes `search`. writer drafts from files and fetched pages; its `tools:` line has `fetch` but no `search`, so the web search is researcher's job. Facts §2 table, tree/workers/*/WORKER.md:1-10; tree/workers/chief-of-staff/WORKER.md:12-17; researcher WORKER.md:9-12; writer WORKER.md:9-11.
 2. You ask Chief of Staff "Ask researcher for our launch date, and help me outline the post." Where on the screen do you see Chief of Staff message researcher, and where does the answer show up?
    Answer: A line **Messaged researcher** appears in Chief of Staff's conversation, and the message lands in researcher's conversation marked *From* Chief of Staff. Clicking the line opens researcher's turn in a popup: what it read, what it did and the reply it sent. researcher's reply lands in Chief of Staff's conversation under researcher's name. You see all of it because both workers' sessions are yours. readme:85-90; g1:7-8; mw:63.
 3. In the middle of that exchange you type a second line to Chief of Staff before researcher has replied. Does researcher's reply interrupt the answer Chief of Staff is giving you? *(edge case)*
@@ -36,6 +36,10 @@ Written by `docs-writer` (sonnet), 1014 words. Scenario: Asking Chief of Staff "
 
 - After the loop (R-15 depth pass): one sentence now says the app reads its variables in its `fsdev.config.mts` and that the Environment reference lists the model and search keys, since that page no longer lists this app's own variables. `node scripts/check-docs-page.mjs` on the page: exit 0, 1244 words. Page sha256 f11b4b79a8f4.
 
+- After the release docs pass for 2026-12-07, page sha256 a089d9b2a756: exit 0.
+
+- After the release docs pass for 2026-12-23, page sha256 3594d6a45047: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1eed80dbf747, and the 11 Reference row(s) pass 6 moved.
@@ -46,6 +50,10 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 1ee
 - Re-run after the review edit: no wrong claim. The catalog and imports match `labs/teammates/host.mts:69-70,350-361`; an uncatalogued `tools:` name is refused when the worker is hired (`packages/workforce/src/agent-worker-flow.ts:485-506`).
 
 - Re-run after the review edit: the app reads its variables in labs/teammates/fsdev.config.mts; the Environment reference (reference/environment.md) lists the provider and search keys. True.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 a089d9b2a756): every line the pass added or changed was checked against packages/ by a read-only code reader, about 25 claims. None untrue. The contained Codex line now names the git directories a run also writes (packages/codex/src/access.ts:12-17). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 3594d6a45047): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 25 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

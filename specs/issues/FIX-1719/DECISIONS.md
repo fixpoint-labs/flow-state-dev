@@ -46,8 +46,8 @@ Then `hire` gains a declared-seat input on top of this, not instead of it.
 | | |
 |---|---|
 | **Instead of** | Every hire and fire asked, as the epic recommended and ER-4 still reads · or the gate written in a flow of CoS's own |
-| **Because** | Jake's answer. A hire is cheap to undo and visible at once in TEAMS; a fire ends a seat's work, so the person decides it ([ER-20](../../epics/FIX-1650/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)). The gate sits on the hire capability's tools, as an option naming which changes ask first. Not in the hire blocks, because an admin action mounts those directly and is already a person's act, and FIX-1621 keeps its blocks ungated for the same reason. Not in CoS's flow, because CoS is the built-in agent kind and a flow of its own is a CoS type ([ER-11](../../epics/FIX-1650/BUSINESS-RULES.md#what-no-child-may-do)). The ask is the stock `human_approval` suspension Inbox already renders; a tool that suspends inside a model's turn resumes there and turns Deny into a result the model reads (FIX-814) |
-| **Locks in** | The option defaults to nothing asked, so every app on the capability today is unchanged. The DevTeam Lab passes `["fire"]`. FIX-1621's `rehire` always asks ([ER-5](../../epics/FIX-1650/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)), whatever the list says. A verb that asks, in an app without durable execution, is refused by name, never run unasked |
+| **Because** | Jake's answer. A hire is cheap to undo and visible at once in TEAMS; a fire ends a seat's work, so the person decides it ([ER-20](../../epics/FIX-1650/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)). The gate sits on the hire mixin's tools, as an option naming which changes ask first. Not in the hire blocks, because an admin action mounts those directly and is already a person's act, and FIX-1621 keeps its blocks ungated for the same reason. Not in CoS's flow, because CoS is the built-in agent kind and a flow of its own is a CoS type ([ER-11](../../epics/FIX-1650/BUSINESS-RULES.md#what-no-child-may-do)). The ask is the stock `human_approval` suspension Inbox already renders; a tool that suspends inside a model's turn resumes there and turns Deny into a result the model reads (FIX-814) |
+| **Locks in** | The option defaults to nothing asked, so every app on the mixin today is unchanged. The DevTeam Lab passes `["fire"]`. FIX-1621's `rehire` always asks ([ER-5](../../epics/FIX-1650/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)), whatever the list says. A verb that asks, in an app without durable execution, is refused by name, never run unasked |
 
 ![D2: hire at once, fire on Approve, chosen, beside every hire and fire asked. Decides it: Jake's answer. Price: a seat a model chose appears without a click](figures/d2-hire-at-once.svg)
 
@@ -85,7 +85,7 @@ a straight answer. Then hiring moves to a second seat, as its own issue.
   and no `TEAM.md` instructions.
 - **CoS holds `discover`, posting to channels, `hire` and `fire`.** It joins no project: it posts
   to each project's room by being on FIX-1718's default template's `seats` in `org/resources/projects.ts` (a team `CHANNEL.md` template spells it `members:`) ([ER-1](../../epics/FIX-1650/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt)).
-- **CoS hires only kinds the Lab registers**, through the capability's existing `allowKinds`.
+- **CoS hires only kinds the Lab registers**, through the mixin's existing `allowKinds`.
 - **CoS's `tools:` name FIX-1621's `brokenSeats` and `rehire` (`rehire` gated always)**, so an
   orphan is listed with its reason and repaired through the same door.
 - **The template id is `chief-of-staff`.** Pinned so the screens can find it.
@@ -117,7 +117,7 @@ a straight answer. Then hiring moves to a second seat, as its own issue.
 
 - **Draft** — framed as the epic's Q2 as Jake answered it: org seats boot from the tree with a
   teamless id, Ops hires at once and fires behind a stock approval set on the hire
-  capability, two PRs with only the second waiting on FIX-1621.
+  mixin, two PRs with only the second waiting on FIX-1621.
 - **Pivot: one org admin seat** — Ops dropped; CoS holds hire and fire and other seats ask it by
   message, because Jake decided CoS alone owns hire (#2613, comment 5939127612). The PR split
   moved to the engineering calls to keep three sign-off decisions.

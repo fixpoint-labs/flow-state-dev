@@ -46,9 +46,11 @@ What crosses, exactly:
 
 - **The payload.** A `dispatcher()` sends its `payload`; a board's dispatcher sends the
   `TaskDispatchInput` envelope — `{ boardId, assignee, taskId, attempt, createdAt,
-  incarnationId?, partition?, payload }`, where `payload` is the worker input the drain
-  packed at claim time, and `partition` is present when the board's ledger keeps
-  one set of tasks per partition (see below). The dispatch round-trips it through JSON before
+  incarnationId?, session?, payload }`, where `payload` is the worker input the drain
+  packed at claim time, and `session` is present when the board's ledger is
+  session-scoped: it names the session whose board holds the task (see below). An
+  envelope that names a `partition`, from a release that kept boards per partition,
+  is refused by name. The dispatch round-trips it through JSON before
   sending, so the in-process and queued paths see the same value and a payload
   that cannot serialize fails the task in the drain rather than in the child.
 - **Identity, server-derived.** The envelope's `source` is the dispatch type
@@ -242,7 +244,7 @@ one dispatch, `dispatchInternalAs`.
 
 ## The claim gate and the fence ticket
 
-A task dispatch leaves the task `in_progress` in the parent's ledger, owned by
+A task dispatch leaves the task `running` in the parent's ledger, owned by
 a child that has not started yet. Between the claim and the child's first
 statement there is no request, so a cancel or a reclaim landing in that gap
 would leave the child proceeding from a stale snapshot. Two things close it.
@@ -262,9 +264,9 @@ state belongs on the task, not on a session that may run many of them.
 **An entry may name where its tasks come from instead of being reached by one
 board.** `task: { actions: { work: { block, from } } }`, where `from` is a
 binding `taskLedgers({ name, resolve })` builds: `resolve(ledgerId, ctx,
-partition)` maps the id a dispatch carries (the sending board's `boardId`) to
-that ledger, or to nothing. `partition` is the envelope's, `undefined` for an
-unpartitioned sender. It is the same gate with a second ledger source: the board-bound
+session)` maps the id a dispatch carries (the sending board's `boardId`) to
+that ledger, or to nothing. `session` is the envelope's, `undefined` for a
+sender whose board is not session-scoped. It is the same gate with a second ledger source: the board-bound
 gate reads its one ledger, this one reads the ledger the dispatch names. An id
 `resolve` does not answer for is refused (`UnknownTaskLedgerError`) before any
 task is read, which keeps what the board-scoped input schema protects; then the
@@ -280,27 +282,27 @@ Because the sender picks the session policy, such an entry may opt out of the
 `sessionStateSchema` refusal (`allowSessionState`) when its session state is
 its own and the same shape for every task.
 
-**A partitioned ledger crosses a flow and stays one conversation's.** A
-`user`-scoped `defineTaskCollection({ partitionBy })` keeps one set of tasks per
-partition, and a board resolved in a session reads and writes only the
-partition `partitionBy` names from that session's server-set identity. The
-drain's claim ticket names that partition and the dispatch puts it on the
+**A session's board crosses a flow and stays that session's.** A
+`session`-scoped `defineTaskCollection({ scope: "session" })` keeps one board per
+session (FIX-2946; `partitionBy` is refused by name). The drain's claim ticket
+names the session whose board it claimed on and the dispatch puts it on the
 envelope, so the child, on this flow or another, reads and settles the task
-there and never computes a partition from its own context: a board's gate
-resolves its ledger at the envelope's partition, and a `taskLedgers` resolver
-gets it as its third argument. The gate refuses a ledger resolved at any other
-partition, before the task is read and again before the recorders settle it,
-and the read is at the running user's scope, so it reaches only that user's
-tasks.
+there through `ctx.fns.<name>.at({ session })` (the board's
+`ctx.resources.at`), which admits only the running owner's sessions, and never
+computes the session from its own context: a board's gate resolves its ledger
+at the envelope's session, and a `taskLedgers` resolver gets it as its third
+argument. The gate refuses a ledger resolved at any other session, before the
+task is read and again before the recorders settle it. Inside the run,
+`ctx.fns.<name>.task()` names the claimed task and its board's session.
 
 **The gate re-reads the task and runs the worker only if the claim is still
 current** — the task exists, `attempts` matches, `createdAt` and
 `incarnationId` match (so a task deleted and recreated under the same id is
-caught), the status is still `in_progress`, and the task still routes to this
+caught), the status is still `running`, and the task still routes to this
 assignee. Any miss throws `StaleTaskClaimError` (`code: "stale-task-claim"`) and
 writes nothing, so the task is left exactly as the gate found it. What that
 leaves behind depends on which arm refused: a superseded attempt or a task
-routed elsewhere is still a live `in_progress` claim, and stays one until its
+routed elsewhere is still a live `running` claim, and stays one until its
 lease runs out and the next drain reclaims it; a task already settled or
 deleted has nothing left to reclaim. Every one of those arms is an identity
 check, decided by reading, and they run before the lease arm — which writes —
@@ -352,8 +354,8 @@ host can hold a wait (`canHoldWait`: `resumeWait`, `hasWaitSweeper` and
 `waits`) and the board opts in with `resumesWaits: true` (the filing
 session's `onTaskSettled` pass resumes an owed wait when its task ends).
 Waiting on a request this one dispatched is `dispatcher({ wait: true })`;
-its park half is core's `waitOnRequest`, which a worker's call (`sendMessage`
-with `wait`, FIX-2239) uses too. A request's end resumes `{ requestId }` gates
+its park half is core's `waitOnRequest`, which a worker's wait on a message's
+answer (`wait-for-reply.ts`, FIX-2239; no tool calls it since FIX-3299) uses too. A request's end resumes `{ requestId }` gates
 in the session that dispatched it and, when the run that ended it resumed it,
 in its own session too: a message queued behind a request stopped for a person
 waits on a request nobody dispatched. A request that never parked lists
@@ -368,7 +370,7 @@ nothing: the work runs on. Identity is never a parameter to any of them.
 `createFlowState` resolves `options.runner ?? #workerRunner`, then asks
 `isInProcessRunner`, whose test is `runner === undefined || "dispatchLocal" in runner`.
 `dispatchLocal` is the discriminator because it accepts a live `AbortSignal` and
-`ResponseEmitter` — capabilities that cannot cross a serialization boundary, so
+`ResponseEmitter` — mixins that cannot cross a serialization boundary, so
 a runner offering it is necessarily running the work here.
 
 The two genuinely disagree, which is why the mode is the wrong thing to read:
@@ -574,23 +576,23 @@ out of budget, or a kill. That exposes two records, and they do not behave
 alike: the task reads the same however far the child got, while the request
 record has three different endings.
 
-**The task** stays `in_progress`, holding a lease nobody is renewing. Recovery
-happens on the next claim, and it does **not** route through `pending`:
+**The task** stays `running`, holding a lease nobody is renewing. Recovery
+happens on the next claim, and it does **not** route through `queued`:
 `isClaimable` admits a task whose lease has lapsed, and `applyClaimToTask` hands
 it straight back out inside the atomic claim write — the task stays
-`in_progress` while `attempts` and `abandonments` both advance. Counting the
+`running` while `attempts` and `abandonments` both advance. Counting the
 abandonment in the same write as the dispatch is what leaves no window where a
 task has been re-dispatched but not yet charged for it.
 
-Past the abandonment allowance that same write settles the task `errored`
+Past the abandonment allowance that same write settles the task `failed`
 (`applyAbandonmentSettlement`) rather than handing out another duplicate
 execution. Settling *inside the claim write* is what keeps the board's exit
-question answerable: a task left `in_progress` with nobody on it still counts as
+question answerable: a task left `running` with nobody on it still counts as
 in-flight, so a board that neither re-claimed nor settled it would never report
 `drained` or `blocked`.
 
 `reclaim()` is a different thing and is easy to confuse with the above. It is an
-explicit verb that returns a task to `pending` without touching `attempts`.
+explicit verb that returns a task to `queued` without touching `attempts`.
 Lease-lapse recovery does not call it.
 
 **A lapsed dispatched task resumes holding the launching drain open.** The
@@ -616,7 +618,7 @@ because they answer different questions:
 |---|---|---|
 | Asks | where does this task's work belong? | is this task waiting on an open hold (a *human*, or an outside event)? |
 | Derived from | the board's declared `mode` (FIX-2076) | the task's open holds |
-| Applies to | `in_progress` tasks | `in_progress` tasks with an open hold |
+| Applies to | `running` tasks | `waiting` tasks |
 | Applies on | `mode: "delegation"` boards, every task | any board, in the active-worker count only |
 | Liveness conjunct | **yes** — the lease | **no** |
 
@@ -630,8 +632,7 @@ have died while the task still says someone is on it.
 A task waiting on something outside the board is excused the same way: an
 `external` own hold (FIX-2578), such as a coding task's wait on its pull
 request. Its actor is `"system"`, never a
-person, so `holdActorOf(row)` says `"system"`, `waitsOnUser` is false, the Inbox
-does not list it and the filer is not told of it; but nothing in a drain moves
+person, so `holdActorOf(row)` says `"system"`, the Inbox does not list it and the filer is not told of it; but nothing in a drain moves
 it either, so the excuse reads `waitsOnHold` (any open hold), and a board whose
 only open tasks wait so ends `waiting-on-an-event`, after the user rung. Any
 line answers it: a person's line typed in the task's session (`from: "user"`),
@@ -645,7 +646,7 @@ running task is another session's, and a plan board's runs in the drain, so none
 is. `taskBoard()` refuses a board whose assignees contradict its mode, which is
 what keeps the predicate true without reading the task. It needs no run state, so
 it survives a restart. A dispatching board still freezes the assignee while an
-attempt holds the task (`setAssignee` on an `in_progress` task
+attempt holds the task (`setAssignee` on an `running` task
 declines `immutable-assignee`), because the child's routing key derives from it;
 a waiting task can change hands (FIX-1780), and its next claim hands it to the
 new assignee.
@@ -666,7 +667,7 @@ third leaves a task mid-flight, and the fourth leaves no task at all:
   cancellation rather than something to resume, and it is the contradiction
   FIX-1121 tracks.
 - **It could not unwind in time** — the budget expired mid-run, or the process
-  was killed outright. This is the record that stays `in_progress` until a sweep
+  was killed outright. This is the record that stays `running` until a sweep
   marks it `interrupted`, the status a run can be resumed from.
 - **It died inside the persistence window, and left no record to mark.** On the
   `allow`/`reject` arm, acceptance resolves at the `activeRequests` write and
@@ -674,7 +675,7 @@ third leaves a task mid-flight, and the fourth leaves no task at all:
   [acceptance](#what-acceptance-means) describes. A child killed in between
   leaves a registry entry and no record, so the sweep's `get` returns
   `undefined`: it deregisters the entry and has nothing to mark. Nothing reads
-  `in_progress`, and nothing records that the child existed at all. The gap is
+  `running`, and nothing records that the child existed at all. The gap is
   narrow and it is not empty, so a caller reconciling by request id should treat
   "no record" as a possible outcome of a dispatch it was told was accepted.
 

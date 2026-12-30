@@ -29,6 +29,7 @@ import {
   type DebateContributionEntry,
   type DebateContextSlot,
 } from "../schemas";
+import { overallInstructions } from "../../shared/overall-instructions";
 
 export interface CreateJudgeOptions {
   name: string;
@@ -108,12 +109,7 @@ export function createJudge(opts: CreateJudgeOptions) {
     ...(opts.uses ? { uses: opts.uses } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     prompt: async (input, ctx) => {
-      const resolved = typeof opts.instructions === "function"
-        ? await opts.instructions(input, ctx)
-        : opts.instructions;
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(opts.instructions, input, ctx);
       return [
         "You are evaluating a structured debate.",
         "Decide which position is best supported by the strongest arguments.",

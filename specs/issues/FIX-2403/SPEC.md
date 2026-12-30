@@ -140,7 +140,7 @@ flowchart LR
 
 `repositoryProblem` and what a project row may record; `provision` and its refusal, which
 stays the last word on a run (a repository can change between create and run); the readiness
-read, its action and its capability (FIX-2391); Teammates' start-time refusal of a folder that
+read, its action and its mixin (FIX-2391); Teammates' start-time refusal of a folder that
 is not a git checkout; every app's composer and send path. A host that gives no
 `checkRepository` sees no change.
 

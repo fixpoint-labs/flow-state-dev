@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createExecutionContext } from "../src";
 import { createInMemoryStores } from "../src/host";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const s = z.object({ v: z.string() });
 const template = parseResourceTemplate("<system>value {{ state.v }}</system>");
@@ -45,7 +46,7 @@ async function readContent(uri: string): Promise<string> {
   try {
     return JSON.stringify(await asRuntime(readResourceContentTool()).run({ uri }, ctx as never));
   } catch (err) {
-    return `throw ${err instanceof Error ? err.message : String(err)}`;
+    return `throw ${errorText(err)}`;
   }
 }
 

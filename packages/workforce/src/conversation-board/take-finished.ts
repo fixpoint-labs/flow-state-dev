@@ -8,8 +8,9 @@
  * - **{@link takeFinishedTasks}** takes each ending through the take record
  *   `onTaskSettled` uses (orchestration's `takeOwedNotice`), in the
  *   running request's name, and handles it with the conversation's own
- *   handling of a notice (`settleTakenNotice`): its session freed, a final
- *   failure reported, deduped and acknowledged. It then says the line under
+ *   handling of a notice (`settleTakenNotice`): `orchestration.taskSettled`
+ *   raised (a final failure reported, a failed task's subscriptions ended, by
+ *   Workforce's fills), its session freed, deduped and acknowledged. It then says the line under
  *   the delegate's name in this request, and hands the line back. The copy
  *   `onTaskSettled` queued for after the turn finds the notice cleared and
  *   does nothing, so each ending is heard once. The answer again reads each
@@ -40,10 +41,11 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import {
   takeOwedNotice,
-  decideNotice,
   owedNotices,
   owesAnyNotice,
   readCommittedTask,
+  taskSettledHook,
+  taskSettledValue,
 } from "@flow-state-dev/orchestration/internal";
 import {
   isTerminalStatus,
@@ -52,16 +54,15 @@ import {
   type TaskNotice
 } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
-import { isUserTurn } from "../standing-rules/user-turn";
+import { isUserTurn } from "../standing-rules/user-turn-read";
 import { taskChainResources } from "./chain";
-import { CONVERSATION_LEDGER_ID, conversationLedgerResources, ownConversationLedger } from "./ledger";
+import { CONVERSATION_LEDGER_ID, conversationLedgerResources, conversationLedgerAt } from "./ledger";
 import { conversationBoardStateSchema, settleTakenNotice } from "./task-settled";
-import { subscriptionResources } from "../subscriptions/rows";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 
 /** One task that finished while the turn ran, as {@link takeFinishedTasks} hands it back. */
-export const finishedTaskSchema = z.object({
+const finishedTaskSchema = z.object({
   taskId: z.string(),
   /** How it ended. */
   ending: z.enum(["completed", "errored", "cancelled"]),
@@ -75,11 +76,11 @@ export type FinishedTask = z.infer<typeof finishedTaskSchema>;
 
 /**
  * Whether the take hands `notice` over: an ending the queued handling would
- * deliver to the turn (`decideNotice`: not a retry's board run, not a wait's
- * resume), for a task whose result goes to the filer.
+ * deliver to the turn (not a wait's resume), for a task whose result goes to
+ * the filer.
  */
 export function takesNotice(notice: TaskNotice, resultTo: string | undefined): boolean {
-  return resultTo !== "conversation" && decideNotice(notice, "fixed").act === "line";
+  return resultTo !== "conversation" && notice.waitedOn !== true;
 }
 
 /**
@@ -89,17 +90,20 @@ export function takesNotice(notice: TaskNotice, resultTo: string | undefined): b
  * Empty outside a turn a user's own message started, and when nothing
  * finished. Input is ignored.
  */
-export const takeFinishedTasks = handler({
+export const takeFinishedTasks = taskSettledHook.handler({
   name: "workforce-take-finished-tasks",
+  // Placed in the answer-again step, whose input it ignores; each raise below
+  // is checked against the hook's own input.
   inputSchema: z.unknown(),
   outputSchema: z.array(finishedTaskSchema),
   sessionStateSchema: conversationBoardStateSchema,
   requestStateSchema: taskEndingReadsStateSchema,
-  // `settleTakenNotice` ends a failed task's subscriptions (FIX-2534).
-  resources: { ...conversationLedgerResources, ...taskChainResources, ...subscriptionResources },
-  execute: async (_input, ctx): Promise<FinishedTask[]> => {
+  resources: { ...conversationLedgerResources, ...taskChainResources },
+  // A notice this turn takes is settled here, so this handler is a placement
+  // of `taskSettled`, and raises it once per notice it takes.
+  execute: async (_input, ctx, { fills, hook }): Promise<FinishedTask[]> => {
     if (!isUserTurn(ctx)) return [];
-    const ref = await ownConversationLedger(ctx);
+    const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) return [];
     const finished: FinishedTask[] = [];
     // Rows this turn's snapshot shows still open or owing: an ending written
@@ -115,6 +119,10 @@ export const takeFinishedTasks = handler({
         if (notice === undefined) continue;
         let first: boolean;
         try {
+          // Before it is acknowledged, as the notice entry raises it: a fill
+          // that fails (a report the intake didn't take) leaves it owed.
+          const settled = taskSettledValue({ notice, task: row, boardId: CONVERSATION_LEDGER_ID, session: ctx.session.identity.id });
+          for (const fill of fills) await hook(fill, settled);
           first = await settleTakenNotice(ctx, ref, row, notice);
         } catch (error) {
           // Left taken by this request: the queued copy takes it over after the turn.

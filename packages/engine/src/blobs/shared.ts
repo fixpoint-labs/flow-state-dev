@@ -85,3 +85,13 @@ export function createKeyedLock(): <T>(key: string, work: () => Promise<T>) => P
     }
   };
 }
+
+/** A filename as a person sees it: no folders, no control characters, at most 255 characters, and always encodable in a header. */
+export function cleanFilename(raw: string | null | undefined): string | undefined {
+  const base = (raw ?? "").split(/[\\/]/).pop() ?? "";
+  // Cut by code point, and half a surrogate pair left out: `encodeURIComponent`
+  // throws on one, and the file could never be downloaded.
+  // eslint-disable-next-line no-control-regex
+  const clean = Array.from(base.replace(/[\u0000-\u001f\u007f]|\p{Surrogate}/gu, "").trim()).slice(0, 255).join("");
+  return clean.length === 0 ? undefined : clean;
+}

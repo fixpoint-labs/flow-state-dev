@@ -6,8 +6,8 @@
  * `@flow-state-dev/react`'s ItemsRenderer so framework filters (dedup,
  * sub-agent, container-owner suppression) run before grouping. This file
  * is responsible for the verb-phrase vocabulary and label composition, and
- * for where a run of steps stands: each step's state, the run's, the words
- * that say it, and whether the run is open.
+ * for where a run of steps stands: each step's state, the run's, and the
+ * words that say it.
  */
 
 import { toolBaseName, toolOutcome } from "./tool-naming";
@@ -65,6 +65,8 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   grep:       { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },
   glob:       { singular: "looked for files", present: "looking for files", plural: (n) => `looked for files ${n} times` },
   load_tools: { singular: "loaded tools", present: "loading tools", plural: () => "loaded tools" },
+  // A harness's skill call (Claude Code's `Skill`).
+  skill:      { singular: "used a skill", present: "using a skill", plural: (n) => `used ${n} skills` },
   // Workforce's project reads, which merge with any other read, search or listing.
   readProjectSource: { singular: "read a file", present: "reading a file", plural: (n) => `read ${n} files` },
   grepProjectSource: { singular: "searched the code", present: "searching the code", plural: (n) => `searched the code ${n} times` },
@@ -74,11 +76,24 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   getTask: { singular: "checked on a task", present: "checking on a task", plural: (n) => `checked on tasks ${n} times` },
   updateTask: { singular: "updated a task", present: "updating a task", plural: (n) => `updated tasks ${n} times` },
   listTasks: { singular: "looked over the tasks", present: "looking over the tasks", plural: (n) => `looked over the tasks ${n} times` },
-  holdTaskForUser: { singular: "asked you a question", present: "asking you a question", plural: (n) => `asked you ${n} questions` },
-  suspendForUser: { singular: "asked for your answer", present: "asking for your answer", plural: (n) => `asked for your answer ${n} times` },
-  sendMessage: { singular: "sent a message", present: "sending a message", plural: (n) => `sent ${n} messages` },
+  askUser: { singular: "asked you", present: "asking you", plural: (n) => `asked you ${n} times` },
+  askSession: { singular: "asked a teammate", present: "asking a teammate", plural: (n) => `asked teammates ${n} times` },
+  tell: { singular: "sent a message", present: "sending a message", plural: (n) => `sent ${n} messages` },
   reportProgress: { singular: "noted progress", present: "noting progress", plural: (n) => `noted progress ${n} times` },
   consultSessionHistory: { singular: "read a conversation", present: "reading a conversation", plural: (n) => `read ${n} conversations` },
+  retryTask: { singular: "retried a task", present: "retrying a task", plural: (n) => `retried ${n} tasks` },
+  // A Workforce coordinator's own tools: its roster, routines, reviewers and delegates.
+  hire: { singular: "hired a teammate", present: "hiring a teammate", plural: (n) => `hired ${n} teammates` },
+  fire: { singular: "asked to fire a teammate", present: "asking to fire a teammate", plural: (n) => `asked to fire ${n} teammates` },
+  listRoutines: { singular: "looked over the routines", present: "looking over the routines", plural: (n) => `looked over the routines ${n} times` },
+  saveRoutine: { singular: "saved a routine", present: "saving a routine", plural: (n) => `saved ${n} routines` },
+  pauseRoutine: { singular: "paused a routine", present: "pausing a routine", plural: (n) => `paused ${n} routines` },
+  deleteRoutine: { singular: "deleted a routine", present: "deleting a routine", plural: (n) => `deleted ${n} routines` },
+  setGitHubReviewers: { singular: "set the GitHub reviewers", present: "setting the GitHub reviewers", plural: (n) => `set the GitHub reviewers ${n} times` },
+  listDelegates: { singular: "looked over who takes its work", present: "looking over who takes its work", plural: (n) => `looked over who takes its work ${n} times` },
+  addDelegate: { singular: "added a delegate", present: "adding a delegate", plural: (n) => `added ${n} delegates` },
+  removeDelegate: { singular: "removed a delegate", present: "removing a delegate", plural: (n) => `removed ${n} delegates` },
+  setFallback: { singular: "set a fallback", present: "setting a fallback", plural: (n) => `set a fallback ${n} times` },
 };
 
 /**
@@ -226,11 +241,6 @@ export function withToolState(label: string, state: ToolStepStatus, count = 1, t
     return total > 1 ? `${label} (${count} ${word})` : `${label} (${word})`;
   }
   return label;
-}
-
-/** A run of steps shows open while it is running and folds once it isn't. */
-export function toolRunOpen(state: ToolStepStatus): boolean {
-  return state === "running";
 }
 
 /**

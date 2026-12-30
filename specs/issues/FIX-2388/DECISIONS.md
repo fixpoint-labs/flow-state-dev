@@ -14,7 +14,7 @@ flowchart TD
   I --> D3["D3 · one opt-in brief, read after provisioning"]
   D3 -.->|"rejected"| X3["a PhaseSpec wrapper over buildPrompt"]
   I --> D4["D4 · workers' relay is PR 2, from main"]
-  D4 -.->|"rejected"| X4["a separate LINEAR_API_KEY capability"]
+  D4 -.->|"rejected"| X4["a separate LINEAR_API_KEY mixin"]
 ```
 
 <a name="d1"></a>
@@ -70,9 +70,9 @@ flowchart TD
 
 - **Because:** it touches workforce only, not the hot file this stack serialises. Built from
   `main`, it isn't held behind 2385, 2386 and 2419.
-- **Shape:** a capability giving an agent or coordinator worker the project's MCP servers as
+- **Shape:** a mixin giving an agent or coordinator worker the project's MCP servers as
   tools, with its owner's key, through the same resolver `projectMcpTools` uses. "Read-only
-  Linear on `LINEAR_API_KEY`" is that capability with the server's `seedEnv` and an allow-list
+  Linear on `LINEAR_API_KEY`" is that mixin with the server's `seedEnv` and an allow-list
   of read tools, not a second Linear client.
 - **The key-entry screen** exists in Shift Manager (`Settings.tsx`); the labs adopt it through
   the registry in their stacks.

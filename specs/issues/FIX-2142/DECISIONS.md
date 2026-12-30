@@ -75,7 +75,7 @@ coding runs of its own.
   `api-key` or `signed-out` belongs to the old sign-in, so its later events don't undo the look.
   On a shared window id, the newer `checkedAt` wins, whichever wrote it.
 - **The collection is installed where the writes happen.** `harnessUsageCollection` joins the
-  manager's capability and the session door's, and `harness-usage` joins the manager's reserved
+  manager's mixin and the session door's, and `harness-usage` joins the manager's reserved
   accessors, so a host can't claim it. Without that, the feed would throw on a missing collection
   and the swallow would hide it. `HarnessFeeds` in harness-manager gains `onUsage` at both places
   that build it (the manager and the door, which stubs `onSession` today); the Lab's own

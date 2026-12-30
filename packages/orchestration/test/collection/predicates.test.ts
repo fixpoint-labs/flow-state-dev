@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlockTraceItem, OutputItem } from "@flow-state-dev/core/items";
 import { onTaskChangeFor } from "../../src/tasks/collection/predicates";
-import { TASK_CHANGE_DATA_TYPE } from "../../src/tasks/collection/get-or-create";
+import { TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 
 function makeTaskChange(collectionId: string): OutputItem {
   return {

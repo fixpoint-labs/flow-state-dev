@@ -17,10 +17,10 @@
 **Model:** n/a (model-free: no generator or evaluator is on this path, and the run asserts it)
 **Run:** `pnpm tsx goals/internal-events/announce-once/run.mts`
 **Controls:**
-- `GOAL_CONTROL=owner-run-hop` places a published event's delivery as GitHub's is placed: at the owner run's hop, in the owner run's chain or a new one. Must FAIL **(e)**: the ring runs to the subscriptions' hourly cap. **(g)** fails with it, of the same cause (each delivery starts a new chain).
-- `GOAL_CONTROL=free-topic` takes any topic at publish. Must FAIL **(d)**. Following the undeclared topic is still refused, by `canRead` (`not_readable`), which (d) also flags since it isn't `no_topic`.
-- `GOAL_CONTROL=fresh-chain` lands a published event's delivery one hop on but in the owner run's chain or a new one. Must FAIL **(g)**: the fan-out's branches each start a budget. The ring still stops at hop 6 (its hop alone bounds a ring), so (e) stays green.
-- `GOAL_CONTROL=main-seam` is today's `main` for the seam: no service route, so a publish starts the routing entry as its sender in a child session and nothing fires its owner runs. Must FAIL **(a)**; (e) and (g) fail or read 0 with it, since nothing is delivered at all. Today's `main` itself has none of the API this run imports (`internalServiceFlow`), so it stops before grading.
+- `GOAL_CONTROL=owner-run-hop` places a published event's delivery as GitHub's is placed: at the owner run's hop, in the owner run's chain or a new one. Must FAIL **(e)** (`e:refused`, `e:passed`, `e:hops`): the ring runs to the subscriptions' hourly cap. **(g)** (`g:budget`, `g:chain`, `g:publishes`) fails with it, of the same cause (each delivery starts a new chain).
+- `GOAL_CONTROL=free-topic` takes any topic at publish. Must FAIL **(d)** (`d:publish`). Following the undeclared topic is still refused, by `canRead` (`not_readable`), which (d) also flags (`d:follow`) since it isn't `no_topic`.
+- `GOAL_CONTROL=fresh-chain` lands a published event's delivery one hop on but in the owner run's chain or a new one. Must FAIL **(g)** (`g:budget`, `g:chain`, `g:publishes`): the fan-out's branches each start a budget. The ring still stops at hop 6 (its hop alone bounds a ring), so (e) stays green.
+- `GOAL_CONTROL=main-seam` is today's `main` for the seam: no service route, so a publish starts the routing entry as its sender in a child session and nothing fires its owner runs. Must FAIL **(a)** (`a:heard`); (e) fails and (g) reads 0 with it, since nothing is delivered at all. Today's `main` itself has none of the API this run imports (`internalServiceFlow`), so it stops before grading.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

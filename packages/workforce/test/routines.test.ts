@@ -119,11 +119,11 @@ async function indexed(h: SubscriptionsHost, thread: string) {
 /** Alice's conversation with the follower worker, as a user's event routine derives it. */
 const followerConversation = () => deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "follower", criteria: { worker: "eng.follower" } });
 
-describe("the routines capability on a worker's turn", () => {
+describe("the routines mixin on a worker's turn", () => {
   const VERBS = ["listRoutines", "saveRoutine", "pauseRoutine", "deleteRoutine"];
   const call = (id: string, toolName: string, args: unknown) => ({ toolCalls: [{ toolCallId: id, toolName, args }] });
 
-  it("lets a worker's model list, save, pause and delete its routines when its generator uses the capability", async () => {
+  it("lets a worker's model list, save, pause and delete its routines when its generator uses the mixin", async () => {
     const offered: Record<string, string[]> = {};
     const model = mockGenerator({
       name: "follower-chat",

@@ -44,20 +44,19 @@ different valid feature still passes a correct implementation.
     its claim, so a reopen asks again even when no request record is left *(AR-5, AR-6)*.
 
 **Anti-game:** a hollow pass is an Inbox item that approves nothing, or an ask that was answered by
-a lab helper rather than by the route Shift Manager takes. So every read a person's client would make goes
+a lab helper rather than by the route a person's page takes. So every read a person's client would make goes
 through the lab's HTTP door with its verified bearer; the answer goes only through the engine's
 resume route; rows are **enumerated**, never looked up by the id this check expects; and "the coder
 started" is graded on the dispatch record by `workerId` and on the stub being reached, not on the
 row's status alone.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. A failure's tag is its leg's number.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
 | `no-gate` | the asking door files before it suspends | leg 1, "a row existed before any approval" (and legs 3 and 4c, a row after Deny) |
 
-**Model:** n/a (model-free by design; no key is read). The lab runs with no judge: a row on a
-session's board is judged before it closes, and the stub answers nothing a judge could pass.
+**Model:** n/a (model-free by design; no key is read).
 
 **Run:** `pnpm tsx goals/devforce-lab/it-waits-for-a-person-before-it-files/run.mts`
 

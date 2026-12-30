@@ -4,6 +4,7 @@
  */
 import { holdOfSuspension, isOpenTask, openUserHolds, suspensionHoldId, taskItemId } from "./holds";
 import type { InboxHold, InboxItem, InboxTaskInput, InboxSuspension, InboxTask } from "./types";
+import { taskTitle } from "../tasks/derived-title";
 
 /** An item over `holds`, oldest first, answerable when any hold is. */
 function itemOf<TDetail>(id: string, task: InboxTask | null, questions: readonly InboxHold<TDetail>[]): InboxItem<TDetail> {
@@ -57,7 +58,7 @@ export function inboxItems<TDetail = unknown>(input: {
     byRow.set(owner, [...(byRow.get(owner) ?? []), hold]);
   }
   const items = [...byRow].map(([row, holds]) =>
-    itemOf(taskItemId(row.board, row.id), { board: row.board, taskId: row.id, title: row.title ?? row.goal ?? row.id, assignee: row.assignee ?? null }, holds),
+    itemOf(taskItemId(row.board, row.id), { board: row.board, taskId: row.id, title: taskTitle(row) ?? row.id, assignee: row.assignee ?? null }, holds),
   );
   return [...items, ...lone].sort((a, b) => a.since - b.since);
 }

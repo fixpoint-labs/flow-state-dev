@@ -32,9 +32,7 @@ function failingGenerateModel(modelId = "mock-model-id") {
   return new MockLanguageModelV3({
     modelId,
     doGenerate: async () => {
-      const err = new Error("simulated provider failure") as Error & { isRetryable?: boolean };
-      err.isRetryable = false;
-      throw err;
+      throw Object.assign(new Error("simulated provider failure"), { isRetryable: false, statusCode: 401 });
     },
   });
 }

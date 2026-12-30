@@ -235,11 +235,9 @@ describe("the row schemas", () => {
     expect(parsed).not.toHaveProperty("postCount");
   });
 
-  it("fills door, doorTakesTask, rules, hired, incarnation and the display names on a row written before they existed (BP-030)", () => {
-    // The tolerance BP-030 asks for, at the schema. Were these required rather
-    // than defaulted, the framework's read path would fail the parse and hand
-    // back the collection's default — so an older row would lose its `id` too,
-    // not merely its new fields.
+  it("reads door, doorTakesTask, rules, hired, incarnation and the display names as unset on a row without them", () => {
+    // Each boot rewrites every row; until then, a field a row lacks reads as
+    // its default rather than failing the whole row's parse.
     expect(workerInventoryResourceStateSchema.parse({ id: "eng.lead", kind: "agent" })).toEqual({
       id: "eng.lead",
       kind: "agent",

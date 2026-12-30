@@ -17,7 +17,6 @@ import { resolveSkillsCollection } from "./partition";
 import { listOfferedSkills } from "./skill-catalog";
 import { matchedSkillSchema, skillActivatorStateSchema } from "./skill-activation-types";
 
-// FIX-311.
 /** Default confidence threshold matching the classifier gate. */
 export const DEFAULT_CONFIDENCE_THRESHOLD = 0.65;
 
@@ -27,7 +26,7 @@ export const DEFAULT_MAX_SKILLS = 20;
 const inputSchema = z.object({ message: z.string() }).passthrough();
 
 /** Public so consumers can mock against this shape if they ever need to. */
-export const skillClassifierOutputSchema = z.object({
+const skillClassifierOutputSchema = z.object({
   /** Anchoring mitigation: ask the model to think before labeling. */
   reasoning: z.string(),
   activeSkills: z.array(

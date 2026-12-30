@@ -1,0 +1,74 @@
+<svg viewBox="0 0 940 220" role="img" aria-label="One finished reply, three times. Today, and with no plugin, it has Copy under it. With a Threads plugin it has Copy and Start thread. Once that reply has a thread it has Copy and Open thread. The reply itself never changes."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card   { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .ln     { fill:var(--surface-2); }
+    .new    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .btn    { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="220"/>
+  <g id="today-·-and-with-no-plugin">
+    <text class="t-lbl" x="16" y="34">TODAY · AND WITH NO PLUGIN</text>
+    <rect class="card" x="16" y="46" width="284" height="132" rx="6"/>
+    <rect class="ln" x="34" y="66" width="236" height="9" rx="3"/>
+    <rect class="ln" x="34" y="84" width="248" height="9" rx="3"/>
+    <rect class="ln" x="34" y="102" width="150" height="9" rx="3"/>
+    <rect class="btn" x="34" y="130" width="62" height="28" rx="5"/>
+    <text class="t-b" x="65.0" y="148" text-anchor="middle">Copy</text>
+    <text class="t-s" x="16" y="200">Copy is all there is</text>
+  </g>
+  <g id="with-a-threads-plugin">
+    <text class="t-lbl" x="328" y="34">WITH A THREADS PLUGIN</text>
+    <rect class="card" x="328" y="46" width="284" height="132" rx="6"/>
+    <rect class="ln" x="346" y="66" width="236" height="9" rx="3"/>
+    <rect class="ln" x="346" y="84" width="248" height="9" rx="3"/>
+    <rect class="ln" x="346" y="102" width="150" height="9" rx="3"/>
+    <rect class="btn" x="346" y="130" width="62" height="28" rx="5"/>
+    <text class="t-b" x="377.0" y="148" text-anchor="middle">Copy</text>
+    <rect class="new" x="418" y="130" width="108" height="28" rx="5"/>
+    <text class="t-b" x="472.0" y="148" text-anchor="middle">Start thread</text>
+    <text class="t-s" x="328" y="200">the plugin’s button joins the row</text>
+  </g>
+  <g id="once-this-reply-has-a-thread">
+    <text class="t-lbl" x="640" y="34">ONCE THIS REPLY HAS A THREAD</text>
+    <rect class="card" x="640" y="46" width="284" height="132" rx="6"/>
+    <rect class="ln" x="658" y="66" width="236" height="9" rx="3"/>
+    <rect class="ln" x="658" y="84" width="248" height="9" rx="3"/>
+    <rect class="ln" x="658" y="102" width="150" height="9" rx="3"/>
+    <rect class="btn" x="658" y="130" width="62" height="28" rx="5"/>
+    <text class="t-b" x="689.0" y="148" text-anchor="middle">Copy</text>
+    <rect class="new" x="730" y="130" width="108" height="28" rx="5"/>
+    <text class="t-b" x="784.0" y="148" text-anchor="middle">Open thread</text>
+    <text class="t-s" x="640" y="200">the plugin changed its own label</text>
+  </g>
+</svg>

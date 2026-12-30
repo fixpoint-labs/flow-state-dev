@@ -9,11 +9,12 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 ### BP-011: Handlers must not call blocks internally
 
 - Status: Active
-- Date: 2026-04-03 (broadened 2026-05-02 by FIX-503)
+- Date: 2026-04-03 (broadened 2026-05-02 by FIX-503; hook exception moved 2026-12-11 by FIX-3196)
 - Scope: Blocks — handlers and composition.
 - Rule:
-  - A handler block must not instantiate or call any block, of any kind, inside its `execute` body.
+  - A handler block must not instantiate or call any block, of any kind, inside its `execute` body. The one sanctioned exception is a hook's `.handler()` calling `hook(fill, value)`, below.
   - When a block needs another block's output and then acts on it, model it as a sequencer: upstream block as one step, consuming handler as the next.
+  - A hook's `.handler()` may call `hook(fill, value)` for a fill in its own `fills`, and nothing else. The child runner runs it as a traced child of the hook block. `hook()` refuses any block not in `fills`, so it never becomes a way to call an arbitrary block. See `docs/architecture/hooks.md`.
   - Enforced at the type level: `BlockDefinition` exposes no `run`; `someBlock.run(input, ctx)` from a handler body is a TypeScript error. First-party substrate utilities that genuinely can't compose via sibling steps use `asRuntime(block).run(input, ctx)` and document the reason inline — the explicit `asRuntime` signs the deviation. Tests drive blocks with `runForTest(block, input, ctx)` from `@flow-state-dev/testing`.
 - Why: Calling a block inside a handler bypasses the substrate (streaming, retries, tool loops, observability, checkpoints) and makes the inner block invisible to the runtime.
 
@@ -95,6 +96,6 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Transient bulk data that one step hands the next goes through the sequencer's `.map`. `.map` is an operation, not a block: it records nothing and runs again on resume. Keep it off the sequencer's last step, where its value becomes the sequencer's recorded output.
   - Data meant for a person to read gets a proper read path (a resource the client can read), not an action's return.
   - Never return a secret. Return a handle and resolve it in the step that uses it.
-  - `mapModelOutput` is not the fix: it changes what the model is told in the turn that called the tool, not what is recorded.
+  - `mapModelOutput` is not the fix: it changes what the model is told, not what is recorded.
   - The runtime's record limit (FIX-1772) is a backstop for when this rule is missed, not a budget to spend.
 - Why: A return is persisted whole, streamed and replayed into prompts. One action that returned every project file body, for a person to read, put the whole project into the session log and the model's context; nothing downstream used the bodies.

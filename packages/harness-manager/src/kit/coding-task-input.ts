@@ -1,65 +1,62 @@
-// FIX-2878; epic FIX-2876 ER-9, ER-10, ER-11; BP-030; BP-031.
 /**
  * What a coding task takes: the coder flow's task-input declaration, on
  * workforce's filing check (`taskInputSchema`). Every write that files a task
  * for a coding worker, or moves one onto it, passes it: `createTask`, a batch,
- * an edit or a move, the conversation's sole-delegate fill, a workstream
- * target, a routed task and a judgment turn's filing all reach the one check.
+ * an edit or a move, the conversation's sole-delegate fill, a routed task
+ * and a judgment turn's filing all reach the one check.
  *
- * - **The filer's fields.** `mode`, one of the app's registered modes, and
- *   `issue`, the tracker issue the task works on. With no `mode`, the app's
- *   `defaultMode` is written in at filing, then the mode is checked against
- *   the registered set (its own keys only, so `constructor` is no mode) and
- *   against its `requires`. The rest of `input` is the filer's own.
- * - **The run settings** (`harness`, `model`, `plan`) are server-owned: a
- *   filer's are dropped, and the filler writes them, decided once per call so
- *   a replay stores what the first attempt filled. From inside a coding run
- *   they are that run's; otherwise the server's default, the kit's
- *   `defaultHarness`. The model's choice of worker is honoured: the filler,
- *   not the worker, decides the coder. A claim that finds a row filled under
- *   another declaration fills nothing: an unmarked value is absent.
+ * - **The filer's fields.** `mode`, one of the app's registered modes;
+ *   `issue`, the tracker issue the task works on; `pullRequest`, an open pull
+ *   request to work on instead of a new branch; `workIn` and `landOn`, where
+ *   it works and where its commits go, in an app that lets a task choose
+ *   (its `destination`); and `model`, one of the
+ *   coder's own harness's models to run on instead of its default. With no
+ *   `mode`, the app's `defaultMode` is written in at filing, then the mode is
+ *   checked against the registered set (its own keys only, so `constructor`
+ *   is no mode) and against its `requires`. A `model` the coder's harness
+ *   doesn't list is refused with the ones it does; when the list can't be
+ *   read the task is filed, and its claim falls back to the default and says
+ *   so. The rest of `input` is the filer's own.
+ * - **`harness` and `plan` are refused, by name.** The worker a task is filed
+ *   to settles both: a coder runs the one harness its `harness:` names, and a
+ *   coder on a read-only harness plans. Another agent is another coder.
  * - **`doneWhen` and `workspace`** are a mode's, never a task's: a filer's are
  *   dropped.
- * - **A worker's `lock:`** names values its tasks must run with. A filing that
- *   differs on a locked field is refused by name, an inherited one too; it is
- *   never swapped to fit.
  * - **`harnessFeature`**, the marker a task named feature work with before
- *   modes, is refused on any write. A stored row's is read at claim
- *   ({@link storedCodingInput}): it runs in the registered mode whose old phase
- *   value its `phase` is, on its issue, or is refused by name.
- * - **Only a row this check stamped honours its `mode` and `issue`**
- *   ({@link trustedCodingInput}). On a row stored before, they were whatever a
- *   model wrote, with no meaning: such a row runs the default mode on no
- *   issue, unless it carries the old marker.
+ *   modes, is refused on any write.
+ * - **A wider place waits for the user's yes.** A task a teammate files into the
+ *   user's current branch, onto a pull request where the default keeps work
+ *   local, or onto a pull request the app's account didn't open, starts once
+ *   the user approves it. One the user files starts as filed.
+ * - **Only a task this check stamped runs** ({@link trustedCodingInput}): one
+ *   stored under an earlier shape is refused at its claim, by name.
  */
-import { toolCallOf } from "@flow-state-dev/orchestration/internal";
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@flow-state-dev/workforce";
 import { stampMatches } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
+import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel, type HarnessModelInfo } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { HARNESS_FEATURE_KEY, harnessFeatureSchema } from "../manager";
 import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
-import { sameSegment } from "../workspace";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
+import { unlistedModel, variantParams } from "./model-check";
+import { landOnSchema, widerPlace, workDestinationProblem, workInSchema, type WorkDestination } from "../work-destination";
 
-/** The run settings a coding task carries, written by the server only. */
-const RUN_SETTINGS = ["harness", "model", "plan"] as const;
+/** What a filer may not set on a coding task: a mode's own done check and workspace. */
+const SERVER_OWNED = ["doneWhen", "workspace"] as const;
 
-/** What a filer may not set on a coding task: the run settings, and a mode's own done check and workspace. */
-const SERVER_OWNED = [...RUN_SETTINGS, "doneWhen", "workspace"] as const;
+/** What no coding task carries, and what to do instead: refused on any write, never dropped in silence. */
+const REFUSED_FIELDS: Readonly<Record<string, string>> = {
+  harness: "The coder a task is filed to settles its agent; file it to the coder you want.",
+  plan: "The coder a task is filed to settles whether it only plans; file it to a coder on a read-only agent.",
+  // The marker a task named feature work with before modes: a silent drop would turn feature work into the default mode.
+  harnessFeature: 'File mode: "implement" with issue instead.',
+};
 
-/** The mode a stored marker with no `phase` ran in before modes, when the app registers it. */
-const LEGACY_FEATURE_MODE = "implement";
-
-/**
- * A coding task's input. Declared in full, the run settings included, so the
- * declaration (and the stamp a filed row carries) does not change as later
- * settings start being filled.
- */
+/** A coding task's input. */
 export const codingTaskInputSchema = z
   .object({
     mode: z
@@ -71,154 +68,91 @@ export const codingTaskInputSchema = z
       .string()
       .optional()
       .describe("The tracker issue the task works on, such as ENG-142. A mode that needs one refuses a task without it."),
-    harness: z.string().optional().describe("Written by the server."),
-    model: z
-      .union([z.string(), z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() }).strict()])
+    pullRequest: z
+      .number()
+      .int()
+      .positive()
       .optional()
-      .describe("Written by the server."),
-    plan: z.boolean().optional().describe("Written by the server."),
+      .describe(
+        "The number of an open pull request to work on, when the change belongs on it: the work starts from its branch and is pushed there, " +
+          "and no second pull request is opened. Leave it out for new work, and for a follow-up, which stays where its task works.",
+      ),
+    workIn: workInSchema
+      .optional()
+      .describe(
+        'Where the work happens: "worktree", a checkout and branch of its own, or "current-branch", the user\'s own checkout on the branch they have ' +
+          "checked out, where the commits stay. One task at a time works there, and none starts over uncommitted changes. " +
+          "Leave it out for the repository's default. A follow-up works where its task did.",
+      ),
+    landOn: landOnSchema
+      .optional()
+      .describe(
+        'Where a worktree\'s commits go when the work is done: "pull-request", a new one opened for the user, or "local-branch", which stays on this ' +
+          "machine. For an open pull request, name it in pullRequest instead. Leave it out for the repository's default. A follow-up lands where its task did.",
+      ),
+    model: harnessModelSchema
+      .optional()
+      .describe(
+        "The model to run on instead of this coder's default, when the user asks for one: its id, or { id, params } where the agent " +
+          'takes params, such as { effort: "high" }. One the coder\'s agent doesn\'t list is refused with those it does. ' +
+          "A follow-up that names none keeps the model its session last ran on.",
+      ),
   })
   .passthrough();
 
 /** A coding task's input, as the claim hands it on. */
 export type CodingTaskInput = z.infer<typeof codingTaskInputSchema>;
 
-/** The run settings the server wrote on a task: none, or some of the three. */
-// Only `harness` is filled for now: `model` joins in FIX-2878 p3, `plan` in p4.
-export interface RunSettings {
-  readonly harness?: string;
+/**
+ * Whether a harness value is a plan harness: its own level
+ * (`Harness.access`) is `read-only`, so every run of it is fed `read-only`
+ * and writes nothing: a plan run.
+ * Read off the value, never its id, so no vendor's id is a plan boundary here.
+ */
+export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boolean {
+  return harness?.access === "read-only";
 }
 
 /**
- * The values a worker's `lock:` fixes. A task that differs on one is refused
- * by name, at filing and at claim.
+ * What a filer is offered: `workIn` and `landOn` only where a task may choose them, so no model reads
+ * of a choice its app refuses. Sent anyway, they pass through here and are refused by name.
  */
-export interface WorkerLock {
-  readonly harness?: string;
-  readonly mode?: string;
-}
-
-/** The `lock:` a coding worker's file may carry, checked when it is hired. */
-export function workerLockSchema(harnesses: readonly string[], modes: readonly string[]) {
-  return z
-    .object({
-      harness: z.enum(harnesses as [string, ...string[]]).optional(),
-      mode: z.enum(modes as [string, ...string[]]).optional(),
-    })
-    .strict();
-}
-
-// BP-031.
-/**
- * The run settings each running coding request resolved, by its session: the
- * route that runs a coding session notes them, and a task that request files
- * carries them. Server-set, held weakly.
- */
-const noted = new WeakMap<object, RunSettings>();
-
-/** Note the run settings the running request's coding session runs with. */
-export function noteRunSettings(session: object, settings: RunSettings): void {
-  noted.set(session, settings);
-}
-
-/** The run settings the running request's coding session runs with; `undefined` outside a coding run. */
-function runSettingsOf(session: object): RunSettings | undefined {
-  return noted.get(session);
-}
+const offeredSchema = (choosesDestination: boolean) =>
+  (choosesDestination ? codingTaskInputSchema : codingTaskInputSchema.omit({ workIn: true, landOn: true })) as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>;
 
 const nothingFiled = "Nothing was filed.";
 
-
-/** Refused at claim, ending as an attempt does. */
-const refusedAtClaim = (code: string, message: string) => new TaskWriteRefusedError(code, `${message} Nothing ran.`);
-
-// BP-030.
 /**
- * A stored coding task's input in the current shape: a row carrying the old
- * `harnessFeature: { issue, phase? }` marker reads as the registered mode
- * whose old phase value its `phase` is (its name, or the name it had before),
- * on its issue. No `phase` means the phase feature work ran in: `implement`
- * where the app registers it, else the default mode. A row with no marker is
- * returned as it is. Read at claim and by every reader of stored input; never
- * on a write, which refuses the marker.
+ * The input a coding route reads: `raw`, when the filing check stamped the
+ * task for the coder flow's current declaration, so its fields are the
+ * checked ones.
  *
- * @throws TaskWriteRefusedError for a marker beside a `mode`, one with no valid
- *   `issue`, or one whose phase no registered mode keeps: never run in another mode.
+ * @throws TaskWriteRefusedError `task_outdated` for any other task: one filed
+ *   under an earlier shape, or never checked. What it asked for can't be told,
+ *   so it never runs in the default mode.
  */
-export function storedCodingInput(raw: TaskInputRecord, resolved: ResolvedModes): TaskInputRecord {
-  if (!Object.hasOwn(raw, HARNESS_FEATURE_KEY)) return raw;
-  const { [HARNESS_FEATURE_KEY]: marker, ...rest } = raw;
-  if (Object.hasOwn(raw, "mode")) {
-    throw refusedAtClaim("legacy_marker", `legacy task names both harnessFeature and mode ${JSON.stringify(raw.mode)}, so which work it is can't be told.`);
-  }
-  const parsed = harnessFeatureSchema.safeParse(marker);
-  if (!parsed.success || !isTrackerIssue(parsed.data.issue)) {
-    throw refusedAtClaim("legacy_marker", `legacy task names harnessFeature with no valid issue. ${TRACKER_ISSUE_REFUSED}`);
-  }
-  const { issue, phase } = parsed.data;
-  const mode =
-    phase === undefined
-      ? Object.hasOwn(resolved.modes, LEGACY_FEATURE_MODE)
-        ? LEGACY_FEATURE_MODE
-        : resolved.defaultMode
-      : Object.entries(resolved.modes).find(
-          ([name, { spec }]) => sameSegment(phase, name) || (spec.formerName !== undefined && sameSegment(phase, spec.formerName)),
-        )?.[0];
-  if (mode === undefined) throw refusedAtClaim("legacy_marker", `legacy task names phase ${JSON.stringify(phase)}, which no registered mode keeps.`);
-  return { ...rest, mode, issue };
-}
-
-// BP-030.
-/**
- * A stored row's input in the types the declaration parses, so a row stored
- * before this change never fails its claim on a field it never meant: a
- * `mode` or `issue` that isn't a non-empty string reads as absent. A row the
- * filing check stamped always has them as strings, so this leaves it as is.
- */
-function storedTypes(raw: TaskInputRecord): TaskInputRecord {
-  const bad = (value: unknown) => value !== undefined && (typeof value !== "string" || value === "");
-  if (!bad(raw.mode) && !bad(raw.issue)) return raw;
-  const { mode, issue, ...rest } = raw;
-  return { ...rest, ...(bad(mode) ? {} : { mode }), ...(bad(issue) ? {} : { issue }) };
-}
-
-// BP-030; BP-031.
-/**
- * The input a coding route reads, given whether the filing check stamped the
- * row for the coder flow's current declaration. A stamped row's `mode` and
- * `issue` are the checked ones. Any other row's were a filer's free fields, so
- * they are dropped, and it runs the default mode on no issue; a row carrying
- * the old marker is read by {@link storedCodingInput}. Its server-owned values
- * are dropped too, as the claim drops them, so every route reads a row alike.
- *
- * @throws TaskWriteRefusedError as {@link storedCodingInput} does.
- */
-export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean, resolved: ResolvedModes): TaskInputRecord {
-  const typed = storedTypes(raw);
-  if (stamped) return typed;
-  // As the claim's parse drops them: on a row the filler never wrote, a server-owned value is absent.
-  const unfilled = Object.fromEntries(Object.entries(typed).filter(([name]) => !(SERVER_OWNED as readonly string[]).includes(name)));
-  if (Object.hasOwn(unfilled, HARNESS_FEATURE_KEY)) return storedCodingInput(unfilled, resolved);
-  const { mode: _mode, issue: _issue, ...rest } = unfilled;
-  return rest;
+export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): TaskInputRecord {
+  if (stamped) return raw;
+  throw new TaskWriteRefusedError(
+    "task_outdated",
+    "this task was filed before what a coding task takes last changed, so what it asked for can't be read. File it again, to the coder you want. Nothing ran.",
+  );
 }
 
 /**
  * The coder flow's declaration as the stamp names it, with and without a
- * required project: its fingerprint is the schema, the server-owned names and
+ * required project, and a destination to choose: its fingerprint is the schema, the server-owned names and
  * the project rule, never the app's modes or hooks.
  */
-const STAMPED_AS = (["required", "optional"] as const).map((project) =>
-  taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, { serverOwned: SERVER_OWNED, project }),
+const STAMPED_AS = (["required", "optional"] as const).flatMap((project) =>
+  [true, false].map((choosesDestination) => taskInputSchema(offeredSchema(choosesDestination), { serverOwned: SERVER_OWNED, project })),
 );
 
-// BP-030; BP-031.
 /**
  * Whether the filing check wrote this stored task's input for the coder
  * flow's current declaration, so its `mode` and `issue` are the checked ones.
  * A reader of a stored coding task outside the flow asks this before it reads
- * either: on any other task they were a model's free fields, and only the old
- * `harnessFeature` marker names its work.
+ * either: on any other task they were a model's free fields.
  */
 export function isCheckedCodingTask(task: Pick<Task, "metadata">): boolean {
   return STAMPED_AS.some((declaration) => stampMatches(task, CODER_FLOW, declaration));
@@ -256,117 +190,86 @@ export function modeProblem(input: TaskInputRecord, resolved: ResolvedModes): { 
   return undefined;
 }
 
-/** What the lock compares: the task's resolved values. */
-interface Resolved {
-  readonly harness: string | undefined;
-  readonly mode: string;
-}
-
-/** The worker's lock, read from its configuration as declared. */
-function lockOf(worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> }, schema: z.ZodTypeAny): WorkerLock | undefined {
-  const raw = worker.config.lock;
-  if (raw === undefined || raw === null) return undefined;
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TaskWriteRefusedError("lock_unreadable", `worker "${worker.id}"'s lock can't be read, so what its tasks must run with is unknown. ${nothingFiled}`);
-  }
-  return parsed.data as WorkerLock;
+/**
+ * The harness a coding worker runs on: the one its `harness:` names, else the
+ * only one `filled`. `undefined` when neither settles it, which the flow
+ * refuses at start.
+ */
+export function harnessOfWorker(config: Readonly<Record<string, unknown>>, filled: readonly string[]): string | undefined {
+  return typeof config.harness === "string" ? config.harness : filled.length === 1 ? filled[0] : undefined;
 }
 
 /**
- * The refusal for a task that differs from `lock` on a locked field, naming
- * the field, the worker's value and the one asked for; `undefined` when none
- * differs. Compared on the resolved values, never on what a filer sent.
+ * What a refused model can be instead: the ids `listed` holds, or, when the
+ * id is one of them and only its params aren't, that id with each params it takes.
  */
-function lockProblem(workerId: string, lock: WorkerLock | undefined, resolved: Resolved): { code: string; text: string } | undefined {
-  if (lock === undefined) return undefined;
-  for (const field of ["mode", "harness"] as const) {
-    const pinned = lock[field];
-    if (pinned === undefined || pinned === resolved[field]) continue;
-    return {
-      code: `${field}_locked`,
-      text:
-        `worker "${workerId}" always runs with ${field} ${pinned}; this task asked for ${resolved[field] ?? "none"}. ` +
-        `File it to a worker that isn't locked, or ask the user.`,
-    };
-  }
-  return undefined;
+function modelChoices(asked: HarnessModel, models: readonly HarnessModelInfo[]): string {
+  const id = typeof asked === "string" ? asked : asked.id;
+  const variants = (models.find((info) => info.id === id) as { variants?: { params: unknown }[] } | undefined)?.variants;
+  const params = (variants ?? []).map((variant) => variantParams(variant.params)).filter((set) => set !== undefined);
+  return listed(params.length === 0 ? models.map((info) => info.id) : params.map((set) => harnessModelLabel({ id, params: set } as HarnessModel)));
 }
 
-/**
- * The lock refusal for a task with checked `input` on `worker`, or `undefined`
- * when the worker's lock takes it. The harness compared is the task's own,
- * then the worker's `harness:`, then the kit's default; the mode, the task's,
- * then the app's default. The filing check and the claim both ask it, so a
- * lock set after a task was filed refuses it at claim.
- *
- * @throws TaskWriteRefusedError `lock_unreadable` for a lock that can't be read.
- */
-export function taskLockProblem(
-  worker: { readonly id: string; readonly config: Readonly<Record<string, unknown>> },
-  input: TaskInputRecord,
-  options: Pick<CodingTaskInputOptions, "modes" | "defaultHarness" | "harnesses">,
-): { code: string; text: string } | undefined {
-  const schema = workerLockSchema(options.harnesses, Object.keys(options.modes.modes));
-  const harness = (input.harness as string | undefined) ?? (worker.config.harness as string | undefined) ?? options.defaultHarness;
-  return lockProblem(worker.id, lockOf(worker, schema), { harness, mode: modeIn(input, options.modes) });
-}
-
-/** What {@link codingTaskInput} builds the declaration from: the kit's config and the app's modes. */
+/** What {@link codingTaskInput} builds the declaration from: the app's modes and its harnesses. */
 export interface CodingTaskInputOptions {
   readonly modes: ResolvedModes;
-  /** The kit's `defaultHarness`: the harness a filing outside any coding run carries, and a worker naming none runs. */
-  readonly defaultHarness?: string;
-  /** The ids the kit was filled with, for the lock. */
-  readonly harnesses: readonly string[];
+  /** The harnesses the kit was filled with, by id: a task's `model` is checked against its coder's. */
+  readonly harnesses: Readonly<Record<string, Harness>>;
+  /** Where tasks work and land by default; absent, a task can't choose either. */
+  readonly destination?: WorkDestination;
+  /**
+   * Whether the account this app pushes as opened pull request `number`, for a task in `mode`.
+   * Absent, or when it can't tell, a teammate's task on a pull request waits for the user's yes.
+   */
+  readonly openedPullRequest?: (ctx: BlockContext, mode: string, number: number) => Promise<boolean>;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
 }
 
 /**
- * The run settings a filing carries, decided once per call: the filing coding
- * run's when the request runs one, else the server's default. Recorded with
- * the call, so a replay stores what the first attempt decided.
- */
-async function filledSettings(ctx: BlockContext, defaultHarness: string | undefined): Promise<RunSettings> {
-  const decide = async (): Promise<RunSettings> => {
-    const run = runSettingsOf(ctx.session as object);
-    if (run !== undefined) return run;
-    return defaultHarness === undefined ? {} : { harness: defaultHarness };
-  };
-  const call = toolCallOf(ctx);
-  return call !== undefined && ctx.runOnce !== undefined ? ctx.runOnce(`fsd.coder.run-settings:${call.logicalId}`, decide) : decide();
-}
-
-/**
- * The coder flow's task-input declaration, for its `work` entry.
+ * The coder flow's task-input declaration, for its `onTaskReceived` entry.
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
-  const { modes: resolved, defaultHarness } = options;
-  return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
+  const { modes: resolved, harnesses } = options;
+  return taskInputSchema(offeredSchema(options.destination !== undefined), {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
-      // A silent drop would turn feature work into the default mode; a translation would keep a name that is going.
-      if (Object.hasOwn(sent, HARNESS_FEATURE_KEY)) {
-        throw new TaskWriteRefusedError("legacy_marker", `harnessFeature is no longer accepted; file mode: "implement" with issue instead. ${nothingFiled}`);
+      for (const [field, instead] of Object.entries(REFUSED_FIELDS)) {
+        if (Object.hasOwn(sent, field)) throw new TaskWriteRefusedError(`${field}_refused`, `a coding task takes no ${field}. ${instead} ${nothingFiled}`);
       }
     },
-    // An unmarked value is absent: a claim fills nothing, so the task runs on its worker's harness, then the kit's.
-    fill: async ({ ctx, at }) => (at === "claim" ? {} : { ...(await filledSettings(ctx, defaultHarness)) }),
-    check: (input, { worker }) => {
-      // One order: the default mode, then the registered set and `requires`, then the lock, all on the resolved mode.
+    check: async (input, { worker }) => {
       const checked: TaskInputRecord = { ...input, mode: modeIn(input, resolved) };
       const mode = modeProblem(checked, resolved);
       if (mode !== undefined) throw new TaskWriteRefusedError(mode.code, `${mode.text} ${nothingFiled}`);
       if (checked.issue !== undefined && !isTrackerIssue(checked.issue)) {
         throw new TaskWriteRefusedError("issue_malformed", `issue ${JSON.stringify(checked.issue)} isn't a tracker issue. ${TRACKER_ISSUE_REFUSED} ${nothingFiled}`);
       }
-      const locked = taskLockProblem(worker, checked, options);
-      if (locked !== undefined) throw new TaskWriteRefusedError(locked.code, `${locked.text} ${nothingFiled}`);
+      const destination = workDestinationProblem(checked as CodingTaskInput, options.destination);
+      if (destination !== undefined) throw new TaskWriteRefusedError(destination.code, `${destination.text} ${nothingFiled}`);
+      const { model } = checked as CodingTaskInput;
+      const id = harnessOfWorker(worker.config, Object.keys(harnesses));
+      const harness = id === undefined ? undefined : harnesses[id];
+      const instead = model === undefined || harness === undefined ? undefined : await unlistedModel(harness, model);
+      if (instead !== undefined) {
+        throw new TaskWriteRefusedError(
+          "model_unlisted",
+          `"${worker.id}" runs on ${harness!.label ?? harness!.id}, which doesn't list model ${harnessModelLabel(model!)}. It lists ${modelChoices(model!, instead)}. ${nothingFiled}`,
+        );
+      }
       return checked;
     },
-    // Types only: which fields a route trusts is decided where the row's stamp is read (`trustedCodingInput`).
-    stored: (raw) => storedTypes(raw),
+    confirm: async (input, { ctx }) => {
+      const { pullRequest } = input as CodingTaskInput;
+      const wider = widerPlace(input as CodingTaskInput, options.destination);
+      if (wider === "current-branch") return "This task would work in your current branch and leave its commits there. Start it?";
+      if (wider === "pull-request") {
+        return `This task would ${pullRequest === undefined ? "open a pull request" : `push its commits to pull request #${pullRequest}`}, and your tasks don't by default. Start it?`;
+      }
+      if (options.destination === undefined || pullRequest === undefined) return undefined;
+      const yours = await options.openedPullRequest?.(ctx, modeIn(input, resolved), pullRequest).catch(() => false);
+      return yours === true ? undefined : `This task would push its commits to pull request #${pullRequest}, which this app can't tell is yours. Start it?`;
+    },
     ...(options.project === true ? { project: "required" as const } : {}),
   });
 }

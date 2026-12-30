@@ -2,7 +2,7 @@
 
 **Issue:** FIX-1668 (check VG of the spec's Checks table). Converted onto a conversation's own board by FIX-1792 P2: the mailbox and its org-scoped board are gone.
 
-**Outcome:** Someone looking at a task on a board can open exactly the run working it, or the run that last worked it, and never another task's run or a guess. Each handed-over task carries `run: { sessionId, requestId, attempt }`, and that link reaches every read a board view uses: the conversation's task list (`listTasks`, what Shift Manager's task panel and a model read) and each run's own stream.
+**Outcome:** Someone looking at a task on a board can open exactly the run working it, or the run that last worked it, and never another task's run or a guess. Each handed-over task carries `run: { sessionId, requestId, attempt }`, and that link reaches every read a board view uses: the conversation's task list (`listTasks`, what a task panel and a model read) and each run's own stream.
 
 **Input:** `fixtures/workforce/`: one team `lab`. `lead` is the worker that files: its `WORKER.md` names `delegates: [lab.coder, lab.reviewer, lab.auditor]`, and that list is what gives its conversation the task tools and actions. `coder` and `reviewer` take tasks on one flow (`seat`), and `auditor` on a flow of its own (`audit`), each through Workforce's task entry (`workerTaskEntry`). Held out: the filer, its delegates and their flows all come off the tree. Rename the team or a worker, or move another delegate onto a flow of its own, and a correct build still passes.
 
@@ -27,9 +27,9 @@ Six tasks are filed through the conversation's own `createTask_tasks` action, ov
 **Run:** `pnpm tsx goals/task-run-link/it-names-the-run-working-each-task/run.mts`
 
 **Controls:** `stamp-at-claim` and `no-list-link` are scratch patches applied to the code under test as the process loads it (`goals/lib/module-patch.mts`; the run prints the patch and refuses a patch that never reached its module). `board-flow` perturbs `run.mts`. None touches the tree.
-- `GOAL_CONTROL=stamp-at-claim`: the claim gate writes the link from the claiming conversation's coordinate (`held.claimedBy`) instead of the run's. Must FAIL at **browser** *"session equals the worker's"*.
-- `GOAL_CONTROL=no-list-link`: `listTasks` leaves `run` out of its answer. Must FAIL at **browser** *"link present on the browser read"*, and nothing else.
-- `GOAL_CONTROL=board-flow`: every run is opened through the filer's flow instead of its session's owner. Must FAIL at **marker** *"marker read on the cross-flow worker"*; **stream** goes red with it, since no task runs on the filer's flow.
+- `GOAL_CONTROL=stamp-at-claim`: the claim gate writes the link from the claiming conversation's coordinate (`held.claimedBy`) instead of the run's. Must FAIL `browser:session-equals` (**browser** *"session equals the worker's"*). Also red, by the same cause: `browser:request-equals`, `stream:link-present`, `marker`, `own` and `retry`, since the link names the conversation, so no task's run opens from it and every task names one session.
+- `GOAL_CONTROL=no-list-link`: `listTasks` leaves `run` out of its answer. Must FAIL `browser:link-present` (**browser** *"link present on the browser read"*), and nothing else.
+- `GOAL_CONTROL=board-flow`: every run is opened through the filer's flow instead of its session's owner. Must FAIL `marker` (*"marker read on the cross-flow worker"*) and `stream`, since no task runs on the filer's flow.
 
 ## Verdict log
 

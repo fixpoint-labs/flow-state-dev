@@ -74,18 +74,18 @@ other way, a stretch where the goals don't cover the install every app uses.
 - **claude-code-style's host moves onto `kits` here,** since its calls go internal and the claim
   pass reaches it. FIX-2628 owns its adapter and its app kit, and may move `projects.mts` into it.
   Until FIX-2628, the host keeps its project: `coder`'s project options set (`needsProject` and
-  the project workspace capability, as `harness-thread` has them), `projectSourceCapability({ workspace })`
+  the project workspace mixin, as `harness-thread` has them), `projectSourceMixin({ workspace })`
   in workforce's `uses`, and `projects.mts` in `flows:`. FIX-2628 removes all three.
-- **Workforce adds the consult capability itself.** `consultSessionsCapability(installation)` is
+- **Workforce adds the consult mixin itself.** `consultSessionsMixin(installation)` is
   workforce's own, over its installation, and only a worker whose file picks
   `consultSessions: [consult]` is offered it. Both hosts add it to the agent flow today. So the kit
   adds it there, its model and budget in config, and `uses` stays a plain list. No builder form
-  of `uses` is built: the only capability that would need one is consult, and the kit adds that.
-- **The source-only capability.** `projectSourceCapability`'s tool body
-  (`packages/workforce/src/projects/project-source.ts`) lifts into `sourceReadCapability({ workspace })`:
+  of `uses` is built: the only mixin that would need one is consult, and the kit adds that.
+- **The source-only mixin.** `projectSourceMixin`'s tool body
+  (`packages/workforce/src/projects/project-source.ts`) lifts into `sourceReadMixin({ workspace })`:
   the same three reads over a `WorkspaceHost`'s run source and read view, naming no project to
-  the model and installing no project resources. `projectSourceCapability` becomes that
-  capability plus the project resources. A non-coding worker in an app with no projects
+  the model and installing no project resources. `projectSourceMixin` becomes that
+  mixin plus the project resources. A non-coding worker in an app with no projects
   (FIX-2628) takes the source-only one.
 - **App-declared session fields:** one workforce config option, `sessionFields`, a schema per
   field the app declares on the agent and coordinator sessions. Server-written only: a flow on the
@@ -94,7 +94,7 @@ other way, a stretch where the goals don't cover the install every app uses.
   work-project action writes today.
 - **Workforce's slots:** `workerFlows`, keyed, filled by builders that receive the installation
   (today's `workerFlow(…)`), so no flow closes over a variable filled later; `uses`, a list of
-  capabilities added to the agent and coordinator flows workforce builds. The agent and
+  mixins added to the agent and coordinator flows workforce builds. The agent and
   coordinator flows' options are config. The `harness:` setting rides the coding flow's own
   settings, and usage readers ride the harness value, so neither needs a workforce slot.
 - **A contribution sees its own kit's merged slots.** The coding flow needs every harness, so
@@ -127,7 +127,7 @@ other way, a stretch where the goals don't cover the install every app uses.
   list); FIX-2628 names their columns. No projects view (owner, O1).
 - **The coding worker flow needs no workforce project.** It runs where the harness kit's
   `workspace` says, over whatever `source` the app gives it. `needsProject`, project checks and
-  the project workspace capability are options, off unless set; claude-code-style sets none once
+  the project workspace mixin are options, off unless set; claude-code-style sets none once
   FIX-2628 moves it to repositories.
 - **Surfaces.** `./loader` exports `readWorkforceFolder` and its types only; the walk primitives
   come from FIX-2626's engine subpath; `RESOURCES_SLOT`, `CODE_SLOTS` and the rest become
@@ -140,7 +140,7 @@ other way, a stretch where the goals don't cover the install every app uses.
 - **Names.** A new name for the registered code checkout says *repository* (owner, 2026-11-11,
   FIX-2592); `workspace` stays the host type's name. *Harness* gets a glossary entry. New
   public names: `workforce`, `harnesses`, `claudeCode`, `codexHarness`, `cursorHarness`,
-  `readWorkforceFolder`, `Harness`, `sourceReadCapability`, `sessionFields`; each enters FIX-2447's export ratchet.
+  `readWorkforceFolder`, `Harness`, `sourceReadMixin`, `sessionFields`; each enters FIX-2447's export ratchet.
 - **Changesets:** `minor` for workforce, harness-manager, claude-code, codex, cursor and react.
 
 ## Decided during implementation
@@ -162,7 +162,7 @@ none reverses one.
   `consult`, `routines`, `taskChainLimit`, `messages`, `projectCoordinator`, and `generated`, the
   app's `workforce.gen.ts` imported whole. GitHub's service flow, which needs the installation, is
   `github` in config: the kit builds it. The kit adds the routine tools to the flows it builds as it
-  adds consult, for the same reason (a capability over its own installation), and an entry keyed
+  adds consult, for the same reason (a mixin over its own installation), and an entry keyed
   `agent` or `coordinator` in `workerFlows` replaces its own, which is then refused in config.
 - **Internal events are `internalEvents` in config, as GitHub's flow is `github`.** The internal
   service flow needs the installation and its provider must join routines before the hire, so the
@@ -177,7 +177,7 @@ none reverses one.
   record, is refused at construction. A worker flow is the generated module's or the slot's,
   never both (refused, naming it); either one keyed `agent` or `coordinator` replaces the kit's
   own, which is then refused in config. `resourceModules` splits as hosts split it by hand
-  (`splitResourceModules`): its capabilities go in the `uses` of the flows the kit builds, its
+  (`splitResourceModules`): its mixins go in the `uses` of the flows the kit builds, its
   resources beside the folder's documents.
 - **The `Harness` type lives at harness-manager's root** (type only); Codex and Cursor take a
   type dependency on it. Its `agent` is harness-manager's `HarnessSlot`, so no feeds type moves.
@@ -252,7 +252,7 @@ none reverses one.
 | A workforce slot for the task's harness | The coding board view serves it once harness-manager depends on workforce |
 | Shift Manager on the shared flow | Its flow splits feature work from answers; that is its policy ([D1](#d1)) |
 | Partial readers kept public | A reader of part of the folder can't claim the whole of it |
-| A builder form of `uses` that receives the installation | One capability needs it, consult, and it is workforce's own: the kit adds it |
+| A builder form of `uses` that receives the installation | One mixin needs it, consult, and it is workforce's own: the kit adds it |
 
 ## Settled
 

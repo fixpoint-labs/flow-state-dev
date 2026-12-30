@@ -597,7 +597,7 @@ describe('memory/relations ENABLED', () => {
 
   it('caps the active edge set at maxEdges, keeping the highest-confidence edges', async () => {
     // maxEdges threads from `semantic.relations.maxEdges` to the core edge slot.
-    // Arm the mock's edge API with the same cap (mirroring what the capability
+    // Arm the mock's edge API with the same cap (mirroring what the mixin
     // forwards) and push more edges than the cap through consolidation persist.
     const maxEdges = 2
     const semRef = createMockSemRef(

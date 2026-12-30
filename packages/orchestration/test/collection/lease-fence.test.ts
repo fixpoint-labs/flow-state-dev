@@ -92,12 +92,12 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     // The promise enforced rather than approximated: the row carries no result
     // the queue is about to re-derive.
     expect(collection.get("t")?.output).toBeUndefined();
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
   });
 
   it("lets a settle INSIDE the lease succeed — the fence's own second path", async () => {
@@ -109,7 +109,7 @@ describe.each([
     expect(await collection.complete("t", "done", { ifAllowed: true, claim })).toEqual({
       outcome: "recorded",
     });
-    expect(collection.get("t")?.status).toBe("completed");
+    expect(collection.get("t")?.status).toBe("done");
   });
 
   it("refuses a renewal that COMMITS after the lease it held, and installs nothing", async () => {
@@ -125,7 +125,7 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     expect(collection.get("t")?.leaseUntil).toBe(before);
   });
@@ -142,9 +142,9 @@ describe.each([
     expect(await collection.fail("t", "worker died", { ifAllowed: true, claim })).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
-    expect(collection.get("t")?.status).not.toBe("errored");
+    expect(collection.get("t")?.status).not.toBe("failed");
 
     const recovered = await collection.claim("w2");
     expect(recovered?.id).toBe("t");
@@ -171,7 +171,7 @@ describe.each([
     expect(outcome).toEqual({ outcome: "recorded" });
     expect(collection.get("t")?.leaseUntil).toBe(1000 + 20_000);
     expect(collection.get("t")?.attempts).toBe(1);
-    expect(collection.get("t")?.status).toBe("in_progress");
+    expect(collection.get("t")?.status).toBe("running");
     // And the row is genuinely held again, not merely stamped: the settlement
     // the taker owes is now accepted, which is the whole point of taking it.
     expect(await collection.complete("t", "done", { ifAllowed: true, claim })).toEqual({
@@ -207,16 +207,15 @@ describe.each([
     expect(collection.get("t")?.leaseUntil).toBe(1000 + 22_000);
   });
 
-  it("reads a row claimed before the duration was stored from its two stamps", async () => {
-    // BP-030. A task persisted before the field existed carries no
-    // `leaseDurationMs`, and the subtraction is exactly what it committed as
-    // long as nothing has written to the row since — so the fallback is the
-    // old answer, not a refusal.
+  it("reports no committed span for a row that stored no duration", async () => {
+    // An old record, claimed before the duration was stored: abandoned, never
+    // re-derived from its stamps. The renewal driver goes inert on it and a
+    // takeover refuses it.
     const { collection } = await claimed();
-    const legacy = { ...(collection.get("t") as Task), leaseDurationMs: undefined };
+    const old = { ...(collection.get("t") as Task), leaseDurationMs: undefined };
 
-    expect(committedLeaseSpan(legacy)).toBe(10_000);
-    expect(committedLeaseSpan({ ...legacy, leaseUntil: undefined })).toBeUndefined();
+    expect(committedLeaseSpan(old)).toBeUndefined();
+    expect(committedLeaseSpan({ ...old, leaseUntil: undefined })).toBeUndefined();
   });
 
   it("refuses the takeover when a reclaim actually won the row", async () => {
@@ -239,7 +238,7 @@ describe.each([
     expect(outcome).toEqual({
       outcome: "declined",
       reason: "lost-claim",
-      status: "in_progress",
+      status: "running",
     });
     expect(collection.get("t")?.leaseUntil).toBe(successorLease);
   });
@@ -258,8 +257,8 @@ describe.each([
         claim,
         adoptLapsedLease: true,
       })
-    ).toEqual({ outcome: "declined", reason: "lost-claim", status: "in_progress" });
-    expect(collection.get("t")?.status).toBe("in_progress");
+    ).toEqual({ outcome: "declined", reason: "lost-claim", status: "running" });
+    expect(collection.get("t")?.status).toBe("running");
   });
 
   it("leaves a write presenting NO ticket completely alone", async () => {
@@ -269,7 +268,7 @@ describe.each([
     setNow(1000 + 50_000);
 
     expect(await collection.reclaim()).toBe(1);
-    expect(collection.get("t")?.status).toBe("pending");
+    expect(collection.get("t")?.status).toBe("queued");
   });
 
 });

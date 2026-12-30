@@ -41,7 +41,7 @@
  * request store is read only to wait until nothing is running.
  */
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -50,7 +50,8 @@ import { mockEvaluationModel } from "@flow-state-dev/testing";
 import * as workforce from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { z } from "zod";
-import { boardRowPrefix, toRoutedDeliveries } from "../../lib/routed-tasks.mts";
+import { toRoutedDeliveries } from "../../lib/routed-tasks.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const ORG = "goal-org";
@@ -155,15 +156,17 @@ function helperOn(installation: any) {
     ...(typeof wf.messageReceivedEntry === "function"
       ? { internal: { actions: { onMessageReceived: wf.messageReceivedEntry({ installation, flowKind: "helper" }) } } }
       : {}),
-    // A delegate is a worker whose flow takes tasks: a routed task arrives on `work` (FIX-2083).
-    task: { actions: { work: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
+    // A delegate is a worker whose flow takes tasks: a routed task arrives on its task entry (FIX-2083),
+    // named `onTaskReceived` from the release that exports the entry-point list on.
+    task: { actions: { [Array.isArray(wf.WORKER_ENTRY_POINTS) ? "onTaskReceived" : "work"]: wf.workerTaskEntry({ name: "goal-helper-task", turn: door }) } },
   } as never);
   return helper;
 }
 
 const workforceKit = kit.workforce;
 const state = engine.createFlowState({
-  kits: [workforceKit({ directory: join(HERE, "fixtures", "workforce") })],
+  kits: [workforceKit()],
+  folders: { scopes: [{ path: dirname(join(HERE, "fixtures", "workforce")), scope: "folder" }], trusted: (root: string) => root === dirname(join(HERE, "fixtures", "workforce")) },
   fill: {
     [workforceKit.slots.workerFlows]: {
       helper: wf.workerFlow(helperOn, { roles: ["contributor"] }),
@@ -180,7 +183,7 @@ const state = engine.createFlowState({
 // The app's start: the kit reads the goal-local tree, and refuses a file it can't load.
 const started = await state.ready().then(
   () => undefined,
-  (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  (error: unknown) => errorText(error),
 );
 if (started !== undefined) {
   await report({ setup: `the goal-local tree did not load: ${started.slice(0, 600)}` });
@@ -237,7 +240,7 @@ async function conversation(worker: string) {
       }
       return { requestId: sent.id, status };
     } catch (error) {
-      return { requestId: "", status: "refused", error: error instanceof Error ? error.message : String(error) };
+      return { requestId: "", status: "refused", error: errorText(error) };
     }
   };
   /** What the conversation holds now: its records, its lines, its delegates and its ledger. */
@@ -262,7 +265,7 @@ async function conversation(worker: string) {
         record === undefined
           ? []
           : toRoutedDeliveries(
-              Object.values(await runtime.stores.resourceState.getByPrefix("user", `${ALICE}:~org:${ORG}`, boardRowPrefix(session.id))).flatMap(
+              Object.values(await runtime.stores.resourceState.getByPrefix("session", session.id, "tasks/")).flatMap(
                 (row) => {
                   if (typeof row !== "object" || row === null || !("state" in row)) return [];
                   const state = row.state;

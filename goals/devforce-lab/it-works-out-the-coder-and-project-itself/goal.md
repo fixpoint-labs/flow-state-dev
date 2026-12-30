@@ -35,11 +35,11 @@ model its `WORKER.md` declares.
 the three agent legs, so `missing` and `two-repos` grade the cases where filing is wrong. The
 filing is read off the stored row's `input.project`, not the reply.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them. The control runs the cursor leg only.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
-| `no-harness-label` | the lab opened without `coderHarness`, so no coder's description names its agent | `cursor:files-for-the-coder-in-fsd`: the coordinator can't confirm the coder runs on Cursor, so it files nothing |
+| `no-harness-label` | the lab's harness with no label, so no coder's description names its agent | `cursor:files-for-the-coder-in-fsd`: the coordinator can't confirm the coder runs on Cursor, so it files nothing |
 
 **Model:** `anthropic/claude-haiku-5-5` for the Shift Coordinator (its file's), through the AI
 Gateway; other blocks on the models they name. Reports `blocked` when no key serves it. The
@@ -64,3 +64,4 @@ repositories it still asks.
 |------|--------|-------|---------|-------|
 | 2026-11-02 | `0519b6fb` (main, before the fix) | `anthropic/claude-haiku-5-5` | FAIL (reproduces FIX-2487) | `cursor` and `claude` legs: filed nothing; "There's no Cursor worker on your roster … I don't see a project called "super app" … Which one is the super app?", as Jake saw. |
 | 2026-11-02 | branch `claude/project-thread-130ymj` | `anthropic/claude-haiku-5-5` | PASS; `no-harness-label` FAIL (expected) | All five legs: cursor, codex and claude each filed one task for eng.coder in fsd and named the agent; missing filed nothing and named Cursor and Claude Code; two-repos filed nothing and asked naming FSD and Shift Manager. The control filed nothing: "its record doesn't name an agent, so I can't confirm what it runs on". |
+| 2026-12-07 | `1838ae22` (FIX-2883 closure run 2) | `anthropic/claude-haiku-5-5` | PASS | Stale read updated: each conversation keeps its own board since 2026-11-28, so the filed rows are read from the session boards, not the user-scope board, where every leg read "filed [{}]" though the turn had called `createTask` and filed. The filing had not changed |

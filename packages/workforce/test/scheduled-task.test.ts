@@ -108,7 +108,7 @@ describe("a schedule that files a task", () => {
 
     const tasks = await aliceTasks(h);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ goal: weekly.input.goal, assignee: "eng.tasker", status: "completed" });
+    expect(tasks[0]).toMatchObject({ goal: weekly.input.goal, assignee: "eng.tasker", status: "done" });
     // Worked by the assignee, as Alice, in a task session the board opened.
     expect(h.runs.map((run) => [run.worker, run.userId])).toEqual([["eng.tasker", ALICE]]);
   });
@@ -184,7 +184,7 @@ describe("a schedule that files a task", () => {
     await saveClock(h, { ...weekly, input: { filer: "lead", goal: weekly.input.goal } });
     expect((await fire(h, weekly.key, { nominalFireTime: MONDAY })).status).toBe(202);
     await h.settled();
-    expect(await aliceTasks(h)).toEqual([expect.objectContaining({ goal: weekly.input.goal, assignee: "eng.tasker", status: "completed" })]);
+    expect(await aliceTasks(h)).toEqual([expect.objectContaining({ goal: weekly.input.goal, assignee: "eng.tasker", status: "done" })]);
   });
 });
 
@@ -280,6 +280,7 @@ describe("the user's clock routines, listed", () => {
     const removed: string[] = [];
     const index: ScheduleIndex = {
       upsert: async (row) => void upserts.push(row),
+      ensure: async () => undefined,
       remove: async (id) => void removed.push(id.key),
       claimDue: async () => []
     };
@@ -293,7 +294,7 @@ describe("the user's clock routines, listed", () => {
   // FIX-2674: serve() ticks only flows whose registered `schedules` name an index,
   // so a roster flow that mirrors entries into the index but does not name it never fires.
   it("names the host's index on the roster flow, so the host's tick claims its clock routines", async () => {
-    const index: ScheduleIndex = { upsert: async () => undefined, remove: async () => undefined, claimDue: async () => [] };
+    const index: ScheduleIndex = { upsert: async () => undefined, ensure: async () => undefined, remove: async () => undefined, claimDue: async () => [] };
     const h = boot({ hire: { routines: { index } } });
     const runtime = await h.state.getRuntime();
     const ticked = runtime.registry

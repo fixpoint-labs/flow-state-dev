@@ -1,4 +1,3 @@
-// FIX-2076.
 /**
  * A write a collection refuses for a reason only it can name.
  *

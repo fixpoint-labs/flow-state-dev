@@ -8,7 +8,7 @@ and `docs-editor` rather than being pasted from here.
 
 ## CREATE · `apps/docs/docs/workforce/packages-on-disk.md`
 
-Sidebar: Workforce, directly after `capabilities-on-disk`. Frontmatter `sidebar_label: Packages on disk`.
+Sidebar: Workforce, directly after `mixins-on-disk`. Frontmatter `sidebar_label: Packages on disk`.
 
 > # Packages on disk
 >
@@ -93,7 +93,7 @@ Sidebar: Workforce, directly after `capabilities-on-disk`. Frontmatter `sidebar_
 > ## When a file is wrong
 >
 > Nearly every mistake is found when the app starts, and every bad worker and file is named in one
-> message. The exception is a clash with a tool a capability builds fresh on each turn: that turn
+> message. The exception is a clash with a tool a mixin builds fresh on each turn: that turn
 > fails with an error naming the tool. The app is refused when:
 >
 > | What | Why |
@@ -115,11 +115,11 @@ Sidebar: Workforce, directly after `capabilities-on-disk`. Frontmatter `sidebar_
 >   every turn. For guidance that should arrive only when it's relevant, write a
 >   [skill](../skills/overview.md).
 > - It does not carry documents.
-> - It does not change skills, capabilities or `WORKER.md`. They work as they did.
+> - It does not change skills, mixins or `WORKER.md`. They work as they did.
 > - It does not read packages while your app runs. The text is read at startup and the blocks are
 >   found by `fsdev gen`.
 
-## UPDATE · `apps/docs/docs/workforce/capabilities-on-disk.md` · "Tools and controls in a preset" (PR-A)
+## UPDATE · `apps/docs/docs/workforce/mixins-on-disk.md` · "Tools and controls in a preset" (PR-A)
 
 Replace the first paragraph with:
 
@@ -138,7 +138,7 @@ the example with:
 
 Add under "What this does not do":
 
-> - It does not pass on tools a worker didn't pick. A capability your app installs on the kind can
+> - It does not pass on tools a worker didn't pick. A mixin your app installs on the kind can
 >   switch presets on by default; those presets' tools reach no worker unless its file picks them.
 
 ### Upgrading
@@ -152,7 +152,7 @@ Add at the end of the page:
 ## UPDATE · `apps/docs/docs/workforce/built-in-worker.md` · "Tools" (PR-A for the first two, PR-B for the rest)
 
 - Replace *"An empty `tools:`, or none at all, means no tools, whatever is registered."* with:
-  *"A worker with no `tools:` line gets the tools of the capability presets it selects and the
+  *"A worker with no `tools:` line gets the tools of the mixin presets it selects and the
   packages it holds. A written `tools:` line is the whole list, and `tools: []` means no tools."*
 - Keep *"That list is the whole of what a worker can call."* and add after it: *"With no list,
   a worker can call what it picked."* Keep the memory paragraph; it stays true (BR-29).
@@ -170,7 +170,7 @@ with *"A name is resolved nearest first: the worker's own folder, then its team'
 catalog. A package's blocks are the worker's own for this purpose, and a name the worker's folder
 also uses is refused rather than shadowed."*
 
-## UPDATE · `apps/docs/docs/skills/overview.md` · "When to use a skill vs a capability"
+## UPDATE · `apps/docs/docs/skills/overview.md` · "When to use a skill vs a mixin"
 
 Add a third bullet:
 
@@ -192,7 +192,7 @@ on disk](./packages-on-disk.md))."*
   above, cut to the API (`readWorkforce` returns packages; `hireWorkforce` takes `packageBlocks`).
 - In the reserved `tools` key paragraph, name the second grant source: what the seat chose.
 
-## UPDATE · `docs/architecture/capabilities.md` · the worker-colocated tool paragraph (PR-A, PR-B)
+## UPDATE · `docs/architecture/mixins.md` · the worker-colocated tool paragraph (PR-A, PR-B)
 
 Replace *"Nothing crosses the fence that the seat did not declare"* with: *"Nothing crosses the
 fence that the seat did not choose. `workforce` adds to the declaration what the seat's own file
@@ -208,7 +208,7 @@ including a list that emptied because every name was the seat's own."*
 ## UPDATE · `apps/docs/docs/workforce/built-in-worker.md` · the memory paragraph (PR-A)
 
 Replace *"To give a worker one of them, put it in the catalog and let the worker name it, like any
-other tool."* with *"To give a worker one of them, pick the preset in its `capabilities:`, or put
+other tool."* with *"To give a worker one of them, pick the preset in its `mixins:`, or put
 the tool in the catalog and name it in `tools:`."*
 
 The agent kind's module comments that state the old rule are rewritten in PR-A as code comments,

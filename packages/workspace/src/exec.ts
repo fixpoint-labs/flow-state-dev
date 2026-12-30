@@ -91,6 +91,29 @@ export async function run(
   return { stdout: String(result.stdout), stderr: String(result.stderr) };
 }
 
+/**
+ * `run`, with standard output as bytes: for output that needn't be text, such
+ * as a blob's content, which decoding would change. Line-by-line output
+ * (`onLine`) doesn't apply.
+ */
+export async function runBytes(
+  file: string,
+  args: string[],
+  options: Omit<RunOptions, "onLine">,
+): Promise<{ stdout: Buffer; stderr: string }> {
+  const pending = execFileAsync(file, args, {
+    cwd: options.cwd,
+    timeout: options.timeoutMs,
+    maxBuffer: options.maxBuffer ?? 8 * 1024 * 1024,
+    env: childEnv(options),
+    encoding: "buffer",
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  });
+  if (options.input !== undefined) pending.child.stdin?.end(options.input);
+  const result = await pending;
+  return { stdout: result.stdout, stderr: result.stderr.toString("utf8") };
+}
+
 /** The most of a by-line run's standard error kept for its failure: the end of it, where the error is. */
 const STDERR_KEPT = 64 * 1024;
 
@@ -265,4 +288,33 @@ export async function runToEnd(
     // `close` only collects the last of the output.
     child.once("close", (exitCode) => finish({ exitCode: exited !== undefined ? exited : exitCode, timedOut, output }));
   });
+}
+
+/**
+ * Start `file` with `args` in a process group of its own, detached from this
+ * process, with its output appended to the file open at `logFd`: it runs on
+ * after the caller returns and after this process exits, until its group is
+ * stopped (`stopProcessGroups`). Its environment is {@link run}'s: the
+ * allowlist, never this process's whole one.
+ *
+ * @returns The process's id, which is also its group's.
+ * @throws When the file can't be started (`ENOENT`, say).
+ */
+export async function startDetached(
+  file: string,
+  args: string[],
+  options: { cwd: string; logFd: number; env?: Record<string, string>; pass?: readonly string[] },
+): Promise<number> {
+  const child = spawn(file, args, {
+    cwd: options.cwd,
+    env: childEnv(options),
+    stdio: ["ignore", options.logFd, options.logFd],
+    detached: true,
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  child.unref();
+  return child.pid!;
 }

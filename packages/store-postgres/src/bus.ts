@@ -17,8 +17,8 @@
  *   a load balancer drops goes quiet without an error. So the bus pings itself
  *   every 2 s the way a notice travels, and says it crosses processes only
  *   while it hears its own ping come back. Unheard for 3 s, or the connection
- *   lost, it says it does not, and the session stream goes back to its
- *   once-a-second read; it reconnects, sends every subscriber a `resync`, and
+ *   lost, it says it does not, and a client's live reads go back to their
+ *   timer; it reconnects, sends every subscriber a `resync`, and
  *   says it crosses again on the next ping it hears. It never gives up. The
  *   first connection sends the `resync` too: a notice sent between a view's
  *   first read and the `LISTEN` taking effect was heard by nobody.
@@ -414,7 +414,7 @@ function warnListenFailed(error: unknown): void {
   if (warnedListenFailed) return;
   warnedListenFailed = true;
   console.warn(
-    "[flow-state] the Postgres change bus could not open its listening connection; views on this process keep reading the store once a second while it retries. Later failures are not logged.",
+    "[flow-state] the Postgres change bus could not open its listening connection; views on this process keep reading the store every 3 seconds while it retries. Later failures are not logged.",
     error
   );
 }
@@ -423,7 +423,7 @@ function warnNeverHeard(): void {
   if (warnedNeverHeard) return;
   warnedNeverHeard = true;
   console.warn(
-    "[flow-state] the Postgres change bus never heard its own ping come back, so views on this process keep reading the store once a second. " +
+    "[flow-state] the Postgres change bus never heard its own ping come back, so views on this process keep reading the store every 3 seconds. " +
       "The likely cause is a transaction-mode pooler (PgBouncer, or Supabase's or Neon's pooled endpoint), which accepts LISTEN and delivers nothing. " +
       "To fix it, pass `liveTailPool` a pg.Pool on a direct (session-mode) connection string."
   );

@@ -12,8 +12,7 @@
  *
  * The bus is the `bus` slot of a stores profile. `crossesProcesses` says a
  * change made in any process that serves this app reaches this subscriber;
- * while it is `true`, the session stream's once-a-second read is off and a
- * client stops its fallback poll. The in-memory bus, the default, is for an
+ * while it is `true`, a client stops its fallback poll. The in-memory bus, the default, is for an
  * app that runs as one process, and says `true`. An app that writes its stores
  * from several processes uses a bus that carries notices between them (the
  * Postgres bus, which Postgres stores fill by default), which says `true` only
@@ -27,9 +26,13 @@ import type { ChangeKind, TopicScope } from "@flow-state-dev/core/internal";
  * under the scope. `tenantId` is required, so no subscriber hears another
  * tenant's notices; a single-tenant app's tenant is `""`. Adapters derive
  * their channel names from it.
+ *
+ * `owner` is the bus's own scope for an owner's change topics, the topics a
+ * read across sessions is heard on (`owner-topic.ts`): its id names a user
+ * and an organization. A client names one as a user topic.
  */
 export type BusTopic = {
-  scope: TopicScope;
+  scope: TopicScope | "owner";
   id: string;
   tenantId: string;
   resource?: string;

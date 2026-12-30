@@ -9,7 +9,7 @@
 import type { StateRef } from "@flow-state-dev/core/types";
 import { createMockSkillsCollection } from "./mocks";
 import { getOrCreateTaskCollection } from "../../src/tasks";
-import type { TaskCollectionResolver } from "../../src/skills/task-tools-capability";
+import type { TaskCollectionResolver } from "../../src/skills/task-tools-mixin";
 
 /** The own-state field these tests keep their board on. */
 export const BOARD_FIELD = "ownBoard";
@@ -95,7 +95,7 @@ export function buildDelegationCtx(
     },
     signal: new AbortController().signal,
     response: { emit: async () => {}, getItems: () => [] },
-    cap: {},
+    fns: {},
     ...(opts.resolveModel !== undefined
       ? { resolveModel: opts.resolveModel, _peekStatus: () => "" }
       : {}),

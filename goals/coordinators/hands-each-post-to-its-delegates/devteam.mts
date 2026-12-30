@@ -1,6 +1,6 @@
 /**
- * Legs a to d, f and g: the DevTeam install, served by Shift Manager's own
- * command, with Alice (its owner) and Bob (its second member) each acting
+ * Legs a to d, f and g: the DevTeam install, served by
+ * `fsdev dev`, with Alice (its owner) and Bob (its second member) each acting
  * through the shipped clients with their own verified bearer, and the Shift
  * Coordinator's turns on the real model its file names.
  *
@@ -26,8 +26,9 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { isProviderError } from "../../lib/provider.mts";
 import { routedDeliveries, type RoutedDelivery } from "../../lib/routed-tasks.mts";
-import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { devteamDir, labRoutes, type LabRoutes, type StoredItem } from "../../lib/lab-server.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One person the run acts as. */
 export interface Person {
@@ -87,7 +88,6 @@ function connect(shipped: Shipped, origin: string, person: Person): Connected {
 }
 
 const RUNNING = new Set(["pending", "queued", "in_progress", "running"]);
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const hex = () => randomBytes(3).toString("hex");
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A held-out word, fresh per run. */
@@ -108,7 +108,7 @@ async function act(who: Connected, flowKind: string, sessionId: string, action: 
     requestId = (await client.send(action, input, { sessionId })).id;
   } catch (error) {
     const status = (error as { status?: unknown }).status;
-    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error) };
+    return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error) };
   }
   let status = "timed-out";
   for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(400)) {
@@ -293,8 +293,8 @@ export const SHIFT_COORDINATOR = "shift-coordinator";
 
 /**
  * Whether the EM filed the feature leg a handed it: the board of the EM's
- * session for this conversation, read as Alice through the task read Shift
- * Manager makes, holds a row for the coder with the held-out word in its goal.
+ * session for this conversation, read as Alice through the task read a
+ * page makes, holds a row for the coder with the held-out word in its goal.
  */
 async function filedOnBoard(
   alice: Connected,
@@ -319,7 +319,7 @@ async function filedOnBoard(
 
 /** The Shift Coordinator's `delegates:` as the commit's file lists them. */
 export function shiftCoordinatorDefaults(root: string): string[] {
-  const file = join(root, "packages", "shift-manager", "teams", "devteam", "workforce", "org", "workers", SHIFT_COORDINATOR, "WORKER.md");
+  const file = join(devteamDir(root), "workforce", "org", "workers", SHIFT_COORDINATOR, "WORKER.md");
   const line = /^delegates:\s*\[(.*)\]\s*$/m.exec(readFileSync(file, "utf8"))?.[1];
   return line === undefined ? [] : line.split(",").map((s) => s.trim()).filter(Boolean);
 }
@@ -410,7 +410,7 @@ export async function devteamLegs(o: DevteamOptions): Promise<{ legs: Record<str
       if (waited !== undefined) r.notes.push(`before the ask: ${waited}`);
       const toEm = await askTheEm(name, shiftCoordinator, askA, theWord, own0);
       // The real outcome of the hand-off: the EM filed the coder's task on its
-      // own session's board, read the way Shift Manager reads it.
+      // own session's board, read the way a person's page reads it.
       if (name === "a") {
         const filed = await filedOnBoard(alice, toEm[0]?.sessionId, em, theWord);
         if (filed.failure !== undefined) r.failures.push(`a:filed — ${filed.failure}`);
@@ -466,7 +466,7 @@ export async function devteamLegs(o: DevteamOptions): Promise<{ legs: Record<str
         const all = ledger.filter((d) => d.messageRequestId === again.requestId);
         const toHire = all.filter((d) => d.delegate.worker === hire);
         const first = ledger.find((d) => d.taskId === firstTaskId);
-        const firstOpen = first !== undefined && !["completed", "errored", "cancelled"].includes(first.rowStatus);
+        const firstOpen = first !== undefined && !["done", "failed", "cancelled"].includes(first.rowStatus);
         const delivered = toHire.some((d) => d.status === "delivered");
         const queued = toHire.some((d) => d.status === "pending") && firstOpen;
         return { ok: delivered || queued, delivered, pending: toHire.some((d) => d.status === "pending"), first, all };

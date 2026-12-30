@@ -1,6 +1,6 @@
 /**
  * What the goal's people do, over HTTP, against the goal-local Lab
- * (`lab/fsdev.config.mts`) served by Shift Manager's command: two people,
+ * (`lab/fsdev.config.mts`) served by `fsdev dev`: two people,
  * each signed in with their own verified bearer, acting through the shipped
  * clients loaded from the checkout under test. It only acts, and returns what
  * each action answered; `run.mts` grades, reading the store file the Lab
@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { ORG, PEOPLE } from "./lab/people.mts";
 import { requests, sessions } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { sleep } from "../../lib/time.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The wait after things go quiet, before the run reports and the store is read again. */
 export const GRACE_MS = 5_000;
@@ -26,7 +27,6 @@ const TERMINAL = new Set(["completed", "failed", "incomplete", "aborted", "inter
 const WORDS = ["heron", "copper", "lantern", "marble", "saffron", "willow", "ember", "glacier", "orchid", "tinsel"];
 /** A word nobody wrote down before the run. */
 export const word = () => `${WORDS[randomBytes(1)[0]! % WORDS.length]}${randomBytes(3).toString("hex")}`;
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The shipped clients, as the checkout under test exports them. */
 export interface Shipped {
@@ -66,7 +66,7 @@ export function connect(shipped: Shipped, origin: string, store: string, person:
       requestId = (await client.send(action, input, { sessionId })).id;
     } catch (error) {
       const status = (error as { status?: unknown }).status;
-      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: messageOf(error), startedAt, endedAt: Date.now() };
+      return { status: `http ${typeof status === "number" ? status : "?"}`, requestId: null, output: undefined, error: errorText(error), startedAt, endedAt: Date.now() };
     }
     let status = "timed-out";
     for (const until = Date.now() + timeoutMs; Date.now() < until; await sleep(50)) {
@@ -172,13 +172,23 @@ export async function scriptedLegs(o: { origin: string; store: string; shipped: 
 
   // c: a routing coordinator whose one delegate takes no task, and a worker
   // with no delegates: each turn says which tools it was handed and tries to
-  // file; the app tries to file on each conversation.
+  // file; the app tries to file on each conversation. A standard worker listing
+  // only delegates that take no task is refused when the tree registers, so the
+  // router is Alice's own, hired after it.
   if (o.legs.has("c"))
     await leg("c", async () => {
       const w = word();
       const c: Record<string, any> = { word: w };
+      const router = `router-${randomBytes(3).toString("hex")}`;
+      const hired = await alice.hire({
+        id: router,
+        flow: "coordinator",
+        description: "Hands each post on to its delegate.",
+        settings: { model: "scripted/judgment", routing: "judgment", delegates: ["desk.poster"] },
+      });
+      if (hired.output?.id !== router) throw new Error(`Alice's hire of a coordinator whose one delegate takes no task was refused: ${hired.error ?? hired.status}`);
       for (const [label, flowKind, worker] of [
-        ["router", "coordinator", "desk.router"],
+        ["router", "coordinator", router],
         ["solo", "agent", "crew.solo"],
       ] as const) {
         const conv = await alice.conversation(flowKind, worker);

@@ -28,6 +28,7 @@
 import { createHash } from "node:crypto";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance, JsonObject, ResourceConfig } from "@flow-state-dev/core/types";
+import { isProjectedResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import {
   ConcurrentModificationError,
@@ -43,11 +44,10 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import type { StoreRegistry } from "../stores/types";
 import type { PrincipalResolver } from "../transports/types";
 import { entryNotice, publishScopeChange } from "../bus/scope-changes";
-import { pinRejectsCaller } from "../context/instance-pin";
 import { parseResourceWriteState } from "./normalize-resource-state";
 import { ownerWriteRefusal } from "./owner-private";
+import { resourceContentWriter } from "./resource-content";
 import { countInstances } from "../context/resource-registry";
-import { isProjectedResourceCollection } from "./internal";
 import { WRITE_SESSION_PREFIX, isWriteSessionId } from "./write-session-id";
 import {
   addressCellId,
@@ -91,8 +91,6 @@ type RecordFields = {
   flowId?: string | null;
   sessionId?: string | null;
   id?: string;
-  userId?: string | null;
-  orgId?: string | null;
 };
 
 /**
@@ -121,15 +119,15 @@ export function writeRecordGovernor(
 ): { flow: FlowInstance | undefined } | undefined {
   if (!isWriteRecord(record)) return undefined;
   const sessionId = "sessionId" in record ? record.sessionId ?? undefined : record.id;
-  return { flow: writeSessionGoverningFlow(registry, hostResolver, sessionId, record) };
+  return { flow: writeSessionGoverningFlow(registry, hostResolver, sessionId) };
 }
 
 /**
  * What a write session is for. Every part is an address, not an identity.
  * `admittedBy` is the declaring instance that admitted a default write's
  * caller (`admitAddress`), recorded so the write's records answer to that
- * instance rather than to one recomputed later. A session made before it was
- * recorded has none, and its records fall back to the recomputation.
+ * instance rather than to one recomputed later. Only a default write carries
+ * it; a default write session id without one is no write session.
  */
 export type WriteTarget = { scope: AddressScope; key: string; writer: string; admittedBy?: string };
 
@@ -159,12 +157,14 @@ function writeTargetOf(sessionId: string): WriteTarget | undefined {
   const encoded = sessionId.slice(WRITE_SESSION_PREFIX.length).split(".")[0] ?? "";
   try {
     const parts = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as unknown;
-    // Three parts: a session made before the admitting instance was recorded.
+    // Three parts for a named writer; four for the default write flow, whose
+    // fourth names the instance that admitted the write.
     if (!Array.isArray(parts) || (parts.length !== 3 && parts.length !== 4) || !parts.every((part) => typeof part === "string")) {
       return undefined;
     }
     const [scope, key, writer, admittedBy] = parts as [string, string, string, string | undefined];
     if (scope !== "user" && scope !== "org") return undefined;
+    if ((writer === DEFAULT_WRITE_FLOW) !== (admittedBy !== undefined)) return undefined;
     return { scope, key, writer, ...(admittedBy !== undefined ? { admittedBy } : {}) };
   } catch {
     return undefined;
@@ -182,8 +182,7 @@ function writeTargetOf(sessionId: string): WriteTarget | undefined {
 function writeSessionGoverningFlow(
   registry: FlowRegistry,
   hostResolver: PrincipalResolver,
-  sessionId: string | undefined,
-  owner: { userId?: string | null; orgId?: string | null }
+  sessionId: string | undefined
 ): FlowInstance | undefined {
   if (sessionId === undefined) return undefined;
   const at = sessionId.indexOf(WRITE_SESSION_PREFIX);
@@ -197,13 +196,7 @@ function writeSessionGoverningFlow(
   }
   // The default write flow has no door of its own: its records answer to the
   // declaring instance that admitted the write, as recorded on the session.
-  // A session made before that was recorded falls back to the first declaring
-  // instance whose pin admits the record's owner (BP-030).
-  const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) =>
-    target.admittedBy !== undefined
-      ? flow.id === target.admittedBy
-      : !pinRejectsCaller(flow.ownerPin, { userId: owner.userId ?? "", orgId: owner.orgId ?? "" })
-  );
+  const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) => flow.id === target.admittedBy);
   return "refused" in address ? undefined : address.flow;
 }
 
@@ -350,9 +343,7 @@ function writeOperations(registry: FlowRegistry, host: BuiltInHost) {
       throw new ResourceWriteRefusedError("not_writable", "This write session is not the caller's.");
     }
     // The instance that admitted this caller governs, as on its records.
-    const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) =>
-      target.admittedBy !== undefined ? flow.id === target.admittedBy : !pinRejectsCaller(flow.ownerPin, { userId, orgId })
-    );
+    const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) => flow.id === target.admittedBy);
     if ("refused" in address) throw new ResourceWriteRefusedError("not_writable", address.refused.message);
     if (address.config.runBy !== "default") {
       throw new ResourceWriteRefusedError(
@@ -537,8 +528,13 @@ function createDefaultWriteFlow(options: { registry: FlowRegistry }): FlowInstan
       const current = await stores.resourceState.get(write.target.scope, write.cell, storageKey);
       const currentVersion = current?.version ?? 0;
       if (input.version !== currentVersion) throw stale(storageKey, currentVersion, input.version);
+      const content = { scopeType: write.target.scope, scopeId: write.cell, key: storageKey };
       // Nothing stored at the version read: already deleted, nothing to publish.
-      if (current === undefined) return { version: 0 };
+      // An earlier delete can have failed before the content, so that goes now.
+      if (current === undefined) {
+        await resourceContentWriter(stores).delete(content);
+        return { version: 0 };
+      }
       const canWrite = config.canWrite;
       if (canWrite !== undefined && !(await canWrite({ key: storageKey, prev: current.state, next: undefined, ...write.caller }))) {
         throw new ResourceWriteRefusedError("write_refused", `Entry "${storageKey}" refused this delete (canWrite).`);
@@ -547,9 +543,9 @@ function createDefaultWriteFlow(options: { registry: FlowRegistry }): FlowInstan
       sideChainSignalOf(ctx)?.throwIfAborted();
       const deleted = await stores.resourceState.delete(write.target.scope, write.cell, storageKey, input.version);
       if (!deleted.ok) throw raced(storageKey, deleted.conflict.currentVersion);
-      // The entry's content goes with it, as the resource routes' and a run's deletes do,
+      // The entry's content, text or a file, goes with it, as the resource routes' and a run's deletes do,
       // so a key created again starts with none.
-      await stores.content.delete(write.target.scope, write.cell, storageKey);
+      await resourceContentWriter(stores).delete(content);
       publish(write, entryNotice(config, storageKey, write.target.scope), ctx.request.identity.id);
       return { version: deleted.version };
     }

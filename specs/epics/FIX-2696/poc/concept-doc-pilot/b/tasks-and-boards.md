@@ -372,7 +372,7 @@ Counts are files that mention the term, by search, as of this doc's date.
 | Retired term | Say instead | Where it lives today | Files |
 | -- | -- | -- | -- |
 | Ledger | Task collection | `taskLedgers`, `taskLedgerResources`, `ledger.ts`, README and tests | 276 under `packages/` |
-| `taskToolReads` (a flow read) | The board view | `skills/task-tools-capability.ts`, `internal.ts`, `workforce/src/conversation-board/board.ts`, docs | 19 across the repo, 6 of them source or README |
+| `taskToolReads` (a flow read) | The board view | `skills/task-tools-mixin.ts`, `internal.ts`, `workforce/src/conversation-board/board.ts`, docs | 19 across the repo, 6 of them source or README |
 
 ## Decisions
 
@@ -389,9 +389,9 @@ Counts are files that mention the term, by search, as of this doc's date.
 
 | Target | Today |
 | -- | -- |
-| The board's rows are watched through one typed, keyed board view | `taskToolViews` already builds a keyed task-list view (`orchestration/src/skills/views/task-list-view.ts:54`) and is exported from `internal.ts`. `taskToolReads` still exists beside it (`skills/task-tools-capability.ts:2480`), and apps still build their own reads (`shift-manager/src/lib/reads.ts`) |
+| The board's rows are watched through one typed, keyed board view | `taskToolViews` already builds a keyed task-list view (`orchestration/src/skills/views/task-list-view.ts:54`) and is exported from `internal.ts`. `taskToolReads` still exists beside it (`skills/task-tools-mixin.ts:2480`), and apps still build their own reads (`shift-manager/src/lib/reads.ts`) |
 | A coding board view carries the harness, pull requests and review state | Not built. Lab adapters assemble it by hand (`harnessOf`, `boardOf`) |
-| One hook for board actions: cancel, steer, release, retry | The actions exist (`taskToolActions`, `skills/task-tools-capability.ts`, re-exported from `task-board/index.ts:246`). No client hook wraps them |
+| One hook for board actions: cancel, steer, release, retry | The actions exist (`taskToolActions`, `skills/task-tools-mixin.ts`, re-exported from `task-board/index.ts:246`). No client hook wraps them |
 | Kits install the flows that hold a board | No `defineKit` yet. A host builds the workforce installation and hires by hand (`workforce`'s `createWorkerInstallation`, `hireWorkforce`) |
 | The harness kit fills a slot with one coding worker flow | Each lab keeps its own coding flow copy |
 | Default claim order is first in, first out; priority is the other | Same in code (`task-board/shared.ts:27-38`). The glossary says `topological` (`apps/docs/docs/glossary.md:89`) |

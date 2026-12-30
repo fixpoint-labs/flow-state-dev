@@ -76,7 +76,7 @@ describe("a claim on a board that hands rows out", () => {
       expect(started).toEqual(["t1"]);
       const row = (await runtime.stores.resourceState.get("user", `${USER_ID}:~org:${DEFAULT_ORG_ID}`, `${LEDGER.id}/t1`))
         ?.state as Task | undefined;
-      expect(row?.status).toBe("in_progress");
+      expect(row?.status).toBe("running");
       const wake = await runtime.stores.wakes!.get({ sessionId: "filer", entry: "onTaskSettled" });
       expect(wake).not.toBeNull();
       expect(wake!.dueAt).toBeGreaterThanOrEqual(before + DEFAULT_LEASE_DURATION_MS - 1_000);

@@ -11,7 +11,7 @@ see stay the same, word for word.
 The pages that describe those places stay accurate as written:
 
 - `apps/docs/docs/workforce/documents-on-disk.md`, for Door A's four places and refusals.
-- `apps/docs/docs/workforce/capabilities-on-disk.md`, for Door B's modules beside the documents.
+- `apps/docs/docs/workforce/mixins-on-disk.md`, for Door B's modules beside the documents.
 - `packages/workforce/README.md`, for the loader and codegen entry points.
 
 Source file headers and doc comments are updated as part of the change (PLAN S6). They are

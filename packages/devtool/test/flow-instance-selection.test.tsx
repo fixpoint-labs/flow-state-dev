@@ -277,49 +277,19 @@ describe("flow instance selection", () => {
     });
   });
 
-  describe("singleton compatibility", () => {
-    it("accepts a kind-keyed hint written by an earlier panel, once validated", async () => {
-      // A singleton's id IS its kind, so there is exactly one possible owner and
-      // nothing is being guessed.
-      localStorage.setItem("fsd.devtool.activeSession.reports", "sess-legacy");
-      getSession.mockResolvedValue({
-        id: "sess-legacy",
-        flowKind: "reports",
-        userId: "u1",
-      });
+  describe("a kind-keyed hint", () => {
+    it("is not read, for a singleton or a collection member", async () => {
+      localStorage.setItem("fsd.devtool.activeSession.reports", "sess-old");
+      localStorage.setItem("fsd.devtool.activeSession.engineer", "sess-old");
       await mount();
 
       await act(async () => ctx.selectInstance("reports"));
       await settle();
-
-      expect(ctx.activeSessionId).toBe("sess-legacy");
-    });
-
-    it("does not offer a kind-keyed hint to a collection member", async () => {
-      // `engineer` names two copies. A session saved under the kind could belong
-      // to either, so it is offered to neither.
-      localStorage.setItem("fsd.devtool.activeSession.engineer", "sess-ambiguous");
-      await mount();
-
       await act(async () => ctx.selectInstance("engineer-a"));
       await settle();
 
       expect(getSession).not.toHaveBeenCalled();
       expect(ctx.activeSessionId).toBeNull();
-    });
-
-    it("drops a legacy hint the server says is gone", async () => {
-      localStorage.setItem("fsd.devtool.activeSession.reports", "sess-gone");
-      getSession.mockRejectedValue(
-        new ClientHttpError("gone", { status: 404, body: {} }),
-      );
-      await mount();
-
-      await act(async () => ctx.selectInstance("reports"));
-      await settle();
-
-      expect(ctx.activeSessionId).toBeNull();
-      expect(localStorage.getItem("fsd.devtool.activeSession.reports")).toBeNull();
     });
   });
 

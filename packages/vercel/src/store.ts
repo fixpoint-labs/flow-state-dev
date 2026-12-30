@@ -11,7 +11,7 @@
  *
  * It also backs the `bus` slot with the stores' Postgres bus. With no tail
  * pool it never listens, so it says it doesn't cross processes and open
- * session views keep their once-a-second read across the deployment's
+ * session views keep reading every 3 seconds across the deployment's
  * instances; its writes still send their notices.
  *
  * It also exposes a `scheduleIndex` backed by the same pool. No profile slot
@@ -25,9 +25,8 @@ import {
 } from "@flow-state-dev/store-postgres";
 import {
   createPostgresStores,
-  createPgPoolTx,
-  type PostgresStoreRegistry,
-  type QueryExecutor
+  poolExecutor,
+  type PostgresStoreRegistry
 } from "@flow-state-dev/store-postgres/host";
 import type { Pool, PoolConfig } from "pg";
 import { vercelPgPoolOptions } from "./pg";
@@ -53,6 +52,7 @@ export interface VercelPostgresStoresAdapter extends StoreAdapter {
 
 const NOOP_INDEX: ScheduleIndex = {
   async upsert() {},
+  async ensure() {},
   async claimDue() {
     return [];
   },
@@ -102,19 +102,7 @@ export function vercelPostgresStores(
 
     // Same-pool executor so the schedule index shares connections with the
     // stores rather than opening a second pool.
-    const executor: QueryExecutor = {
-      async query(text: string, values?: unknown[]) {
-        const result = await created.query(text, values);
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          rowCount: result.rowCount ?? 0
-        };
-      },
-      async beginTx() {
-        return createPgPoolTx(created);
-      }
-    };
-    realIndex = createPostgresScheduleIndex(executor);
+    realIndex = createPostgresScheduleIndex(poolExecutor(created));
 
     registry = await createPostgresStores({
       pool: created,
@@ -130,6 +118,7 @@ export function vercelPostgresStores(
 
   const scheduleIndex: ScheduleIndex = {
     upsert: (row: ScheduleIndexEntry) => (realIndex ?? NOOP_INDEX).upsert(row),
+    ensure: (entry: ScheduleIndexEntry) => (realIndex ?? NOOP_INDEX).ensure(entry),
     claimDue: (now: number, limit?: number) =>
       (realIndex ?? NOOP_INDEX).claimDue(now, limit),
     remove: (id: { cell: string; key: string }) =>

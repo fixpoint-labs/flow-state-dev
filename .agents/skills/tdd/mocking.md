@@ -15,7 +15,7 @@ Mock at **system boundaries** only. In FSD, that means a small list — and a de
 
 - **Other blocks.** A sequencer composing handler → generator → handler should run the real handlers and the real generator (with `mockGenerator` for the LLM call). Mocking an upstream block in a sequencer test makes the sequencer's composition logic untested.
 - **Store adapters.** Use the in-memory store (the canonical second adapter at the `StoreRegistry` seam). It is fast, deterministic, and exercises the real persistence contract. `@flow-state-dev/store-sqlite` is also fine if the test specifically needs persistence semantics.
-- **Capabilities.** They're FSD's primary unit of deep-module leverage — mocking a capability defeats the point.
+- **Mixins.** They're FSD's primary unit of deep-module leverage — mocking a mixin defeats the point.
 - **Patterns.** Same reasoning as blocks; run the real pattern factory.
 - **Item types, scopes, the streaming runtime.** These are the framework's contract surface; testing past them gives false confidence.
 - **`@flow-state-dev/testing`'s mock context itself.** It is already a test substitute; double-mocking it adds nothing.
@@ -47,7 +47,7 @@ const sendInvoiceTool = handlerBlock({
 });
 ```
 
-In FSD, the framework convention is to wire SDKs into a capability (`defineCapability({ tools: { stripe: stripeClient } })`) and let blocks consume them via `uses: [cap]` or `ctx.tools.stripe`. That keeps the production wiring and the test substitution at the same seam.
+In FSD, the framework convention is to wire SDKs into a mixin (`defineMixin({ tools: { stripe: stripeClient } })`) and let blocks consume them via `uses: [mixin]` or `ctx.tools.stripe`. That keeps the production wiring and the test substitution at the same seam.
 
 **2. Prefer one mock per operation over a single fetch wrapper.**
 
@@ -97,7 +97,7 @@ This is the difference between specs that read like behavioural specs (one overr
 A generator that uses a `chargeCustomer` tool block, which in turn calls Stripe:
 
 - **Mock:** the Stripe SDK (`ctx.tools.stripe.charges.create`) and the LLM (`mockGenerator`).
-- **Don't mock:** the tool block, the generator, the sequencer that wraps them, the capability that wires it all together.
+- **Don't mock:** the tool block, the generator, the sequencer that wraps them, the mixin that wires it all together.
 - **Assert on:** the items emitted (a `block_output` with the tool call, a `step_error` if the charge failed, a final `message` with the model's response), the state changes (a `state_change` recording the charge id under `session/lastCharge`), and the action's terminal output.
 
 The test exercises the **real composition**, with mocks only at the two genuine system boundaries.

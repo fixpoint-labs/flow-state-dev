@@ -1,5 +1,11 @@
 # Fact sheet: Runtime configuration (R-12, reference, `reference/runtime`)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Pass 1. Cites only: existing user docs (`apps/docs/**`, package READMEs), the exported surface and its doc
 comments, tests, `goals/`, and the examples under `examples/` and `labs/`. No spec was read. The rows other
 pages' depth passes moved here (the `→ R-12` rows in the `*.record.md` files) are checked in section 20; every
@@ -140,8 +146,8 @@ fields. `kit:56-70`, `:86-98`, `:104-239`, `:262-286`.
 | Field | Type | Default | What it does | Source |
 |---|---|---|---|---|
 | `detectInterruptedOnStartup` | `boolean` | `true` | Scan for requests a previous process abandoned, at start, and mark them `interrupted`. Turn it off on serverless where cold-start queries can contend with the first request. | `fst:252-257`; `cfs:904-943` |
-| `staleSweepIntervalMs` | `number` | `30000` | How often the stale-request sweeper runs. `0` (or a non-finite or negative number) disables it. The sweeper is built by the router, so it runs only in a process that asked for a router (`ready()` or `getRouter()`). | `fst:300-301`; `rc:278`; `ssw:84-98`; `fr:525-531`; `cfs:1080-1101` |
-| `staleSweepThresholdMs` | `number` | `60000` | A running request whose heartbeat is older than this is stale and is marked `interrupted`. A threshold under twice the sweeper's fixed registry heartbeat (`registryHeartbeatMs`, default 10000, so under 20000 ms) logs `stale-request sweeper threshold may be too low`. The sweeper does not read any flow's `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so only a process that built a router logs it. | `fst:302-303`; `rc:280`; `ssw:48-54`, `:87-111` |
+| `staleSweepIntervalMs` | `number` | `30000` | How often the stale-request sweeper runs. `0` (or a non-finite or negative number) disables it. The sweeper is built by the router, so it runs only in a process that asked for a router (`ready()` or `getRouter()`). | `fst:300-301`; `rc:278`; `ssw:85-99`; `fr:525-531`; `cfs:1080-1101` |
+| `staleSweepThresholdMs` | `number` | `60000` | A running request whose heartbeat is older than this is stale and is marked `interrupted`. A threshold under twice the sweeper's fixed registry heartbeat (the internal constant `REGISTRY_HEARTBEAT_MS`, 10000, so under 20000 ms) logs `stale-request sweeper threshold may be too low`. The sweeper does not read any flow's `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so only a process that built a router logs it. | `fst:302-303`; `rc:280`; `ssw:75`, `:100-113` |
 | `queuedGraceMs` | `number` | `600000` (10 min) | How long a request an external queue holds, unclaimed, may sit before a sweep treats it as lost. Queued requests have no heartbeat. Must be finite and non-negative: anything else throws at start. `0` reaps as soon as stale. | `fst:304-312`; `rc:300`, `:328-340` |
 | `maxChildSessionListLimit` | `number` | `100` | The largest `limit` the child-session listing route accepts. A positive safe integer; anything else throws at start. | `fst:327-336`; `rc:252-267` |
 | `publicReentrySources` | `readonly string[]` | none | Sources your own transports stamp, added to the sources allowed on `retry`, `continue` and `resume`. See 10. | `fst:314-325`; `pr:58-62`, `:108-138` |
@@ -211,8 +217,8 @@ and `TransportRouteCollisionError` are likewise not on a public entry [impl: `gr
 | `getRouter()`, `ready()` or `getRuntime()` after `dispose()` (`register()` and `unregister()` do not check and do not throw) | the call (thrown synchronously, not a rejected promise) | `FlowStateDisposedError` (`code` `flowstate_disposed_error`) | `FlowState.getRouter()/ready() called after dispose()` for `getRouter()` and `ready()`; `FlowState.getRuntime() called after dispose()` for `getRuntime()` | `cfs:944-950`, `:960-966`; **[run]** |
 
 Fields with **no** refusal: a negative or non-finite `dispatchDrainTimeoutMs` is read as `0` or the default 30000
-(`cfs:174-179`). A non-finite `staleSweepIntervalMs` disables its sweeper (`ssw:96-98`). A threshold under twice the
-heartbeat only logs a warning (`ssw:100-118`).
+(`cfs:174-179`). A non-finite `staleSweepIntervalMs` disables its sweeper (`ssw:94-96`). A threshold under twice the
+heartbeat only logs a warning (`ssw:100-113`).
 
 ## 4. The `FlowState` handle
 
@@ -395,7 +401,7 @@ handed to a job queue is never waited for here, and a side chain is waited on by
 | What a cancelled run's record ends as | `interrupted` (resumable): the drain aborts the run, and the run, seeing an abort it did not record as intentional, settles `interrupted`. The drain writes no terminal status of its own. | `cfs:727-756`; `ra:3070-3095`, `:3236-3262` |
 | Not waited on | queue work (`colocated` hands it to the queue; `enqueue-only` has no consumer here); side chains; work running in another process. | `fst:259-261`; `cfs:1313-1323` |
 | `fsdev run` with a config | stays up after the flow completes while in-process dispatched runs finish, bounded by the same option. | `cfs:607-676`; `fsd:commands/run.ts:274-285` (config path takes the app's runtime); the stay-up behaviour is the drain itself [impl] |
-| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a capability that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
+| `fsdev run` with **no** config | has no request host, so a dispatching block cannot dispatch. **Carried corrected:** the error is `NoDispatchSeamError` (`code: "no-dispatch-seam"`) from `dispatchThroughSeam`, not `NoRequestHostError`; `NoRequestHostError` (`code: "no-request-host"`) is what `requireRequestHost(ctx)` throws for a mixin that needs the host. [impl; not run] | `packages/core/src/types/dispatch.ts:553-564`, `:691-698`; `rh:684-725`; `commands/run.ts:342`; `packages/engine/src/context/createExecutionContext.ts:1190-1196`, `:4175-4179` |
 
 ### 7.4 Hot reload and signals
 
@@ -592,7 +598,7 @@ A host takes the handle (or the router) and answers HTTP. The router speaks Web 
 | Portable app | `createServerApp(app, options)` from `@flow-state-dev/node/app` | same | `createServerApp` returns a `ServerApp` `{ app, tryDedicatedRoute, dispose }`; the Hono app is its `.app` property, and `.app.fetch` is the Web Fetch handler (Bun: `export default createServerApp(...).app`; Deno: `Deno.serve(createServerApp(...).app.fetch)`). Corrected in pass 8 (`node/src/app.ts:48-52`, `:211-222`). Serves no static files and does not import `@hono/node-server`. Resolves the router at construction. | `nap:1-14`, `:92-125` |
 | AWS Lambda | `createLambdaHandler(app, { allowUnauthenticated?, basePath?, healthPath?, servesPush? })` from `@flow-state-dev/node/aws-lambda` | same | Wraps the portable app with Hono's `streamHandle`. Configure the Function URL with `invokeMode: RESPONSE_STREAM` so SSE streams. Serves the same routes and `/healthz`. Runs the network authentication guard on every request. | `nlam:1-59` |
 | Next.js | `createNextHandler(flowstate, { allowUnauthenticated? })` from `@flow-state-dev/next`; returns `{ GET, POST, PATCH, DELETE }` | the `FlowState` handle, not `getRouter()` | Needs Next.js 15 (async `params`; peer `next >=15.0.0`). Resolves the router on the first request. No Vercel header shaping. | `nx:1-60`; `packages/next/package.json:58-60` |
-| Vercel + Next.js | `createVercelNextHandler(flowstate, options?)` from `@flow-state-dev/vercel/next` | the `FlowState` handle | Adds `cache-control: no-cache, no-transform` and `x-accel-buffering: no` to every SSE response it wraps. Options: `allowUnauthenticated`, `onAbort(req)`, `waitUntil`. On Vercel it declares the router's disk ephemeral, so attachment uploads to a blob store that keeps bytes on the host are refused by name. | `vn:18-22`; `vh:17-50`, `:92-137`; `vt:22-42` |
+| Vercel + Next.js | `createVercelNextHandler(flowstate, options?)` from `@flow-state-dev/vercel/next` | the `FlowState` handle | Options: `allowUnauthenticated`. On Vercel it declares the router's disk ephemeral, so attachment uploads to a blob store that keeps bytes on the host are refused by name. | `vn:18-22`; `vh:17-50`, `:92-137`; `vt:22-42` |
 | Vercel, low level | `createVercelHandler(app, options?)`, `createVercelBareHandler(app, options?)` from `@flow-state-dev/vercel` | a router or `() => router \| Promise<router>` | `createVercelBareHandler` exports `{ GET, POST }` only, for the zero-segment `/api/flows` path. | `vh:111-176`; `vt:18-20` |
 | In process | `createInProcessFetch(app, { basePath? })` from `@flow-state-dev/engine` | `FlowState` or `FlowApiRouter` | See 17. | `ipf:18-143` |
 
@@ -628,7 +634,7 @@ Next.js mounting:
 | `basePath` | `"/api/flows"` | API mount prefix. Avoid `:` and `*` (Hono pattern syntax). A path outside it is `404 { error: "Not found" }`, except a transport adapter's dedicated routes registered outside it (such as MCP). | `nsv:57`; `nap:28-34`, `:188-208` |
 | `healthPath` | `"/healthz"` | `200 { status: "ok" }` once the router is ready, `503 { status: "initializing" }` before, `500 { status: "error", message }` on a permanent init failure. A loopback or opted-out bind listens at once, so a PaaS health check passes during a cold start; a network bind awaits the authentication guard (and so store init) before listening. The framework has no `/health` route; the Next.js and Vercel handlers serve no health route. | `nsv:59`, `:180-186`; `nap:129-138` |
 | `staticDir` | none | Serve files from this folder for non-API `GET`s, with an `index.html` SPA fallback (the DevTool UI). A real file is served before the router is ready. GET-only (HEAD answers via Hono). | `nsv:61`, `:225-262` |
-| `devtoolConfig` | none | Written into served HTML as `window.__FSD_DEVTOOL_CONFIG__`, **loopback host only**; on a non-loopback host it is ignored with a stderr warning. Set by `fsdev dev` from the config's `devtool`. | `nsv:63-69`, `:231-241`; `npg:36-52` |
+| `devtoolConfig` | none | Written into served HTML as `window.__FSD_DEVTOOL_CONFIG__`. `bearerToken` on a **loopback host only**; on a non-loopback host the page gets `userId` alone, and only with `signIn`. What is left out is ignored with a stderr warning. Set by `fsdev dev` and an app kit's `start` from the config's `devtool`. | `nsv:63-69`, `:231-241`; `npg:36-52` |
 | `pageMeta`, `pageScript`, `pageHandler` | none | Extra `<meta>` tags and an inline script written into every HTML page from `staticDir`, on any host (not for secrets); a Connect-style handler for non-API `GET`s tried after a real file and a dedicated route, before the SPA fallback. | `nsv:70-92`; `npg:1-61` |
 | `shutdownGraceMs` | `10000` | After `SIGTERM`/`SIGINT` (or `close()`): stop accepting, drain in-flight requests, force-close connections (open SSE streams) after this window, then dispose the router and the `FlowState`. What is left of the grace bounds the wait for requests due wakes started. | `nsv:93-94`, `:146`, `:273-299` |
 | `handleSignals` | `true` | Install `SIGTERM`/`SIGINT` handlers that call `close()`; installed only once the bind succeeds. `false` when the caller drives `handle.close()`. | `nsv:95-100`, `:327-335` |
@@ -653,13 +659,9 @@ set; on a non-loopback host it forces the first two to `0`. `fsd:commands/dev.ts
 
 The framework reads no proxy setting. What it sets:
 
-- The live stream a `POST` returns (action, resume, answer, continue): `cache-control: no-cache, no-transform` and
-  `x-accel-buffering: no`. `packages/engine/src/routes/action-routes.ts:339-340`; `resume-routes.ts:255-256`;
-  `recovery-routes.ts:284-285`; `answer-routes.ts:163`.
-- The plain `GET` streams: `cache-control: no-cache` and `connection: keep-alive`, no `x-accel-buffering`.
-  `packages/engine/src/routes/route-utils.ts:39-43`.
-- The Vercel adapter adds `no-cache, no-transform` and `x-accel-buffering: no` to every SSE response it wraps.
-  `vh:23-31`, `:78-87`.
+- Every SSE response, the live stream a `POST` returns (action, resume, answer, continue) and the `GET` streams alike:
+  `cache-control: no-cache, no-transform`, `x-accel-buffering: no` and `connection: keep-alive`.
+  `packages/engine/src/routes/route-utils.ts` (`SSE_HEADERS`).
 - SSE pings (`: ping`) every `defaultSseHeartbeatMs` (15 s) or the flow's `request.sseHeartbeatMs` keep a connection from
   looking idle. 2.5.
 
@@ -805,7 +807,7 @@ part was wrong and the corrected text is the one to carry; "dropped" is named wi
 | 12 | `waitDeadlines` fields, `0 < minMs <= defaultMs <= maxMs`, throws at start, host that can hold a wait | Carried | 11.3 |
 | 13 | `chat.default` and `devtool`, types, which command reads each | Carried | 2.9 |
 | 14 | What a loaded `FlowState` supplies vs what the CLI adds | Carried | 16 |
-| 15 | Proxy settings for streams | Carried as a short section | 14. The guide's `add_header X-Accel-Buffering` and its explanation are **dropped** (the framework sets the header itself on the upstream `POST` streams; `proxy_buffering off` covers the `GET` streams) |
+| 15 | Proxy settings for streams | Carried as a short section | 14. The guide's `add_header X-Accel-Buffering` and its explanation are **dropped** (the framework sets the header itself on every SSE response) |
 | 16 | Hosts: package and entry, port and bind defaults, `staticDir`, Lambda invoke mode, Next.js 15, `shutdownGraceMs`, in-process failures | Carried | 13, 13.1, 17.1 |
 | 17 | Next.js mounting: `[[...path]]` vs `[...path]` plus sibling, adapter precedence, `TransportRouteCollisionError`; `baseUrl` and `apiPath` rules | Carried, `baseUrl` half dropped | 13. The client's `baseUrl` (origin, or `""` for the page's own origin; required without a `fetcher`) and `apiPath` (default `/api/flows`; set to the server's mount, such as `serve()`'s `basePath`) are R-14's options (`packages/client/src/client.ts:55-73`); R-12 keeps one line: match `apiPath` to the mount |
 | 18 | Flow registry: one instance per id, duplicate refused | Carried | 3 |

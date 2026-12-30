@@ -16,13 +16,12 @@ apps/docs/.api-reference
 .codex/
 .zenflow/
 /todos/*
-**/.fsdev/**
+**/.flow-state/data/**
 docs/superpowers/*
 
 .mcp.json
 .claude/specs/*
 packages/devtool/dist-client/*
-packages/shift-manager/dist-client/*
 .claude/**/_drafts/*
 .claude/worktrees/
 # Orchestration working memory — session-only, never commit (fleet board, handle caches)
@@ -51,7 +50,7 @@ graphify-out/*
 .pi/fabric
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
-graft/
+/graft/
 .omp/
 
 # Playwright writes its last-run state here on every run.
@@ -64,6 +63,13 @@ packages/*/src/**/*.js.map
 packages/*/src/**/*.d.ts
 packages/*/src/**/*.d.ts.map
 !packages/tools/src/bash/adapters/vendor.d.ts
+# Hand-written ambient declarations the Workstation package build reads (its built-in fills' host libraries).
+!packages/workstation/src/sidebar-fills/host-library.d.ts
+!packages/workstation/src/coder-fills/host-library.d.ts
 
 # Page-loop pass 4 type-check scratch folders
-apps/kitchen-sink/.docs-tc-*/
+apps/testbed/.docs-tc-*/
+apps/testbed/graft/
+labs/teammates
+.flow-state/plugins/
+.flow-state/plugins-backup/

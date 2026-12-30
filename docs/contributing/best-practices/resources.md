@@ -25,8 +25,8 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
 - Rule:
   - Every `defineResource()` call and resource-factory invocation lives in a dedicated resource leaf module — a `*-resource.ts` file, or a shared `resources.ts` when several refs share one home.
   - That module imports only from `@flow-state-dev/core`, `@flow-state-dev/patterns`, `zod`, and other leaf utilities. **Never** from logic files (generators, sequencers, round-robin instances, writers).
-  - Capabilities and cross-agent consumers import resource refs from the resource module, not from logic files that re-export them.
-- Why: Resources are pure data — keeping refs in leaf modules prevents capability ↔ generator ↔ resource import cycles that break at first use.
+  - Mixins and cross-agent consumers import resource refs from the resource module, not from logic files that re-export them.
+- Why: Resources are pure data — keeping refs in leaf modules prevents mixin ↔ generator ↔ resource import cycles that break at first use.
 
 ### BP-020: Live mode never silently falls back to fixture data
 
@@ -51,7 +51,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Opt into `cacheable` only for a deterministic read of state that won't move underneath the run, or an expensive idempotent computation whose inputs fully determine its output.
   - Do **not** cache: state-mutating tools (a cached "write succeeded" lies on the second call); time/randomness/external-mutation–dependent reads not captured in the inputs (use a short `ttl` only when staleness has bounded blast radius); tools whose observable side effect on the transcript is the point.
   - Default `scope: "run"`. `"request"` when sibling boards in one request benefit; `"session"` only with a concrete reason.
-  - Pair with a `cacheIf` guard when the same input legitimately yields both cacheable and non-cacheable results (cache only the stable one). Cache is the cost channel; `flowPolicy` (the ledger) is the information-sharing channel — don't conflate them.
+  - Don't cache a tool whose same input legitimately yields both a stable result and a transient one: every successful result is stored. Cache is the cost channel; `flowPolicy` (the ledger) is the information-sharing channel — don't conflate them.
 - Why: A cached mutating or time-sensitive call fails silently on the second hit — caching is a per-tool correctness decision, not a blanket cost optimization.
 
 ### BP-023: Resource state schemas use `.nullable().default(null)` so callers can pass partials

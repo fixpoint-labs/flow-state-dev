@@ -8,15 +8,16 @@
 
 /**
  * The task entry every worker flow takes tasks through. **Pinned**: a list's
- * fallback hands over to it, and so does the wake.
+ * fallback hands over to it, and so does the wake. A flow built by
+ * `workerFlow` declares it as its `onTaskReceived` entry point.
  */
-export const WORKER_TASK_ENTRY = "work";
+export const WORKER_TASK_ENTRY = "onTaskReceived";
 
 // FIX-1842.
 /**
  * The mark on a task-ledger binding that takes a conversation's tasks: the
- * `from` of each `work` entry `workerTaskEntry` builds, and nothing else. A
- * `work` entry gated by another binding (a feature board's door, say) refuses
+ * `from` of each task entry `workerTaskEntry` builds, and nothing else. A
+ * task entry gated by another binding (a feature board's door, say) refuses
  * every conversation task at its claim gate, where nothing can record the
  * refusal on the conversation's row, so the delegate check asks
  * for this mark instead of whether the entry exists. A registered symbol, so
@@ -31,7 +32,7 @@ export function markConversationTaskDoor<T extends object>(binding: T): T {
 }
 
 /**
- * Whether a worker flow's `work` task entry takes a conversation's tasks:
+ * Whether a worker flow's task entry takes a conversation's tasks:
  * it is declared, and its `from` is a binding {@link markConversationTaskDoor}
  * marked.
  */
@@ -43,7 +44,7 @@ export function takesConversationTasks(flow: unknown): boolean {
 }
 
 // FIX-2894.
-/** The mark on a `work` entry's `from` holding the flow's task-input declaration. */
+/** The mark on a task entry's `from` holding the flow's task-input declaration. */
 const TASK_INPUT_DECLARATION = Symbol.for("@flow-state-dev/workforce/task-input-declaration");
 
 /** Mark `binding` with the declaration of what its flow's tasks take. Returns it. */
@@ -52,7 +53,7 @@ export function markTaskInput<T extends object>(binding: T, declaration: unknown
   return binding;
 }
 
-/** The mark on a `work` entry's `from` holding the entry's name, for a refusal to name it. */
+/** The mark on a task entry's `from` holding the entry's name, for a refusal to name it. */
 const TASK_ENTRY_NAME = Symbol.for("@flow-state-dev/workforce/task-entry-name");
 
 /** Mark `binding` with the name its `workerTaskEntry` was given. Returns it. */
@@ -67,14 +68,14 @@ export function taskEntryNameOf(door: object): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
-/** The `from` of a worker flow's `work` entry, when it takes a conversation's tasks. */
+/** The `from` of a worker flow's task entry, when it takes a conversation's tasks. */
 export function conversationTaskDoorOf(flow: unknown): object | undefined {
   if (!takesConversationTasks(flow)) return undefined;
   return (flow as { task: { actions: Record<string, { from: object }> } }).task.actions[WORKER_TASK_ENTRY]!.from;
 }
 
 /**
- * The declaration of what a worker flow's tasks take, read off its `work`
+ * The declaration of what a worker flow's tasks take, read off its task
  * entry as {@link takesConversationTasks} reads the entry's mark: `undefined`
  * for a flow that declares none, whose tasks take any object.
  */

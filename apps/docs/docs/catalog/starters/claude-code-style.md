@@ -27,56 +27,69 @@ A *Coder* chip beside Send picks who makes a code change: Auto (Claude Code), Pl
 pnpm --filter @flow-state-dev/claude-code-style dev
 ```
 
-Open the address it prints as `App:`. The model runs through the AI Gateway, so the host needs `AI_GATEWAY_API_KEY`, and each coder needs its own sign-in. State is stored in SQLite files under the data folder, and the app serves one user with no sign-in. Every `CLAUDE_CODE_STYLE_*` setting is optional and is read in the app's `fsdev.config.mts`; the [Environment reference](../../reference/environment.md) lists the keys the model and each coder read.
+Open the address it prints as `App:`. The model runs through the AI Gateway, so the host needs `AI_GATEWAY_API_KEY`, and each coder needs its own sign-in. State is stored in SQLite files under the data folder, `.flow-state/data/claude-code-style/` at the repository root unless `CLAUDE_CODE_STYLE_DATA` names another, and the app serves one user with no sign-in. Every `CLAUDE_CODE_STYLE_*` setting is optional and is read in the app's `fsdev.config.mts`; the [Environment reference](../../reference/environment.md) lists the keys the model and each coder read.
 
 ## Where a coding run makes its changes
 
 In a git worktree of the project's repository, on a branch of its own. The branch is in your repository, so you can find it, and your checked-out branch and files do not change. A repository not listed in `CLAUDE_CODE_STYLE_REPOSITORIES` is cloned under the data folder instead.
 
-The repository has to be a `file://` address whose committed `.gitignore` ignores `.fsdev/`, and the project picker checks both before it creates the project. What counts as a finished run, and when a coding task waits for your review, are in the [Harness runs reference](../../reference/harness-runs.md).
+The repository has to be a `file://` address, and the project picker checks that a run could use it before it creates the project. A repository that tracks a run's files under `.flow-state/data/harness-manager/`, or whose `.gitignore` un-ignores that folder, is refused. You add no `.gitignore` line. What counts as a finished run, and when a coding task waits for your review, are in the [Harness runs reference](../../reference/harness-runs.md).
 
 ## What it installs
 
-<Figure svg={Installs} caption="Three kits, with coders filling the harness slot" description={"A large box for the app claude-code-style holds four things. On the left, a kit called workforce, which provides the desk team's workers and the agent flow. In the middle, a kit called harnesses, which provides the coder flow and a readiness view, and carries a highlighted row, slot: harnesses, where coders plug in. On the right, three boxes stacked: claudeCode with plan true, a kit that fills the slot itself, then codexHarness and cursorHarness, values put in by fill. An arrow from each of the three runs to the harnesses kit, meaning it fills a slot."} />
+<Figure svg={Installs} caption="Two kits, with coders filling the harness slot" description={"A large box for the app claude-code-style holds four things. On the left, a kit called workforce, which provides the desk team's workers and the agent flow. In the middle, a kit called harnesses, which provides the coder flow and a readiness view, and carries a highlighted row, slot: harnesses, where coders plug in. On the right, three boxes stacked: claudeCodeHarness, put in twice, once with plan true, then codexHarness and cursorHarness. Each is a value put in by fill. An arrow from each of the three runs to the harnesses kit, meaning it fills a slot."} />
 
-A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is three kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
+A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is two kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claudeCode } from "@flow-state-dev/claude-code";
+import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { cursorHarness } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { projectWorkspace } from "@flow-state-dev/workforce";
-import { localWorkspaceHost } from "@flow-state-dev/workspace";
+import { localWorkspaceHost, sessionRepositorySource } from "@flow-state-dev/workspace";
+import { z } from "zod";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
+const repositories = ["/home/you/code/shop"];
 const workspace = localWorkspaceHost({
-  root: ".fsdev/runs",
+  root: ".flow-state/data/app/runs",
   remotes: { allow: ["file"] },
-  localRepositories: ["/home/you/code/shop"],
-  source: projectWorkspace(),
+  localRepositories: repositories,
+  source: sessionRepositorySource({ field: "repository", repositories }),
 });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({
-      directory: fileURLToPath(new URL("./workforce", import.meta.url)),
       agent: { model: "openai/gpt-6-luna" },
     }),
-    harnesses({ workspace, project: true, logReadiness: true }),
-    claudeCode({ plan: true }),
+    harnesses({ workspace, logReadiness: true }),
   ],
-  fill: { [harnesses.slots.harnesses]: [codexHarness(), cursorHarness()] },
-  stores: { default: { primary: sqliteStores({ filename: ".fsdev/lab.db" }) } },
+  fill: {
+    [workforce.slots.sessionFields]: { repository: { schema: z.string().min(1), written: "open" } },
+    [harnesses.slots.harnesses]: [
+      claudeCodeHarness(),
+      claudeCodeHarness({ plan: true }),
+      codexHarness({ access: "contained" }),
+      cursorHarness(),
+    ],
+  },
+  stores: { default: { primary: sqliteStores({ filename: ".flow-state/data/app/lab.db" }) } },
   durable: true,
   resolvePrincipal: () => ({ userId: "u_lab", orgId: "shop" }),
 });
 ```
 
-`workforce` reads the workers from the `workforce/` folder. `harnesses` adds the `coder` flow, the one flow every coding worker runs on. `claudeCode` is a kit that fills the harness slot itself. Codex is not a kit: `codexHarness()` returns a plain value, and the app puts it in `fill`. `source: projectWorkspace()` says each run's files come from the project the task belongs to. The [Harness runs reference](../../reference/harness-runs.md) lists what the kit adds and how each agent fills the slot.
+`workforce` reads the workers from the `workforce/` folder. `harnesses` adds the `coder` flow, the one flow every coding worker runs on. The coding agents are not kits: `claudeCodeHarness()`, `codexHarness()` and `cursorHarness()` each return a plain value, and `fill` puts them in the kit's `harnesses` slot. Claude Code is there twice. `claudeCodeHarness({ plan: true })` is a second harness, `claude-code-plan`, whose runs read and answer with a plan. `access: "contained"` keeps a Codex run's writes inside its checkout.
+
+The other `fill` entry declares a session field, `repository`. The server writes it once, when a session opens on a project, and `sessionRepositorySource` reads it, so each run works in its session's repository. The [Harness runs reference](../../reference/harness-runs.md) lists what the kit adds and how each agent fills the slot, and the [Workforce reference](../../reference/workforce.md#session-fields) covers session fields.
 
 A worker that names a harness nobody filled is refused when the app starts; the [Kits reference](../../reference/kits.md) shows the error. A harness this machine cannot run fails the task at once and says why, and the task never moves to another harness. The [Harness runs reference](../../reference/harness-runs.md) covers the environment a run starts with.
 
@@ -120,4 +133,4 @@ The [Harness runs reference](../../reference/harness-runs.md) has the detail on 
 
 - [Coding harnesses](../../concepts/coding-harnesses.md): what a harness is and what the `coder` flow does with one.
 - [Harnesses](../harnesses/index.md): the kit's options, and the other agents it fills.
-- [Kits and slots](../../concepts/kits-and-slots.md): how `fill` and `claudeCode` meet in a slot.
+- [Kits and slots](../../concepts/kits-and-slots.md): how `fill` puts a value such as `claudeCodeHarness()` in a slot.

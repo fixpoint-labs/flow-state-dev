@@ -17,9 +17,9 @@
 **Model:** n/a (model-free: no generator or evaluator is on this path, and (h) asserts it)
 **Run:** `pnpm tsx goals/webhook-routing/a-pr-task-hears-its-pr-from-github/run.mts`
 **Controls:**
-- `GOAL_CONTROL=session-id` routes GitHub through today's binding with `sessionId: pr-<n>`. Must FAIL **(a)**: the task hears nothing. (c) fails with it (`pr-412` is a session made from an event), and every leg that reads a delivery.
-- `GOAL_CONTROL=version-from-delivery` versions each object by the delivery's arrival. Must FAIL **(d)** and **(g)**; (a) with them (every redelivery is a new message).
-- `GOAL_CONTROL=subscribe-at-turn-end` subscribes when the turn ends, not when the record is written. Must FAIL **(b)**, and (a) with it (the check is missing).
+- `GOAL_CONTROL=session-id` routes GitHub through today's binding with `sessionId: pr-<n>`. Must FAIL `a:set`: the task hears nothing. `c:sessions` fails with it (`pr-412` is a session made from an event), and every leg that reads a delivery (`b:heard`, `e:status`, `e:copies`, `f:ended`, `g:both`, `g:watcher`).
+- `GOAL_CONTROL=version-from-delivery` versions each object by the delivery's arrival. Must FAIL `d:redelivery` and `g:version`; `a:set` with them (every redelivery is a new message), and the legs that read a message by its version (`b:heard`, `e:copies`, `g:both`, `g:watcher`).
+- `GOAL_CONTROL=subscribe-at-turn-end` subscribes when the turn ends, not when the record is written. Must FAIL `b:heard`, and `a:set` with it (the check is missing).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

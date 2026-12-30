@@ -27,7 +27,6 @@ function buildRouter(adapter = createMcpTransportAdapter()) {
   registry.register(
     defineFlow({
       kind: "billing",
-      requireUser: false,
       authentication: {
         requireUser: false,
         resolvePrincipal: () => ({ userId: "mcp-test", orgId: "org_mcp" })

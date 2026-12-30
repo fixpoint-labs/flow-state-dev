@@ -18,6 +18,9 @@
 /** The internal context type: the public `BlockContext` plus the runtime's wiring. */
 export type { InternalBlockContext } from "../types/block";
 
+/** The running session's identity, or `undefined` in a context that runs with none. */
+export { runningSessionOf } from "../helpers/running-session";
+
 // FIX-999.
 /**
  * The request host: how a framework package reaches facilities only
@@ -86,14 +89,20 @@ export { ATTACHMENT_SEAM } from "../types/attachment-seam";
 export type { AttachmentSeam } from "../types/attachment-seam";
 
 // FIX-2522.
-/** The user attachment seam: copies of a turn's files kept in the person's own scope. */
+/** The user attachment seam: copies of a turn's files, and new files a block made, kept in the user's own scope. */
 export {
   USER_ATTACHMENT_SEAM,
   UserAttachmentsUnavailableError,
   discardAttachmentsForUser,
   keepAttachmentsForUser,
+  keepBytesForUser,
 } from "../types/user-attachment-seam";
-export type { UserAttachmentSeam } from "../types/user-attachment-seam";
+export type { NewUserFile, UserAttachmentSeam } from "../types/user-attachment-seam";
+
+// FIX-367.
+/** The resource file seam: what file a resource's content is, without its bytes. */
+export { RESOURCE_FILE_SEAM, resourceFileInfo } from "../types/resource-file-seam";
+export type { ResourceFileInfo } from "../types/resource-file-seam";
 
 /** The dispatch seam: the runtime's dispatch operation, under a symbol slot. */
 export { DISPATCH_SEAM, NoDispatchSeamError, dispatchThroughSeam } from "../types/dispatch";
@@ -109,10 +118,12 @@ export {
   onRequestEnded,
   readRequestSpend,
   readRequestTotalSpend,
+  requestSpendByAccount,
   requestSpendSources,
 } from "../types/request-end";
 export type {
   BackgroundFailure,
+  RequestAccountSpend,
   RequestEndHook,
   RequestEndHookOptions,
   RequestEndSeam,
@@ -121,9 +132,14 @@ export type {
   RequestEnding,
   RequestSpend,
   RequestSpendSeam,
+  RequestSpendAccountSource,
   RequestSpendSource,
   SessionRequestEndHook,
 } from "../types/request-end";
+
+// FIX-3430.
+/** The last four characters of a key, the only part of one ever kept. */
+export { keyEnding } from "../models/model-account";
 
 // FIX-2129.
 /** How the running request resumed: read where a resumed request is admitted. */
@@ -135,7 +151,6 @@ export { BOARD_NOTICE_SEAM, BOARD_READ_SEAM, publishBoardChange, publishBoardIns
 export type { BoardChange, BoardInsert, BoardNoticeSeam, BoardRead, BoardReadSeam } from "../types/board-notice";
 
 /** The request's side-chain pool: detached work a request drains before it ends. */
-export { getRequestSideChainPool } from "../execution/request-side-chain-pool";
 export type {
   RequestSideChainPool,
   RequestSideChainPoolDrainAllOptions,
@@ -174,6 +189,9 @@ export { walkBlockGraph } from "../helpers/block-graph";
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
 export { cacheTokensOf } from "../helpers/cache-tokens";
+export { runRecordingModelResult } from "../blocks/internal/record-model-result";
+/** The in-memory tool-result cache store a task board binds for its run. */
+export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
 /** A once-per-process warning that, unlike `warnOnceDev`, still prints in production. */
 export { warnOnce } from "../helpers/deprecation";
@@ -199,6 +217,14 @@ export {
 // FIX-742.
 /** Block-level rescue, for the engine's top-level `executeBlock` on a bare action-root block. */
 export { runRescue } from "../blocks/sequencer";
+/** Hooks: the engine's list runner dispatches a lifecycle point's fills as children, and reads a flow's resolved fills. */
+export { executeBlock as executeChildBlock, joinSideChainPool, sideChainTaskCtx } from "../blocks/sequencer";
+export { hookIdentityOf, type HookFills } from "../hooks/resolve";
+/** The message a hook block's failed fill writes on the request's logger. */
+export { HOOK_FILL_FAILED } from "../blocks/hook-block";
+/** A hook block a collection carries, raised by the package that defines the collection. */
+export { raiseCarriedHook } from "../blocks/hook-block";
+export type { HookDeclaration } from "../hooks/define-hook";
 export { normalizeReactiveBinding } from "../types/resource-change";
 export type { ReactiveBindingKind } from "../types/resource-change";
 export { SLASH_COMMAND_PATTERN } from "../helpers/slash-command";
@@ -209,6 +235,8 @@ export { serializeError } from "../errors/serialize-error";
 export { isTraceObservabilityEnabled } from "../helpers/trace-observability";
 // FIX-2894: a delegate's task input, as `listDelegates` shows it to a model.
 export { inlinedJsonSchema } from "../helpers/inlined-json-schema";
+/** Hold every generator to one model, for `fsdev --model` and the benchmark. */
+export { forceModelResolver } from "../models/force-model-resolver";
 
 /**
  * The change-notice and push-delivery wire the engine and the node host serve,
@@ -226,3 +254,59 @@ export type { ChangeKind, PushCapability, PushMintAnswer, PushServerFrame, Topic
  * more than one source before `defineFlow` sees them.
  */
 export { mergeDeclaredResources } from "../blocks/internal/build-block";
+/** A kit's hook fills: the session-config slot they ride into a flow, and a hooks slot's key codec. */
+export { SESSION_HOOK_FILLS } from "../hooks/kit-fills";
+export type { SessionHookFills } from "../hooks/kit-fills";
+export { parseHookSlotKey } from "../kit/define-kit";
+export {
+  REQUEST_STARTED,
+  REQUEST_FINISHED,
+  ACTION_ERRORED,
+  BLOCK_COMPLETED,
+  BLOCK_ERRORED
+} from "../hooks/lifecycle";
+
+/**
+ * Split a `uses` list so each preset of a fill-carrying mixin lands on
+ * one block: its hooks presets on the block that declares the point, its
+ * generator surface on the generator.
+ */
+export { splitHookMixins } from "../mixin/split";
+/**
+ * The two answer points, for the packages that declare or fill them (Workforce
+ * declares them on `agent-run`, memory's `capture` preset fills
+ * `answerCompleted`). An app's own sequencer declares one from
+ * `@flow-state-dev/core/hooks`.
+ */
+export { answerStarted, answerCompleted } from "../hooks/points";
+/** Whether a mixin preset carries fills: `hooks` set, with at least one point. */
+export { presetFills } from "../mixin/merge";
+export type { SplitHookMixins } from "../mixin/split";
+
+// FIX-2174.
+/**
+ * The one recognizer of a provider's context-overflow message: the generator
+ * raises `ContextLengthError` from it at the model call, and the engine's
+ * provider-error classifier reports the same class through the same function.
+ * The pattern is exported for the goal check that grades a real overflow.
+ */
+export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";
+
+// FIX-861.
+/**
+ * The one recognizer of a model call that passed a limit on it (`timeout` on a
+ * generator): the AI SDK adapter names the limit from it, the fallback list
+ * moves past a model that sent nothing with it, and the engine's
+ * provider-error classifier gives the turn `timeout_error` through it.
+ */
+export { describeModelStall, modelStallOf } from "../errors/model-stall";
+export type { ModelStall, ModelStallLimit } from "../errors/model-stall";
+/**
+ * A cut-off answer (a streamed call that finished `interrupted`): the AI SDK
+ * adapter raises it, and the engine's provider-error classifier gives the turn
+ * `provider_unavailable_error` through it.
+ */
+export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
+
+/** What a failed model call says is out: the account, the model on it, or the model for the moment. */
+export { moveOnFor } from "../models/move-on";

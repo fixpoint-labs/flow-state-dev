@@ -1,7 +1,6 @@
-// FIX-658; FIX-480.
 /**
  * Per-task item attribution — the substrate's view of "which items did worker
- * X emit while it held task T?". Promoted from the kitchen-sink renderer
+ * X emit while it held task T?". Promoted from the testbed renderer
  * and delegated to the single shared algorithm in
  * `@flow-state-dev/core/items` so the substrate (`task.items()`) and the UI
  * (`<TaskPlan />`) return identical answers.
@@ -15,12 +14,12 @@
  * worker's output; the canonical list and the rule behind it live with the
  * algorithm, in `@flow-state-dev/core/items`.
  *
- * These wrappers keep their original names and signatures (consumed by
+ * This wrapper keeps its original name and signature (consumed by
  * `collection/internal.ts`, the supervisor synthesizer, and the UI); only the
- * mechanism behind them changed.
+ * mechanism behind it changed.
  */
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { attributeItemsToTasks, itemsForTask } from "@flow-state-dev/core/items";
+import { itemsForTask } from "@flow-state-dev/core/items";
 
 /**
  * Items emitted under `(collectionId, taskId)`, in stream order. Returns `[]`
@@ -32,16 +31,4 @@ export function extractTaskItems(
   taskId: string,
 ): readonly OutputItem[] {
   return itemsForTask(items, collectionId, taskId);
-}
-
-/**
- * Per-task buckets for `collectionId`. Each item that is not a substrate
- * record is attributed to exactly one task by its emit-time `taskId` —
- * never duplicated across tasks.
- */
-export function extractTaskItemWindows(
-  items: readonly OutputItem[],
-  collectionId: string,
-): Map<string, OutputItem[]> {
-  return attributeItemsToTasks(items, collectionId);
 }

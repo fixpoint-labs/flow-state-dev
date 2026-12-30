@@ -1,5 +1,503 @@
 # @flow-state-dev/engine
 
+## 0.8.0
+
+### Minor Changes
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` mixins, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Mixins reference's `hooks` preset field says "places" for "declares".
+
+- f2a5353: A durable task board reads what its open work costs, however many finished tasks it holds (FIX-3306).
+
+  - **A request reads the tasks in play.** On a resource-backed board, `list()` and `listTasks(filter)` answer the open tasks (queued, running, waiting), the finished ones still owed to their filer, and every task the request read since. A finished task is read by id: `getCommitted(id)` and `getTask` read it, and `load(ids)` reads several. `getTask` reads a task's follow-ups too, so it shows the latest result. `get(id)` stays synchronous and answers only what the request has read. A board in memory still holds every task.
+  - **History a page at a time.** `listTasks({ status: "done", limit, cursor })` returns `{ tasks, next }`: newest first, 50 by default, at most 200 (more is refused). The filter applies within a page, so a page can be short while `next` is set. `listPage(filter, { limit, cursor })` on the board's handle. The task tools' `listTasks` returns the tasks in play and the newest page, with `next`; pass it as `cursor` for the page after. With `under`, it returns the whole tree, finished tasks included, and no `next`.
+  - **Task ledgers keep five indexes** (`parent`, `phase`, `causedBy`, `runSession`, `followUpOf`), and are lazy at every scope. A resource-backed board over a collection that doesn't declare them is refused by name: declare it with `defineTaskCollection`.
+  - **`ResourceCollectionRef.findPage(index, value, { limit, after, order })`** reads a declared index a page at a time, returning `{ entries, next }` (core). The in-memory store keeps index entries as the SQL stores do, and every store's index lookup takes a page (engine, store-sqlite, store-postgres).
+
+- cbd536e: `.fsdev/` is replaced by `.flow-state/data/<app>/`, and a coding run's files stay out of git with no `.gitignore` line (FIX-3177).
+
+  - **One data folder per app.** `createFlowState({ dataRoot })` names it; `createAppCli` passes `dataDir(workingRoot, app)`. A durable profile's default attachments go under `<dataRoot>/blobs/<profile>`, and every block reads the folder as `ctx.dataRoot`. An app that names none uses `<cwd>/.flow-state/data/app/` (`flowStateDataPath(cwd, "app")` from `@flow-state-dev/core/flow-state-dir`).
+  - **fsdev** keeps its local store in `.flow-state/data/fsdev/` (`fsdev.db`, or the JSON files with `--store filesystem`); `fsdev dev --app` names the folder for the app it serves.
+  - **Bash workspaces** sit under `<dataRoot>/workspaces/`, read from `ctx.dataRoot`. The sweep of dead `run` folders runs on a tool's first use, per data root, not when the tools are built. The keep marker is `.flow-state-keep`. `workspacesRoot(root)` is `<root>/workspaces`: pass the data root.
+  - **`.fsdev/` is refused by name** where a host starts (`fsdev run`, `dev`, `chat`, `serve`, an app's `init`, `start` and `doctor`, `createFlowState` with no `dataRoot`, and a coding run's checkout). Nothing reads, moves or migrates it: move what you keep and delete it. `OLD_LAYOUT` and `oldLayoutProblem` are exported from `@flow-state-dev/core/flow-state-dir`, and `createAppCli({ oldLayout })` adds an app's own old paths to the list.
+  - **Coding runs need no `.gitignore` line.** A run's question and reply files live in `<checkout>/.flow-state/data/harness-manager/`. The host writes `/.flow-state/data/harness-manager` into the repository's `info/exclude` before it provisions and before it commits a contained turn (`commitTurn({ exclude })`). A branch with any commit of the run's own that touches `.flow-state/` (each commit read, after the completion check's commands ran; changes the base made don't count) is refused when the run settles, and landing lands only the commit that check passed: `LandTarget.checkedCommit`, refused `moved-since-check` when the branch moved since. A repository is still refused when it tracks a run file, or when its own `.gitignore` un-ignores the folder. `checkRepository` counts the host's line. The rule's export is removed from `@flow-state-dev/harness-manager`: no repository needs the line any more. A landing a check passed carries that commit through the merge or push, so a commit made since never lands.
+
+  Docs: the app kit's folder story (FIX-3176's) says `data/<app>/` holds the store, attachments and bash workspaces, and that `.fsdev/` is refused by name. The harness-manager and coding-run pages drop the `.gitignore` line target repositories needed, and say what settlement refuses. The fsdev reference names `.flow-state/data/fsdev/` as the local store.
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- ae65366: `guardSecretRoute` is exported from `@flow-state-dev/engine/host`, for an adapter route that sets or clears a secret (FIX-3154). It refuses a request a browser marks cross-site (403), a caller the host's principal resolver refuses (with that refusal's own 4xx, where it used to surface as a server error), and a body that isn't `application/json` (415), each as `{ error, message }` JSON with the words the route gives. It returns the caller's principal, or the `Response` that refuses the request. The cross-site and body checks are each optional, for a read or a route with no body.
+
+  `@flow-state-dev/engine/host` also exports `createKeyedAsyncGate` (with its `KeyedAsyncGate` and `GateLease` types): a first-in, first-out lock per string key, for an adapter that must take writes to one file or record in turn (FIX-3154).
+
+- **The lifecycle points are hooks now, each taking an ordered list of blocks (FIX-3133).** Every old field is refused by name, naming its replacement (no alias).
+
+  - **`request: { hooks: { requestStarted: [...], requestFinished: [...] } }`** replaces `request.onStarted` / `request.onFinished`. A `requestStarted` fill that throws fails the request, as before.
+  - **An entry's `hooks: { actionErrored: [...] }`** replaces the entry's `onErrored`. It runs on actions, internal and task entries, webhook bindings and static schedules alike.
+  - **A block's `hooks: { blockCompleted: [...], blockErrored: [...] }`** replaces the `onCompleted` / `onErrored` callbacks: fills are blocks, not functions. Every block has the two points without declaring them. `blockCompleted` gets the output (a fill that throws fails the block); `blockErrored` gets the error and never runs for a suspension. A generator's `onCompleted` `meta` argument goes with it, and `GeneratorCompletedMeta` leaves core's exports.
+  - **There are no completion points.** `request.onCompleted`, `request.onErrored` and an entry's `onCompleted` are refused by name, pointing at `request.hooks.requestFinished` (it runs with `status: "completed"` or `"failed"` and the error) or the entry's `hooks.actionErrored`.
+  - **Once the action's block has returned, no fill fails the request.** A `requestFinished` or `actionErrored` fill that throws, or a `blockErrored` one, writes one `warn` on the request's logger (naming the point and the fill), and the next fill still runs. Before, a completion hook's throw failed a request whose work was done, and an error-path hook's throw was swallowed with nothing said. A flow that must fail a finished request does it with a request-end verdict.
+  - **Completion-time model identity is retired.** A generator's `onCompleted` third argument (`meta.model`) has no replacement on `blockCompleted`; nothing in the repo read it.
+  - **A generator's statically installed mixin tools are walked** like its own `tools` array, so their fills resolve and their dispatchers are checked when the flow is built.
+  - **A `.connectOutput()` copy runs its `blockCompleted` fills on the authored output**, before the mapper.
+  - A request point's fill runs on its own path beside the action's block: `observer[requestStarted]`, then `observer[requestStarted.1]` for the second.
+
+  ```ts
+  defineFlow({
+    request: { hooks: { requestFinished: [bash.cleanupBlock, flushLogs] } },
+    actions: {
+      report: { block: report, hooks: { actionErrored: [releaseClaim] } },
+    },
+  });
+  handler({
+    name: "review",
+    hooks: { blockErrored: [discardScreenshots] },
+    execute,
+  });
+  ```
+
+  Docs: at release, the Hooks concept and reference pages and the blocks and flows reference pages are to name `request.hooks`, an entry's `hooks.actionErrored`, and a block's `hooks.blockCompleted` / `hooks.blockErrored`, and drop the old lifecycle fields (`/release-docs` writes them).
+
+- b184af8: Kits and plugins add short, signed lines to a worker's instructions through slots its `WORKER.md` declares (FIX-3329).
+
+  - **`instructionSlots:` in `WORKER.md`.** A map of slot name to a one-line title: `instructionSlots: { workers: "Workers your plugins add" }`. Teammates' coordinator declares `workers`.
+  - **Filling a slot.** A plugin adds a file at its worker's path plus `slots/<slot>.md` (`workforce/teams/<team>/workers/<worker>/slots/<slot>.md`); a kit fills `workforce.slots.instructionFills` with `{ worker, slot, text }`. At most 250 characters, folded to one line; a longer or empty fill stops the start, naming who gave it. A fill for a slot the worker doesn't declare stops the start too; a fill for a worker the app doesn't have is skipped with one warning line.
+  - **What the worker reads.** Each filled slot, after the worker's own instructions and before the user's additional instructions: the slot's title as a heading, one line saying the lines come from installed kits and plugins, then `- From <author>: <text>` per fill. A slot nothing fills draws nothing, so the prompt is unchanged.
+  - **The author is the slot merge's.** `slot.list(schema, { authored: true })` hands each entry to the kit's install as `{ author, value }`: `kit "<name>"` for a kit's `contributes`, `the app` for the app's `fill`, `plugin "<name>"` for a plugin's file, and `the user folder` or `the working folder` for a scope folder's own file. An entry can't name its own author. `AuthoredEntry` and `AuthoredListSlot` are exported from `@flow-state-dev/core`. `authored` on a keyed slot is refused.
+
+  Docs: the worker-file page gains `instructionSlots:` and the `slots/` file; the plugins guide gains filling the Teammates coordinator's slot; the kits reference gains `authored` on `slot.list`.
+
+- 0f58984: Plugins: a folder that fills an app's slots, shared as one archive or a git repository. A plugin is a folder with a `plugin.json` (`name`, `version`, `host: { "flow-state-dev": "<range>" }`, optional `required` paths and `config`), files any slot's `files` pattern matches, and an optional `kit/index.ts`. `@flow-state-dev/app/host` adds `packPlugin(dir, outDir)`, which bundles `kit/index.ts` to `kit/bundle.mjs` (React, zod and `@flow-state-dev/*` left as the host's imports), writes `config` as JSON Schema from the kit's `configSchema` with each `trustedOnly` field marked `"x-fsd-trustedOnly": true`, and archives the folder as `<name>-<version>.fsd-plugin`; `sharePlugin(dir, outDir)`, which packs and names the folder's git remote; and `addPlugin(source, { workingRoot, scope, allow })`, which adds from an archive file or an `https` or `ssh` git remote, refuses any other source string before a process starts, refuses the working root's folder until it is trusted (`init`), refuses a plugin whose host range this FSD is outside, shows the tree and its hash to `allow`, and on yes copies it to `<scope>/plugins/<name>/` and enables exactly that tree. `add` never builds or runs the plugin's code. `checkPlugin` is the `plugin` answer for `createFlowState({ folders })`: a plugin out of range fills nothing and is listed as not enabled. `pluginKits(folders)` imports the bundled kit of each plugin the walk's gate passes, for the app to list in `kits`. `@flow-state-dev/engine/folder` adds `passedPlugins(folders)`, that gate's verdict, and `listFiles`, the walk's listing (FIX-3173).
+- 08e5a3f: Slots can be filled from files. `slot.keyed(schema, { files, read, required })` and `slot.list(...)` name a glob (`"notes/*.md"`) and a reader handed one file at a time (`path`, `scope`, `plugin`, `text`, and `neighbour(path)` for a file beside it, confined to the same folder). `createFlowState({ folders: { scopes, trusted, enables, plugin } })` fills them at start-up from every scope the host hands over, the user's `.flow-state/` and the working root's, and the enabled plugins under each `plugins/`: the working root's folder wins a shared key, and two files in one scope giving one key stop the app. A folder scope is read only when `trusted` says so (omitted, none is), and a plugin only when its `treeHash` (from `@flow-state-dev/engine/folder`) matches the hash `enables` recorded and `plugin` accepts it. A file no slot reads no longer stops anything: it is listed in an install report, grouped by folder with a count, printed to stderr on every start and returned on `getRuntime().installReport`, with the folders not trusted and the plugins not enabled. `required: true` fails the install when nothing fills the slot, as does a plugin file the host marks required that no slot reads. `slot.hooks(points, { files, read })` takes files too: the reader returns blocks by point name, and each fill it gives carries `origin` (`path`, `scope`, `plugin`). A fill from a file for a point the slot doesn't take, or that no flow its kit installed declares, never runs; it is listed under `deadHookFills` in the install report, and stops the app only when its plugin requires that file. Core adds `PLUGINS_DIR`, `PLUGIN_MANIFEST` and `PLUGIN_KIT_DIR` to `@flow-state-dev/core/flow-state-dir` (FIX-3171).
+- b63162a: Tool observers and the engine's internal execution seams are removed (FIX-3133).
+
+  - **`tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are gone.** A flow definition, a flow copy's options, or a generator's `flowTools` that sets one is refused when it is built, naming the field. There is no alias. To observe tool calls, read their `block_trace` items; to run work around one, do it in the tool block or fill a point it declares through its own `hooks`. `tools.defaults` (timeout and retry) is unchanged.
+  - **`HookHandler` and `ToolLifecycleEvent` are no longer exported from `@flow-state-dev/core`.**
+  - **`executeBlock` and `runAction` no longer take `internalSeams`**, and refuse the option by name. The seams (input, output and error interceptors, generator and action lifecycle signals) were never set outside engine tests.
+
+  Docs: the tools, flows, generators, blocks and errors reference pages drop the tool observers; the _Hooks_ pages carry the replacement.
+
+- dda56eb: The durability sweeper reads a wait's deadline in one place, its wake (FIX-3400). A request that parked on a wait before engine 0.3.0, which kept the deadline as the suspension's expiry, and is still parked is not resumed with `wait_timed_out`: its suspension is marked `expired` and the request stays `suspended` until it is stopped. Every later wait resumes at its deadline as before.
+- 0fbd956: Workforce reads its folder from every folder an app names, and no kit owns a folder (FIX-3172).
+
+  - **`directory` is gone, with no alias.** `defineKit` no longer takes `directory`, a kit's install is no longer handed `folder`, and `KitFolder` is removed. `workforce({ directory })` is a type error, and at runtime it is refused as unknown config. An app names its folders once instead: `createFlowState({ kits: [workforce()], folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot } })`, where `appRoot` is the folder that holds `workforce/`. With no `folders`, the kit reads no files.
+  - **Many folders, one roster.** The workforce kit reads `workforce/` in every scope: the user's `~/.flow-state/`, the repo's `.flow-state/`, each enabled plugin, and the app's own folder. On one worker id the later scope wins (the repo over the user). A worker's skills and packages come from the folder its `WORKER.md` is in.
+  - **A stray file no longer stops the app.** The claim pass that refused every unread file in a kit's folder is removed. A file under `workforce/` that no convention reads is now a line in the install report (stderr, and `getRuntime().installReport`), grouped by folder, and the app starts. Before, it stopped the app. A file that fails to load still stops it, named. A file in a worker's folder with no `WORKER.md` beside it stops it too.
+  - **`createFlowState({ root })` is refused by name.** It only told a kit's own folder where to resolve, and no kit owns a folder now. Passing it throws, naming `folders`. Delete the line; a folder kits read goes in `folders.scopes`.
+  - **One scope of each kind.** `folders.scopes` holding two scopes of one kind (two `folder` scopes) is refused at start, naming both paths.
+  - **An app's own folder is read only where a slot reaches** (`workforce/`, for Workforce). The rest of the app is never walked. A `.flow-state/` folder and its plugins are read whole.
+  - **New slots on the workforce kit**, one per convention: `workers`, `teams`, `skills`, `packages`, `resources`, `references`, and `code`. Each is filled from files and can be filled from code. When the app hands the kit its `generated` module, a code file `fsdev gen` registers that the module doesn't hold stops the app, saying "run `fsdev gen`".
+  - **`@flow-state-dev/workforce/loader`** now exports `workforceFileSlots`, `assembleRoster` and `readWorkforceRoster(folders)`, which reads the roster with nothing hired. These replace `readWorkforceFolder`.
+  - **A reference is served from the text read at start.** `ResourceDoc.filePath` becomes `text`, and an edit to a `references/` file reaches the app on its next start, not on the next request.
+  - **`readSkillsDirectory` and `importSkillsDirectory` are removed from `@flow-state-dev/orchestration`.** They are replaced by `skillsFromFiles(files)`, which builds skills from files and reads no disk. To load a skills folder, list it with `listFiles` from `@flow-state-dev/engine/folder`, then pass the files to `skillsFromFiles`.
+
+  Docs: the Workforce folder reference and the kits pages lose `directory`, and show `folders`. The stray-file rule changes from "stops the app" to "a report line". The skills guide swaps `readSkillsDirectory` for `listFiles` + `skillsFromFiles`.
+
+### Patch Changes
+
+- ffe148d: A hook fill no flow runs stops the app at start (FIX-3185). A fill an app gives a kit's hooks slot in `fill`, or a kit gives it in `contributes`, used to be accepted when no flow that kit installs declares its point, and then never ran. Now `ready()` rejects with one `FlowStateConfigError` that names every such fill: the point, the slot, who filled it (`the app`, or the kit), the fill's block, and the points the kit's flows do declare. A fill that runs in one of the kit's flows and not another is fine. The check runs once every kit has installed, so an install that throws is still the error you see. A fill from a plugin's `hooks/` file is unchanged: an install-report line, refused only when its plugin requires the file.
+
+  Docs: the kits reference page in apps/docs (the `hooks` slot) gains that a fill no flow of the kit runs is refused at start, and when, beside the existing refusal of a point the slot doesn't take.
+
+- 43e34a2: A kit's `contributes` is handed `hasSlot(slotKey)`, which says whether an installed kit declares a slot (FIX-3345). A plugin that also runs beside a version of the other kit without that slot can fill another one there, where filling it would have been refused.
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a mixin to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- 0352b81: A model call that fails partway through its answer with a retryable provider error (an overload, a 5xx, a 429) now starts that step again once, after about two seconds or the provider's `retry-after`, and the half answer is replaced rather than kept (FIX-3375). A fallback list that moves to its next model mid-answer replaces the half answer the same way. No step starts again once one of its tools has run. An error that is not retried now ends the call with an error that names the provider's message, instead of finishing normally with the half answer.
+
+  Readers see the replacement as a second `content.added` for the same part, which replaces its text: the client store, the stored request, text-to-speech (text not yet spoken is dropped) and `fsdev chat` all follow it, and `fsdev run` prints a `content_added` line.
+
+  Docs: concepts/when-something-fails.md, concepts/models.md (When a model fails), reference/models.md (Fallback and retry), reference/items.md
+
+- 57c5dfa: An app started through `createAppCli` draws its kits' UI slot fills: the folder its `start` hook receives has `uiFills(kits, { root, fill })`, which builds the fills of the kits the app installs into `.flow-state/data/<app>/ui-fills/` and returns `{ kit, adapter }` to pass to `createFlowState` (`kits: [...kits, fills.kit], adapters: [fills.adapter]`). The hook names the kits, since the app's settings choose them.
+
+  A fill's file now reaches a configured resolver with no claimed user: `?userId=` on its address is read only by the framework's development resolver, as the view's `userId` is (FIX-3189).
+
+  Engine: `InboundTransportHost` (`@flow-state-dev/engine/host`) has an optional `resolvers.principal`, the host-level principal resolver, which `createInboundTransportHost` fills in. If you build an `InboundTransportHost` by hand, set it: without it, the app kit's fills route refuses every caller.
+
+- fde45a5: `atomicWriteFile` is exported from `@flow-state-dev/engine/host`, for a store or host that keeps state in files (FIX-3152). It writes through a temporary file and a rename, so a crash leaves the old file whole; `{ mode: 0o600 }` makes a new file readable by its owner only, and `{ fsync: true }` syncs before the rename.
+
+  Docs: packages/harness-manager/README.md names `assertPositiveInt` among the guards a host runs at its own door: it refuses a timer setting (`runTimeoutMs`, `maxAttempts`, `workspace.provisionTimeoutMs`) that is not a whole number from 1 to `MAX_TIMER_MS`, before any task is claimed.
+
+- 37bebff: A keyed `data` item now updates in place: a later `ctx.emit.data(..., { key })` snapshot keeps the first one's position in the feed instead of moving below items emitted after it (FIX-3322).
+- cd6ac04: A plugin can depend on other plugins (FIX-3337). Each peer dependency in its `package.json` that isn't a host package (`@flow-state-dev/*`) names a plugin it needs, written one of three ways: a version range (`"tally": "^2.1.0"`, fetched from `registry.npmjs.org`), a Git address (`"board": "git+https://github.com/acme/board.git#v1"`, cloned at that tag or branch from a public host, with none of your machine's git credentials), or a folder (`"base": "file:../base"`, never fetched: it must already be installed and on).
+
+  `add`, from the terminal or the Plugins page, shows one approval for the plugin and every plugin it pulls in that this app doesn't have yet, each with its source, version and tree hash; one yes installs and enables them all, or none. A dependency is installed once per app, as a plugin of its own, at the highest version every plugin that needs it accepts; an installed copy that satisfies every range is reused (turned on if it is off), and a newer one shows as a replacement. Two ranges that share no version are refused before anything changes, naming both plugins and both ranges; so are plugins that need each other. A folder dependency that isn't installed is named on the card.
+
+  At start, a plugin loads only if every plugin it needs loaded; otherwise the install report names the dependency and why, and the rest of the app starts. A plugin's kit imports a dependency by its package name (`import tally from "tally"`), and gets the kit the app loaded for that plugin, one shared instance; `pack` leaves such an import as an import, never a bundled copy. Removing a plugin offers to remove the plugins `add` pulled in for it that nothing else needs, and turning off or removing a plugin others need names the plugins that stop loading.
+
+  Engine: the folder gate's `plugin` answer may name the plugins it `needs`; a plugin passes only once each of them passed.
+
+- e3bdb68: A plugin can use npm libraries (FIX-3337). Its `package.json` → `dependencies` names them and its `package-lock.json`, now required alongside, pins them; `pack` ships the lockfile and leaves each library as an import, and the kit imports it from the plugin's own `node_modules`. `add`'s card lists every library and marks the ones with an install script; after the yes, `add` runs your `npm ci --omit=dev --omit=peer` in a temp copy of exactly the tree it showed, against one registry, with no npm config of yours, no tokens and a throwaway `HOME`. A lockfile entry fetched from anywhere but that registry, by its scheme, is refused (a Git library included), as is an `.npmrc` in the plugin, and so is `add` itself when no `npm` is on `PATH`. The enabled hash now covers the installed libraries, so a changed library turns the plugin off at the next start.
+
+  Install scripts stay off under safe mode, which is on unless your user `settings.json` sets `plugins.safeMode` to `false`. The card has a switch per plugin to allow them (the terminal asks before the yes; the Plugins page has a checkbox), remembered for that tree hash only, so a new version asks again. The switch covers the libraries' scripts only: the plugin's own lifecycle scripts never run at Add. The admin `PreviewAnswer` now requires `safeMode`.
+
+  Developer mode: `link <plugin-dir> [folder]` loads a plugin from its source folder on this machine, shown with its files and hash first. FSD runs nothing there; your own `npm install` and tests work as usual, and the folder's `node_modules` and `.git` are left out of the hash. Any other edit turns it off until you link it again. Only a folder you own, and that no one else can write, is linked or loaded. The Plugins page marks it as developer, with Turn off to unlink it.
+
+  `pack` now holds a kit to its `package.json` both ways: a plugin kit in the kit's `requires` must be a peer dependency, and a plugin it imports must be in `requires`. A `@flow-state-dev/*` peer other than core is checked against the version the host has installed.
+
+  Core: `KitFactory` carries the kit's `requires`. Engine: the folder gate reads an installed plugin's `node_modules` into its hash, and a developer-mode enable (`developer`) from its source folder.
+
+- 09f5364: Signing in to `teammates serve`, the Docker image or an `install.sh` server now opens the app, where it used to show "Can't reach the lab · 403" (FIX-3245).
+
+  `serve()` with `signIn` writes `devtoolConfig.userId` into the page on any host. `bearerToken` still never leaves loopback, and a network host with no sign-in still writes neither. A host that renders its own index passes `signedIn` to `createPageHtmlTransform`.
+
+- a382ce4: Stopping an app ends the coding-harness readiness checks it started (FIX-3236).
+
+  - **`KitStartedHost.signal`** (optional). A kit's `onStarted` gets an `AbortSignal` that aborts as `dispose()` begins; the engine always passes it. A kit whose work starts a process, or waits on one, ends it then, so it never outlives the app. `dispose()` still gives start-up work up to five seconds before the stores close. Code that builds a `KitStartedHost` itself, a test double for instance, can pass a `signal`; without one, its kits get no stop notice.
+  - **The harness kit ends every readiness check when the app stops**, whichever read started it: the start log, the readiness view, or a task's check. Claude Code's check no longer keeps running, and writing under `$HOME`, after the host stops.
+  - **`harnesses({ logReadiness: true })` checks once the app serves**, as the kit's start-up work, not while the kit installs, so `dispose()` waits for it. A process that only resolves the runtime (`fsdev run`, chat) no longer prints the table. A stopped app prints no table.
+  - **Claude Code's check closes its login probe when stopped.** Under `prefer-login` with `ANTHROPIC_API_KEY` set, the check first asks Claude Code whether a login works without the key. That probe now hears the check's `signal` too (`applyClaudeCodeAuthPreference(env, { signal })`), so a stop closes it instead of leaving it running for up to ten seconds. A stopped probe answers unknown: the key is kept and nothing is remembered.
+  - **`harnessReadiness(slots, { signal })`**: the host's stop. Once it aborts, every running check is aborted and reads as unanswered; a check started after it reads that way at once.
+
+  Docs: the harness kit's `logReadiness` option says the checks run once the app serves and end when it stops. The kit reference's `onStarted` host gains `signal`.
+
+- f2f4217: A task filed from another task's turn names that task in `parent`, which replaces `filedByTask`, and `listTasks({ under: id })` lists the whole tree below a task (FIX-3302). A worker's own steps are now tasks filed for `"self"` on its board, replacing the `plan` ledger: rename `filedByTask` reads to `parent`, and file a step with `createTask({ assignee: "self", ... })`. `planned(turn, answerAgain)` now requires its answer-again source; a flow with none mounts its turn as it is, in place of `planned(turn)`. A Workforce task's brief carries the results of the tasks it depends on. In the engine, a same-value write against a row another request keeps writing no longer fails with `concurrent_modification`.
+
+  Docs: apps/docs/docs/concepts/tasks-and-boards.md
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/contracts@0.6.1
+
+## 0.7.0
+
+### Minor Changes
+
+- d9bf42c: A view can read another session through `ctx.resources.at({ session })` (FIX-2942). It used to throw "A view reads its own resources".
+
+  - **Reads only.** A session, user or org view reads the named session's collections and single resources (`list`, `get`, `getOptional`, `count`, `findBy`; `readState`, `readContent`, `readContentRaw`). A write through the handle refuses with `read_only`, as every write in a view does.
+  - **Admitted as an action is.** The same owner admission runs: a session the caller may not reach answers as an id no one holds, with `SessionNotFoundError`. A user or org view, which has no session of its own, is admitted by its caller alone.
+  - **The view stays live.** Each read is recorded like the view's own resource reads, so the answer's `topics` and `hears` name the session it read, and a write there tells the view to read again. A refused session is never named.
+
+  Docs: apps/docs/docs/concepts/resources.md and apps/docs/docs/concepts/views.md (a view may read another session's resources through `ctx.resources.at({ session })`, reads only; it hears a change there)
+
+- b6cbda2: A read across sessions can name one session (FIX-2946): `ctx.resources.acrossSessions().<name>.list({ where: { session } })`, alone or beside a `key` or `index` filter.
+
+  - The store answers it in the same query, narrowed to that session, still joined on the owner and admitted per session. A session the caller can't reach answers an empty page, exactly as one that holds nothing does.
+  - A cursor is bound to the session it was read for, and opens under no other filter.
+  - This is how a user-scope view reads one conversation's session-scoped rows: a view still can't use `ctx.resources.at`.
+  - `ResourceStateStore.listAcrossSessions` takes an optional `session` (the session's storage key). A custom store implements it as a narrowing of its owner query.
+
+  - `resolveUserStorageKey` stays on the root: a host reading a user's stored records by hand (an upgrade step of its own) names the user's cell with it.
+
+  Docs: apps/docs/docs/reference/resources.md (the `acrossSessions().list` filters gain `session`, and how it combines with `key` and `index`), packages/engine/README.md (`resolveUserStorageKey`, for a host reading a user's stored records).
+
+- 2a694b8: `ctx.resources.at({ session })` reaches another session's single resources as well as its collections (FIX-2942). Naming a single resource there used to throw.
+
+  - **An async handle.** A single resource's state is a property in the run's own session. In another session every verb waits on that session's admission first, so `ctx.resources.at({ session }).prefs` is a `NamedSessionResourceRef`: `patchState`, `setState`, `updateState`, `incState`, `pushState`, `getOrPatchState`, `readContent`, `readContentRaw` and `writeContent`, each returning a Promise, and `readState()` for the state. `get("prefs")` hands out the same handle. Naming the run's own session hands out the same async handle too, over its own resource, so code that names a session it was handed meets one shape.
+  - **Admitted as collections are.** A session the caller may not reach answers every verb as an id no one holds does, with `SessionNotFoundError`. A turn a webhook delivery started is refused with `UntrustedReachError`, and a machine's run reaches no other session.
+  - **Writes.** A write is heard on the named session's topic, never the writer's. A session-scoped single resource now takes `wakeEntry`, as a collection does: a write from another session owes a wake on that session's entry before it is written, and a burst of writes starts one turn there.
+  - **Types.** `at()`'s type exposes each single resource as `NamedSessionResourceRef<State>`. New exported types: `NamedSessionResourceRef`, `NamedSessionResources`, `NamedSessionRegistry`. `ctx.resources.acrossSessions()` still reads collections only.
+
+  Docs: apps/docs/docs/concepts/resources.md and apps/docs/docs/reference/resources.md (another session's resources: single resources are reachable through `ctx.resources.at({ session })` as an async handle, read with `readState()`; `defineResource` takes `wakeEntry`)
+
+- df943f1: The DevTool header shows how much space the store takes ("DB 42.3 MB"), with the store kind and what was measured in its tooltip (FIX-2975).
+
+  - **`StoreRegistry.storageSize()`**, optional: a store answers its own size as `{ kind, bytes, location? }` (`StorageSize`, from `@flow-state-dev/engine/host`). An adapter that leaves it out keeps compiling, and the readout stays hidden for it.
+  - **SQLite** counts the database file plus its `-wal` and `-shm` files; `location` is the file's path. A `:memory:` database offers no reading.
+  - **Filesystem** (`filesystemStores` / `createFilesystemStores`) counts every file under `rootDir`, attachments under `<rootDir>/blobs` included; `location` is the folder.
+  - **Postgres** sums `pg_total_relation_size` (table, indexes and TOAST) over the store's own tables only, never other tables in the same database; `location` is the database name, never the connection string.
+  - **In memory**: no reading, and the DevTool shows nothing rather than a number.
+  - **`GET /api/flows/debug/storage`** answers `200 { storage }` (`null` when the store can't measure itself). It sits behind the same debug gate as the other debug routes (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`, loopback or allow-listed origin) and the host's authentication. `client.debug.storage()` reads it (`DebugStorageResponse`).
+  - The DevTool reads it on open, when its tab regains focus, and once a minute.
+
+  Docs: apps/docs/docs/reference/stores.md (the optional `storageSize()` on a registry, what each built-in store counts), apps/docs/docs/reference/http-api.md (the `/api/flows/debug/storage` row under the debug routes), apps/docs/docs/reference/client.md (`client.debug.storage()`), apps/docs/docs/build/embed-the-devtool.md (the header's store-size readout and when it is hidden).
+
+- a79076d: `encodeStreamEvent` is removed from `@flow-state-dev/engine/internal` (FIX-3099). Only the engine's own tests read it there; the subpath is not public API. The engine still encodes every SSE event itself; no replacement.
+- b0b9aa1: A suspension stored without `allow` is refused, not read as `["approve", "reject"]` (FIX-3099). The resume and answer routes answer 409 for such a record, and its expiry is not continued. A store adapter or fixture that writes `SuspensionRecord`s must now pass `allow`, e.g. `allow: ["approve", "reject"]`; the store conformance suites' fixtures do.
+- a526595: Removes unused public API (FIX-3099).
+
+  - **`ResponseEmitter.emitItemOneShot` is removed** from `@flow-state-dev/engine/host`. Its only caller was already gone. Emit with `emitItemAdded` and `emitItemDone` (FIX-3099).
+
+- 572d549: Hooks: define a point, declare it in any block, fill it from the block's config (FIX-3133).
+
+  - **`defineHook({ name, inputSchema })`** makes a point. Exported from `@flow-state-dev/core` and the new `@flow-state-dev/core/hooks` subpath.
+  - **A sequencer declares a point with `.hook(h, options?)`.** The step raises the point with the running value and passes the value on; each fill runs as a tap (its output is dropped).
+  - **A handler declares points with `declares: [h | { hook: h, ...options }]`** and raises one mid-execute with `await ctx.hook(h, value)`. Raising a point the handler does not declare throws.
+  - **Any block fills the points it declares with `hooks: { [name]: [block, ...] }`**, an ordered list. A fill for a point the block does not declare, and two different hooks with one name, are refused as the flow is built.
+  - **The declaration decides how a point runs, never a fill.** By default each fill is waited for in order and a failure fails the step, as `.tap()` does. `alongside: true` runs the fills as side-chain work that drains before the request ends. `rescue: "report"` logs a failed fill as one `warn` on the request's logger (naming the point and the fill) and runs the next; `rescue: [handlers]` uses `.rescue()`'s handlers.
+  - The raised value is checked against the hook's `inputSchema`.
+  - **`BlockContext` has a new required member, `hook`.** A block's context gets it from the runtime; a hand-written mock context typed as `BlockContext` needs one (for example `hook: async () => undefined`) to typecheck.
+
+  ```ts
+  const reviewed = defineHook({ name: "reviewed", inputSchema: reviewSchema });
+  sequencer({ name: "review", hooks: { reviewed: [notify] } })
+    .step(judge)
+    .hook(reviewed);
+  handler({
+    name: "settle",
+    declares: [reviewed],
+    execute: async (r, ctx) => {
+      await ctx.hook(reviewed, r);
+    },
+  });
+  ```
+
+  Docs: at release, packages/core/README.md is to name `defineHook`, `.hook()`, `declares`, `ctx.hook()`, the `hooks` config and the `@flow-state-dev/core/hooks` subpath (not edited in this PR; `/release-docs` writes it). The epic's story lands with the rest of FIX-3133 (a _Hooks_ concept page after _Composition_ and a reference page after _Flows_; the sequencer methods and blocks reference pages gain `.hook()`, `declares`, `ctx.hook()` and `hooks`).
+
+- 896bb14: A scope decides who shares a resource; the owner decides who may look; name a session to reach its resources (FIX-2942).
+
+  - **`ctx.resources.at({ session }).<name>`.** A block reads, lists and writes another session's session-scoped collections, with its own flow's definition at that session's address: `ctx.resources.at({ session: launchChatId }).notes.list()`. Every verb acts on that one session's entries. Writes are versioned like a local write; two sessions writing one entry conflict the way two local writers do, with no cross-session lock.
+  - **Only the owner's sessions.** The session is reached only when the HTTP routes would admit the run's principal to it. A session of another user, org or tenant, one with no org, one an own-resolver flow refuses, and an id no one holds all answer every verb the same way: rejected with `SessionNotFoundError`. The owner is the only boundary: a run in a session a host opened, or a schedule's fire, reaches what its owner reaches, and schedules that run as the gateway share one owner. A turn a webhook delivery started, and the runs it fires, reach no session but their own (`UntrustedReachError`).
+  - **The session written hears it.** A write publishes on that session's change-bus topics, as its own write would, never on the caller's. It starts a turn there only when the collection declares `wakeEntry: "<internal entry>"`: the write owes a wake on that session and entry before it is written, and writes under one resolver that land before it runs fold into one turn. That entry reads what changed and settles its wake like any wake entry. If the wake can't be owed, nothing is written and the write rejects; a write that fails after its wake was owed leaves one turn that finds nothing new. A turn that runs before the writing request's lease is up and finds nothing new holds its wake to the lease, so expect one more, empty turn then. A write into a session whose flow doesn't declare the entry is refused, naming the entry. The session's `reactTo` blocks don't run inside the writer's turn.
+  - **Webhook turns are fenced.** A turn a webhook delivery started, or a run it fired, can name no session but its own: every verb is refused with `UntrustedReachError`. Both errors are exported from `@flow-state-dev/engine`, so a block can catch them by type.
+  - **Single resources and projected collections** can't be reached this way yet; naming one throws, and with declared resources it doesn't compile: `at()` is typed to the session-scoped collections (a collection ref now carries its declared scope, `ResourceCollectionRef<State, "session">`).
+  - **Flow construction checks.** `at` is a reserved resource accessor, and two session collections whose patterns overlap can't name different `wakeEntry`s.
+  - **Use `ctx.sessions`** for what isn't a resource: another session's flow, readable state, history and turns.
+  - **Wakes are kept per resolver.** A wake's key is now (tenant, session, entry, `resolvedBy`), with no resolver a key value of its own: `WakeKey` carries an optional `resolvedBy`, and `get`, `move` and `clear` act on that one wake. A woken run carries its wake's `resolvedBy` for the whole turn and reaches the own-resolver sessions that resolver admits; it reads and settles only its own resolver's wake. The cost: a burst of writes from principals of different resolvers starts one turn per resolver, not one in total. A burst under one resolver is still one turn. A `WakeStore` adapter outside this repo must key its wakes the same way.
+  - **Schema migration for `wakes`.** SQLite and Postgres re-key `wakes` on start, adding `resolved_by` (`''` for none) to the primary key; SQLite rebuilds the table in one transaction. A wake stored before names no resolver, keeps coalescing with the other such wakes, and reaches no own-resolver session.
+  - **Sessions record a per-birth `incarnationToken`.** It tells a session id deleted and taken again apart from the session it replaced, even within one millisecond. Every session store's `set` writes it once and keeps it (the memory and filesystem stores through `withWriteOnceSessionFields`, the SQL stores inside the write statement, through `writeOnceJsonKeys`). A store adapter outside this repo must do the same. A session from before the field has none and is compared by its birth time and lineage.
+
+  - **The two errors, for `packages/engine/README.md`.** `SessionNotFoundError`: a named session this run may not reach, or that no one holds, with one message for both. `UntrustedReachError`: a turn a webhook delivery started named a session other than its own.
+
+  Docs: packages/engine/README.md (`SessionNotFoundError`, `UntrustedReachError`), apps/docs resource guides (a "Reaching another session's resources" section beside `ctx.sessions`, with `wakeEntry` and the webhook fence), and the store adapters' schema notes for the `wakes` key, which now includes `resolved_by`.
+
+- 409cd9f: One definition per name, in every scope (FIX-2943). A server now refuses to start when two flows declare one session-scoped resource name with incompatible shapes, and the error names both flows and the name; rename one, or reconcile the shapes. At user and org scope, a collection pattern now meets a resource or collection whose key it can reach (`files/*` meets `files/a`), so an incompatible pair there is refused too. Two flows may now declare one index name at two versions when the collections are isolated to their flows.
+
+  A server also refuses to start when two flows declare one shared user- or org-scoped resource (the same `ref`, or the same collection `pattern`) with different client settings (`client`, owner rules, `secret`), `runBy` or `canWrite`. The error's reason is `client-config-mismatch` and it names both flows. Before, the app started and every read or write of that resource by its address answered 409. `canWrite` and `client.data` are compared by identity, so declare the resource once and share the one definition between the flows, or set `flowIsolation: true` on one of them.
+
+  Docs: docs/architecture/state-and-scopes.md (cross-flow schema registry)
+
+- ad800d9: Reaching another session is decided by its owner alone (FIX-2942). A run reaches the sessions its owner (user, organization and tenant) holds, whoever opened the session it runs in and whatever started it: a worker session a host opened for a user reaches that user's other sessions, and schedules that run as the scheduler's gateway share one owner and reach each other's sessions. A schedule naming a person runs as that person. A turn a webhook delivery started, and the runs it fires, still reach no session but their own (`UntrustedReachError`).
+
+  Breaking: `PrincipalKind` is no longer exported from `@flow-state-dev/engine/host`, and `Principal`, `SessionRecord`, `RequestRecord`, the runner's envelope and `runAction`'s options carry no `kind` / `principalKind`. Drop it where you set it. A stored record that still has `principalKind` is read as before; the field is ignored. A session store no longer keeps `principalKind` write-once; `incarnationToken` is the one write-once field.
+
+  Docs: the authentication reference (the owner as the only boundary, and untrusted input fenced at its own door), and the resources guide on reaching another session.
+
+- 16e6852: One read of a collection across every session its owner has, in one query a page, heard on one change topic (FIX-2945).
+
+  - **`ctx.resources.acrossSessions().<name>.list({ after, where })`.** A block, a user-scope view's included, reads one session-scoped collection across all of the run's owner's sessions: `const page = await ctx.resources.acrossSessions().notes.list()`. Each entry in `page.entries` is `{ session, key, value }`: the session it belongs to (as `ctx.resources.at({ session })` takes it), its storage path there, and its state. Read-only.
+  - **Paging.** A page holds up to 50 entries. Pass `page.next` as `after` for the next one, and stop only when `next` is absent: a page can be short, even empty, while `next` is set. Treat `next` as a token to hand back; it marks the last row read, which can be in a session the read left out. An `after` that isn't a cursor is refused with `AcrossSessionsCursorError`, which a view call answers as `400 invalid_cursor`: start the listing again.
+  - **Filters.** `where: { key }` reads the entry at that path in each session; `where: { index, value }` reads a collection's declared index. A field with no declared index is refused, naming it: declare the index in the collection's `indexes` to filter on it. A session's declared indexes are now built at its first write that carries them; in a session written before this release, a filtered read checks every entry, so it stays correct, and keeps paying for that scan until the session is written to or looked up by index in it.
+  - **Only the owner's sessions.** A session is answered only when `ctx.resources.at` would reach it: the same user, organization and tenant, and the same admission (an own-resolver flow's sessions, a machine's run). Any other session is left out as though it held nothing. A turn a webhook delivery started is refused with `UntrustedReachError`. A collection whose entries are lineage-shared can't be read this way.
+  - **Notices.** In a view, the read is heard on one change topic per collection pattern and owner. Every write to any session's resources at a key the pattern covers wakes it, whatever the writing flow declares, so the view wakes for an entry filed in a session made after it ran. A deleted session's entries leave the view too. A client sees it as the user topic narrowed to `/sessions/<view flow>/<collection pattern>`; the same user in another organization never hears it, a write in a session the read would leave out (a flow whose own sign-in didn't sign the caller in for this view, or a pin they fail) wakes nothing, and a notice on it names no session id, no entry key and no request.
+  - **Reserved accessor.** `acrossSessions`, like `at`, is a reserved resource accessor: a flow that declares a resource under that key is refused at definition. The registry `ctx.resources.at({ session })` returns has no `acrossSessions`.
+  - **For store and bus adapters.** `ResourceStateStore` gains an optional `listAcrossSessions(query)`, one page joined to the session store on the full owner; without it the read is refused. `createInMemoryResourceStateStore` and `createFilesystemResourceStateStore` take `{ sessions }` for it (the registry factories pass it). A change-bus topic's `scope` can now be `"owner"`, the bus's own scope for these change topics; an adapter that treats the scope as an opaque string needs nothing.
+  - **Schema.** SQLite adds `idx_sessions_owner`; Postgres adds `idx_sessions_owner` and `idx_sessions_tenant_owner`, built concurrently on start.
+
+  - **The error, for `packages/engine/README.md`.** `AcrossSessionsCursorError`: an `after` that isn't a cursor this read hands back.
+
+  Docs: packages/engine/README.md (`AcrossSessionsCursorError`), apps/docs resource guides (a "Looking across sessions" section beside the one on reaching another session's resources: the call, paging with `next` and restarting on `invalid_cursor`, the two filters, the reserved accessor, and that a view using it hears sessions made later).
+
+- 6968618: A worker session is born with the names a reader calls it by (FIX-2881).
+
+  - **A create check can fill in fields.** `session.createCheck` may answer `{ ok: true, state }`: the fields it derived from what it read, written over the session's initial state as it is created, on every path that creates a session. A check that returns them should refuse a create that seeds them.
+  - **Worker sessions carry `workerName` and `taskTitle`.** The workforce installation's create check writes the worker's display name (a hired worker's roster name, or a standard worker's file `name:`) into readonly `workerName`. A task's session also carries `taskTitle`, the task's title (else its goal), written when the board hands the task over. A create that sets either is refused.
+  - **The session label uses them**, so the developer tool's flow tree shows "Tess · Audit licenses" for a hired worker's task session instead of its ids. A session created before this falls back as before.
+
+  Docs: none beyond the API reference for `session.createCheck` (its result may carry `state`).
+
+- 6a33d3f: Following a session no longer holds a connection per session (FIX-3078). A notice on the client's one push socket wakes a short read of what changed, so a page that follows any number of sessions holds the socket and nothing else. Before, each followed session held its own stream, and a browser's six connections per host ran out at six sessions: later feeds and every other read on the page waited.
+
+  - **Breaking: the session stream is gone.** `GET /api/flows/sessions/:sessionId/stream` and `client.sessions.stream` are removed, with the `SessionStreamEvent` types (`SessionItemEvent`, `SessionRunsChangedEvent`, `SessionPingEvent`, `SessionEventBase`) from `contracts` and `core`, and `SessionStreamOptions`, `SessionSSECallbacks` and `SessionStreamHandle` from `client`. The engine's `createSessionStreamConformanceTests` and `sessionStreamReads` (`@flow-state-dev/engine/testing`) are now `createSessionChangesConformanceTests` and `sessionChangesReads`.
+  - **New: the changes read.** `GET /api/flows/sessions/:sessionId/changes`, called as `client.sessions.changes(sessionId, { since, sessionCreatedAt, itemTypes, openRuns, cursor, signal })`, answers `SessionChanges`: the finished items kept since `since`, the session's unfinished runs, the server time to hand back as the next `since`, and a `cursor` when the open runs are more than a page (`SESSION_RUNS_PAGE`, 50). It resumes by time, with a few seconds of overlap, so a caller dedupes by request id and item id. `sessionFeed`, `useSessionFeed` and `useSession(id, { live: true })` make these reads for you.
+  - **New: push coverage.** `client.subscribe` and `client.live` take `onCoverage`, called with a `PushCoverage`: `covered`, `lost` (push covered the topics and stopped), or `unavailable` (this host has no push, as on Next and Vercel).
+  - **Feeds of one session share one follow.** On one client object, every `sessionFeed` and `useSessionFeed` of a session shares one follow, whatever its `itemTypes`; each still reads its own history. Both now have `retry()`, for a feed that gave up (`stopped`, or `lapsed` for long): it starts the follow over, and the history of every feed that shares it.
+  - **`reconnecting` means more.** A feed says `reconnecting` while push has stopped covering its session and its timer reads still land, so what it shows is at most a few seconds behind. Before, it said `reconnecting` only while its stream reconnected. On a host without push, a feed is `live` once its first read lands.
+  - Shift Manager follows its sessions the same way: one connection per tab, however many sessions are open.
+
+  Docs: packages/contracts/README.md (`SessionChanges`, `SESSION_RUNS_PAGE`, as `core` re-exports them). apps/docs/docs pages that describe the session stream or `client.sessions.stream` (what the browser sees on the wire, the client reference's sessions section, live updates) become the changes read and the push socket. packages/client/README.md (`sessions.stream` → `sessions.changes`, `onCoverage`, `retry()`) and packages/react/README.md (`useSessionFeed` sharing and `retry`).
+
+- 096f58d: `sleep` is no longer exported from `@flow-state-dev/workspace`; import it from `@flow-state-dev/core/helpers`, which takes the same `(ms, signal)` and also an option to reject on abort (FIX-3099).
+
+  `abortableSleep` is no longer exported from `@flow-state-dev/engine/host`; use `sleep` from `@flow-state-dev/core/helpers`, which resolves on abort the same way (FIX-3099).
+
+  Docs: packages/core/README.md (name `SuspensionRejectedError` beside `ctx.suspend`: a reject, an expired gate or a cancel throws it, and `ctx.suspendForUser` catches it for you).
+
+### Patch Changes
+
+- bc19c3d: A session whose worker was fired no longer starts a new request every 30 seconds forever. A refused session is terminal and is never retried (FIX-2849).
+
+  - **engine:** a request whose `request.onStarted` throws now ends the way a request whose action throws does. It is recorded `failed`, with the error, and `request.onErrored` and `request.onFinished` run. `runAction` still rejects with the error. Before, it stayed `in_progress` until the stale sweep marked it interrupted. A resumed request is still left for the stale sweep to retry, unless the start was refused for good. A stop accepted while `onStarted` ran ends the request `aborted`, as the caller was told. A refusal for good is an error whose `code`, or its `cause`'s, is `worker-turn-refused`. A wake whose run is refused that way is cleared instead of fired again, once it is past its fence (`landBy`). Inside the fence it fires once more, so a debt that lands late keeps a wake. A debt owed after the fire also keeps its wake. Any other failure is still retried.
+  - **workforce:** when a turn is refused, the session first settles every notice its board still owes it as undeliverable. This happens whether its worker was fired ("its worker was fired") or can no longer run there (for example, it was moved to another flow). The record is the same one a conversation that is gone gets, A task that failed for good is reported to the Error Reporter once, under the board it is on, before its notice is settled. A report the intake doesn't take leaves the notice owed. Every other debt is paid by the board's own repair, as its pass would: a cancel owed, a cascade, a resume owed (the resumed turn is then refused for good and ends `failed`), and reports an older version stored. So are the messages the session sent or owes an answer to. The session then lets its own `dispatch` wake go. A claimed task's lease end keeps no wake: its ending owes a wake of its own. Before, those notices stayed owed. This also covers a task that ends after the refusal started. If the notices can't all be settled, the turn fails with an ordinary error instead, and the wake stays, so the next turn tries again. `WorkerTurnRefusedError` gains `fired`.
+  - **orchestration:** `undeliverableRecord` is exported from `@flow-state-dev/orchestration/internal`. `payBoardDebts` takes `leases: false`, which leaves a claimed row's lease end out of the next due time it answers.
+
+  A store already stuck in the loop needs no migration. The next time the wake fires, the refused turn settles what it is owed and the wake is cleared.
+
+  Docs: none for users; the behaviour change is in the fired-worker note on the Workforce page, which already says a new turn on a fired worker's session is refused.
+
+- a773670: A coding run's review shows the screens it changed, before and after (FIX-3045).
+
+  - **`commandCheck(mode, { screenshots })`** runs the project's screenshot command once the checks pass, at the run's head in its checkout and at its base in a copy, and keeps the PNGs it wrote in the user's files. Each command names `{ command, paths }`, and runs only when a file the run changed matches one of its `paths` globs. The command is told where to write in `FSD_SCREENSHOTS_DIR`, and screens are matched by file name. A screen is `changed`, `unchanged`, `added` or `removed`, with changed screens first and at most 12 kept; the rest are counted. A command that fails, times out or writes nothing gives the reason as `problem`, and never changes the verdict. `screenshots.timeoutMs` is added to the check's time.
+  - **The review carries them.** `ModeDoneVerdict.screenshots` is kept on the run's decision and put on the review as references, and `reviewDetail(...)` reads them as `screenshots: { screens, leftOut, problem } | null`. A review kept before this release reads as `null`.
+  - **The coder kit's `screenshots` option** (`{ commands?, timeoutMs?, env? }`, default time 10 minutes): the commands to run, or, on a project host, the project's own (`projectScreenshots()`). The time is reserved in the drain budget only on a host that names it.
+  - **A project names its screenshot commands.** A project gets `screenshots: [{ command, paths }]` (default none), set when it is created or with the new `setScreenshots` action, refused `invalid-screenshot` when a command is empty or one a shell would read as more than one program, or names no paths.
+  - **`keepBytesForUser(ctx, files)`** (core, `@flow-state-dev/core/internal`) keeps bytes a block made in the user's files, all or nothing, and returns their references. The engine refuses a file over the attachment size limit before it keeps any.
+
+  Only the user who started the run can load its images. On an organization board, everyone else sees "Couldn't load".
+
+  Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), packages/workforce/README.md (`projectScreenshots()`, a project's screenshot commands for `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
+
+- 1bf85a9: `openInventory` writes through a session of its own per writer flow, org and user, so two apps can open their inventories on one store (FIX-3141).
+
+  - **The default writer session is `fsd-internal.inventory-binder-<digest>`**, where the digest is 32 hex characters made from the writer flow's kind, the org and the user. It was `inventory-binder` for every caller, and a session belongs to one user, one org and one flow, so the second app to open on a shared store was refused with `Session inventory-binder belongs to another user`. A `workerWriter.sessionId` you pass is used as given.
+  - **Session ids starting `fsd-internal.` are reserved to the server (engine).** The default writer session's id can be computed by anyone who knows the flow, org and user, so a client that created the session first would have kept the owner's boot from writing its roster. It is now an internal session: `POST /:flowKind/sessions` and an action send naming an id under `fsd-internal.` answer `400 reserved-session-id` on every flow, whether or not the session exists, and a transport dispatch naming one is refused unless its source is `internal`. An in-process `runAction` door is unaffected, and the session's owner still lists and reads it. A `workerWriter.sessionId` of your own is not reserved.
+  - **Breaking: `INVENTORY_WORKER_WRITER_SESSION` is removed.** Nothing replaces it on the package root. To know the session id, pass your own `workerWriter.sessionId`.
+  - On a store an earlier version opened, the first boot creates the new session and writes the same rows. The old `inventory-binder` session stays in the store, unused.
+
+  Docs: the workforce reference's inventory section names the writer session.
+
+- 0514f84: A request stream resumed with a cursor no longer sends the content of a client-hidden item whose `item.added` came before the cursor, and `GET /sessions/:id/requests?include_items=true` lists only client-visible items unless trace observability is on (outside production, or with `FSDEV_TRACE_OBSERVABILITY=true`) (FIX-2912).
+- e8c6a5c: _Code with_: a user picks the coder and model for their conversation's coding work, and every coding task filed from it runs on that pick (FIX-2879).
+
+  - **`codeWith`, the harness kit's session field.** The harness kit fills workforce's `sessionFields` slot with `codeWith: { harness, model?, plan? }`, written by each of the user's turns (`written: "turn"`): send it as `client.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } })`, or write it with `setSessionFields`. It stays on the conversation, so a reload, and a turn no user started, read it. The kit exports `CODE_WITH_FIELD`, `codeWithSchema` and the `CodeWith` type from `@flow-state-dev/harness-manager/kit`. `plan` is stored but not read yet.
+  - **Checked where it is written.** A harness the app didn't fill, a model its harness doesn't list (a variant's params included), or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A harness's own `defaultModel` is taken without asking its list.
+  - **The run settings a coding task carries** now come from the pick. Filed from the user's conversation, a task carries its `codeWith`; filed from a task's or a delegate's session, it carries the current `codeWith` of the conversation that session's work traces to, not a copy taken when the session opened. With no pick, the server's default applies as before. A filing whose conversation can no longer be found (deleted, or made again under its id) is refused with `no_root`, and nothing is filed. Inside a coding run, a task still carries that run's settings. Below one (a task a coding run filed, directly or through tasks and plan steps that code nothing), it carries that run's settings too, `plan` included, whatever the conversation's pick: the run writes them on its session in the session field `codingRun`, which no request can set, and each task filed below it carries them. A filing below a run whose conversation can no longer be found is still refused with `no_root`. A filing from a workstream lead's or project coordinator's session still takes the default.
+  - **The harnesses flow's `models` view** answers one harness's model list and its own default model, for a picker: `client.view(harnessModelsViewRef(), { harness })` from `@flow-state-dev/harness-manager/browser`, `refresh: true` to read the list again. A harness whose list failed offers only its default. A harness the app didn't fill is refused.
+  - **The coordinator's context names the pick.** Under the readiness rows, the conversation's pick replaces the default coder's line, by the harness's label: coding work runs there, and a coder the user names in words is picked in _Code with_.
+  - **An action's input is parsed asynchronously** (engine), so a schema with an async check refuses the input before the user's line is stored.
+  - **`ctx.requestRuntime.startedAtMs`** (core): when the running request started, the same on each attempt and resume.
+
+  Docs: harness-manager README and its docs page (_Choosing the harness_: a user's pick reaches the task through `codeWith`; _Which harnesses can run here_: the `models` view), the workforce overview's _Serving it to your users_ (`codeWith` as an example of a turn field)
+
+- 73aa85a: A screen can keep a whole user or org collection current without re-reading every entry, and can read one newest-first, one page at a time (FIX-2845). Shift Manager's message log shows the newest messages first and loads older ones as you scroll.
+
+  Docs: apps/docs/docs/shift-manager/overview.md (the message log), apps/docs/docs/resources/client-access.md (`useResource` on a user or org collection: `all` and `newest`).
+
+- f442cb5: The constant-time compare behind secret and signature checks no longer reveals the expected value's length (FIX-3099). The bearer-secret resolver, the HMAC and webhook signature verifiers, and push-ticket verification compared the caller's value padded to the longer of the two inputs, so sending ever-longer values changed the work done. The compare now always runs over the expected value's length. Which values match is unchanged.
+- c9e90c3: A dynamic schedule's fire is never run again, because its handler isn't stored (FIX-2895). Retry, continue and resume refuse it with `404`, like any request they won't re-enter, and a session's request list marks it `retryable: false`; a retry used to answer `202` and then crash a Node host, and `/continue` answered `409`. A dynamic fire also can't stop or wait: `ctx.suspend()` and its user stops fail the fire before anything is held, and waits answer `wait_unavailable`. Before, such a fire parked and an answer was accepted, but it never ran again. Declare a schedule under `schedules.static` when its fires stop or wait.
+
+  Docs: apps/docs/docs/reference/http-api.md and apps/docs/docs/reference/durable-execution.md (the dynamic scheduled dispatch refusal is `404`, and applies to retry and resume too), and the scheduled actions page (a dynamic schedule's fires can't stop or wait)
+
+- 73b98c3: Stored dispatch stamps, write sessions and request records are read only in their current shape (FIX-3099).
+
+  - **A dispatch stamp in an earlier shape is refused.** One that stores its entry as `target`, or names its sender with no `lineageId`, can't be read. A queued or in-flight delivery carrying one is dropped and reconciled, never run (`unreadable_dispatch_stamp`), and a `{ from: true }` reply from it is refused as `no-sender`. A parent waiting on such a request is not resumed by its end and waits until its deadline.
+  - **A default write session that names no admitting instance is refused.** Its write fails as `not_writable` and its records have no governing flow; the next write from the resource route makes a session in the current shape.
+  - **Retention keeps a request record stored with no `finalizedAtMs`.** It is read like `null`, a run that never said it finished, and is never evicted: such a record from an earlier release is abandoned, not migrated.
+  - **`RequestSpendSeam` (`@flow-state-dev/core/internal`) requires `pending()` and `total()`.** A custom spend seam must implement both.
+
+- c67075e: FIX-3103: a stored session, user or org state field whose value fails its schema is now abandoned when read. It reads as the field's static default, or as no value when the field has none, instead of reaching the flow as stored. Before 1.0 an old stored shape is not migrated or tolerated, and the next full-record write drops it. Only the failing value is replaced: inside a declared object, just the failing child, so its siblings and keys the flow does not declare are kept, and inside a declared array, just the failing elements, so a stored list is never read as unset, unless what is left breaks the array's own rules, when the whole list is replaced. A refined or strict object that fails is replaced whole. A field whose schema declares a default factory or a `z.lazy` is still read as stored.
+- 61dc2da: A task filed on another session's board through `ctx.resources.at({ session })` (FIX-2946) is now heard by that board's open views: its insert notice goes out on the named session's topic, as a row filed by that session's own run does. Before, it published nothing, and a view of that board saw the row only on its next read.
+
+  Docs: none; this is how a view of a board already behaves.
+
+- 2f1597b: A run carries one principal, set at the door (FIX-2942). `host.resolvePrincipal` now returns a `Principal` (exported from `@flow-state-dev/engine/host`): the user and organization as before, plus `resolvedBy`, the identity of the resolver that answered with the settings the host applied. Dispatch, sub-flows, owner runs, wakes, schedules and webhooks carry it unchanged. A schedule that names a real person runs as that person. A retried request runs under the original's `resolvedBy`.
+
+  The owner check that request-control routes, request listings and a view's session reads apply is now exact on user, organization and tenant. A request record from before organizations has no organization to compare, and none is read for it from its session, so it is no one's: its owner gets `409 migration-required` and anyone else the unknown-id answer.
+
+  Docs: the authentication reference (the principal's `resolvedBy` and the one owner comparison).
+
+- a29aa99: A lost schedule index heals itself, and GitHub polling says why it stops (FIX-2920).
+
+  - **Kits get a start-up hook.** A kit's `install` may return `onStarted(host)`. It runs once per process, once the app serves (its router is built, or a job-queue worker starts processing), and never on `getRuntime()` alone. `host.userCells()` lists every user cell in the store and `host.readUserResources(cell, prefix)` reads one.
+  - **`ScheduleIndex.ensure(entry)` is required.** It inserts an entry only when the index holds none for its cell and key, so a row still there keeps its due fire. The SQLite, Postgres and Vercel indexes implement it, and the conformance suite checks it. A custom `ScheduleIndex` must add it. `reassertSchedules` puts every enabled schedule of one cell back into an index through it.
+  - **The workforce kit heals its indexes.** Once the app serves, every user's enabled clock routines and poll schedules go back into `routines.index` and `routines.poll.index`. A deleted or reset index file no longer leaves routines that never fire.
+  - **GitHub polling says why it stops.** `readOperatorGitHubToken` is `operatorGitHubToken` plus where the token came from (`GITHUB_TOKEN`, which wins, or `gh auth token`) and why `gh` gave none. `checkGitHubToken` makes one `GET /user` call and returns the login, or why GitHub refused. A failing poll logs its reason once, and logs again when it works.
+  - **The local cron logs a lease renewal that throws**, instead of idling without a word.
+
+  Docs: apps/docs/docs/reference/schedules.md (`ensure` on the `ScheduleIndex` contract, and `reassertSchedules`), packages/scheduled/README.md (the new export), apps/docs/docs/build/webhooks/github-reviews.md (`readOperatorGitHubToken` and `checkGitHubToken` beside `operatorGitHubToken`), apps/docs/docs/concepts/kits-and-slots.md (the `onStarted` hook)
+
+- 9365f1e: A request record stored before organizations were required is refused at every entry point and never takes its session's organization (FIX-2942): its owner gets `409 migration-required` from the request routes (status, stream, abort, retry, continue, resume, answer) and from an action that reuses its request id, and a direct `host.dispatch` or `runAction` reusing that id throws `UnattributedOrgError`; anyone else gets the unknown-id answer, and the request listings leave the record out. In an app where nothing authenticates, every request route answers `409 migration-required` for such a record and the listings leave it out. Nothing is written to it. Reset such data; no migration is provided.
+
+  Docs: the authentication reference (a request from before organizations is refused to its owner as `migration-required`, including when an action reuses its id).
+
+- d714b9f: A coding task's review of work already on a pull request now ends when that pull request merges or closes (FIX-3008).
+
+  - **Merged:** the review settles as accepted and the task completes. Nothing more is pushed or opened.
+  - **Closed without merging:** the review is asked again without that pull request, offering every way to land the work.
+  - **A follow-up task hears its session's pull requests.** Each run follows the session's open pull requests again for its own task, so a follow-up hears their reviews, CI and merge. A pull request whose close the session already heard isn't followed again.
+  - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
+  - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
+
+  Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).
+
+- 7a6b090: Streamed `state_change` items for session, user and org state now carry only the fields the scope's `client.expose` lists, the same fields client data shows. A field kept out of `expose` no longer reaches the browser through the request stream, a replay of it, or a `?include=trace` stream. A change to an unexposed field still streams a `state_change` (so views know the scope changed) with no `path` or `delta`. A flow with no `expose` list streams no state values (FIX-2730).
+- 60ea736: A tool retry under `tools.defaults.retry` now follows the same rules as a block's retry policy: a `FlowError` with `retryable: false` is not retried, the backoff is capped at 5 seconds unless `maxDelayMs` says otherwise, and an aborted request stops the retries. Block and action retries no longer retry a rejected or timed-out suspension (FIX-3099).
+- e6236d8: Trace and other client-hidden items are served over HTTP only while trace observability is on (outside production, or with `FSDEV_TRACE_OBSERVABILITY=true`): with it off, `?include=trace` on a request's stream and on `/continue` is ignored and the caller gets the client view, and `item_types` on the session snapshot and session stream filters only among client-visible items. The server logs once when it ignores such a request (FIX-2911).
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [2a694b8]
+- Updated dependencies [bad8114]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [a79076d]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [3a21218]
+- Updated dependencies [73b98c3]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [896bb14]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [4d46510]
+- Updated dependencies [a29aa99]
+- Updated dependencies [136e348]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [d714b9f]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/contracts@0.6.0
+
 ## 0.6.0
 
 ### Minor Changes

@@ -14,11 +14,25 @@
  * The subscription names the run's task, so a task that fails or is
  * cancelled ends it too.
  *
+ * Each run of a task also follows the session's open pull requests again,
+ * so a follow-up task, which shares its root's session, rebinds
+ * the one subscription per session and thread to itself. The close it is sent
+ * names the pull request (`closes`), which ends a review stop naming the same.
+ *
  * A pull request on a host other than `github.com` is not followed, nor one
- * recorded already closed or merged.
+ * recorded already closed or merged, nor one whose close the session already heard.
+ *
+ * With `workstream` (`pullRequestWorkstream`), a run that works a task also opens that pull
+ * request's workstream, by key, in the session that recorded it, before the follower returns.
+ * Its own follow is a second subscription, written for the workstream's session: it
+ * hears reviews, checks, a push and the close, whoever sent them, and the task's follow is as it was.
+ * A pull request recorded by a run with no task opens none.
  */
-import type { FollowingRun, PullRequestFollower, RecordedPullRequest } from "@flow-state-dev/core/harness";
+import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { openWorkstream, WORKSTREAM_FLOW, type DefinedWorkstream } from "@flow-state-dev/workstreams";
+import { boardSessionFromBirthState } from "../../conversation-board/birth-state-board";
+import { PULL_REQUEST_WORKSTREAM, type PullRequestWorkstreamInput } from "./pull-request-workstream";
 import type { WorkerInstallation } from "../../workers/installation";
 import { installationPolling, pollingOn } from "../../subscriptions/poll";
 import { subscriptionResources } from "../../subscriptions/rows";
@@ -27,6 +41,12 @@ import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */
 export const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
+
+/** The kinds a pull request's workstream hears on its own follow, beside its close. */
+const WORKSTREAM_FOLLOWED_KINDS = ["review", "check", "push"] as const;
+
+/** Who a workstream's follow names as the session that hears: no worker runs there. */
+const WORKSTREAM_HEARER = "workstream";
 
 /** What {@link followPullRequest} is built with. */
 export interface FollowPullRequestOptions {
@@ -59,6 +79,13 @@ export interface FollowPullRequestOptions {
    * this follow hears. No other subscription is affected.
    */
   readonly botsScreenedBy?: string;
+  // FIX-3315.
+  /**
+   * The Pull Request workstream (`pullRequestWorkstream`), installed with the workstreams kit:
+   * each newly recorded pull request of a run that works a task opens one, in the recording
+   * session, and follows the pull request for it.
+   */
+  readonly workstream?: DefinedWorkstream;
 }
 
 /** The thread a recorded pull request is followed on, or `undefined` when it isn't GitHub's. */
@@ -68,9 +95,12 @@ export function pullRequestThread(pr: Pick<RecordedPullRequest, "host" | "owner"
 
 /** Build the follower: each newly recorded GitHub pull request subscribes the session to it. */
 export function followPullRequest(options: FollowPullRequestOptions): PullRequestFollower {
-  // A removed key fails loudly: dropped quietly, it would let every sender through (BP-030).
+  // A removed key fails loudly: dropped quietly, it would let every sender through (BP-034).
   if (Object.hasOwn(options, "allow")) {
     throw new Error("followPullRequest no longer takes `allow`; list a screen in `screens`, such as the custom screen githubTrustedReviewersScreen builds.");
+  }
+  if (options.workstream !== undefined && options.workstream.name !== PULL_REQUEST_WORKSTREAM) {
+    throw new Error(`followPullRequest's workstream is the Pull Request workstream (pullRequestWorkstream), not "${options.workstream.name}".`);
   }
   const screens = options.screens;
   const follower = async (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): Promise<void> => {
@@ -95,13 +125,53 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
       // The run's task, when it works one: its failure or cancel ends the follow.
       {
         hearsClose: true,
+        // FIX-3008: its close names this pull request, so a review of work on it ends when it merges or closes.
+        closes: { event: PULL_REQUEST_EVENT, key: pr.key },
+        // Followed again by a later task in the session: never after its close was heard.
+        notAfterClose: true,
         ...(run?.taskId === undefined ? {} : { taskId: run.taskId }),
         ...(polling === undefined ? {} : { polling }),
         ...(options.botsScreenedBy === undefined ? {} : { botsScreenedBy: options.botsScreenedBy })
       }
     );
     await options.onFollowed?.(pr, outcome, ctx);
-    if ("refused" in outcome) throw new Error(outcome.refused);
+    // Closed since it was recorded: nothing left to follow, and nothing went wrong.
+    if ("refused" in outcome && !outcome.refused.startsWith("closed:")) throw new Error(outcome.refused);
+    if ("id" in outcome && options.workstream !== undefined && run?.taskId !== undefined) await openPullRequestWorkstream(ctx, pr, thread, run.taskId, polling);
+  };
+
+  /** Open the pull request's workstream in this session, and follow the pull request for it. */
+  const openPullRequestWorkstream = async (ctx: BlockContext, pr: RecordedPullRequest, thread: string, taskId: string, polling: ReturnType<typeof pollingOn> | undefined) => {
+    const input: PullRequestWorkstreamInput = {
+      owner: pr.owner,
+      name: pr.name,
+      number: pr.number,
+      url: pr.url,
+      recordedIn: ctx.session.identity.id,
+      board: boardSessionFromBirthState(ctx) ?? null,
+    };
+    const opened = await openWorkstream(ctx, { workstream: PULL_REQUEST_WORKSTREAM, key: pr.key, title: `${pr.owner}/${pr.name}#${pr.number}`, input });
+    const tenantId = ctx.session.identity.tenantId;
+    const followed = await subscribe(
+      ctx,
+      options.providers,
+      {
+        provider: GITHUB_PROVIDER,
+        thread,
+        kinds: [...WORKSTREAM_FOLLOWED_KINDS],
+        interest: `Reviews, checks and pushes on pull request #${pr.number}, for its workstream.`
+      },
+      {
+        sessionId: opened.sessionId,
+        flow: WORKSTREAM_FLOW,
+        worker: WORKSTREAM_HEARER,
+        taskId,
+        ...(tenantId === undefined || tenantId.length === 0 ? {} : { tenantId })
+      },
+      // Its judges read GitHub: whoever sent an event, it only says when to look again.
+      { hearsClose: true, notAfterClose: true, anySender: true, taskId, ...(polling === undefined ? {} : { polling }) }
+    );
+    if ("refused" in followed && !followed.refused.startsWith("closed:")) throw new Error(followed.refused);
   };
   return Object.assign(follower, {
     resources: options.installation === undefined ? subscriptionResources : { ...subscriptionResources, ...installationPolling(options.installation).resources }

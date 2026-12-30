@@ -1,6 +1,6 @@
 /**
  * The super app's front door, with a stand-in app behind it: no traffic but the
- * login routes gets through without a signed session cookie, the cookie never
+ * sign-in routes gets through without a signed session cookie, the cookie never
  * reaches the app, and an SPA's page is served under its prefix.
  */
 import { after, before, describe, it } from "node:test";
@@ -11,9 +11,13 @@ import { gzipSync } from "node:zlib";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addressKey, createAuth, safeNext } from "./auth.mjs";
+import { createSignIn, hashPassword } from "@flow-state-dev/node/sign-in";
 import { buttonScript } from "./button.mjs";
 import { createProxy, loopbackHost, publicLocation } from "./proxy.mjs";
+
+/** The super app's sign-in as `run.mjs` makes it, for the user `ops`. */
+const S3CRET_HASH = hashPassword("s3cret");
+const createAuth = (options = {}) => createSignIn({ cookie: "fsd_super_app", name: "flow-state-dev", username: "ops", passwordHash: () => S3CRET_HASH, ...options });
 
 const seen = [];
 const upstream = createServer((req, res) => {
@@ -45,7 +49,7 @@ const upstream = createServer((req, res) => {
 let base;
 const proxy = (() => {
   const app = { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 0, run: { dev: [], serve: [] } };
-  const server = createProxy({ apps: [app], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+  const server = createProxy({ apps: [app], auth: createAuth(), status: () => "running" });
   server.app = app;
   return server;
 })();
@@ -66,17 +70,17 @@ after(() => {
 
 const get = (path, init = {}) => fetch(`${base}${path}`, { redirect: "manual", ...init });
 const signIn = (username, password, next = "/lab/") =>
-  get("/login", {
+  get("/sign-in", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ username, password, next }).toString(),
   });
 
 describe("signed out", () => {
-  it("sends a page load to the login page, remembering where it was going", async () => {
+  it("sends a page load to the sign-in page, remembering where it was going", async () => {
     const res = await get("/lab/inbox", { headers: { accept: "text/html" } });
     assert.equal(res.status, 302);
-    assert.equal(res.headers.get("location"), "/login?next=%2Flab%2Finbox");
+    assert.equal(res.headers.get("location"), "/sign-in?next=%2Flab%2Finbox");
   });
 
   it("refuses API calls, the landing page's data and anything else, never reaching the app", async () => {
@@ -85,8 +89,8 @@ describe("signed out", () => {
     assert.equal(seen.length, before);
   });
 
-  it("serves the login page", async () => {
-    const res = await get("/login");
+  it("serves the sign-in page", async () => {
+    const res = await get("/sign-in");
     assert.equal(res.status, 200);
     assert.match(await res.text(), /name="password"/);
   });
@@ -129,28 +133,18 @@ describe("signed in", () => {
   });
 
   it("signs out", async () => {
-    const res = await get("/logout", { method: "POST", headers: { cookie } });
+    const res = await get("/sign-out", { method: "POST", headers: { cookie } });
     assert.match(res.headers.get("set-cookie"), /Max-Age=0/);
-  });
-});
-
-describe("where sign-in sends you", () => {
-  it("only to a path on this server", () => {
-    assert.equal(safeNext("/lab/inbox"), "/lab/inbox");
-    assert.equal(safeNext("/lab/tasks?by=worker#top"), "/lab/tasks?by=worker#top");
-    assert.equal(safeNext("/shift-manager/tasks/b%2F1/T-1/diff"), "/shift-manager/tasks/b%2F1/T-1/diff");
-    const bad = ["https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/a/..//evil.example", "/./%2e%2e//evil.example", "/login?next=/x", undefined];
-    for (const value of bad) assert.equal(safeNext(value), "/", JSON.stringify(value));
   });
 });
 
 describe("guessing the password", () => {
   it("locks an address out after repeated failures, and still lets the right password in afterwards elsewhere", async () => {
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth(), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const at = `http://127.0.0.1:${server.address().port}`;
     const attempt = (password) =>
-      fetch(`${at}/login`, {
+      fetch(`${at}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -199,19 +193,19 @@ describe("with no sign-in (loopback dev)", () => {
 
 describe("a sign-in form that never finishes arriving", () => {
   it("holds only its own address's slots, and lets go of them after the form timeout", async () => {
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret" }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth(), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const port = server.address().port;
     const { connect } = await import("node:net");
     const stall = () =>
       new Promise((resolve) => {
         const socket = connect(port, "127.0.0.1", () => {
-          socket.write("POST /login HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n\r\nuser");
+          socket.write("POST /sign-in HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 1000\r\n\r\nuser");
           resolve(socket);
         });
       });
     const signIn = () =>
-      fetch(`http://127.0.0.1:${port}/login`, {
+      fetch(`http://127.0.0.1:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -230,22 +224,13 @@ describe("a sign-in form that never finishes arriving", () => {
   });
 });
 
-describe("whose attempts count together", () => {
-  it("groups an IPv6 network's addresses and unwraps IPv4-mapped ones", () => {
-    assert.equal(addressKey("2001:db8:1:2:aaaa::1"), addressKey("2001:0db8:0001:0002:ffff:1:2:3"));
-    assert.notEqual(addressKey("2001:db8:1:2::1"), addressKey("2001:db8:1:3::1"));
-    assert.equal(addressKey("::ffff:203.0.113.9"), "203.0.113.9");
-    assert.notEqual(addressKey("203.0.113.9"), addressKey("203.0.113.10"));
-  });
-});
-
 describe("the lockout's memory", () => {
   it("doesn't hand back free attempts to an address that waited out its lockout", async () => {
     let clock = Date.now();
-    const server = createProxy({ apps: [], auth: createAuth({ username: "ops", password: "s3cret", now: () => clock }), status: () => "running" });
+    const server = createProxy({ apps: [], auth: createAuth({ now: () => clock }), status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const attempt = (password) =>
-      fetch(`http://127.0.0.1:${server.address().port}/login`, {
+      fetch(`http://127.0.0.1:${server.address().port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -268,14 +253,14 @@ describe("the limit across every address", () => {
   it("holds back addresses that have been failing, not one that hasn't", async () => {
     const server = createProxy({
       apps: [],
-      auth: createAuth({ username: "ops", password: "s3cret", globalFailuresPerMinute: 2 }),
+      auth: createAuth({ globalFailuresPerMinute: 2 }),
       status: () => "running",
     });
     // Both stacks, so 127.0.0.1 and ::1 are two different addresses.
     await new Promise((r) => server.listen(0, "::", r));
     const port = server.address().port;
     const attempt = (host, password) =>
-      fetch(`http://${host}:${port}/login`, {
+      fetch(`http://${host}:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -298,13 +283,13 @@ describe("a full record of failing addresses", () => {
   it("keeps the live ones and holds every unrecorded address to the global limit", async () => {
     const server = createProxy({
       apps: [],
-      auth: createAuth({ username: "ops", password: "s3cret", globalFailuresPerMinute: 1, maxTracked: 1 }),
+      auth: createAuth({ globalFailuresPerMinute: 1, maxTracked: 1 }),
       status: () => "running",
     });
     await new Promise((r) => server.listen(0, "::", r));
     const port = server.address().port;
     const attempt = (host, password) =>
-      fetch(`http://${host}:${port}/login`, {
+      fetch(`http://${host}:${port}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -336,7 +321,7 @@ async function rawRequest(port, head) {
 
 describe("a request target that doesn't parse", () => {
   for (const [name, auth] of [
-    ["with a sign-in", () => createAuth({ username: "ops", password: "s3cret" })],
+    ["with a sign-in", () => createAuth()],
     ["without one", () => undefined],
   ]) {
     it(`gets 400 and leaves the server running, ${name}`, async () => {
@@ -349,7 +334,7 @@ describe("a request target that doesn't parse", () => {
         const upgrade = "GET //[ HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
         assert.match(await rawRequest(port, upgrade), /^HTTP\/1\.1 400/);
         // Still serving.
-        assert.equal((await fetch(`http://127.0.0.1:${port}/login`)).status, auth() === undefined ? 404 : 200);
+        assert.equal((await fetch(`http://127.0.0.1:${port}/sign-in`)).status, auth() === undefined ? 404 : 200);
       } finally {
         server.close();
       }
@@ -383,8 +368,31 @@ describe("what reaches the app, and what comes back", () => {
     });
     const { headers } = seen.at(-1);
     assert.equal(headers["x-forwarded-host"], new URL(base).host);
+    assert.equal(headers.host, `127.0.0.1:${proxy.app.port}`);
     assert.equal(headers["keep-alive"], undefined);
     assert.equal(headers["x-drop-me"], undefined, "a header the Connection header names is hop-by-hop too");
+  });
+
+  it("rewrites Host to the app's loopback address when the browser sent a public hostname", async () => {
+    // Workstation binds 127.0.0.1 and serve() answers 403 Forbidden unless Host is loopback.
+    const { request } = await import("node:http");
+    await new Promise((resolve, reject) => {
+      const url = new URL(`${base}/lab/`);
+      request(
+        {
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          headers: { cookie, host: "flow-state-dev-production.up.railway.app" },
+        },
+        (res) => res.resume().on("end", resolve),
+      )
+        .on("error", reject)
+        .end();
+    });
+    const { headers } = seen.at(-1);
+    assert.equal(headers.host, `127.0.0.1:${proxy.app.port}`);
+    assert.equal(headers["x-forwarded-host"], "flow-state-dev-production.up.railway.app");
   });
 
   it("puts an app's redirect to its own loopback address back under its prefix", async () => {
@@ -395,7 +403,7 @@ describe("what reaches the app, and what comes back", () => {
 
 describe("publicLocation", () => {
   const spa = { prefix: "/lab", kind: "spa", port: 3120 };
-  const next = { prefix: "/kitchen-sink", kind: "next", port: 3110 };
+  const next = { prefix: "/testbed", kind: "next", port: 3110 };
   it("prefixes an SPA's root paths and its own loopback URLs", () => {
     assert.equal(publicLocation("/inbox", spa), "/lab/inbox");
     assert.equal(publicLocation("http://127.0.0.1:3120/inbox?x=1", spa), "/lab/inbox?x=1");
@@ -403,8 +411,8 @@ describe("publicLocation", () => {
     assert.equal(publicLocation("/lab/inbox", spa), "/lab/inbox");
   });
   it("keeps a Next app's own basePath, removing only its loopback origin", () => {
-    assert.equal(publicLocation("http://127.0.0.1:3110/kitchen-sink/flow-state", next), "/kitchen-sink/flow-state");
-    assert.equal(publicLocation("/kitchen-sink/flow-state", next), "/kitchen-sink/flow-state");
+    assert.equal(publicLocation("http://127.0.0.1:3110/testbed/flow-state", next), "/testbed/flow-state");
+    assert.equal(publicLocation("/testbed/flow-state", next), "/testbed/flow-state");
   });
   it("leaves another origin and another app's port alone", () => {
     assert.equal(publicLocation("https://example.com/x", spa), "https://example.com/x");
@@ -416,12 +424,12 @@ describe("publicLocation", () => {
 describe("the session cookie's lifetime", () => {
   it("ends after seven days on the auth's own clock", async () => {
     let clock = Date.now();
-    const auth = createAuth({ username: "ops", password: "s3cret", now: () => clock });
+    const auth = createAuth({ now: () => clock });
     const server = createProxy({ apps: [], auth, status: () => "running" });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     const at = `http://127.0.0.1:${server.address().port}`;
     try {
-      const res = await fetch(`${at}/login`, {
+      const res = await fetch(`${at}/sign-in`, {
         method: "POST",
         redirect: "manual",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -470,18 +478,18 @@ describe("the DevTool button and page", () => {
   const nextSeen = [];
   const next = createServer((req, res) => {
     nextSeen.push(req.headers);
-    if (req.url === "/kitchen-sink/") {
+    if (req.url === "/testbed/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.write("<html><body><p>hi</p></bo");
       setTimeout(() => res.end("dy></html>"), 20);
       return;
     }
-    if (req.url === "/kitchen-sink/static") {
+    if (req.url === "/testbed/static") {
       const body = "<html><body>static</body></html>";
       res.writeHead(200, { "content-type": "text/html", "content-length": Buffer.byteLength(body) });
       return res.end(body);
     }
-    if (req.url === "/kitchen-sink/zipped") {
+    if (req.url === "/testbed/zipped") {
       res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
       return res.end(gzipSync("<html><body>zipped</body></html>"));
     }
@@ -501,12 +509,12 @@ describe("the DevTool button and page", () => {
   writeFileSync(join(outside, "secret.txt"), "TOP-SECRET-CONTENT");
 
   const apps = [
-    { id: "kitchen-sink", title: "Kitchen Sink", blurb: "", prefix: "/kitchen-sink", kind: "next", port: 0, devtoolUserId: "devuser", run: { dev: [], serve: [] } },
+    { id: "testbed", title: "Testbed", blurb: "", prefix: "/testbed", kind: "next", port: 0, devtoolUserId: "devuser", run: { dev: [], serve: [] } },
     { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 0, run: { dev: [], serve: [] } },
   ];
-  const states = { "kitchen-sink": "running", lab: "starting" };
+  const states = { "testbed": "running", lab: "starting" };
   const mk = (devtoolDir) => createProxy({ apps, status: (id) => states[id], ...(devtoolDir === undefined ? {} : { devtoolDir }) });
-  const signedIn = createProxy({ apps, auth: createAuth({ username: "ops", password: "s3cret" }), status: (id) => states[id], devtoolDir: dir });
+  const signedIn = createProxy({ apps, auth: createAuth(), status: (id) => states[id], devtoolDir: dir });
   const open = mk(dir);
   const unbuilt = mk(join(outside, "not-built"));
   const noPage = mk();
@@ -529,28 +537,28 @@ describe("the DevTool button and page", () => {
   });
 
   it("writes the button into a streamed Next page, inside the body even when the closing tag arrives in two pieces", async () => {
-    const res = await at(open, "/kitchen-sink/", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/", { headers: { accept: "text/html" } });
     const html = await res.text();
-    assert.match(html, /<p>hi<\/p><script>.*\/devtool\/\?app=kitchen-sink.*<\/script><\/body><\/html>$/s);
+    assert.match(html, /<p>hi<\/p><script>.*\/devtool\/\?app=testbed.*<\/script><\/body><\/html>$/s);
     assert.equal(html.split("fsd-super-devtool").length - 1, 2 /* the id appears in the check and in the creation */);
   });
 
   it("drops a page's length, which the button made wrong, and still sends all of it", async () => {
-    const res = await at(open, "/kitchen-sink/static", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/static", { headers: { accept: "text/html" } });
     assert.equal(res.headers.get("content-length"), null);
     assert.match(await res.text(), /^<html><body>static<script>.*<\/script><\/body><\/html>$/s);
   });
 
   it("asks a Next app for an uncompressed page, and only for a page", async () => {
     nextSeen.length = 0;
-    await (await at(open, "/kitchen-sink/", { headers: { accept: "text/html", "accept-encoding": "gzip" } })).text();
-    await (await at(open, "/kitchen-sink/api/flows", { headers: { accept: "*/*", "accept-encoding": "gzip" } })).text();
+    await (await at(open, "/testbed/", { headers: { accept: "text/html", "accept-encoding": "gzip" } })).text();
+    await (await at(open, "/testbed/api/flows", { headers: { accept: "*/*", "accept-encoding": "gzip" } })).text();
     assert.equal(nextSeen[0]["accept-encoding"], undefined, "a page load is uncompressed, so the button can be written in");
     assert.equal(nextSeen[1]["accept-encoding"], "gzip", "an API call keeps its compression");
   });
 
   it("leaves a page the app already compressed untouched rather than corrupting it", async () => {
-    const res = await at(open, "/kitchen-sink/zipped", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/zipped", { headers: { accept: "text/html" } });
     assert.equal(res.headers.get("content-encoding"), "gzip");
     assert.equal(await res.text(), "<html><body>zipped</body></html>", "no button, and still readable");
   });
@@ -560,7 +568,7 @@ describe("the DevTool button and page", () => {
     // The injector can't edit that, and must not touch it either.
     const raw = await new Promise((resolve, reject) => {
       const req = httpRequest(
-        { host: "127.0.0.1", port: open.address().port, path: "/kitchen-sink/zipped", headers: { accept: "*/*", "accept-encoding": "gzip" } },
+        { host: "127.0.0.1", port: open.address().port, path: "/testbed/zipped", headers: { accept: "*/*", "accept-encoding": "gzip" } },
         (res) => {
           const parts = [];
           res.on("data", (c) => parts.push(c));
@@ -602,7 +610,7 @@ describe("the DevTool button and page", () => {
     const res = await at(open, "/devtool/apps.json");
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.deepEqual(await res.json(), [
-      { id: "kitchen-sink", title: "Kitchen Sink", prefix: "/kitchen-sink", status: "running", changed: false, restartable: false, userId: "devuser" },
+      { id: "testbed", title: "Testbed", prefix: "/testbed", status: "running", changed: false, restartable: false, userId: "devuser" },
       { id: "lab", title: "Lab", prefix: "/lab", status: "starting", changed: false, restartable: false },
     ]);
   });
@@ -635,7 +643,7 @@ describe("the DevTool button and page", () => {
     for (const path of ["/devtool/", "/devtool/apps.json", "/devtool/assets/index-abc.js"]) {
       assert.equal((await at(signedIn, path)).status, 401, path);
     }
-    const login = await at(signedIn, "/login", {
+    const login = await at(signedIn, "/sign-in", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ username: "ops", password: "s3cret", next: "/devtool/" }).toString(),
@@ -648,7 +656,7 @@ describe("the DevTool button and page", () => {
 
 describe("a lab whose server code changed", () => {
   const apps = [
-    { id: "kitchen-sink", title: "Kitchen Sink", blurb: "", prefix: "/kitchen-sink", kind: "next", port: 1, run: { dev: [], serve: [] } },
+    { id: "testbed", title: "Testbed", blurb: "", prefix: "/testbed", kind: "next", port: 1, run: { dev: [], serve: [] } },
     { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 1, run: { dev: [], serve: [] } },
   ];
   const restarts = [];
@@ -660,11 +668,11 @@ describe("a lab whose server code changed", () => {
     // Stands in for `lifecycle.restart`, which refuses what it can't restart.
     restart: async (id) => {
       restarts.push(id);
-      return id === "lab" ? { ok: true } : { ok: false, status: id === "kitchen-sink" ? 409 : 404, message: `can't restart ${id}` };
+      return id === "lab" ? { ok: true } : { ok: false, status: id === "testbed" ? 409 : 404, message: `can't restart ${id}` };
     },
   };
   const open = createProxy(options);
-  const signedIn = createProxy({ ...options, auth: createAuth({ username: "ops", password: "s3cret" }) });
+  const signedIn = createProxy({ ...options, auth: createAuth() });
   const servers = [open, signedIn];
   const at = (server, path, init) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { redirect: "manual", ...init });
   const post = (server, path, headers = { "x-super-app-restart": "1" }) => at(server, path, { method: "POST", headers });
@@ -682,16 +690,16 @@ describe("a lab whose server code changed", () => {
     assert.deepEqual(
       list.map(({ id, changed, restartable }) => ({ id, changed, restartable })),
       [
-        { id: "kitchen-sink", changed: false, restartable: false },
+        { id: "testbed", changed: false, restartable: false },
         { id: "lab", changed: true, restartable: true },
       ],
     );
   });
 
-  it("shows on its landing card with a Restart button, and Kitchen Sink gets none", async () => {
+  it("shows on its landing card with a Restart button, and Testbed gets none", async () => {
     const html = await (await at(open, "/")).text();
     assert.match(html, /Server code changed since it started\.<\/span><button type="button" data-restart="lab"/);
-    assert.doesNotMatch(html, /data-restart="kitchen-sink"/);
+    assert.doesNotMatch(html, /data-restart="testbed"/);
   });
 
   it("puts the changed pill's script only on a restartable app's pages", () => {
@@ -720,7 +728,7 @@ describe("a lab whose server code changed", () => {
 
   it("passes on the refusal for an unknown or non-restartable app", async () => {
     assert.equal((await post(open, "/__super/restart/nope")).status, 404);
-    assert.equal((await post(open, "/__super/restart/kitchen-sink")).status, 409);
+    assert.equal((await post(open, "/__super/restart/testbed")).status, 409);
   });
 
   it("is behind the sign-in: no restart without the cookie", async () => {

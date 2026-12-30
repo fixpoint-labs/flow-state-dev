@@ -64,7 +64,7 @@ back goal check (c).
 | | |
 |---|---|
 | **Instead of** | Both families on the root, as today; or deleting the 21 per-store constructors no outside package imports |
-| **Because** | The root is what autocomplete shows, and the docs teach one factory. The registry factories have real callers (the CLI, Vercel's adapter, a migration script, 14 goals), and the per-store constructors are documented in each README. Moving keeps every capability one import away. The entry is `./host` because its reader is `engine/host`'s: engine moves its own registry factory and per-store constructors there, and the store packages' callers are hosts and adapters. An adopter meeting both sees one rule |
+| **Because** | The root is what autocomplete shows, and the docs teach one factory. The registry factories have real callers (the CLI, Vercel's adapter, a migration script, 14 goals), and the per-store constructors are documented in each README. Moving keeps every mixin one import away. The entry is `./host` because its reader is `engine/host`'s: engine moves its own registry factory and per-store constructors there, and the store packages' callers are hosts and adapters. An adopter meeting both sees one rule |
 | **Locks in** | `@flow-state-dev/store-sqlite/host` and `@flow-state-dev/store-postgres/host` are public, documented and semver-covered. Root names that move go with no alias (Q1, answered break). Engine's registry factories and per-store constructors move under FIX-2449's `engine/host` |
 
 ![D3: what a store package's root shows. The adapter factory and schedule index, rest in ./host, chosen, beside both families on the root and beside deleting the per-store constructors. Decides it: autocomplete shows 3 or 4 names, not 20 or 22. Price: a caller changes one import, and ./host is one more entry to keep. Flips if the constructors stay unused for a minor](figures/d3-store-roots.svg)
@@ -81,7 +81,7 @@ the move. Then delete them in the next minor: Q1 was answered break, so no alias
   adapter or nothing into `{ default: { primary } }` before anything reads it, replacing the raw options it keeps. Every reader goes
   through it: profile keys, the `defaultProfile` and `FSD_ENV` checks, `collectAdapters`,
   `meta.declaredSlots`, runtime resolution. An object
-  with a `resolve` function and a `capabilities` array is an adapter; a slot map never has one.
+  with a `resolve` function and a `mixins` array is an adapter; a slot map never has one.
 - **Order and owners.** The engine half of D3 (its registry factories and per-store constructors to
   `engine/host`) is this issue's, per the epic's seam, and lands after FIX-2449 creates that subpath
   and its explicit root list; until then it waits as its own PR. Nothing waits on FIX-2454: the
@@ -146,7 +146,7 @@ whole set.
   normalised at one point, the three no-op slots refused, each store root down to its adapter
   factory, and a dev warning on `warnOnceDev`.
 - **Validation** — the goal's check tightened (persistence read from the app's file, negatives on
-  every signal, a docs signal); Vercel's `scheduler` capability, the engine move's order behind
+  every signal, a docs signal); Vercel's `scheduler` mixin, the engine move's order behind
   FIX-2449, the FIX-2454 dependency and the two silent in-memory precedents written in.
 - **Cross-epic coherence (Nov 5)** — FIX-2516's FIX-824 makes `blobs` real, which met D2's
   flip. EM call: refuse only `queue` and `scheduler`, keep `blobs` reserved; goal check (c) 2 of

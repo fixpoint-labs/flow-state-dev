@@ -4,6 +4,7 @@
  */
 export { FlowError } from "./flow-error";
 export type { FlowErrorOptions, FlowErrorScope } from "./flow-error";
+export { ContextLengthError } from "./context-length-error";
 export { OutputValidationError } from "./output-validation-error";
 export type { OutputValidationDetails } from "./output-validation-error";
 export { StrictSchemaError } from "./strict-schema-error";
@@ -28,4 +29,4 @@ export {
   SuspensionTimeoutError
 } from "./suspension-error";
 export { resolveAllowedActions } from "./resolve-allowed-actions";
-export type { SuspendOptions } from "./suspension-error";
+export type { SuspendOptions, SuspensionReleaser } from "./suspension-error";

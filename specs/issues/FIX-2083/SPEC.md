@@ -123,9 +123,9 @@ A routed task is a task with three settings; routing only chooses who.
 | FIX-2078's one ending path and its wake | **Builds on.** A round's deadline is one more due time ([D2](DECISIONS.md#d2)) |
 | FIX-2081's `createTask` and [D1](../FIX-2081/DECISIONS.md#d1): `dispatchTask` stays until its post form goes | **Removes** the post form here, and the tool if FIX-2082 has landed |
 | Best fit's evaluator call; FIX-1920's lead-fit call | **Folds** into one fit check ([D3](DECISIONS.md#d3)) |
-| [FIX-1872 D1](../FIX-1872/DECISIONS.md#d1): a post is worked on its own entry | **Superseded**, as the epic says: its reason, a cold session, is the session setting |
-| [FIX-1872 D2](../FIX-1872/DECISIONS.md#d2): the model names who; the post goes as written | **Kept**, on `createTask` ([D1](DECISIONS.md#d1)) |
-| [FIX-1870 D2](../../epics/FIX-1870/DECISIONS.md#d2); #3102's PD-3 and PR-1 | **Kept and finished** |
+| [FIX-1872 D1](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1872/DECISIONS.md#d1): a post is worked on its own entry | **Superseded**, as the epic says: its reason, a cold session, is the session setting |
+| [FIX-1872 D2](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1872/DECISIONS.md#d2): the model names who; the post goes as written | **Kept**, on `createTask` ([D1](DECISIONS.md#d1)) |
+| [FIX-1870 D2](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DECISIONS.md#d2); #3102's PD-3 and PR-1 | **Kept and finished** |
 | [FIX-1833 D2](../FIX-1833/DECISIONS.md#d2): best fit holds the delegate on the last message | **Kept;** a held message now waits its turn (rule 5) |
 | [FIX-1791 D1](../FIX-1791/DECISIONS.md#d1)'s round closing at its deadline | **Amended:** closed by a wake, not the delegate's timer |
 

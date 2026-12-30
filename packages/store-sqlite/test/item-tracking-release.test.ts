@@ -7,7 +7,7 @@
  * memory is only worth holding while the request can still write: kept past
  * the run, it is a serialized copy of the request's whole item log, held for
  * the life of the server. The run still writes after its terminal status
- * (`request.onFinished`, side-chain drains, request-end hooks, its own
+ * (`requestFinished` fills, side-chain drains, request-end hooks, its own
  * observer traces), and a terminal write can fail, so the memory has to go
  * when the run is over, however it ended.
  *
@@ -27,18 +27,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createSQLiteStores, type SQLiteStoreRegistry } from "../src/host";
 
-/** A flow whose `request.onFinished` emits a durable item after the terminal write. */
+/** A flow whose `requestFinished` fill emits a durable item after the terminal write. */
 function flowWithFinishingObserver() {
   return defineFlow({
     kind: "finishing-observer",
     request: {
-      onFinished: handler({
+      hooks: { requestFinished: [handler({
         name: "finishing-note",
         execute: (_input: unknown, ctx) => {
           ctx.emit.message("written after the terminal status");
           return { noted: true };
         }
-      })
+      })] }
     },
     actions: {
       run: {

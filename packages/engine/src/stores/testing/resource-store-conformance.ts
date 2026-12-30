@@ -3,8 +3,7 @@
  * (string bodies) and `ResourceStateStore` (`JsonObject` state).
  *
  * The two stores share an addressing scheme — `(scopeType, scopeId,
- * resourceKey)` — but no longer share a concurrency model, so they no longer
- * share one suite. `ContentStore` stays last-write-wins and keeps the generic
+ * resourceKey)` — but not a concurrency model, so not one suite. `ContentStore` stays last-write-wins and keeps the generic
  * keyed-store core below. `ResourceStateStore` is compare-and-swap, with
  * versioned reads and a delete that tombstones rather than removes, so it gets
  * its own suite covering the CAS, lifecycle and ABA behaviour that the generic
@@ -97,6 +96,7 @@ type KeyedResourceStore<V> = {
     scopeId: string,
     keyPrefix: string
   ): Promise<Record<string, V>>;
+  sizes?(scopeType: ContentScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
   deleteAll(scopeType: ContentScopeType, scopeId: string): Promise<void>;
 };
 
@@ -191,6 +191,17 @@ function runKeyedResourceStoreConformance<V>(options: ConformanceOptions<V>): vo
         await assertPrefixCorpus(
           (scopeType, scopeId, key, i) => store.set(scopeType, scopeId, key, makeValue(i)),
           (prefix) => store.getByPrefix("session", "s1", prefix)
+        );
+      });
+    });
+
+    it("sizes, where the store has it, answers exactly the keys getByPrefix does", async () => {
+      await withStore(async (store) => {
+        if (store.sizes === undefined) return;
+        const sizes = store.sizes.bind(store);
+        await assertPrefixCorpus(
+          (scopeType, scopeId, key, i) => store.set(scopeType, scopeId, key, makeValue(i)),
+          (prefix) => sizes("session", "s1", prefix)
         );
       });
     });
@@ -379,6 +390,27 @@ export function createResourceStateStoreConformanceTests(
           },
           (prefix) => store.getByPrefix("session", "s1", prefix)
         );
+      });
+    });
+
+    it("sizes, where the store has it, answers getByPrefix's live keys and grows with the state", async () => {
+      await withStore(async (store) => {
+        if (store.sizes === undefined) return;
+        const sizes = store.sizes.bind(store);
+        await assertPrefixCorpus(
+          async (scopeType, scopeId, key, i) => {
+            await store.set(scopeType, scopeId, key, makeState(i), "any");
+          },
+          (prefix) => sizes("session", "s1", prefix)
+        );
+        await store.set("session", "s3", "short", { text: "é" }, "any");
+        await store.set("session", "s3", "long", { text: "é".repeat(5000) }, "any");
+        await store.set("session", "s3", "gone", { text: "x" }, "any");
+        await store.delete("session", "s3", "gone", "any");
+        const found = await sizes("session", "s3", "");
+        expect(Object.keys(found).sort()).toEqual(["long", "short"]);
+        // Bytes, not characters: `é` is two.
+        expect(found.long! - found.short!).toBe(2 * 4999);
       });
     });
 
@@ -1271,6 +1303,24 @@ function createIndexConformanceTests(options: CreateResourceStateStoreConformanc
         expect(await indexes.findKeys("session", "s1", WORK, BY_ID, "t")).toEqual(["work/p1/t", "work/p2/t"]);
         expect(await indexes.findKeys("session", "s1", WORK, BY_ID, "shared")).toEqual(["work/p1/u", "work/p2/t"]);
         expect(await indexes.findKeys("session", "s1", WORK, BY_ID, "nope")).toEqual([]);
+      });
+    });
+
+    it("reads one page of keys at a time, after a cursor, in either order", async () => {
+      await withIndexes(async (store, indexes) => {
+        for (const key of ["work/c", "work/a", "work/e", "work/b", "work/d"]) {
+          await store.set("session", "s1", key, state(1), 0, byId("open"));
+        }
+        await store.set("session", "s1", "work/z", state(1), 0, byId("done"));
+        const page = (order: "asc" | "desc", after?: string) =>
+          indexes.findKeys("session", "s1", WORK, BY_ID, "open", { limit: 2, order, ...(after !== undefined ? { after } : {}) });
+        expect(await page("asc")).toEqual(["work/a", "work/b"]);
+        expect(await page("asc", "work/b")).toEqual(["work/c", "work/d"]);
+        expect(await page("asc", "work/d")).toEqual(["work/e"]);
+        expect(await page("desc")).toEqual(["work/e", "work/d"]);
+        expect(await page("desc", "work/d")).toEqual(["work/c", "work/b"]);
+        expect(await page("desc", "work/b")).toEqual(["work/a"]);
+        expect(await page("desc", "work/a")).toEqual([]);
       });
     });
 

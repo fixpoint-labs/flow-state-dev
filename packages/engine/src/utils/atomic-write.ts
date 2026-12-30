@@ -9,21 +9,24 @@ import { open, rename, writeFile } from "node:fs/promises";
 export type AtomicWriteFileOptions = {
   /** Whether to fsync before rename. Default: false. */
   fsync?: boolean;
-  /** Suffix for the temp file. Default: '.tmp' */
-  tmpSuffix?: string;
+  /** The new file's permissions, such as `0o600` for a file that holds a secret (the umask still applies). */
+  mode?: number;
 };
 
+/** Write `content` to `targetPath` through a temporary file beside it and a rename. */
 export async function atomicWriteFile(
   targetPath: string,
   content: string | Buffer,
   options?: AtomicWriteFileOptions
 ): Promise<void> {
-  const suffix = options?.tmpSuffix ?? ".tmp";
-  const tempPath = `${targetPath}${suffix}-${process.pid}-${Date.now()}-${Math.random()
+  const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random()
     .toString(16)
     .slice(2)}`;
 
-  await writeFile(tempPath, content, typeof content === "string" ? "utf8" : undefined);
+  await writeFile(tempPath, content, {
+    encoding: typeof content === "string" ? "utf8" : undefined,
+    mode: options?.mode
+  });
 
   if (options?.fsync === true) {
     const fd = await open(tempPath, "r");

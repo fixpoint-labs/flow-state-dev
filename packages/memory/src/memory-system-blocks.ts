@@ -1,7 +1,7 @@
 import { generator, handler, sequencer } from '@flow-state-dev/core'
 import { assertEvaluatorBlock } from '@flow-state-dev/core/internal'
 import { z } from 'zod'
-import { workingMemoryResource } from './working-memory'
+import { memoryCategorySchema, memoryDurabilitySchema, workingMemoryResource } from './working-memory'
 import type { WorkingMemoryHelperConfig } from './working-memory-helpers'
 import {
   add,
@@ -45,17 +45,6 @@ export interface MemorySystemBlocksConfig {
    * list on retryable provider errors. See `resolveModel` in core.
    */
   model: string | string[]
-  /**
-   * Model override for the consolidation generator. Defaults to `model`.
-   * Consolidation has heavier structured-output demands than the observer,
-   * so a stronger primary with a cheap fallback (e.g.
-   * `['gpt-6.1-sol', 'gpt-6-luna']`) is a common configuration.
-   */
-  consolidationModel?: string | string[]
-  /**
-   * Model override for the prune generator. Defaults to `model`.
-   */
-  pruneModel?: string | string[]
   working: WorkingMemoryHelperConfig
   episodic?: {
     scope: 'user' | 'org'
@@ -117,8 +106,8 @@ export const unifiedObservationsSchema = z.object({
     subject: z.string().default('user'),
     content: z.string(),
     importance: z.number().min(0).max(1),
-    durability: z.enum(['transient', 'session', 'persistent', 'permanent']),
-    category: z.enum(['identity', 'event', 'preference', 'task', 'relationship', 'profession', 'belief', 'attribute', 'pattern']),
+    durability: memoryDurabilitySchema,
+    category: memoryCategorySchema,
   })),
 })
 
@@ -166,7 +155,7 @@ const consolidationEdgeObjectSchema = z.object({
  * disabled — facts only, identical to the pre-relations shape so a relations-off
  * consolidation pays no extra prompt/schema tokens.
  */
-export const consolidationFactsOnlySchema = z.object({
+const consolidationFactsOnlySchema = z.object({
   facts: z.array(consolidationFactObjectSchema),
 })
 
@@ -182,9 +171,6 @@ export const consolidationOutputSchema = z.object({
 })
 
 export type ConsolidationOutput = z.infer<typeof consolidationOutputSchema>
-
-/** A single edge proposal from the consolidation generator. */
-export type ConsolidationEdge = ConsolidationOutput['edges'][number]
 
 // FIX-745; BP-016.
 /**
@@ -497,20 +483,21 @@ function messagesAfterWatermark(
   return allItems.filter((item, idx) => idx > lastProcessedIndex && item.type === 'message')
 }
 
-/** `[role] text` per message, one per line; `undefined` when there are none. */
+/**
+ * The text of a session `message` item: the engine joins a message's text
+ * parts into its `payload`. A message with no text part (a file-only reply)
+ * keeps its content parts there instead, and has no text: `''`.
+ */
+export function messageText(item: Record<string, any>): string {
+  return typeof item.payload === 'string' ? item.payload : ''
+}
+
+/** `[role] text` per message with text, one per line; `undefined` when there are none. */
 function formatMessages(messages: ReadonlyArray<Record<string, any>>): string | undefined {
-  if (messages.length === 0) return undefined
-  return messages
-    .map((item) => {
-      const label = item.role ?? item.type ?? 'unknown'
-      const text = typeof item.payload === 'string'
-        ? item.payload
-        : typeof item.content === 'string'
-          ? item.content
-          : JSON.stringify(item.payload ?? item.content ?? item)
-      return `[${label}] ${text}`
-    })
-    .join('\n')
+  const lines = messages
+    .filter((item) => messageText(item) !== '')
+    .map((item) => `[${item.role ?? item.type ?? 'unknown'}] ${messageText(item)}`)
+  return lines.length > 0 ? lines.join('\n') : undefined
 }
 
 /**
@@ -902,13 +889,12 @@ export function memorySystemReflect(
 /**
  * Creates the tick handler.
  *
- * Advances the decay clock. When semantic memory is NOT configured, also checks
- * consolidation triggers and resets counters. When semantic IS configured, counter
- * resets are handled by the consolidation persist handler.
+ * Advances the decay clock: the working-memory turn counter and salience.
+ * The consolidation counters are not its business: reflect counts toward a
+ * consolidation, and the semantic tier's consolidation persist resets them.
+ * Without semantic memory nothing reads them.
  */
 export function memorySystemTick(config: MemorySystemBlocksConfig) {
-  const hasSemantic = !!config.semantic
-
   const helperConfig: WorkingMemoryHelperConfig = {
     capacity: config.working.capacity,
     maxPinnedSlots: config.working.maxPinnedSlots,
@@ -920,35 +906,9 @@ export function memorySystemTick(config: MemorySystemBlocksConfig) {
     inputSchema: z.any(),
     resources: {
       workingMemory: workingMemoryResource,
-      memorySystem: memorySystemResource,
     },
     execute: async (_input, ctx) => {
-      const wmRef = ctx.resources.workingMemory
-      const sysRef = ctx.resources.memorySystem
-
-      // Advance working memory turn counter and recompute salience
-      await advance(wmRef, helperConfig)
-
-      // When semantic is configured, consolidation counters are managed by
-      // the consolidation persist handler — tick only advances decay.
-      if (hasSemantic) return
-
-      // Legacy behavior (no semantic): check trigger and reset counters here
-      const sysState = sysRef.state
-      const turnsSinceConsolidation = wmRef.state.currentTurn - sysState.lastConsolidationTurn
-
-      if (
-        turnsSinceConsolidation >= DEFAULT_CONSOLIDATION_CONFIG.minInterval &&
-        (sysState.episodicWritesSinceLastConsolidation >= DEFAULT_CONSOLIDATION_CONFIG.episodicThreshold ||
-          sysState.evictedPersistentSinceLastConsolidation > 0)
-      ) {
-        await sysRef.updateState((s) => ({
-          ...s,
-          episodicWritesSinceLastConsolidation: 0,
-          evictedPersistentSinceLastConsolidation: 0,
-          lastConsolidationTurn: wmRef.state.currentTurn,
-        }))
-      }
+      await advance(ctx.resources.workingMemory, helperConfig)
     },
   })
 }
@@ -1180,7 +1140,7 @@ export function consolidationGenerate(config: MemorySystemBlocksConfig) {
 
   return generator({
     name: config.name ? `${config.name}/consolidate/generate` : 'memory/consolidate/generate',
-    model: config.consolidationModel ?? config.model,
+    model: config.model,
     inputSchema: z.any(),
     outputSchema: relationsOn ? consolidationOutputSchema : consolidationFactsOnlySchema,
     prompt: consolidationPrompt,
@@ -1253,7 +1213,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
       // another's content. Returns undefined when the target id isn't found.
       const storedSubjectOf = (factId: string): string | undefined => {
         const target = semRef.state.facts.find((f) => f.id === factId)
-        return target ? (target.subject ?? 'user').toLowerCase() : undefined
+        return target ? target.subject.toLowerCase() : undefined
       }
 
       for (const fact of input.facts) {
@@ -1361,7 +1321,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
         await applyEdges(edgeApi, knownSubjects(semRef), relations, proposals)
       }
 
-      // Fact-consolidation bookkeeping (FIX-745 follow-up): mark episodes
+      // Fact-consolidation bookkeeping: mark episodes
       // consolidated, bump the consolidation count, and reset the episodic
       // consolidation counters. This is tied to FACT consolidation and must run
       // ONLY when facts were processed. Edge proposals carry no episode ids, so
@@ -1370,8 +1330,7 @@ export function consolidationPersist(config: MemorySystemBlocksConfig) {
       // episodes consolidated would corrupt the consolidation cadence (it would
       // reset the counter that triggers consolidation while leaving the episodes
       // unconsolidated). When `facts` is empty we apply edges additively above
-      // and leave this bookkeeping untouched, matching the pre-FIX-745 no-facts
-      // behaviour.
+      // and leave this bookkeeping untouched.
       if (input.facts.length > 0) {
         // Mark episodes as consolidated
         if (epRef && consolidatedEpisodeIds.size > 0) {
@@ -1548,7 +1507,7 @@ export function pruneGenerate(config: MemorySystemBlocksConfig) {
 
   return generator({
     name: config.name ? `${config.name}/prune/generate` : 'memory/prune/generate',
-    model: config.pruneModel ?? config.model,
+    model: config.model,
     inputSchema: z.any(),
     outputSchema: pruneOutputSchema,
     prompt: prunePrompt,

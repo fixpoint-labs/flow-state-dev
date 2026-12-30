@@ -1,6 +1,5 @@
 /**
- * FIX-1009 parentage filtering for the Postgres session store, plus the
- * additive `parent_session_id` migration.
+ * FIX-1009 parentage filtering for the Postgres session store.
  *
  * The mode matrix mirrors `packages/engine/test/session-parentage-listing.test.ts`
  * and the SQLite suite case for case. The shared `matchesParentageFilter`
@@ -171,96 +170,5 @@ describe("Postgres session parentage filtering", () => {
       parentage: { parentOf: "sess_parent" }
     });
     expect(rows.map((r) => r.id)).toEqual(["acme:sess_child"]);
-  });
-});
-
-describe("FIX-1009 parent_session_id migration (postgres)", () => {
-  /** A `sessions` table exactly as it existed before this change. */
-  async function legacyDatabase(): Promise<PGlite> {
-    const pglite = await freshPglite();
-    await pglite.exec(`
-      CREATE TABLE sessions (
-        id          TEXT PRIMARY KEY,
-        flow_kind   TEXT NOT NULL,
-        user_id     TEXT NOT NULL,
-        org_id      TEXT,
-        tenant_id   TEXT,
-        version     INTEGER NOT NULL,
-        created_at  BIGINT NOT NULL,
-        updated_at  BIGINT NOT NULL,
-        data        JSONB NOT NULL
-      );
-    `);
-    return pglite;
-  }
-
-  it("adds the column to a pre-FIX-1009 sessions table and preserves rows", async () => {
-    const pglite = await legacyDatabase();
-    await pglite.query(
-      `INSERT INTO sessions (id, flow_kind, user_id, version, created_at, updated_at, data)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      ["sess_legacy", "chat", "user_1", 0, 1, 1, JSON.stringify({ id: "sess_legacy", state: {} })]
-    );
-
-    await initializeSchema(pgliteExecutor(pglite));
-
-    const result = await pglite.query<{ parent_session_id: string | null }>(
-      `SELECT parent_session_id FROM sessions WHERE id = $1`,
-      ["sess_legacy"]
-    );
-    // Nullable with no default, so the pre-existing row reads back as
-    // top-level — the "no backfill is ever needed" claim (decision 1).
-    expect(result.rows[0]?.parent_session_id).toBeNull();
-  });
-
-  it("a database created before the column opens, migrates and lists as top-level", async () => {
-    const pglite = await legacyDatabase();
-    // The blob has no `parentSessionId` key, which is what every row written
-    // before this change looks like.
-    await pglite.query(
-      `INSERT INTO sessions (id, flow_kind, user_id, version, created_at, updated_at, data)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        "sess_legacy",
-        "chat",
-        "user_1",
-        0,
-        1,
-        1,
-        JSON.stringify({
-          id: "sess_legacy",
-          flowKind: "chat",
-          userId: "user_1",
-          state: {},
-          version: 0,
-          createdAt: 1,
-          updatedAt: 1,
-          journal: []
-        })
-      ]
-    );
-
-    const executor = pgliteExecutor(pglite);
-    await initializeSchema(executor);
-    const stores = await createPostgresStores({ executor });
-
-    const rows = await stores.session.list();
-    expect(rows.map((r) => r.id)).toEqual(["sess_legacy"]);
-    expect(rows[0]!.parentSessionId).toBeUndefined();
-  });
-
-  it("is idempotent across repeated initialization", async () => {
-    const pglite = await freshPglite();
-    const executor = pgliteExecutor(pglite);
-    await initializeSchema(executor);
-    await initializeSchema(executor);
-
-    const result = await pglite.query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM information_schema.columns
-       WHERE table_schema = current_schema()
-         AND table_name = 'sessions'
-         AND column_name = 'parent_session_id'`
-    );
-    expect(Number(result.rows[0]?.count)).toBe(1);
   });
 });

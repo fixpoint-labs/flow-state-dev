@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { generator } from "@flow-state-dev/core";
-import type { DefinedCapability } from "@flow-state-dev/core";
+import type { DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext, InitialSkill } from "@flow-state-dev/core/types";
 import { createSkillsLibrary } from "../../src/skills/library";
 import { defineSkillsCollection } from "../../src/skills/collection";
@@ -23,7 +23,7 @@ import { resolveInitialSkills } from "../../src/skills/initial-skills";
  * generator is built, not when `.with()` is called, so that is where a refusal
  * has to be asserted.
  */
-const buildWith = (skills: DefinedCapability, config: Record<string, unknown>) =>
+const buildWith = (skills: DefinedMixin, config: Record<string, unknown>) =>
   generator({
     name: "g",
     model: "openai/gpt-5.4-mini",

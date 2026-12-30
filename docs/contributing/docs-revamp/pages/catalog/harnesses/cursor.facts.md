@@ -9,7 +9,7 @@ Paths are from the repo root. Abbreviations:
 - `hm` = `apps/docs/docs/orchestration/harness-manager.md`
 - `agent` = `packages/cursor/src/agent.ts`
 - `hv` = `packages/cursor/src/harness.ts` (the `cursorHarness()` value)
-- `cap` = `packages/cursor/src/capability.ts`
+- `cap` = `packages/cursor/src/mixin.ts`
 - `idx` = `packages/cursor/src/index.ts`
 - `pass` = `packages/cursor/src/env-pass.ts`
 - `sign` = `packages/cursor/src/sign-in.ts`
@@ -90,16 +90,16 @@ The page's cast: the lab's real names. The worker `desk.coder-cursor` (`lab` WOR
 
 43. **`cursorAgent(options)` is a handler block.** Import `{ cursorAgent }` from `@flow-state-dev/cursor`; step it in a sequencer. `cu:90-109`; `agent:434-449`, `agent:472`. **[page]**
 44. **Its input is the prompt and nothing else.** The input schema is core's `harnessRunInputSchema`: `prompt: string` and optional `attachments` (stored file references; bytes never ride on the input). `agent:480`; `packages/core/src/types/harness.ts:139-143`. An empty or whitespace-only prompt throws `CursorAgentRunError` before anything opens. `agent:493-496`. **[page: the input is the prompt; the empty-prompt row is ref]**
-45. **Where a run writes, which conversation it continues and which model it runs are configuration, not input.** The block is also exposed to a model as a tool by its capability, and a field on the input is a field the model could set. `agent:11-14`; `cu:111-114`. **[page: one sentence]**
+45. **Where a run writes, which conversation it continues and which model it runs are configuration, not input.** The block is also exposed to a model as a tool by its mixin, and a field on the input is a field the model could set. `agent:11-14`; `cu:111-114`. **[page: one sentence]**
 46. **`cwd` is a function of the block context, called once per run before anything opens.** It is handed the context and never the prompt. `agent:136-146`; `agent:707`; `cu:202-205`. **[page]**
 47. **The output is `CursorAgentHandle`**: the neutral handle (`source: "cursor/sdk"`, `status`, `sessionId`, `url`, `dispatchedAt`, `outcome`, `finalMessage`, `usage`, `cost`) plus `cursorUsage` and `failureMessage`. `types:84-90`, `types:99-112`; `agent:1011-1026`; `readme:206-210`. `url` is always `null` (`agent:1015`). **[page: the neutral fields in a clause; the Cursor extras one sentence; fields ref]**
 48. **An example, from the `cu` page:** `sequencer({ name: "do-the-work" }).step(cursorAgent({ cwd, resume, onSession, model, agent: { mode: "agent", local: { sandboxOptions: { enabled: true } } } }), { abortSignal: () => AbortSignal.timeout(runTimeoutMs) })`. `cu:90-109`. The two free names there (`workspacePathFor`, `rememberAgentId`, `runTimeoutMs`, `modelPickedFor`, `previousAgentIdFor`) are not declared; the page's example declares or avoids them. **[page: the step example; type-check against `CursorAgentOptions`, `agent:134-289`]**
 49. **`agent` and `send` are Cursor's own option bags, forwarded as they are.** `agent` goes to the create-or-resume call and `send` to the prompt. `agent:206-224`; `cu:116-118`. **[page: one sentence; contents ref]**
 50. **Four keys are refused when the block is built (`CursorAgentConfigError`):** `agent.agentId` (`resume` decides), `agent.local.cwd` (`cwd` decides), `agent.cloud` and `send.cloud` (cloud agents are not supported), and `model` beside `agent.model` or `send.model`. `agent:368-393`, `agent:456-460`; `cu:120-125`. **[ref]**
-51. **`uses` forwards capabilities to the block; `name` defaults to `"cursor-agent"`; the harness sets it to `"cursor"`.** `agent:285-288`, `agent:448`; `hv:81`; `packages/cursor/test/harness.spec.ts:21-22`. **[ref]**
+51. **`uses` forwards mixins to the block; `name` defaults to `"cursor-agent"`; the harness sets it to `"cursor"`.** `agent:285-288`, `agent:448`; `hv:81`; `packages/cursor/test/harness.spec.ts:21-22`. **[ref]**
 52. **A cancelled step: the block races the caller's signal against Cursor's stream, asks the runtime to stop, releases it, and throws `CursorAgentAbortedError` carrying the agent id on `sessionId`.** `agent:852-915` (`mirrorRun`), `agent:1092-1109` (`cancelQuietly`, a 5-second grace, `CANCEL_GRACE_MS` at `agent:1082`), `err:202-217`; `cu:410-415`. The deadline bounds Cursor, not what Cursor ran: a command Cursor started can outlive the runtime being released, and the sandbox setting bounds that. `cu:417-419`. **[page: one sentence on what a cancelled step throws and that the agent id is on the error; grace period ref]**
 53. **A deadline that has already fired throws before a runtime starts.** `agent:497-499`. **[ref]**
-54. **A step used as a model tool: `createCursorAgentCapability(options)` returns a capability named `cursor-agent` whose `tools` preset (on by default) exposes the agent block to a generator.** Installing it is the explicit declaration that a process may start Cursor's local runtime. It forwards every option to `cursorAgent`, so the version gate refuses at build here too. `cap:1-10`, `cap:121-133`; `cu:52-71`. It declares no session state: the agent a run continues belongs to the app. `cap:11-20`. **[page: the plan names only the harness and the step; this belongs one sentence in "As a step" or on Reference. **[ref]**]**
+54. **A step used as a model tool: `createCursorAgentMixin(options)` returns a mixin named `cursor-agent` whose `tools` preset (on by default) exposes the agent block to a generator.** Installing it is the explicit declaration that a process may start Cursor's local runtime. It forwards every option to `cursorAgent`, so the version gate refuses at build here too. `cap:1-10`, `cap:121-133`; `cu:52-71`. It declares no session state: the agent a run continues belongs to the app. `cap:11-20`. **[page: the plan names only the harness and the step; this belongs one sentence in "As a step" or on Reference. **[ref]**]**
 
 ## Continuing a session [Q2]
 
@@ -203,7 +203,7 @@ Cursor stores several things in or around the app. The page may state the answer
 
 ## Exported surface (for the Reference link and the example imports)
 
-115. **`@flow-state-dev/cursor` exports:** `cursorAgent`, `CursorAgentOptions`, `createCursorAgentCapability`, `CURSOR_PASS`, `cursorHarness`, `CursorHarnessOptions`, `listCursorModels` (and its types), `createDefaultResolveCursorClient`, `CursorSdkImporter`, `probeCursorSandbox` (and its types), `checkCursorReadiness`, `cursorSignIn`, `CURSOR_SIGN_IN_REMEDY` (and types), `CURSOR_SOURCE`, `cursorAgentHandleSchema`, the handle and wire types, and the four error classes. `idx:13-48`. **[ref]**
+115. **`@flow-state-dev/cursor` exports:** `cursorAgent`, `CursorAgentOptions`, `createCursorAgentMixin`, `CURSOR_PASS`, `cursorHarness`, `CursorHarnessOptions`, `listCursorModels` (and its types), `createDefaultResolveCursorClient`, `CursorSdkImporter`, `probeCursorSandbox` (and its types), `checkCursorReadiness`, `cursorSignIn`, `CURSOR_SIGN_IN_REMEDY` (and types), `CURSOR_SOURCE`, `cursorAgentHandleSchema`, the handle and wire types, and the four error classes. `idx:13-48`. **[ref]**
 116. **`resolveCursorClient` is the seam for a scripted client.** It is not allowed together with `env`. `agent:279-284`; `readme:249-266`. **[ref]**
 
 ## Examples the page shows (each must type-check against the surface above)

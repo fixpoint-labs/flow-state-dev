@@ -37,7 +37,7 @@ Agent tool (general-purpose):
     - Read every file the implementer changed
     - Compare actual implementation to spec requirements line by line
     - Check that edge cases from the spec are actually handled
-    - Verify test coverage matches the task's checks: at least one per decision card it carries, plus the second path
+    - Verify test coverage matches the task's checks: at least one per decision card it carries, plus a second path only where the change touches it
     - Look for extra features not in the spec
 
     ## Your Job

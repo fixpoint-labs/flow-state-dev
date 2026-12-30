@@ -20,11 +20,12 @@
 import { Liquid, type Template } from "liquidjs";
 import { z } from "zod";
 import type { BlockContext } from "../types/block";
-import type { CachingConfig } from "../types/model";
+import { cachingBreakpointModeSchema, cachingTtlSchema, type CachingConfig } from "../types/model";
 import {
   parseRoleTaggedMarkdown,
   RoleTaggedMarkdownParseError,
 } from "../markdown/role-tagged";
+import { liquidPartialFs } from "../markdown/liquid-partial-fs";
 import { DEFAULT_PROMPT_FILE_FILTERS } from "./default-filters";
 
 export { DEFAULT_PROMPT_FILE_FILTERS } from "./default-filters";
@@ -50,13 +51,13 @@ export type PromptFilePartials = Record<string, string>;
 const CachingConfigSchema = z
   .object({
     enabled: z.boolean().optional(),
-    breakpoints: z.enum(["auto", "manual"]).optional(),
-    ttl: z.enum(["5m", "1h"]).optional(),
+    breakpoints: cachingBreakpointModeSchema.optional(),
+    ttl: cachingTtlSchema.optional(),
   })
   .strict();
 
 /** Zod schema for prompt-file frontmatter. Metadata + scalar config only —
- * no schemas, no tools, no capabilities (those stay in TypeScript). */
+ * no schemas, no tools, no mixins (those stay in TypeScript). */
 export const PromptFileFrontmatter = z
   .object({
     name: z.string().min(1).optional(),
@@ -213,26 +214,6 @@ function referencedPartials(body: string): string[] {
   return names;
 }
 
-/** In-memory Liquid filesystem backing `{% render %}` / `{% include %}` against
- * a partials map. Keys are partial names (filename without `.md`). */
-function makePartialFs(partials: PromptFilePartials) {
-  const lookup = (filepath: string): string | undefined => {
-    const key = filepath.replace(/\.md$/, "");
-    return partials[key];
-  };
-  return {
-    sep: "/",
-    dirname: (_p: string) => "",
-    resolve: (_root: string, file: string, _ext: string) => file.replace(/\.md$/, ""),
-    contains: async () => true,
-    containsSync: () => true,
-    exists: async (p: string) => lookup(p) !== undefined,
-    existsSync: (p: string) => lookup(p) !== undefined,
-    readFile: async (p: string) => lookup(p) ?? "",
-    readFileSync: (p: string) => lookup(p) ?? "",
-  };
-}
-
 /**
  * Parse `.md` prompt-file text into a {@link PromptFile}.
  *
@@ -291,10 +272,10 @@ export function parsePromptFile(
   // `<system>`/`<user>` render under strictVariables so author typos in
   // `input` / `ctx` / `config` throw. The `<context>` block renders under a
   // lenient engine: it exists to reorder and conditionally include a dynamic,
-  // capability-contributed `config.context` map, and probing an absent key
+  // mixin-contributed `config.context` map, and probing an absent key
   // (`{% if config.context.foo %}`) must not throw. Both engines keep
   // strictFilters so an unknown filter still fails at parse.
-  const partialFs = makePartialFs(partials);
+  const partialFs = liquidPartialFs(partials);
   const engine = new Liquid({
     extname: ".md",
     strictVariables: true,

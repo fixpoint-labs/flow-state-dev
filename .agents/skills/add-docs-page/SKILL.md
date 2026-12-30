@@ -27,7 +27,7 @@ The docs site has two content areas with separate sidebars:
 ```
 apps/docs/docs/
   getting-started/      # Onboarding, installation, first flow
-  fundamentals/         # Core concepts (blocks, flows, state, actions, capabilities)
+  fundamentals/         # Core concepts (blocks, flows, state, actions, mixins)
   sequencers/           # Sequencer DSL, composition, connectors
   resources/            # Resources, storage, collections, client-access
   patterns/             # Composable patterns (coordinator, supervisor, plan-and-execute, reactive-blackboard)

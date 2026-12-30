@@ -1,4 +1,3 @@
-// FIX-2129; FIX-2133.
 /**
  * A task whose run waits for a user: its cancel, and the debt the
  * cancel owes that run.
@@ -59,7 +58,7 @@ export async function cancelAndResume(
 ): Promise<TaskWriteOutcome> {
   const row = collection.get(id);
   const resumeWait = requestHostOf(ctx)?.resumeWait;
-  // The mirror stays while a later request runs for the task (a notice), with `keptOpenBy` cleared.
+  // The mirror stays while a later request runs for the task (a notice), while the row runs that request.
   const stop = row === undefined ? undefined : openHolds(row).find(isSuspensionHold);
   if (row === undefined || stop === undefined || resumeWait === undefined) {
     return collection.cancel(id, reason, options);
@@ -111,6 +110,45 @@ export async function payOwedUserResume(ctx: BlockContext, row: Task): Promise<b
   }
   return false;
 }
+
+/**
+ * End the stop `task`'s run is parked on for a person, unanswered, when it names
+ * `event` among the events that end it (`source.closedBy`, a review naming the
+ * pull request it is on): a stop-only cancel, so the task goes on and the run
+ * reads `{ cancelled: true }` and reads what ended it. A stop that names no
+ * such event, or a row with none open, is left alone; so is a stored stop from
+ * before stops named their events.
+ *
+ * Tried again for a few seconds while the stop's request is `busy` (still
+ * parking).
+ *
+ * @returns `"released"` once the stop is ended, now or by an earlier delivery
+ *   (`already-resolved`); `"none"` when nothing on the row waits for `event`;
+ *   `"busy"` when its request stayed busy, or the host has no durable execution.
+ */
+export async function releaseUserStop(
+  ctx: BlockContext,
+  task: Pick<Task, "status" | "holds" | "steers">,
+  event: { readonly event: string; readonly key: string }
+): Promise<"released" | "none" | "busy"> {
+  const stop = openHolds(task)
+    .filter(isSuspensionHold)
+    .find((hold) => (hold.source.closedBy ?? []).some((r) => r.event === event.event && r.key === event.key));
+  if (stop === undefined) return "none";
+  const resumeWait = requestHostOf(ctx)?.resumeWait;
+  if (resumeWait === undefined) return "busy";
+  const suspension = { requestId: stop.source.requestId, suspensionId: stop.source.suspensionId };
+  for (const wait of [0, ...RELEASE_RETRY_MS]) {
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const result = await resumeWait({ suspension, outcome: { cancelled: true } });
+    if (result.ok || result.refused === "already-resolved") return "released";
+    if (result.refused !== "busy") return "none";
+  }
+  return "busy";
+}
+
+/** How long a release keeps trying while the stop's request is busy. */
+const RELEASE_RETRY_MS = [50, 100, 250, 500, 1_000, 2_000];
 
 /** Clear the row's owed resume once its cancel's resume is paid; the next touch clears one this misses. */
 async function clearOwed(collection: TaskCollectionRef, id: string): Promise<void> {

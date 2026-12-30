@@ -1,11 +1,13 @@
-import { generateText, streamText, Output, isStepCount } from "ai";
+import { generateText, streamText, wrapLanguageModel, Output, isStepCount } from "ai";
 import type {
   CachingConfig,
   GeneratorModel,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
+  GeneratorModelTimeout,
   GeneratorModelTool,
+  GeneratorModelUsage,
   GeneratorModelToolCall,
   GeneratorSearchConfig,
   GeneratorStepResult,
@@ -15,9 +17,24 @@ import type {
 } from "../types";
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
+import { applyThinkingBlockBinding } from "./thinking-binding";
 import { asRecord } from "./as-record";
+import {
+  DEFAULT_MODEL_CALL_LIMIT_MS,
+  describeModelStall,
+  modelStallError,
+  modelStallOf,
+  modelStallReason,
+} from "../errors/model-stall";
+import { isRetryableError, namedRetryWaitMs } from "./retry-rules";
+import { sleep } from "../helpers/sleep";
+import { moveOnFor } from "./move-on";
+import { isListCall } from "./prepared-model";
+import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
+import { cutOffAnswerError } from "../errors/cut-off-answer";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export type ResolveAiSdkLanguageModel = (modelId: string) => unknown;
 
@@ -295,6 +312,119 @@ function parseStructuredOutputFromText(text: string | undefined): unknown {
 }
 
 // ---------------------------------------------------------------------------
+// Call limits (FIX-861)
+// ---------------------------------------------------------------------------
+
+/** A call's limits: the generator's keys over the defaults, or none for `false`. */
+function resolveCallLimits(
+  timeout: GeneratorModelTimeout | false | undefined
+): Required<GeneratorModelTimeout> | undefined {
+  if (timeout === false) return undefined;
+  return {
+    firstChunkMs: timeout?.firstChunkMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+    chunkMs: timeout?.chunkMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+    stepMs: timeout?.stepMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+  };
+}
+
+/**
+ * The SDK's stream parts, with a stall that ends the stream itself (the
+ * adapter's own first-output clock errors it) named like one the SDK reports.
+ */
+async function* withStallNamed(parts: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+  try {
+    yield* parts;
+  } catch (error) {
+    const stall = modelStallOf(error);
+    throw stall === undefined ? error : modelStallError(stall, error, "ModelStreamError");
+  }
+}
+
+/** Whether a provider stream part is model output, as the SDK's first-output clock counts it. */
+function isProviderOutputPart(part: Record<string, unknown>): boolean {
+  switch (part.type) {
+    case "text-delta":
+    case "reasoning-delta":
+    case "tool-input-delta":
+      return typeof part.delta === "string" && part.delta.length > 0;
+    case "file":
+    case "reasoning-file":
+    case "tool-call":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The language model with the wait for its first output bounded by
+ * `firstChunkMs` from the moment the request goes out. The SDK's own
+ * first-output clock starts only once the provider has answered the request,
+ * so a provider that accepts the connection and never sends headers is not
+ * bounded by it, and one that answers late gets the whole limit again. This
+ * clock runs from the request to the first output part, aborting the request
+ * with the SDK's own `TimeoutError` reason. A model that is not an object with
+ * `doStream` (a gateway id string) is passed through.
+ */
+function boundStreamOpen(languageModel: unknown, firstChunkMs: number | undefined): unknown {
+  if (firstChunkMs === undefined) return languageModel;
+  if (typeof languageModel !== "object" || languageModel === null) return languageModel;
+  const target = languageModel as { doStream?: (params: Record<string, unknown>) => Promise<unknown> };
+  if (typeof target.doStream !== "function") return languageModel;
+  const doStream = target.doStream.bind(target);
+  return new Proxy(target, {
+    get(obj, prop) {
+      if (prop === "doStream") {
+        return async (params: Record<string, unknown>) => {
+          const controller = new AbortController();
+          const callerSignal = params.abortSignal as AbortSignal | undefined;
+          const signal = callerSignal === undefined ? controller.signal : AbortSignal.any([callerSignal, controller.signal]);
+          const reason = modelStallReason("firstChunkMs", firstChunkMs);
+          let stalled: ((reason: Error) => void) | undefined;
+          let rejectOpening: ((reason: Error) => void) | undefined;
+          const timer = setTimeout(() => {
+            controller.abort(reason);
+            rejectOpening?.(reason);
+            stalled?.(reason);
+          }, firstChunkMs);
+          const stop = () => clearTimeout(timer);
+          callerSignal?.addEventListener("abort", stop, { once: true });
+          const opening = doStream({ ...params, abortSignal: signal });
+          // The opening rejects once aborted; that rejection is the timer's to report.
+          opening.catch(() => undefined);
+          let result: { stream: ReadableStream<Record<string, unknown>> };
+          try {
+            result = (await Promise.race([
+              opening,
+              new Promise<never>((_, reject) => (rejectOpening = reject)),
+            ])) as typeof result;
+          } catch (error) {
+            stop();
+            throw error;
+          }
+          // Still waiting for output: the clock keeps running until the first part that is.
+          const stream = result.stream.pipeThrough(
+            new TransformStream<Record<string, unknown>, Record<string, unknown>>({
+              start(c) {
+                stalled = (r) => c.error(r);
+              },
+              transform(part, c) {
+                if (isProviderOutputPart(part)) stop();
+                c.enqueue(part);
+              },
+              flush: stop,
+            })
+          );
+          return { ...result, stream };
+        };
+      }
+      const value = Reflect.get(obj, prop, obj);
+      return typeof value === "function" ? value.bind(obj) : value;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Shared request builder — single place to compile AI SDK config
 // ---------------------------------------------------------------------------
 
@@ -311,9 +441,12 @@ function buildAiSdkRequest(
     providerOptions?: Record<string, unknown>;
     prepareStep?: PrepareStepFn;
     caching?: CachingConfig;
+    timeout?: GeneratorModelTimeout | false;
   },
+  call: "stream" | "generate",
   resolveLanguageModel?: ResolveAiSdkLanguageModel
 ): { request: Record<string, unknown>; toolNameMap: ToolNameMap | undefined } {
+  const limits = resolveCallLimits(options.timeout);
   // Historical tool-call / tool-result messages carry the framework's tool
   // names (e.g. `tf.memory/recall`). When AI SDK serialises those into
   // OpenAI's request format the toolName lands in `input[N].name`, which
@@ -321,7 +454,7 @@ function buildAiSdkRequest(
   // names. Sanitize every toolName reference in inbound messages so the
   // alias the model previously saw matches the alias it sees now.
   const request: Record<string, unknown> = {
-    model: languageModel,
+    model: call === "stream" ? boundStreamOpen(languageModel, limits?.firstChunkMs) : languageModel,
     messages: sanitizeToolNamesInMessages(options.messages),
     // AI SDK 7 rejects system messages inside `messages` by default. The
     // framework deliberately keeps the system prefix in `messages` (rather
@@ -330,6 +463,8 @@ function buildAiSdkRequest(
     // generator's prepareStep slices the system prefix out of `messages`.
     allowSystemInMessages: true
   };
+  // A fallback list counts this model's attempts: one provider call, no SDK retries under it.
+  if (isListCall(options)) request.maxRetries = 0;
 
   // Compile block tools — include execute if provided (enables AI SDK auto-execution)
   const hasBlockTools = options.tools !== undefined && options.tools.length > 0;
@@ -429,7 +564,8 @@ function buildAiSdkRequest(
       // re-resolve the model ID to an AI SDK LanguageModel for this step.
       if (result?.modelId !== undefined && resolveLanguageModel !== undefined) {
         const { modelId: _modelId, ...rest } = result;
-        return { ...rest, model: resolveLanguageModel(result.modelId) };
+        const stepModel = resolveLanguageModel(result.modelId);
+        return { ...rest, model: call === "stream" ? boundStreamOpen(stepModel, limits?.firstChunkMs) : stepModel };
       }
 
       return result;
@@ -457,10 +593,22 @@ function buildAiSdkRequest(
     request.providerOptions = options.providerOptions;
   }
 
+  // The SDK runs the clocks. A streamed call gets the two output clocks only:
+  // the step clock is not reset by output, so it would fail a long answer that
+  // streams steadily. An unstreamed call gets the step clock only (the SDK
+  // warns on the output clocks outside a stream).
+  if (limits !== undefined) {
+    request.timeout =
+      call === "stream"
+        ? { firstChunkMs: limits.firstChunkMs, chunkMs: limits.chunkMs }
+        : { stepMs: limits.stepMs };
+  }
+
   // Apply prompt-cache markers (Anthropic cacheControl / gateway auto)
   // after the request is otherwise finalised. User-set markers from
   // `providerOptions` are never overwritten.
   applyCaching(request, options.caching, languageModel);
+  applyThinkingBlockBinding(request, languageModel);
 
   return { request, toolNameMap };
 }
@@ -816,7 +964,33 @@ export function wrapAiSdkModel(
       ? (languageModel as Record<string, unknown>).modelId as string
       : "unknown");
 
-  return createGeneratorModelFromAiSdk(resolvedId, languageModel, undefined, undefined, identityHints);
+  return createGeneratorModelFromAiSdk(resolvedId, failSpentAtOnce(languageModel), undefined, undefined, identityHints);
+}
+
+/**
+ * The model, with the SDK's own retry off for an account that is out of
+ * budget. OpenAI and Anthropic say so with a 429, which the SDK takes for a
+ * rate limit and asks twice more, seconds apart, before the caller hears.
+ */
+function failSpentAtOnce(languageModel: unknown): unknown {
+  if (typeof (languageModel as { doGenerate?: unknown } | null)?.doGenerate !== "function") return languageModel;
+  const once = async <T>(call: () => PromiseLike<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (moveOnFor(error)?.kind === "account" && (error as { isRetryable?: boolean }).isRetryable === true) {
+        Object.assign(error as object, { isRetryable: false });
+      }
+      throw error;
+    }
+  };
+  return wrapLanguageModel({
+    model: languageModel as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      wrapGenerate: ({ doGenerate }) => once(doGenerate),
+      wrapStream: ({ doStream }) => once(doStream),
+    },
+  });
 }
 
 /**
@@ -873,7 +1047,7 @@ function createGeneratorModelFromAiSdk(
     modelId,
 
     async generate(options): Promise<GeneratorModelResult> {
-      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, resolveLanguageModel);
+      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, "generate", resolveLanguageModel);
       try {
         const result = (await generateText(
           request as any
@@ -886,6 +1060,10 @@ function createGeneratorModelFromAiSdk(
         );
         return normalized;
       } catch (err: unknown) {
+        // A call that passed its limit says so, and for how long; the SDK's
+        // `TimeoutError` stays the cause.
+        const stall = modelStallOf(err);
+        if (stall !== undefined) throw modelStallError(stall, err, "ModelCallError");
         // AI SDK throws NoObjectGeneratedError / NoOutputGeneratedError when
         // the model returns empty or unparseable output for structured generation.
         // Extract the diagnostic fields (text, cause, usage) before deciding
@@ -895,7 +1073,7 @@ function createGeneratorModelFromAiSdk(
         const cause = rec?.cause;
         const usage = rec?.usage;
         const name = err instanceof Error ? err.name : "UnknownError";
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
 
         // Recoverable case (FIX-841): the model produced text, it just didn't
         // match the structured-output schema. Hand the raw text back as the
@@ -928,7 +1106,7 @@ function createGeneratorModelFromAiSdk(
 
         const details: string[] = [`[ai-sdk-generate] ${name}: ${message}`];
         if (text) details.push(`  model text: ${text.slice(0, 500)}`);
-        if (cause) details.push(`  cause: ${cause instanceof Error ? cause.message : String(cause)}`);
+        if (cause) details.push(`  cause: ${errorText(cause)}`);
         if (usage) details.push(`  usage: ${JSON.stringify(usage)}`);
         console.warn(details.join("\n"));
 
@@ -937,7 +1115,7 @@ function createGeneratorModelFromAiSdk(
     },
 
     async *stream(options): AsyncGenerator<GeneratorModelStreamChunk> {
-      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, resolveLanguageModel);
+      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, "stream", resolveLanguageModel);
       // Baseline identity from framework hints. The provider-reported model
       // id only lands on the final response, so chunks emitted before
       // `finish` carry this baseline; the `finish` chunk refines to the
@@ -951,10 +1129,10 @@ function createGeneratorModelFromAiSdk(
         const text = typeof rec?.text === "string" ? rec.text : undefined;
         const cause = rec?.cause;
         const errName = error instanceof Error ? error.name : "UnknownError";
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         const details: string[] = [`[ai-sdk-stream] ${errName}: ${message}`];
         if (text) details.push(`  model text: ${text.slice(0, 500)}`);
-        if (cause) details.push(`  cause: ${cause instanceof Error ? cause.message : String(cause)}`);
+        if (cause) details.push(`  cause: ${errorText(cause)}`);
         console.warn(details.join("\n"));
       };
 
@@ -965,6 +1143,14 @@ function createGeneratorModelFromAiSdk(
       // only as this part, then rejects the settled-finish promises with a
       // generic NoOutputGeneratedError; the catch below puts this one back.
       let streamError: unknown;
+      // Whether the provider had started its answer when that error part
+      // came: a part already reached the caller. Before that, nothing shows,
+      // and the SDK's own `maxRetries` covers the call.
+      let sawOutput = false;
+      let errorAfterOutput = false;
+      // A tool that failed inside the call still ran there, and the SDK
+      // reports it only as a `tool-error` part, which yields no chunk.
+      let toolFailedInside = false;
 
       // Track tool names announced by `tool-input-start` so subsequent
       // `tool-input-delta` parts (which carry only `id`/`delta` on the wire)
@@ -976,7 +1162,7 @@ function createGeneratorModelFromAiSdk(
       // types use hyphenated names: "text-delta", "reasoning-delta",
       // "tool-input-delta", "tool-call", "source", "finish", etc.; text and
       // reasoning deltas carry their payload in `text`.
-      for await (const part of (result as any).stream) {
+      for await (const part of withStallNamed((result as any).stream as AsyncIterable<unknown>)) {
         const partRecord = part as Record<string, unknown>;
         let chunk: GeneratorModelStreamChunk | undefined;
 
@@ -1053,15 +1239,20 @@ function createGeneratorModelFromAiSdk(
           }
         } else if (partRecord.type === "error") {
           console.error("[ai-sdk-stream] error event:", partRecord.error);
-          streamError ??= partRecord.error;
+          if (streamError === undefined) {
+            streamError = partRecord.error;
+            errorAfterOutput = sawOutput;
+          }
         } else if (partRecord.type === "tool-error") {
           console.error("[ai-sdk-stream] tool-error event:", partRecord.toolName, partRecord.error);
+          toolFailedInside = true;
         } else if (partRecord.type === "abort") {
           console.warn("[ai-sdk-stream] abort event:", partRecord.reason);
         }
 
         if (chunk !== undefined) {
           chunk.resolvedIdentity = resolvedIdentity;
+          sawOutput = true;
           yield chunk;
         }
       }
@@ -1115,12 +1306,20 @@ function createGeneratorModelFromAiSdk(
               : new Error(String(streamError))
             : undefined;
         const cause = providerError ?? rejection;
+        // A call that passed one of its limits says which, and for how long.
+        const stall = modelStallOf(cause);
         const wrapped = new Error(
-          providerError === undefined ? "AI SDK stream failed" : describeProviderError(providerError),
+          stall !== undefined
+            ? describeModelStall(stall)
+            : providerError === undefined
+              ? "AI SDK stream failed"
+              : describeProviderError(providerError),
           { cause }
         );
-        wrapped.name = "ModelStreamError";
-        throw wrapped;
+        throw failedAttempt(wrapped, {
+          retryOnStep: providerError !== undefined && errorAfterOutput,
+          toolFailedInside
+        });
       }
       // Refine identity with the provider-reported model id, when present.
       resolvedIdentity = buildResolvedIdentity(
@@ -1129,6 +1328,31 @@ function createGeneratorModelFromAiSdk(
         modelId
       );
       const finishChunk = normalizeFinishChunk(settledFinish, toolNameMap);
+      // An error part the step settled on (finish reason `error`) ends the
+      // call with that error named, instead of a normal finish that would
+      // pass the half answer off as the reply. The usage the attempt reported
+      // rides on the error, so it is still counted.
+      if (streamError !== undefined && finishChunk.finishReason === "error") {
+        const providerError = streamError instanceof Error ? streamError : new Error(String(streamError));
+        throw failedAttempt(new Error(describeProviderError(providerError), { cause: providerError }), {
+          usage: finishChunk.usage,
+          retryOnStep: errorAfterOutput,
+          toolFailedInside
+        });
+      }
+      // A cut-off answer (finish reason `interrupted`: the provider's stream
+      // ended with no completion signal) is a provider failure too, whether or
+      // not text had shown, so the half answer is never passed off as whole.
+      // Unlike an error part, it is retried on the step even before any text:
+      // the SDK's own retries never see a cut-off.
+      if (finishChunk.finishReason === "interrupted") {
+        const cutOff = cutOffAnswerError();
+        throw failedAttempt(new Error(cutOff.message, { cause: cutOff }), {
+          usage: finishChunk.usage,
+          retryOnStep: true,
+          toolFailedInside
+        });
+      }
       if (finishChunk.fullResult !== undefined) {
         finishChunk.fullResult.resolvedIdentity = resolvedIdentity;
       }
@@ -1162,9 +1386,95 @@ function createGeneratorModelFromAiSdk(
   // SDK's default `isStepCount(1)` then guarantees exactly one provider
   // model call per invocation. See `asStepOptions` for the no-execute guard.
   model.generateStep = (options) => model.generate(asStepOptions(options));
-  model.streamStep = (options) => model.stream!(asStepOptions(options));
+  // A fallback list's call is retried by the list, which counts its attempts.
+  model.streamStep = (options) =>
+    isListCall(options) ? model.stream!(asStepOptions(options)) : streamStepWithRetry(model, asStepOptions(options));
 
   return model;
+}
+
+/**
+ * The `ModelStreamError`s `streamStep` may retry once: an error part that
+ * ended the call after the provider had started its answer, and a cut-off
+ * answer. An error part before any output already had the SDK's `maxRetries`.
+ */
+const stepRetryable = new WeakSet<Error>();
+
+/**
+ * Ends a streamed call that failed: names `error` a `ModelStreamError`, puts
+ * the attempt's usage on it so it is still counted, marks it for the step's
+ * retry, and, when a provider-run tool failed inside the call, marks it so no
+ * fallback list restarts the step.
+ */
+function failedAttempt(
+  error: Error,
+  attempt: { usage?: GeneratorModelUsage; retryOnStep: boolean; toolFailedInside: boolean }
+): Error {
+  error.name = "ModelStreamError";
+  setAttemptUsage(error, attempt.usage);
+  if (attempt.retryOnStep) stepRetryable.add(error);
+  if (attempt.toolFailedInside) markNoRestart(error);
+  return error;
+}
+
+/** The wait before the mid-answer retry when the provider names none. */
+const MID_ANSWER_RETRY_DELAY_MS = 2_000;
+/** The longest provider-named wait the retry honours. */
+const MID_ANSWER_RETRY_MAX_DELAY_MS = 30_000;
+
+/**
+ * One model step, streamed, with one retry for a provider error mid-answer
+ * or a cut-off answer. The attempt is read to its end; when it ended on a
+ * retryable error part (the shared {@link isRetryableError} rule) or was cut
+ * off, the first such failure this step, and nothing ran inside it, the step waits, yields `step_reset` (with
+ * the withdrawn attempt's usage) and makes the same call again. Once a
+ * `tool_result` has streamed, something ran inside the call (a provider-run
+ * tool, or a `providerTools` entry with its own `execute`): the error is
+ * marked so no fallback list restarts the step either, and it fails.
+ */
+async function* streamStepWithRetry(
+  model: GeneratorModel,
+  options: Parameters<GeneratorModel["generate"]>[0]
+): AsyncGenerator<GeneratorModelStreamChunk> {
+  let retried = false;
+  for (;;) {
+    let ranInside = false;
+    let lastIdentity: GeneratorModelStreamChunk["resolvedIdentity"];
+    try {
+      for await (const chunk of model.stream!(options)) {
+        if (chunk.type === "tool_result") ranInside = true;
+        lastIdentity = chunk.resolvedIdentity ?? lastIdentity;
+        yield chunk;
+      }
+      return;
+    } catch (err) {
+      if (ranInside && err instanceof Error) markNoRestart(err);
+      const retryable =
+        !retried &&
+        !ranInside &&
+        err instanceof Error &&
+        !isNoRestart(err) &&
+        stepRetryable.has(err) &&
+        isRetryableError(err);
+      if (!retryable) throw err;
+      retried = true;
+      console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);
+      try {
+        await sleep(retryDelayMs(err), options.signal, { onAbort: (reason) => reason });
+      } catch (cancelled) {
+        // Cancelled during the wait: the failed attempt was still billed.
+        if (cancelled instanceof Error && attemptUsageOf(cancelled) === undefined) setAttemptUsage(cancelled, attemptUsageOf(err));
+        throw cancelled;
+      }
+      yield { type: "step_reset", usage: attemptUsageOf(err), resolvedIdentity: lastIdentity };
+    }
+  }
+}
+
+/** The provider's retry-after when its error names one, at most 30 s, else 2 s. */
+function retryDelayMs(error: Error): number {
+  const named = namedRetryWaitMs(error);
+  return named === undefined ? MID_ANSWER_RETRY_DELAY_MS : Math.min(named, MID_ANSWER_RETRY_MAX_DELAY_MS);
 }
 
 /** The AI SDK's generic "the stream produced no step" rejection. */

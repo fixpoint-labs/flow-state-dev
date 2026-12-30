@@ -15,7 +15,7 @@
 **Controls:**
 - `GOAL_CONTROL=blind-child` — the recorder skips a read made by any block but the view's own (a scratch patch to `createExecutionContext.ts`, in this fixture only, never production code). The probe view's only wake is the dependency under test, so this must FAIL `b:within-1s` on the probe write. The board can't be the control: under publish-all its other reads (the roster, the session's state) wake it on their own topics.
 
-Not covered: a plan edit. No public action edits a conversation's plan ledger; a worker's model turn files plan steps. The board view's plan read is recorded at the user's topic (the board recorder test, `packages/workforce/test/conversation-board-view-reads.test.ts`), which the hire and the probe write already exercise. Today's `main` has no view route, so `a` can't run there; it would fail on the first call.
+Not covered: a worker's step for itself. No public action files one; a worker's model turn does, onto the same board the view reads. Today's `main` has no view route, so `a` can't run there; it would fail on the first call.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

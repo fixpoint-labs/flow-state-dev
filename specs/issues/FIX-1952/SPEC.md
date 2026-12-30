@@ -26,7 +26,7 @@ harness's own words.**
 |---|---|
 | **The real need** | Try the same task on different models in each harness without changing code ([FIX-1952](https://linear.app/fixpoint-labs/issue/FIX-1952), Jake's words above) |
 | **Smaller, and rejected** | "A dropdown that sets the model." It passes while a resume runs the default, or a refused model quietly runs another: both make a comparison wrong unseen |
-| **Bigger, and not this issue's** | Switching model mid-session · comparing cost or capability · Flow State mode, which already has its own model selector |
+| **Bigger, and not this issue's** | Switching model mid-session · comparing cost or mixin · Flow State mode, which already has its own model selector |
 | **Not done if** | The check reads Kitchen Sink's state, not the harness's record · it ran only on scripted harnesses · a refused model ran the default · a resume after reload ran another model · Codex still runs an unnamed default · Claude Code offered a model while its list failed |
 
 ```mermaid
@@ -96,7 +96,7 @@ afterwards. Each run reads it through one feed, beside the directory and the con
 - **One model per session.** No switching between turns; a second model is a second session.
 - **Flow State mode** and its model selector.
 - **The harness handle, `resume` and `onSession`** ([ER-13](../../epics/FIX-1907/BUSINESS-RULES.md#what-no-child-may-do)). A block's fixed model setting keeps working.
-- **No cost or capability comparison.** A cost estimate shows where it already would.
+- **No cost or mixin comparison.** A cost estimate shows where it already would.
 
 ## What's already here, and the debt
 

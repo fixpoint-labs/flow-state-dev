@@ -1,37 +1,31 @@
 // FIX-2878.
 /**
- * What a coding task takes, checked at filing: the mode it runs in and the run
- * settings the server writes on it.
+ * What a coding task takes, checked at filing: the mode it runs in, its
+ * issue, and a model its coder's agent lists.
  *
- * Why it matters: a model writes a task's input, and text it reads can name a
- * coder or the work to do. So the filer picks the mode, inside the set the app
- * registered and its required input, and never the harness: whatever it sends
- * there is dropped, and the server writes the filing run's settings, or the
- * kit's default outside any run, on whatever worker the model chose. A worker's
- * `lock:` refuses a task that differs on a locked field by name, and an old
- * feature marker is refused on any write, never translated into another mode.
+ * Why it matters: a coder runs one agent, so the task's assignee settles it.
+ * A filing that names an agent beside its coder means two things at once, and
+ * one that names a model the agent can't run would run something else untold;
+ * both are refused, with what to do instead, and nothing is dropped in
+ * silence. A task stored under an earlier shape is refused at its claim.
  *
- * Graded on the stored row and the filing tool's refusal, through the router a
- * client files with; the decide-once rule and the legacy read on the hooks they
- * run in.
+ * Graded on the stored task and the filing tool's refusal, through the router
+ * a client files with.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
-import type { BlockContext } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import type { CompletionRunContext, PromptRunContext } from "../src/manager";
 import { scriptedHarness } from "../src/scripted-harness";
-import { seedRepo } from "./fixtures";
+import { seedRepo, workforceFolders } from "./fixtures";
 import { harnesses } from "../src/kit";
-import { resolveCoderModes } from "../src/kit/coder-modes";
 import { isCheckedCodingTask } from "../src/kit";
-import { codingTaskInput, noteRunSettings, storedCodingInput, taskLockProblem, trustedCodingInput } from "../src/kit/coding-task-input";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -42,19 +36,15 @@ afterEach(async () => {
 
 const worker = (name: string, extra: string) => `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`;
 
-/**
- * Lead files; Solo has one delegate, which a filing naming no worker goes to. `coder` is a
- * role-specific coder whose own harness is not the default; two workers carry a lock.
- */
+/** Lead files; Solo has one delegate, which a filing naming no worker goes to. */
 function team(): string {
-  const dir = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-"));
-  dirs.push(dir);
+  const dir = join(mkdtempSync(join(tmpdir(), "fsd-coding-task-input-")), "workforce");
+  dirs.push(dirname(dir));
   const files: Record<string, string> = {
-    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.explainer\n  - core.planner\n"),
+    "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n  - core.planner\n"),
     "teams/core/workers/solo/WORKER.md": worker("Solo", "delegates:\n  - core.coder\n"),
-    "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
-    "teams/core/workers/explainer/WORKER.md": worker("Explainer", "flow: coder\nlock:\n  mode: answer\n"),
-    "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\nlock:\n  harness: cursor\n"),
+    "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: codex\n"),
+    "teams/core/workers/planner/WORKER.md": worker("Planner", "flow: coder\nharness: cursor\n"),
   };
   for (const [file, body] of Object.entries(files)) {
     mkdirSync(join(dir, file, ".."), { recursive: true });
@@ -63,7 +53,7 @@ function team(): string {
   return dir;
 }
 
-const harness = (id: string): Harness => ({ id, label: id, agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] });
+const harness = (id: string, extra: Partial<Harness> = {}): Harness => ({ ...extra, id, label: id, agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] });
 const workspace = localWorkspaceHost({ root: join(tmpdir(), "fsd-coding-task-input-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
 const brief = (text: string) => (_run: PromptRunContext) => text;
 const finished = (run: CompletionRunContext) => run.stopReport === "finished";
@@ -78,10 +68,10 @@ const shiftManager = {
 
 type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
-async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead") {
+async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}, cursor: Partial<Harness> = {}) {
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, defaultHarness: "codex", judge: false, ...shiftManager, defaultMode }), workforce({ directory: team() })],
-    fill: { [harnesses.slots.harnesses]: [harness("codex"), harness("cursor")] },
+    kits: [harnesses({ workspace: runsIn, ...shiftManager, defaultMode }), workforce()], folders: workforceFolders(team()),
+    fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
     stores: { default: { primary: inMemoryStores() } },
   });
   states.push(state);
@@ -110,21 +100,25 @@ async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace
   const file = (assignee: string, input?: Record<string, unknown>) =>
     tool("createTask_tasks", { goal: `Skip archived rows in export ${(filings += 1)}`, assignee, held: true, ...(input === undefined ? {} : { input }) });
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
+  // The conversation's board is its own session's.
   const stored = async (taskId: string) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     return Object.values(entries).map((entry) => entry.state as { id: string; status: string; assignee?: string; input?: Record<string, unknown>; metadata?: Record<string, unknown> }).find((task) => task.id === taskId)!;
   };
   /** Write a task as an older build stored it. */
   const restore = async (taskId: string, shape: (task: Record<string, any>) => Record<string, unknown>) => {
-    const entries = await stores.resourceState.getByPrefix("user", userKey, "tasks/");
+    const entries = await stores.resourceState.getByPrefix("session", conversation, "tasks/");
     const [key, record] = Object.entries(entries).find(([, entry]) => (entry.state as { id?: string }).id === taskId)!;
-    await stores.resourceState.set("user", userKey, key, shape(record.state as Record<string, any>) as never, "any");
+    await stores.resourceState.set("session", conversation, key, shape(record.state as Record<string, any>) as never, "any");
   };
   /** The mode segment of each run record the task's run wrote. */
   const runModes = async (taskId: string) =>
     Object.entries(await stores.resourceState.getByPrefix("user", userKey, "runs/"))
       .filter(([key]) => key.includes(taskId.replace(/_/g, "-")) || key.includes(taskId))
-      .map(([key, record]) => ({ mode: key.split("/").at(-1), branch: (record.state as { branch?: string }).branch }));
+      .map(([key, record]) => ({
+        mode: key.split("/").at(-1),
+        branch: (record.state as { branch?: string }).branch,
+      }));
   return { file, tool, stored, restore, runModes };
 }
 
@@ -166,6 +160,12 @@ describe("a coding task's mode, at filing", () => {
     expect((await app.stored(filedId(await app.file("core.coder", { issue: "FIX-2165" })))).input).toMatchObject({ mode: "implement" });
   });
 
+  it("keeps the open pull request a task names, by number only, so its run can start there", async () => {
+    const app = await boot();
+    expect((await app.stored(filedId(await app.file("core.coder", { pullRequest: 6933 })))).input).toMatchObject({ pullRequest: 6933 });
+    expect(refusal(await app.file("core.coder", { pullRequest: "the open one" }))).toContain("pullRequest");
+  });
+
   it("refuses an issue that isn't a tracker issue, saying what one is", async () => {
     const app = await boot();
     expect(refusal(await app.file("core.coder", { issue: "Typo in first line" }))).toMatch(/^issue_malformed: issue "Typo in first line" isn't a tracker issue\. An issue is a tracker key such as ENG-142/);
@@ -179,44 +179,59 @@ describe("a coding task's mode, at filing", () => {
   });
 });
 
-describe("a worker locked to a mode", () => {
-  it("refuses a task that asks it for another, at filing, naming the worker, its mode and the one asked for", async () => {
+describe("the agent a coding task runs on", () => {
+  it.each([
+    ["harness", "cursor", "file it to the coder you want"],
+    ["plan", true, "file it to a coder on a read-only agent"],
+  ])("is its coder's: a filing that sends %s is refused by name, saying to file it to another coder", async (field, value, instead) => {
     const app = await boot();
-    expect(refusal(await app.file("core.explainer", { mode: "implement", issue: "FIX-2165" }))).toBe(
-      'mode_locked: worker "core.explainer" always runs with mode answer; this task asked for implement. ' +
-        "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
-    );
-    expect((await app.stored(filedId(await app.file("core.explainer")))).input).toMatchObject({ mode: "answer" });
+    const error = refusal(await app.file("core.coder", { [field]: value }));
+    expect(error).toMatch(new RegExp(`^${field}_refused: a coding task takes no ${field}\\.`));
+    expect(error).toContain(instead);
+    expect(error).toContain("Nothing was filed.");
   });
 
-  it("compares the lock with the resolved mode: an implement default refuses a task naming none", async () => {
-    const app = await boot("implement");
-    expect(refusal(await app.file("core.explainer", { issue: "FIX-2165" }))).toMatch(/^mode_locked: .*this task asked for implement\./);
+  it("writes no agent and no model on a task that names none: its coder settles both", async () => {
+    const app = await boot("answer", workspace, "core.lead", { defaultModel: "codex-m1" });
+    const { input } = await app.stored(filedId(await app.file("core.coder")));
+    expect(input).toEqual({ mode: "answer" });
   });
 });
 
-describe("the run settings a coding task carries", () => {
-  it("writes the kit's default on a filing from outside any coding run, on the worker the model chose", async () => {
-    const app = await boot();
-    // core.coder's own harness is cursor; the filing still lands on it, carrying the server's default.
-    const filed = await app.stored(filedId(await app.file("core.coder")));
-    expect(filed.input).toMatchObject({ harness: "codex" });
+describe("the model a coding task names", () => {
+  const lists = (...models: object[]): Partial<Harness> => ({ defaultModel: "m-1", models: async () => ({ status: "models", models: models as never }) });
+  const m1 = { id: "m-1", label: "M 1", isDefault: true };
+  const m2 = { id: "m-2", label: "M 2", isDefault: false, variants: [{ params: { effort: "low" }, label: "effort low" }, { params: { effort: "high" }, label: "effort high" }] };
+
+  it("is stored when its coder's agent lists it, the effort with it", async () => {
+    const app = await boot("answer", workspace, "core.lead", lists(m1, m2));
+    const model = { id: "m-2", params: { effort: "high" } };
+    expect((await app.stored(filedId(await app.file("core.coder", { model })))).input).toMatchObject({ model });
   });
 
-  it("drops a filer's harness, model and plan, and writes the server's", async () => {
-    const app = await boot();
-    const filed = await app.stored(filedId(await app.file("core.coder", { harness: "cursor", model: "gpt-6-luna", plan: true })));
-    expect(filed.input).toMatchObject({ harness: "codex" });
-    expect(filed.input).not.toHaveProperty("model");
-    expect(filed.input).not.toHaveProperty("plan");
-  });
-
-  it("refuses a filing a worker's harness lock doesn't take, naming both, and never swaps it to fit", async () => {
-    const app = await boot();
-    expect(refusal(await app.file("core.planner"))).toBe(
-      'harness_locked: worker "core.planner" always runs with harness cursor; this task asked for codex. ' +
-        "File it to a worker that isn't locked, or ask the user. Nothing was filed.",
+  it("is refused when its coder's agent doesn't list it, naming the coder, its agent and the models it lists", async () => {
+    const app = await boot("answer", workspace, "core.lead", lists(m1, m2));
+    expect(refusal(await app.file("core.coder", { model: "gpt-gone" }))).toBe(
+      'model_unlisted: "core.coder" runs on codex, which doesn\'t list model gpt-gone. It lists "m-1" and "m-2". Nothing was filed.',
     );
+  });
+
+  it("is refused at an effort that model doesn't take, naming the ones it does", async () => {
+    const app = await boot("answer", workspace, "core.lead", lists(m1, m2));
+    const error = refusal(await app.file("core.coder", { model: { id: "m-2", params: { effort: "ultra" } } }));
+    expect(error).toContain('It lists "m-2 (effort low)" and "m-2 (effort high)".');
+  });
+
+  it("is checked against the coder the task goes to, not any other: a move onto one that lacks it is refused", async () => {
+    const app = await boot("answer", workspace, "core.lead", lists(m1, m2), lists({ ...m1, id: "grok-5" }));
+    const taskId = filedId(await app.file("core.coder", { model: "m-2" }));
+    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, assignee: "core.planner" }))).toMatch(/^model_unlisted: "core\.planner" runs on cursor, .* It lists "grok-5"\./);
+    expect(await app.stored(taskId)).toMatchObject({ assignee: "core.coder", input: { model: "m-2" } });
+  });
+
+  it("is filed when the agent's list can't be read: the claim checks it again", async () => {
+    const app = await boot("answer", workspace, "core.lead", { models: async () => ({ status: "failed", reason: "not signed in" }) });
+    expect((await app.stored(filedId(await app.file("core.coder", { model: "m-2" })))).input).toMatchObject({ model: "m-2" });
   });
 });
 
@@ -224,22 +239,14 @@ describe("every write that files or moves a coding task", () => {
   it("fills the sole delegate's filing, which names no worker, as it fills a named one", async () => {
     const app = await boot("answer", workspace, "core.solo");
     const filed = await app.stored(filedId(await app.tool("createTask_tasks", { goal: "Skip archived rows", held: true })));
-    expect(filed).toMatchObject({ assignee: "core.coder", input: { mode: "answer", harness: "codex" } });
+    expect(filed).toMatchObject({ assignee: "core.coder", input: { mode: "answer" } });
   });
 
-  it("keeps the server's settings on an edit, whatever the filer sends there", async () => {
+  it("refuses an agent on an edit too, and leaves the task as it was", async () => {
     const app = await boot();
     const taskId = filedId(await app.file("core.coder"));
-    expect(await app.tool("updateTask_tasks", { id: taskId, input: { mode: "implement", issue: "FIX-2165", harness: "cursor" } })).toMatchObject({ ok: true });
-    expect((await app.stored(taskId)).input).toMatchObject({ mode: "implement", issue: "FIX-2165", harness: "codex" });
-  });
-
-  it("checks a move onto another coder against that worker's lock, and leaves the task where it was", async () => {
-    const app = await boot();
-    const taskId = filedId(await app.file("core.coder", { mode: "implement", issue: "FIX-2165" }));
-    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, assignee: "core.planner" }))).toMatch(/^harness_locked: worker "core.planner" always runs with harness cursor; this task asked for codex\./);
-    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, assignee: "core.explainer" }))).toMatch(/^mode_locked: worker "core.explainer" always runs with mode answer; this task asked for implement\./);
-    expect(await app.stored(taskId)).toMatchObject({ assignee: "core.coder", input: { harness: "codex" } });
+    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { mode: "implement", issue: "FIX-2165", harness: "cursor" } }))).toMatch(/^harness_refused: /);
+    expect((await app.stored(taskId)).input).toEqual({ mode: "answer" });
   });
 });
 
@@ -247,11 +254,10 @@ describe("the old feature marker", () => {
   it("is refused on a filing and on an update, by name, and the task keeps its mode", async () => {
     const app = await boot();
     expect(refusal(await app.file("core.coder", { harnessFeature: { issue: "FIX-2165" } }))).toBe(
-      'legacy_marker: harnessFeature is no longer accepted; file mode: "implement" with issue instead. Nothing was filed.',
+      'harnessFeature_refused: a coding task takes no harnessFeature. File mode: "implement" with issue instead. Nothing was filed.',
     );
-    expect(refusal(await app.file("core.explainer", { mode: "answer", harnessFeature: { issue: "FIX-2165" } }))).toMatch(/^legacy_marker: /);
     const taskId = filedId(await app.file("core.coder"));
-    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { harnessFeature: { issue: "FIX-2165" } } }))).toMatch(/^legacy_marker: /);
+    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { harnessFeature: { issue: "FIX-2165" } } }))).toMatch(/^harnessFeature_refused: /);
     expect((await app.stored(taskId)).input).toMatchObject({ mode: "answer" });
   });
 });
@@ -259,137 +265,17 @@ describe("the old feature marker", () => {
 describe("an update before the first claim", () => {
   it("re-checks a changed mode as a filing does", async () => {
     const app = await boot();
-    const taskId = filedId(await app.file("core.explainer"));
+    const taskId = filedId(await app.file("core.coder"));
     expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { mode: "review" } }))).toMatch(/^mode_unknown: /);
     expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { mode: "implement" } }))).toMatch(/^mode_needs_input: /);
-    expect(refusal(await app.tool("updateTask_tasks", { id: taskId, input: { mode: "implement", issue: "FIX-2165" } }))).toMatch(/^mode_locked: /);
     expect((await app.stored(taskId)).input).toMatchObject({ mode: "answer" });
   });
 });
 
-describe("the filler", () => {
-  const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const declaration = codingTaskInput({ modes: resolved, defaultHarness: "codex", harnesses: ["codex", "cursor"] });
-  /** A filing request's context: its session, and a runOnce that records by key as a durable request does. */
-  const filing = (session: object, recorded: Map<string, unknown>): BlockContext =>
-    ({
-      session,
-      _blockIdentity: { blockInstanceId: "req_1:agent/tool[createTask][1%3Acall_1]:1" },
-      runOnce: async <T,>(key: string, fn: () => Promise<T>): Promise<T> => {
-        if (!recorded.has(key)) recorded.set(key, await fn());
-        return recorded.get(key) as T;
-      },
-    }) as unknown as BlockContext;
-  const fill = (ctx: BlockContext, at: "filing" | "claim" = "filing") =>
-    declaration.fill!({ ctx, at, assignee: "core.coder", worker: { id: "core.coder", config: { harness: "cursor" } }, flow: "coder" });
-
-  it("writes the filing coding run's settings, whatever the worker's own harness says", async () => {
-    const session = {};
-    noteRunSettings(session, { harness: "cursor" });
-    expect(await fill(filing(session, new Map()))).toEqual({ harness: "cursor" });
-  });
-
-  it("decides once per call: a replay stores what the first attempt filled, though the request's run changed since", async () => {
-    const session = {};
-    const recorded = new Map<string, unknown>();
-    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex" });
-    noteRunSettings(session, { harness: "cursor" });
-    expect(await fill(filing(session, recorded))).toEqual({ harness: "codex" });
-    // Another call decides for itself.
-    expect(await fill(filing(session, new Map()))).toEqual({ harness: "cursor" });
-  });
-
-  it("fills nothing at a claim, so a value the filler never wrote stays absent", async () => {
-    const session = {};
-    noteRunSettings(session, { harness: "cursor" });
-    expect(await fill(filing(session, new Map()), "claim")).toEqual({});
-  });
-});
-
-describe("a task stored before this change", () => {
-  const sm = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const kit = resolveCoderModes({}, { name: "default", formerName: "code", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const refused = (input: Record<string, unknown>, resolved = sm) => {
-    try {
-      storedCodingInput(input, resolved);
-    } catch (error) {
-      return `${(error as { code?: string }).code}: ${(error as Error).message}`;
-    }
-    return "read";
-  };
-
-  it("reads an old feature marker as the mode its old phase maps to, on its issue", () => {
-    const project = { repo: "acme/app" };
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165" }, project }, sm)).toEqual({ mode: "implement", issue: "FIX-2165", project });
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165", phase: "implement" } }, sm)).toEqual({ mode: "implement", issue: "FIX-2165" });
-    // The kit's old phase was `code`: such a row, or one with no phase, runs as `default`.
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165", phase: "code" } }, kit)).toEqual({ mode: "default", issue: "FIX-2165" });
-    expect(storedCodingInput({ harnessFeature: { issue: "FIX-2165" } }, kit)).toEqual({ mode: "default", issue: "FIX-2165" });
-    // A row with no marker reads as stored.
-    expect(storedCodingInput({ description: "Why?" }, sm)).toEqual({ description: "Why?" });
-  });
-
-  it("refuses a marker whose phase no registered mode keeps, one with no valid issue, and one beside a mode, never converting it", () => {
-    expect(refused({ harnessFeature: { issue: "FIX-2165", phase: "review" } })).toBe('legacy_marker: legacy task names phase "review", which no registered mode keeps. Nothing ran.');
-    expect(refused({ harnessFeature: { phase: "implement" } })).toMatch(/^legacy_marker: legacy task names harnessFeature with no valid issue\./);
-    expect(refused({ harnessFeature: { issue: "FIX-2165" }, mode: "answer" })).toMatch(/^legacy_marker: legacy task names both harnessFeature and mode "answer"/);
-    expect(refused({ harnessFeature: { issue: "FIX-2165", phase: "code" } })).toMatch(/which no registered mode keeps/);
-  });
-});
-
-describe("a row stored before this change, at its claim", () => {
-  it("runs a feature marker as implement on its issue, the mode the claim read it in, and keys its run so", async () => {
-    const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-claim-"));
-    dirs.push(root);
-    const repo = join(root, "repo");
-    mkdirSync(repo);
-    seedRepo(repo);
-    const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
-    const taskId = filedId(await app.file("core.coder"));
-    // The shape an older build stored: the marker in the filer's input, and no stamp from the filing check.
-    await app.restore(taskId, (task) => {
-      const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
-      return { ...task, input: { harnessFeature: { issue: "FIX-2165" } }, metadata };
-    });
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
-    let task = await app.stored(taskId);
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
-      await new Promise((r) => setTimeout(r, 20));
-      task = await app.stored(taskId);
-    }
-    expect(task.status, JSON.stringify(task)).toBe("completed");
-    const runs = await app.runModes(taskId);
-    expect(runs.map((run) => run.mode)).toEqual(["implement"]);
-    expect(runs[0]!.branch).toContain("fix-2165");
-  });
-});
-
-describe("a lock set after a task was filed", () => {
-  it("refuses the task at claim, by name, and nothing runs", async () => {
-    const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-lock-"));
-    dirs.push(root);
-    const repo = join(root, "repo");
-    mkdirSync(repo);
-    seedRepo(repo);
-    const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
-    const taskId = filedId(await app.file("core.explainer"));
-    // Filed while its worker took implement: the stored task, stamp and all, as that filing wrote it.
-    await app.restore(taskId, (task) => ({ ...task, input: { ...task.input, mode: "implement", issue: "FIX-2165" } }));
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
-    let task = await app.stored(taskId) as { status: string; error?: string };
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
-      await new Promise((r) => setTimeout(r, 20));
-      task = await app.stored(taskId) as { status: string; error?: string };
-    }
-    expect(task.status).not.toBe("completed");
-    expect(task.error).toContain('mode_locked: worker "core.explainer" always runs with mode answer; this task asked for implement.');
-    expect(task.error).toContain("Nothing ran.");
-    expect(await app.runModes(taskId)).toEqual([]);
-  });
-});
-
-describe("a field a model wrote on a row stored before this change", () => {
-  /** A row filed to core.coder, rewritten as an older build stored it (`input`, and no stamp), released, and run to its end. */
+// It may hold an agent its conversation picked, or a mode a model wrote unchecked: running it in the default mode
+// on its coder's agent would do other work than it asked for.
+describe("a task stored under an earlier shape", () => {
+  /** A task filed to core.coder, rewritten as an older build stored it (`input`, and no stamp), released, and run to its end. */
   async function runUnstamped(input: Record<string, unknown>) {
     const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-old-"));
     dirs.push(root);
@@ -402,34 +288,26 @@ describe("a field a model wrote on a row stored before this change", () => {
       const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
       return { ...task, input, metadata };
     });
-    expect(await app.tool("updateTask_tasks", { id: taskId, status: "pending" })).toMatchObject({ ok: true });
+    expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = await app.stored(taskId) as { status: string; error?: string };
-    for (let n = 0; n < 500 && !["completed", "errored", "failed", "cancelled"].includes(task.status); n++) {
+    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = await app.stored(taskId) as { status: string; error?: string };
     }
     return { task, runs: await app.runModes(taskId) };
   }
 
-  it("never chooses its mode: a plain implement runs the default mode, on no issue", async () => {
-    const { task, runs } = await runUnstamped({ mode: "implement", issue: "FIX-123" });
-    expect(task.status, JSON.stringify(task)).toBe("completed");
-    expect(runs.map((run) => run.mode)).toEqual(["answer"]);
-    expect(runs[0]!.branch).not.toContain("fix-123");
-  });
-
-  it("runs a plain mode the app doesn't have in the default mode, not as an error", async () => {
-    const { task, runs } = await runUnstamped({ mode: "bogus" });
-    expect(task.status, JSON.stringify(task)).toBe("completed");
-    expect(runs.map((run) => run.mode)).toEqual(["answer"]);
-  });
-
-  it("reads an issue that isn't a string as none, so its claim never fails on it", async () => {
-    for (const issue of [null, { id: 7 }]) {
-      const { task, runs } = await runUnstamped({ issue, description: "Why?" });
-      expect(task.status, `${JSON.stringify(issue)}: ${JSON.stringify(task)}`).toBe("completed");
-      expect(runs.map((run) => run.mode)).toEqual(["answer"]);
-    }
+  it.each([
+    ["the agent and plan a server once filled", { mode: "answer", harness: "cursor", plan: false }],
+    ["a mode and an issue", { mode: "implement", issue: "FIX-123" }],
+    ["the old feature marker", { harnessFeature: { issue: "FIX-2165" } }],
+    ["nothing", {}],
+  ])("is refused at its claim, by name, holding %s: nothing runs", async (_case, input) => {
+    const { task, runs } = await runUnstamped(input);
+    expect(task.status).toBe("failed");
+    expect(task.error).toContain("this task was filed before");
+    expect(task.error).toContain("File it again, to the coder you want. Nothing ran.");
+    expect(runs).toEqual([]);
   });
 });
 
@@ -442,25 +320,5 @@ describe("whether a stored task's fields were checked", () => {
     expect(isCheckedCodingTask({ metadata: unstamped })).toBe(false);
     expect(isCheckedCodingTask({ metadata: { ...unstamped, inputFilledFor: { ...(stamp as object), declaration: "an-older-declaration" } } })).toBe(false);
     expect(isCheckedCodingTask({ metadata: { ...unstamped, inputFilledFor: { ...(stamp as object), flow: "agent" } } })).toBe(false);
-  });
-});
-
-describe("what a route reads off a row the check didn't stamp", () => {
-  const resolved = resolveCoderModes(shiftManager, { name: "default", instructions: brief("kit"), doneWhen: { check: () => true } }, "coder");
-  const planner = { id: "core.planner", config: { harness: "cursor", lock: { harness: "cursor" } } };
-
-  // The steer route reads the row as stored, where the claim's parse already dropped what the filler
-  // never wrote: both go through this one read, so a late steer is checked as its claim was.
-  it("drops every server-owned value as the claim does, so an old harness nobody filled can't trip the lock", () => {
-    const stored = { harness: "codex", model: "gpt-6-luna", plan: true, doneWhen: "always", workspace: { host: "/" }, description: "Why?" };
-    const read = trustedCodingInput(stored, false, resolved);
-    expect(read).toEqual({ description: "Why?" });
-    expect(taskLockProblem(planner, read, { modes: resolved, harnesses: ["codex", "cursor"], defaultHarness: "codex" })).toBeUndefined();
-    // On a stamped row the filler wrote them, and they stand.
-    expect(trustedCodingInput({ mode: "answer", harness: "codex" }, true, resolved)).toEqual({ mode: "answer", harness: "codex" });
-  });
-
-  it("drops them from an old marker row too", () => {
-    expect(trustedCodingInput({ harnessFeature: { issue: "FIX-2165" }, harness: "codex" }, false, resolved)).toEqual({ mode: "implement", issue: "FIX-2165" });
   });
 });

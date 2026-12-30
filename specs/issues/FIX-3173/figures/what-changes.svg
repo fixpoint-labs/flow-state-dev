@@ -1,0 +1,86 @@
+<svg viewBox="0 0 940 346" role="img" aria-label="Today, in the draft PR 6284, a Teammates kit has a kit.json, a copy-and-merge of every kits folder at each start, an install of a packed file that records its hash, and code beside it loaded through the app&#x27;s build. After, a plugin is a folder with plugin.json naming its version, host range, required fills and a JSON Schema config; its tree holds the convention folders and a kit bundle built at pack; add fetches into a temp folder, checks the source&#x27;s shape, shows the tree and its hash, and on allow renames it into plugins and records the enable; at each start FIX-3171&#x27;s walk reads it in place after the gate confirms it is enabled and in range."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .gonebox{ fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .compbox{ fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .outbox { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .plain  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-gone { fill:var(--gone); }
+    .c-prose{ fill:var(--prose); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="346"/>
+
+  <g id="today">
+    <rect class="ask" x="16" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">TODAY</text>
+    <text class="t-q" x="32" y="52">#6284's draft: kits copied in</text>
+    <rect class="gonebox" x="16" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="93">MANIFEST</text>
+    <text class="t-b" x="32" y="110">kit.json, read by Teammates only</text>
+    <text class="t-s" x="32" y="125">no host range beyond Teammates' version</text>
+    <rect class="gonebox" x="16" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-gone" x="32" y="159">AT EACH START</text>
+    <text class="t-b" x="32" y="176">assemble.ts copies and merges kits/*</text>
+    <text class="t-s" x="32" y="191">the copy-and-merge this epic removes</text>
+    <rect class="plain" x="16" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="225">INSTALL</text>
+    <text class="t-b" x="32" y="242">a .teammates-kit file, hash recorded</text>
+    <text class="t-s" x="32" y="257">stage, hash, allow, rename: kept</text>
+    <rect class="plain" x="16" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="291">CODE</text>
+    <text class="t-b" x="32" y="308">kit.ts and components.tsx beside it</text>
+    <text class="t-s" x="32" y="323">loaded through the app's own build</text>
+  </g>
+
+  <g id="after">
+    <rect class="ask" x="478" y="14" width="446" height="48" rx="6"/>
+    <text class="t-lbl" x="494" y="32">AFTER</text>
+    <text class="t-q" x="494" y="52">A plugin: one folder, read in place</text>
+    <rect class="inbox" x="478" y="76" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="93">MANIFEST</text>
+    <text class="t-b" x="494" y="110">plugin.json: name, version, host, required, config</text>
+    <text class="t-s" x="494" y="125">config is JSON Schema, host fields marked</text>
+    <rect class="inbox" x="478" y="142" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="159">THE TREE</text>
+    <text class="t-b" x="494" y="176">workforce/, hooks/, ui/, and kit/bundle.mjs</text>
+    <text class="t-s" x="494" y="191">the bundle is built at pack (D1)</text>
+    <rect class="inbox" x="478" y="208" width="446" height="56" rx="5"/>
+    <text class="t-tag c-code" x="494" y="225">ADD</text>
+    <text class="t-b" x="494" y="242">temp folder, shape checks, show tree and hash</text>
+    <text class="t-s" x="494" y="257">allow: rename into plugins/, record the enable</text>
+    <rect class="compbox" x="478" y="274" width="446" height="56" rx="5"/>
+    <text class="t-tag c-acc" x="494" y="291">AT EACH START</text>
+    <text class="t-b" x="494" y="308">FIX-3171's walk reads it in place</text>
+    <text class="t-s" x="494" y="323">the gate asks: enabled, in range?</text>
+  </g>
+</svg>

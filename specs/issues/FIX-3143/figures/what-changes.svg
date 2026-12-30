@@ -1,0 +1,73 @@
+<svg viewBox="0 0 940 330" role="img" aria-label="Before and after. Today the conversation board's delivery, inside conversation-board, imports the Error Reporter's report for an undeliverable failure and reads a midway-question sender off the running flow's message entry. After, the board imports neither: the ledger carries two hook points, taskUndeliverable and midwayQuestionAsked, that orchestration raises, and Workforce's two fills reach them on SESSION_HOOK_FILLS beside taskSettled's fills."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg    { fill:var(--surface); }
+    .fence { fill:none; stroke:var(--ink-3); stroke-width:1.2; stroke-dasharray:6 4; }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .n-new { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .n-out { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .gone  { stroke:var(--gone); stroke-width:1.6; fill:none; }
+    .flow  { stroke:var(--accent); stroke-width:1.6; fill:none; }
+    .head-g { fill:var(--gone); }
+    .head-a { fill:var(--accent); }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .t-g   { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .t-a   { fill:var(--accent); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="330"/>
+
+  <g id="today">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <rect class="fence" x="16" y="36" width="250" height="170" rx="6"/>
+    <text class="t-lbl" x="28" y="54">CONVERSATION-BOARD/</text>
+    <rect class="n-box" x="32" y="66" width="218" height="58" rx="5"/>
+    <text class="t-b" x="44" y="88">delivery.ts</text>
+    <text class="t-s" x="44" y="106">onUndeliverable · onMidwayQuestion</text>
+    <rect class="n-out" x="300" y="56" width="140" height="44" rx="5"/>
+    <text class="t-b" x="312" y="76">error-reporter/</text>
+    <text class="t-s" x="312" y="92">sendTaskReport</text>
+    <rect class="n-out" x="300" y="128" width="140" height="44" rx="5"/>
+    <text class="t-b" x="312" y="148">message entry</text>
+    <text class="t-s" x="312" y="164">the mark's sender</text>
+    <path class="gone" d="M250 84 L296 78"/>
+    <path class="head-g" d="M296 78 l-8 -4 l1 8 z"/>
+    <path class="gone" d="M250 110 L296 148"/>
+    <path class="head-g" d="M296 148 l-5 -7 l-3 7 z"/>
+    <text class="t-g" x="32" y="230">two imports across a feature fence</text>
+  </g>
+
+  <g id="after">
+    <text class="t-lbl" x="480" y="24">AFTER</text>
+    <rect class="fence" x="480" y="36" width="190" height="98" rx="6"/>
+    <text class="t-lbl" x="492" y="54">CONVERSATION-BOARD/</text>
+    <rect class="n-box" x="496" y="66" width="158" height="54" rx="5"/>
+    <text class="t-b" x="508" y="88">delivery.ts</text>
+    <text class="t-s" x="508" y="106">no reporter · no sender</text>
+    <rect class="n-new" x="496" y="152" width="200" height="74" rx="5"/>
+    <text class="t-lbl" x="508" y="170">THE LEDGER CARRIES</text>
+    <text class="t-b" x="508" y="192">taskUndeliverable</text>
+    <text class="t-b" x="508" y="212">midwayQuestionAsked</text>
+    <rect class="n-new" x="730" y="152" width="194" height="74" rx="5"/>
+    <text class="t-lbl" x="742" y="170">WORKFORCE'S FILLS</text>
+    <text class="t-s" x="742" y="190">report-undeliverable</text>
+    <text class="t-s" x="742" y="208">tell-midway-question</text>
+    <path class="flow" d="M730 189 L700 189"/>
+    <path class="head-a" d="M700 189 l8 -4 l0 8 z"/>
+    <rect class="n-box" x="730" y="252" width="194" height="44" rx="5"/>
+    <text class="t-b" x="742" y="272">SESSION_HOOK_FILLS</text>
+    <text class="t-s" x="742" y="288">installation.session()</text>
+    <path class="flow" d="M827 252 L827 230"/>
+    <path class="head-a" d="M827 230 l-4 8 l8 0 z"/>
+    <text class="t-a" x="496" y="252">raised by orchestration,</text>
+    <text class="t-a" x="496" y="268">where today's callbacks run</text>
+  </g>
+</svg>

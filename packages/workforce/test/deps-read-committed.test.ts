@@ -46,7 +46,7 @@ describe("a task session's batch reads its dependencies as stored now", () => {
       await atHold;
       // Meanwhile the flyers fail for good, in their own session.
       releaseFlyers();
-      expect(await h.until(async () => (await h.rowsNamed("alice", "Print the flyers [hold:flyers] [fail]"))[0]?.status === "errored")).toBe(true);
+      expect(await h.until(async () => (await h.rowsNamed("alice", "Print the flyers [hold:flyers] [fail]"))[0]?.status === "failed")).toBe(true);
       releaseTurn();
       // The refusal is recorded once the batch's add returns: whatever it reserved is written by then.
       expect(await h.until(async () => h.controls.refusals.length > 0)).toBe(true);

@@ -33,7 +33,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
-import { LAB_DB_PATH, LAB_ORG_ID, LAB_USER_ID, routesFor, type LabTree } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
+import { LAB_DB_PATH, LAB_ORG_ID, LAB_USER_ID, routesFor, type LabTree } from "../../lib/multi-worker-collab/host.mts";
 import { Scenario, serveLab, type ServedLab } from "../../multi-worker-collab/run-scenario.mts";
 import type { Tell } from "../../lib/verdict.mts";
 
@@ -231,7 +231,7 @@ export async function gradeRow5(options: {
   const fail = (step: string, line: string) => failures.push(`[row 5] ${step}: ${line}`);
 
   // ---- step 1: another organization's rows, before the server starts ------
-  mkdirSync(join(options.workDir, ".fsdev", "data"), { recursive: true });
+  mkdirSync(join(options.workDir, ".flow-state", "data", "app"), { recursive: true });
   const dbFile = join(options.workDir, LAB_DB_PATH);
   const foreign = {
     org: `org-foreign-${randomUUID().slice(0, 8)}`,

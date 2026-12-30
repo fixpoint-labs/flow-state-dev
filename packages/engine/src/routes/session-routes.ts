@@ -3,6 +3,7 @@
  */
 import { isWriteSessionId, ReservedSessionIdError } from "../resources/default-write-flow";
 import { isScheduleSessionId, ScheduleSessionIdError } from "../transports/scheduled/schedule-session-id";
+import { isInternalSessionId, InternalSessionIdError } from "../execution/internal-session-id";
 import type { JsonObject, RequestStatus } from "@flow-state-dev/core/types";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { isTraceObservabilityEnabled } from "@flow-state-dev/core/internal";
@@ -51,6 +52,9 @@ import {
 import { sessionRequestScope } from "../context/session-request-scope";
 import { toClientSession } from "./client-session";
 import { sessionBlobOwner } from "../blobs/attachments";
+import { resourceContentWriter } from "../resources/resource-content";
+import { resourceStorageKeys } from "../resources/storage-keys";
+import { publishSessionResourcesGone } from "../bus/publish-writes";
 import { latestRequestStatus } from "./session-request-status";
 import { isRequestPublicReentryAllowed } from "./public-reentry";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
@@ -288,11 +292,11 @@ export async function handleListSessions(
   // filter at all — and handed out exactly the rows `handleGetSession` answers
   // with `409 migration-required`. A refusal the listing beside it routes
   // around is not a refusal.
-  // `isOrgAttributed`, not a presence check: the legacy shape is dual-read as
-  // `orgId?: string | null` (BP-030), so a presence check withholds the rows
-  // that stored nothing and hands out the ones that stored `null` — which is
-  // what a legacy row usually holds. Same predicate the addressed routes
-  // refuse on, so the two cannot disagree.
+  // `isOrgAttributed`, not a presence check: an unattributed row reads as
+  // `orgId?: string | null`, so a presence check withholds the rows that
+  // stored nothing and hands out the ones that stored `null` — which is what
+  // such a row usually holds. Same predicate the addressed routes refuse on,
+  // so the two cannot disagree.
   //
   // `allowed !== undefined` means nothing authenticated this caller, and such
   // an app's identity is the framework default (D3). A row stamped with some
@@ -431,6 +435,11 @@ export async function handleCreateSession(
   if (isScheduleSessionId(sessionId)) {
     return jsonResponse(400, { error: "reserved-session-id", message: new ScheduleSessionIdError(sessionId).message });
   }
+  // An internal session is the server's own run's to create; one a client
+  // made first would refuse that run as a stranger to its session.
+  if (isInternalSessionId(sessionId)) {
+    return jsonResponse(400, { error: "reserved-session-id", message: new InternalSessionIdError(sessionId).message });
+  }
   const sessionKey = resolveSessionStorageKey(sessionId, ctx.tenantId);
 
   // Pre-apply the session state schema's defaults (`z.string().default("...")`,
@@ -502,9 +511,7 @@ export async function handleCreateSession(
         principal: { userId, orgId, ...(ctx.tenantId !== undefined ? { tenantId: ctx.tenantId } : {}) },
         ...(callerState !== undefined ? { state: callerState } : {}),
         fromCaller: true,
-        via: "create",
-        // FIX-2942: this door is a person's, whoever its resolver names.
-        principalKind: "person"
+        via: "create"
       },
       build
     );
@@ -544,12 +551,27 @@ export async function handleDeleteSession(
   // Delete per-resource content and state first — if either fails, the session
   // record still exists and the operation can be retried. The reverse (orphaned
   // content/state) is a leak. All keyed by the namespaced session key (FIX-682).
+  // The files its resources hold go first, while its rows still name them (FIX-367).
+  const entries = ctx.stores.blobs === undefined ? {} : await ctx.stores.resourceState.getAll("session", sessionKey);
+  // A single resource may have no row, so the flow's own keys are named too.
+  const declared = Object.values(resourceStorageKeys(ctx.registry.get(existing.flowId ?? existing.flowKind)?.resources));
+  await resourceContentWriter(ctx.stores).deleteSession(sessionKey, existing.incarnationToken, [...Object.keys(entries), ...declared]);
   await Promise.all([
-    ctx.stores.content.deleteAll("session", sessionKey),
     ctx.stores.resourceState.deleteAll("session", sessionKey),
     // Its attachments go with it (FIX-824).
     ctx.stores.blobs?.deleteOwner(sessionBlobOwner(sessionKey))
   ]);
+  // Its entries are gone from every read across its owner's sessions now,
+  // whether or not the record's delete below succeeds.
+  if (ctx.stores.bus !== undefined) {
+    publishSessionResourcesGone(ctx.stores.bus, {
+      id: route.sessionId,
+      userId: existing.userId ?? undefined,
+      orgId: existing.orgId ?? undefined,
+      tenantId: existing.tenantId ?? undefined,
+      flowId: existing.flowId ?? existing.flowKind
+    });
+  }
   await ctx.stores.session.delete(sessionKey);
   return emptyResponse(204);
 }

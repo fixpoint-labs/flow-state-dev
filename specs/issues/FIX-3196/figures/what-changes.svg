@@ -1,0 +1,99 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="Before and after for one point in a sequencer. Before: the sequencer agent-run has steps and a .hook(answerCompleted, alongside, rescue) step with options of its own; the point has no trace node, and its fills sit beside the steps at hook[1]/fill[0] and fill[1]; a handler raises with ctx.hook and declares. After: the sequencer places answerCompleted.block with .sideChain like any block; the hook block is one trace node, its fills nest under it at fill[notify][0] and fill[memory-capture][0]; a handler placement h.handler calls hook(fill, value) for each fill and returns a value, so it can gate." xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  
+    .n-box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .n-seq  { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.2; }
+    .n-hook { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .n-old  { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .n-fill { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .ln     { stroke:var(--ink-3); stroke-width:1.2; fill:none; }
+    .t-m    { fill:var(--ink); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; }
+    .t-p    { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="470"/>
+  <g id="before">
+    <text class="t-lbl" x="24" y="30">TODAY · A STEP WITH ITS OWN OPTIONS</text>
+    <rect class="n-seq" x="24" y="44" width="420" height="40" rx="5"/>
+    <text class="t-m" x="36" y="62">agent-run</text>
+    <text class="t-p" x="36" y="77">sequencer · hooks: { answerCompleted: [notify] } · uses: [memory]</text>
+    <path class="ln" d="M44 84 V112 H64"/>
+    <rect class="n-box" x="64" y="100" width="360" height="26" rx="5"/>
+    <text class="t-m" x="76" y="118">.tap(appendWorkerDefaults)</text>
+    <path class="ln" d="M44 126 V152 H64"/>
+    <rect class="n-old" x="64" y="140" width="360" height="40" rx="5"/>
+    <text class="t-m" x="76" y="158">.hook(answerCompleted, { alongside, rescue })</text>
+    <text class="t-p" x="76" y="173">no trace node of its own</text>
+    <path class="ln" d="M44 180 V208 H64"/>
+    <rect class="n-fill" x="64" y="196" width="360" height="40" rx="5"/>
+    <text class="t-m" x="76" y="214">notify</text>
+    <text class="t-p" x="76" y="229">hook[2]/fill[0] · a sibling of the steps</text>
+    <path class="ln" d="M44 236 V264 H64"/>
+    <rect class="n-fill" x="64" y="252" width="360" height="40" rx="5"/>
+    <text class="t-m" x="76" y="270">memory-capture</text>
+    <text class="t-p" x="76" y="285">hook[2]/fill[1] · by position</text>
+    <rect class="n-old" x="24" y="318" width="420" height="62" rx="5"/>
+    <text class="t-m" x="36" y="336">handler({ declares: [h], execute })</text>
+    <text class="t-p" x="36" y="351">await ctx.hook(h, value) · observe-only, output dropped</text>
+    <text class="t-s c-gone" x="36" y="370">a second raise path, a second set of options</text>
+  </g>
+  <line class="row" x1="470" y1="20" x2="470" y2="450"/>
+  <g id="after">
+    <text class="t-lbl" x="496" y="30">AFTER · A BLOCK, PLACED WITH THE USUAL VERBS</text>
+    <rect class="n-seq" x="496" y="44" width="420" height="40" rx="5"/>
+    <text class="t-m" x="508" y="62">agent-run</text>
+    <text class="t-p" x="508" y="77">sequencer · hooks and uses unchanged</text>
+    <path class="ln" d="M516 84 V112 H536"/>
+    <rect class="n-box" x="536" y="100" width="380" height="26" rx="5"/>
+    <text class="t-m" x="548" y="118">.tap(appendWorkerDefaults)</text>
+    <path class="ln" d="M516 126 V152 H536"/>
+    <rect class="n-hook" x="536" y="140" width="380" height="40" rx="5"/>
+    <text class="t-m" x="548" y="158">.sideChain(answerCompleted.block)</text>
+    <text class="t-p" x="548" y="173">one trace node, named for the hook</text>
+    <path class="ln" d="M556 180 V208 H576"/>
+    <rect class="n-fill" x="576" y="196" width="340" height="40" rx="5"/>
+    <text class="t-m" x="588" y="214">notify</text>
+    <text class="t-p" x="588" y="229">fill[notify][0] · under the hook block</text>
+    <path class="ln" d="M556 236 V264 H576"/>
+    <rect class="n-fill" x="576" y="252" width="340" height="40" rx="5"/>
+    <text class="t-m" x="588" y="270">memory-capture</text>
+    <text class="t-p" x="588" y="285">fill[memory-capture][0] · by name</text>
+    <rect class="n-hook" x="496" y="318" width="420" height="62" rx="5"/>
+    <text class="t-m" x="508" y="336">h.handler({ outputSchema, execute })</text>
+    <text class="t-p" x="508" y="351">for (f of fills) await hook(f, value) · returns a value</text>
+    <text class="t-s c-code" x="508" y="370">only this placement can gate or transform</text>
+  </g>
+  <g id="legend">
+    <text class="t-p" x="24" y="420">dashed red: removed · green: the hook block · blue: a fill, run by the child runner</text>
+    <text class="t-p" x="24" y="438">fills still come from the sequencer's hooks config, its uses, then kit and plugin fills, in that order</text>
+  </g>
+</svg>

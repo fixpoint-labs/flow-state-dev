@@ -96,5 +96,5 @@
   <rect class="foot" x="16" y="250" width="908" height="62" rx="5"/>
   <text class="t-lbl" x="32" y="272">BOTH ROWS</text>
   <text class="t-b" x="32" y="292">Same refusals: no-project · not-a-member · other-project · the rest. Same clone, shared by remote.</text>
-  <text class="t-s" x="32" y="306">The read adds a door into the host and a capability a worker picks; it makes nothing on disk per question.</text>
+  <text class="t-s" x="32" y="306">The read adds a door into the host and a mixin a worker picks; it makes nothing on disk per question.</text>
 </svg>

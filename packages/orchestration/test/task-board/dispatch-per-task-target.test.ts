@@ -149,7 +149,7 @@ describe("a fallback that hands rows to a flow looked up per task", () => {
       const runtime = await state.getRuntime();
       expect((await drain(runtime, sender)).error).toBeUndefined();
       for (const id of ["t-alice-1", "t-alice-2", "t-bob"]) {
-        await until(async () => (await row(runtime.stores, id))?.status === "completed", id);
+        await until(async () => (await row(runtime.stores, id))?.status === "done", id);
       }
       const byTask = Object.fromEntries(ran.map((r) => [r.taskId, r]));
       expect(byTask["t-alice-1"]?.flow).toBe("taker-alice");
@@ -188,10 +188,10 @@ describe("a fallback that hands rows to a flow looked up per task", () => {
       const runtime = await state.getRuntime();
       await drain(runtime, sender);
       const nobody = await row(runtime.stores, "t-nobody");
-      expect(nobody?.status).toBe("errored");
+      expect(nobody?.status).toBe("failed");
       expect(nobody?.error).toMatch(/flow-not-found.*assignee "nobody"/);
       const unnamed = await row(runtime.stores, "t-unnamed");
-      expect(unnamed?.status).toBe("errored");
+      expect(unnamed?.status).toBe("failed");
       expect(unnamed?.error).toMatch(/names no assignee/);
       expect(ran).toEqual([]);
       const children = await runtime.stores.session.list({ userId: USER_ID, parentage: { parentOf: "s_sender" } });

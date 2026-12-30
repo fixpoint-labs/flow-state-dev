@@ -1,7 +1,7 @@
 ---
 name: preview-mode
-description: Work on several features at once, each in its own worktree with its own background worker, while the main session coordinates from a local-only preview branch that merges them all so the user can run everything together. Covers turning the mode on, dispatching a worker per feature, merging into and rebuilding the preview, and reclaiming worktrees once their work lands. Use when the user says "preview mode", "merge that into my preview", "rebuild the preview", "clean up worktrees", or wants isolated PR branches plus one place to try them all.
-argument-hint: "[on | sync <branch> | rebuild | clean]"
+description: Work on several features at once, each in its own worktree with its own background worker, while the main session coordinates from a local-only preview branch that merges them all so the user can run everything together. Covers turning the mode on, dispatching a worker per feature, building the preview with pnpm wt:preview, and reclaiming worktrees once their work lands. Use when the user says "preview mode", "merge that into my preview", "rebuild the preview", "clean up worktrees", or wants isolated PR branches plus one place to try them all.
+argument-hint: "[on | build | clean]"
 ---
 
 # Mode: preview
@@ -34,8 +34,11 @@ issue work still runs under an epic; the features a preview worker builds are ad
    The primary checkout may carry uncommitted local edits that are meant to stay uncommitted.
    `git switch` carries them across as they are; never stash, commit or discard them, and never use
    `--hard` on the primary (see Rebuild).
-3. Record each live feature branch: `git config --add preview.branch <branch>`. A rebuild merges this
+3. Record each live feature branch: `git config --add preview.branch <branch>`. A build merges this
    list, and `pnpm wt:prune` never removes a worktree on a listed branch.
+
+`pnpm wt:preview` does steps 1 and 2 itself on its first build. While the primary is on the preview,
+work lands by pull request only: a local merge-landing has no `main` checked out to merge into.
 
 ## Coordinate
 
@@ -68,32 +71,43 @@ issue work still runs under an epic; the features a preview worker builds are ad
   merging `origin/main` in, never by rebasing.
 - Return a compact status: worktree path, branch, new commits, check results, open decisions.
 
-## Sync the preview
+## Build the preview
 
-After a worker commits, merge its branch in the primary: `git merge --no-edit <branch>`. The
-worktrees share one repository, so the worker's local commits are already visible here. A first
-merge may fast-forward the preview onto the feature's tip; `.husky/pre-push` still lets that feature
-push, because it refuses a preview tip only when the push would carry preview-only work. Resolve a
-conflict between two features in the primary. If the feature itself is wrong, fix it through its
-worker and merge again. A commit made on the preview by mistake goes to its feature branch through
-that feature's worker (`git cherry-pick <sha>` there), then rebuild.
+`pnpm wt:preview` builds and rebuilds it, and is the only writer of `preview/<user>`. Run it after a
+worker commits, when `origin/main` has moved, a branch was reworked, or the user dropped a feature.
+It moves the primary to the preview (the user's uncommitted edits come along), resets it to a fresh
+fetch of `main` with `reset --keep`, and merges every in-flight branch: the `preview.branch` list,
+then each worktree under `.claude/worktrees/`, less any whose work merged. `docs/contributing/orchestration.md`
+→ "Building the preview" says what it leaves out and why. Relay its output to the user as it stands:
+each branch left out is named with its reason, and each needs the user or its worker, never a merge
+by hand.
 
-## Rebuild
+- **Left out: conflicts after X.** Resolve the pair in the primary with plain git
+  (`git merge --no-ff <branch>`, fix, commit); rerere replays the resolution on every later build.
+  If the feature itself is wrong, fix it through its worker instead.
+- **Left out: changes the lockfile, install owed.** Tell the user. With their app stopped,
+  `pnpm wt:preview --opt-in <branch>` brings it in; they install and restart.
+- **Left out: holds commits made on the preview.** Its worker cut it from the preview. Have the
+  worker move its own commits onto a branch from fresh `origin/main`.
+- **Left out: checks red, or doesn't boot.** Send it back to its worker with the output.
+- **Refused: the preview holds commits no listed branch has.** A commit made on the preview by
+  mistake goes to its feature branch through that feature's worker (`git cherry-pick <sha>` there),
+  then build again.
+- **Refused: busy.** Another build holds it. Wait, never work around it.
 
-Rebuild when `origin/main` has moved, a branch was reworked, or the user dropped a feature. In this
-order:
+`pnpm wt:preview --status` says whether the last build is stale, and changes nothing.
 
-1. Confirm the preview has no commits of its own, with the list as it stands, a branch being
-   dropped included: `git log --no-merges preview/<user> --not origin/main $(git config --get-all
-   preview.branch)` must print nothing. Run it before unsetting a dropped branch, or that branch's
-   commits print and look like the preview's own.
-2. Unset any dropped branch (Clean up, step 1).
-3. `git fetch origin main`, then `git reset --keep FETCH_HEAD`, and merge each listed branch.
+### By hand, only when the tool is broken
+
+1. `git log --no-merges preview/<user> --not origin/main $(git config --get-all preview.branch)` must
+   print nothing; run it before unsetting a dropped branch.
+2. `git fetch origin main`, then `git reset --keep FETCH_HEAD`, and `git merge --no-ff --no-edit
+   <branch>` for each listed branch.
 
 `FETCH_HEAD`, not the name `origin/main`: it is the commit this fetch just wrote, in this checkout,
-while `origin/main` is shared with every worktree. `--keep`, not `--hard`: it moves the branch and
-keeps the local edits, and it stops rather than overwrite one when `origin/main` changed the same
-file. If it stops, tell the user which file; never fall back to `--hard`.
+while `origin/main` is shared with every worktree. `--keep`, not `--hard`: it keeps the local edits,
+and stops rather than overwrite one when `origin/main` changed the same file. If it stops, tell the
+user which file; never fall back to `--hard`.
 
 ## Clean up
 

@@ -46,8 +46,8 @@ import {
   RequestOwnerMismatchError,
   UserBindingMismatchError
 } from "../../context/binding-errors";
-import { isOrgAttributed } from "../../context/org-attribution";
-import { claimRequestRecord } from "../../context/request-principal";
+import { isOrgAttributed, UnattributedOrgError } from "../../context/org-attribution";
+import { assertRequestOwner, claimRequestRecord } from "../../context/request-principal";
 import { pinRejectsCaller, UnknownFlowError } from "../../context/instance-pin";
 import { foreignRecordRefusal, ownsRecord } from "../../context/record-owner";
 import {
@@ -76,7 +76,7 @@ import {
   type ConcurrencyArbiter
 } from "../concurrency/arbiter";
 import { pickPrincipalResolver, principalResolverIdentity } from "../auth/pickPrincipalResolver";
-import { principalOwns, type Principal } from "../../context/principal";
+import type { Principal } from "../../context/principal";
 import {
   defaultBodyUserIdPrincipalResolver,
   isDefaultBodyUserIdPrincipalResolver
@@ -84,7 +84,8 @@ import {
 import { DEFAULT_ORG_ID, isValidOrgId } from "@flow-state-dev/core";
 import type { FlowRunner, DispatchEnvelope, LeaseTurn } from "../runner";
 import { refuseRetiredDispatcherOption } from "../runner";
-import { CLI_SOURCE, isFrameworkStampedSource, SCHEDULED_SOURCE } from "../../execution/transport-sources";
+import { CLI_SOURCE, INTERNAL_SOURCE, isFrameworkStampedSource, SCHEDULED_SOURCE } from "../../execution/transport-sources";
+import { isInternalSessionId, InternalSessionIdError } from "../../execution/internal-session-id";
 import { isFrameworkDispatch, withoutDeliveryOrigin } from "../../execution/delivery-origin";
 import {
   createInProcessRunner,
@@ -174,6 +175,7 @@ function isRefusedAdmission(error: unknown): boolean {
   return (
     error instanceof FlowInstanceBindingMismatchError ||
     error instanceof RequestOwnerMismatchError ||
+    error instanceof UnattributedOrgError ||
     error instanceof UserBindingMismatchError ||
     error instanceof OrgBindingMismatchError ||
     error instanceof SessionCreateRefusedError
@@ -350,14 +352,13 @@ function createPrincipalResolution(options: {
       );
     }
 
-    // FIX-2942: the door names a person, and which resolver answered, with
-    // the settings it applied. A door that fires for a machine says so itself.
+    // FIX-2942: the door names which resolver answered, with the settings it
+    // applied.
     const resolvedBy = principalResolverIdentity(registry, context.envelope.flowKind, resolvePrincipal);
     return {
       principal: {
         userId,
         orgId: resolveOrgIdentity(context, isDevelopmentDefault, orgId),
-        kind: "person",
         ...(resolvedBy !== undefined ? { resolvedBy } : {})
       },
       isDevelopmentDefault
@@ -462,6 +463,9 @@ export async function resolveInProcessPrincipal(
  * A schedule session is admitted only from the scheduled transport, whose
  * `source` the transport sets and no caller can. Checked ahead of the
  * resource-send pass, so a resource send can't reach one either.
+ *
+ * An internal session is admitted only from an internal dispatch, on the same
+ * terms: the dispatch seam stamps that `source`, and no caller can.
  */
 function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
   // Every run names its session: an envelope with none (an untyped caller) is
@@ -471,6 +475,9 @@ function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
   }
   if (isScheduleSessionId(envelope.sessionId) && envelope.source !== SCHEDULED_SOURCE) {
     throw new ScheduleSessionIdError(envelope.sessionId);
+  }
+  if (isInternalSessionId(envelope.sessionId) && envelope.source !== INTERNAL_SOURCE) {
+    throw new InternalSessionIdError(envelope.sessionId);
   }
   if (isServerResourceSend(envelope)) return;
   if (envelope.flowKind === DEFAULT_WRITE_FLOW) throw new UnknownFlowError(envelope.flowKind);
@@ -649,9 +656,7 @@ export function createInboundTransportHost(
         refusal.reason
       );
     }
-    if (active !== undefined && !principalOwns(active, dispatchEnvelope)) {
-      throw new RequestOwnerMismatchError(dispatchEnvelope.requestId);
-    }
+    if (active !== undefined) assertRequestOwner(active, dispatchEnvelope, dispatchEnvelope.requestId);
     return session;
   };
 
@@ -691,7 +696,7 @@ export function createInboundTransportHost(
     // where the request is first recorded as working, and not when its run
     // starts: the run can wait behind a concurrency key, or in an external
     // queue, for a long time before that. A live view of the parent finds runs
-    // by that time (`routes/session-stream-routes.ts`), and a child whose last
+    // by that time (`routes/session-changes-routes.ts`), and a child whose last
     // run finished long ago is found no other way. After the request record,
     // so a read that finds the moved child finds the request too. Before the
     // entry, so a failure here leaves no entry behind.
@@ -755,7 +760,6 @@ export function createInboundTransportHost(
       orgId: envelope.orgId ?? envelope.principal.orgId,
       tenantId: envelope.tenantId,
       // FIX-2942: the door's principal, carried unchanged to the run.
-      ...(envelope.principal.kind != null ? { principalKind: envelope.principal.kind } : {}),
       ...(envelope.principal.resolvedBy != null ? { resolvedBy: envelope.principal.resolvedBy } : {}),
       source: envelope.source,
       // An adapter's envelope cannot carry a delivery origin: only one the
@@ -1125,11 +1129,10 @@ export function createInboundTransportHost(
             .catch(releaseHeldAdmission);
 
           // This branch defers a start, so it needs the same acceptance signal the
-          // external branch has (FIX-999). `accepted` was previously left
-          // `undefined` here, so a caller that awaits "where one exists" awaited
-          // nothing on the one in-process path that can defer — reporting Started
-          // before the record was discoverable, and before a failed materialization
-          // was known. Awaiting an absent promise is not a weaker guarantee, it is
+          // external branch has (FIX-999). Left `undefined` here, a caller that
+          // awaits "where one exists" would await nothing on the one in-process
+          // path that can defer — reporting Started before the record is
+          // discoverable, and before a failed materialization is known. Awaiting an absent promise is not a weaker guarantee, it is
           // no guarantee.
           accepted = materialized.then(() => undefined);
 
@@ -1162,9 +1165,7 @@ export function createInboundTransportHost(
                 queuedHeartbeat = setInterval(() => {
                   stores.activeRequests.heartbeat(requestId).catch(() => {});
                 }, queuedHeartbeatMs);
-                if (typeof (queuedHeartbeat as { unref?: () => void }).unref === "function") {
-                  (queuedHeartbeat as unknown as { unref: () => void }).unref();
-                }
+                queuedHeartbeat.unref?.();
               }
               // Whether the run reached its turn. A wait that fails first — the
               // budget spent, or a shared backend unreachable mid-wait — never
@@ -1518,7 +1519,7 @@ export function createInboundTransportHost(
       heartbeat = setInterval(() => {
         stores.activeRequests.heartbeat(record.id).catch(() => {});
       }, heartbeatMs);
-      (heartbeat as { unref?: () => void }).unref?.();
+      heartbeat.unref?.();
     }
     try {
       const admission = await arbiter.admit(decision, record.id);
@@ -1595,12 +1596,11 @@ export function createInboundTransportHost(
     if (flow === undefined) {
       throw new UnknownFlowError(envelope.flowKind);
     }
-    // Organization identity is no longer a per-flow opt-in to check here
+    // Organization identity is not a per-flow opt-in to check here
     // (FIX-1442). Every envelope reaching dispatch carries one: `resolve`
     // validated it for inbound callers, and a trusted direct submitter is
     // validated at its own seam. What remains is the envelope's own
-    // completeness, checked for the same reason it always was — before
-    // anything is written.
+    // completeness, checked before anything is written.
     const orgId = envelope.orgId ?? envelope.principal.orgId;
     if (!isValidOrgId(orgId)) {
       throw new OrgRequiredError(envelope.flowKind, "dispatch");
@@ -1629,6 +1629,7 @@ export function createInboundTransportHost(
     stores,
     resolvers: {
       model: runtimeConfig.modelResolver,
+      principal: resolvePrincipal,
       // Router-level provider only — the per-action effective provider (which
       // may be a per-flow override) is merged in `dispatch` and not mirrored
       // here. This bag exists for adapter introspection.

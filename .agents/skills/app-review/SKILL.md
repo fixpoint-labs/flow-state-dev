@@ -1,6 +1,6 @@
 ---
 name: app-review
-description: Multi-agent review of one or more apps built on FSD (labs, kitchen-sink, shift-manager, examples) for usability, UX and the features needed to do real work in them. A lead agent per app maps it, lens sub-agents per app find grounded improvements, and one synthesizer finds the overlaps between apps and decides which belong in a foundation package, in workforce, or in the app. Ends in a visual, interactive report published as an Artifact. Re-runnable: a later run can fold more apps or a new focus into an earlier report. Use when the user asks to review, audit or find improvements across apps, asks "what should move into the packages", or wants a report to seed an epic.
+description: Multi-agent review of one or more apps built on FSD (labs, testbed, workstation, examples) for usability, UX and the features needed to do real work in them. A lead agent per app maps it, lens sub-agents per app find grounded improvements, and one synthesizer finds the overlaps between apps and decides which belong in a foundation package, in workforce, or in the app. Ends in a visual, interactive report published as an Artifact. Re-runnable: a later run can fold more apps or a new focus into an earlier report. Use when the user asks to review, audit or find improvements across apps, asks "what should move into the packages", or wants a report to seed an epic.
 argument-hint: "<apps to review> [focus / concerns] [fold into <report link>]"
 ---
 

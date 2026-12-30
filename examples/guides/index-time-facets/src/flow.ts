@@ -45,7 +45,6 @@ export function ticketsFlow(triage: TicketEvaluator) {
 
   return defineFlow({
     kind: "index-time-facets",
-    requireUser: true,
     resources: tickets.resources,
     actions: {
       write: { block: write },

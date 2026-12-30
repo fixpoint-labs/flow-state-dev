@@ -53,7 +53,7 @@ Click the row of the block that declares or reads the resource, here `draft-repl
 
 ## 2. Open Resource Loads
 
-The block's detail opens in the right-hand panel. Expand **Resource Loads**. It is collapsed by default. It is not the **Resources** panel, which shows stored data, not loads.
+The block's detail opens directly beneath its row. Expand **Resource Loads**. It is collapsed by default. It is not the **Resources** panel, which shows stored data, not loads.
 
 **Declared** has one chip per resource the block declares: `ticketNotes`. **Loaded** has one row per load.
 
@@ -71,7 +71,7 @@ The label says how the resource loaded. An eager resource loads when the request
 
 A row ending in **fetch** went to the store. A row ending in **cache hit** was served from memory the request had already loaded, and shows no duration. Repeated identical cache hits collapse into one row with a count, such as `×5`. A lazy collection fetches a key on its first read, and later reads of that key are cache hits. `list()` and `count()` fetch the whole collection in one read, so their row's key is the prefix, `ticketNotes/`.
 
-Select the request's top block and expand **Resource Load Summary**. It totals that block and every block under it. The fields are on [Items](../reference/items.md#resource-load-records).
+Click the request's top block and expand **Resource Load Summary**. It totals that block and every block under it. The fields are on [Items](../reference/items.md#resource-load-records).
 
 Load records are part of the run's trace. A client receives the trace only when it asks for it with `includeTrace`, so the items your app shows its users carry no loads. A record holds a read's key and timing, never what it returned, and reading it doesn't change the run. To see what is stored, open the **Resources** panel.
 

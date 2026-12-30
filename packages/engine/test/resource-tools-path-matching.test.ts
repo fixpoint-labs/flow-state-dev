@@ -34,6 +34,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createExecutionContext } from "../src";
 import { createInMemoryStores } from "../src/host";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const s = z.object({ v: z.string().default("") });
 const keyed = z.object({ v: z.string().default(""), key: z.string().default("") });
@@ -101,7 +102,7 @@ async function outcome(fn: () => Promise<unknown>): Promise<string> {
     if (r && typeof r === "object" && "uri" in r) return `ref ${r.uri}`;
     return `ok ${JSON.stringify(r)}`;
   } catch (err) {
-    return `throw ${err instanceof Error ? err.message : String(err)}`;
+    return `throw ${errorText(err)}`;
   }
 }
 

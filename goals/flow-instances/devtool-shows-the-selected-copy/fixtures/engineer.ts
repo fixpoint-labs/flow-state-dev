@@ -19,13 +19,29 @@ export const REPORTS_KIND = "reports";
 
 const empty = z.object({});
 const markerState = z.object({ marker: z.string().nullable().default(null) });
+const markerConfig = z.object({ marker: z.string() });
 
-/** A collection: every copy needs an explicit id, and the bare kind is not an address. */
+/**
+ * A collection: every copy needs an explicit id, and the bare kind is not an
+ * address. Each copy's marker is its config bag's.
+ */
 export const engineerDefinition = defineFlow({
   kind: ENGINEER_KIND,
   cardinality: "collection",
+  configSchema: markerConfig,
   actions: {
-    inspect: handler({ name: "engineer-inspect", inputSchema: empty, execute: () => ({}) }),
+    inspect: handler({
+      name: "engineer-inspect",
+      inputSchema: empty,
+      outputSchema: z.object({ marker: z.string() }),
+      flowConfigSchema: markerConfig,
+      execute: async (_input, ctx) => {
+        const { marker } = ctx.flow.config;
+        await ctx.session.patchState({ marker });
+        ctx.emit.message(`marker:${marker}`);
+        return { marker };
+      },
+    }),
   },
   // Exposed to the client on purpose: the DevTool's Session Context panel shows
   // the client projection, so a marker that is not exposed cannot be inspected
@@ -36,21 +52,7 @@ export const engineerDefinition = defineFlow({
 
 /** A registered copy of `engineer` that stamps `marker` on every run. */
 export function engineerInstance(id: string, marker: string) {
-  return engineerDefinition({
-    id,
-    actions: {
-      inspect: handler({
-          name: `engineer-inspect-${id}`,
-          inputSchema: empty,
-          outputSchema: z.object({ marker: z.string() }),
-          execute: async (_input, ctx) => {
-            await ctx.session.patchState({ marker });
-            ctx.emit.message(`marker:${marker}`);
-            return { marker };
-          },
-        }),
-    },
-  });
+  return engineerDefinition({ id, config: { marker } });
 }
 
 /**

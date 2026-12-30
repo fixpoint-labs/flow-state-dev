@@ -7,7 +7,7 @@
  * 2. `biasClassify` — generator that classifies specific bias types
  * 3. `biasScore` — handler that computes composite sycophancy score
  * 4. `biasCounterpoint` — generator that produces counter-arguments
- * 5. `biasFormat` — handler that maps to AnalyzerResult output
+ * 5. `biasFormat` — handler that maps to the `BiasAnalyzerOutput` schema
  *
  * Plus `biasAnalyzer`, the bundled sequencer that wires all five together.
  * Each block is exported individually for remixability — flow authors can
@@ -312,7 +312,7 @@ export function biasCounterpoint(config?: BiasAnalyzerBlockConfig) {
 
 /**
  * Handler that maps the accumulated pipeline data into the final
- * `BiasAnalyzerOutput` conforming to the AnalyzerResult contract.
+ * `BiasAnalyzerOutput`.
  *
  * Input: counterpoint output (full pipeline data).
  * Output: `BiasAnalyzerOutput`.
@@ -349,8 +349,7 @@ export function biasFormat() {
  * Bundled sequencer: detectAgreement → classify → score → counterpoint → format.
  *
  * The primary block most flow authors will use. Accepts a user input and AI
- * response, produces a full bias analysis conforming to the AnalyzerResult
- * contract.
+ * response, produces a full bias analysis (`BiasAnalyzerOutput`).
  *
  * ```ts
  * import { biasAnalyzer } from '@thought-fabric/core/metacognition'

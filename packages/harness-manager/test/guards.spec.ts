@@ -25,8 +25,8 @@ import {
   assertDistinctRepository,
   assertPositiveInt,
   MAX_TIMER_MS,
-  repositoryIdentity,
 } from "../src/guards";
+import { repositoryIdentity } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
 
 const dirs: string[] = [];

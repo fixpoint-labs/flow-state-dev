@@ -22,13 +22,9 @@ import {
   createInMemoryStores
 } from "../src/host";
 import { createResponseEmitter } from "../src/host";
-import { mergeRetryPolicy, retryWithPolicy } from "../src/execution/retry";
+import { retryWithPolicy } from "../src/execution/retry";
 import { normalizeError } from "../src/errors/normalize-error";
-import { isRetryableError } from "../src/execution/retry";
-import {
-  NOOP_INTERNAL_EXECUTION_SEAMS
-} from "../src/execution/internal/seams";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { isRetryableUnderPolicy, mergeRetryPolicy, oneOffSessionId } from "@flow-state-dev/core/helpers";
 
 /** A bare model function as a `ModelResolver`; these tests never resolve an id. */
 function stubResolver(resolve: (modelId: string) => GeneratorModel): ModelResolver {
@@ -229,7 +225,7 @@ describe("execution runtime", () => {
         retryableErrors: [NetworkError]
       },
       undefined
-    );
+    )!;
 
     let attempts = 0;
     const value = await retryWithPolicy(
@@ -248,19 +244,8 @@ describe("execution runtime", () => {
     expect(attempts).toBe(3);
 
     expect(
-      isRetryableError(new ValidationError("bad"), retryPolicy)
+      isRetryableUnderPolicy(new ValidationError("bad"), retryPolicy)
     ).toBe(false);
-
-    let plainRuns = 0;
-    const plain = await retryWithPolicy(
-      async () => {
-        plainRuns += 1;
-        return "plain";
-      },
-      undefined
-    );
-    expect(plain).toBe("plain");
-    expect(plainRuns).toBe(1);
 
     const abortedSignal = new AbortController();
     abortedSignal.abort();
@@ -302,7 +287,7 @@ describe("execution runtime", () => {
       maxDelayMs: 0,
       retryableErrors: undefined
     });
-    expect(isRetryableError(new Error("x"), undefined)).toBe(false);
+    expect(isRetryableUnderPolicy(new Error("x"), undefined)).toBe(false);
 
     const onRetryAttempts: number[] = [];
     let attempts = 0;
@@ -340,17 +325,6 @@ describe("execution runtime", () => {
         }
       )
     ).rejects.toThrow("Unknown retry failure");
-
-    await expect(
-      retryWithPolicy(
-        async () => "never",
-        {
-          maxAttempts: 0,
-          baseDelayMs: 0,
-          maxDelayMs: 0
-        }
-      )
-    ).rejects.toThrow("Retry loop exited unexpectedly");
 
     const inFlightAbort = new AbortController();
     const inFlightPromise = retryWithPolicy(
@@ -1236,7 +1210,9 @@ describe("execution runtime", () => {
           status: z.string().default("idle"),
           notes: z.array(z.string()).default([]),
           flags: z.record(z.boolean()).default({})
-        })
+        }),
+        // Every field exposed: an item carries only exposed fields.
+        client: { expose: ["count", "total", "status", "notes", "flags"] }
       },
       actions: {
         run: handler({
@@ -1338,8 +1314,9 @@ describe("execution runtime", () => {
       kind: "scope-state-change-multi",
       request: { stateSchema: z.object({ phase: z.string().default("idle") }) },
       session: { stateSchema: z.object({}).passthrough() },
-      user: { stateSchema: z.object({ role: z.string().default("guest") }) },
-      org: { stateSchema: z.object({ tier: z.string().default("free") }) },
+      // Exposed, since an item carries only a scope's exposed fields.
+      user: { stateSchema: z.object({ role: z.string().default("guest") }), client: { expose: ["role"] } },
+      org: { stateSchema: z.object({ tier: z.string().default("free") }), client: { expose: ["tier"] } },
       actions: {
         run: handler({
             name: "noop",
@@ -2234,14 +2211,11 @@ describe("execution runtime", () => {
             inputSchema: z.object({ value: z.number() }),
             outputSchema: z.string(),
             execute: () => "done"
-          }),
-          onCompleted: observer("action.completed")
+          })
         }
       },
       request: {
-        onStarted: observer("request.started"),
-        onCompleted: observer("request.completed"),
-        onFinished: observer("request.finished")
+        hooks: { requestStarted: [observer("request.started")], requestFinished: [observer("request.finished")] }
       }
     })();
 
@@ -2261,8 +2235,6 @@ describe("execution runtime", () => {
     expect(success.output).toBe("done");
     expect(events).toEqual([
       "request.started",
-      "action.completed",
-      "request.completed",
       "request.finished:completed"
     ]);
     expect((await stores.request.get("req_success"))?.status).toBe("completed");
@@ -2281,13 +2253,11 @@ describe("execution runtime", () => {
               throw new Error("boom");
             }
           }),
-          onErrored: observer("action.errored")
+          hooks: { actionErrored: [observer("action.errored")] }
         }
       },
       request: {
-        onStarted: observer("request.started"),
-        onErrored: observer("request.errored"),
-        onFinished: observer("request.finished")
+        hooks: { requestStarted: [observer("request.started")], requestFinished: [observer("request.finished")] }
       }
     })();
 
@@ -2309,14 +2279,13 @@ describe("execution runtime", () => {
     expect(events).toEqual([
       "request.started",
       "action.errored",
-      "request.errored",
       "request.finished:failed"
     ]);
     expect((await stores.request.get("req_failure"))?.status).toBe("failed");
   });
 
   it("threads the caller's runtimeConfig.logger into request-lifecycle observer blocks", async () => {
-    // Regression: request.onFinished used to execute via executeBlock without a
+    // Regression: a requestFinished fill used to execute via executeBlock without a
     // logger, silently falling back to DEFAULT_RUNTIME_LOGGER — whose debug/info
     // levels write via console.debug/console.info, bypassing the caller's log
     // level entirely and corrupting stdout (NDJSON for `fsdev run`, the
@@ -2342,12 +2311,12 @@ describe("execution runtime", () => {
           })
       },
       request: {
-        onFinished: handler({
+        hooks: { requestFinished: [handler({
           name: "observer-logger-onfinished",
           inputSchema: z.any(),
           outputSchema: z.any(),
           execute: () => undefined
-        })
+        })] }
       }
     })();
 
@@ -2367,66 +2336,14 @@ describe("execution runtime", () => {
     expect(debugCalls).toContain("[flow-state] block execution completed");
   });
 
-  it("keeps execution behavior unchanged with explicit no-op seams", async () => {
-    const { ctx } = await createRuntimeContext("req_seam_parity");
-    const block = handler({
-      name: "seam-handler",
-      inputSchema: z.number(),
-      outputSchema: z.number(),
-      execute: (value) => value + 4
-    });
-
-    const baseline = await executeBlock({
-      block,
-      input: 2,
-      ctx
-    });
-    const withNoopSeams = await executeBlock({
-      block,
-      input: 2,
-      ctx,
-      internalSeams: NOOP_INTERNAL_EXECUTION_SEAMS
-    });
-
-    expect(withNoopSeams.output).toBe(baseline.output);
-    expect(baseline.items.at(-1)?.type).toBe("block_trace");
-    expect(withNoopSeams.items.at(-1)?.type).toBe("block_trace");
-    // FIX-413: block_output items carry BlockValue<T>, not the raw T. Handlers
-    // are leaves — always inline.
-    expect(withNoopSeams.items.at(-1)).toMatchObject({
-      blockName: "seam-handler",
-      output: { kind: "inline", value: baseline.output }
-    });
-    expect(withNoopSeams.error).toEqual(baseline.error);
-  });
-
-  it("allows internal seam interception on normalized block errors", async () => {
-    const { ctx } = await createRuntimeContext("req_seam_error");
-    const failing = handler({
-      name: "failing-block",
-      inputSchema: z.number(),
-      outputSchema: z.number(),
-      execute: () => {
-        throw new Error("original");
-      }
-    });
-
-    const result = await executeBlock({
-      block: failing,
-      input: 1,
-      ctx,
-      internalSeams: {
-        interceptNormalizedError: (error) =>
-          new FlowError(`intercepted:${error.message}`, {
-            code: "intercepted_error",
-            retryable: false,
-            scope: "block"
-          })
-      }
-    });
-
-    expect(result.error?.code).toBe("intercepted_error");
-    expect(result.error?.message).toBe("intercepted:original");
+  // The seams are removed. A caller still passing them must fail, not run with
+  // its interceptors silently dropped.
+  it("refuses the removed seams option by name", async () => {
+    const { ctx } = await createRuntimeContext("req_seams_refused");
+    const block = handler({ name: "h", inputSchema: z.number(), outputSchema: z.number(), execute: (n) => n });
+    await expect(
+      executeBlock({ block, input: 1, ctx, internalSeams: {} } as Parameters<typeof executeBlock>[0]) // retired-name-refusal: refusal test
+    ).rejects.toThrow(/executeBlock options set "internalSeams", which was removed\..*hook point/); // retired-name-refusal: refusal test
   });
 });
 

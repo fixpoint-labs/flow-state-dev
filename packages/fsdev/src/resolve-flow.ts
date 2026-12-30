@@ -9,14 +9,12 @@
 import { resolve, isAbsolute } from "node:path";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { CliError } from "./resolve-block";
-import { EXIT_INVALID_ARGS, EXIT_DISCOVERY_ERROR } from "./exit-codes";
 
 /**
  * Structural check for a FlowInstance. Uses duck-typing because flow instances
  * are created by defineFlow() across packages.
  */
-export function isFlowInstance(value: unknown): value is FlowInstance {
+function isFlowInstance(value: unknown): value is FlowInstance {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -261,41 +259,4 @@ export function formatFailedImportSection(failures: FlowImportFailure[]): string
       .map((f) => `  ${f.filePath}: ${f.message.split("\n").join("\n    ")}`)
       .join("\n")
   );
-}
-
-/**
- * Resolves a single flow file path to a FlowInstance.
- * Used when a specific file is provided instead of relying on discovery.
- */
-export async function resolveFlow(specifier: string): Promise<FlowInstance> {
-  const filePath = isAbsolute(specifier) ? specifier : resolve(process.cwd(), specifier);
-
-  if (!existsSync(filePath)) {
-    throw new CliError(`Flow file not found: ${filePath}`, EXIT_DISCOVERY_ERROR);
-  }
-
-  let mod: Record<string, unknown>;
-  try {
-    mod = await import(filePath);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new CliError(`Failed to import flow file: ${message}`, EXIT_DISCOVERY_ERROR);
-  }
-
-  const flow = mod.default;
-  if (flow === undefined) {
-    throw new CliError(
-      `Flow file has no default export: ${filePath}`,
-      EXIT_DISCOVERY_ERROR,
-    );
-  }
-
-  if (!isFlowInstance(flow)) {
-    throw new CliError(
-      `Default export is not a valid FlowInstance (must have kind and actions): ${filePath}`,
-      EXIT_DISCOVERY_ERROR,
-    );
-  }
-
-  return flow;
 }

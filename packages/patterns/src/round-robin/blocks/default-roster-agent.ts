@@ -10,6 +10,7 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
@@ -18,10 +19,7 @@ import {
   roundRobinStateSchema,
   type RoundRobinContributionsState,
 } from "../schemas";
-
-export type RosterAgentInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
+import { overallInstructions } from "../../shared/overall-instructions";
 
 function formatPrior(entries: { round: number; agentName: string; text: string }[]) {
   if (entries.length === 0) return "";
@@ -61,7 +59,7 @@ export interface CreateRosterAgentOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: RosterAgentInstructions;
+  instructions?: InstructionsSlot<any>;
   itemVisibility?: ItemVisibility;
   /** Accessor key used in the block's `resources:` map. Defaults to
    *  `"contributions"`. See `createInitContributions` for rationale. */
@@ -101,14 +99,7 @@ export function createRosterAgent(opts: CreateRosterAgentOptions) {
     ...(opts.uses ? { uses: opts.uses } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     prompt: async (input, ctx) => {
-      const resolved = opts.instructions
-        ? typeof opts.instructions === "function"
-          ? await opts.instructions(input, ctx)
-          : opts.instructions
-        : null;
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(opts.instructions, input, ctx);
       return [
         roleLine,
         `Your name is "${opts.agentName}".`,

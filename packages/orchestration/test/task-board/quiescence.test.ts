@@ -55,7 +55,7 @@ async function waitOnPerson(collection: TaskCollectionRef, id: string, how: "que
     return;
   }
   expect(
-    await collection.setKeptOpenBy!(id, "suspended", {
+    await collection.parkTurn!(id, "suspended", {
       claim,
       hold: {
         id: `s-${id}`,

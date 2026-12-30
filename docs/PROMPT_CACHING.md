@@ -26,7 +26,7 @@ Call paths inspected:
 | `utility.*` (analyzer, summarizer, classifier, router, advisor, etc.) | `packages/core/src/utility/*.ts` | No — all build on top of `generator()` |
 | `@flow-state-dev/orchestration` context injection | `packages/orchestration/src/skills/context-fn.ts` | No — composed through `generator()` |
 | `@flow-state-dev/patterns` (supervisor, plan-and-execute, blackboard, reactive blackboard, etc.) | `packages/patterns/src/*.ts` | No — all use the generator block |
-| Kitchen-sink app, hello-chat example | `apps/kitchen-sink`, `examples/hello-chat` | No |
+| Testbed app, hello-chat example | `apps/testbed`, `examples/hello-chat` | No |
 
 The only place `providerOptions` was set intentionally was the `thinking-*` presets, which enabled Anthropic extended thinking via `providerOptions.anthropic.thinking`. That unblocked thinking without interacting with caching.
 
@@ -88,7 +88,7 @@ Auto mode is conservative: if the caller has already placed `cacheControl` on th
 The generator assembles messages in this order:
 
 1. Base system prompt (`{ role: 'system', content: prompt }`)
-2. Context entries — including skill context (`withSkills` → `buildActiveSkillsContext`) and auto-generated tool descriptions
+2. Context entries — including skill context (a skills-library binding's reader) and auto-generated tool descriptions
 3. History (from `history: true`, `history: { limit: ... }`, or a custom slot)
 4. Current-turn user input
 

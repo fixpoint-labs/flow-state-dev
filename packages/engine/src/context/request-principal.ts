@@ -20,17 +20,55 @@
  * it did not ask for; a refusal is the answer every other entry point and
  * every race gets. An HTTP caller succeeding where a direct dispatch is
  * refused is this contract, not a gap in it.
+ *
+ * A record written before organizations were stamped is no one's
+ * (`assertRequestOwner`): its owner keeps the id at the HTTP route, so the
+ * claim below can tell them it needs migrating, and it is never given an
+ * organization from elsewhere.
  */
 import { createHash } from "node:crypto";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { ActiveRequestEntry, RequestRecord, StoreRegistry } from "../stores/types";
-import { resolveRequestIncarnation } from "../stores/scope-keys";
+import { resolveRequestIncarnation, tenantMatches } from "../stores/scope-keys";
 import { FlowInstanceBindingMismatchError, RequestOwnerMismatchError } from "./binding-errors";
-import { principalOwns, withRequestOrg, type Principal } from "./principal";
+import { isOrgAttributed, UnattributedOrgError } from "./org-attribution";
+import { principalOwns, type OwnedIdentity, type Principal } from "./principal";
 import { foreignRecordRefusal, ownsRecord } from "./record-owner";
 
 /** Who a request id is resolved for: the identity half of the run's principal. */
 type RequestCaller = Pick<Principal, "userId" | "orgId" | "tenantId">;
+
+/** Who a record is checked against: a principal, or the record a dispatch writes for one. */
+type OwnerCaller = Parameters<typeof principalOwns>[1];
+
+// BR-14.
+/**
+ * Whether `record` is `caller`'s own record from before organizations were
+ * stamped: no organization, the same user and the same tenant. Nothing says
+ * which organization it was written in (its session's id may have been
+ * deleted and taken again, in another one), so it is refused, never owned.
+ */
+function isOwnUnattributed(record: OwnedIdentity, caller: OwnerCaller): boolean {
+  return (
+    !isOrgAttributed(record) &&
+    record.userId === caller.userId &&
+    tenantMatches(record.tenantId ?? undefined, caller.tenantId)
+  );
+}
+
+// BR-14.
+/**
+ * Refuse a dispatch the request record or in-flight entry under `requestId`
+ * does not belong to. The caller's own record passes (`principalOwns`). Their
+ * own record from before organizations throws `UnattributedOrgError`, the
+ * `migration-required` refusal every other door gives its owner; anyone
+ * else's throws `RequestOwnerMismatchError`. Nothing is written either way.
+ */
+export function assertRequestOwner(record: OwnedIdentity, caller: OwnerCaller, requestId: string): void {
+  if (principalOwns(record, caller)) return;
+  if (isOwnUnattributed(record, caller)) throw new UnattributedOrgError("reusing this request id");
+  throw new RequestOwnerMismatchError(requestId);
+}
 
 /**
  * The request id `principal` gets for a `suppliedId` another principal holds.
@@ -50,14 +88,16 @@ function principalRequestId(suppliedId: string, principal: RequestCaller): strin
  * Resolve a caller-supplied request id to the id its dispatch runs under.
  *
  * Unchanged when nothing holds the id, or when `principal` already does (a
- * retry). When another principal's record or in-flight entry holds it, the
- * caller gets its own request under {@link principalRequestId} instead; the
+ * retry), or holds it in a record from before organizations (refused at the
+ * claim as needing migration, never remapped around). When another
+ * principal's record or in-flight entry holds it, the caller gets its own
+ * request under {@link principalRequestId} instead; the
  * other principal's record is never read further or touched. A race that
  * creates a foreign record after this read is refused at the write by the
  * owner fences in the host and the execution context, never overwritten.
  */
 export async function resolveCallerRequestId(
-  stores: Pick<StoreRegistry, "request" | "activeRequests" | "session">,
+  stores: Pick<StoreRegistry, "request" | "activeRequests">,
   suppliedId: string,
   principal: RequestCaller
 ): Promise<string> {
@@ -65,9 +105,10 @@ export async function resolveCallerRequestId(
     stores.request.get(suppliedId),
     stores.activeRequests.get(suppliedId)
   ]);
-  const holder: RequestRecord | ActiveRequestEntry | undefined =
-    record === undefined ? active : await withRequestOrg(stores, record);
-  if (holder === undefined || principalOwns(holder, principal)) return suppliedId;
+  const holder: RequestRecord | ActiveRequestEntry | undefined = record ?? active;
+  if (holder === undefined || principalOwns(holder, principal) || isOwnUnattributed(holder, principal)) {
+    return suppliedId;
+  }
   return principalRequestId(suppliedId, principal);
 }
 
@@ -83,14 +124,15 @@ export async function resolveCallerRequestId(
  * hand-off writes the holder's value rather than its own. A legacy holder's
  * derived value is written out, since the hand-off also replaces the
  * `createdAt` it was derived from. A record another flow instance owns throws
- * `FlowInstanceBindingMismatchError`; one another principal owns throws
- * `RequestOwnerMismatchError`. Either way nothing is written.
+ * `FlowInstanceBindingMismatchError`; one another principal owns, or the
+ * caller's own from before organizations, throws as `assertRequestOwner`
+ * says. Either way nothing is written.
  *
  * @returns The record as written, whose `incarnation` is the one the store
  * kept. A caller that goes on to run the request uses this, never `record`.
  */
 export async function claimRequestRecord<T extends RequestRecord>(
-  stores: Pick<StoreRegistry, "request" | "session">,
+  stores: Pick<StoreRegistry, "request">,
   flow: FlowInstance,
   record: T
 ): Promise<T> {
@@ -109,9 +151,7 @@ export async function claimRequestRecord<T extends RequestRecord>(
       refusal?.reason
     );
   }
-  if (!principalOwns(await withRequestOrg(stores, holder), record)) {
-    throw new RequestOwnerMismatchError(record.id);
-  }
+  assertRequestOwner(holder, record, record.id);
   const claimed: T = { ...record, incarnation: resolveRequestIncarnation(holder) };
   await stores.request.set(record.id, claimed, "any");
   return claimed;

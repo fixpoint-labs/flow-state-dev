@@ -124,10 +124,9 @@ describe.each(adapters)("session parentage listing — $name adapter", ({ create
     expect(await store.list({ parentage: { parentOf: "sess_absent" } })).toEqual([]);
   });
 
-  it("BP-030: a record written without the field reads as top-level", async () => {
+  it("a record with no parentSessionId key reads as top-level", async () => {
     const store = await create();
-    // Exactly the shape a pre-FIX-1009 writer produced — no `parentSessionId`
-    // key at all, which is every row in every deployment on merge day.
+    // No `parentSessionId` key at all: the shape of every top-level session.
     await store.set("sess_legacy", makeSessionRecord("sess_legacy"), "any");
     await store.set(
       "sess_child",

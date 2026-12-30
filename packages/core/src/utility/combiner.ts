@@ -1,5 +1,7 @@
 import { z, type ZodTypeAny } from "zod";
 import { handler } from "../blocks";
+import { stableStringify } from "../blocks/internal/message-assembly";
+import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 
 export const combinerOutputSchema = z.object({
   combined: z.unknown(),
@@ -24,31 +26,12 @@ export interface CombinerConfig<
   outputSchema?: TOutputSchema;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stableSerialize(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => stableSerialize(entry)).join(",")}]`;
-  }
-
-  if (isPlainObject(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`)
-      .join(",")}}`;
-  }
-
-  return JSON.stringify(value);
-}
-
 function dedupe(values: unknown[]): unknown[] {
-  const seen = new Set<string>();
+  const seen = new Set<string | undefined>();
   const result: unknown[] = [];
 
   for (const value of values) {
-    const signature = stableSerialize(value);
+    const signature = stableStringify(value);
     if (seen.has(signature)) {
       continue;
     }
@@ -79,7 +62,7 @@ function mergeValues(current: unknown, next: unknown, ctx: MergeContext, path: s
     return mergeObjects(current, next, ctx, path);
   }
 
-  if (stableSerialize(current) !== stableSerialize(next)) {
+  if (stableStringify(current) !== stableStringify(next)) {
     ctx.notes.push(`${path}: conflicting values resolved by taking the later artifact.`);
   }
 

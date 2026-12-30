@@ -100,7 +100,7 @@ describe("stop a turn parked on a wait", () => {
 
     expect(seen).toHaveLength(1);
     expect(await storedTasks(state, flow)).toEqual([
-      expect.objectContaining({ status: "completed", resumeOwed: false })
+      expect.objectContaining({ status: "done", resumeOwed: false })
     ]);
     // The answer's resume finds the gate already resolved, and owes nothing.
     expect((await act(state, flow, "touch")).output).toEqual({ resumed: [], stillOwed: [] });
@@ -116,7 +116,7 @@ describe("stop a turn parked on a wait", () => {
     await untilStatus(state, parked.requestId!, "aborted");
     expect(seen).toHaveLength(1);
     // The cancel failed, so the row is still open, and owes its cancel.
-    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "queued" })]);
 
     // The next touch pays it. The stopped turn is owed nothing.
     expect((await act(state, flow, "touch")).output).toEqual({ resumed: [], stillOwed: [] });
@@ -136,7 +136,7 @@ describe("stop a turn parked on a wait", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(row!.wait!.deadline + 10 * 60_000);
     expect((await act(state, flow, "touch")).output).toEqual({ resumed: [], stillOwed: [] });
-    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "queued" })]);
     expect(await statusOf(state, parked.requestId!)).toBe("suspended");
   });
 
@@ -164,7 +164,7 @@ describe("stop a turn parked on a wait", () => {
     const [row] = await storedTasks(state, flow);
     const first = (await act(state, flow, "touch")).output;
     expect(first).toEqual({ resumed: [], stillOwed: [row!.id] });
-    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "completed", resumeOwed: true })]);
+    expect(await storedTasks(state, flow)).toEqual([expect.objectContaining({ status: "done", resumeOwed: true })]);
 
     // The turn parks on its gate again (as crash recovery's replay does).
     const current = (await stores.request.get(requestId))!;
@@ -246,10 +246,10 @@ describe("a resolved wait survives a SQLite cold restart (BR-16c, BR-11a)", () =
     const { flow, after } = await restart(filename, seen);
     await until(after, requestId, "completed");
     expect(seen).toHaveLength(2);
-    expect(toolResults(seen[1]!.messages)).toContain('"status":"pending"');
+    expect(toolResults(seen[1]!.messages)).toContain('"status":"queued"');
     // Nothing cancelled: the task runs on, and its slot was released as the request ended.
     const [row] = await storedTasks(after, flow);
-    expect(row).toMatchObject({ status: "pending", resumeOwed: false });
+    expect(row).toMatchObject({ status: "queued", resumeOwed: false });
     expect(row!.wait).toBeUndefined();
   });
 
@@ -274,7 +274,7 @@ describe("a resolved wait survives a SQLite cold restart (BR-16c, BR-11a)", () =
   });
 
   for (const [label, settle, status] of [
-    ["completed", { kind: "complete", output: "the late answer" }, "completed"],
+    ["completed", { kind: "complete", output: "the late answer" }, "done"],
     ["was cancelled by someone else", { kind: "cancel", reason: "no longer needed" }, "cancelled"]
   ] as const) {
     it(`a wait resumed at its deadline whose row then ${label}, before the request moved on, reads that ending after a re-drive`, async () => {
@@ -319,7 +319,7 @@ describe("a resolved wait survives a SQLite cold restart (BR-16c, BR-11a)", () =
     expect(toolResults(seen[1]!.messages)).toContain("Yes, renewed 2026-08");
     const board = await storedTasks(after, flow);
     expect(board).toHaveLength(1);
-    expect(board[0]).toMatchObject({ status: "completed", resumeOwed: false });
+    expect(board[0]).toMatchObject({ status: "done", resumeOwed: false });
   });
 });
 

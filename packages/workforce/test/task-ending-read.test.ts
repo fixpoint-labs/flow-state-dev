@@ -2,7 +2,7 @@
  * A finished task's result reaches the filer as the result of the task it
  * filed, never as the user's turn, and whole (FIX-2345).
  *
- * A lead worker in the Teammates lab filed a task for its researcher; the
+ * A lead worker in the Workstation lab filed a task for its researcher; the
  * ending woke its turn with orchestration's `noticeText` as the message: a
  * user-role turn, its output summary cut at 500 characters with "…". The
  * model took it for something the user pasted, and worked from the cut text.
@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { mockGenerator } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
+import { STARTED_TURN_NOTE } from "../src/conversation-board/task-ending-read";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
 type ModelMessage = { role: string; content: unknown };
@@ -33,7 +34,7 @@ function getTaskReads(messages: readonly ModelMessage[]) {
   return calls.map((call) => ({
     input: call.input as { id: string },
     result: parts.find((part) => part.type === "tool-result" && part.toolCallId === call.toolCallId)?.output?.value as
-      | { ok: boolean; task: { id: string; status: string; output?: unknown; outputCut?: true } }
+      | { ok: boolean; note?: string; task: { id: string; status: string; output?: unknown; outputCut?: true } }
       | undefined
   }));
 }
@@ -46,7 +47,9 @@ function expectReadAsTaskResult(messages: readonly ModelMessage[], taskId: strin
   // The result of the task it filed, linked by id, whole: past where the line is cut.
   const reads = getTaskReads(messages).filter((read) => read.input.id === taskId);
   expect(reads).toHaveLength(1);
-  expect(reads[0]!.result).toMatchObject({ ok: true, task: { id: taskId, status: "completed" } });
+  expect(reads[0]!.result).toMatchObject({ ok: true, task: { id: taskId, status: "done" } });
+  // No user message follows it, so it says so: a model without this answers the user's last message again.
+  expect(reads[0]!.result!.note).toBe(STARTED_TURN_NOTE);
   expect(reads[0]!.result!.task.outputCut).toBeUndefined();
   expect(String(reads[0]!.result!.task.output)).toMatch(new RegExp(`${tail}$`));
 }
@@ -80,7 +83,7 @@ describe("a turn a task's ending wakes reads the result as its getTask read (FIX
     }
   });
 
-  it("the agent flow's turn, as the Teammates lab's lead runs: the same read", async () => {
+  it("the agent flow's turn, as the Workstation lab's lead runs: the same read", async () => {
     const tail = `END-${Math.random().toString(36).slice(2, 8)}`;
     let filed = false;
     const agentAnswer = mockGenerator({

@@ -1,7 +1,7 @@
 /**
  * The goal-local Lab: the FIX-1817 Lab's shape (a coordinator conversation's
  * board handing tasks to `agent` workers on a real model, on the real engine
- * and a SQLite store, served by Shift Manager's own command over HTTP), with
+ * and a SQLite store, served by `fsdev dev` over HTTP), with
  * two delegates, so the delegate a task is for is picked at run time.
  *
  * - `desk.lead`, the coordinator, files nothing itself: the check records and
@@ -15,7 +15,7 @@
  * session or a notice.
  */
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createModelResolver } from "@flow-state-dev/core";
 import * as engine from "@flow-state-dev/engine";
@@ -33,8 +33,8 @@ if (KEY === "") throw new Error("AI_GATEWAY_API_KEY is not set");
 // The goal-local tree: the kit reads it, and a file it can't load stops the start.
 const TREE = join(HERE, "..", "fixtures", "workforce");
 
-// `goals/` cannot resolve the gateway package; kitchen-sink's node_modules can.
-const ksRequire = createRequire(new URL("../../../../apps/kitchen-sink/package.json", import.meta.url));
+// `goals/` cannot resolve the gateway package; testbed's node_modules can.
+const ksRequire = createRequire(new URL("../../../../apps/testbed/package.json", import.meta.url));
 const { createGateway } = (await import(ksRequire.resolve("@ai-sdk/gateway"))) as {
   createGateway: (options: { apiKey: string }) => unknown;
 };
@@ -61,7 +61,7 @@ const modelResolver = Object.assign(
 const verify = engine.createBearerSecretPrincipalResolver({ secret: ALICE.bearer, principal: { userId: ALICE.userId, orgId: ORG } });
 
 export default engine.createFlowState({
-  kits: [workforce({ directory: TREE })],
+  kits: [workforce()], folders: { scopes: [{ path: dirname(TREE), scope: "folder" }], trusted: (root: string) => root === dirname(TREE) },
   fill: {
     // The agent and coordinator flows as this Lab builds them, in place of the kit's own.
     [workforce.slots.workerFlows]: {

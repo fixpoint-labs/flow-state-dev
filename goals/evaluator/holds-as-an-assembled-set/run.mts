@@ -12,8 +12,9 @@
  * `checkFoundWithoutAModelCall`, (f) memory's `checkCapturesWithoutAnEvaluator`,
  * each on its own held-out fixture.
  *
- * Every failure line starts with its leg letter. The run is FAIL until every
- * leg is wired and green; this issue's bar is no `[a]` to `[d]` line.
+ * Built on the goal DSL as one `.it`, each leg letter a tag (`a` to `f`): the
+ * run is FAIL until every leg is wired and green; this issue's bar is no `a`
+ * to `d` failure.
  *
  * Nothing retries. A provider-unavailable error fails its leg as
  * `provider unavailable`, a refused credential as `blocked: credential
@@ -34,15 +35,15 @@ import { checkCapturesWithoutAnEvaluator } from "../../memory-evaluator-seam/cap
 import {
   DEFAULT_MODEL,
   ROUTING_WITH_EVALUATORS,
-  fail as bail,
   goalTmpDir,
   loadFixture,
   readCapture,
   runFsdev,
-  runGoal,
   stripIntentOverrides,
   type CapturedItem,
 } from "../../lib/index.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { goal } from "../../lib/goal.mts";
 
 type Fixture = {
   classifyTicket: string;
@@ -57,10 +58,6 @@ type Verdict = { level: string; on: string; edge?: string; confidence?: number; 
 type Answer = { type?: string; choice?: string; score?: number; probability?: number; confidence?: unknown };
 
 const fx = loadFixture<Fixture>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL;
-if (CONTROL !== undefined && CONTROL !== "fake-confidence") {
-  bail(`unknown GOAL_CONTROL "${CONTROL}" (known: fake-confidence)`);
-}
 const CONTROL_CONFIG = fileURLToPath(new URL("./control.fsdev.config.ts", import.meta.url));
 const TMP = goalTmpDir("evaluator-assembled");
 const HAS_GATEWAY = Boolean(process.env.AI_GATEWAY_API_KEY);
@@ -81,7 +78,7 @@ let seq = 0;
 
 type Run = { output: unknown; items: CapturedItem[]; error?: string; status?: number };
 
-function errorText(error: unknown): string {
+function recordedErrorText(error: unknown): string {
   if (typeof error === "string") return error;
   const message = (error as { message?: unknown } | undefined)?.message;
   return typeof message === "string" ? message : JSON.stringify(error);
@@ -117,7 +114,7 @@ function drive(leg: string, action: string, message: string, config?: string): R
   return {
     output: parsed.result.output,
     items: parsed.items,
-    error: errorText(parsed.result.error),
+    error: recordedErrorText(parsed.result.error),
     ...(status === undefined ? {} : { status }),
   };
 }
@@ -147,9 +144,17 @@ const answersOf = (run: Run, block: string) =>
 
 const inUnit = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
 
-await runGoal(async (failures) => {
+await goal("evaluator › it holds as an assembled set", { model: DEFAULT_MODEL, issue: "FIX-1556" })
+  // `routeWithoutConfidence` through control.fsdev.config.ts, which gives every no-confidence answer a confidence of 1.
+  .control("fake-confidence", { mustFail: ["c"] })
+  .it("the evaluator epic's pieces hold together in the app a reader copies", async (ctx) => {
+  const CONTROL = ctx.control === "" ? undefined : ctx.control;
   const evidence: string[] = [];
-  const fail = (leg: string, line: string) => failures.push(`[${leg}] ${line}`);
+  let red = 0;
+  const fail = (leg: string, line: string) => {
+    red += 1;
+    ctx.fail(leg, line);
+  };
   /** Name why a line failed: a refused credential, an unavailable provider, or `otherwise`. */
   const cause = (text: string, otherwise: string) =>
     CREDENTIAL_REJECTED.test(text) ? "blocked: credential rejected" : PROVIDER_UNAVAILABLE.test(text) ? "provider unavailable" : otherwise;
@@ -207,7 +212,7 @@ await runGoal(async (failures) => {
     try {
       classifyTicket(openai("gpt-5.4-mini") as never);
     } catch (err) {
-      refusal = err instanceof Error ? err.message : String(err);
+      refusal = errorText(err);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -325,7 +330,7 @@ await runGoal(async (failures) => {
     for (const line of leg.failures) fail("e", `${cause(line, "failed")} — ${line}`);
     if (leg.failures.length === 0) evidence.push(`(e) ${leg.evidence}`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     fail("e", `${cause(message, "failed")} — facets check threw: ${message}`);
   }
 
@@ -344,11 +349,12 @@ await runGoal(async (failures) => {
       for (const line of leg.failures) fail("f", `${cause(line, "failed")} — ${line}`);
       if (leg.failures.length === 0) evidence.push(`(f) ${leg.evidence}`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       fail("f", `${cause(message, "failed")} — memory check threw: ${message}`);
     }
   }
 
-  if (failures.length > 0) console.log(`Evidence: ${evidence.join("; ")}`);
-  return { failures, evidence: evidence.join("; ") };
-});
+  if (red > 0) console.log(`Evidence: ${evidence.join("; ")}`);
+  ctx.evidence(evidence.join("; "));
+  })
+  .run();

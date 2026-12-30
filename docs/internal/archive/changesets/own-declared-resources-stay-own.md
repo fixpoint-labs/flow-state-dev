@@ -7,5 +7,5 @@ declarations when something is composed onto it — a sequencer's `.step()`, or 
 `.rescue()` on a handler or generator. The effect was visible on
 `prefetchMode: 'lazy'` resources: one declared by a child now loads when that
 child dispatches, rather than early at the parent's dispatch and even when the
-branch holding that child never runs. Blocks that declare no capability
+branch holding that child never runs. Blocks that declare no mixin
 resources were never affected (FIX-1052, FIX-1051).

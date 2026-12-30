@@ -62,7 +62,6 @@ function takesUserMessage(action: ActionLike | undefined): boolean {
 }
 
 const SHAPE = `a public action with \`userMessage\` and a \`{ message }\` input`;
-
 /**
  * Why `name`'s public actions have no door in order, or `undefined` when
  * `respond` is its one door.
@@ -147,8 +146,7 @@ function takesTask(action: ActionLike | undefined): boolean {
  * The door of a hired worker, read off its flow's public actions.
  *
  * @param worker A worker `hireWorkforce` returned (or any registered flow).
- * @returns `respond` and whether it takes a task id, or `null` with the
- *   problem when the flow's door isn't in order.
+ * @returns `respond`, and whether it takes a task id, or `null` with the problem when the flow's door isn't in order.
  */
 export function workerDoorOf(worker: Pick<FlowInstance, "id" | "kind"> & { actions: Readonly<Record<string, unknown>> }): WorkerDoor {
   const problem = doorProblem(worker.kind, worker.actions);

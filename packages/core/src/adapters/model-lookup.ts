@@ -29,6 +29,9 @@ export const DEFAULT_MODEL_LOOKUP: ModelLookupEntry[] = [
   { keyword: "claude-sonnet-4", charsPerToken: 4.0, pricing: { promptPer1M: 3.0, completionPer1M: 15.0 } },
   { keyword: "claude-haiku-4-5", charsPerToken: 4.0, pricing: { promptPer1M: 0.8, completionPer1M: 4.0 } },
   { keyword: "claude-haiku-4", charsPerToken: 4.0, pricing: { promptPer1M: 0.8, completionPer1M: 4.0 } },
+  // A Haiku or Sonnet id with no version this table knows: priced as the 4.x family rather than left unpriced.
+  { keyword: "claude-haiku", charsPerToken: 4.0, pricing: { promptPer1M: 0.8, completionPer1M: 4.0 } },
+  { keyword: "claude-sonnet", charsPerToken: 4.0, pricing: { promptPer1M: 3.0, completionPer1M: 15.0 } },
   { keyword: "claude", charsPerToken: 4.0 },
 
   // OpenAI — most-specific first.

@@ -10,7 +10,7 @@
  * shared predicate cannot live in either without a cycle.
  */
 import type { ZodError, ZodTypeAny } from "zod";
-import { deepEqual, isPlainObject } from "./deep-equal";
+import { deepEqual, isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 
 /** One block's declared requirement on the flow's config bag. */
 export type FlowConfigRequirement = {

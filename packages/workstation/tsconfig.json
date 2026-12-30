@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "types": ["node", "vite/client"],
+    "paths": { "@/*": ["./src/*"], "@flow-state-dev/workstation/sidebar": ["./src/components/sidebar-bodies.tsx"], "@flow-state-dev/workstation/coder": ["./src/components/coder-settings.tsx"], "@flow-state-dev/workstation/plugin-ui": ["./plugin-ui/index.ts"] }
+  },
+  "include": ["src/**/*", "plugin-ui/**/*", "test/**/*", "flows/**/*.mts", "cli/**/*.ts", "server/**/*.ts", "scripts/**/*.ts", "host.mts", "kit.mts", "screenshots.mts", "fsdev.config.mts", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist-client"]
+}

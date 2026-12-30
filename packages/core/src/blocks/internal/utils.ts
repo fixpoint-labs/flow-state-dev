@@ -22,7 +22,7 @@ export function matchesRescueHandler(error: Error, handler: RescueHandlerSpec): 
   return false;
 }
 
-export { toError } from "../../helpers/to-error";
+export { toError } from "@flow-state-dev/contracts/helpers/to-error";
 
 // FIX-406 6G.
 /**

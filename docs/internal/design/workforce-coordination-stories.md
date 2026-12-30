@@ -143,7 +143,7 @@ The Replaces column's quoted names and journey IDs refer to the appendix,
 
 | ID | Story | Acceptance | Replaces | Phase |
 | -- | -- | -- | -- | -- |
-| U-01 | As a user, I want to cancel a task, release a held task, and answer held questions from a screen, so that I run my board without asking a worker. | A screen calls the public task actions with Alice's authority, and each has the tool's effect. · A call as another user is refused. · Identity comes from the server, never from the request body. | "An app drives the board through actions" (11 `<tool>_tasks` actions, no claim, the `no_delegation_board` answer). "Board capability and actions". Interrupt (J10) | 1 |
+| U-01 | As a user, I want to cancel a task, release a held task, and answer held questions from a screen, so that I run my board without asking a worker. | A screen calls the public task actions with Alice's authority, and each has the tool's effect. · A call as another user is refused. · Identity comes from the server, never from the request body. | "An app drives the board through actions" (11 `<tool>_tasks` actions, no claim, the `no_delegation_board` answer). "Board mixin and actions". Interrupt (J10) | 1 |
 | U-02 | As a user, I want typing in an unfinished task's session to send `updateTask`'s message, so that the composer has one meaning. | Alice's text joins the brief of writer's task before it starts, steers it while it runs, and answers it if it's waiting. · In a finished task's session it is conversation for `respond`, and the task doesn't change (M-10). | "A person chats with a worker" (a composer that reopens, steers or answers depending on the session) | 3 |
 
 ## Words and pruning
@@ -256,7 +256,7 @@ The coordination inventory page's 77 use cases and 14 Shift Manager journeys, co
 | Board assignee that dispatches | `dispatcher()` in `workers` → Claim, then a task dispatch; child re-checks through the claim gate | Same block as internal dispatch, with claim bookkeeping |
 | Task entry served by many boards | `taskLedgers` / `from` → Ledger resolver plus claim gate | Workforce wraps it twice (tasks, posts) |
 | goalSeekLoop | Author → Seed → drain → judge → replan | planAndExecute and parallelTasks are configurations of it |
-| Board capability and actions | Sibling blocks or callers → `ctx.cap..addTask`, `addTask_` and 9 more | Third and fourth write surfaces for one ledger |
+| Board mixin and actions | Sibling blocks or callers → `ctx.fns..addTask`, `addTask_` and 9 more | Third and fourth write surfaces for one ledger |
 | Model task tools | Agent author · `taskTools` → Default: the generator's own-state delegation board | The own-state board has no production user [unused default] |
 | Internal dispatch | `dispatcher()` internal / `dispatchThroughSeam` → `{key}`, `{id}`, or `{from:true}` | Workforce calls the raw seam in about 8 places |
 | Host dispatcher | Deployer → In-process vs BullMQ queue | `worker-only` silently runs in-process |

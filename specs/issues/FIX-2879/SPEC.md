@@ -68,7 +68,7 @@ the server writes, and the server copies it into the task.
   },
 ```
 
-**The harness kit's field**, contributed beside its capability:
+**The harness kit's field**, contributed beside its mixin:
 
 ```diff
 + [workforce.slots.sessionFields]: { codeWith: { schema: codeWithSchema, written: "turn" } },
@@ -127,11 +127,11 @@ the session, whoever started the turn, which is why nothing a model writes can c
 
 | Already here | What this does with it |
 |---|---|
-| **Ways a person's choice rides a turn to the server:** `sessionFields` (written once, at open) · `taskId` on the respond action (a label) · `createSession`'s `state` (refused for server-owned keys) · agent-flow `settings` (per worker, never read) · capability `sessionStateSchema` (declares, writes nothing) · message text (`Coding harness:`, `Coder:`) | **Extends the first.** Searched `sessionFields`, `respond`, `settings`, `stateSchema` and `Coding harness` across `packages/` and `labs/`. As a new piece this would be the seventh way; as a `written: "turn"` mode it is none |
+| **Ways a person's choice rides a turn to the server:** `sessionFields` (written once, at open) · `taskId` on the respond action (a label) · `createSession`'s `state` (refused for server-owned keys) · agent-flow `settings` (per worker, never read) · mixin `sessionStateSchema` (declares, writes nothing) · message text (`Coding harness:`, `Coder:`) | **Extends the first.** Searched `sessionFields`, `respond`, `settings`, `stateSchema` and `Coding harness` across `packages/` and `labs/`. As a new piece this would be the seventh way; as a `written: "turn"` mode it is none |
 | `setSessionFieldsAction`: admits only the session's own user on their own conversation, parses each field, writes in one versioned write | **Extended**: a turn field may be written again; an open field stays write-once. The respond action writes through the same rule |
 | `carriedSessionFields` at each hand-over (three sites in `board.ts`) | **Extended.** A `written: "turn"` field is not carried: a linked session reads the root conversation's current `codeWith` through its links, and nothing displays a carried copy. At a hand-over inside or below a coding run, the server carries that run's resolved triple, which no filer can set. The filler reads them in [D3](DECISIONS.md#d3)'s order |
 | `Harness.models` (FIX-2458), read today only by FIX-2878's claim check | **Extended** with a view on the harnesses flow, beside readiness, for a picker |
-| `READINESS_GUIDANCE` and FIX-2877's default-coder line in the harness kit's capability | **Extended** with the one instruction, which names the conversation's pick |
+| `READINESS_GUIDANCE` and FIX-2877's default-coder line in the harness kit's mixin | **Extended** with the one instruction, which names the conversation's pick |
 | Teammates' `withHarness`, `LEAD_FALLBACK_HARNESS`, Lead's routing rules, three coding workers, *Re-run on* by worker | **Removed**, or moved onto the one coder |
 | Epic [ER-5](../../epics/FIX-2876/DECISIONS.md#who-owns-what), [D2](../../epics/FIX-2876/DECISIONS.md#d2), [D3](../../epics/FIX-2876/DECISIONS.md#d3), [Q-C](../../epics/FIX-2876/DECISIONS.md#decided-in-review); [FIX-2616 D1](../../epics/FIX-2616/DECISIONS.md#d1) | **Built.** ER-5's "never the carried copy" holds everywhere, since `codeWith` is no longer carried. ER-10 gains [D3](DECISIONS.md#d3)'s steps for filings outside a coding run: the root conversation's current pick, then the person's no-pick default, else a refusal. Both rows' text is amended, folded into the epic amendment on #5605; ER-10 is FIX-2878's, so the wording is coordinated with its spec. FIX-2616 D1 (the pick is the person's) is kept |
 

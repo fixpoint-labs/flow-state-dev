@@ -27,8 +27,8 @@ claim, ship here. The six listed gaps are recorded as closed by #2350 (`425cc4c1
   the goal, rather than narrowing the goal to the example file.
 - **E2 · The whole `VERCEL=1` paragraph goes, not just its middle.** Nothing on the store path
   reads `VERCEL`. The header at `packages/vercel/src/store.ts:9` says so. The only reader in
-  `apps/kitchen-sink` is the bash sandbox capability
-  (`flows/chat-agent/shared/capabilities/bash.ts:92`), and the paragraph isn't about that. So
+  `apps/kitchen-sink` is the bash sandbox mixin
+  (`flows/chat-agent/shared/mixins/bash.ts:92`), and the paragraph isn't about that. So
   "setting `VERCEL=1` locally forces the same behaviour" is false for storage as well, and we
   decline Cursor's suggestion to keep that sentence. To try the prod profile locally, set
   `FSD_DB_URL`.

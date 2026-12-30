@@ -17,6 +17,7 @@
  */
 import { defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { DataItem } from "@flow-state-dev/core/items";
+import { compareItemOrder } from "@flow-state-dev/contracts/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -81,6 +82,24 @@ describe("ctx.emit.data", () => {
     const keyed = items.find((i) => i.key === "k");
     expect(keyed?.id).toBe("item_data_keyed:k");
     expect(keyed?.value).toEqual({ a: 99 });
+  });
+
+  // A keyed line is one entity updated in place: a later snapshot must not
+  // move it below what was emitted after its first one. Clients and stores
+  // order by `(ts, itemIndex)`, so the snapshot keeps the first one's.
+  it("keeps a keyed item where it was first emitted when a later snapshot replaces it", async () => {
+    const { result, stored } = await run(async (ctx) => {
+      ctx.emit.data("loaded", { effort: null }, { key: "k" });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      ctx.emit.data("turn", { n: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      ctx.emit.data("loaded", { effort: "high" }, { key: "k" });
+    });
+    for (const items of [stored, result.items as RuntimeItem[]]) {
+      const ordered = [...dataItems(items)].sort(compareItemOrder);
+      expect(ordered.map((i) => i.dataType)).toEqual(["loaded", "turn"]);
+      expect(ordered[0]?.value).toEqual({ effort: "high" });
+    }
   });
 
   it("keeps two un-keyed records apart", async () => {

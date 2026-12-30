@@ -1,4 +1,4 @@
-// FIX-2847: moved out of task-entry.ts, so the check at a request's end can share it.
+// Moved out of task-entry.ts, so the check at a request's end can share it.
 /**
  * A dispatch's claim that is no longer the row's: the error the start gate
  * throws for it, and the takeover of a row whose lease lapsed before anything
@@ -59,10 +59,9 @@ export async function adoptLapsedLease(
   // did not make.
   const span = committedLeaseSpan(task);
   if (span === undefined || span <= 0) {
-    // Reachable on a row claimed before the duration was stored, where the
-    // fallback subtraction has since been overtaken by an ordinary field
-    // mutation, and on a hand-written collection. `undefined` is not reachable
-    // at all — the lapse that got us here required a deadline.
+    // Reachable on a row that stored no duration (an old record, or one a
+    // hand-written collection wrote): the lapse that got us here required a
+    // deadline, so `undefined` means the duration is missing.
     //
     // Refused rather than guessed at: taking the row back for a duration
     // nothing committed to would either install a deadline already in the past
@@ -85,7 +84,7 @@ export async function adoptLapsedLease(
     task.id,
     board.now() + span,
     {
-      claim: ticketForClaim(board.collectionId, task, board.partition),
+      claim: ticketForClaim(board.collectionId, task, board.session),
       adoptLapsedLease: true,
     }
   );

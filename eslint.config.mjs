@@ -11,6 +11,24 @@ import tseslint from "typescript-eslint";
 import oneCoalescer, { LIVE_READ_SOURCE } from "./scripts/eslint-rules/one-coalescer.mjs";
 import trackerIds, { COPIED_WHOLE, SHIPPED_SOURCE } from "./scripts/eslint-rules/no-tracker-ids.mjs";
 import textSize, { TYPE_SCALE_SOURCE } from "./scripts/eslint-rules/no-hardcoded-text-size.mjs";
+import oneErrorText, { ERROR_TEXT_SOURCE } from "./scripts/eslint-rules/one-error-text.mjs";
+
+/** Selectors that keep a block's ctx passed as it is; shared by every block that sets `no-restricted-syntax`, since a later one replaces it. */
+const CTX_AS_IS = [
+  {
+    selector: "TSAsExpression[expression.name='ctx'] > TSNeverKeyword",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+  {
+    selector: "TSAsExpression[expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+  {
+    selector:
+      "TSAsExpression[expression.expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
+    message: "Pass ctx as it is; it is a BlockContext.",
+  },
+];
 
 export default defineConfig(
   {
@@ -21,11 +39,12 @@ export default defineConfig(
       "**/dist/**",
       "**/dist-client/**",
       "**/.next/**",
-      // The super app's sub-route build of Kitchen Sink (`apps/super-app/build.mjs`).
+      // The super app's sub-route build of Testbed (`apps/super-app/build.mjs`).
       "**/.next-super-app/**",
       "**/.docusaurus/**",
       "**/.turbo/**",
       "**/.fsdev/**",
+      "**/.flow-state/data/**",
       "**/coverage/**",
       "**/storybook-static/**",
       "**/*.d.ts",
@@ -49,7 +68,7 @@ export default defineConfig(
     plugins: {
       "@typescript-eslint": tseslint.plugin,
       "react-hooks": reactHooks,
-      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules } },
+      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules, ...oneErrorText.rules } },
     },
     linterOptions: { reportUnusedDisableDirectives: "off" },
     rules: {
@@ -83,20 +102,23 @@ export default defineConfig(
     // are partial on purpose.
     files: ["packages/*/src/**/*.{ts,tsx,mts,cts}"],
     rules: {
+      "no-restricted-syntax": ["error", ...CTX_AS_IS],
+    },
+  },
+  {
+    // The workspace host runs its own git through `hostGit` (no hooks, no
+    // fsmonitor, no credential). The only other `run("git", …)` is a remote
+    // call, which carries `gitCredentials` under `remoteCallConfig`.
+    // `safe-git.ts` has its own runner for repositories the host doesn't trust.
+    files: ["packages/workspace/src/**/*.ts"],
+    ignores: ["packages/workspace/src/host-git.ts", "packages/workspace/src/safe-git.ts"],
+    rules: {
       "no-restricted-syntax": [
         "error",
+        ...CTX_AS_IS,
         {
-          selector: "TSAsExpression[expression.name='ctx'] > TSNeverKeyword",
-          message: "Pass ctx as it is; it is a BlockContext.",
-        },
-        {
-          selector: "TSAsExpression[expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
-          message: "Pass ctx as it is; it is a BlockContext.",
-        },
-        {
-          selector:
-            "TSAsExpression[expression.expression.type='Identifier'][typeAnnotation.typeName.name='BlockContext']",
-          message: "Pass ctx as it is; it is a BlockContext.",
+          selector: "CallExpression[callee.name='run'][arguments.0.value='git']:not(:has(Property[key.name='gitCredentials']))",
+          message: "Run the host's own git through hostGit (host-git.ts).",
         },
       ],
     },
@@ -121,5 +143,10 @@ export default defineConfig(
     // class, never a hard-coded size (`labs/design-system/type.css`).
     ...TYPE_SCALE_SOURCE,
     rules: { "fsd/no-hardcoded-text-size": "error" },
+  },
+  {
+    // A thrown value's text is `errorText(e)`, never the ternary written out.
+    ...ERROR_TEXT_SOURCE,
+    rules: { "fsd/one-error-text": "error" },
   },
 );

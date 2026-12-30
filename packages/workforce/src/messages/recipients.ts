@@ -1,6 +1,6 @@
 // FIX-2334.
 /**
- * Who a worker can reach: the one list `sendMessage`'s description
+ * Who a worker can reach: the one list `tell`'s description
  * and the worker's identity prompt both read, so the two can't disagree.
  *
  * It is the roster minus what a send by name refuses (`recipientRefusal`),
@@ -63,11 +63,7 @@ async function readRecipients(ctx: BlockContext, installation: WorkerInstallatio
  * @param self The running worker's id. Never listed.
  */
 export function workerRecipients(ctx: BlockContext, installation: WorkerInstallation, self: string): Promise<WorkerRecipients> {
-  const request = (ctx as { request?: { identity?: { id?: unknown }; incarnation?: unknown } }).request;
-  const id = request?.identity?.id;
-  const incarnation = request?.incarnation;
-  if (typeof id !== "string" || typeof incarnation !== "string") return readRecipients(ctx, installation, self);
-  const requestId = JSON.stringify([id, incarnation]);
+  const requestId = JSON.stringify([ctx.request.identity.id, ctx.request.incarnation]);
   const known = byRequest.get(requestId);
   if (known !== undefined && known.installation === installation && known.self === self) return known.list;
   if (byRequest.size > 256) byRequest.clear();

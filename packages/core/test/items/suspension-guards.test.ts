@@ -27,7 +27,8 @@ describe("isSuspensionItem", () => {
       suspensionId: "susp-1",
       suspensionStatus: "pending",
       reason: "user_approval",
-      message: "Approve this?"
+      message: "Approve this?",
+      allow: ["approve", "reject"]
     };
 
     expect(isSuspensionItem(item)).toBe(true);
@@ -77,7 +78,8 @@ describe("isSuspensionResumeItem", () => {
       suspensionId: "susp-1",
       suspensionStatus: "pending",
       reason: "user_approval",
-      message: "Approve this?"
+      message: "Approve this?",
+      allow: ["approve", "reject"]
     };
 
     expect(isSuspensionResumeItem(item)).toBe(false);

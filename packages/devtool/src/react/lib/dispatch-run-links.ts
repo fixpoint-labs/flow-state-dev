@@ -153,8 +153,8 @@ export function decodeDispatchRunKey(
   topic: string | undefined | null
 ): DispatchRunKey | null {
   // `== null` rather than a truthiness check: a store that nulls absent keys
-  // hands back `null`, an older record `undefined`, and both mean unlabelled
-  // (BP-030).
+  // hands back `null`, one that omits them `undefined`, and both mean
+  // unlabelled.
   if (topic == null || topic.length === 0) return null;
 
   const tag = topic.startsWith("task|")
@@ -200,7 +200,6 @@ export type LinkedTask = {
   task: Task;
 };
 
-// BP-030.
 /**
  * Does this task fit the decoded key?
  *

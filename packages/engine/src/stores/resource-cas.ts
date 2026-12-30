@@ -75,7 +75,7 @@
  */
 
 import type { CASOptions, JsonObject, StateContainer } from "@flow-state-dev/core/types";
-import { cloneValue, deepEqual } from "@flow-state-dev/core/helpers";
+import { cloneValue, deepEqual, sleep } from "@flow-state-dev/core/helpers";
 import {
   ConcurrentModificationError,
   ResourceAlreadyExistsError,
@@ -185,26 +185,8 @@ function abortableWait(ms: number, signal: AbortSignal | undefined): Promise<voi
     return Promise.resolve();
   }
 
-  return new Promise((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(
-        signal?.reason instanceof Error
-          ? signal.reason
-          : new Error("Resource write aborted")
-      );
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    if (signal !== undefined) {
-      if (signal.aborted) {
-        onAbort();
-        return;
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
+  return sleep(ms, signal, {
+    onAbort: (reason) => (reason instanceof Error ? reason : new Error("Resource write aborted")),
   });
 }
 
@@ -229,6 +211,10 @@ export async function runResourceCAS({
   const baseDelayMs = Math.max(0, options?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
 
   let attempt = 0;
+  // The container holds the row as the store just answered it (a re-read, or
+  // a conflict's current row), not a cached copy: a no-op against it needs no
+  // second read.
+  let confirmed = false;
   while (attempt <= maxRetries) {
     throwIfAborted(signal);
 
@@ -267,6 +253,16 @@ export async function runResourceCAS({
     // Verified no-op (and only verified). Compare against the container's own
     // untouched copy, not the clone the mutator just held.
     if (intent === "mutate" && deepEqual(container.read(), next)) {
+      // Nothing to do as of the row the store last answered: a writer that moved
+      // it since is ordered after this no-op, which re-reading again would only chase.
+      if (confirmed) {
+        return {
+          state: container.read() as JsonObject,
+          previousState: basis,
+          committed: false,
+          version: container.getVersion()
+        };
+      }
       const fresh = await reread();
       if (fresh === undefined) {
         // No live row. That is two different situations and they must not
@@ -308,6 +304,7 @@ export async function runResourceCAS({
       // Somebody moved the key. Our "equal" was equal to a stale cache, so this
       // is a conflict — refresh and let the mutator run again against the truth.
       container.commit(fresh.state, fresh.version);
+      confirmed = true;
       attempt += 1;
       if (attempt > maxRetries) break;
       await abortableWait(baseDelayMs * Math.pow(2, attempt - 1), signal);
@@ -352,6 +349,7 @@ export async function runResourceCAS({
     }
 
     container.commit(result.conflict.currentValue, result.conflict.currentVersion);
+    confirmed = true;
 
     attempt += 1;
     if (attempt > maxRetries) break;

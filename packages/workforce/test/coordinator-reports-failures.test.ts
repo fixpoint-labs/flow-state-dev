@@ -3,7 +3,6 @@ import { defineFlow, handler } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { owedReports } from "../src/conversation-board/report-owed";
 import { ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY } from "../src/error-reporter/keys";
 import { SLOW_MS, bootHost, quiet } from "./coordinator-harness";
 
@@ -33,7 +32,7 @@ describe("a coordinator's failures reach the Error Reporter", () => {
     expect(turn.error).toBeUndefined();
     await host.settled();
     const [row] = await host.routedRows("alice");
-    expect(row).toMatchObject({ status: "errored", assignee: "eng.em" });
+    expect(row).toMatchObject({ status: "failed", assignee: "eng.em" });
     expect(taken).toEqual([
       expect.objectContaining({ kind: "task", taskId: row.id, assignee: "eng.em", error: "eng.em could not answer", userId: "alice" })
     ]);
@@ -55,7 +54,6 @@ describe("a coordinator's failures reach the Error Reporter", () => {
     await quiet(host);
     const [row] = await host.routedRows("alice");
     // Nothing is owed, so no later touch of the board sends it either.
-    expect(owedReports(row)).toEqual([]);
     expect(taken).toEqual([]);
     expect(row).toMatchObject({ status: "cancelled", assignee: "eng.coder" });
   });

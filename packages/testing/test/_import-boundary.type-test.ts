@@ -1,5 +1,4 @@
 import type { OutputItem, RequestStreamEvent } from "@flow-state-dev/core/items";
-import { encodeStreamEvent } from "@flow-state-dev/engine/internal";
 
 const mockItem: OutputItem = {
   id: "item-1",
@@ -25,13 +24,9 @@ const event: RequestStreamEvent = {
   item: mockItem
 };
 
-const encoded = encodeStreamEvent(event);
-const payloadLine = encoded.split("\n").find((line) => line.startsWith("data:"));
-if (payloadLine !== undefined) {
-  const decoded = JSON.parse(payloadLine.slice(5).trim()) as RequestStreamEvent;
-  if (decoded.type === "item.added" || decoded.type === "item.done") {
-    void decoded.item.provenance.blockName;
-  }
+const decoded = JSON.parse(JSON.stringify(event)) as RequestStreamEvent;
+if (decoded.type === "item.added" || decoded.type === "item.done") {
+  void decoded.item.provenance.blockName;
 }
 
 export const testingImportBoundarySmoke = true;

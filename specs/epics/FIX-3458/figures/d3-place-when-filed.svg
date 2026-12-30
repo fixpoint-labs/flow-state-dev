@@ -1,0 +1,104 @@
+<svg viewBox="0 0 940 424" role="img" aria-label="D3, when a coding task learns where its work goes. Chosen: when you file it. Instead of: when it finishes. It comes down to work you walk away from: chosen at filing it arrives by itself, chosen at the end it waits on a branch for a press. The price: by default a new pull request opens before you have looked at the work. The finished task no longer asks where its work goes. Locks in: every coding task names its place. Flips if: people often change the place at the end."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="424"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
+    <text class="t-q" x="32" y="52">When does a coding task learn where its work goes?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">When you file it</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">When it finishes</text>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">WORK YOU</text>
+    <text class="t-lbl" x="32" y="169">WALK AWAY FROM</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">Arrives by itself</text>
+    <text class="t-s" x="248" y="179">the run knew its place from the start</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Waits on a branch</text>
+    <text class="t-s" x="612" y="179">until someone comes back and presses</text>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="222">REVIEW BEFORE IT</text>
+    <text class="t-lbl" x="32" y="235">IS PUBLIC</text>
+    <text class="mark minus" x="228" y="228">−</text>
+    <text class="t-b" x="248" y="227">Off by default</text>
+    <text class="t-s" x="248" y="245">the new pull request opens on GitHub by itself</text>
+    <text class="mark plus" x="592" y="228">+</text>
+    <text class="t-b" x="612" y="227">Always</text>
+    <text class="t-s" x="612" y="245">nothing opens until you press</text>
+    <line class="row" x1="16" y1="260" x2="924" y2="260"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="284">THE FINISHED TASK</text>
+    <text class="mark plus" x="228" y="290">+</text>
+    <text class="t-b" x="248" y="289">Accept, or ask for changes</text>
+    <text class="t-s" x="248" y="307">where it goes is settled</text>
+    <text class="mark minus" x="592" y="290">−</text>
+    <text class="t-b" x="612" y="289">Asks where it goes</text>
+    <text class="t-s" x="612" y="307">beside accepting it</text>
+    <line class="row" x1="16" y1="322" x2="924" y2="322"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="355">LOCKS IN</text>
+    <text class="t-b" x="32" y="375">Every coding task names its place</text>
+    <text class="t-s" x="32" y="393">and each repository keeps a default for it</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="355">FLIPS IF</text>
+    <text class="t-b" x="494" y="375">People often change the place at the end</text>
+    <text class="t-s" x="494" y="393">then the finished screen needs the choice back</text>
+  </g>
+</svg>

@@ -26,7 +26,7 @@ Written by an agent that had seen no draft. Pass 9 got these unchanged.
 4. You add desk.coder-codex with harness: codex but forget to put codexHarness() in fill. Later you fix that, but the machine has no Codex sign-in. What happens in each case? Does the task fall back to Claude Code? *(edge case)*
    Answer: Without the fill, the app refuses at start: a worker that names a harness nobody filled is refused, and the refusal names codex and the harness. With the fill but no sign-in, a task sent to that coder fails at once and says why. It never moves to another harness, so there is no fallback to Claude Code. The harness kit's readiness check, logged as a table at start, shows which harnesses can run on the machine. It never stops the app. Facts 20, 22, 23.
 5. You want desk.main to send every code change to desk.coder-plan before desk.coder. Where do you make that change, and what does desk.main run on? *(edge case)*
-   Answer: Edit the brief in workforce/teams/desk/workers/main/WORKER.md. A worker is a folder with a WORKER.md: frontmatter (description, delegates, capabilities), then the brief as the body. The workers it may hand work to are its delegates list, which already includes desk.coder-plan. The brief decides routing, including what a 'Coder:' line means. desk.main has no flow: line, so it runs on the built-in agent flow. Its current brief tells it to read the project's files itself and send code changes to desk.coder. It also tells it that a background task sees only its goal, so the goal must name every id, link and what done means. Facts 42-47.
+   Answer: Edit the brief in workforce/teams/desk/workers/main/WORKER.md. A worker is a folder with a WORKER.md: frontmatter (description, delegates, mixins), then the brief as the body. The workers it may hand work to are its delegates list, which already includes desk.coder-plan. The brief decides routing, including what a 'Coder:' line means. desk.main has no flow: line, so it runs on the built-in agent flow. Its current brief tells it to read the project's files itself and send code changes to desk.coder. It also tells it that a background task sees only its goal, so the goal must name every id, link and what done means. Facts 42-47.
 6. A teammate wants to use the lab on your machine with their own sign-in, see a diff of each run, approve each tool call a run makes, and set the project's test command as its checks. Which of these work today? *(edge case)*
    Answer: None of them. The lab takes every request as one user (CLAUDE_CODE_STYLE_USER, default u_lab) in one organization, with no sign-in, so your teammate sees and acts as that same user. There are no file diffs of a run: the review shows the branch, commits, the judge's verdict and the checks. There are no permission prompts: Claude Code runs in acceptEdits, or plan mode for the plan worker, with nobody approving tool calls. Checks cannot be set from the lab, because the New project form has only a name and a repository. Repositories are file:// only. Harness readiness and linked pull requests are wired: a task whose run opened a PR stays open until the PR merges. Facts 2, 41, 60, 69-74.
 
@@ -47,6 +47,10 @@ Written by `docs-writer` (sonnet), 1050 words. Scenario: The reader's own reposi
 
 - After the loop (R-15 depth pass): one sentence now says the app reads its variables in its `fsdev.config.mts` and that the Environment reference lists the model and search keys, since that page no longer lists this app's own variables. `node scripts/check-docs-page.mjs` on the page: exit 0, 1080 words. Page sha256 993366f583a5.
 
+- After the release docs pass for 2026-12-07, page sha256 c76022ddd41d: exit 0.
+
+- After the release docs pass for 2026-12-23, page sha256 9a490b2f6e2e: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 753c97766cba, and the 12 Reference row(s) pass 6 moved.
@@ -56,6 +60,10 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 753
 - Reference row 3: Row 3: the variable each provider and coder needs, as written (ANTHROPIC_API_KEY listed as what the Claude Code coder needs). Untrue: The model runs through the AI Gateway and reads AI_GATEWAY_API_KEY (core's model resolver). The Claude Code coder needs a credential, which is either a `claude` sign-in, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. The Codex coder needs `codex login` or CODEX_API_KEY. The Cursor coder needs CURSOR_API_KEY or a stored Cursor sign-in. A coding run is passed only its own harness's variables. (/home/user/flow-state-dev/packages/core/src/models/providerDetection.ts:16; /home/user/flow-state-dev/packages/claude-code/src/sdk/env-pass.ts:24; /home/user/flow-state-dev/packages/codex/src/account-probe.ts:65,118; /home/user/flow-state-dev/packages/cursor/src/sign-in.ts:24,36) The row is recorded corrected.
 
 - Re-run after the review edit: the app reads its variables in labs/claude-code-style/fsdev.config.mts; the Environment reference (reference/environment.md) lists the provider and search keys. True.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 c76022ddd41d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. 6 untrue, corrected on the page before commit: The page still showed the removed `claudeCode()` kit, three kits, `project: true` and `projectWorkspace()`; the starter lists two kits, fills the `harnesses` slot with harness values and finds its repository through a session field (labs/claude-code-style/host.mts:61-94). Fixed. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 9a490b2f6e2e): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 7 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

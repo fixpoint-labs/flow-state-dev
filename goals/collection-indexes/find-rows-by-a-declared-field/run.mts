@@ -5,11 +5,10 @@
  * (FIX-2532).
  *
  * **Model-free.** A real `createFlowState` host per store (memory, SQLite on a
- * file, Postgres on PGlite), each serving one flow over a task ledger kept per
- * partition (`defineTaskCollection({ partitionBy })`, which declares
- * `byTaskId`). The flow's `file` action files tasks through the ledger's own
- * add, in the partition its session names; its `find` action answers which
- * partitions hold an id, through `findTaskPartitions`, which is `findBy`.
+ * file, Postgres on PGlite), each serving one flow over a user-scoped
+ * collection of task rows kept per partition, with a declared `byTaskId`
+ * index; its `file` action adds rows in the partition its session names, and
+ * its `find` action answers which partitions hold an id, through `findBy`.
  *
  * Order, per store:
  *   1. Seed ledger rows and `__ids` markers straight into the store, as an
@@ -20,7 +19,10 @@
  *   4. Look up every id again, counting the prefix and whole-scope reads of
  *      resource state that reach the store.
  *
- * Signals (each failure is tagged `<signal>:<store>:<detail>`):
+ * Built on the goal DSL: setup runs steps 1 to 4 on each store, and legs c, a
+ * and b grade what they read.
+ *
+ * Signals (each failure is tagged `<signal>:<store>`, its detail naming the id):
  *   a  every lookup in step 4 returns exactly the fixture's partitions for the
  *      id, a duplicate id included, and the three stores return the same sets
  *   b  on SQLite and Postgres, step 4 makes zero prefix or whole-scope reads
@@ -29,10 +31,11 @@
  *
  * Controls (`GOAL_CONTROL`):
  *   wrong-index-values  every write's `byTaskId` entries reach the store with
- *     a wrong value. Must FAIL (a) on the rows filed in step 3 (SQL stores
- *     miss them; memory, which keeps no entries, still finds them).
+ *     a wrong value. Must fail a:sqlite and a:postgres on the rows filed in
+ *     step 3; a:memory (the in-memory store keeps entries now) and
+ *     a:same-everywhere may go red with them.
  *   scan-only  the SQL stores' index verbs are hidden, so `findBy` scans.
- *     Must FAIL (b).
+ *     Must fail b:sqlite and b:postgres.
  *
  * Run: pnpm tsx goals/collection-indexes/find-rows-by-a-declared-field/run.mts
  * Fixture: GOAL_FIXTURE=<file in fixtures/> (default `default.json`)
@@ -40,25 +43,16 @@
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { z } from "zod";
-import { DEFAULT_ORG_ID, defineFlow, handler } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { encodeUserSegment, type ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import type { ResourceStateSetOptions } from "@flow-state-dev/engine/host";
 import type { StoreRegistry } from "@flow-state-dev/engine";
-import {
-  defineTaskCollection,
-  getOrCreateTaskCollection,
-  taskSchema
-} from "@flow-state-dev/orchestration/tasks";
-import { findTaskPartitions, taskLedgerResources } from "@flow-state-dev/orchestration/internal";
+import { taskSchema } from "@flow-state-dev/orchestration/tasks";
 import { createPostgresStores } from "@flow-state-dev/store-postgres/host";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
-import { resolveTaskPartition } from "../../../packages/orchestration/src/tasks/collection/partition.ts";
-import { goalTmpDir, loadFixture, runGoal, silentLogger } from "../../lib/index.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["", "wrong-index-values", "scan-only"];
-if (!CONTROLS.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL ${JSON.stringify(CONTROL)}`);
+import { goalTmpDir, loadFixture, silentLogger } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const fixtureSchema = z.object({
   legacyRows: z.array(z.object({ partition: z.string(), id: z.string() })).min(1),
@@ -75,14 +69,24 @@ const CELL = `${USER}:~org:${DEFAULT_ORG_ID}`;
 
 // ── the flow ─────────────────────────────────────────────────────────────────
 
-const ledger = defineTaskCollection({ id: LEDGER, scope: "user", partitionBy: ({ sessionId }) => sessionId });
+// A user-scoped collection of task rows kept per partition (`<ledger>/<partition segment>/<task id>`),
+// with a declared `byTaskId` index: the shape task ledgers had before boards moved to session scope,
+// kept here as the collection whose declared field is read through its index.
+const TASK_ID_INDEX = "byTaskId";
+const ledger = defineResourceCollection({
+  pattern: `${LEDGER}/**`,
+  scope: "user",
+  stateSchema: taskSchema,
+  prefetchMode: "lazy",
+  indexes: { [TASK_ID_INDEX]: (_key: string, state: { id?: unknown }) => (typeof state.id === "string" ? state.id : undefined) }
+});
 
 const fileInput = z.object({ ids: z.array(z.string()) });
 const findInput = z.object({ id: z.string() });
 
 const flow = defineFlow({
   kind: "find-rows",
-  resources: taskLedgerResources(ledger),
+  resources: { [LEDGER]: ledger },
   actions: {
     file: {
       inputSchema: fileInput,
@@ -92,9 +96,12 @@ const flow = defineFlow({
         outputSchema: z.object({}),
         execute: async (input, ctx) => {
           const collection = ctx.resources[LEDGER] as unknown as ResourceCollectionRef;
-          const partition = await resolveTaskPartition(LEDGER, ledger.__taskCollection.partitionBy!, ctx);
-          const ref = await getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: LEDGER, collection, partition });
-          await ref.createTasks(input.ids.map((id: string) => ({ id, goal: `do ${id}` })));
+          // The partition is the session the rows are filed in.
+          const segment = encodeUserSegment(ctx.session.identity.id);
+          const now = Date.now();
+          for (const id of input.ids) {
+            await collection.create(`${segment}/${id}`, { id, goal: `do ${id}`, status: "queued", attempts: 0, createdAt: now, updatedAt: now } as never);
+          }
           return {};
         }
       })
@@ -105,7 +112,18 @@ const flow = defineFlow({
         name: "find",
         inputSchema: findInput,
         outputSchema: z.array(z.string()),
-        execute: async (input, ctx) => (await findTaskPartitions(ctx, LEDGER, input.id)).sort()
+        execute: async (input, ctx) => {
+          // Which partitions hold the id, answered by the declared index: `<partition segment>/<task id>` rows only.
+          const collection = ctx.resources[LEDGER] as unknown as ResourceCollectionRef;
+          const prefix = `${LEDGER}/`;
+          const partitions = new Set<string>();
+          for (const row of await collection.findBy(TASK_ID_INDEX, input.id)) {
+            const [segment, id, ...rest] = row.path.slice(prefix.length).split("/");
+            if (!row.path.startsWith(prefix) || segment === undefined || id !== input.id || rest.length > 0) continue;
+            partitions.add(decodeURIComponent(segment));
+          }
+          return [...partitions].sort();
+        }
       })
     }
   }
@@ -147,9 +165,9 @@ function countScans(raw: StoreRegistry): { scans: number } {
 }
 
 /** What the store underneath the engine is, under the running control. */
-function underControl(raw: StoreRegistry): StoreRegistry {
+function underControl(raw: StoreRegistry, control: string): StoreRegistry {
   const store = raw.resourceState;
-  if (CONTROL === "wrong-index-values") {
+  if (control === "wrong-index-values") {
     const set = store.set.bind(store);
     store.set = (scopeType, scopeId, key, state, expectedVersion, options?: ResourceStateSetOptions) =>
       set(scopeType, scopeId, key, state, expectedVersion, {
@@ -160,7 +178,7 @@ function underControl(raw: StoreRegistry): StoreRegistry {
       });
     return raw;
   }
-  if (CONTROL === "scan-only") {
+  if (control === "scan-only") {
     const hidden = new Proxy(store, {
       get(target, key) {
         if (key === "indexes") return undefined;
@@ -173,8 +191,8 @@ function underControl(raw: StoreRegistry): StoreRegistry {
   return raw;
 }
 
-async function boot(raw: StoreRegistry) {
-  const stores = underControl(raw);
+async function boot(raw: StoreRegistry, control: string) {
+  const stores = underControl(raw, control);
   const state = createFlowState({
     flows: [flow] as never,
     stores: { default: { primary: { capabilities: ["primary"], resolve: () => Promise.resolve(stores) } } }
@@ -214,67 +232,85 @@ const lookedUp = [...new Set([...afterFiling.keys(), ...fixture.legacyMarkers.ma
 
 // ── the run ──────────────────────────────────────────────────────────────────
 
-await runGoal(async (failures, tell) => {
-  const answers = new Map<StoreName, Map<string, string[]>>();
-  const scansAfter = new Map<StoreName, number>();
-  for (const name of ["memory", "sqlite", "postgres"] as const) {
-    const raw = await rawStores(name);
-    // 1. Rows and markers as an older release left them, before this host
-    //    (and so the index) existed.
-    for (const { partition, id } of fixture.legacyRows) {
-      const row = taskSchema.parse({ id, goal: `legacy ${id}`, status: "pending", createdAt: 1, updatedAt: 1 });
-      await raw.resourceState.set("user", CELL, `${LEDGER}/${encodeUserSegment(partition)}/${id}`, row as never, "absent");
-    }
-    for (const { partition, id } of fixture.legacyMarkers) {
-      const key = `${LEDGER}__ids/${encodeUserSegment(id)}/${encodeUserSegment(partition)}`;
-      await raw.resourceState.set("user", CELL, key, { partition } as never, "absent");
-    }
-    const counter = countScans(raw);
-    const host = await boot(raw);
+/** What one store answered: the first lookups, the lookups after filing, and the reads those made. */
+interface StoreRun {
+  first: Map<string, string[]>;
+  seen: Map<string, string[]>;
+  scans: number;
+}
 
-    // 2. The first lookups: built from the rows they find.
-    for (const id of tell.over(`c:${name} · seeded ids`, [...beforeFiling.keys()])) {
-      const got = await host.find(id);
-      const want = beforeFiling.get(id)!;
-      if (JSON.stringify(got) !== JSON.stringify(want)) {
-        failures.push(`c:${name}:${id}: first lookup returned ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+const STORES = ["memory", "sqlite", "postgres"] as const;
+
+await goal("collection-indexes › it finds rows by a declared field", { model: "n/a", issue: "FIX-2532" })
+  // A wrong value in every write's index entries: the SQL stores miss the rows filed in step 3. The in-memory
+  // store now keeps index entries too, so it misses them alike, and the three may then agree (a:same-everywhere green).
+  .control("wrong-index-values", { mustFail: ["a:sqlite", "a:postgres"], alsoRed: ["a:memory", "a:same-everywhere"] })
+  // The SQL stores' index verbs hidden, so `findBy` scans.
+  .control("scan-only", { mustFail: ["b:sqlite", "b:postgres"] })
+  .setup(async ({ control }) => {
+    const runs = new Map<StoreName, StoreRun>();
+    for (const name of STORES) {
+      const raw = await rawStores(name);
+      // 1. Rows and markers as an older release left them, before this host
+      //    (and so the index) existed.
+      for (const { partition, id } of fixture.legacyRows) {
+        const row = taskSchema.parse({ id, goal: `legacy ${id}`, status: "queued", createdAt: 1, updatedAt: 1 });
+        await raw.resourceState.set("user", CELL, `${LEDGER}/${encodeUserSegment(partition)}/${id}`, row as never, "absent");
+      }
+      for (const { partition, id } of fixture.legacyMarkers) {
+        const key = `${LEDGER}__ids/${encodeUserSegment(id)}/${encodeUserSegment(partition)}`;
+        await raw.resourceState.set("user", CELL, key, { partition } as never, "absent");
+      }
+      const counter = countScans(raw);
+      const host = await boot(raw, control);
+
+      // 2. The first lookups: built from the rows they find.
+      const first = new Map<string, string[]>();
+      for (const id of beforeFiling.keys()) first.set(id, await host.find(id));
+
+      // 3. File the fixture's tasks, each partition in its own session.
+      for (const { partition, ids } of fixture.filed) await host.file(partition, ids);
+
+      // 4. Every id again, counting reads.
+      const before = counter.scans;
+      const seen = new Map<string, string[]>();
+      for (const id of lookedUp) seen.set(id, await host.find(id));
+      runs.set(name, { first, seen, scans: counter.scans - before });
+    }
+    return { runs };
+  })
+  .leg("c", "the first lookup of each seeded id returns the seeded rows' partitions", ({ runs, check, evidence }) => {
+    for (const name of STORES) {
+      const { first } = runs.get(name)!;
+      for (const [id, want] of beforeFiling) {
+        const got = first.get(id);
+        check(name, JSON.stringify(got) === JSON.stringify(want), `${id}: first lookup returned ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
       }
     }
-
-    // 3. File the fixture's tasks, each partition in its own session.
-    for (const { partition, ids } of fixture.filed) await host.file(partition, ids);
-
-    // 4. Every id again, counting reads.
-    const before = counter.scans;
-    const seen = new Map<string, string[]>();
-    for (const id of tell.over(`a:${name} · looked-up ids`, lookedUp)) {
-      const got = await host.find(id);
-      seen.set(id, got);
-      const want = afterFiling.get(id) ?? [];
-      if (JSON.stringify(got) !== JSON.stringify(want)) {
-        failures.push(`a:${name}:${id}: returned ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+    evidence("seeded rows found on the first lookup");
+  })
+  .leg("a", "after filing, every lookup returns the fixture's partitions, the same on every store", ({ runs, control, check, over, evidence }) => {
+    for (const name of STORES) {
+      const { seen } = runs.get(name)!;
+      for (const id of over(`${name} · looked-up ids`, [...seen.keys()])) {
+        const got = seen.get(id);
+        const want = afterFiling.get(id) ?? [];
+        check(name, JSON.stringify(got) === JSON.stringify(want), `${id}: returned ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
       }
     }
-    answers.set(name, seen);
-    scansAfter.set(name, counter.scans - before);
-    if (name !== "memory" && counter.scans - before !== 0) {
-      failures.push(`b:${name}: the lookups after the build made ${counter.scans - before} prefix or whole-scope reads, want 0`);
+    const memory = JSON.stringify([...runs.get("memory")!.seen]);
+    for (const name of ["sqlite", "postgres"] as const) {
+      check("same-everywhere", JSON.stringify([...runs.get(name)!.seen]) === memory, `${name} answered differently from memory`);
     }
-  }
-
-  const memory = JSON.stringify([...answers.get("memory")!]);
-  for (const name of ["sqlite", "postgres"] as const) {
-    if (JSON.stringify([...answers.get(name)!]) !== memory) failures.push(`a:same-everywhere: ${name} answered differently from memory`);
-  }
-
-  const duplicates = [...afterFiling].filter(([, partitions]) => partitions.length > 1).map(([id]) => id);
-  tell.over("a · ids held in more than one partition", duplicates);
-  return {
-    failures,
-    evidence:
-      `${lookedUp.length} ids × 3 stores matched the fixture (duplicates: ${duplicates.join(", ")}); ` +
-      `reads after the build: sqlite ${scansAfter.get("sqlite")}, postgres ${scansAfter.get("postgres")} ` +
-      `(memory scans: ${scansAfter.get("memory")}); seeded rows found on the first lookup` +
-      (CONTROL === "" ? "" : ` · control ${CONTROL}`)
-  };
-});
+    const duplicates = [...afterFiling].filter(([, partitions]) => partitions.length > 1).map(([id]) => id);
+    over("ids held in more than one partition", duplicates);
+    evidence(`${lookedUp.length} ids × 3 stores matched the fixture (duplicates: ${duplicates.join(", ")})${control === "" ? "" : ` · control ${control}`}`);
+  })
+  .leg("b", "on SQLite and Postgres, the lookups after the build make no prefix or whole-scope read", ({ runs, check, evidence }) => {
+    for (const name of ["sqlite", "postgres"] as const) {
+      const { scans } = runs.get(name)!;
+      check(name, scans === 0, `the lookups after the build made ${scans} prefix or whole-scope reads, want 0`);
+    }
+    evidence(`reads after the build: sqlite ${runs.get("sqlite")!.scans}, postgres ${runs.get("postgres")!.scans} (memory scans: ${runs.get("memory")!.scans})`);
+  })
+  .run();

@@ -1,5 +1,5 @@
 /**
- * Contextual detail sidebar for the selected item.
+ * Inline block and item detail for the trace tree.
  *
  * Layout adapts per item type:
  * - Messages: content breakdown, role, token hint.
@@ -29,41 +29,20 @@ type BlockDebugPayload = {
 };
 import type { DevtoolItem } from "../../lib/item-types";
 import { Button } from "../ui/button";
-import { useSelection } from "../../context/selection-context";
 import { StatusBadge } from "../shared/status-badge";
 import { JsonViewer } from "../shared/json-viewer";
 import { BlockValueView, OmittedValueView, ToolOutputView } from "../shared/block-value-view";
-import { EmptyState } from "../shared/empty-state";
 import { SequencerStateSection } from "./sequencer-state-panel";
 import { safeParseJson } from "../../lib/utils";
 import type { TraceNode } from "../../lib/trace-tree";
 
-export function ItemDetail() {
-  const { selection, selectedItem, selectedStateSnapshots, selectedBlockNode } = useSelection();
-
-  if (selection === null) {
-    return (
-      <EmptyState message="Select a block or item to inspect." className="h-full" />
-    );
-  }
-
-  if (selection.kind === "block" && selectedBlockNode) {
-    return <BlockNodeDetail node={selectedBlockNode} />;
-  }
-
-  if (selectedItem) {
-    return <ItemDetailContent item={selectedItem} stateSnapshots={selectedStateSnapshots} />;
-  }
-
-  return null;
-}
-
 /**
- * Block-level detail sidebar. Composes every observability surface attached
- * to the selected block into one panel so users don't hunt through sibling
- * rows for debug payload / state timeline / final output.
+ * Block-level detail. Composes every observability surface attached to a
+ * block into one panel so users don't hunt through sibling rows for debug
+ * payload / state timeline / final output. The Trace tab renders it under the
+ * block's row in the Trace tab.
  */
-function BlockNodeDetail({ node }: { node: TraceNode }) {
+export function BlockNodeDetail({ node }: { node: TraceNode }) {
   const traceItem = node.traceItem as BlockTraceItem | undefined;
   const generator = traceItem?.generator;
   const connectedInput = traceItem?.input?.connected;
@@ -127,25 +106,17 @@ function BlockNodeDetail({ node }: { node: TraceNode }) {
         <ErrorPanel error={traceItem.error} />
       )}
 
-      {/* Tool call — surfaces the originating tool_call's arguments on the
-          failed block's detail panel for tool-invoked blocks. */}
-      {traceItem?.toolCall && (
-        <CollapsibleSection title="Tool Call" defaultOpen>
-          <MetadataRow label="Call ID" value={traceItem.toolCall.callId} mono />
-          <MetadataRow label="Generator" value={traceItem.toolCall.generatorBlock} />
-          <div className="mt-1">
-            <span className="font-fs-mono text-[10px] uppercase tracking-[.12em] text-fs-ink4">Arguments</span>
-            <JsonViewer data={safeParseJson(traceItem.toolCall.arguments)} className="mt-0.5" />
-          </div>
-        </CollapsibleSection>
-      )}
-
-      {/* Input — the value the block was invoked with. For tool-invoked
-          blocks this is the same as `toolCall.arguments`; for normally-invoked
-          blocks it is whatever the upstream produced. */}
-      {traceItem?.input?.source?.kind === "inline" && traceItem.input.source.value !== undefined && (
-        <CollapsibleSection title="Input" defaultOpen={traceItem.status === "failed"}>
-          <JsonViewer data={traceItem.input.source.value} />
+      {/* Input — the value the block was invoked with: whatever the
+          upstream produced. A step inside a sequencer records a ref to the
+          previous step, which resolves here.
+          Open for evaluators: the input is what the questions were asked of. */}
+      {traceItem?.input?.source !== undefined &&
+        !(traceItem.input.source.kind === "inline" && traceItem.input.source.value === undefined) && (
+        <CollapsibleSection
+          title="Input"
+          defaultOpen={traceItem.status === "failed" || traceItem.evaluator !== undefined}
+        >
+          <BlockValueView value={traceItem.input.source} />
         </CollapsibleSection>
       )}
 
@@ -218,9 +189,10 @@ function BlockNodeDetail({ node }: { node: TraceNode }) {
         <SequencerStateSection snapshots={node.stateSnapshots} />
       )}
 
-      {/* Output — collapsed by default, output blobs can be large */}
+      {/* Output — open: the value is what a reader opens a block for. Large
+          blobs scroll inside the detail's bounded height. */}
       {traceItem?.output !== undefined && (
-        <CollapsibleSection title="Output" defaultOpen={false}>
+        <CollapsibleSection title="Output" defaultOpen>
           <BlockValueView value={traceItem.output} />
         </CollapsibleSection>
       )}
@@ -412,13 +384,11 @@ function DebugPayloadSection({ payload }: { payload: BlockDebugPayload }) {
   );
 }
 
-function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateSnapshots: import("../../lib/trace-tree").StateSnapshot[] | null }) {
+/** An item's detail: type-specific body, copy button, provenance. Opens under the item's row on the Trace tab. */
+export function ItemDetailContent({ item }: { item: DevtoolItem }) {
   const handleCopy = () => {
     void navigator.clipboard.writeText(JSON.stringify(item, null, 2));
   };
-
-  const isSequencerBlock =
-    item.type === "block_trace" && item.blockKind === "sequencer";
 
   return (
     <div className="space-y-3 text-xs">
@@ -435,11 +405,6 @@ function ItemDetailContent({ item, stateSnapshots }: { item: DevtoolItem; stateS
 
       {/* Type-specific content */}
       <ItemTypeDetail item={item} />
-
-      {/* Sequencer state inspector — shown for sequencer blocks with state */}
-      {isSequencerBlock && stateSnapshots && stateSnapshots.length > 0 && (
-        <SequencerStateSection snapshots={stateSnapshots} />
-      )}
 
       {/* Provenance (collapsible) */}
       <CollapsibleSection title="Provenance" defaultOpen={false}>
@@ -525,16 +490,6 @@ function BlockOutputDetail({ item }: { item: DevtoolItem & { type: "block_trace"
       <MetadataRow label="Block" value={item.blockName} mono />
       {item.status === "failed" && item.error && (
         <ErrorPanel error={item.error} />
-      )}
-      {item.toolCall && (
-        <CollapsibleSection title="Tool Call" defaultOpen>
-          <MetadataRow label="Call ID" value={item.toolCall.callId} mono />
-          <MetadataRow label="Generator" value={item.toolCall.generatorBlock} />
-          <div className="mt-1">
-            <span className="font-fs-mono text-[10px] uppercase tracking-[.12em] text-fs-ink4">Arguments</span>
-            <JsonViewer data={safeParseJson(item.toolCall.arguments)} className="mt-0.5" />
-          </div>
-        </CollapsibleSection>
       )}
       {item.output !== undefined && (
         <CollapsibleSection title="Output" defaultOpen>

@@ -20,7 +20,7 @@ Replace overloaded `agentType` enum with explicit `itemVisibility: { client: boo
 - `ItemQuery.agentType` replaced by `ItemQuery.itemVisibility`.
 - Pattern config options renamed: `*AgentType` → `*Visibility` (e.g. `synthesizerAgentType` → `synthesizerVisibility`).
 - Skill YAML key `agent-type:` renamed to `visibility:`.
-- Capability config `agentType` renamed to `itemVisibility`.
+- Mixin config `agentType` renamed to `itemVisibility`.
 - `testItems().byAgentType()` replaced by `byVisibility()`.
 
 **New:** The fourth visibility corner `{ client: false, history: true }` (private injected context) is now expressible. Trace types resolve by `item.type` without needing a stamp.

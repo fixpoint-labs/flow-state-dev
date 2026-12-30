@@ -19,8 +19,11 @@
  * Every refusal names why and changes nothing: a refused create writes no
  * session, and a refused turn leaves the row and the session for a fix.
  */
-import { SESSION_REQUEST_END_HOOK } from "@flow-state-dev/core/internal";
+import { SESSION_HOOK_FILLS, SESSION_REQUEST_END_HOOK, type SessionHookFills } from "@flow-state-dev/core/internal";
+import type { HookSlotFill } from "@flow-state-dev/core";
+import { workforceOwnFills } from "./own-fills";
 import type {
+  BlockContext,
   FlowInstance,
   ResourceCollectionRef,
   SessionCreateCheck,
@@ -45,17 +48,24 @@ import {
   type ResolvedWorkerFlow,
   type WorkerFlowEntry
 } from "../hire";
-import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
+import { isWorkerFlowBuilder, withoutRetired, type RetiredSetting, type WorkerFlowBuilder } from "./worker-flow";
+import { takesTasks } from "../worker-roles";
 import type { PackageManifest, WorkerManifest } from "../manifest";
-import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/session-board";
+import { taskChainSchema } from "../conversation-board/chain";
+import { settleRefusedSession } from "../conversation-board/refused-session";
+import { reportRefusedFailures } from "../error-reporter/refused-failures";
+import { payMessageDebts } from "../messages/delivery";
+import { recheckRecipient } from "../messages/send-message";
+import { SESSION_BOARD_SERVER_OWNED, workerMessageStateShape } from "../conversation-board/worker-task-board";
+import { delegateStateShape } from "../delegates/delegate-list";
+import { conversationBoardStateShape } from "../conversation-board/task-settled";
 import { criteriaOfState, deriveWorkerSessionId, isDerivedWorkerSessionId } from "./derive-session-id";
 import {
   FILING_FLOW_STATE_KEY,
   FILING_WORKER_STATE_KEY,
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
-  FILING_WORKSTREAM_STATE_KEY,
-  PROJECT_STATE_KEY,
+  MESSAGE_BOARD_STATE_KEY,
   STANDARD_WORKERS_RESOURCE,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
@@ -64,30 +74,22 @@ import {
   WORKERS_RESOURCE,
   WORKER_ID_STATE_KEY,
   WORKER_NAME_STATE_KEY,
-  WORKSTREAM_STATE_KEY,
   WORK_PROJECT_STATE_KEY
 } from "./keys";
-import { COORDINATOR_FLOW } from "../coordinator/coordinator-keys";
-import { PRIVATE_PROJECTS_RESOURCE, PROJECTS_RESOURCE } from "../projects/collections";
-import {
-  PRIVATE_WORKSTREAMS_RESOURCE,
-  WORKSTREAM_RESOURCES,
-  WORKSTREAMS_RESOURCE,
-  workstreamEntryKey,
-  workstreamsAccessor
-} from "../projects/workstream-collections";
-import { parseProjectRef, parseWorkstreamRef } from "../projects/workstream-ref";
 import { defineStandardWorkerCollection, standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { isCopyOf, settingsOfCopy } from "./copy-settings";
+import { collectionAt } from "@flow-state-dev/core/helpers";
+import { composedInstructions, instructionsOf } from "./worker-instructions";
 import { defineWorkerCollection, parseWorkerResourceState, type WorkerResourceState } from "./worker-row";
 import { grantedAccessOf, markVerifiedWorker, type GrantedAccess } from "./verified-worker";
 import { ALL_DELEGATES } from "../delegates/delegate-keys";
 import { WORKER_USAGE_RESOURCE, workerSpendHook, workerUsageCollection } from "./worker-usage";
 import { routineResourcesOf, type RoutineResources } from "../routines/routine-resources";
-import { routineSeedOf } from "../routines/routines-options";
 import { withSessionFields, type SessionFields } from "./session-fields";
 import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type TaskInputSource } from "../task-input/checked-ledger";
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
+import { userSessionProblem } from "./user-session";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -122,18 +124,17 @@ export interface WorkerInstallationOptions {
   /** The packages a user's own worker may hold by name (the org's library). */
   packages?: readonly PackageManifest[];
   /**
-   * The standard worker every user's project coordinator runs as: a standard
-   * worker on the `coordinator` flow. A session linked to a project
-   * (`projectId`) is a session of this worker, one per user per project.
-   * Omitted, no session links to a project.
-   */
-  projectCoordinator?: string;
-  /**
    * The app's session fields, a schema each, by name ({@link SessionFields}):
    * declared on every worker flow's session through {@link WorkerInstallation.session},
-   * written by the server only, at open and at each hand-over. Omitted, none.
+   * written by the server only: at open, and at each hand-over. Omitted, none.
    */
   sessionFields?: SessionFields;
+  /**
+   * What other kits and the app put in the workforce kit's `hooks` slot, as
+   * the slot merged them. {@link WorkerInstallation.session} carries them into
+   * every worker flow after Workforce's own fills (`./own-fills`). Omitted, none.
+   */
+  hookFills?: readonly HookSlotFill[];
 }
 
 /**
@@ -145,6 +146,12 @@ export type WorkerTurnContext = {
   readonly session: { readonly state: unknown };
   readonly resources: unknown;
 };
+
+/** Whether `ctx` is a running block's whole context, not only the slice a worker is loaded from. */
+function isBlockContext(ctx: WorkerTurnContext): ctx is WorkerTurnContext & BlockContext {
+  const session = ctx.session as { readonly identity?: { readonly id?: unknown } };
+  return typeof session.identity?.id === "string" && typeof (ctx as { readonly emit?: unknown }).emit === "object";
+}
 
 /** The worker a turn runs as, with what it runs with. */
 export interface ResolvedWorker {
@@ -216,6 +223,8 @@ export interface RosterWorker {
    * whole roster, read when it is used.
    */
   delegates: readonly string[] | typeof ALL_DELEGATES;
+  /** The workers it can't hand work to, by id (`delegatesExcept:`), when it names any. */
+  delegatesExcept?: readonly string[];
   /** Why it can't run, when its row can't be read or names a flow kept for standard workers. */
   problem?: string;
 }
@@ -223,18 +232,25 @@ export interface RosterWorker {
 /**
  * Thrown when a turn can't run as the session's worker: it was fired, now
  * names another flow, names something the installation no longer registers,
- * or runs on a flow kept for standard workers. Nothing is written; the row and
- * the session stay for a fix.
+ * or runs on a flow kept for standard workers. The row and the session stay
+ * for a fix. Its `code` tells the engine the refusal is for good, so the wake
+ * that started the turn is cleared rather than fired again. The session
+ * settles what its board owes it, and lets its wake go, before this is thrown
+ * (`../conversation-board/refused-session`).
  */
 export class WorkerTurnRefusedError extends Error {
   readonly code = "worker-turn-refused";
+  /** Whether the session's worker was fired: its row is gone from the roster. */
+  readonly fired: boolean;
 
   constructor(
     readonly workerId: string | undefined,
-    message: string
+    message: string,
+    options: { readonly fired?: boolean } = {}
   ) {
     super(message);
     this.name = "WorkerTurnRefusedError";
+    this.fired = options.fired === true;
   }
 }
 
@@ -245,8 +261,7 @@ export type WorkerSessionStateShape = typeof workerSessionStateSchema.shape;
 export interface WorkerInstallation extends WorkerGrants {
   /**
    * The two worker collections, the user's own workers and the standard ones
-   * projected from the files, and the workstream entries the create check
-   * reads a workstream session's link from, and the `worker-usage` records
+   * projected from the files, and the `worker-usage` records
    * every request's spend is added to, and the user's routine collections,
    * which a worker's request seeds the app's declared routines into. A worker
    * flow spreads them into its `resources`, and so does every block that calls
@@ -255,8 +270,6 @@ export interface WorkerInstallation extends WorkerGrants {
   readonly resources: RoutineResources & {
     readonly [WORKERS_RESOURCE]: ReturnType<typeof defineWorkerCollection>;
     readonly [STANDARD_WORKERS_RESOURCE]: ReturnType<typeof defineStandardWorkerCollection>;
-    readonly [WORKSTREAMS_RESOURCE]: (typeof WORKSTREAM_RESOURCES)[typeof WORKSTREAMS_RESOURCE];
-    readonly [PRIVATE_WORKSTREAMS_RESOURCE]: (typeof WORKSTREAM_RESOURCES)[typeof PRIVATE_WORKSTREAMS_RESOURCE];
     readonly [WORKER_USAGE_RESOURCE]: typeof workerUsageCollection;
   };
   /**
@@ -264,11 +277,8 @@ export interface WorkerInstallation extends WorkerGrants {
    * into the flow's session `stateSchema`, beside the flow's own fields.
    * `workerId` names the session's worker; `filingSessionId`, when a
    * coordinator's delivery set it, names the conversation it was opened for;
-   * `workstreamId`, when a workstream's open set it, names the workstream the
-   * session leads; `taskId`, when a conversation's board handed a task over,
-   * names the task the session works, `filingWorkstreamId` the workstream
-   * it was filed from, and `filingProjectId` the project; `projectId`, on a
-   * project coordinator's session, names its project; `workProjectId`, on a
+   * `taskId`, when a conversation's board handed a task over, names the task
+   * the session works, and `filingProjectId` the project it was filed from; `workProjectId`, on a
    * user's own conversation, names the project they set it to work in
    * (not readonly: the work-project action writes and replaces it).
    */
@@ -283,7 +293,7 @@ export interface WorkerInstallation extends WorkerGrants {
   readonly createCheck: SessionCreateCheck;
   /**
    * A worker flow's `session` declaration: {@link sessionStateShape}, the
-   * state every worker's `onMessageReceived` keeps, and `extraShape` as its
+   * state every worker's `onMessageReceived` keeps, the task board's, and `extraShape` as its
    * `stateSchema`, {@link createCheck}, and as
    * `serverOwned` the delegate and board fields only the server writes
    * ({@link SESSION_BOARD_SERVER_OWNED}, which carries `workProjectId` too). A flow without those fields still refuses a
@@ -291,8 +301,10 @@ export interface WorkerInstallation extends WorkerGrants {
    * session read too, so a screen shows the project a conversation works in. The app's
    * {@link sessionFields} join the schema, `serverOwned` and the session read. Its `label` names a
    * session by its worker, and its task when it has one. It also carries,
-   * under a framework-only symbol, the request-end hook that adds every
-   * request's spend to the worker's usage record (`worker-usage`).
+   * under framework-only symbols, the request-end hook that adds every
+   * request's spend to the worker's usage record (`worker-usage`), and the
+   * workforce kit's hook fills (Workforce's own, then its `hooks` slot's),
+   * which `defineFlow` resolves with the flow's own.
    */
   session<TShape extends z.ZodRawShape = Record<never, never>>(
     extraShape?: TShape
@@ -303,12 +315,13 @@ export interface WorkerInstallation extends WorkerGrants {
     client: { expose: readonly string[] };
     label: SessionLabel;
     [SESSION_REQUEST_END_HOOK]: SessionRequestEndHook;
+    [SESSION_HOOK_FILLS]: SessionHookFills;
   };
   /**
    * The worker this turn runs as, loaded now: the session's worker read from
    * the user's roster or the standard workers, with its configuration
    * resolved. Call it on every turn of a worker flow: in the flow's
-   * `request.onStarted`, which runs again when a request resumes, or in the
+   * `request.hooks.requestStarted`, which runs again when a request resumes, or in the
    * block that reads the worker. Not in an earlier step of the turn: a
    * resumed request reuses a finished step's recorded output without running
    * it, so the worker it loaded is gone on the resumed run.
@@ -345,11 +358,6 @@ export interface WorkerInstallation extends WorkerGrants {
   /** The worker flows, resolved: each one's flow and whether it is kept for standard workers. */
   workerFlows(): Record<string, ResolvedWorkerFlow>;
   /**
-   * The standard worker every user's project coordinator runs as, and the
-   * flow it runs on, or `undefined` when the installation names none.
-   */
-  projectCoordinator(): { readonly worker: string; readonly flow: string } | undefined;
-  /**
    * Check a worker's configuration as its flow would on a turn, without
    * running anything: the same resolution and the same refusals. Used by
    * hire, fork and edit before they write.
@@ -374,15 +382,22 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
   return Array.isArray(listed) ? listed.filter((name): name is string => typeof name === "string") : [];
 }
 
-// BP-030.
+/** A configuration's `delegatesExcept:`, as a roster entry carries it: nothing when it names no one. */
+function declaredExcept(declared: Readonly<Record<string, unknown>>): Pick<RosterWorker, "delegatesExcept"> {
+  const listed = declared.delegatesExcept;
+  return Array.isArray(listed) && listed.length > 0 ? { delegatesExcept: listed.filter((name): name is string => typeof name === "string") } : {};
+}
+
+// BP-034.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
- * frontmatter. A setting its flow retired is left out, so a worker stored
- * before it was retired still runs.
+ * frontmatter. When the row is the user's copy of the standard worker `file`,
+ * the file's locked fields (`COPY_FIELDS`: its grants) replace whatever the
+ * row stores (`settingsOfCopy`). A setting its flow retired is left out, so a
+ * worker stored before it was retired still runs.
  */
-function declaredOf(row: WorkerResourceState, retired: readonly string[]): Record<string, unknown> {
-  const declared: Record<string, unknown> = { ...row.settings, flow: row.flow };
-  for (const key of retired) delete declared[key];
+function declaredOf(row: WorkerResourceState, retired: readonly RetiredSetting[], file?: WorkerManifest): Record<string, unknown> {
+  const declared: Record<string, unknown> = { ...withoutRetired(settingsOfCopy(row, file), retired), flow: row.flow };
   delete declared.description;
   return declared;
 }
@@ -432,23 +447,14 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     }
   }
 
-  const projectCoordinator = options.projectCoordinator;
-  const sessionFields: SessionFields = Object.freeze({ ...(options.sessionFields ?? {}) });
-  if (projectCoordinator !== undefined) {
-    const manifest = standard.get(projectCoordinator);
-    if (manifest === undefined) {
-      throw new Error(
-        `createWorkerInstallation: the project coordinator "${projectCoordinator}" isn't a standard worker. ` +
-          `Name one the installation's files declare.`
-      );
-    }
-    if (standardWorkerFlow(manifest, AGENT_FLOW) !== COORDINATOR_FLOW) {
-      throw new Error(
-        `createWorkerInstallation: the project coordinator "${projectCoordinator}" runs on flow ` +
-          `"${standardWorkerFlow(manifest, AGENT_FLOW)}"; a project coordinator runs on "${COORDINATOR_FLOW}".`
-      );
-    }
+  // A dead option is refused by name (BP-034): the project coordinator is gone.
+  if (Object.hasOwn(options, "projectCoordinator")) {
+    throw new Error(
+      "createWorkerInstallation: `projectCoordinator` is gone, and no session links to a project. A worker with the " +
+        "project tools (`projectTools`) and `setWorkProject` works in a project from any conversation."
+    );
   }
+  const sessionFields: SessionFields = Object.freeze({ ...(options.sessionFields ?? {}) });
 
   // The built-in `agent`, bound to this installation, unless the app passes
   // its own: built on first use, once, so every turn checks its workers
@@ -479,6 +485,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     boundAgent ??= defineAgentWorkerFlow({ installation });
     return { [AGENT_FLOW]: boundAgent as never, ...given };
   };
+  /** The standard worker `stored` is the user's copy of, under `id`, or `undefined` for a worker of their own. */
+  const copiedFile = (id: string, stored: WorkerResourceState): WorkerManifest | undefined =>
+    isCopyOf(id, stored) ? standard.get(id) : undefined;
   // FIX-2894.
   /**
    * What a task's input is checked against, for this installation: each
@@ -490,19 +499,19 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     declarationOf: (flow) => (Object.hasOwn(workerFlows(), flow) ? declarationOfFlow(workerFlows()[flow]!.flow) : undefined),
     workerOf: async (ctx, id) => {
       const found = lookupWorker(id, (await workerCollection(ctx as WorkerTurnContext, "taskInputSchema").getOptional(id))?.state);
-      if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow)) };
+      if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
       if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
       return undefined;
     }
   };
-  // BP-030.
+  // BP-034.
   /** The settings `flow` retired, which a stored row is read without. */
-  const retiredOf = (flow: string): readonly string[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
+  const retiredOf = (flow: string): readonly RetiredSetting[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
   let resolvedFlows: Record<string, ResolvedWorkerFlow> | undefined;
   const workerFlows = (): Record<string, ResolvedWorkerFlow> => {
     if (resolvedFlows === undefined) {
       resolvedFlows = resolveWorkerFlows(workerFlowsOption());
-      // Each flow's `work` door names this installation and the flow, so a claim behind it knows the flow it
+      // Each flow's `onTaskReceived` door names this installation and the flow, so a claim behind it knows the flow it
       // runs on (FIX-2894). A hire that is refused gives them up (`hireWorkforce`).
       // A door names exactly one flow, which the claim's authority check reads: one `workerTaskEntry(...)`
       // reused by two flows is refused, by name.
@@ -547,7 +556,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const resources = {
     [WORKERS_RESOURCE]: defineWorkerCollection(shownSettings),
     [STANDARD_WORKERS_RESOURCE]: defineStandardWorkerCollection(() => standard, AGENT_FLOW, shownSettings),
-    ...WORKSTREAM_RESOURCES,
     [WORKER_USAGE_RESOURCE]: workerUsageCollection
   } as WorkerInstallation["resources"];
 
@@ -562,7 +570,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
    *
    * Reusing the hire on every turn is deliberate: one path decides what a
    * worker runs with, so a save, a hire and a turn refuse the same things in
-   * the same words. It costs about 0.13 ms a turn against about 10 ms for a
+   * the same words (but `userSession`, checked only on a save and at start: no turn reads it). It costs about 0.13 ms a turn against about 10 ms for a
    * turn with no model (in-memory stores), so it isn't cached.
    */
   const mint = (
@@ -593,9 +601,10 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   ): { ok: true; manifest: WorkerManifest } | { ok: false; problems: string[] } => {
     // The user's copy of a standard worker keeps its file's reach: its own
     // skills by name, where two workers' skills share one, and its packages.
-    const file = row.forkedFrom === id ? standard.get(id) : undefined;
+    const file = copiedFile(id, row);
     const ownSkills = new Map((file?.skills ?? []).map((skill) => [skill.name, skill]));
     const skillOf = (name: string) => ownSkills.get(name) ?? skillCatalog.get(name);
+    const teamInstructions = file === undefined ? row.teamInstructions : (file.teamInstructions ?? null);
     const missing = row.skills.filter((name) => skillOf(name) === undefined);
     if (missing.length > 0) {
       const registered = [...skillCatalog.keys()].sort().map((name) => `"${name}"`);
@@ -613,10 +622,12 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       ok: true,
       manifest: {
         id,
-        declared: declaredOf(row, retiredOf(row.flow)),
-        body: row.instructions ?? "",
+        declared: declaredOf(row, retiredOf(row.flow), file),
+        // A standard worker's copy runs on its file's core instructions and
+        // team text, with the user's additions after them.
+        body: composedInstructions(instructionsOf(row, file)) ?? "",
         skills: row.skills.map((name) => skillOf(name)!),
-        ...(row.teamInstructions !== null ? { teamInstructions: row.teamInstructions } : {}),
+        ...(teamInstructions !== null ? { teamInstructions } : {}),
         packages: [...(file?.packages ?? options.packages ?? [])]
       }
     };
@@ -658,7 +669,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     const built = manifestOfRow(id, row);
     if (!built.ok) return built.problems;
     const minted = mint(built.manifest);
-    return minted.ok ? [] : minted.problems;
+    const session = userSessionProblem(entry.flow, built.manifest.declared.userSession);
+    return [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])];
   };
 
   // A standard worker with `delegates: all` passes here, and reaches the
@@ -666,8 +678,36 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const standardWorkerProblems = (): string[] =>
     [...standard.values()].flatMap((manifest) => {
       const minted = mint(manifest);
-      return minted.ok ? [] : minted.problems.map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const session = userSessionProblem(workerFlows()[standardWorkerFlow(manifest, AGENT_FLOW)!]?.flow, manifest.declared.userSession);
+      const problems = [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])].map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const noTaker = noTakerProblem(manifest);
+      return noTaker === undefined ? problems : [...problems, noTaker];
     });
+
+  // FIX-3303 D2.
+  /**
+   * A standard worker on a flow that runs a delegation board, whose explicit
+   * `delegates:` list names no worker that takes tasks: nothing it files could
+   * ever run. Fixed at registration, since every listed delegate is a standard
+   * worker on a registered flow. A list that changes later (`addDelegate`,
+   * `delegates: all`) is the filing rule's, at the time of the filing.
+   */
+  const noTakerProblem = (manifest: WorkerManifest): string | undefined => {
+    const delegates = manifest.declared.delegates;
+    if (!Array.isArray(delegates) || delegates.length === 0) return undefined;
+    const flows = workerFlows();
+    const own = flows[standardWorkerFlow(manifest, AGENT_FLOW)!];
+    if (own === undefined || !own.roles.some((role) => role === "manager" || role === "coordinator")) return undefined;
+    const takes = delegates.some((id) => {
+      const delegate = standard.get(id as string);
+      return delegate !== undefined && takesTasks(flows[standardWorkerFlow(delegate, AGENT_FLOW)!]);
+    });
+    if (takes) return undefined;
+    return (
+      `worker "${manifest.id}" lists ${delegates.map((id) => JSON.stringify(id)).join(", ")} in \`delegates:\`, and none of them takes tasks: ` +
+      `a delegate takes tasks when its flow declares onTaskReceived. List a delegate that does, or leave \`delegates:\` off.`
+    );
+  };
 
   const createCheck: SessionCreateCheck = async (
     input: SessionCreateCheckInput
@@ -683,7 +723,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     // into a child of the conversation. A caller naming a task would make a
     // decoy that lookups take for the real one, a caller naming a chain or a
     // flow would set how deep its filings go and where its split is reached,
-    // and one naming a workstream or a filing project would point a run at
+    // and one naming a filing project would point a run at
     // another project's files (BP-031).
     for (const key of [
       TASK_ID_STATE_KEY,
@@ -692,7 +732,6 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       FILING_WORKER_STATE_KEY,
       TASK_CHAIN_STATE_KEY,
       TASK_FLOW_STATE_KEY,
-      FILING_WORKSTREAM_STATE_KEY,
       FILING_PROJECT_STATE_KEY
     ]) {
       if (input.state[key] !== undefined && input.via !== "dispatch") {
@@ -727,6 +766,15 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         ok: false,
         status: 400,
         message: `"${FILING_SESSION_STATE_KEY}" is set only when a conversation opens the session; a caller cannot set it.`
+      };
+    }
+    // FIX-3318: a worker's session on a message board is opened only by a message's dispatch. A caller
+    // naming a board would open a session that reads the board's messages as that worker's.
+    if (input.state[MESSAGE_BOARD_STATE_KEY] !== undefined && input.via !== "dispatch") {
+      return {
+        ok: false,
+        status: 400,
+        message: `"${MESSAGE_BOARD_STATE_KEY}" is set only when a message opens a worker's session on its board; a caller cannot set it.`
       };
     }
 
@@ -765,125 +813,54 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     if (found.found === "own" && found.standardOnly) {
       return { ok: false, message: `Worker "${workerId}" ${standardOnlyReason(found.flow, false)}.` };
     }
-    const project = input.state[PROJECT_STATE_KEY];
-    const workstream = input.state[WORKSTREAM_STATE_KEY];
-    const linked =
-      typeof project === "string"
-        ? await projectLinkCheck(input, workerId, project)
-        : typeof workstream === "string"
-          ? await workstreamLinkCheck(input, workerId, workstream)
-          : ({ ok: true } as const);
-    if (!linked.ok) return linked;
     // The name a reader calls the session by, from the worker just read: a label reads only the session (FIX-2881).
     const name = found.found === "own" ? found.row.name : workerDisplayName(found.manifest);
     return name === null || name.length === 0 ? { ok: true } : { ok: true, state: { [WORKER_NAME_STATE_KEY]: name } };
   };
 
-  /**
-   * A session that names a project is that user's coordinator for it: a
-   * session of the standard worker the installation names, one per user per
-   * project (so at the id derived from the user, the organization and the
-   * project), on a project the creator can read now. A private project is
-   * read in the creator's own user scope and a shared one in their
-   * organization, so another user's private project, or another
-   * organization's, is never found.
-   */
-  const projectLinkCheck = async (
-    input: SessionCreateCheckInput,
-    workerId: string,
-    ref: string
-  ): Promise<SessionCreateCheckResult> => {
-    if (projectCoordinator === undefined) {
-      return { ok: false, message: `"${PROJECT_STATE_KEY}" links a session to a project, and this installation names no project coordinator.` };
-    }
-    if (workerId !== projectCoordinator) {
-      return {
-        ok: false,
-        message: `Only a session of the project coordinator "${projectCoordinator}" links to a project, not one of "${workerId}".`
-      };
-    }
-    if (!isDerivedWorkerSessionId(input.sessionId)) {
-      return {
-        ok: false,
-        message:
-          `A project's coordinator is one session per user per project, at the id derived for it: ` +
-          `create it with ensureWorkerSession({ worker, projectId }), with no session id of your own.`
-      };
-    }
-    const address = parseProjectRef(ref);
-    if (address === undefined) {
-      return { ok: false, message: `"${PROJECT_STATE_KEY}" "${ref}" names no project: it is <visibility>/<project>.` };
-    }
-    const accessor = address.visibility === "private" ? PRIVATE_PROJECTS_RESOURCE : PROJECTS_RESOURCE;
-    let row: Record<string, unknown> | undefined;
-    try {
-      row = await input.readCollectionResource(accessor, address.id);
-    } catch {
-      return {
-        ok: false,
-        message: `Flow "${input.flow.kind}" declares no project resources, so a session of it can't be linked to project "${address.id}".`
-      };
-    }
-    if (row === undefined) {
-      return {
-        ok: false,
-        status: 404,
-        message:
-          address.visibility === "private"
-            ? `You have no private project "${address.id}".`
-            : `This organization has no project "${address.id}" you can read.`
-      };
-    }
-    return { ok: true };
-  };
-
-  /**
-   * A session that names a workstream is that workstream's lead session: the
-   * creating user's own entry must exist, name this worker as its lead, and
-   * name no other session. Read at the creator's own scope, so another user's
-   * entry is never the one found.
-   */
-  const workstreamLinkCheck = async (
-    input: SessionCreateCheckInput,
-    workerId: string,
-    ref: string
-  ): Promise<SessionCreateCheckResult> => {
-    const address = parseWorkstreamRef(ref);
-    if (address === undefined) {
-      return { ok: false, message: `"${WORKSTREAM_STATE_KEY}" "${ref}" names no workstream: it is <visibility>/<project>/<workstream>.` };
-    }
-    const entry = await input.readCollectionResource(
-      workstreamsAccessor(address.project.visibility),
-      workstreamEntryKey(address.project.id, input.principal.userId, address.id)
-    );
-    if (entry === undefined) {
-      return {
-        ok: false,
-        status: 404,
-        message: `You have no workstream "${address.id}" in ${address.project.visibility} project "${address.project.id}". Open it first.`
-      };
-    }
-    if (entry.lead !== workerId) {
-      return { ok: false, status: 403, message: `Workstream "${address.id}" is led by "${String(entry.lead)}", not "${workerId}".` };
-    }
-    if (typeof entry.sessionId === "string" && entry.sessionId !== input.sessionId) {
-      return { ok: false, status: 403, message: `Workstream "${address.id}" already has its lead's session, "${entry.sessionId}".` };
-    }
-    return { ok: true };
-  };
-
   /** The user's worker collection, as the calling block declared it. */
   const workerCollection = (ctx: WorkerTurnContext, caller: string): ResourceCollectionRef => {
-    const collection = (ctx.resources as Record<string, unknown>)[WORKERS_RESOURCE] as
-      | ResourceCollectionRef
-      | undefined;
-    if (collection === undefined || typeof collection.getOptional !== "function") {
-      throw new Error(
-        `${caller} needs the worker collection: declare \`resources: { ...installation.resources }\` ` +
-          `on the block that calls it.`
-      );
+    return collectionAt(
+      ctx,
+      WORKERS_RESOURCE,
+      () => `${caller} needs the worker collection: declare \`resources: { ...installation.resources }\` on the block that calls it.`,
+      "getOptional"
+    );
+  };
+
+  // FIX-2849.
+  /**
+   * {@link resolveWorker}, and a refused session is terminal: before the
+   * refusal is thrown, what the session's board owes it is settled and its
+   * wake let go, since its pass never runs again (`../conversation-board/refused-session`).
+   * When that can't be done in full, the turn fails with an error that is not
+   * the refusal, so the engine keeps the wake and the next turn tries again.
+   */
+  const resolveWorkerSettlingRefusals = async (ctx: WorkerTurnContext, flowKind: string): Promise<ResolvedWorker> => {
+    try {
+      return await resolveWorker(ctx, flowKind);
+    } catch (error) {
+      if (!(error instanceof WorkerTurnRefusedError) || !isBlockContext(ctx)) throw error;
+      const detail = error.fired ? "its worker was fired" : `its worker can't run there: ${error.message}`;
+      // The session's message debts, as its pass pays them (`../messages/delivery`).
+      // This request is refused for good, so a debt it owes counts as ended,
+      // whatever its record says (a replay put it back `in_progress`).
+      const payMessages = (inner: BlockContext) =>
+        payMessageDebts(inner, (at, message) => recheckRecipient(at, installation, message), inner.request.identity.id);
+      // Its final failures first, as a notice entry reports one before acknowledging it:
+      // a report the intake didn't take settles nothing, so it goes again with the next turn.
+      let unsettled: string | undefined;
+      try {
+        await reportRefusedFailures(ctx);
+      } catch (reportError) {
+        unsettled = (reportError as Error).message;
+      }
+      unsettled ??= await settleRefusedSession(ctx, detail, payMessages);
+      if (unsettled !== undefined) {
+        throw new Error(`${error.message} What this session is owed couldn't all be settled yet, so the next turn tries again: ${unsettled.replace(/\.+$/, "")}.`);
+      }
+      throw error;
     }
-    return collection;
   };
 
   const resolveWorker = async (ctx: WorkerTurnContext, flowKind: string): Promise<ResolvedWorker> => {
@@ -906,7 +883,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     const collection = workerCollection(ctx, "resolveWorker");
     const worker = lookupWorker(workerId, (await collection.getOptional(workerId))?.state);
     if (worker.found === "none") {
-      return refuse(`Worker "${workerId}" was fired. This session stays readable; a new turn can't run as it.`);
+      throw new WorkerTurnRefusedError(workerId, `Worker "${workerId}" was fired. This session stays readable; a new turn can't run as it.`, {
+        fired: true
+      });
     }
     if (worker.found === "unreadable") return refuse(`Worker "${workerId}" can't run: ${worker.problem}.`);
     const flow = worker.flow;
@@ -974,6 +953,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         name: found.row.name,
         teamName: file?.teamName ?? null,
         delegates: declaredDelegates(found.row.settings),
+        ...declaredExcept(found.row.settings),
         ...(found.standardOnly ? { problem: standardOnlyReason(found.flow, false) } : {})
       };
     }
@@ -985,7 +965,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       description: typeof declaredDescription === "string" ? declaredDescription : null,
       name: workerDisplayName(found.manifest),
       teamName: found.manifest.teamName ?? null,
-      delegates: declaredDelegates(found.manifest.declared)
+      delegates: declaredDelegates(found.manifest.declared),
+      ...declaredExcept(found.manifest.declared)
     };
   };
 
@@ -1008,28 +989,14 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   };
 
-  // FIX-2624.
   /**
-   * What every worker request does as it ends: record its spend, then seed the
-   * app's declared routines for its user, so a user who only talks to a worker
-   * gets them. The seed writes a routine only when it is missing or changed,
-   * so a later request writes nothing. A seed that fails never fails the request.
+   * The hook fills every worker flow receives on its session config:
+   * Workforce's own, then what other kits and the app put in the kit's
+   * `hooks` slot. Built once, on the first `session()`, since Workforce's own
+   * close over this installation.
    */
-  const workerRequestEnd: SessionRequestEndHook = (ctx) => {
-    const spend = workerSpendHook(ctx);
-    return async (ending) => {
-      const verdict = await spend?.(ending);
-      const seed = routineSeedOf(installation);
-      if (seed !== undefined) {
-        try {
-          await seed(ctx);
-        } catch (error) {
-          console.warn(`[workforce] could not seed the app's routines: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-      return verdict;
-    };
-  };
+  let hookFills: readonly HookSlotFill[] | undefined;
+  const hookFillsOf = (): readonly HookSlotFill[] => (hookFills ??= [...workforceOwnFills(installation), ...(options.hookFills ?? [])]);
 
   /**
    * What a reader calls a worker session: its worker's name, and the title of
@@ -1061,7 +1028,9 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     session(extraShape) {
       const session = withSessionFields(
         {
-          stateSchema: z.object({ ...sessionStateShape, ...workerMessageStateShape, ...(extraShape ?? {}) }) as never,
+          // The task board's state too, which `workerFlow` installs on a flow that declares its entry points.
+          stateSchema: z
+            .object({ ...sessionStateShape, ...workerMessageStateShape, ...delegateStateShape, ...conversationBoardStateShape, ...(extraShape ?? {}) }) as never,
           createCheck,
           serverOwned: SESSION_BOARD_SERVER_OWNED,
           client: { expose: [WORK_PROJECT_STATE_KEY, TASK_TITLE_STATE_KEY] },
@@ -1069,16 +1038,14 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         },
         sessionFields
       );
-      return { ...session, [SESSION_REQUEST_END_HOOK]: workerRequestEnd } as never;
+      // Spend is the one request-end verdict (epic D3); the routine seed is a
+      // `requestFinished` fill among the kit's fills.
+      return { ...session, [SESSION_REQUEST_END_HOOK]: workerSpendHook, [SESSION_HOOK_FILLS]: hookFillsOf() } as never;
     },
-    resolveWorker,
+    resolveWorker: resolveWorkerSettlingRefusals,
     standardWorker: (id) => standard.get(id),
     standardWorkers: () => [...standard.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     workerFlows,
-    projectCoordinator: () =>
-      projectCoordinator === undefined
-        ? undefined
-        : { worker: projectCoordinator, flow: standardWorkerFlow(standard.get(projectCoordinator)!, AGENT_FLOW)! },
     configurationProblems,
     standardWorkerProblems
   };

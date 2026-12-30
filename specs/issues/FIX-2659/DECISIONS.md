@@ -103,9 +103,9 @@ flowchart TD
 
 - **`title`** on the worktree entry, written at provision from the task's title or the session's.
   FIX-2657 already names board-run entries readably; the owner already carries the task id.
-- **A `worktrees` capability** in the workspace package declares the resource and one context
+- **A `worktrees` mixin** in the workspace package declares the resource and one context
   line. Resources live on blocks (CLAUDE.md), so the coordinator needs a declaration, and a
-  capability is how one travels. Workforce adds it to the coordinator and desk workers when the
+  mixin is how one travels. Workforce adds it to the coordinator and desk workers when the
   roster has a coding worker.
 - **No tool yet** (Architect): the resource is `llmReadable`. If raw reads prove noisy in the
   lab, one read-only list is a measured follow-up.
@@ -147,5 +147,5 @@ flowchart TD
     copy in `manager.ts`.
   - Where it can, the card should derive "reused from" from the entry's `owner` and
     `attached[]`. `attachedTo` on the run record stays, as D3 locks in.
-  - The `worktrees` capability stays: CLAUDE.md prefers a capability over wiring the resource
+  - The `worktrees` mixin stays: CLAUDE.md prefers a mixin over wiring the resource
     and the context line by hand, and both the labs and Shift Manager take it.

@@ -1,5 +1,11 @@
 # Facts for From the community (K-18, catalog)
 
+> **Superseded in part (FIX-3172, 2026-12-12).** `directory` (on `defineKit` and as a kit factory's
+> argument), `KitFolder`, the claim pass and `readWorkforceFolder` are removed with no alias. A slot names
+> the files that fill it (`files`), and an app names its folders once, in `createFlowState({ folders })`;
+> a file no slot reads is an install-report line, not a refusal. Every fact below that cites them is
+> stale until this sheet is regenerated. Current: `docs/architecture/kits.md`.
+
 Every fact the page may state, with file and line. Sources are limited to what a fact sheet may cite: existing user docs, the exported surface and its doc comments, tests, `goals/`, one example. No spec is cited, and neither is `docs/objectives.md` or `docs/architecture/`, which are not on that list. Paths are from the repo root.
 
 Legend: **[page]** the page states it. **[ref]** belongs on a Reference page or on B-04; this page links, does not state it. **[gap]** nothing citable exists; the page must not assert it. **[reconcile]** a name that depends on a surface not yet settled; mark for cutover.
@@ -21,7 +27,7 @@ A community kit is not a type. The surface has no "community" distinction: it is
 - 1.2 `defineKit` is exported from `@flow-state-dev/core`, with `slot`. `ci:111-112`. The kit types are exported beside it: `KitDefinition`, `KitFactory`, `KitInstance`, `KitFolder`, `KitInstallation`, `KitInstallInput`, `KitWithheld`, `AnyKitFactory`. `ci:113-125`. **[page]** (the import path only)
 - 1.3 `defineKit` "returns its factory": the app "calls it with the kit's config and lists the result in `createFlowState({ kits })`, in any order." `dk:204-206`. So the thing a package exports is the factory, and the app calls it. **[page]**
 - 1.4 A kit's definition holds: `name`, an optional `config` schema, `requires`, `slots`, `contributes`, an optional `directory`, and `install`, which returns the flows the kit serves. `dk:116-153` (fields), `dk:6-9` (summary). Only `name` and `install` are required (`dk:118`, `dk:149`; a kit with only those is built at `dkt:41`). **[ref]** (B-04 and the Kits reference carry the table; the page needs only "defineKit")
-- 1.5 A kit "composes existing pieces: resources, views and capabilities ride on the flows the install returns." `dk:9-11`. **[page]** (one clause at most)
+- 1.5 A kit "composes existing pieces: resources, views and mixins ride on the flows the install returns." `dk:9-11`. **[page]** (one clause at most)
 - 1.6 A kit's definition "is safe to import anywhere"; only its folder reader, which a kit's server entry supplies, touches the file system. `dk:13-15`. **[ref]**
 - 1.7 The kit's `name` is "lowercase letters, digits and single hyphens, unique in an app". `dk:117`. At most 64 characters, and `_meta` is reserved (`packages/core/src/helpers/segment-name.ts:24-27`, `:21`). `defineKit` throws on a name that breaks the rule, and the name is "half of every slot key, joined with a `.`". `dk:219-226`, `dkt:24-27`. **[ref]** (a name rule belongs on B-04; the page may say a kit's name is unique in an app, fact 2.3)
 - 1.8 Where a kit lives in a package: the three kits that ship with the framework are exported from a package like any other. `workforce` from `@flow-state-dev/workforce/kit`, `harnesses` from `@flow-state-dev/harness-manager/kit`, `claudeCode` from the root of `@flow-state-dev/claude-code` (`cat` kit rows; `cc:72-74`; `packages/claude-code/src/sdk/index.ts:80`). No rule says a kit has to be exported at a given path. **[ref]**

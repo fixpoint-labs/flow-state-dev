@@ -342,7 +342,7 @@ describe("brand renderers", () => {
 
   it("does not throw when a <context> block probes an absent config.context key", async () => {
     // The context block renders under a lenient engine: probing a key that no
-    // capability contributed must skip cleanly, not throw under strictVariables.
+    // mixin contributed must skip cleanly, not throw under strictVariables.
     const pf = parsePromptFile(
       `<system>s</system>
 <context>{% if config.context.present %}<p>{{ config.context.present }}</p>{% endif %}{% if config.context.absent %}<a>{{ config.context.absent }}</a>{% endif %}</context>`

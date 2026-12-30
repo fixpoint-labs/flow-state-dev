@@ -79,7 +79,7 @@ The fence is the mapping. Only a shared project it names, by its organization an
 +       }],
 +     }),
     }),
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin],
   });
 ```
 

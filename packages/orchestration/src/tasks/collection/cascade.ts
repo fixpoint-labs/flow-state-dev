@@ -1,4 +1,3 @@
-// FIX-2080 D2.
 /**
  * The two cascades, and how a board pays one.
  *
@@ -30,7 +29,6 @@ import type { TaskEnding } from "./ending";
 /** The label a cascade's cancel carries, which pattern outputs read as `"skipped"`. */
 export const SKIPPED_LABEL = "skipped";
 
-// FIX-2080 D2.
 /**
  * A board's payer for the tasks a task filed: which endings owe
  * it, and how it pays. Declared on the board (`defineTaskCollection({
@@ -46,7 +44,7 @@ export interface TaskFiledCascade {
   readonly owes: (row: Task, ending: TaskEnding) => boolean;
   /**
    * Cancel the open tasks `row` filed by the time of the ending its debt is
-   * for (`cascadeEndedAt(row.cascadeOwed)`): a payment can come late, after
+   * for (`row.cascadeOwed.endedAt`): a payment can come late, after
    * the row's next attempt has filed tasks of its own. `true` once paid
    * (nothing left to cancel included); `false` leaves the cascade owed for a
    * later touch.
@@ -118,7 +116,7 @@ async function payCascade(writes: CascadeWrites, id: string): Promise<boolean> {
   const row = writes.get(id);
   const owed = row?.cascadeOwed;
   if (row === undefined || owed == null) return false;
-  if (row.status === "errored" || row.status === "cancelled") {
+  if (row.status === "failed" || row.status === "cancelled") {
     for (const dependent of openDependentsOf(writes.list(), row.id)) {
       await writes.cancelDependent(dependent.id, row);
     }
@@ -142,7 +140,6 @@ export async function payCascadeAfterWrite(writes: CascadeWrites, row: Task | un
   }
 }
 
-// FIX-2136.
 /**
  * A touch of the board, its second half: cancel every unstarted row (pending
  * or held) whose dependency has failed or been cancelled. An ending records
@@ -189,10 +186,10 @@ function deadDependencyOf<T extends Pick<Task, "deps" | "status" | "cascadeOwed"
   get: (id: string) => T | undefined,
   now: number
 ): T | undefined {
-  if (row.status !== "pending" && row.status !== "held") return undefined;
+  if (row.status !== "queued" && row.status !== "waiting") return undefined;
   for (const id of row.deps ?? []) {
     const dep = get(id);
-    if (dep === undefined || (dep.status !== "errored" && dep.status !== "cancelled")) continue;
+    if (dep === undefined || (dep.status !== "failed" && dep.status !== "cancelled")) continue;
     if (dep.cascadeOwed != null && dep.cascadeOwed.due > now) continue;
     return dep;
   }

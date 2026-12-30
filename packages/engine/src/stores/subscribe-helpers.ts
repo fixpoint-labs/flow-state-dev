@@ -6,6 +6,8 @@
  * terminal-event predicate and synthesizes the same liveness-timeout
  * sentinel.
  */
+import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
+import { sleep } from "@flow-state-dev/core/helpers";
 import type { RequestStreamEvent } from "@flow-state-dev/core/items";
 import type { RequestStatus, SubscribeToEventsOptions } from "./types";
 
@@ -13,14 +15,7 @@ const DEFAULT_LIVENESS_TIMEOUT_MS = 30_000;
 
 /** Whether a request status is past the in-flight phase. */
 export function isTerminalRequestStatus(status: RequestStatus | undefined): boolean {
-  return (
-    status === "completed" ||
-    status === "failed" ||
-    status === "incomplete" ||
-    status === "interrupted" ||
-    status === "aborted" ||
-    status === "suspended"
-  );
+  return status !== undefined && (ENDED_REQUEST_STATUSES.has(status) || status === "suspended");
 }
 
 /**
@@ -123,22 +118,6 @@ export async function isBatchStillAuthorized(
   }
 }
 
-/** Abort-aware sleep used by polling subscription loops. */
-export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 export type ReadEventsFn = (
   requestId: string,
   fromSequence?: number
@@ -170,7 +149,7 @@ export async function* pollEvents(
   let lastTickAt = Date.now();
 
   while (!options.signal?.aborted) {
-    await abortableSleep(pollIntervalMs, options.signal);
+    await sleep(pollIntervalMs, options.signal);
     if (options.signal?.aborted) return;
 
     const next = await readEvents(requestId, lastSeen);

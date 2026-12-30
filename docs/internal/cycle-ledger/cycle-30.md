@@ -237,7 +237,7 @@ as cleared by that spec. Every addition considered, by job:
 | `ScheduleDueEntry`, `ScheduleDueSource` in core (#4973) | walk a due index on a host |
 | The `interest` and `custom` screens, `refusedOnContent` (#4971) | decide whether an event reaches a subscriber |
 | `unmatched`, `forwards`, `inferredWork` (#4972) | forward an unheard event to a coordinator |
-| `listRoutines`, `saveRoutine`, `pauseRoutine`, `deleteRoutine`, `createRoutinesCapability`, `declaredRoutineKey`; `listSchedules` and `LIST_SCHEDULES_ACTION` removed (#4970) | see and stop what runs as you; write a standing instruction |
+| `listRoutines`, `saveRoutine`, `pauseRoutine`, `deleteRoutine`, `createRoutinesMixin`, `declaredRoutineKey`; `listSchedules` and `LIST_SCHEDULES_ACTION` removed (#4970) | see and stop what runs as you; write a standing instruction |
 | `publishEvent`, `internalServiceFlow`, declared topics, the seam's `InternalServiceRoute` (#5087) | bring an outside event to a session |
 | `fireOwnerRunThrough`, `routeServiceEvent`, `dispatchInternalAs` (#4687) | start an internal entry host-side as a principal |
 | `serviceSender`, `deliveryMessageId` (#4687) | send a message into a session |

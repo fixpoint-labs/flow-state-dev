@@ -26,13 +26,13 @@ const answers: RowAnswers = process.env.ROW_RESULT_ANSWERS
       hookFails: { refusal: "refused (hook fails)", error: "the hook failed" },
     };
 
-mkdirSync(".fsdev/data", { recursive: true });
+mkdirSync(".flow-state/data/app", { recursive: true });
 
 const flow = rowResultsFlow(answers)();
 
 export default createFlowState({
   flows: [flow],
-  stores: { default: { primary: sqliteStores({ filename: ".fsdev/data/row-results.db" }) } },
+  stores: { default: { primary: sqliteStores({ filename: ".flow-state/data/app/row-results.db" }) } },
   debugEndpointsEnabled: true,
   devtool: { userId: ROW_RESULTS_USER },
 } as never);

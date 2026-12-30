@@ -1,11 +1,11 @@
 /**
  * Internal: the tier resource a lifecycle block uses.
  *
- * `system()` hands every block the capability's own resources
- * (`_episodicResource` and siblings), so the blocks and the capability share
+ * `system()` hands every block the mixin's own resources
+ * (`_episodicResource` and siblings), so the blocks and the mixin share
  * one `defineResource()` reference. A block built without them falls back to
  * a fresh resource from its tier config, which must carry the tier's
- * `flowIsolation` or it keys somewhere the capability never writes.
+ * `flowIsolation` or it keys somewhere the mixin never writes.
  */
 import { createEpisodicMemoryResource } from '../episodic-memory'
 import { createSemanticMemoryResource } from '../semantic-memory'

@@ -19,6 +19,7 @@ import { generator } from "@flow-state-dev/core";
 import type {
   ItemVisibility,
   GeneratorSlot,
+  InstructionsSlot,
   ToolsSlot,
   UsesSlot,
 } from "@flow-state-dev/core";
@@ -29,10 +30,7 @@ import {
   type DebateState,
   type DebateContextSlot,
 } from "../schemas";
-
-export type ModeratorInstructions =
-  | string
-  | ((input: any, ctx: any) => string | Promise<string>);
+import { overallInstructions } from "../../shared/overall-instructions";
 
 export interface CreateModeratorOptions {
   name: string;
@@ -48,7 +46,7 @@ export interface CreateModeratorOptions {
   context?: GeneratorSlot<any, any>;
   uses?: UsesSlot;
   tools?: ToolsSlot;
-  instructions?: ModeratorInstructions;
+  instructions?: InstructionsSlot<any>;
   itemVisibility?: ItemVisibility;
 }
 
@@ -78,12 +76,7 @@ export function createModerator(opts: CreateModeratorOptions) {
     ...(opts.uses ? { uses: opts.uses } : {}),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     prompt: async (input, ctx) => {
-      const resolved = typeof opts.instructions === "function"
-        ? await opts.instructions(input, ctx)
-        : opts.instructions;
-      const instructionsBlock = resolved
-        ? `\n## Overall Instructions\n${resolved}\n`
-        : "";
+      const instructionsBlock = await overallInstructions(opts.instructions, input, ctx);
       const rosterBlock = opts.rosterNames.length > 0
         ? opts.rosterNames.map((n) => `- ${n}`).join("\n")
         : "(none)";

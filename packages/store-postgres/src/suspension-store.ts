@@ -24,12 +24,13 @@ import {
   type SuspensionRecord
 } from "@flow-state-dev/core/types";
 import type { SuspensionStore } from "@flow-state-dev/engine/host";
+import { parseJsonColumn } from "./pg-store";
 import type { QueryExecutor } from "./types";
 
 /** A JSONB value, parsed when the driver hands back text; absent when NULL. */
 function jsonValue<T>(value: unknown): T | undefined {
   if (value === null || value === undefined) return undefined;
-  return (typeof value === "string" ? JSON.parse(value) : value) as T;
+  return parseJsonColumn<T>(value);
 }
 
 /** A nullable text or number column as the projector takes it. */
@@ -66,8 +67,7 @@ export function createPostgresSuspensionStore(executor: QueryExecutor): Suspensi
       );
       const row = result.rows[0];
       if (row === undefined) return null;
-      const data = row.data;
-      return typeof data === "string" ? (JSON.parse(data) as SuspensionRecord) : (data as SuspensionRecord);
+      return parseJsonColumn<SuspensionRecord>(row.data);
     },
 
     async list(filter?: SuspensionFilter): Promise<SuspensionRecord[]> {
@@ -111,10 +111,7 @@ export function createPostgresSuspensionStore(executor: QueryExecutor): Suspensi
         params
       );
 
-      return result.rows.map((row) => {
-        const data = row.data;
-        return typeof data === "string" ? (JSON.parse(data) as SuspensionRecord) : (data as SuspensionRecord);
-      });
+      return result.rows.map((row) => parseJsonColumn<SuspensionRecord>(row.data));
     },
 
     async deleteForRequest(requestId: string): Promise<void> {

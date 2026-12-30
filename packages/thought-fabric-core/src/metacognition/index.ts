@@ -11,7 +11,6 @@ export {
   sycophancyScoreSchema,
   biasAnalyzerInputSchema,
   biasAnalyzerOutputSchema,
-  analyzerResultSchema,
   // Intermediate schemas (for custom pipeline composition)
   agreementDetectionOutputSchema,
   biasClassificationOutputSchema,
@@ -27,7 +26,6 @@ export type {
   SycophancyScore,
   BiasAnalyzerInput,
   BiasAnalyzerOutput,
-  AnalyzerResult,
   AgreementDetectionOutput,
   BiasClassificationOutput,
   BiasScoringOutput,

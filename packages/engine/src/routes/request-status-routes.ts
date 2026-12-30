@@ -15,6 +15,7 @@ import { ownsRecord } from "../context/record-owner";
 import { terminalAtMs } from "../stores/request-ended-at";
 import {
   callerReachesRequest,
+  unattributedRequestResponse,
   getBooleanFlag,
   jsonResponse,
   projectRequestResult,
@@ -56,9 +57,11 @@ export async function handleGetRequestStatus(
   const { requestId } = route;
 
   const record = await ctx.stores.request.get(requestId);
-  if (record === undefined || !(await callerReachesRequest(ctx.stores, record, ctx.tenantId, ctx.principal))) {
+  if (record === undefined || !callerReachesRequest(record, ctx.tenantId, ctx.principal)) {
     return unknownRequestResponse(requestId);
   }
+  const unattributed = unattributedRequestResponse(record);
+  if (unattributed !== undefined) return unattributed;
 
   // The addressed instance must own the record; a same-kind peer's request
   // is not found here, same as another flow's.

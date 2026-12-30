@@ -596,7 +596,7 @@ function dedupeClaims(requests) {
  * old names therefore reads its spent budget as zero and grants a fresh two rounds — silently
  * restarting the convergence budget, which is the unbounded-review failure the budget exists to
  * prevent. Dual-read rather than rename: the snake_case names are the established convention in the
- * documents a human writes, and BP-030 asks the reader to tolerate the shape already persisted.
+ * documents a human writes, and a coordinator may already have persisted the old shape.
  *
  * @param row    the carried record
  * @param camel  the name this script uses
@@ -608,7 +608,7 @@ function carriedCount(row, camel, snake) {
 }
 
 /**
- * The same dual-read for a carried BOOLEAN (BP-030).
+ * The same dual-read for a carried BOOLEAN.
  *
  * `spec_review_rounds` was dual-read while `spec_level_found` — the flag that AUTHORIZES the
  * conditional third round, and which the previous lifecycle instructions documented by that name —
@@ -649,7 +649,7 @@ function dependsOnOf(node) {
 function normalizeResolutions(row) {
   const raw = []
   for (const r of row.blockerResolutions || []) if (r && r.answer) raw.push({ for: r.for || null, answer: r.answer })
-  // BP-030: tolerate the single-slot shape a coordinator may already have persisted mid-epic.
+  // Tolerate the single-slot shape a coordinator may already have persisted mid-epic.
   if (row.blockerResolution) raw.push({ for: row.blockerResolutionFor || null, answer: row.blockerResolution })
   const seen = new Set()
   const out = []
@@ -808,7 +808,7 @@ function cursorUsable(row) {
  * Any reviewed head counts: Codex usage is limited, so a later push rides on the first review unless
  * the reporter asked for a follow-up, and then it reports not ready until that review returns.
  * Approved + green + mergeable is the reporter's judgment; this checks both shas are known. A missing
- * sha on either side is "not reviewed", never the reverse (BP-030), so an old-shape report withholds
+ * sha on either side is "not reviewed", never the reverse, so an old-shape report withholds
  * the gate instead of offering a PR no reviewer saw. Logged, so a withheld gate says why.
  */
 function reviewedAtHead(ready, headSha, reviewedHeadSha, what) {
@@ -3026,7 +3026,7 @@ const refreshed = [...rows, ...discovered].map((row) => {
     // so a scout omitting or nulling one was schema-valid and the spread destroyed it: an
     // AWAITING_SPEC_APPROVAL row would emit an approval gate with no PR to approve, and a PR_FEEDBACK
     // row would lose the handle its subscription and merge gate are derived from — with no action able
-    // to recover either, since nothing re-derives a PR number from scratch. BP-030: tolerate the old
+    // to recover either, since nothing re-derives a PR number from scratch. So tolerate the old
     // shape, and treat null as "did not observe" rather than "no longer exists". The cost is a closed
     // spec PR staying on the row until a worker replaces it, which is visible; the alternative was a
     // gate pointing at nothing, which is not.

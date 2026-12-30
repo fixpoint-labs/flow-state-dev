@@ -16,7 +16,7 @@ The action has to write the user's line with `userMessage`. The files go on that
 
 ```ts title="src/flows/support/blocks/assistant.ts"
 import { generator } from "@flow-state-dev/core";
-import { attachmentsCapability } from "@flow-state-dev/core/attachments";
+import { attachmentsMixin } from "@flow-state-dev/core/attachments";
 import { z } from "zod";
 
 export const assistant = generator({
@@ -26,7 +26,7 @@ export const assistant = generator({
   inputSchema: z.object({ message: z.string() }),
   history: true,
   user: (input) => input.message,
-  uses: [attachmentsCapability],
+  uses: [attachmentsMixin],
   itemVisibility: { client: true, history: true },
 });
 ```
@@ -48,14 +48,13 @@ import { help } from "./blocks/help";
 
 export default defineFlow({
   kind: "support",
-  requireUser: true,
   actions: {
     help: { block: help, userMessage: (input) => input.message },
   },
 })();
 ```
 
-The files ride beside the input, so `inputSchema` never sees them. `recordAttachments` and `attachmentsCapability` are optional, and steps 5 and 6 say what each adds.
+The files ride beside the input, so `inputSchema` never sees them. `recordAttachments` and `attachmentsMixin` are optional, and steps 5 and 6 say what each adds.
 
 ## 2. Upload, then send
 
@@ -125,7 +124,7 @@ With `history`, later turns carry earlier files too: counting back from the newe
 
 ## 5. Let the model read an earlier document
 
-`attachmentsCapability` in the generator's `uses` gives the model a `readAttachment` tool and a list of the session's newest documents. An earlier turn's document is named with its id instead of re-sent, and the model reads it when a question needs it, by id or by file name. It reads only this conversation's files. Images are not read this way and follow the step 4 rule. The capability reads the list `recordAttachments` keeps, so keep that step before the generator.
+`attachmentsMixin` in the generator's `uses` gives the model a `readAttachment` tool and a list of the session's newest documents. An earlier turn's document is named with its id instead of re-sent, and the model reads it when a question needs it, by id or by file name. It reads only this conversation's files. Images are not read this way and follow the step 4 rule. The mixin reads the list `recordAttachments` keeps, so keep that step before the generator.
 
 ## 6. List a session's files
 
@@ -161,7 +160,7 @@ A task filed from a message keeps its own copy of the message's files. Every run
 
 ## Where the files are kept
 
-Files are kept with the sessions: in `.fsdev/blobs/<profile>` under the working directory with SQLite or Postgres stores, in memory with memory stores. A database backup does not include them, so back that folder up too. To choose another folder, set the profile's `blobs` slot to `localBlobStores({ rootDir })` from `@flow-state-dev/engine`.
+Files are kept with the sessions: in `.flow-state/data/app/blobs/<profile>` under the working directory with SQLite or Postgres stores, in memory with memory stores. A database backup does not include them, so back that folder up too. To choose another folder, set the profile's `blobs` slot to `localBlobStores({ rootDir })` from `@flow-state-dev/engine`.
 
 On Vercel the local disk does not last between requests, so uploads are refused until the `blobs` slot names a hosted store. See [Stores](../reference/stores.md#declaring-stores).
 

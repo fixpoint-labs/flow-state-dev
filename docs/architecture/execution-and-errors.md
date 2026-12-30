@@ -7,14 +7,12 @@ The execution runtime orchestrates block dispatch, retry policies, rescue bounda
 The runtime is responsible for:
 
 1. Invoking blocks via `block.run(input, ctx)`
-2. Applying internal [execution seams](internal-execution-seams.md) at block dispatch boundaries
-3. Applying kind-specific lifecycle seams
-4. Maintaining block/step provenance
-5. Emitting stream items and events
-6. Applying retry policies
-7. Enforcing rescue boundaries
-8. Managing side chains and convergence
-9. Firing request lifecycle observers
+2. Maintaining block/step provenance
+3. Emitting stream items and events
+4. Applying retry policies
+5. Enforcing rescue boundaries
+6. Managing side chains and convergence
+7. Firing request lifecycle observers
 
 ## Block Dispatch
 
@@ -36,7 +34,7 @@ The framework calls `block.run(input, ctx)` which handles input/output validatio
 1. Run `validateChunk` (if present)
 2. Execute user-provided `execute` function
 3. Emit `block_trace` item (internal/devtools)
-4. Fire `onCompleted`/`onErrored` observers
+4. Raise `blockCompleted` / `blockErrored` with their fills (see [Hooks](./hooks.md))
 
 **Generator:**
 1. Assemble prompt/context/history/user messages
@@ -44,7 +42,7 @@ The framework calls `block.run(input, ctx)` which handles input/output validatio
 3. Run the tool loop until `outputSchema` is satisfied (or repair fails). **Who drives the loop depends on the model (FIX-814):** when the resolved `GeneratorModel` implements the optional single-step methods (`generateStep` for the non-streaming path, `streamStep` for streaming), **FSD owns the multi-step loop** — one provider model call per step, framework tools passed *without* `execute` so the framework runs them itself (concurrently for same-step calls, via the same executor/cache/retry/`tool_output` path as before), one assistant message per step (raw provider response messages when the adapter surfaces them, so reasoning/thinking parts round-trip; constructed from the step's tool calls otherwise) plus one tool-result message per call appended between steps, per-step usage summed into the block aggregate. Each path is chosen on its own: a streaming turn gets the owned loop only through `streamStep`, and a non-streaming turn only through `generateStep`. How text from different steps is combined differs by path, output kind and resume; blocks.md → Output Behavior → "Text across steps" states it for each. Models *without* the step methods (hand-rolled test mocks, older custom adapters, and `createFallbackModel` groups none of whose candidates has them) keep the legacy SDK-driven multi-step path unchanged (`generate({ maxSteps })`). The built-in AI-SDK adapter is step-capable, so a generator on a single concrete model gets the FSD-owned loop. Loop ownership is the substrate for in-loop suspension (a tool's `ctx.suspend()` reaching the framework instead of being swallowed by the SDK) — suspension support itself lands separately and requires a step-capable model.
 4. Emit items: reasoning, message (streaming), tool_output per tool invocation, and the block_trace lifecycle (added → updated → done)
 5. Return parsed `outputSchema` output
-6. Fire `onCompleted(output, ctx, meta)` / `onErrored(error, ctx)` observers — `meta` carries `{ model: ModelIdentity }` for generators
+6. Raise `blockCompleted` (the output) / `blockErrored` (the error) with their fills
 
 **Sequencer:**
 1. Execute DSL steps in order
@@ -82,10 +80,10 @@ type FlowError = Error & {
 | `ValidationError` | No | Schema validation failure |
 | `NetworkError` | Yes | Network connectivity issues |
 | `TimeoutError` | Yes | Operation exceeded timeout |
-| `RateLimitError` | Yes | Provider rate limit hit |
+| `RateLimitError` | Yes | Provider rate limit hit. An account out of budget isn't one, though its status is 429 too: it stays a plain `execution_error`, not retryable |
 | `ModelError` | Yes | Model provider error |
-| `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it |
-| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure) |
+| `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it. Core's: the generator raises it at the model call (`firstModelCall` says whether a step or tool had run), so a flow can `.rescue` it by class; `historySummary`'s `answering` compacts and answers once more. The engine's classifier reports the same class for a raw provider error |
+| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure, no connection, a connection lost mid-answer) |
 | `ToolExecutionError` | Varies | Tool block execution failure |
 | `AmbiguousBlockNameError` | No | Block name resolution conflict |
 | `ConcurrentModificationError` | Yes | Version-checked write lost a race — either CAS driver (`runWithCAS` for scope state, `runResourceCAS` for resource state) exhausted its retry budget, or a version-checked resource `delete` conflicted, which is terminal on the first conflict (`attempts: 1`, no internal retry loop — a fact about the loop, not a claim about what a caller's own retry policy can do) |
@@ -118,6 +116,25 @@ type RetryPolicy = {
 **Defaults:**
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
+
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. That holds for a tool the AI SDK or the provider runs too, read off the items the run emitted. Two things do run again: a tool the provider ran in a generator that shows no items, which leaves nothing to read, and work a step does outside a tool. `ctx.runOnce` guards the second.
+
+### Moving to the next account or model
+
+A list of models (an array, an intent, or the routes and `backupModels` of a resolver with ordered routing) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
+
+| The failure | What happens |
+|---|---|
+| Out of budget (each provider's own codes), a rejected key, no reply (except an evaluator past its `timeout`, below), a package that won't load | The next entry at once. The account rests 5 minutes |
+| The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
+| 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
+| Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
+
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
+
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+
+`allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
 
 ## Rescue Boundaries
 
@@ -179,7 +196,7 @@ pipeline
 - `.sideChain(block)` — queues side-chain execution, non-aborting by default
 - `.waitForSideChain({ failOnError: false })` — waits for work, failures are non-terminal
 - `.waitForSideChain({ failOnError: true })` — promotes any side-chain failure to terminal request error
-- Work failures are logged and the failed `block_trace` reaches the DevTool's trace channel; `onStepErrored` observers still fire
+- Work failures are logged and the failed `block_trace` reaches the DevTool's trace channel
 
 ### Work queue signal lifecycle
 
@@ -251,6 +268,27 @@ Wiring details:
 - The catch paths patch the record *before* publishing the terminal status event, matching the success path. A client closes its stream on that event and re-reads the record, so publishing first can permanently cache `in_progress`.
 - An abort accepted during the drain overrides a `failed`/`interrupted` branch already chosen: the terminal branch is selected before a wait that now lasts as long as the background work, and `/abort` keeps being accepted for all of it because the record is still `in_progress`.
 
+### Tool limits abort the attempt (FIX-3432)
+
+A tool's `timeoutMs` (the tool's own, else `tools.defaults.timeoutMs`) stops the tool, not only the wait for it. Each attempt runs in its own execution scope, with its own signal:
+
+```
+runAttempts                     ← retry loop, outside any attempt's scope;
+                                  waits on the call-level ctx.signal
+  runAttempt(i)
+    withDeadline(run, { signal: ctx.signal, timeoutMs, label: 'tool "<name>"' })
+      attemptSignal = AbortSignal.any([ctx.signal, deadline])
+      _withExecutionScope(parent, execute, attemptSignal)   ← signalOverride only
+        instance id ends with the attempt index
+        _requestSideChainSignal inherited unchanged
+```
+
+- At the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (`1s`, `1.5s`, `60s`, `5m`). The error is named `TimeoutError`, so it is retryable and not abort-like; a person's stop still rejects with its own reason, abort-like, and starts no retry.
+- A retry starts only after the attempt before it was aborted. A result that arrives after its attempt timed out is dropped; it never answers the call.
+- A `.sideChain()` the tool started keeps `_requestSideChainSignal`, so a tool limit does not abort background work. Only an explicit cancellation of the request does.
+- `withDeadline` (`core/helpers/with-timeout.ts`) is the one helper: it joins the caller's signal with the deadline, races work that ignores its signal, and clears its timer and listener on every path. `false`, `undefined`, `Infinity` or `<= 0` sets no deadline and passes the signal through. `onTimeout` lets a caller throw its own error type. `withTimeout` stays for a wait that has nothing to abort.
+- Tools that talk to the outside set their own limit inside the tool, and the shorter of the two fires first: MCP tool calls (60s, per server `timeoutMs`; the connect and listing are bounded by the same value, and a server that misses it is marked errored while the others' tools are kept), `fetch` (30s) and `search` (60s). Each passes the signal to its HTTP call, so a stop or a limit cancels the request on the wire.
+
 ## Generator Repair
 
 When generator output doesn't match `outputSchema`, the repair system handles it:
@@ -292,46 +330,47 @@ The full request execution sequence:
 4. Require user context
 5. Create request scope
 6. Emit user message item (if userMessage defined)
-7. Fire request.onStarted
+7. Run the requestStarted fills
+   └─ Throws: it runs inside step 8's try, so it ends through the failure
+      path below, as an execution error does (failed, aborted for a stop
+      accepted meanwhile, or interrupted), and the run then rejects with
+      the error. Never left in_progress (FIX-2849). A replay continuation
+      is left for the stale sweep to re-drive, unless the start was
+      refused for good (`terminal-refusal.ts`) or it was stopped.
 8. Execute action root block, then wait for its .sideChain() work
    ├─ Suspended (ctx.suspend()): persist status suspended, emit it, run the
    │   request-end hooks (told the suspension's reason), return. Steps below
    │   do not run; the request resumes under the same id.
    ├─ Success path:
-   │   ├─ Fire action.onCompleted
-   │   ├─ Fire request.onCompleted
-   │   ├─ Wait for .sideChain() work those hooks queued
    │   ├─ Persist the terminal record, emit the terminal stream status
    │   ├─ Apply session retention (completed and interrupted requests)
-   │   └─ Fire request.onFinished
+   │   └─ Run the requestFinished fills (a failure is reported, never fails the request)
    └─ Error path:
        ├─ Persist the terminal record, emit the terminal stream status
-       ├─ Fire action.onErrored
-       ├─ Fire request.onErrored
-       └─ Fire request.onFinished
+       ├─ Run the entry's actionErrored fills (a failure is reported)
+       └─ Run the requestFinished fills (a failure is reported)
 9. Wait for .sideChain() work the terminal hooks queued, run the request-end
    hooks, then stamp the record's finalizedAtMs (its last write) and leave
    the active registry
 ```
 
 **Guarantees** (for a request that finishes; see the suspended note below):
-- `onCompleted` fires only on terminal success
-- `onErrored` fires only on terminal failure
-- `onFinished` fires on every finished request, after the terminal record is persisted and the terminal stream status is emitted
-- `finalizedAtMs` is written only after `onFinished` and any `.sideChain()` work it queued have settled; session retention frees a request's id only after that
-- A run that calls `ctx.suspend()` ends as `suspended` instead: it fires no `onCompleted`, `onErrored` or `onFinished`, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
-- Request-end hooks (`onRequestEnded` from `@flow-state-dev/core/types`) run once per request end, after the last drain of step 9, on every terminal path and on a suspension, told the status (and a suspension's reason). Framework-facing, not a flow-author hook: a package registers one from a block (the task board's claim gate settles a dispatched task there, or records what it waits on). A hook's rejection is logged and changes nothing about the request. A hook that returns `{ fail: Error }` on a request that completed has the request recorded `failed` with that error, so work a package couldn't record never reads as success. A throw in `onFinished` cannot skip one. Disposing the router waits for requests still owed their hooks, within `shutdownDrainMs`
-- Request-end hooks are also handed the request's background failures (`RequestEnding.backgroundFailures`, FIX-2088): every `.sideChain()` failure the request's pool kept across all its drains (the request's, those of work `onCompleted`/`onFinished`/`onErrored` queued, and a default `.waitForSideChain()`'s; a `failOnError` throw is the sequencer's and is not kept), each as `{ step, message }`. Absent when none failed. Never handed on when the request's cancel fired (`abortController`, the explicit abort; a transport disconnect is not a cancel), and never at a suspension (the resume reruns the step; its outcome is the one handed on). The engine only hands them on; the claim gate is the reader, and fails a task's attempt on any. Request status is unchanged: background work still never drives it.
-- `onStepErrored` fires for non-terminal step/side-chain failures (visibility hook)
-- A setup failure after the request has been accepted (`onRegistered`) settles a **fresh** request as `failed` with an `error` item. The HTTP 202 path awaits acceptance, not `finished`; leaving the row `in_progress` (or never writing one) is a silent hang. The failed record is written before `request.failed` is published, and the write leaves a row this run does not own untouched. Replay continuations still stay `suspended` / `interrupted` so they remain re-attemptable. Request observers (`onErrored` / `onFinished`) do not run on this path — there is no execution context yet.
+- `actionErrored` runs only on terminal failure
+- `requestFinished` runs on every finished request, after the terminal record is persisted and the terminal stream status is emitted
+- Once the action's block has returned, no fill fails the request: an `actionErrored` or `requestFinished` fill that throws writes one `warn` on the request's logger, and the next fill runs. Only a `requestStarted` fill can fail the request
+- `finalizedAtMs` is written only after the `requestFinished` fills and any `.sideChain()` work they queued have settled; session retention frees a request's id only after that
+- A run that calls `ctx.suspend()` ends as `suspended` instead: it runs no `actionErrored` or `requestFinished` fill, drains no terminal-hook work and writes no `finalizedAtMs`, because the id stays resumable. Session retention evicts only completed and interrupted requests, and never one parked on a gate that drives it again (pending, or resolved and owed a re-drive), so it keeps a suspended one.
+- Request-end hooks (`onRequestEnded` from `@flow-state-dev/core/types`) run once per request end, after the last drain of step 9, on every terminal path and on a suspension, told the status (and a suspension's reason). Framework-facing, not a flow-author hook: a package registers one from a block (the task board's claim gate settles a dispatched task there, or records what it waits on). A hook's rejection is logged and changes nothing about the request. A hook that returns `{ fail: Error }` on a request that completed has the request recorded `failed` with that error, so work a package couldn't record never reads as success. A `requestFinished` fill that throws cannot skip one. Disposing the router waits for requests still owed their hooks, within `shutdownDrainMs`
+- Request-end hooks are also handed the request's background failures (`RequestEnding.backgroundFailures`, FIX-2088): every `.sideChain()` failure the request's pool kept across all its drains (the request's, those of work an `actionErrored` or `requestFinished` fill queued, and a default `.waitForSideChain()`'s; a `failOnError` throw is the sequencer's and is not kept), each as `{ step, message }`. Absent when none failed. Never handed on when the request's cancel fired (`abortController`, the explicit abort; a transport disconnect is not a cancel), and never at a suspension (the resume reruns the step; its outcome is the one handed on). The engine only hands them on; the claim gate is the reader, and fails a task's attempt on any. Request status is unchanged: background work still never drives it.
+- A setup failure after the request has been accepted (`onRegistered`) settles a **fresh** request as `failed` with an `error` item. The HTTP 202 path awaits acceptance, not `finished`; leaving the row `in_progress` (or never writing one) is a silent hang. The failed record is written before `request.failed` is published, and the write leaves a row this run does not own untouched. Replay continuations still stay `suspended` / `interrupted` so they remain re-attemptable. Request lifecycle fills (`actionErrored` / `requestFinished`) do not run on this path — there is no execution context yet.
 
 ## Error-to-Item Mapping
 
 | Error Type | Stream Result |
 |------------|---------------|
 | Terminal request error | `error` item + `request.failed` |
-| Recoverable step error | failed `block_trace` (trace channel) + `onStepErrored` observer |
-| Work queue failure | failed `block_trace` (trace channel) + `onStepErrored` observer |
+| Recoverable step error | failed `block_trace` (trace channel) |
+| Work queue failure | failed `block_trace` (trace channel) |
 
 ## Error Capture Sink
 
@@ -339,7 +378,7 @@ The full request execution sequence:
 
 ## The request-host seam
 
-A capability's helper functions are typed against the `BlockContext` that `@flow-state-dev/core` declares, and `core` must not depend on `engine`. Some facilities only the runtime can provide: starting a child request, settling a durable task owned by another session, asking whether dispatched work is still running. Without a declared seam, reaching them means casting the context to a shape TypeScript says it does not have, and nothing warns when that shape stops being true.
+A mixin's helper functions are typed against the `BlockContext` that `@flow-state-dev/core` declares, and `core` must not depend on `engine`. Some facilities only the runtime can provide: starting a child request, settling a durable task owned by another session, asking whether dispatched work is still running. Without a declared seam, reaching them means casting the context to a shape TypeScript says it does not have, and nothing warns when that shape stops being true.
 
 `core` declares the interface (`RequestHost`, on the optional `BlockContext.requestHost` member) and `engine` implements it, so the package graph stays one-way. Read it with `requireRequestHost(ctx)`, which throws by name when absent rather than failing as `undefined is not a function`.
 
@@ -350,7 +389,7 @@ Two rules make the seam safe, and both are structural rather than validated:
 
 Adoption validates the stored record's full identity — flow kind, principal, tenant, org, parent session — before reusing it. The derivation alone is not sufficient, because the seam is not the only writer: the public session-create route lets a caller choose a session id, so a record can be pre-created at the deterministic child key, and `createExecutionContext` validates user/tenant/org bindings but neither flow kind nor parent session. A mismatch is a named refusal, never a silent create.
 
-The member is optional in the *type* so a hand-built test context still type-checks. It is not optional in *deployment*: a process that executes requests without one is a construction failure, `process-only` included — that mode constructs no runner today, so a deployment whose capabilities dispatch must supply the start operation there explicitly.
+The member is optional in the *type* so a hand-built test context still type-checks. It is not optional in *deployment*: a process that executes requests without one is a construction failure, `process-only` included — that mode constructs no runner today, so a deployment whose mixins dispatch must supply the start operation there explicitly.
 
 ### The liveness enablement gate
 
@@ -457,7 +496,8 @@ Completed blocks are not re-executed. The runtime replays each one's recorded `b
 
 - **Answered** through the answer route (`POST /:flowKind/requests/:requestId/answer`, `routes/answer-routes.ts`). Unlike resume, it is open to every source, `task` included, because the caller sends only where the stop is and the answer. It runs resume's ownership checks (`ownsRecord`, `callerReachesRequest`) on the stop's request before it reads the stop, answers a stop that isn't the caller's, or isn't a user's, as a missing one, checks the answer against the stop's `allow` and `resumeSchema`, and records the signed-in caller as `resolvedBy`.
 - **Its deadline**: the call's `deadline`, else the host's `userDeadlineMs` (`RequestHost.userDeadlineMs`), else none; a raw `ctx.suspend` keeps its own `timeoutMs`. The sweeper expires it and re-drives the request: an approval reads as a no, a review or an input throws `SuspensionTimeoutError`. A stop with no deadline is never expired.
-- **Cancelled** (`durability/cancel-user-suspension.ts`, behind `RequestHost.resumeWait({ suspension, outcome: { cancelled: true }, first?, taskCancelled? })`): the stop resolves `cancelled` and the request continues with a `reject` whose resolution is read from the stop. `suspendForUser` returns `{ cancelled: true }`. When the cancel carries `taskCancelled: true` (recorded on the stop's resume data, so a re-drive keeps it), any later wait for a user in that continuation resolves `cancelled` at once without a stop; without it only that one stop ends, and the next wait suspends as usual. The caller must be the stop's principal (user, tenant, organization); `first` runs under the lease before the stop resolves. A `cancelled` stop whose request never continued is owed a re-drive, like a `stopped` one.
+- **Skipped**: an `input` asked with `optional: true` also allows `skip`, so its card shows Skip, and `suspendForUser` returns `{ cancelled: false, skipped: true }`. `askUser`'s questions outside a task are asked this way (FIX-3459).
+- **Cancelled** (`durability/cancel-user-suspension.ts`, behind `RequestHost.resumeWait({ suspension, outcome: { cancelled: true }, first?, taskCancelled? })`): the stop resolves `cancelled` and the request continues with a `reject` whose resolution is read from the stop. `suspendForUser` returns `{ cancelled: true }`. When the cancel carries `taskCancelled: true` (recorded on the stop's resume data, so a re-drive keeps it), any later wait for a user in that continuation resolves `cancelled` at once without a stop; without it only that one stop ends, and the next wait suspends as usual. The caller must be the stop's principal (user, tenant, organization); `first` runs under the lease before the stop resolves. Workforce's `cancelQuestion` cancels one this way, for a question of the running session only, on a turn the user's own message started (`conversation-board/question-withdrawal.ts`). A `cancelled` stop whose request never continued is owed a re-drive, like a `stopped` one.
 - **Stopped.** A run with the `task` source parked on a user's stop is not aborted before anything runs: it continues with the stop resolved `stopped` and no abort recorded, so the board's claim gate, ahead of the stop, can cancel the task (`requestResumeOf(ctx)` tells it how the request resumed), and `ctx.suspend()` then records the stop on the request and throws its abort at the stop itself (`stopsAtItsGate`). Any other parked request is stopped as before.
 
 ### Background work under replay (locked contract)
@@ -482,9 +522,10 @@ It runs on a self-re-arming timer (`setTimeout` + `unref`, an `inFlight` guard, 
 
 Each tick takes a single-holder sentinel lease (reusing `LeaseStore`) so co-located hosts serialize, then:
 
-- enforces suspension expiry: `pending` past `expiresAt` → `expired` (resolved by `durability-sweeper`), written under the request's lease after re-reading the gate there (`expireUnderLease`, which the resume route's own expiry write shares), so a resume that resolved it first is never overwritten; a wait gate whose deadline is its expiry (parked before FIX-2082) is instead resumed with `wait_timed_out`, since nothing else may resume it. A current wait gate's deadline is a wake: when it falls due the sweep resumes the wait with the work still running, cancelling nothing (`resumeDueWaits`);
+- enforces suspension expiry: `pending` past `expiresAt` → `expired` (resolved by `durability-sweeper`), written under the request's lease after re-reading the gate there (`expireUnderLease`, which the resume route's own expiry write shares), so a resume that resolved it first is never overwritten. A wait gate has no expiry: its deadline is a wake, and when it falls due the sweep resumes the wait with the work still running, cancelling nothing (`resumeDueWaits`);
 - re-drives each parked (`suspended` or `interrupted`) request whose last gate on its log is resolved: a wait's answer, ending or stop continues the turn with the recorded outcome, a stopped approval ends it `aborted`, a person's resolution of any other gate (`approved`, `rejected`, `submitted`, `skipped`) continues it with that action and its recorded `resumeData`, all under the request's lease. A setup failure of that continuation (before its handle is returned) releases the lease and leaves the gate resolved for the next sweep (`continueUnderLease`); only a live resume's setup failure reopens the person's gate to `pending`, so they can answer again (`resumeUnderLease`). **Waiting for the turn on the session's concurrency key is not setup** (FIX-2062): it runs after the handle is returned, inside `finished`, so the resolution is already accepted. A live resume or a re-drive whose wait fails (the `queue` budget runs out, or the backend fails) releases only its own lease (the `leaseId` its caller passed to `host.continueRequest`, never one another process took after it lapsed), keeps the gate resolved, and stays parked; the next sweep re-drives it. An **expired approval** (a non-wait gate whose `allow` includes `reject`) is re-driven too, in the same tick that expired it: the turn continues with a `reject` resume that names the expiry itself (`ResumeContext.resolution: "expired"`, honoured only with `reject`; never read back from the gate, whose status an expiry write could race), and `ctx.suspend()` throws `SuspensionRejectedError` with `expired: true`. A gated tool call turns that into a completed denial result telling the model the approval is no longer valid, so the tool never runs and the model carries on. The `suspension_resume` item records `expired`, and the replay log reads it back as a rejection. The `expired` record is the obligation: a crash before the continuation runs is finished by the next sweep, and a setup failure leaves it `expired` rather than reopening it. A stop recorded on the turn still wins: its first abort poll ends it `aborted`. A gate that allows no `reject` is only marked `expired`, unless it waits for a user (`isUserSuspension`, FIX-2129): a review's or an input's is re-driven the same way, and `ctx.suspend()` throws `SuspensionTimeoutError` into its block;
 - carries a stop recorded on a parked request (`abortRequested`, accepted while the turn was being written parked) onto its gate, as a stop of a parked turn does;
+- fires every other due wake (FIX-2078 D1): moved one `WAKE_RETRY_MS` (30 s) out, then its internal entry dispatched in its session as its owner (`fireWakeThrough`), so a fire or a pass that dies leaves it to fire again; only a pass in that session clears it. A run refused at its start for good (an error whose `code`, or its `cause`'s, is `worker-turn-refused`: Workforce's turn on a session whose worker was fired or can no longer run there) clears the wake it fired, at the version the fire read, and logs once: that session refuses every run, so its pass never runs (FIX-2849). A debt owed since the fire keeps its wake, and so does one whose fire began inside its fence (`landBy`), however late its run ends: it fires once more past the fence, so a writer landing its debt late keeps a wake. Workforce's refused turn runs its board's repairs before it throws: notices are settled undeliverable, every other debt is paid by `payBoardDebts`, and messages by the pass's message step. Whether the wake stays is what those payers answer (`payBoardDebts`' next due time, with `leases: false`: a claimed row's lease end holds no wake). With a next due time, the wake is kept to it and the turn throws an ordinary error instead (`conversation-board/refused-session.ts`). Any other failure is retried;
 - continues a request that died owing a park (FIX-2269, `durability/park-owed.ts`). A wait that starts its own work before it parks owes the park first, through `RequestWaits.owingPark(work)`. Today only Workforce's call does: its message id is kept under `runOnce` before the send, and the recipient takes the message once. The dispatcher doesn't owe a park yet, because a replay could start a second child (FIX-2322). The owe is an engine-owned wake (`parkOwed:<requestId>`) on the request's session, due one stale threshold out. It is cleared when the wrapped work returns or throws anything but a `SuspensionError`, once the suspension item of a park is flushed to the log, or when the request is stopped. Waits in one request that owe at the same time share the wake: the last one to settle clears it, and none clears it once one has parked. When the wake falls due, a request still `interrupted` is continued under its lease, exactly as `/continue` does, after re-reading the owe under that lease. Its replay finds the work it already started (`runOnce`) and parks on it. A request still running moves the wake on, and one that parked or ended clears it. A request still owing its park 10 minutes after the first owe (`PARK_OWED_GIVE_UP_MS`, measured from the wake's age, not a count of tries) is left `interrupted`, so a crash loop can't spin the sweep. A stop takes the same lease to let the owe go, so a stop and a continuation never both land: a stop that finds the lease held answers `already-resolved`. History, retention and `waits.ended` read an owed request as parked (`parkedInterruptedIds` reads the owe before any logged gate). The wrapped work must be safe to repeat up to the park, because `runOnce` records only after its function returns;
 - with a retention policy only: prunes resolved suspensions and expired leases past their windows, and prunes orphaned checkpoints.
 

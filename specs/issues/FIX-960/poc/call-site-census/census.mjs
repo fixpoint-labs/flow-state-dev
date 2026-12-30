@@ -73,7 +73,7 @@ function mask(src) {
 }
 
 const COLLECTION_CALLEES = new Set(["getOrCreateTaskCollection"]);
-const BOARD_CALLEES = new Set(["createTaskBoardCapability", "buildTaskBoardAccessor"]);
+const BOARD_CALLEES = new Set(["createTaskBoardMixin", "buildTaskBoardAccessor"]);
 const COLLECTION_TYPES = /GetOrCreateTaskCollectionOptions|SequencerBackingSpec|RequestBackingSpec|StateBackingSpec/;
 const BOARD_TYPES = /TaskBoard\w*(Spec|Options)/;
 

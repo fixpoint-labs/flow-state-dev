@@ -108,7 +108,7 @@ A machine caller with no end user returns `{ orgId }` and lets `defaultUserId` n
 | `defaultUserId` | `string` | none | Used when the resolver returns no `userId` |
 | `requireUser` | `boolean` | `true` | See [`requireUser` and `defaultUserId`](#requireuser-and-defaultuserid) |
 
-`defineFlow` also takes `requireUser` at the top level. The first one set wins, in this order: the instance's `authentication.requireUser`, the definition's `authentication.requireUser`, the instance's top-level `requireUser`, the definition's top-level `requireUser`, then `true`. So an instance's top-level `requireUser` loses to the definition's `authentication.requireUser`.
+Set the user requirement with `authentication.requireUser`. A `requireUser` at the top level of a flow, on the definition or on an instance, is refused when the flow is built: `Flow "support" sets top-level "requireUser", which is not a flow option. Set "authentication: { requireUser }" instead, or leave it out: a flow requires a user by default.`
 
 A flow definition used as several instances can override `authentication` per instance. The merge is per field: an instance's `resolvePrincipal`, `defaultUserId` and `authentication.requireUser` each win over the definition's, and a field the instance leaves unset falls through to the definition.
 
@@ -125,6 +125,28 @@ For one request:
 7. The principal is stamped on the request and the run continues.
 
 `requireUser` and `defaultUserId` are the picked flow's own.
+
+### The principal a run carries
+
+Code that hosts a transport calls `host.resolvePrincipal(context)`, which runs the steps above and resolves a `Principal`. The type is exported from `@flow-state-dev/engine/host`.
+
+| Field | Meaning |
+| --- | --- |
+| `userId`, `orgId` | The user and organization the resolver settled on |
+| `tenantId` | The tenant, when the request named one |
+| `resolvedBy` | The identity of the resolver that answered. Absent on a principal no resolver produced, such as the user a schedule names |
+
+A principal is set once, where the request comes in. A dispatch into another session carries it unchanged. So do a sub-flow, a turn that a write started in another session, a scheduled run and a webhook's run. A retried request runs under the `resolvedBy` of the original.
+
+A principal does not say whether a user or a machine is behind it. Access is checked against the owner: the user, organization and tenant together.
+
+What a block reaches when it names another session with [`ctx.resources.at`](./resources.md#which-sessions-a-block-reaches) also depends on:
+
+| Fact about the run | Effect |
+| --- | --- |
+| Its `resolvedBy` | A session in a flow with its own `authentication.resolvePrincipal` is reached only by a principal that resolver produced. A scheduled run that names its own user has no `resolvedBy`, so it reaches that user's sessions only in flows without a resolver of their own |
+| It was started by a webhook delivery | The server marks the turn the delivery starts and every run dispatched from it, and a marked run reaches no session but its own. The mark is the server's: a caller cannot set or clear it. It follows dispatches only, so a later turn started by a write the marked run made is not marked |
+| The flow instance is pinned to an owner | A principal outside the pin does not reach its sessions |
 
 ### Which resolver wins when two apply?
 
@@ -166,7 +188,8 @@ Every request runs in an organization. A session, a request, a dispatched child 
 
 - The organization never comes from the request body, a query, a header or metadata. With a resolver, a posted `orgId` is ignored on session create, and the new session is bound to the authenticated organization.
 - `DEFAULT_ORG_ID` is a development default, not a security boundary. A configured resolver cannot return it.
-- A stored session or request with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
+- A stored session with no organization answers an authenticated caller `409 migration-required`. A caller the resolver could not identify gets the ordinary `401`, and listings omit the record. [Persistence](../concepts/persistence.md) covers the migration.
+- A stored request record with no organization answers its own user, in the same tenant, `409 migration-required` from every request route (status, stream, abort, retry, continue, resume, answer) and from an action call that reuses its id. Anyone else gets the answer for an id nobody used, and listings leave the record out.
 
 ## What is checked when a session id is sent?
 
@@ -190,7 +213,8 @@ Routes that name something other than a session:
 
 | Route | What is checked | Answer on failure |
 | --- | --- | --- |
-| Request routes: status, stream, retry, continue, resume, answer, abort | The request's user and organization are the principal's | `404`, as for an id nobody used. A request stream resumed from a cursor (`starting_after`, `Last-Event-ID`) answers an empty `200` |
+| Request routes: status, stream, retry, continue, resume, answer, abort | The request's user, organization and tenant are each exactly the principal's. A record with no tenant matches only a request with no tenant | `404`, as for an id nobody used. A request stream resumed from a cursor (`starting_after`, `Last-Event-ID`) answers an empty `200` |
+| A session a [view](./views.md#reading-other-sessions-from-a-view) or a block reads by id | The same exact match on user, organization and tenant | The read fails as for an id no session has |
 | A stored file | The session that owns it is checked | `404` naming nothing, for another user's, another organization's or an unowned file |
 | `/users/:userId/...` | The path's user is the caller | `403 { error: "Caller is not the owner of the requested resource" }` |
 | Debug resource routes | As a session read | `404 { error: "session_not_found" }` for a missing or hidden session |
@@ -201,6 +225,10 @@ Creating a session with an id that is taken answers `409`.
 The id does not decide who owns a request. A client may choose its own `requestId`. If another principal already holds it, the caller gets a new request of their own, with the new id in the `x-request-id` response header and the `202` body, and the first user's request is untouched. Sending the id again reaches the caller's own.
 
 An action call, `POST .../actions/:name`, is checked before the route answers `202` and before anything is written: a session that another user or another organization owns answers `404 Unknown session "s1"`, writes nothing, and uses the same words as an unused id. See [The session consistency check](#the-session-consistency-check).
+
+### Reserved session ids
+
+Session ids that start with `fsd-internal.` are reserved to the server's own runs. `POST /api/flows/:flowId/sessions` naming one, and an action call sent to one, answer `400 { error: "reserved-session-id" }`, for every caller. The session's owner can list and read it. The prefixes `fsd-write.` and `fsd-schedule.` get the same answer. [Schedules](./schedules.md) covers the second.
 
 ### Which flow governs a record
 
@@ -213,6 +241,7 @@ The resolver is not given the body on management routes (`metadata` is `{}`).
 | Route | What the caller gets |
 | --- | --- |
 | `GET /api/flows/sessions` | Only the caller's sessions. A `userId` query parameter is ignored: asking for another user's id returns the caller's own sessions |
+| `GET /api/flows/active-requests` | Only requests whose user, organization and tenant are each exactly the caller's. A request record with no organization is left out for every caller |
 | `GET /api/flows/sessions` and `GET /api/flows/active-requests`, for a flow with its own resolver | Rows go only to the caller that flow's resolver names as the row's owner. A caller that resolver refuses gets no error and none of that flow's rows |
 | The same, in a mixed app with no `createFlowState` resolver | The open flows' rows stay. The authenticated flow's rows are withheld from an anonymous caller. The route answers `200` |
 | With a `createFlowState` resolver that refuses the caller | `401` for the listing, whatever the flows' own resolvers would say |
@@ -375,7 +404,7 @@ A resolver can accept the bearer secret for scheduled calls only by branching on
 | What the mint checks | Detail |
 | --- | --- |
 | Mint | `POST /users/:userId/stream` with `{ topics }`, up to 100 topics. The path's user must be the caller. The answer carries a signed ticket valid for 30 seconds and the granted topics |
-| Session topic | Checked as the session stream is, on that request. A session the caller may not read is dropped, as one that does not exist is |
+| Session topic | Checked on the mint request, the way a read of that session is (`GET /sessions/:sessionId/changes`, on [HTTP API](./http-api.md)). A session the caller may not read is dropped, as one that does not exist is |
 | User or organization topic | Names no id. It resolves to the verified caller's own user or organization. In an app where some flow authenticates, an anonymous caller gets neither |
 | Credentials | Come through the client's `fetcher`, a bearer header or a cookie, because the mint goes through it |
 
@@ -411,9 +440,66 @@ A flow is unauthenticated when the resolver its routes would pick is the framewo
 | --- | --- |
 | `fsdev serve` and `fsdev dev`, on a non-loopback host | Refuse to bind, exit code `3`, while any served flow is unauthenticated. The ways out: configure `authentication.resolvePrincipal` or `createFlowState({ resolvePrincipal })`, bind a loopback host, or pass `--allow-unauthenticated` |
 | `serve()` from `@flow-state-dev/node`, on a non-loopback host | Rejects with an `Error` naming the unauthenticated flows and sets no exit code. The ways out are the same, with `allowUnauthenticated: true` in place of the flag |
+| `<app> start` for an app on the app kit, on a non-loopback host | Exits `2` before anything listens unless `<APP>_PASSWORD_HASH` is set where the app is started. There is no override. A hash that doesn't read exits `2` on any host. Plain HTTP is refused (exit `2`) unless `<APP>_SECURE_COOKIE=1` or `<APP>_ALLOW_HTTP=1`. The guard also applies behind the sign-in: a flow on the default resolver is refused (exit `2`, naming it). See [Run an app from a folder](../build/app-from-a-folder.md) |
 | Next, Vercel and AWS Lambda handlers | Check on every call. An unauthenticated app answers `500 { "error": "Internal server error" }`, with the real message logged once. `allowUnauthenticated: true` overrides it |
 
 The guard applies whatever `NODE_ENV` is, unset included.
+
+## Password sign-in
+
+`@flow-state-dev/node/sign-in` puts one password in front of a Node HTTP server. It checks that the caller holds the password. It does not name a principal: that is your resolver's job, from a constant or the operator, never from the request.
+
+```ts title="src/server.ts"
+import { serve } from "@flow-state-dev/node";
+import { createSignIn, plainHttpRefusal } from "@flow-state-dev/node/sign-in";
+import flowState from "../fsdev.config";
+
+export async function start(passwordHash: string, host: string, secureCookie: boolean) {
+  const refusal = plainHttpRefusal(host, {
+    secureCookie,
+    allowHttp: false,
+    names: { secureCookie: "SECURE_COOKIE", allowHttp: "ALLOW_HTTP" },
+  });
+  if (refusal !== undefined) throw new Error(refusal);
+  const signIn = createSignIn({
+    cookie: "support_desk_session",
+    name: "Support desk",
+    passwordHash: () => passwordHash,
+    secureCookie,
+  });
+  return serve(flowState, { host, signIn });
+}
+```
+
+`hashPassword(password)` makes the hash to store, and `isPasswordHash(value)` says whether a string reads as one. Never give `createSignIn` the password itself.
+
+| `createSignIn` option | What it does |
+| --- | --- |
+| `cookie`, `name` | The session cookie's name, and the heading of the sign-in page. Required. |
+| `passwordHash` | A function returning the stored hash. Required. A new hash signs everyone out. |
+| `username` | Also ask for a user name. Omitted, the page asks for the password alone. |
+| `secret` | Signs the cookie. Omitted, random per process, so a restart signs everyone out. Never derive it from the hash. |
+| `secureCookie` | Marks the cookie `Secure`. It is also `Secure` when `x-forwarded-proto` is `https`. |
+| `trustProxy` | A reverse proxy on the same machine forwards every request: failed attempts count against the last `X-Forwarded-For` address, and `serve` accepts the public `Host` header on a loopback bind. |
+
+| Behavior | Detail |
+| --- | --- |
+| Routes | `GET` and `POST /sign-in`, `POST /sign-out`. `GET /healthz` also answers without a session |
+| Without a session | A page load goes to `/sign-in`. Anything else, WebSocket upgrades included, gets `401` |
+| Cookie | `HttpOnly`, `SameSite=Lax`, lasts seven days |
+| Guessing | After five failures from one address (an IPv6 /64 counts as one) each further attempt waits twice as long, up to 15 minutes. Past 60 failures a minute across all addresses, an address that failed within that minute waits |
+
+Behind your own server, call `signIn.handle(req, res)` first; it returns `true` when it answered. Use `signIn.signedIn(req)` on upgrades and `signIn.strip(req.headers)` before passing headers on.
+
+## A route that stores a secret
+
+An adapter route that sets or clears a secret can check its request with `guardSecretRoute(host, request, guard)` from `@flow-state-dev/engine/host`. `guard` holds the `source` and `envelope` the principal lookup needs, and the message for each optional check. It returns the caller's principal, or the `Response` that refuses the request, a `{ error, message }` JSON body.
+
+| Refusal | Status |
+| --- | --- |
+| The browser marks the request cross-site, when `guard.crossSite` is set | `403` |
+| The host's resolver refuses the caller | the refusal's own `4xx` |
+| The body is not `application/json`, when `guard.jsonBody` is set | `415` |
 
 ## Next
 

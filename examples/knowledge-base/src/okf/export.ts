@@ -5,7 +5,7 @@
 // generated root `index.md` carrying `okf_version` and a progressive-disclosure
 // listing (SPEC §6, §11). Links live in the body: import projected them into
 // edges, and the verbatim body still carries them, so export does NOT re-emit
-// body-resident links. Edges added programmatically (e.g. via the capability's
+// body-resident links. Edges added programmatically (e.g. via the mixin's
 // `relate`) that are NOT already in the body are materialized once into a
 // trailing `# Related` section — which a re-import then reads back as
 // body-resident links, so a second export is byte-identical (the idempotency

@@ -4,8 +4,8 @@
  * - a failed item write stays visible to an explicit `flushItems` through the
  *   wrapper, as on the raw store, though the wrapper flushed in the background
  *   to time its notice;
- * - a session stream whose reader goes away lets go of its bus subscriptions
- *   at once, not at its next ping or its age limit.
+ * - a session's changes read holds no bus subscription once it has answered:
+ *   a session is followed over the client's push socket, not per read.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -82,7 +82,7 @@ describe("withChangeBus · a failed item write", () => {
   });
 });
 
-describe("the session stream · a reader that goes away", () => {
+describe("the session changes read · nothing held after it answers", () => {
   /** A bus that says it crosses, counting the subscriptions it holds. */
   function countingBus(): ChangeBus & { held(): number } {
     const inner = createInMemoryBus();
@@ -107,7 +107,7 @@ describe("the session stream · a reader that goes away", () => {
     };
   }
 
-  it("releases its notice and crossing subscriptions as soon as the response is cancelled", async () => {
+  it("holds no notice or crossing subscription once it has answered", async () => {
     const bus = countingBus();
     const stores = { ...createInMemoryStores(), bus };
     const now = Date.now();
@@ -120,18 +120,12 @@ describe("the session stream · a reader that goes away", () => {
     registry.register(defineFlow({ kind: "chat", actions: { say: { block: handler({ name: "say", execute: () => ({}) }) } } })());
     const router = createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 });
     try {
-      // The request is never aborted: only its response body is cancelled.
-      const response = await router.GET(new Request("http://localhost/api/flows/sessions/s1/stream"), {
-        params: { path: ["sessions", "s1", "stream"] }
+      const response = await router.GET(new Request("http://localhost/api/flows/sessions/s1/changes"), {
+        params: { path: ["sessions", "s1", "changes"] }
       });
       expect(response.status).toBe(200);
-      const reader = response.body!.getReader();
-      await reader.read(); // the opening `session.runs`
+      await response.json();
       await delay(50);
-      expect(bus.held()).toBe(2);
-
-      await reader.cancel();
-      await delay(200);
       expect(bus.held()).toBe(0);
     } finally {
       await disposeFlowApiRouter(router);

@@ -9,6 +9,7 @@ flowchart TD
   G["Goal: one directory layer, harness contract in core"] --> D1["D1 · one PR for the epic and its issue specs"]
   G --> D2["D2 · Claude Code becomes a plain harness value"]
   G --> D3["D3 · the three harness-manager issues land one at a time"]
+  G --> D4["D4 · the internal subpath stays, for FSD's own packages"]
 ```
 
 ## D1 · The epic spec and its five issue specs go up in one PR
@@ -54,11 +55,29 @@ FIX-2935 and FIX-2930 wait on outside PRs (#5696 and #5682) and then follow.
 **If wrong:** some wall-clock time lost to serial merges. Parallel branches would trade that for
 rebase conflicts in a 5,280-line file.
 
+## D4 · The `internal` subpath stays, for FSD's own packages only
+
+*Amended 2026-12-01, after the closure run on `main` 7903159cad.*
+
+**The call.** FIX-2934 retired `@flow-state-dev/workspace/internal`. FIX-2251 (2026-11-29) and
+FIX-3021 (2026-11-30) brought it back on purpose. It now holds the git and process helpers
+that only harness-manager and tools import (`checkoutGit`, `workingTreeChanged`,
+`switchedBranch`, `signalProcessGroup` and the working-tree limits), outside semver. It stays.
+Leg a now checks that no app, lab, example or goal imports it, instead of checking that it does
+not exist.
+
+**Why.** Moving those helpers onto the root would make them public API with semver promises,
+and only FSD's own packages need them. What the epic set out to stop was apps reaching into
+private folders, and the import check still catches that.
+
+**If wrong:** an app that needs one of these helpers gets it from the root in a later change,
+which moves that one name to the root.
+
 ## Who owns what
 
 | Rule | Owner |
 |---|---|
-| **ER-1** `@flow-state-dev/workspace` has one export (`.`). Nothing is published as "internal" | FIX-2934 |
+| **ER-1** `@flow-state-dev/workspace` has one public export (`.`). Its `./internal` subpath serves FSD's own packages only: no app, lab, example or goal imports it (D4) | FIX-2934 |
 | **ER-2** A local repository becomes a `WorkspaceHost` through one helper. The manager takes a host and nothing else | FIX-2933 |
 | **ER-3** The `Harness` value and its feeds are core types. A vendor package depends on core and workspace, never on harness-manager | FIX-2928 |
 | **ER-4** A scope's folder path is computed by one function in workspace. No package keeps its own path encoder | FIX-2935 |

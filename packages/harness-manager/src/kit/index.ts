@@ -4,7 +4,10 @@
  *
  * The only entry of this package that imports workforce.
  */
-export { HARNESSES_FLOW, harnesses, type HarnessesConfig } from "./harnesses-kit";
-export { CODER_FLOW, codingDrainBudgetMs, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+export { harnesses, type HarnessesConfig } from "./harnesses-kit";
+export { HARNESSES_FLOW } from "../coding-board-ref";
+export { CODER_FLOW } from "../coder-flow-name";
+export { codingDrainBudgetMs, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+export { workDestinationSchema, type LandOn, type WorkDestination, type WorkIn } from "../work-destination";
 export { KIT_MODE, type CoderMode, type CodingTaskInputField } from "./coder-modes";
-export { codingTaskInputSchema, isCheckedCodingTask, type CodingTaskInput, type WorkerLock } from "./coding-task-input";
+export { codingTaskInputSchema, isCheckedCodingTask, type CodingTaskInput } from "./coding-task-input";

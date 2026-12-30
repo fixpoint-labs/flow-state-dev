@@ -79,7 +79,7 @@ It comes down to what an index saves: on a partition already in memory, nothing.
 | `task-admission.ts` `piecesHold` | legacy rows without `filedByTask` | stays: ages out with the rows |
 | `routed-session.ts` | open rows with a `targetSessionId` | stays: a sweep, not a lookup |
 | `wait-on-task.ts` `releaseEndedWaits` | lapsed wait with a request id | `findBy` on a derived `lapsedWait` value |
-| `steer-context.ts` `runningTaskOf` · `task-tools-capability.ts` (claim, duplicate check) | session, request and attempt together; assignee, target, goal | `findBy` on `run.requestId` + the rest in code; the duplicate check stays |
+| `steer-context.ts` `runningTaskOf` · `task-tools-mixin.ts` (claim, duplicate check) | session, request and attempt together; assignee, target, goal | `findBy` on `run.requestId` + the rest in code; the duplicate check stays |
 
 **What would change my mind:** the ledger stops hydrating whole partitions. Then each site
 becomes a store read, and moves to `findBy` plus an in-memory filter as the last column says.

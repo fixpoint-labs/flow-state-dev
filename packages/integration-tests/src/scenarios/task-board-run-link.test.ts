@@ -210,7 +210,7 @@ describe("a dispatched row names the run working it", () => {
     // while the claim is open.
     expect(row?.run?.sessionId).not.toBe(PARENT);
     // Kept past completion: a finished task names the run that worked it.
-    expect(row?.status).toBe("completed");
+    expect(row?.status).toBe("done");
 
     // V6: one `run_linked` on the run's own stream, carrying the link and not
     // the claim's server-only coordinate...
@@ -298,7 +298,7 @@ describe("a dispatched row names the run working it", () => {
     const { parent, dispatched } = await drain(stores, flow);
     expect(dispatched).toHaveLength(0);
     expect(ran).toHaveLength(1);
-    expect((await durableRow(stores, kind, "t1"))?.status).toBe("completed");
+    expect((await durableRow(stores, kind, "t1"))?.status).toBe("done");
     expect((await durableRow(stores, kind, "t1"))?.run).toBeUndefined();
     expect((await taskChanges(stores, parent.requestId)).some((c) => c.kind === "run_linked")).toBe(false);
   });

@@ -73,7 +73,7 @@ describe("runOwnerClaimOrder", () => {
 
     expect(claimed?.id, "Bob's drain did not reach Bob's own row").toBe("bobs");
     // Alice's row is exactly as it was: never claimed, so never charged.
-    expect(tasks.get("alices")?.status).toBe("pending");
+    expect(tasks.get("alices")?.status).toBe("queued");
     expect(tasks.get("alices")?.attempts ?? 0).toBe(0);
   });
 
@@ -82,7 +82,7 @@ describe("runOwnerClaimOrder", () => {
     await ownedBy(tasks, "alices", "alice");
 
     await expect(runOwnerClaimOrder().claim(tasks, "w", as("bob"))).rejects.toThrow(/"alice"/);
-    expect(tasks.get("alices")?.status).toBe("pending");
+    expect(tasks.get("alices")?.status).toBe("queued");
     expect(tasks.get("alices")?.attempts ?? 0).toBe(0);
   });
 

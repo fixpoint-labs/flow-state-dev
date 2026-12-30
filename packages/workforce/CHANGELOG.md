@@ -1,5 +1,733 @@
 # @flow-state-dev/workforce
 
+## 0.6.0
+
+### Minor Changes
+
+- 858493a: A hook is placed as a block (FIX-3196). Place a point with the verbs any block uses, `.tap(h.block)`, `.sideChain(h.block)` or `.step(h.block)`, or with `h.handler({ execute(input, ctx, { fills, hook }) })` for a placement that decides; `hook(fill, value)` runs one of the placement's fills as a traced child of the hook block. Fills still come from the placing block's `hooks` config, then its `uses` mixins, then kits, in that order; `.at(name)` now names the hook block (`h.block.as({ name })`, or `name` on `.handler()`).
+
+  - **`outputSchema` on `defineHook`.** A hook whose fills answer: every fill's output is checked against it, and `h.block` returns its one fill's answer, or `outputSchema.parse({})` when nothing fills it. Two fills on that default block, or none with a schema that can't parse `{}`, are refused as the flow is built.
+  - **A failed fill** writes one `warn` to the request's logger and its own trace node shows failed. With several fills the rest still run and the hook block succeeds; with one, the hook block fails, and `.rescue()` on the step recovers it.
+  - **Removed, each refused by name:** a sequencer's `.hook()` and its `alongside` and `rescue` options, a handler's `declares`, `ctx.hook()`, and the `HookDeclarationOptions`, `HookRescue` and `HookDeclarationInput` types. Move `.hook(h)` to `.tap(h.block)`, `.hook(h, { alongside: true })` to `.sideChain(h.block)`, and a handler that called `ctx.hook(h, value)` to `h.handler()`.
+  - **New types** on `@flow-state-dev/core` (and `/hooks`): `HookDefinition` (now with `outputSchema`, `block` and `handler`), `HookInput`, `HookPoint` (a hook's identity and schemas, as a kit's `HookSlotFill` carries it), `HookBlock`, `HookPlacement` (the `{ fills, hook }` an `execute` gets), `HookAnswer`, `HookHandlerConfig` and `HookHandlerBuilder`.
+  - Workforce's `answerStarted` fills follow the default rule: with several fills, one that throws is logged and no longer fails the turn. A request suspended before this change runs its hook fills again on resume.
+
+  Docs: packages/core/README.md gains the hook types above. The hooks page (FIX-3133's, written at release) describes placing a hook as a block, `h.handler()`, `outputSchema` and the failure rule; the Mixins reference's `hooks` preset field says "places" for "declares".
+
+- 9576300: A kit fills hooks: a `hooks` slot puts blocks on named points in every flow the kit installs (FIX-3135).
+
+  - **`slot.hooks({ point: hook, ... })`** declares a kit slot of hook fills. The kit's factory gives one slot key per point (`workforce.slots.hooks.taskSettled`), and `.at("<block>")` before the point narrows a fill to the one declaring block with that name (`workforce.slots.hooks.at("task-settled").taskSettled`). An app fills it with `fill: { [workforce.slots.hooks.taskSettled]: [notify] }`; another kit through `contributes`. Each point's fills run in install order, the app's last, after the declaring block's own fills. A fill of a point the slot doesn't take, or of the slot whole, is refused at construction, naming it. `.at(name)` that matches no declaring block in a flow, or more than one (block names can repeat), is refused as the flow is built, naming the blocks; `.at()` on `requestStarted` or `requestFinished` is refused, since the request raises them, not a block. `HooksSlot`, `HookSlotFill` and `HookSlotKeys` are exported.
+  - **`orchestration.taskSettled`**: a filer is hearing a task's ending, and its notice is being settled. An app fills it through a kit's hooks slot by its key (`workforce.slots.hooks.taskSettled`); the hook object is framework-internal. `taskSettledEntry` raises it after the notice is taken and before the flow's block, with `{ notice, task, board }`, in a step named `task-settled`. Its fills wait, and one that throws fails the step, so the notice stays owed and is sent again. An ending no conversation hears raises nothing: it reaches the board's `onUndeliverable`.
+  - **The workforce kit's `hooks` slot** takes `requestStarted`, `requestFinished` and `taskSettled`, on every worker flow, built-in or the app's own (any flow that spreads `installation.session()`). Workforce's own fills run first on each point: a user's message on a worker's `respond` door is marked a user's turn, the app's declared routines are seeded when a worker request ends, and a task that failed for good is reported to the Error Reporter and its subscriptions end as its conversation settles the notice. A custom worker flow no longer marks its door: its `respond` door is marked for it, and a door tapped with the old mark step should drop the tap. An answer point is not in this slot: add a mixin to `workforce.slots.uses` instead.
+  - **The devteam EM** takes the tasks that finished while it answered in the same request as a user's line, as the built-in agent flow does.
+
+  Docs: packages/workforce/README.md (the kit's `hooks` slot: its three points, what Workforce's own fills do on each, `.at()`, and that a custom worker flow's door is marked for it) and the kits reference page in apps/docs (the `hooks` slot, `slot.hooks`, `.at()` before the point and its refusals), beside the hooks story FIX-3133's changeset carries; the orchestration page that documents `taskSettledEntry` gains `orchestration.taskSettled`, the `{ notice, task, board }` a fill takes, and that it is filled through a kit's hooks slot.
+
+- ff7969e: A worker's settings take `delegatesExcept`: ids of workers it can't hand tasks to, whatever its `delegates` or a conversation's own list says (FIX-3295). With `delegates: all`, it keeps every later hire and leaves out the ones you name. It applies on the next filing, in open conversations too, and adding an excepted worker to one conversation is refused by name.
+
+  - Asking for a conversation's delegates (`listDelegates`, or the delegates view) no longer copies the worker's list into the conversation, so a later change to the worker's `delegates` reaches it. Adding or removing a delegate still does.
+  - `delegates` and `delegatesExcept` are always on a worker's `roster()` settings, on any flow.
+  - A worker flow that writes its own settings schema, rather than extending `workerConfigSchema()`, must accept `delegatesExcept`; without it the app refuses to start, naming the key.
+
+  Docs: the `WORKER.md` reference and the Workforce delegates page.
+
+- 1e37284: The agent flow's answer options are hooks, and memory needs no second half (FIX-3134).
+
+  - **Breaking: `afterAnswer` and `beforeAnswer` are removed**, and refused by name. Use `hooks: { answerCompleted: [block] }` and `hooks: { answerStarted: [block] }` on the agent options (`defineAgentWorkerFlow`, `workforce({ agent })`, `coordinator.agent`). They run where the old options ran: `answerStarted` before the answer, waited for, with the turn's input; `answerCompleted` after it, alongside, with the answer text, never failing a conversation turn, and failing a task attempt unless the task's result goes to the conversation. An app's own history summary goes on `hooks: { answerStarted: [earlier.fold] }`.
+  - **Memory is listed once.** `uses: [mem.mixin.with({ ... })]` reads and records each answer; drop `afterAnswer: mem.captureFromItems`. `.with({ capture: false })` keeps memory read-only.
+  - **A worker file naming a preset that carries hooks** (memory's `capture`) is refused at the mint: the app turns it on or off where it lists the mixin.
+
+  Docs: _Workforce_ (the memory section: list memory once, no `afterAnswer`, "stays empty" no longer applies) and the Workforce reference's agent options (`hooks` in place of `afterAnswer` and `beforeAnswer`).
+
+- fd020fa: A worker can put one quick question to a teammate with `askSession({ to, prompt, into?, deadline? })` and get the answer back as the tool's result in the same turn (FIX-3300). The question and its answer stay on the message board the two workers share, so neither worker's conversation fills up and the Inbox never lists it. If no answer comes before the deadline, the result is `{ status: "no_answer" }`. The tool is offered only where the host can hold a wait, never on the turn that is answering a question, and a turn waits on one question at a time, whether it comes from `askUser` or `askSession`.
+
+  Docs: apps/docs/docs/reference/worker-messaging.md
+
+- f069470: A worker asks the user with one tool, `askUser` (FIX-3300). Work is a task, news is a tell, and a question that blocks is asked: `askUser` to the user, and `askSession` to a teammate.
+
+  - **`askUser({ questions, deadline? })` replaces `holdTaskForUser` and the `suspendForUser` tool.** `questions` is one or more `{ kind: "question", prompt, title? }`, or exactly one `{ kind: "approval", prompt, title?, onReject? }`, or exactly one `{ kind: "review", prompt, title?, data }`; any other mix is refused by the tool's schema. The model never picks how the turn waits:
+    - On a task, questions are the task's own holds: the turn ends, and the answers start its next turn on the same attempt. An approval stops the turn in place where the host has durable execution (mirrored as the task's hold), and is the task's own hold where it doesn't. A No cancels the task unless `onReject: "continue"`; a deadline is never a No.
+    - With no task, a question, an approval and a review all stop the turn (`ctx.suspendForUser`): the Inbox lists it with no task, and the answer is the tool's result. Several questions stop one after another, each its own Inbox entry. `onReject` there is refused by name, `on_reject_needs_a_task`.
+    - A review always stops the turn, and is refused by name (`review_needs_a_stop`) on a host without durable execution.
+    - A turn waits with one call at a time: a second `askUser` in the same step is refused, `one_wait_per_turn`. Once a stop is answered the turn may ask again.
+    - `deadline` is how long it waits, in milliseconds; omitted, the host's `userDeadlineMs` applies, else none.
+  - **`createTask`'s `questions` is now `askUser`**, on the tool and on `TaskInit` both, taking the same list: one or more questions, or one approval, held before the task starts. A filing that still names `questions` is refused by name, `questions_renamed`, and files nothing. A review at filing is refused by name, `review_needs_a_turn`. An empty list is refused by the schema.
+  - **The `confirm` hold is now `approval`, and its `onNo` is `onReject`.** A task's own hold reads `{ kind: "approval", prompt, onReject }`; `updateTask`'s answer to one still takes `done`, refused as `approval_takes_done` without it. A stored row with a `confirm` hold is not read: before 1.0 an old record is abandoned. The Inbox's own-hold answer for an approval is `{ approved, note? }` (was `{ done, note? }`), and the Inbox no longer lists a `"confirm"`.
+  - `createHoldTaskForUser` and `createSuspendForUserTool` leave the orchestration root; the one tool's factory is internal. A worker flow's turn gets it in `taskBoard.tools`, beside the task tools. A question asked midway can be an approval as well.
+  - **Teammates'** coordinator asks with `askUser`, every question in one call. **Shift Manager's** Inbox answers a task's approval with a yes or a no.
+
+  Docs: the task-board and task-collections reference pages, the delegating-work and human-in-the-loop pages name `askUser` in place of `holdTaskForUser` and the `suspendForUser` tool (`ctx.suspendForUser` is unchanged), `createTask`'s `askUser` field in place of `questions`, and an `approval` with `onReject` in place of a `confirm` with `onNo`; the glossary's _Ask_ entry becomes the umbrella, a blocking question with two tools.
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- ba85a12: Every pull request a coding task opens can be reviewed to its merge by one workstream (FIX-3315).
+
+  - **`pullRequestWorkstream({ review, github })`** (workforce) is a workstream of three milestones: `reviewed` (your `review` act reviews the current head), `checksGreen` (the head's required checks, as a whole, each a check run or a commit status) and `merged`. A push goes back to `reviewed`, three rounds at most; then the user picks one more round or stop, with a note. A close unmerged ends it. Its judges read GitHub as the user; an event only says when to look again.
+  - **`followPullRequest({ workstream })`** opens it, by key, in the session that recorded the pull request, for a run that works a task, with its own follow of reviews, checks, pushes and the close from any sender. The task's own follow is unchanged. The workstream steers the task only at the cap and with the user's answer. A failed or cancelled task's workstream ends not done.
+  - **`workstreamMessages(installation)`** is the workstreams kit's `onMessageReceived` for a Workforce app; `githubTrustedReviewers().follow(github, { workstream })` passes it through.
+  - **`pullRequestWorkstreamKit({ review, github, installation })`** is the workstream with the workstreams kit that serves it, for a host: install `kit` after the workforce kit and pass `workstream` to the follow.
+  - **GitHub events:** a pushed pull request is a `push` event, from the webhook's `synchronize` and from the poll (once per head).
+  - **Workstreams:** a verdict may move to `"end"` (ended, not done); a milestone's `answers` lists what the user may answer; `onQuestion` and `onAnswer` are told each question and answer; `end` while the user is asked takes the question out of the Inbox.
+  - **Teammates:** `pullRequestReview` on the host turns the workstream on.
+
+  Docs: apps/docs/docs/build/workstreams.md (a section, "Reviewing every pull request"); packages/workforce/README.md (the Pull Request workstream's exports)
+
+- b184af8: Kits and plugins add short, signed lines to a worker's instructions through slots its `WORKER.md` declares (FIX-3329).
+
+  - **`instructionSlots:` in `WORKER.md`.** A map of slot name to a one-line title: `instructionSlots: { workers: "Workers your plugins add" }`. Teammates' coordinator declares `workers`.
+  - **Filling a slot.** A plugin adds a file at its worker's path plus `slots/<slot>.md` (`workforce/teams/<team>/workers/<worker>/slots/<slot>.md`); a kit fills `workforce.slots.instructionFills` with `{ worker, slot, text }`. At most 250 characters, folded to one line; a longer or empty fill stops the start, naming who gave it. A fill for a slot the worker doesn't declare stops the start too; a fill for a worker the app doesn't have is skipped with one warning line.
+  - **What the worker reads.** Each filled slot, after the worker's own instructions and before the user's additional instructions: the slot's title as a heading, one line saying the lines come from installed kits and plugins, then `- From <author>: <text>` per fill. A slot nothing fills draws nothing, so the prompt is unchanged.
+  - **The author is the slot merge's.** `slot.list(schema, { authored: true })` hands each entry to the kit's install as `{ author, value }`: `kit "<name>"` for a kit's `contributes`, `the app` for the app's `fill`, `plugin "<name>"` for a plugin's file, and `the user folder` or `the working folder` for a scope folder's own file. An entry can't name its own author. `AuthoredEntry` and `AuthoredListSlot` are exported from `@flow-state-dev/core`. `authored` on a keyed slot is refused.
+
+  Docs: the worker-file page gains `instructionSlots:` and the `slots/` file; the plugins guide gains filling the Teammates coordinator's slot; the kits reference gains `authored` on `slot.list`.
+
+- c1d353a: Message boards (FIX-3318): two workers that tell each other things share one board, and each reads it from its own side.
+
+  - **A `tell` to a worker by id goes on the pair's message board**, created on first use. It lands in the recipient's own session on the board (a worker session whose readonly `messageBoardId` names it, at a derived id, opened by the message), never in either worker's long session. An answer to a message on a board goes on that board. `to: { task }`, a `{ session }` on no board, and a task session's message to the worker that filed it land where they did. A `{ session }` that is on a board takes the message onto that board, from a worker on it only (`not_a_member` otherwise).
+  - **Its messages are the message log's rows.** Each row gains `messageBoardId`, and an answer posted only on the board is marked `boardOnly`. A turn on the board reads the board's latest messages; `hireWorkforce`'s `messages.boardWindow` sets how many, 20 by default.
+  - **A turn on the board reads the window from its side**: its own messages as the assistant's, everyone else's as the user's, named `From <worker>:`; the message it was woken by is its input. Its final text goes on the board as its answer, a row that wakes no one. The session keeps its tool calls to itself. The turn keeps its flow's `uses` and `tell` (a turn answering a question its sender waits on gets no `tell`), and gets no task tools, delegate tools, `askUser` or `askSession`. `MessageReceived` gains `board`, and `receivedMessagePrompt` says the reply goes on the board.
+  - **An app can name its own sessions.** `hireWorkforce`'s `messages.resolveSession(ctx, session)` (the workforce kit's `messages` too) turns the session a `{ session }` target names into an id, so a model can use the app's word for a session instead of an id; the default returns it as given. What it returns is checked as any `{ session }` is, so a name it doesn't know is refused (`no_session`). `SessionResolver` is its type.
+  - **The sender is the server's.** `tell` refuses `from`, `sender` and `fromSession` by name (`sender_is_the_server`), and nothing is sent.
+  - **`WorkerSessionCriteria` gains `messageBoardId`.** A session on a board is one of its worker's sessions but not one of the user's conversations: `workerConversations` and the worker sessions view leave it out. A create naming `messageBoardId` is refused; only a message's dispatch opens one.
+
+  Docs: the Workforce messaging page says a tell between workers goes on their message board and how each reads it, adds `sender_is_the_server` and `not_a_member` to the refusals and `messages.boardWindow` to the limits; the glossary page adds _Message board_, _A session's message board_ and _Board_ (task board or message board, always qualified).
+
+- a9a7178: A task that isn't moving says so one way: its status is `waiting`, and its holds say on what (FIX-3301). A task stores its status in the words apps show, `queued`, `running`, `waiting`, `done`, `failed` and `cancelled`, with no second word beside it.
+
+  - **The stored words change.** `pending` is `queued`, `in_progress` is `running`, `completed` is `done` and `errored` is `failed`. `held` is gone as a status: a task filed with `held: true` is `waiting` on its release, and a release puts it `queued`. `listTasks`' status filter, `updateTask`'s `status` (`"waiting"` holds a filed task, `"queued"` releases it) and `TaskBoardCounts`' keys take the new words. The change kinds and a notice's endings (`completed`, `errored`, `held`, `released`, …) keep theirs.
+  - **`keptOpenBy` is gone.** A task whose turn ended on work it filed is `waiting` on a `children` hold; one whose request stopped is `waiting` on that stop's hold; one owed a turn for a steer is `queued`, and the next claim takes it, so it is never left open with nothing to run it. A collection's `setKeptOpenBy` is `parkTurn(id, on)`, and a park or take-up that moves the status publishes a `task-change` item with `kind: "parked"`. Every `waiting` task has at least one open hold; the board's own (`release`, `children`, `suspended`) have `source.kind: "board"` and never reach the Inbox. A filing that asks for `status: "waiting"` with no hold is refused. `waitsForRelease(task)` from `@flow-state-dev/orchestration/tasks` says whether a task waits on its filer's release.
+  - **The task view reads the stored status.** `TaskView.state` and `TaskViewStatus` are gone: a view's `status` is the stored one, and _waiting on you_ is its `hold`. Harness Manager's coding board rows and Teammates' task signals read `status` too.
+  - **A model's release follows the filing rule.** `updateTask({ id, status: "queued" })` on a held task with no assignee gives it to the board's one worker, or is refused `no_taker` naming who can take it, and the task stays `waiting`. An action's caller releases as before.
+  - **A row stored under an old word is refused by that word** (`unknown-status`): nothing claims it and every write declines. Boards written before this change start fresh.
+
+  Docs: the items and task-collections references list `parked` among a `task-change` item's `kind` values; the task-board page's status table and the _Hold_ glossary entry take the six words and the holds that say why; `keptOpenBy` leaves the task-board, background-work and task-collections reference pages.
+
+- 2b83ae3: Projects move out of Workforce into `@flow-state-dev/projects` (FIX-3312).
+
+  - **Import project names from `@flow-state-dev/projects`.** The project collections (`defineProjectsCollection`, `definePrivateProjectsCollection`, `defineProjectFilesCollection`, `definePrivateProjectFilesCollection`, `PROJECTS_RESOURCE`, `PRIVATE_PROJECTS_RESOURCE`, `PROJECT_FILES_RESOURCE`, `PRIVATE_PROJECT_FILES_RESOURCE`, `projectFilesPrefix`, `NO_PROJECT_ID`) and their schemas (`projectFileSchema`, `projectVisibilitySchema`, `ProjectFile`, `ProjectVisibility`, `ProjectResourceState`); `defineProjectBlocks` and its write schemas (`createProjectInputSchema`, `setBriefInputSchema`, `setBriefOutputSchema`, `setChecksInputSchema`, `setChecksOutputSchema`, `setMcpServersInputSchema`, `setMcpServersOutputSchema`, `setRepositoryInputSchema`, `setRepositoryOutputSchema`, `CreateProjectInput`, `SetBriefInput`, `SetChecksInput`, `SetMcpServersInput`, `SetRepositoryInput`); the reads (`readProject`, `listProjects`, `readProjectInputSchema`, `listProjectsInputSchema`, `listedProjectSchema`, `ReadProjectInput`, `readProjectFilesInputSchema`, `readProjectFilesOutputSchema`, `ReadProjectFilesInput`, `ReadProjectFilesOutput`); `projectTools` and `listedForCodingSchema`; MCP server names (`isMcpServerName`, `checkedMcpServers`); the connector keys (`mcpCredentialsMixin`, `defineMcpCredentialsCollection`, `MCP_CREDENTIALS_RESOURCE`, `MCP_CREDENTIALS_PREFIX`, `mcpCredentialSchema`, `McpCredential`, `mcpCredentialProblem`, `connectorKeyStatuses`); `ProjectRefusedError`, `projectRef` and `parseProjectRef`, `linkedProjectOf`, `projectCoordinatorTools`, `PROJECTS_FLOW`, `PROJECTS_PATTERN`, `CONNECTOR_KEYS_PATH` and `PROJECT_STATE_KEY`. Workforce no longer exports them, at any path.
+  - **A browser component imports them from `@flow-state-dev/projects/browser`**: `projectRef`, `parseProjectRef`, `ProjectAddressRef`, `checkRepositoryView`, `projectSetupView`, `projectsResource`, `privateProjectsResource`, `projectResourceStateSchema`, the keys above and the `ProjectSetup` and `ConnectorKeyStatus` types. `@flow-state-dev/workforce/browser` no longer has them.
+  - **What runs a project's work stays in Workforce**, with the same names: `projectWorkspace`, `projectWorkspaceMixin`, `projectMcpTools`, `projectMcpMixin`, `projectChecks`, `projectScreenshots`, `projectSourceMixin`, `projectSourceTools`, `setWorkProjectAction`, `setWorkProjectTool` and `defineSetWorkProjectBlock`.
+  - Stored projects, their files and each user's keys keep their keys and shapes: nothing is migrated.
+  - `@flow-state-dev/core/helpers` gains `collectionAt`, `retryOnConflict`, `isAlreadyExists`, `isConcurrentModification` and `isResourceDeleted`, which both packages read.
+
+  Docs: catalog/workforce/projects.md, and packages/projects/README.md (a new README, from the names above)
+
+- 5e0d0d2: Projects lose the project coordinator and a project's screenshot commands, and gain the tools that run a project's work (FIX-3312).
+
+  - **The project coordinator is gone.** `@flow-state-dev/projects` no longer exports `projectCoordinatorTools`, `linkedProjectOf`, `projectSetupOutputSchema`, `ProjectSetup`, `ProjectSetupView` or `PROJECT_STATE_KEY`, and `@flow-state-dev/projects/browser` no longer exports `projectSetupView`, `PROJECT_STATE_KEY`, `ProjectSetup` or `ProjectSetupView`. `createWorkerInstallation` and the `workforce` kit refuse a `projectCoordinator` option by name. No session links to a project any more: `WorkerSessionCriteria` has no `projectId`, and a session created with one does not store it. A session that held the link is abandoned, not migrated. A worker in any conversation works in a project through `setWorkProject`.
+  - **A project write names its project.** `setBrief`, `setRepository`, `setMcpServers` and `setChecks` (and their input schemas) now require `project`. With no linked project, there is nothing to default to.
+  - **A project no longer stores screenshot commands.** `setScreenshots` and `createProject`'s `screenshots` input are gone, and `projectScreenshots` and `ProjectScreenshotsResolver` are no longer exported from Workforce. A stored project whose `screenshots` holds commands is refused by name on its read and on a write to it; the empty list every project was created with is dropped. The harness kit's own `screenshots` option is unchanged; with `project: true` it now runs its own `commands`, not the project's.
+  - **The run tools move from `@flow-state-dev/workforce` to `@flow-state-dev/projects`**, each taking a `RunProjectLookup` (which project a run is in) as its first argument. Workforce supplies one, `runProjectLookup`. Moved: `projectWorkspace`, `projectWorkspaceMixin` (now a function of the lookup), `projectMcpTools`, `projectMcpMixin`, `projectChecks`, `projectSourceTools`, `projectSourceMixin` (its options take `lookup`), `sourceReadTools`, `PROJECT_MCP_IDLE_MS`, `PROJECT_MCP_MIXIN`, `PROJECT_SOURCE_MIXIN`, `globProjectSourceOutputSchema`, `grepProjectSourceOutputSchema`, `readProjectSourceOutputSchema` and the types `ProjectCheckout`, `ProjectWorkspaceOptions`, `ProjectWorkspaceRefusalReason`, `ProjectMcpServerConfig`, `ProjectMcpServers`, `ProjectMcpToolsOptions`, `ProjectMcpToolsResolver`, `RelayedMcpServer`, `RelayedMcpTool`, `ProjectMcpMixinOptions`, `ProjectChecksResolver` and `ProjectSourceMixinOptions`. New in Projects: `runProjectOf`, `RunProjectLookup`, `RunProject`, `SourceRead` and `SourceReadWording`. Workforce no longer exports any of them, at any path.
+
+    ```ts
+    import {
+      projectWorkspace,
+      projectWorkspaceMixin,
+    } from "@flow-state-dev/projects";
+    import { runProjectLookup } from "@flow-state-dev/workforce";
+
+    const source = projectWorkspace(runProjectLookup, { checkouts });
+    const uses = [projectWorkspaceMixin(runProjectLookup)];
+    ```
+
+  - **Shift Manager's project page has one tab, Brief.** The Stream tab and devteam's `project-coordinator` worker are gone, and `/p/<id>/stream` opens Brief.
+
+  Docs: catalog/workforce/projects.md, reference/workforce.md, reference/harness-runs.md, catalog/harnesses/index.md, and packages/projects/README.md (the run tools and the lookup, from the names above; the coordinator and screenshot commands out)
+
+- 27191fb: A session field is written once, when the conversation opens, and hand-overs still carry it down (FIX-3351).
+
+  - **Removed:** `written` on a session field, `fields` on a message to a worker, `settingsOnSave` on a worker flow entry, and `followUp` and `fromFile` in a task-input hook. A choice that changes mid-conversation belongs on the worker's settings or on the task.
+  - **`retiredSettings` can say when a stored value still matters:** `{ name, drops }` ignores the stored values `drops` accepts, and the rest are refused by name.
+  - **`turnDelegates(installation, ctx)` answers who the running worker can hand work to now**, each with its roster entry, for an app's own prompt line about them.
+  - **Removed from an inventory entry:** `doorTakesFields`. An app that Shift Manager reads still writes its inventory when it opens: put `inventoryWriterActions()` on an internal flow, then call `openInventory({ workers: inventoryWorkers(installation) }, …)`.
+  - **The approval for a hire made in a conversation names the coding agent and the workers the hire can hand tasks to**, beside its flow and tools.
+
+  Docs: the Workforce kit reference (session fields, worker flow entries, inventory), the hiring page and `packages/workforce/README.md`.
+
+- f2f4217: A task filed from another task's turn names that task in `parent`, which replaces `filedByTask`, and `listTasks({ under: id })` lists the whole tree below a task (FIX-3302). A worker's own steps are now tasks filed for `"self"` on its board, replacing the `plan` ledger: rename `filedByTask` reads to `parent`, and file a step with `createTask({ assignee: "self", ... })`. `planned(turn, answerAgain)` now requires its answer-again source; a flow with none mounts its turn as it is, in place of `planned(turn)`. A Workforce task's brief carries the results of the tasks it depends on. In the engine, a same-value write against a row another request keeps writing no longer fails with `concurrent_modification`.
+
+  Docs: apps/docs/docs/concepts/tasks-and-boards.md
+
+- 45e409f: Open a session with some of its worker's tools turned off (FIX-3370): `startSession(worker, { disabledTools: ["createTask", "hire"] })`, or `createSession({ state: { workerId, disabledTools: [...] } })`. The model isn't offered them in that session and a call to one is refused. The worker's other sessions keep them, and so do your app's own actions. The list is set when the session opens and can't change. The `agent` and `coordinator` flows follow it.
+
+  A generator takes a new `disabledTools: (input, ctx) => string[]`, which drops the named tools last, over its own `tools`, the ones mixins bring, `providerTools` and `search`. To offer the same on your own flow, declare `disabledTools` in its session state and return it there; a flow that doesn't ignores the state. A name that matches no tool turns nothing off and logs a warning.
+
+  Docs: the Workforce sessions page gains "Turn tools off for a session"; the generator page gains the setting.
+
+- 32cb32c: A worker's conversation keeps going past the model's context limit, and can be compacted on request (FIX-2174).
+
+  - **The default history summary folds by size too.** Once the summary and the turns after its mark pass 100,000 tokens, by the token estimate, the oldest turns fold into the summary, so a few turns carrying large documents no longer fill the model's context before the 50-turn window would fold them.
+  - **The fold runs beside the answer.** A folding turn's answer starts at once instead of waiting for the summary call; the request ends once its fold has. The default fold now starts after the `answerStarted` hooks rather than before them, so an app's own fold on `answerStarted` runs first.
+  - **An overflow is recovered.** When the answer's first model call passes the model's context limit, every earlier settled turn is folded into the summary and the answer runs once more. An overflow after a tool ran, or on that second run, fails the turn with `context_length_error`, so no tool runs twice.
+  - **A `compact` action** on the agent and coordinator worker flows (`COMPACT_ACTION`), input `{ instructions?: string }`. It folds every settled turn into the summary, hands the instructions to the summarizer, and returns the summary's view (`throughRequestId`, `complete`, `folds`, `foldsBy`). It runs once the turn in flight ends. Stored items are never deleted.
+  - **`defaults: { historySummary: false }` turns all of it off**: no budget fold, no retry, and `compact` is refused, saying the summary is off. A worker flow whose app brought its own summary refuses `compact` too.
+
+  Docs: reference/workforce.md → _Conversation window_ (the 100,000-token default, the fold beside the answer, the overflow retry, the `compact` action), reference/worker-md.md (`defaults.historySummary` also turns these off), and the workforce README (`packages/workforce/README.md`: `COMPACT_ACTION`).
+
+- 5083980: A worker flow declares three entry points, and `workerFlow` installs its task board (FIX-3303).
+
+  - **Three entry points.** A `workerFlow` build gets `(installation, taskBoard)` and returns the flow's definition with `onMessageReceived` (another worker's message), `onTaskReceived` (a task for this worker, a turn or an entry `workerTaskEntry` built) and `onTaskSettled` (a task this flow filed ended) beside its actions. `workerFlow` defines it with the session's task board installed: the task actions, the board's views, its internal entries and the task entry. The flow's turns compose `taskBoard.tools`; its own blocks reach the board with `taskBoard.tasks(ctx)`, `taskBoard.planned` and `taskBoard.triggerPass`. With no `onTaskSettled`, an ending lands as a line and wakes no turn. Its roles are read from what it declares, so `roles` beside a definition is refused. A misspelled entry point, an `onTaskReceived` under `task.actions`, or a piece the board installs declared by hand is refused by name.
+  - **`work` is now `onTaskReceived`.** The task entry's old name is refused by name at hire.
+  - **Removed:** `defineSessionBoard`, `SessionBoard` and `SessionBoardOptions` (declare the entry points instead), and orchestration's notice policy (`decideNotice`, `NoticePolicy`, `NoticeDecision`). A retried ending still runs the board, and a waited-on ending still resumes its filer.
+  - **Registration refuses a worker whose `delegates:` names no worker that takes tasks**, on a flow that runs a task board, naming the worker and the list.
+  - **The entry points, by name:** `WORKER_ENTRY_POINTS` lists them, `WorkerEntryPoint` is one of them, and `WorkerFlowEntryPoints` types a definition's three. `WorkerTaskBoard` is what a build's `taskBoard` holds.
+  - **One board name:** `WORKER_TASK_BOARD_ID` (`"tasks"`), from `@flow-state-dev/workforce` and `/browser`, replaces the literal.
+  - **Renamed so a public name says which board:** `filingConversationBoard` → `filingTaskBoard`; orchestration's `createCheckBoard` → `createCheckTaskBoard` and `TaskToolActionsBoard` → `TaskToolActionsTaskBoard`; harness-manager's `SessionDoorBoard` → `SessionDoorTaskBoard`, `runBoardSegment` → `runTaskBoardSegment`, and the session door's `board` option → `taskBoard` (the old option is refused by name).
+
+  Docs: packages/workforce/README.md (`workerFlow((installation, taskBoard) => ({ ... }))` with its three entry points, `WORKER_ENTRY_POINTS`, `WorkerEntryPoint`, `WorkerFlowEntryPoints`, `WorkerTaskBoard`, `WORKER_TASK_BOARD_ID`, `filingTaskBoard` for `filingConversationBoard`, and `defineAgentWorkerFlow`, which builds the built-in `agent` flow for an app that registers its own copy under `workerFlows`) and packages/harness-manager/README.md (`SessionDoorTaskBoard`, `runTaskBoardSegment` and the session door's `taskBoard` option, for their old names); the workers guide's custom worker flow page takes the three entry points and `workerFlow((installation, taskBoard) => ({ ... }))` in place of `defineSessionBoard` and its spreads; the reference tables for worker roles and task tools drop `defineSessionBoard` and name `workerFlow`, `onTaskReceived` and `WORKER_TASK_BOARD_ID`; the task-collections reference drops the notice policy.
+
+- e3bfe8e: A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
+
+  - **The loop check.** Each time a chain of worker messages with no user in between fills a window of 6, the next `sendMessage` call (plain or `wait: true`) first asks a cheap model whether those 6 messages make progress: new information, a decision, a question or a result. Progress, and the workers go on. No progress, and the chain pauses: that send and every later one in the chain is refused `paused: …` until the user writes. A check that fails or answers nothing usable lets the send go. Each verdict and its one-line reason is kept on the chain's record and logged as `[workforce] loop check`. A `publish` never runs the check, but a chain it paused refuses it too.
+  - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
+  - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
+  - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+  - **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
+
+  Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
+
+- 9c27ccc: A worker says how apps offer it to you, with `userSession` in its `WORKER.md` or its settings at hire (FIX-3349): `ongoing` for one long-lived session, `as-needed` for a session per piece of work, or `none` for a worker whose work comes by task, routine or message. Left out, it is `as-needed`.
+
+  - **Every roster entry carries `userSession`.** An app that lists workers to talk to leaves out the ones that say `none`. A worker on a flow that answers only inside a task, such as a coder, always reads as `none`, and any other value on one is refused by name.
+  - **It is a default for the screen, and refuses nothing.** Any app or plugin can still open a session with any worker, or a second one, and a `none` worker still takes tasks and answers a message.
+
+  Docs: the workers concept page, the Workforce and `WORKER.md` references, and _Delegating work_.
+
+- e0e1f98: Workers have three verbs (FIX-3299): **tell** a teammate news, file a **task** for work a teammate can do, and **ask** a question that blocks: the user only what is theirs to answer, a teammate only a quick one.
+
+  - **`sendMessage` is now `tell`.** The model's tool is named `tell`. It takes `to`, `text` and `inReplyTo`; delivery, the message log, the `workforce:sent` and `workforce:received` lines and the loop check are unchanged. A tell wants no reply and nothing waits on it. `SEND_MESSAGE_TOOL` and `sendMessageInputSchema` leave the package root with no replacement there; `TELL_TOOL` is on the browser entry.
+  - **No reply request, no wait.** `replyRequested` and `wait` (with its `deadline`) are gone from the tool. A tell that passes either is refused by name, `tell_wants_no_reply`, and the refusal points at `createTask`: nothing is sent. The framework no longer sends an answer on a recipient's behalf when its turn ends, so a message log row has no `replyRequested` or `noAnswer`, and `MessageReceived` no longer carries `replyRequested`. A row's `deadlineAt` is set only for a sender that waits, which only `askSession` does.
+  - **The task tools say who does what.** `createTask`'s description says a delegate's work (a fact, a lookup, copy) is a task for them; `askUser` says to ask the user only what no teammate or tool can answer, naming `listDelegates`.
+  - **Teammates** files tasks: its lead worker files a fact or a lookup on researcher and copy on writer, tells only news, and asks the user with `askUser`, in their Inbox, only for what is theirs (a preference, a decision, a fact nobody on the team can reach). A message no longer shows a reply-requested chip.
+  - **Shift Manager's** Messages surface notes a waited message by its `deadlineAt`.
+
+  Docs: the Workforce messaging page and the worker messaging reference name `tell` and drop `replyRequested`, `wait`, the tell's "no answer" texts and its `reply_to_waiting` and `wait_unavailable` refusals (a tell never waits), adding `tell_wants_no_reply`; the page's "three ways to send" becomes tell, task and ask, and its figure of two ways to ask goes. The Teammates starter page says work is a task and a tell is news.
+
+- e37a5d5: Workforce no longer has workstreams (FIX-3310). A project keeps its row, the project's members, its brief and repository, its project coordinator and its setup view; nothing opens, leads or reports on a workstream inside it.
+
+  - **Removed:** `defineWorkstreamBlocks` and its `openWorkstream`, `updateWorkstream` and `editWorkstream` tools, `listLeads`, the workstream entry collections (`WORKSTREAMS_RESOURCE`, `PRIVATE_WORKSTREAMS_RESOURCE`, `WORKSTREAM_RESOURCES`, `WORKSTREAMS_PATTERN`, `workstreamEntryKey`), `parseWorkstreamEntry`, `projectProgress` and `STALE_AFTER_MS`, `workstreamReportView` and the roster flow's `workstreamReport` view, `workstreamOpenedEntry` and the `onWorkstreamOpened` entry, `WORKSTREAM_STATE_KEY`, `FILING_WORKSTREAM_STATE_KEY` and `WORKSTREAM_DELEGATE_ACTION`. `parseProjectRef` and `projectRef` stay, now from their own module.
+  - **The project coordinator** reads its linked project with `readProject` (`{ project, visibility }`, no entries or progress) and keeps `setBrief`, `setRepository` and its routines. It no longer starts with a delegate per workstream.
+  - **A filing that names `target` is refused** `target_unavailable`, naming the target, and nothing is filed. A filing with no `target` is unchanged, and so is a task routed to a session by `targetSessionId`.
+  - **Stored data is abandoned, not migrated.** Workstream entries already in a store are no longer read, a session's leftover `workstreamId` is ignored, and a saved delegate record with a `target` acts as an ordinary delegate.
+  - **Shift Manager:** a project has two tabs, Stream and Brief. Board, Workstreams, the sidebar's workstream list under a project and Jump to's Workstreams group are gone. The DevTeam profile opens no workstream at boot, `openLab` drops its `workstreams` option, and the Shift Coordinator's project tools are `createProject`, `setRepository`, `setBrief` and `listProjects`.
+
+  Docs: catalog/workforce/projects.md
+
+- 0fbd956: Workforce reads its folder from every folder an app names, and no kit owns a folder (FIX-3172).
+
+  - **`directory` is gone, with no alias.** `defineKit` no longer takes `directory`, a kit's install is no longer handed `folder`, and `KitFolder` is removed. `workforce({ directory })` is a type error, and at runtime it is refused as unknown config. An app names its folders once instead: `createFlowState({ kits: [workforce()], folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot } })`, where `appRoot` is the folder that holds `workforce/`. With no `folders`, the kit reads no files.
+  - **Many folders, one roster.** The workforce kit reads `workforce/` in every scope: the user's `~/.flow-state/`, the repo's `.flow-state/`, each enabled plugin, and the app's own folder. On one worker id the later scope wins (the repo over the user). A worker's skills and packages come from the folder its `WORKER.md` is in.
+  - **A stray file no longer stops the app.** The claim pass that refused every unread file in a kit's folder is removed. A file under `workforce/` that no convention reads is now a line in the install report (stderr, and `getRuntime().installReport`), grouped by folder, and the app starts. Before, it stopped the app. A file that fails to load still stops it, named. A file in a worker's folder with no `WORKER.md` beside it stops it too.
+  - **`createFlowState({ root })` is refused by name.** It only told a kit's own folder where to resolve, and no kit owns a folder now. Passing it throws, naming `folders`. Delete the line; a folder kits read goes in `folders.scopes`.
+  - **One scope of each kind.** `folders.scopes` holding two scopes of one kind (two `folder` scopes) is refused at start, naming both paths.
+  - **An app's own folder is read only where a slot reaches** (`workforce/`, for Workforce). The rest of the app is never walked. A `.flow-state/` folder and its plugins are read whole.
+  - **New slots on the workforce kit**, one per convention: `workers`, `teams`, `skills`, `packages`, `resources`, `references`, and `code`. Each is filled from files and can be filled from code. When the app hands the kit its `generated` module, a code file `fsdev gen` registers that the module doesn't hold stops the app, saying "run `fsdev gen`".
+  - **`@flow-state-dev/workforce/loader`** now exports `workforceFileSlots`, `assembleRoster` and `readWorkforceRoster(folders)`, which reads the roster with nothing hired. These replace `readWorkforceFolder`.
+  - **A reference is served from the text read at start.** `ResourceDoc.filePath` becomes `text`, and an edit to a `references/` file reaches the app on its next start, not on the next request.
+  - **`readSkillsDirectory` and `importSkillsDirectory` are removed from `@flow-state-dev/orchestration`.** They are replaced by `skillsFromFiles(files)`, which builds skills from files and reads no disk. To load a skills folder, list it with `listFiles` from `@flow-state-dev/engine/folder`, then pass the files to `skillsFromFiles`.
+
+  Docs: the Workforce folder reference and the kits pages lose `directory`, and show `folders`. The stray-file rule changes from "stops the app" to "a report line". The skills guide swaps `readSkillsDirectory` for `listFiles` + `skillsFromFiles`.
+
+- 1768743: Workgroups: the workers a workstream names talk on one message board of their own, each in a session of its own for it, so none of their long sessions fills up with the work (FIX-3311).
+
+  - **`openWorkgroup`** (its options `members` and `start`) is a block a workstream's act composes. It opens `workgroup:<the workstream's session id>` with the owner's workers named, fixed at open, and files `start`, a task for one of them, on its filer's board with `target` naming the workgroup. A name not on the owner's roster is refused by name and nothing is opened; a repeat open reaches the same board and files nothing more, and of two opens at once one files it; when the first task's filing is refused, a later open files it; one naming other workers is refused `members_fixed`.
+  - **Inside a worker's session on the board**, a `tell` or `askSession` to another worker in it, by id, goes on the workgroup's board, not the pair's. A turn there may put a question, file a task and tell, unless it is answering a question its sender waits on, so no wait chains. On a pair's board nothing changes.
+  - **A task's `target`** names a workgroup the assignee is in: the filing resolves the assignee's session there, server-side, and the task runs in it. Any other `target` is still refused `target_unavailable`, and an assignee who isn't in the workgroup `not_a_member`. Such a task keeps its assignee: moving it to another worker is refused `assignee_fixed`.
+  - Core: a `task` address's `{ by }` session policy may answer `{ id, state }`, creating the session at that id from that state when absent, as a `{ id, state }` dispatch target does.
+
+  Docs: apps/docs/docs/build/workstreams.md (a _Workgroups_ section: opening one from an act, who is in it fixed at open, talking and filing inside it) and packages/workforce/README.md (`openWorkgroup`, its `OpenWorkgroupOptions`, and what it returns, `openedWorkgroupSchema` and `OpenedWorkgroup`).
+
+### Patch Changes
+
+- ea2acc6: A push to a followed pull request is reported when it lands before the next poll after a review or another event (FIX-3359). That head used to be missed, so it was never reviewed. For your own `SubscriptionProvider`: an `etags` key that starts with `#` is your own mark, and is now passed to `poll` while a delivery is owed too. Every other key is still held back then.
+- 919bb50: _Edit teammate_ offers only the settings the teammate's flow takes (FIX-3423). Saving a _Preferred coder_ for Plugin Manager, whose flow has none, failed and wrote nothing; the coding part of the form is no longer drawn for it. The same goes for the look and the model of a teammate on a plugin's own flow: name `icon`, `color` and `model` in the flow's `showSettings` to have the form offer them.
+
+  A roster entry carries `shownSettings`, the names of the settings its flow shows, set on that worker or not.
+
+- cfd9d29: A coding task woken by an event about its pull request, or by the Pull Request workstream, always runs (FIX-3352). Before, it could stay `queued` for good. On a host that keeps wakes the turn starts about five seconds after the event, so it reads a review and its comments together.
+- 7238689: The Pull Request workstream's `checksGreen` milestone now passes on repositories without classic branch protection, and with a token that isn't an admin's (FIX-3354). Checks a ruleset requires count beside the ones classic protection does. Where the base branch requires none, it passes once every check run and commit status on the head is green. It still waits when no check has reported on the head, and when what the branch requires can't be read, including a rule that names no check (a required workflow, code scanning, code quality or code coverage). A check the branch requires of one app counts only from that app's check runs, so one that app reports as a commit status alone keeps the milestone waiting for the merge.
+- e5237cf: The worker flows, the roster flow and the error reporter attach their lifecycle work as hooks (FIX-3133): a worker flow loads its worker in `request.hooks.requestStarted`, the error reporter releases its claim from the report entry's `hooks.actionErrored`, and the harness manager's review step discards its screenshots from `blockCompleted` / `blockErrored` fills. Behaviour is unchanged, except that a failed claim release or screenshot discard is now reported on the request's logger. The message for a turn that loaded no worker names `request.hooks.requestStarted`.
+
+  Docs: none beyond the hooks pages in the core changeset.
+
+- 9307381: Every review, comment and check that arrives while a coding task is open reaches the task, in order (FIX-2994). Before, only the first of several was read, and the rest were refused while marked delivered. A message the task has no room for now ends `refused` in the message log, with the reason. A flow of your own asks for the same with `messageReceivedEntry({ steersOpenTask: true })`.
+
+  Docs: apps/docs/docs/reference/harness-runs.md
+
+- 6187037: A teammate's task now says what it is doing while it runs, as a coding task already did (FIX-3334). Its status note reads _Thinking…_ as the turn starts, then follows each tool call it makes, whether or not the model reports progress itself; a note the model writes with `reportProgress` still stands. In Teammates, each task card leads with who does it: the teammate's bot, or the harness's mark (Claude Code, Codex, Cursor) for a coding task. `PROGRESS_NOTE_MS` is no longer exported from `@flow-state-dev/harness-manager`, with no replacement: drop the import.
+- 14787c5: `useClient` is on `@flow-state-dev/react` (FIX-3412): the client a component's hooks already call through, for a call no hook covers. It moved from `@flow-state-dev/react/internal`, with no alias left there.
+- e332eaa: `defineAgentWorkerFlow({ workerFlow })` runs the agent's turn as a worker flow of another name, beside the built-in `agent`, with its own catalog and mixins. A worker file names it in `flow:`. A worker file can add a mixin to its flow but never drop one, so workers that must go without one the `agent` flow carries, such as memory, run on a flow of their own (FIX-3161).
+- 08247ca: `sourceReadTools(read, wording)` is exported from the package root: the glob, read and grep tools over any read function, named and described by `wording`, for an app that reads code outside a project workspace (FIX-3321).
+- 6488ec2: A zod schema made by another copy of zod is accepted wherever a schema is checked (FIX-3157, part of FIX-3152). An npm install can give each package its own copy of zod: `@anthropic-ai/claude-agent-sdk` asks for zod 4 as a peer, npm puts it at the top of `node_modules`, and each `@flow-state-dev` package then gets a nested zod 3. A schema from one copy is not an instance of another copy's classes, so an app installing `@flow-state-dev/claude-code` beside `@flow-state-dev/workforce` refused its own session fields at start. Workforce's session fields, the harnesses kit's `worker.settings`, a resource's or collection's `edges`, and the goal-seek loop's `stateSchema` now recognise a schema by its shape.
+
+  - `@flow-state-dev/core/helpers` exports `isZodSchema(value)`, which says whether a value is a zod schema from any copy. `isZodObject` now narrows its argument to a zod object.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [fd020fa]
+- Updated dependencies [f069470]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies [ba85a12]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [37bebff]
+- Updated dependencies [b184af8]
+- Updated dependencies [044eadf]
+- Updated dependencies [ea7871c]
+- Updated dependencies [0a38494]
+- Updated dependencies [a9a7178]
+- Updated dependencies [cd6ac04]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [0f58984]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [5e0d0d2]
+- Updated dependencies [9307381]
+- Updated dependencies [09f5364]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [9cfd616]
+- Updated dependencies [f2f4217]
+- Updated dependencies [6187037]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [14787c5]
+- Updated dependencies [dda56eb]
+- Updated dependencies [5083980]
+- Updated dependencies [e3bfe8e]
+- Updated dependencies [e0e1f98]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [aa5dd04]
+- Updated dependencies [f7436fd]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/engine@0.8.0
+  - @flow-state-dev/orchestration@0.9.0
+  - @flow-state-dev/client@0.7.1
+  - @flow-state-dev/tools@0.5.0
+  - @flow-state-dev/workspace@0.7.0
+  - @flow-state-dev/workstreams@0.1.0
+  - @flow-state-dev/projects@0.1.0
+  - @flow-state-dev/react@0.8.0
+  - @flow-state-dev/scheduled@0.5.1
+
+## 2.0.0
+
+### Minor Changes
+
+- 1b91026: A coder hired on a harness is locked to it (FIX-2878).
+
+  - **Hiring a coder on a harness also locks it there.** A hire on the harness kit's coding flow with `settings: { harness: "cursor" }` writes `lock: { harness: "cursor" }` too, and an edit that changes its harness moves the lock with it. A task's harness is the server's to fill, so a task for that worker carries the default harness, and the lock refuses it at filing, naming both harnesses (`harness_locked: worker "<id>" always runs with harness cursor; this task asked for <default>.`). A task filled with the hired harness runs on it. A coder hired before this release, stored with a `harness` and no lock, stays unlocked until its next edit. In Shift Manager, asking the Shift Coordinator to "hire Cursor, a new engineer that runs on the Cursor harness" gives that refusal, by name, for a task that would run on the Lab's default coder, rather than running it there.
+  - **`settingsOnSave` on a worker flow** (`workerFlow(build, { settingsOnSave })`, and the object form of a `workerFlows` entry): what a save of a user's own worker on the flow, its hire and each edit, writes for its settings. What it adds or changes is checked as the save's own: against the flow's schema, for anything shaped like a credential, and for a model the app doesn't run workers on. A standard worker's copy is never rewritten.
+
+  Docs: packages/workforce/README.md (the `settingsOnSave` option), packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (a coder hired on a harness is locked to it)
+
+- a773670: A coding run's review shows the screens it changed, before and after (FIX-3045).
+
+  - **`commandCheck(mode, { screenshots })`** runs the project's screenshot command once the checks pass, at the run's head in its checkout and at its base in a copy, and keeps the PNGs it wrote in the user's files. Each command names `{ command, paths }`, and runs only when a file the run changed matches one of its `paths` globs. The command is told where to write in `FSD_SCREENSHOTS_DIR`, and screens are matched by file name. A screen is `changed`, `unchanged`, `added` or `removed`, with changed screens first and at most 12 kept; the rest are counted. A command that fails, times out or writes nothing gives the reason as `problem`, and never changes the verdict. `screenshots.timeoutMs` is added to the check's time.
+  - **The review carries them.** `ModeDoneVerdict.screenshots` is kept on the run's decision and put on the review as references, and `reviewDetail(...)` reads them as `screenshots: { screens, leftOut, problem } | null`. A review kept before this release reads as `null`.
+  - **The coder kit's `screenshots` option** (`{ commands?, timeoutMs?, env? }`, default time 10 minutes): the commands to run, or, on a project host, the project's own (`projectScreenshots()`). The time is reserved in the drain budget only on a host that names it.
+  - **A project names its screenshot commands.** A project gets `screenshots: [{ command, paths }]` (default none), set when it is created or with the new `setScreenshots` action, refused `invalid-screenshot` when a command is empty or one a shell would read as more than one program, or names no paths.
+  - **`keepBytesForUser(ctx, files)`** (core, `@flow-state-dev/core/internal`) keeps bytes a block made in the user's files, all or nothing, and returns their references. The engine refuses a file over the attachment size limit before it keeps any.
+
+  Only the user who started the run can load its images. On an organization board, everyone else sees "Couldn't load".
+
+  Docs: packages/harness-manager/README.md (the `screenshots` option on `commandCheck`), packages/workforce/README.md (`projectScreenshots()`, a project's screenshot commands for `commandCheck`), apps/docs/docs/reference/kits.md (the coder kit's `screenshots` option), apps/docs/docs/reference/workforce.md (a project's `screenshots` setting)
+
+- cd1f539: Session fields move to a slot, and a field can be written again by each of the user's turns (FIX-2879).
+
+  - **`workforce.slots.sessionFields` replaces the kit's `sessionFields` config key**, with no alias. Each entry is `{ schema, written }`. `written: "open"` is today's field: the server writes it once, when the user's conversation opens (`setSessionFields`), and every hand-over carries it down. Another kit can fill the slot too, and a field given by two contributors is refused, naming both. The config key, and the refusal of `agent.sessionFields` and `coordinator.sessionFields`, are gone: `workforce({ sessionFields })` is refused as an unknown key. Move each field into `fill: { [workforce.slots.sessionFields]: { repository: { schema: z.string().min(1), written: "open" } } }`.
+  - **`written: "turn"`**: a choice the user makes again on each turn. The agent and coordinator flows' `respond` takes it beside the message as an optional `fields`, and the server writes it on the user's own conversation when the turn starts, before anything in the turn reads the session. A turn with no `fields` keeps the last value. `setSessionFields` writes a turn field again too, and it now waits until a turn in flight, and any task notice waiting ahead of it, has ended, so a write never changes a running turn. A write sent before a turn that carries its own pick never lands over that pick: the later-sent value wins. A turn field is never carried at a hand-over: a task's or a delegate's session holds none.
+  - **`written: "server"`**: a value only the app's own code writes, on the session it runs in (`ctx.session.patchState`). No request can set it: `setSessionFields` refuses it by name, a turn's `fields` can't name it, and a create that seeds it is refused. Each task filed below the session that wrote it carries the value, through sessions that never wrote one, so work below reads its own filer's value, in a delegate's ongoing session, in a plan step run in a session of its own, and in a step a later task's request works, too. It is never copied into a session's state.
+  - **A send whose `fields` the door can't take is refused whole**: a field the app doesn't declare, an open field, or a value its schema doesn't parse. Neither the field nor the message is stored. A `fields` sent into a task's, a delegate's or a workstream lead's session is refused when the turn starts, naming why, and writes nothing.
+  - **`client.send(sessionId, message, { fields })`** sends turn fields to a door that takes them. To a door that doesn't, it rejects before sending, naming the door, so a pick is never dropped untold. The worker inventory's new `doorTakesFields` says which doors take them; `workerDoorOf` returns it as `takesFields`.
+
+  Docs: packages/workforce/README.md and apps/docs/docs/reference/workforce.md (the `sessionFields` slot replaces the config key, `written`, `respond`'s `fields`, `send(…, { fields })`, `doorTakesFields`), apps/docs/docs/workforce (serving it to your users: session fields), the glossary (_Session field_)
+
+- a67e107: A task waiting on its pull request can say whether anything checks it, how often, and when it last did (FIX-2901).
+
+  - **The poll stamps its answers.** A poll schedule's `input` carries `checkedAt`: when the provider last answered it, changed or not, in ms. A fetch that throws leaves it. Optional; a poll written before it has none until its next answer.
+  - **The `routines` view joins each event routine's follow.** Its rows answer `follow: { taskId?, poll? }`: the task it follows for, and its poll's `everyMinutes`, `checkedAt` (ISO, like `nextRunAt`; `null` before the first answer) and `since` (its mark: before a first answer, when it started). A tenant's follow has no `poll`: only push reaches it. `poll` is absent when the app doesn't poll, and `null` when it polls but this follow's poll is gone or off. Parse the view with `routinesOfView` (or `viewedRoutineSchema`) (from `@flow-state-dev/workforce/browser`) to keep them; `listedRoutineSchema` drops them. The `listRoutines` verb a worker calls is unchanged.
+  - **One line for every host.** `followsOfTask(routines, taskId)` picks a task's follows from the view, and `pullRequestCheck(follows, now)` words them: _Checked 3 min ago · every 5 min_, _… · late_ past two intervals (a poll that never answered goes late two intervals after it started), _Not checked on a schedule_, _Not being checked: its scheduled check stopped_, _Not checked automatically: send a message to check now_, or paused. `PullRequestCheckLine` (`@flow-state-dev/workforce/react`) draws it and ticks its age on its own clock.
+  - A webhook delivery is not a check: a follow with no poll shows no time.
+
+  Docs: reference/harness-runs.md (the pull-request wait row and _Pull requests_), catalog/workforce/routines.md (an event routine shows its last poll), reference/workforce.md (the routines view's event row and the shared line), catalog/starters/teammates.md (the task popup).
+
+- 59e8192: A worktree's long-running process (a dev server, say) belongs to the workspace host now, and one user's runs can work in the live checkout (FIX-2251).
+
+  - **Host processes.** `localWorkspaceHost({ processes })` declares the commands a host may run in its worktrees, by name: `{ dev: { command: ["pnpm", "dev"], port: true, pass: [...] } }`. `host.startProcess(target, name)` starts one in a worktree the host lists, in a process group of its own, on a free loopback port it is told as `PORT`, with its output in a log. It keeps running after the caller (and the host process) ends, until `host.stopProcess(target, name)` or the worktree's removal. Its environment is the host's child environment plus the names `pass` lists, never the server's whole environment. `host.processes()` lists what runs, from a registry under the host's root, so a restarted host and `fsdev worktrees` see it; a process that ended, or whose id now names another process, is dropped. A name the host does not declare is refused, `undeclared-process`.
+  - **Removal stops them first.** `host.remove` stops the worktree's processes (SIGTERM, then SIGKILL) once every refusal check has passed, then removes the worktree. A refused removal stops nothing.
+  - **`fsdev worktrees <root> --serve <dir> --name <name>`** starts the process a host on that root declared, and **`--stop <dir> --name <name>`** ends it. The listing shows each worktree's processes with their port and log, and `--json` adds them as `processes`.
+  - **The live checkout.** A run source can answer `{ kind: "repo", repo, live: true }` for a repository the host lists: the run works in that checkout itself, with no worktree and no branch cut. It is refused while the checkout is on a preview branch (`preview-on`), and `host.remove` refuses the checkout (`live-checkout`). `projectWorkspace`'s checkout entries take `live: { userId }`, naming the one user whose runs work there, matched on the run's verified user; every other user still gets a worktree. The preview build is refused, `checkout-in-use`, while a run holds the checkout in use.
+  - **The turn's brief.** A harness session's place carries the session's verified `userId`, and `HarnessSessionWorkspace.processes(place)` names what the host runs where the session works, with its address, in each turn's brief.
+  - **`stopProcessGroups` and `signalProcessGroup`** are exported from `@flow-state-dev/workspace`; the local bash sandbox stops its background jobs through them.
+
+  Docs: apps/docs/docs/reference/cli.md (`fsdev worktrees --serve`, `--stop`, and the processes in the listing) and apps/docs/docs/reference/harness-runs.md (host-owned processes, and the live checkout)
+
+- 1bf85a9: `openInventory` writes through a session of its own per writer flow, org and user, so two apps can open their inventories on one store (FIX-3141).
+
+  - **The default writer session is `fsd-internal.inventory-binder-<digest>`**, where the digest is 32 hex characters made from the writer flow's kind, the org and the user. It was `inventory-binder` for every caller, and a session belongs to one user, one org and one flow, so the second app to open on a shared store was refused with `Session inventory-binder belongs to another user`. A `workerWriter.sessionId` you pass is used as given.
+  - **Session ids starting `fsd-internal.` are reserved to the server (engine).** The default writer session's id can be computed by anyone who knows the flow, org and user, so a client that created the session first would have kept the owner's boot from writing its roster. It is now an internal session: `POST /:flowKind/sessions` and an action send naming an id under `fsd-internal.` answer `400 reserved-session-id` on every flow, whether or not the session exists, and a transport dispatch naming one is refused unless its source is `internal`. An in-process `runAction` door is unaffected, and the session's owner still lists and reads it. A `workerWriter.sessionId` of your own is not reserved.
+  - **Breaking: `INVENTORY_WORKER_WRITER_SESSION` is removed.** Nothing replaces it on the package root. To know the session id, pass your own `workerWriter.sessionId`.
+  - On a store an earlier version opened, the first boot creates the new session and writes the same rows. The old `inventory-binder` session stays in the store, unused.
+
+  Docs: the workforce reference's inventory section names the writer session.
+
+- bad8114: Task boards are kept per session (FIX-2946). A conversation's board and a worker's plan are its session's own, and another session reaches one by naming it.
+
+  - **Breaking: `partitionBy` is gone.** A board kept per conversation is a session-scoped ledger: `defineTaskCollection({ id, scope: "session" })`. A ledger declared with `partitionBy` is refused by name. `findTaskPartitions`, the `byTaskId` index, `TaskPartitionContext` and `TaskPartitionFn` are gone.
+  - **A session-scoped board can hand its rows to other sessions.** A dispatching board on a session-scoped ledger is no longer refused: the claim names the session whose board holds the row (`TaskClaimTicket.session`, `TaskCollectionRef.session`, and `session` on the task dispatch envelope, in place of `partition`), and the receiving gate reads the row on that session's board through `ctx.resources.at`. A dispatch naming a `partition`, from an older release, is refused by name.
+  - **`ctx.cap.<name>.task()`** names the task a claimed worker runs and the session whose board holds it, set by the claim gate from the row it verified. Settle there: `ctx.cap.<name>.at({ session: ctx.cap.<name>.task()!.session })`.
+  - **`ctx.cap.<name>.acrossSessions().list({ where: { session } })`** reads one session's board; `{ session, taskId }` one row there.
+  - **Only a board kept per session has the reach**, by type: a lineage-shared session board (`sharedToLineage: true`) has no `at`, `acrossSessions` or `task`, since its rows aren't kept per session. `PerSessionLedger` names the shape.
+  - **The filer of a row is `Task.filer`.** `DeclaredDelivery.legacyFiler` and `filerResolver` are gone.
+  - **Workforce**: the conversation and plan ledgers are session-scoped. The coding board, the worker sessions view and the Inbox read across the user's sessions. A message to a task by id finds its board with one read filtered by the row's key. `backfillBoardWakes` is gone. Rows the earlier partitioned ledgers stored are not moved: reset that data.
+  - **Harness manager**: a claim names its board's `session`, not a `partition` (`harnessClaimSchema`, `HarnessLedgers`); a run's identity is keyed by the board's session.
+
+  Docs: apps/docs/docs/reference/task-board.md and apps/docs/docs/concepts/tasks-and-boards.md (where a board lives: one per session, reached by naming the session; `task()` on the capability; `partitionBy` gone), apps/docs/docs/reference/task-collections.md (no `partitionBy`; a session-scoped ledger can be dispatched from), packages/workforce/README.md (boards per session; reset stored boards).
+
+- 1c21194: Coding agents can act on GitHub as an account of their own instead of as the user whose machine runs them (FIX-2979). Nothing changes for a host that sets none of these.
+
+  - **`gitHubAccountEnv({ token, name, email })`** (`@flow-state-dev/core/harness`) builds the variables that make a run's git and `gh` act on github.com as that account: `GH_TOKEN` and `GITHUB_TOKEN`, the commit author and committer, github.com's credential helpers replaced by one that answers with the token, and `git@github.com:` / `ssh://git@github.com/` remotes reached over https so the user's ssh key isn't used. `GH_TOKEN_CREDENTIAL_HELPER` is that helper. `gitHubAccountFrom(settings, names)` reads an account from three named settings, all or none, and throws naming the missing ones when only some are set.
+  - **`extraEnv`** on `claudeCodeHarness`, `cursorHarness` and `codexHarness`: variables set on every run over the harness's pass-list, such as `gitHubAccountEnv(account)`.
+  - **`pullRequestsAs: { token }`** on `localWorkspaceHost` and `localRepoWorkspaceHost`: `land` pushes a run's branch to its pull request's repository over https with that token, and `gh` opens the pull request with it. github.com only: a pull request whose repository is on any other host is refused as `pull-request-host` before anything is pushed or `gh` starts. A local merge is unchanged.
+  - **`agentToken`** on `operatorGitHub`: a subscription's self is the account that token belongs to, so the own screen drops the agents' comments and hears the operator's. Reads still use the operator's token. A follow saved before this keeps the self it was saved with.
+
+  Docs: packages/core/README.md and apps/docs/docs/concepts/coding-harnesses.md (`gitHubAccountEnv` beside `harnessEnv`; a host giving its agents their own GitHub account) · packages/claude-code, cursor and codex READMEs and apps/docs/docs/catalog/harnesses/ (`extraEnv`) · packages/workspace/README.md (`pullRequestsAs`) · packages/workforce/README.md (`operatorGitHub`'s `agentToken`) · apps/docs/docs/catalog/starters/teammates.md (the `TEAMMATES_AGENT_*` settings and adding the operator to the trusted reviewers)
+
+- 1eb6b3c: One conversation's board as a user view (FIX-2946).
+
+  - **Workforce**: the roster flow serves `conversationBoard`, one conversation's board at user scope: `useView(conversationBoardViewRef, { sessionId })`, from `@flow-state-dev/workforce/browser` (type `ConversationBoardView`). It answers the rows that board's `listTasks` lists, read across the user's sessions and narrowed to that conversation in the store's query, so a screen needs neither a session of the conversation's nor the flow it runs on, and it hears a row written from any session, one made after it opened included. A conversation the caller can't reach answers an empty board.
+  - **Shift Manager**: a conversation's TASKS panel, the task cards in its feed and a task's screen read that view, not the board's view on the conversation's own session. A task's screen no longer reads the conversation's flow before it reads its row.
+
+  Docs: apps/docs/docs/concepts/tasks-and-boards.md and packages/workforce/README.md (a screen of one conversation reads its board with `conversationBoardViewRef`, at user scope; the board's session view stays for a screen that runs on that session).
+
+- 81387f7: FIX-2840.
+
+  - **workforce:** `hireWorkersCapability(installation, checks?)`, capability `hireWorkers`, gives a worker `hire` and `fire`: the roster's own hire and fire, the same writes `WorkforceClient.hire` and `fire` make, taking the same input (`id`, `flow`, `settings`, …). Both run only on a turn the user's own message started. A hire lands at once; a fire waits for the user's approval. Anything the write would refuse is refused first, with the reason. The workforce kit adds it to the flows it builds; a worker gets it by picking `capabilities: { hireWorkers: [tools] }` or by naming `hire`/`fire` in its `tools:` line.
+  - **workforce:** the roster's hire and edit now refuse a value shaped like an API key, and the kit's new `hire: { models }` config refuses a `settings.model` outside that list or with no key or gateway in the server's environment, on the Hire form and from a conversation alike. Omitted, any model the flow takes.
+  - **core:** `containsSecret(text)` says whether text carries a credential, by the same shapes core redacts from error messages, which now include NVIDIA's `nvapi-` keys.
+  - **shift-manager:** the Shift Coordinator's `hire` and `fire` are workforce's `hireWorkersCapability`; `shiftCoordinatorRosterTools` is gone, with no alias. A hire still lands at once and a fire still waits for the user's Approve in Inbox; both now run only on a turn the user's own message started.
+
+  Docs: packages/workforce/README.md (the kit's capabilities and its `hire` config) and packages/core/README.md (`containsSecret`).
+
+- e74debe: The harness kit names its default coder in the coordinator's context, and workforce can retire a worker setting (FIX-2877).
+
+  - **The default coder in context.** When the kit has a `defaultHarness`, the readiness rows it puts in a coordinator's context are followed by a line naming the default coder, by its label. The coordinator starts coding work on the coding worker that runs on it unless the user names another. `harnessReadinessCapability(readiness, defaultHarness?)` takes the default as a second argument. With no default, there is no line.
+  - **Workforce: `retiredSettings`.** A worker flow registration (`workerFlow(build, { retiredSettings })` or the `{ flow, retiredSettings }` entry) and the kit's `agent` config can retire a setting. A worker stored with that setting is read without it and keeps running. A hire or an edit that names it is refused by name, and nothing is written. An edit of such a worker drops the setting from what is stored.
+
+  Docs: packages/harness-manager/README.md (the readiness capability's second argument) and packages/workforce/README.md (`retiredSettings`)
+
+- 6968618: A worker session is born with the names a reader calls it by (FIX-2881).
+
+  - **A create check can fill in fields.** `session.createCheck` may answer `{ ok: true, state }`: the fields it derived from what it read, written over the session's initial state as it is created, on every path that creates a session. A check that returns them should refuse a create that seeds them.
+  - **Worker sessions carry `workerName` and `taskTitle`.** The workforce installation's create check writes the worker's display name (a hired worker's roster name, or a standard worker's file `name:`) into readonly `workerName`. A task's session also carries `taskTitle`, the task's title (else its goal), written when the board hands the task over. A create that sets either is refused.
+  - **The session label uses them**, so the developer tool's flow tree shows "Tess · Audit licenses" for a hired worker's task session instead of its ids. A session created before this falls back as before.
+
+  Docs: none beyond the API reference for `session.createCheck` (its result may carry `state`).
+
+- 78e388d: A standard worker's core instructions can no longer be replaced. Users add to them instead (FIX-2988).
+
+  - **New field, `additionalInstructions`.** A stored worker (`WorkerResourceState`) and the roster's `edit` (and `WorkforceClient.edit`) take `additionalInstructions`. Each turn reads them after the worker's own instructions, under an `## Additional instructions` heading. `null` or a blank string clears them. Rows stored before the field read as having none.
+  - **Behaviour change: `edit` refuses `instructions` on a standard worker.** The refusal says to use `additionalInstructions` instead, and nothing is written. The user's copy of a standard worker now reads its file's core and team instructions on every turn, so a later edit to the file reaches it. A worker the user hired or forked keeps instructions they can replace.
+  - **Saved copies with replaced instructions.** A standard worker's copy saved earlier with instructions of its own reads its file's core and only its `additionalInstructions`: the text it stored as `instructions` is not read.
+  - **New read: `WorkforceClient.instructions(id)`.** It returns `{ instructions, additionalInstructions, fixed }` through the roster flow's new `workerInstructions` view (`workerInstructionsView`, type `WorkerInstructions`). `fixed` is `true` for a standard worker, whose core instructions an edit can't replace.
+
+  Docs: apps/docs workforce pages that show editing a worker (the roster's `edit` input and `WorkforceClient`), and packages/workforce/README.md (the `additionalInstructions` field, the refusal on standard workers, and `instructions(id)`)
+
+- aec3d83: A worker flow says what its tasks take on its `work` entry: `workerTaskEntry({ name, block, inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })` (FIX-2894). Every write that files a task for one of its workers is checked against it before anything is written: `createTask`, a batch (refused whole), a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the raw ledger handles `filingConversationBoard()` and `conversationLedgers()` hand a task session. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected; nothing is filed. A field named in `serverOwned` is dropped from what a filer sends and written by the flow's `fill`; `updateTask` keeps its stored value; a `check` that changes one is refused as a bug in the flow. A value that would not survive being stored as JSON is refused by name, and a schema that can break the round trip (`.transform`, `.preprocess`, `.pipe`, `.catch`, `z.coerce.*`, `z.date`, `z.bigint`, `z.map`, `z.set`) is refused when the flow is built. Assigning an unassigned task, or moving one onto a worker on another declared flow, is a filing for that flow, its filler included. The claim parses the stored row again, fills the server-owned fields again when the row was filled under another declaration or flow (`fill` is called with `at: "claim"`), and hands the worker block the parsed input; a row that no longer fits fails its attempt, `Nothing ran.` A flow that declares nothing takes any object, as before. `listDelegates` gains `inputSchema` on each delegate: `{ jsonSchema, project }`, the fields a filer may write as JSON Schema draft-07 with every reference inlined, or `null`. A rule only `check` or `refuse` enforces belongs in the field's `.describe()` text, so a model reads it before it is refused.
+
+  **Breaking (pre-1.0):** the `needsProject` hire option is removed from `workerFlows` entries and `workerFlow(build, options)`, with no alias; passing it throws, naming the replacement. Declare `taskInputSchema(schema, { project: "required" })` on the flow's `work` entry instead (an open flow: `taskInputSchema(z.record(z.string(), z.unknown()), { project: "required" })`). The harness kit's `project: true` now does this for the `coder` flow. Code that wrote a misfit through a raw ledger handle is now refused.
+
+  Orchestration: `TaskSettingsPatch.ifRevision` writes an edit only while the row is still at that revision, else it is declined `revision-moved`; `TaskWriteRefusedError` is exported from `@flow-state-dev/orchestration/tasks`, for a flow's task-input hooks to throw.
+
+  Docs: apps/docs/docs/workforce/delegating-work.md (new section "What a delegate takes": the declaration, the refusal, `listDelegates`'s `inputSchema`, and the rule that a `check`-only rule goes in the field's description), apps/docs/docs/workforce/projects.md (where it registers the coding flow with `needsProject: true`: declare `project: "required"` on the work entry), packages/workforce/README.md (the `workerTaskEntry`, `workerFlow` and `listDelegates` rows; `taskInputSchema` added), packages/orchestration/README.md (`ifRevision` on `patchSettings`).
+
+- 498c0bb: Removes names from Workforce's entry points that nothing outside the package used (FIX-3099).
+
+  - **`@flow-state-dev/workforce/browser`:** `PROJECT_STATE_KEY`, `SET_WORK_PROJECT_ACTION`, `delegateAnswerMetadata`, `isDerivedWorkerSessionId`, `parseWorkstreamRef`, `routineFollowSchema`, `viewedRoutineSchema`, `workerInstructionsView`, `workstreamStorageKey` and `workstreamsAccessor`. Set a session's project with the workforce client's `setWorkProject` (read it by `WORK_PROJECT_STATE_KEY`), read a routine with `routinesOfView`, a worker's instructions with the client's `instructions`, and a workstream's address with `workstreamRef`.
+  - **The package root:** `finishedTaskSchema`, `delegateAnswerMetadata`, `workerDoorOf`, the `WorkerDoor` type, `referenceBody`, `describeShadowedReferences`, `WORKER_REFERENCES_KEY`, `placeOfReference`, `placeOfWorker`, `referenceReachableByWorker`, `workforceManifestSources` and `workerPackageSchema`. Their factories (`finishedTasksAnswerAgain`, `referencesFromDocs`, `clearShadowedReferences`, the workforce kit) apply them; there is no replacement to call.
+  - **`@flow-state-dev/workforce/codegen`:** `CODE_SLOTS`, `BLOCKS_SLOT`, `WORKER_BLOCK_SLOT_PATTERNS`, `PACKAGE_BLOCK_SLOT_PATTERNS`, `discoverWorkerBlocks`, `discoverPackageBlocks` and `GENERATED_FILE_NAME`. Use `discoverWorkforceCode` and `renderWorkforceCode`, which run them.
+
+- c2409ae: Removes public options with no setter (FIX-3099).
+
+  - **GitHub agent handles are removed from the service flow.** `githubSubscriptionProvider`'s `appBotLogin`, the provider's `agentHandle`, and `githubServiceFlow`'s `agentHandles` are gone; nothing set them, so no event was ever marked `addressed` through them. `normalizeGitHubEvent(input, { agentHandles })` still takes handles when you call it directly (FIX-3099).
+
+### Patch Changes
+
+- 12442e8: A follow-up stays in the project its root task was filed into (FIX-3099).
+
+  - **A root task filed from a conversation with no project, naming one in `input.project`, now carries that project on its row**, as a task filed from a project's conversation carries the conversation's. Its run, and its task session, work in that project, and the run still checks that its user may work there.
+  - **A follow-up of such a task keeps the root's project.** A follow-up whose `input.project` names a different project, even one the same user is a member of, runs in the root's project, and its row's `input.project` is rewritten to it. Before, the follow-up's run went to the project it named.
+
+  Docs: none needed; the project a follow-up works in is not documented per filing path.
+
+- 11bc4e2: A follow-up of a coding task stores the coder it runs on (FIX-3123).
+
+  - **A follow-up's stored run settings are its chain's.** A follow-up (`followUpOf`) continues the run of the task it follows up, on the harness, model and plan setting that run froze. Its stored `input` used to name whatever the filing resolved to instead, the conversation's _Code with_ pick first, so after the pick moved a follow-up could store one coder and run on another. It now stores what the first task of its chain in its mode stores: its root, or, for a follow-up in another mode than its root's, the earliest follow-up filed in that mode. A follow-up that opens a run of its own, the first in its mode, is filled as any other filing is.
+  - **A task-input `fill` is told about a follow-up.** `TaskInputFillContext` gains `input`, the filer's fields with the server-owned ones dropped, and `followUp`, set when the filing follows up a task: the task it names (`of`) and the board both are on (`get`, `list`). Its type is `TaskInputFollowUp`.
+
+  Docs: packages/workforce/README.md (the `fill` context's `input` and `followUp`), packages/harness-manager/README.md and apps/docs/docs/orchestration/harness-manager.md (a follow-up stores its chain's run settings)
+
+- 8bc3845: A message the task's filer or the board sends into a running task folds to one line under who sent it (FIX-3033).
+
+  In a task's session, such a message reads _From the task's filer_ (or _From the board_) with its first line beside it, and opens to the whole message, instead of showing as the worker's own words led by _Message from the task's filer:_. Sessions written before this release draw the same way. What the run is told is unchanged. A message a user sends into a task still shows as their own line.
+
+  - **`steerLineOf` / `steerLineMetadata`** (`@flow-state-dev/orchestration/steer-line`, re-exported by `@flow-state-dev/workforce/browser`): the marker a filer's or the board's message into a running task carries in its message item's `metadata`, `{ from, words }`, and its browser-safe reader. A line stored before the marker reads by its sender name and lead.
+
+  Docs: none
+
+- bc19c3d: A session whose worker was fired no longer starts a new request every 30 seconds forever. A refused session is terminal and is never retried (FIX-2849).
+
+  - **engine:** a request whose `request.onStarted` throws now ends the way a request whose action throws does. It is recorded `failed`, with the error, and `request.onErrored` and `request.onFinished` run. `runAction` still rejects with the error. Before, it stayed `in_progress` until the stale sweep marked it interrupted. A resumed request is still left for the stale sweep to retry, unless the start was refused for good. A stop accepted while `onStarted` ran ends the request `aborted`, as the caller was told. A refusal for good is an error whose `code`, or its `cause`'s, is `worker-turn-refused`. A wake whose run is refused that way is cleared instead of fired again, once it is past its fence (`landBy`). Inside the fence it fires once more, so a debt that lands late keeps a wake. A debt owed after the fire also keeps its wake. Any other failure is still retried.
+  - **workforce:** when a turn is refused, the session first settles every notice its board still owes it as undeliverable. This happens whether its worker was fired ("its worker was fired") or can no longer run there (for example, it was moved to another flow). The record is the same one a conversation that is gone gets, A task that failed for good is reported to the Error Reporter once, under the board it is on, before its notice is settled. A report the intake doesn't take leaves the notice owed. Every other debt is paid by the board's own repair, as its pass would: a cancel owed, a cascade, a resume owed (the resumed turn is then refused for good and ends `failed`), and reports an older version stored. So are the messages the session sent or owes an answer to. The session then lets its own `dispatch` wake go. A claimed task's lease end keeps no wake: its ending owes a wake of its own. Before, those notices stayed owed. This also covers a task that ends after the refusal started. If the notices can't all be settled, the turn fails with an ordinary error instead, and the wake stays, so the next turn tries again. `WorkerTurnRefusedError` gains `fired`.
+  - **orchestration:** `undeliverableRecord` is exported from `@flow-state-dev/orchestration/internal`. `payBoardDebts` takes `leases: false`, which leaves a claimed row's lease end out of the next due time it answers.
+
+  A store already stuck in the loop needs no migration. The next time the wake fires, the refused turn settles what it is owed and the wake is cleared.
+
+  Docs: none for users; the behaviour change is in the fired-worker note on the Workforce page, which already says a new turn on a fired worker's session is refused.
+
+- de7b896: A screen can write and read a conversation's _Code with_ pick (FIX-2879).
+
+  - **`setSessionFields(sessionId, fields)` on the workforce client** (`createWorkforceClient`): writes the user's session fields on their own conversation, on the flow the session runs on, and resolves to what the server stored. It waits for a turn in flight, however long that turn runs, and leaves out a field a turn sent meanwhile wrote itself. A refusal rejects with the server's reason and writes nothing. A screen uses it to move a conversation's pick without sending a message.
+  - **A task filed through `filingConversationBoard()`'s handle carries its filer's server-written session fields**, as one a session board files does. A coding run's flow keeps no board of its own, so a task its run files this way now carries the run's settings (harness, model, plan), and coding work filed below that task runs on them, never on the conversation's pick: a plan run's delegated work stays a plan run.
+  - **`CODE_WITH_FIELD` and the `CodeWith` type from `@flow-state-dev/harness-manager/browser`**: the field's name and a pick's shape, for a page that sends the pick as a turn's `fields` or reads it off the session.
+  - **`scriptedHarness({ reportsAs })`**: the scripted coder's answer ends with the harness id given, and the model and access the run was handed, for a host that fills several ids with it.
+
+  Docs: packages/workforce/README.md (the client's `setSessionFields`), packages/harness-manager/README.md (`CODE_WITH_FIELD`, `CodeWith`, `scriptedHarness`'s `reportsAs`)
+
+- 838aafb: An edited standard worker now gets what its file grants (FIX-3007). Editing a standard worker (its model, say) makes the user's own copy of it. That copy kept the file's `capabilities:` and `tools:` as they were at the edit, so a capability or tool added to the `WORKER.md` later never reached it. Now the copy uses the file's current `capabilities:` and `tools:` on every turn, like its core instructions. It gets a grant the file adds, and it loses a grant the file drops. This includes copies saved before this change. The roster shows the same grants a turn uses.
+
+  - **Breaking for a direct call:** an edit to a standard worker that changes `capabilities` or `tools` in `settings` or `settingsPatch` is refused, and nothing is written. An edit that sends them back unchanged still works. To change what such a worker may call, fork it. A worker you hired still takes these edits, and so does a worker of your own that shares an id with a later standard worker.
+  - **Breaking: a hire from a conversation waits for the user's approval.** The `hire` tool (the `hireWorkers` capability) now asks the user before it writes, the way `fire` already did. The approval names the worker's id, flow and tools. A server without durable execution can't ask, so it refuses the hire. A turn the user's message started was not enough, because a page or file the worker read in that turn could ask for a hire.
+  - **An older copy no longer shows the file's text as the user's additional instructions.** Older copies stored the file's whole instructions. Once the file changed, that stored text was shown as additional instructions, and a turn read it after the core instructions a second time. Now stored text counts as the file's own when its first paragraph is the file's first paragraph and it is at least half the file's length. In that case the copy has no additions and the turn reads the core instructions once. A later save doesn't write it back.
+  - A fork under a new id is unchanged: it keeps what it copied.
+
+  Docs: apps/docs/docs/catalog/workforce/index.md (where editing a standard worker makes your own copy: say its capabilities and tools come from the file, like its core instructions, and that an edit can't change them; and where hiring from a conversation is described: say the user approves each hire, as they do each fire)
+
+- e799484: A task filed without a title is now called by a short one (FIX-3020), so lists, headers and notices no longer show a task's whole brief.
+
+  - **New: `taskTitle(task)`** from `@flow-state-dev/orchestration/tasks`: the title the filer chose, else the goal's derived title, else the goal. Every place the framework names a task uses it: inbox and task views, notices, waits, the task tools, Workforce's board lines, plan list and board components, and Shift Manager's task list. It applies when a task is read, so tasks stored before this change get a short title too. Nothing stored is rewritten.
+  - **New: `derivedTitle(goal)` and `DERIVED_TITLE_MAX_LENGTH`.** The rule: the goal's first line, cut at its first sentence of at least three words (so "e.g." or "Dr." don't end it), then past 80 characters at the last space, with an ellipsis. `undefined` for a goal with no text.
+  - `title` still holds only what the filer chose. Workforce's routed tasks name themselves from the user's message by the same rule.
+
+  Docs: apps/docs task-board page, where it says a task's title falls back to its goal; the rule is `taskTitle`.
+
+- e8c6a5c: _Code with_: a user picks the coder and model for their conversation's coding work, and every coding task filed from it runs on that pick (FIX-2879).
+
+  - **`codeWith`, the harness kit's session field.** The harness kit fills workforce's `sessionFields` slot with `codeWith: { harness, model?, plan? }`, written by each of the user's turns (`written: "turn"`): send it as `client.send(sessionId, text, { fields: { codeWith: { harness: "codex", model: "gpt-6-luna" } } })`, or write it with `setSessionFields`. It stays on the conversation, so a reload, and a turn no user started, read it. The kit exports `CODE_WITH_FIELD`, `codeWithSchema` and the `CodeWith` type from `@flow-state-dev/harness-manager/kit`. `plan` is stored but not read yet.
+  - **Checked where it is written.** A harness the app didn't fill, a model its harness doesn't list (a variant's params included), or a `plan` that isn't a boolean refuses the whole request: neither the pick nor the message is stored. A harness's own `defaultModel` is taken without asking its list.
+  - **The run settings a coding task carries** now come from the pick. Filed from the user's conversation, a task carries its `codeWith`; filed from a task's or a delegate's session, it carries the current `codeWith` of the conversation that session's work traces to, not a copy taken when the session opened. With no pick, the server's default applies as before. A filing whose conversation can no longer be found (deleted, or made again under its id) is refused with `no_root`, and nothing is filed. Inside a coding run, a task still carries that run's settings. Below one (a task a coding run filed, directly or through tasks and plan steps that code nothing), it carries that run's settings too, `plan` included, whatever the conversation's pick: the run writes them on its session in the session field `codingRun`, which no request can set, and each task filed below it carries them. A filing below a run whose conversation can no longer be found is still refused with `no_root`. A filing from a workstream lead's or project coordinator's session still takes the default.
+  - **The harnesses flow's `models` view** answers one harness's model list and its own default model, for a picker: `client.view(harnessModelsViewRef(), { harness })` from `@flow-state-dev/harness-manager/browser`, `refresh: true` to read the list again. A harness whose list failed offers only its default. A harness the app didn't fill is refused.
+  - **The coordinator's context names the pick.** Under the readiness rows, the conversation's pick replaces the default coder's line, by the harness's label: coding work runs there, and a coder the user names in words is picked in _Code with_.
+  - **An action's input is parsed asynchronously** (engine), so a schema with an async check refuses the input before the user's line is stored.
+  - **`ctx.requestRuntime.startedAtMs`** (core): when the running request started, the same on each attempt and resume.
+
+  Docs: harness-manager README and its docs page (_Choosing the harness_: a user's pick reaches the task through `codeWith`; _Which harnesses can run here_: the `models` view), the workforce overview's _Serving it to your users_ (`codeWith` as an example of a turn field)
+
+- fe4b4bd: A coding run's replies to review comments now go through one checked poster instead of `gh` in the run's shell (FIX-2831).
+
+  - **harness-manager:** `harnessManager({ replies })` (and the harness kit's `replies` config) takes a poster. Set, a run's brief names its reply folder, `<checkout>/.fsdev/replies/<attempt>-<run>/`, and the run writes one `.md` file per reply: the link to the comment on the first line, the reply after it. When the turn ends, after its push or landing, the manager reads the drafts and hands them to the poster, with the task's pull requests: the one GitHub reports open from the run's branch on the remote pinned before the run started, and any a landing opened or pushed to, on github.com (never one taken from the run's own command output); each ends as a line in the run's session, its reply's link or why it wasn't posted. A draft that is a link, resolves outside the checkout's `.fsdev/`, or is longer than 32 KB is refused unread. A turn that only answers on a merged or closed pull request posts nothing. New type exports: `ReviewReplyPoster`, `ReplyDraft`. A prompt builder's run context has `replyFolder` when a poster is set.
+  - **workforce:** `operatorGitHub(…)` now also returns `reviewReplies`, the poster to hand the manager (types `OperatorGitHub`, `ReviewReplies` and its draft, pull-request, task and outcome shapes). It posts only in the operator's session, only on the task's own pull request or one the operator linked, only to a comment it reads from that pull request on GitHub, only when the author is a trusted reviewer (a listed bot, or a listed user who can push) or the operator linked the comment, with the body as a JSON field. An inline review comment gets GitHub's reply to that comment; a conversation comment or review summary gets a comment on the same pull request linking it. "The operator linked it" means a GitHub link in the message the user typed to start the filing turn (stamped on the task, `operatorLinks`, which a caller's metadata can't set), or in a steer that user sent the task. A pull request the operator linked is the only way a reply reaches a repository other than the task's own: it can then post on any repository the operator's token can write to. A link to an inline review comment that is itself a reply is answered on the top-level comment it replies to, the only one GitHub takes a reply to.
+
+  Docs: apps/docs/docs/build/webhooks/github-reviews.md (a section on the coder's replies and what is refused), reference/workforce.md (`reviewReplies` beside `operatorGitHub`), reference/harness-runs.md (the reply folder beside the ask marker).
+
+- 8111572: The error history shows a reopened report's earlier days as that earlier report (FIX-2838). When a failure comes back after its issue closed, the Error Reporter starts a new report under the same id. A day of the earlier report now reads as its own record, under its own path, with its own title, status, count and issue, instead of the new report's. History written before this release is told apart by its status entries.
+- ce105b1: `fsdev gen` now registers `.mts` code files in a workforce folder (worker flows, blocks and resource modules, wherever it registers `.ts` and `.tsx`), and a `.cts` code file stops the app starting, named (FIX-2914). Both used to start the app while being left out of `workforce.gen.ts`, with nothing said. The generated file imports a `.mts` module as `.mjs`, the specifier TypeScript and bundlers resolve back to the source. A `.cts` module is refused rather than registered because the generated file default-imports every module, and a CommonJS `export default` arrives there wrapped as `{ default }`. Rename it to `.ts` or `.mts`.
+
+  Docs: apps/docs/docs/reference/workforce-folder.md ("The kit accepts `.mts` and `.cts` in the same places. `fsdev gen` registers only `.ts` and `.tsx` …" becomes: `.mts` is registered like `.ts`; a `.cts` code file is refused at start-up) and apps/docs/docs/catalog/workforce/the-workforce-folder.md ("`fsdev gen` registers every `.ts` and `.tsx` file …" adds `.mts`).
+
+- a29aa99: A lost schedule index heals itself, and GitHub polling says why it stops (FIX-2920).
+
+  - **Kits get a start-up hook.** A kit's `install` may return `onStarted(host)`. It runs once per process, once the app serves (its router is built, or a job-queue worker starts processing), and never on `getRuntime()` alone. `host.userCells()` lists every user cell in the store and `host.readUserResources(cell, prefix)` reads one.
+  - **`ScheduleIndex.ensure(entry)` is required.** It inserts an entry only when the index holds none for its cell and key, so a row still there keeps its due fire. The SQLite, Postgres and Vercel indexes implement it, and the conformance suite checks it. A custom `ScheduleIndex` must add it. `reassertSchedules` puts every enabled schedule of one cell back into an index through it.
+  - **The workforce kit heals its indexes.** Once the app serves, every user's enabled clock routines and poll schedules go back into `routines.index` and `routines.poll.index`. A deleted or reset index file no longer leaves routines that never fire.
+  - **GitHub polling says why it stops.** `readOperatorGitHubToken` is `operatorGitHubToken` plus where the token came from (`GITHUB_TOKEN`, which wins, or `gh auth token`) and why `gh` gave none. `checkGitHubToken` makes one `GET /user` call and returns the login, or why GitHub refused. A failing poll logs its reason once, and logs again when it works.
+  - **The local cron logs a lease renewal that throws**, instead of idling without a word.
+
+  Docs: apps/docs/docs/reference/schedules.md (`ensure` on the `ScheduleIndex` contract, and `reassertSchedules`), packages/scheduled/README.md (the new export), apps/docs/docs/build/webhooks/github-reviews.md (`readOperatorGitHubToken` and `checkGitHubToken` beside `operatorGitHubToken`), apps/docs/docs/concepts/kits-and-slots.md (the `onStarted` hook)
+
+- d12e899: A pull request merged or closed after its coding task ended now reads that way in the run session's record. The session already follows each pull request it records, through the same subscription (the routines' poll, or the webhook) that brings it reviews and CI; when that follow delivers the pull request's close, the coding flow reads it once from GitHub and writes its state, and its title when the record has none, back to the record. If GitHub can't be asked, the state the close named is written instead, so the record never stays `open` after its close was heard. Before, the record was written only by the run and by its task's wait, so a pull request merged after its task ended kept reading `open`, and one recorded from a bare link had no title (FIX-2990).
+
+  In `@flow-state-dev/workforce`, a task that fails or is cancelled no longer ends its session's pull-request follows: each is narrowed to hear only its pull request's close, and names no task. A close delivered to a task session whose tasks all failed or were cancelled lands without running a turn; a completed task's close runs one as before. A follow that commits after its task already failed is narrowed the same way and still gets its poll. `messageReceivedEntry` takes `onClosed: { resources?, run(ctx, closes) }`, called with a close no task wait or stop took, where `closes` carries the close's `outcome` when the provider named one; a throw is logged and the message lands as before.
+
+  Only a pull request on `github.com`, or on the host set as `GH_HOST`, is asked about; one on any other host, an IP address or `localhost` is never asked, and takes only the state its close named. The same rule holds for a task's wait on its pull requests: one on any other host reads as unreadable, and the task holds, rather than handing that host the operator's `gh` credentials.
+
+  In `@flow-state-dev/core`, `SubscriptionEvent` gains an optional `outcome`: with `closes`, how the closed subject ended, in the provider's word. GitHub's normalizer sets `merged` or `closed` on a pull request's close.
+
+- 08600d4: With `operatorGitHub({ agentToken })`, `reviewReplies` now posts each reply with the agents' token, so the reply comes from the agents' account and the pull-request follow drops its echo as the subscriber's own action (FIX-3006). Before this, replies posted as the operator, were heard back as the operator's comments, and could start another run. Every check before a post (reading the pull request's comments, asking whether a reviewer can push) still uses the operator's token. Without `agentToken`, replies post as the operator, as before.
+
+  Docs: packages/workforce/README.md and apps/docs/docs/build/webhooks/github-reviews.md (whose account a review reply comes from when the agents have their own) · apps/docs/docs/catalog/starters/teammates.md (the agents' account posts the replies too)
+
+- d714b9f: A coding task's review of work already on a pull request now ends when that pull request merges or closes (FIX-3008).
+
+  - **Merged:** the review settles as accepted and the task completes. Nothing more is pushed or opened.
+  - **Closed without merging:** the review is asked again without that pull request, offering every way to land the work.
+  - **A follow-up task hears its session's pull requests.** Each run follows the session's open pull requests again for its own task, so a follow-up hears their reviews, CI and merge. A pull request whose close the session already heard isn't followed again.
+  - **`suspendForUser({ closedBy })`.** A stop can name events that end it unanswered (`{ event, key }`). The task's hold carries them (`source.closedBy`), and a followed pull request's close (`closes` on the message) ends a stop that names the same; the call then returns `{ cancelled: true }` with the task still running.
+  - **`PULL_REQUEST_EVENT` moved to `@flow-state-dev/core/harness`.** It is no longer exported from `@flow-state-dev/harness-manager` or its `./browser` entry; import it from `@flow-state-dev/core/harness`.
+
+  Docs: packages/harness-manager/README.md (the review's pull-request behaviour), packages/core/README.md (`PULL_REQUEST_EVENT` on `./harness`, and `suspendForUser`'s `closedBy`).
+
+- 69db224: CI reaches a coding run (FIX-2980). A run's pull-request follow (`githubTrustedReviewers().follow`) now hears a failed check on that pull request whoever ran it (GitHub Actions, Vercel, any app), without listing the app as a trusted reviewer. A check that passed, was skipped, neutral or cancelled isn't delivered. Comments and reviews still need a listed sender: `github-actions[bot]` is never a trusted reviewer and never needs listing.
+
+  A GitHub `check` event now carries only what GitHub sets: title `Check <name>: <conclusion>`, text lines `status: completed`, `conclusion: <conclusion>` and `head: <sha>`, and the check run's link. The name is the workflow's job name, so it is kept only when it matches `[A-Za-z0-9 ._()/:-]{1,64}`; any other is left out and the check reads as `a CI check`. The link is kept only when it is a run page on the event's own repository (`https://github.com/<owner>/<repo>/runs/<id>`, or `/actions/runs/<id>`, optionally `/job/<id>`); any other is empty. The run's `output` (title, summary, text, annotations) is no longer in the event's text, for any subscriber, because the workflow writes it.
+
+  A pull request hears check runs only from its own branch on its own repository, so a fork's pull request at the same commit can't report on it. On a poll, a pull request whose head is on a fork (or a deleted one) hears no check runs; a run at the head commit is kept only when its check suite lists the pull request headed on this repository, and a GitHub Actions run only when the workflow run behind its suite is headed on this repository too (when that can't be read, the run is dropped: out of requests, `429` or a `5xx` holds the poll's mark so the next poll asks again; a token that can't read Actions moves on and logs a warning once per subscription). A poll that finds a finished run reads the head commit's check suites, and its workflow runs when one is an Actions run; a quiet poll reads neither. On a webhook, a check run is on a pull request only when its `pull_requests` entry is headed on this repository at its suite's branch, and its suite's `head_repository`, when sent, is this repository; otherwise it is the repository's alone.
+
+  Docs: apps/docs/docs/build/webhooks/github-reviews.md (drop "To hear GitHub Actions, list `github-actions[bot]`"; say a failed check reaches the run whoever ran it, as name, outcome, commit and link, and a passing one doesn't)
+
+- 99ab64d: Old stored shapes of tasks and coordinator requests are no longer read (FIX-3099): a task stored without its project stamp is filed and handed no project rather than its conversation's, a filed cascade owed with no ending time cancels every open piece of its task rather than guessing that time from its due time, and a coordinator request held in flight without its conversation's recent lines is refused.
+- Updated dependencies [ffaee03]
+- Updated dependencies [837c908]
+- Updated dependencies [8bc3845]
+- Updated dependencies [bc19c3d]
+- Updated dependencies [a773670]
+- Updated dependencies [c5e6759]
+- Updated dependencies [60c2c3f]
+- Updated dependencies [c30a1d9]
+- Updated dependencies [d9bf42c]
+- Updated dependencies [59e8192]
+- Updated dependencies [b6cbda2]
+- Updated dependencies [1bf85a9]
+- Updated dependencies [e799484]
+- Updated dependencies [2a694b8]
+- Updated dependencies [28e37c7]
+- Updated dependencies [990ebc5]
+- Updated dependencies [8bbf0d1]
+- Updated dependencies [302364e]
+- Updated dependencies [687faa6]
+- Updated dependencies [bad8114]
+- Updated dependencies [a31b3ec]
+- Updated dependencies [6f2338e]
+- Updated dependencies [a79076d]
+- Updated dependencies [0514f84]
+- Updated dependencies [e8c6a5c]
+- Updated dependencies [57512a6]
+- Updated dependencies [1c21194]
+- Updated dependencies [73aa85a]
+- Updated dependencies [8ddda9c]
+- Updated dependencies [f442cb5]
+- Updated dependencies [a79076d]
+- Updated dependencies [b668ed2]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [9937129]
+- Updated dependencies [3a21218]
+- Updated dependencies [df943f1]
+- Updated dependencies [c9e90c3]
+- Updated dependencies [a79076d]
+- Updated dependencies [73b98c3]
+- Updated dependencies [b0b9aa1]
+- Updated dependencies [a526595]
+- Updated dependencies [dc01275]
+- Updated dependencies [df074bb]
+- Updated dependencies [c67075e]
+- Updated dependencies [8950097]
+- Updated dependencies [019b156]
+- Updated dependencies [b8bc878]
+- Updated dependencies [81387f7]
+- Updated dependencies [3925920]
+- Updated dependencies [572d549]
+- Updated dependencies [5c9acb4]
+- Updated dependencies [8828dd9]
+- Updated dependencies [fad96df]
+- Updated dependencies [9b18dd4]
+- Updated dependencies [20c2c80]
+- Updated dependencies [fad1db5]
+- Updated dependencies [0103b70]
+- Updated dependencies [d75ab56]
+- Updated dependencies [07a0422]
+- Updated dependencies [a763ebb]
+- Updated dependencies [896bb14]
+- Updated dependencies [61dc2da]
+- Updated dependencies [ee2d624]
+- Updated dependencies [3cc2bc2]
+- Updated dependencies [409cd9f]
+- Updated dependencies [4d46510]
+- Updated dependencies [2f1597b]
+- Updated dependencies [bb38c77]
+- Updated dependencies [933b24c]
+- Updated dependencies [99ab64d]
+- Updated dependencies [498c0bb]
+- Updated dependencies [f3caacb]
+- Updated dependencies [591c4b2]
+- Updated dependencies [ad800d9]
+- Updated dependencies [a29aa99]
+- Updated dependencies [9365f1e]
+- Updated dependencies [136e348]
+- Updated dependencies [c8a703f]
+- Updated dependencies [16e6852]
+- Updated dependencies [d12e899]
+- Updated dependencies [a29ccea]
+- Updated dependencies [2df01e0]
+- Updated dependencies [74392c1]
+- Updated dependencies [3da55a3]
+- Updated dependencies [f876503]
+- Updated dependencies [e84541a]
+- Updated dependencies [d714b9f]
+- Updated dependencies [538a19f]
+- Updated dependencies [cd1678c]
+- Updated dependencies [e4575bc]
+- Updated dependencies [dbab225]
+- Updated dependencies [736a2d2]
+- Updated dependencies [7b0cc61]
+- Updated dependencies [6968618]
+- Updated dependencies [6a33d3f]
+- Updated dependencies [7a70d2e]
+- Updated dependencies [7a6b090]
+- Updated dependencies [45650b1]
+- Updated dependencies [aec3d83]
+- Updated dependencies [c51d3e6]
+- Updated dependencies [60ea736]
+- Updated dependencies [c6f5a95]
+- Updated dependencies [e6236d8]
+- Updated dependencies [923f1f6]
+- Updated dependencies [bf6962d]
+- Updated dependencies [4380b06]
+- Updated dependencies [9930b5e]
+- Updated dependencies [a8c9519]
+- Updated dependencies [83a3f9d]
+- Updated dependencies [096f58d]
+- Updated dependencies [e2837fe]
+  - @flow-state-dev/core@0.7.0
+  - @flow-state-dev/orchestration@0.8.0
+  - @flow-state-dev/engine@0.7.0
+  - @flow-state-dev/workspace@0.6.0
+  - @flow-state-dev/tools@0.4.0
+  - @flow-state-dev/client@0.7.0
+  - @flow-state-dev/react@0.7.0
+  - @flow-state-dev/scheduled@0.5.0
+
 ## 1.0.0
 
 ### Minor Changes

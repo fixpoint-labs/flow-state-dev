@@ -6,7 +6,7 @@
  * exposed via `ctx.self` (own container) and `ctx.parent` (immediate parent's
  * container, when the child declares `parentStateSchema`).
  */
-import { defineCapability, defineFlow, generator, handler, router, sequencer } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, generator, handler, router, sequencer } from "@flow-state-dev/core";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { GeneratorModel, GeneratorModelCallOptions, GeneratorModelResult } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -515,8 +515,8 @@ describe("FIX-914: block-level state", () => {
   });
 });
 
-describe("FIX-914 PR2: capability-contributed own state", () => {
-  it("capability stateSchema gives a generator a working ctx.self, populated by a tool via ctx.parent", async () => {
+describe("FIX-914 PR2: mixin-contributed own state", () => {
+  it("mixin stateSchema gives a generator a working ctx.self, populated by a tool via ctx.parent", async () => {
     const seenContexts: string[] = [];
     const track = handler({
       name: "track-pr2",
@@ -529,11 +529,11 @@ describe("FIX-914 PR2: capability-contributed own state", () => {
       }
     });
 
-    // The generator declares NO own `stateSchema` — this capability alone
-    // supplies it, the way the skills capability (FIX-911) contributes
+    // The generator declares NO own `stateSchema` — this mixin alone
+    // supplies it, the way the skills mixin (FIX-911) contributes
     // `activeSkills` to a consuming generator without the generator author
     // redeclaring it.
-    const trackingCapability = defineCapability({
+    const trackingMixin = defineMixin({
       name: "tracking",
       stateSchema: z.object({ loaded: z.array(z.string()).default([]) }),
     });
@@ -548,7 +548,7 @@ describe("FIX-914 PR2: capability-contributed own state", () => {
       model,
       prompt: "p",
       tools: [track],
-      uses: [trackingCapability],
+      uses: [trackingMixin],
       context: (_input, ctx) => {
         const loaded = ctx.self?.state.loaded ?? [];
         seenContexts.push(loaded.join(","));

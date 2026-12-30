@@ -1,15 +1,14 @@
 /**
- * `hire` and `fire` from a conversation (`hireWorkersCapability`): the roster's
- * own writes. A hire the user's own message asks for lands at once; on a turn
- * they didn't start, a worker can't add a teammate without their yes, and what
- * they approve is the whole hire, instructions included. A fire always waits
- * for their yes. Anything the write would refuse is refused first. The app's model list and the key-shaped check
+ * `hire` and `fire` from a conversation (`hireWorkersMixin`): the roster's
+ * own writes. Only a turn the user's own message started can hire or fire,
+ * and each waits for their yes: what they approve is the whole hire,
+ * instructions included. Anything the write would refuse is refused first. The app's model list and the key-shaped check
  * sit on the roster's write itself, so the Hire form gets them too.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, SuspensionRecord } from "@flow-state-dev/core/types";
 import type { HireChecks } from "../src/workers/hire-blocks";
-import { hireWorkersCapability } from "../src/workers/roster-tools";
+import { hireQuestion, hireWorkersMixin } from "../src/workers/roster-tools";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
@@ -48,14 +47,14 @@ const analyst = {
   settings: { model: "openai/gpt-6-luna" }
 };
 
-/** A host where otto, which picks the capability, makes the calls `script` scripts; `checks` is the app's hire config. */
+/** A host where otto, which picks the mixin, makes the calls `script` scripts; `checks` is the app's hire config. */
 function open(calls: Call[], checks: HireChecks = {}) {
   const tools: Record<string, string[]> = {};
   const results: string[] = [];
   const h = bootBoardHost({
     durable: true,
-    standard: boardWorkers({ otto: { capabilities: { hireWorkers: ["tools"] } }, lead: { delegates: ["otto"] } }),
-    agentUses: (installation) => [hireWorkersCapability(installation, checks)],
+    standard: boardWorkers({ otto: { mixins: { hireWorkers: ["tools"] } }, lead: { delegates: ["otto"] } }),
+    agentUses: (installation) => [hireWorkersMixin(installation, checks)],
     hire: { hire: checks },
     agentModel: stepModel(calls, tools, results)
   });
@@ -93,18 +92,50 @@ function open(calls: Call[], checks: HireChecks = {}) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("hire from a conversation", () => {
-  it("hires at once when the user's own message asks, keeping the whole hire", async () => {
-    const lab = open([callOn("Hire an analyst", "hire", analyst)]);
+  // Text the worker read in the user's own turn (a fetched page, a file) can ask for a hire, so the user approves each one.
+  it("asks the user, naming the hire; writes nothing on Reject, and the whole hire on Approve", async () => {
+    const lab = open([callOn("Hire an analyst", "hire", { ...analyst, settings: { ...analyst.settings, tools: ["hire"] } }), callOn("Hire it now", "hire", analyst)]);
     try {
-      const { pending, said } = await lab.say(await lab.conversation(), "Hire an analyst.");
-      expect(pending).toHaveLength(0);
-      expect(said).not.toContain('"error"');
+      const otto = await lab.conversation();
+      const asked = await lab.say(otto, "Hire an analyst.");
+      expect(asked.pending).toHaveLength(1);
+      expect(asked.pending[0]!.message).toContain('"analyst"');
+      expect(asked.pending[0]!.message).toContain("agent");
+      expect(asked.pending[0]!.message).toContain("with tools hire");
+      expect(await lab.roster(), "nothing is written before the user's yes").toEqual([]);
+      await lab.answer(asked.pending[0]!, "reject");
+      expect(await lab.roster()).toEqual([]);
+
+      const again = await lab.say(otto, "Hire it now.");
+      await lab.answer(again.pending[0]!, "approve");
       expect(await lab.roster()).toEqual(["analyst"]);
       const stored = await (await lab.h.state.getRuntime()).stores.resourceState.getByPrefix("user", "alice:~org:acme", "workforce/workers/");
       expect(Object.values(stored)[0]?.state).toMatchObject({ flow: "agent", instructions: analyst.instructions, settings: analyst.settings });
     } finally {
       await lab.h.dispose();
     }
+  });
+
+  // A hired worker's coding agent and delegates decide what may run for it: the yes covers them, so the question names them.
+  it("names the delegates it would get, before anything is written", async () => {
+    const lab = open([callOn("Hire a planner", "hire", { ...analyst, settings: { ...analyst.settings, delegates: ["otto"] } })]);
+    try {
+      const asked = await lab.say(await lab.conversation(), "Hire a planner.");
+      expect(asked.pending[0]?.message).toBe('Hire worker "analyst" on flow "agent", handing tasks to otto?');
+      expect(asked.pending[0]?.data).toMatchObject({ delegates: ["otto"] });
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  it.each([
+    [{ harness: "codex" }, 'Hire worker "x" on flow "coder", running codex?'],
+    [{ delegates: "all", delegatesExcept: ["a.cursor", "a.codex"] }, 'Hire worker "x" on flow "coder", handing tasks to every worker except a.cursor, a.codex?'],
+    [{ delegates: "all" }, 'Hire worker "x" on flow "coder", handing tasks to every worker?'],
+    [{ delegates: ["a.cursor", "a.codex"], delegatesExcept: ["a.cursor"], tools: ["read"] }, 'Hire worker "x" on flow "coder" with tools read, handing tasks to a.codex?'],
+    [{ delegates: [] }, 'Hire worker "x" on flow "coder"?']
+  ])("asks about %j as what the hire would get", (settings, question) => {
+    expect(hireQuestion("x", "coder", settings)).toBe(question);
   });
 
   // A task's turn, a delivered message or a routine is no message of the user's: text read there could ask for a hire.
@@ -154,7 +185,7 @@ describe("hire from a conversation", () => {
     try {
       await lab.say(await lab.conversation(), "hello");
       expect(lab.tools.otto).toEqual(expect.arrayContaining(["hire", "fire"]));
-      await lab.h.hire("alice", { id: "plain", description: "No capabilities." });
+      await lab.h.hire("alice", { id: "plain", description: "No mixins." });
       await lab.say(await lab.conversation("plain"), "hello");
       expect(lab.tools.other).not.toContain("hire");
       expect(lab.tools.other).not.toContain("fire");
@@ -217,6 +248,21 @@ describe("the app's model list, on the roster's own hire", () => {
       const error = messageOf((await lab.h.hire("alice", { id: "analyst", settings: { model: "openai/gpt-6-luna" } })).error);
       expect(error).toContain("can't run on this server: no key or gateway for openai");
       expect(await lab.roster()).toEqual([]);
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  // The gateways write Anthropic's versions with a dot; no other maker's id has a second spelling.
+  it("takes a listed Anthropic model in either spelling of its version, and no other maker's", async () => {
+    const [sonnet, routed] = ["anthropic/claude-sonnet-5-6", "openrouter:anthropic/claude-opus-5.6"];
+    const lab = open([], { models: [sonnet, routed, "openai/gpt-6.2-sol"] });
+    try {
+      for (const name of ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]) vi.stubEnv(name, "set");
+      expect((await lab.h.hire("alice", { id: "analyst", settings: { model: sonnet.replace("5-6", "5.6") } })).error).toBeUndefined();
+      // A model that names its account is sent as written, so the other spelling would reach OpenRouter and fail there.
+      expect(messageOf((await lab.h.hire("alice", { id: "routed", settings: { model: routed.replace("5.6", "5-6") } })).error)).toContain("isn't a model this app runs workers on");
+      expect(messageOf((await lab.h.hire("alice", { id: "other", settings: { model: "openai/gpt-6-2-sol" } })).error)).toContain("isn't a model this app runs workers on");
     } finally {
       await lab.h.dispose();
     }

@@ -8,7 +8,7 @@
  */
 import { updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { retryOnConflict } from "../../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import { githubLoginId } from "./normalize";
 
 /**

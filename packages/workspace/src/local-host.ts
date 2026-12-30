@@ -27,6 +27,8 @@
  *                                   (`reserve`), written once, before the place exists
  * <root>/.fetch-pins/<key>.json     each such repository's remote URLs and branch
  *                                   upstreams, as a host start first saw them
+ * <root>/.processes/                the processes the host runs in its worktrees,
+ *                                   each one's record and log (`./processes`)
  * ```
  *
  * A repository the operator named, answered WITH kept files, is laid out like
@@ -73,7 +75,8 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import type { HarnessAccess } from "@flow-state-dev/core/harness";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { GIT_TIMEOUT_MS, run } from "./exec";
 import {
   asideName,
@@ -81,7 +84,6 @@ import {
   type Git,
   HeldWorkMismatchError,
   type HeldWork,
-  type HeldWorkMismatchField,
   type HeldWorkStore,
   packFromBase,
   placeKeyPrefix,
@@ -93,9 +95,10 @@ import {
 import { createHostPlace } from "./host-place";
 import { acquireLock, HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock } from "./lock";
 import { assertScope, createProjection, type Projection } from "./projection";
-import { existingPullRequest, landRun, landWays, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
+import { existingPullRequest, ghTokenOf, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
 import { allowedProtocols, checkRemote, checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { RepoRunSource, RunFiles, RunSource, RunSourceAnswer } from "./run-source";
+import { effectiveCut, readRunCommits } from "./run-commits";
 import {
   checkSourcePath,
   globPaths,
@@ -112,6 +115,8 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
+import { gitHubLogin, readPullRequest } from "./branch-pull-requests";
+import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -128,7 +133,9 @@ import {
 } from "./worktrees";
 import { WorkspaceRefusedError } from "./refused";
 import { setUpCheckout, type PlaceSetup, type WorkspaceSetup } from "./setup";
-import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, NO_HOOKS, provisionWorktree, remainingBudget, remoteCallConfig, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
+import { hostProcesses, recordDeclaredProcesses, startHostProcess, stopHostProcesses, type HostProcess, type WorkspaceProcess } from "./processes";
+import { hostGit, remoteCallConfig } from "./host-git";
+import { firstLine, gitAnsweredNo, ignoredProblem, isAncestor, isStrictlyInside, provisionWorktree, queueBehind, remainingBudget, writeExcludeRule, type IgnoredDirectory, type MovedBack, type OffBranch } from "./worktree";
 
 /** The directory names inside a place. People and agents read them. */
 const CHECKOUT_DIR = "checkout";
@@ -179,6 +186,14 @@ const HOLDER_SUFFIX = ".holder";
  * whose directory has gone missing.
  */
 const NESTED_LAYOUT_MARKER = "fsd-nested-place";
+/** How many uncommitted paths a `live-dirty` refusal names. */
+const MAX_DIRTY_NAMED = 5;
+
+/** The paths `git status --porcelain` lists, as it prints them (a trimmed first line included). */
+const uncommittedPaths = (porcelain: string): string[] => porcelain.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim().replace(/^\S+\s+/, "")]));
+
+/** The branches `./preview` builds (`preview/<user>`): a live checkout on one is refused. */
+const PREVIEW_PREFIX = "preview/";
 /** This host's identity, in its root. Dot-prefixed, so no place is named over it. */
 const HOST_ID_FILE = ".host-id";
 /** Where a held snapshot is laid out for a person, beside the checkout. */
@@ -195,6 +210,13 @@ export { WorkspaceRefusedError };
 export interface LocalWorkspaceHostOptions {
   /** The host directory every clone and place lives under. */
   root: string;
+  // FIX-2997.
+  /**
+   * How far a run reaches in this host's places, unless one place's request
+   * says otherwise (`PlaceRequest.access`). Absent: no level, and each harness
+   * runs its own options.
+   */
+  access?: HarnessAccess;
   /**
    * The remotes this host may reach. `allow` lists hosts, reached over
    * `https` or `ssh`, and may include `"file"` to permit `file://` remotes.
@@ -245,6 +267,18 @@ export interface LocalWorkspaceHostOptions {
    */
   pullRequestRepo?: (url: string) => string | undefined;
   /**
+   * The GitHub account `land` pushes a run's branch and opens its pull request
+   * as, by a token of it, when the host's coding agents have one of their own.
+   * The push goes to that pull request's repository over https, with the
+   * token as GitHub's only credential, whatever the pinned remote's scheme;
+   * `gh` is handed the token as `GH_TOKEN`. github.com only: a pull request
+   * whose repository is on any other host is refused (`pull-request-host`)
+   * before anything is pushed or `gh` starts. Absent: the host's own
+   * credentials, as its remote calls always get them. A merge is the
+   * person's, and never uses it.
+   */
+  pullRequestsAs?: { readonly token: string };
+  /**
    * How long one whole provision may take, every git command in it included,
    * in milliseconds. Defaults to ten minutes. A caller that holds a lock
    * across provisioning reads it as the longest provisioning can hold it.
@@ -275,10 +309,61 @@ export interface LocalWorkspaceHostOptions {
    * `provision` on any host sharing the store.
    */
   heldWork?: HeldWorkStore;
+  /**
+   * The long-running commands this host may run in its worktrees, by name:
+   * `{ dev: { command: ["pnpm", "dev"], port: true } }`, say. Absent by
+   * default, and then `startProcess` starts nothing. Written under the root
+   * when the host is built, so `fsdev worktrees --serve` can start one by
+   * name. See `./processes`.
+   */
+  processes?: Record<string, WorkspaceProcess>;
+  /**
+   * Called by `remove` with the removed worktree's directory, once git has
+   * removed it, in order: each harness's remover takes what it kept for that
+   * path (`cursorStateRemover` from `@flow-state-dev/cursor`,
+   * `claudeCodeStateRemover` from `@flow-state-dev/claude-code`). Absent by
+   * default, and then a removal takes the worktree alone.
+   *
+   * A hook runs under the place's locks, so no new run starts in the same
+   * directory while it deletes. What a hook leaves behind, and a hook that
+   * throws, are named on the removal's `leftBehind`; neither fails a removal
+   * that already happened.
+   */
+  onRemoved?: readonly WorktreeRemovalHook[];
+}
+
+/**
+ * Takes what a harness kept for a removed worktree's directory, and answers
+ * what it could not take. Handed the directory after git removed it.
+ */
+export type WorktreeRemovalHook = (removed: { readonly cwd: string }) => Promise<readonly LeftBehind[]>;
+
+/** Something kept for a removed worktree that its removal did not take. */
+export interface LeftBehind {
+  /** The file or directory left. */
+  readonly path: string;
+  /** Why, for a person: what holds it, or what failed. */
+  readonly reason: string;
 }
 
 /** Which place a run gets, named by its caller. */
 export interface PlaceRequest {
+  // FIX-3110.
+  /**
+   * What a run in the repository's own checkout (`RepoRunSource.live`) needs
+   * of it, checked before anything runs there. `clean`: no uncommitted change,
+   * else refused `live-dirty`, so a run never starts over the user's edits.
+   * `branch`: the branch the run began on, else refused `live-moved`. Read for
+   * a live run alone; absent, neither is checked.
+   */
+  live?: { clean?: boolean; branch?: string };
+  // FIX-2997.
+  /**
+   * How far a run in this place reaches. Absent: the host's `access`, else
+   * none. Recorded on the place (`WorkspacePlace.access`); never taken from a
+   * run's input.
+   */
+  access?: HarnessAccess;
   /**
    * The place's directory under the root, one segment per level — typically
    * whatever identifies the run, outermost first. Each segment is a plain
@@ -297,6 +382,13 @@ export interface PlaceRequest {
    * is the tip it was checked out at.
    */
   existing?: boolean;
+  /**
+   * The run's record holds no base for `branch`: an earlier provision may have
+   * cut it and failed before the caller could record where. A branch or
+   * checkout found already made then reports its `repo.baseRef` and
+   * `repo.baseCommit` as a new one does. Never read beside `existing`.
+   */
+  cutUnrecorded?: boolean;
   /**
    * A directory inside the checkout that the repository must keep out of git.
    * A checkout whose repository tracks the caller's files there, or does not
@@ -359,6 +451,14 @@ export type PlaceOrigin = "new" | "live" | "held" | "base";
 export interface WorkspacePlace {
   /** Which kind of source made it. */
   kind: "repo" | "files";
+  // FIX-2997.
+  /**
+   * How far a run in this place reaches, as the provision set it (the
+   * request's, else the host's), or `null` for no level: each harness runs
+   * its own options. Absent on a place recorded before levels were kept,
+   * which reads as `null`.
+   */
+  access?: HarnessAccess | null;
   /** The place's directory. */
   dir: string;
   /** Where the worker runs: `checkout/` for a repository, `workspace/` otherwise. */
@@ -375,6 +475,13 @@ export interface WorkspacePlace {
   repo?: {
     /** The remote as the source gave it. */
     remote: string;
+    // FIX-2997.
+    /**
+     * The checkout's git directory, absolute, as it was when the place was
+     * provisioned: outside the place on every host. A host's commit is pinned
+     * to it (`commitTurn`). Absent on a place recorded before it was kept.
+     */
+    gitDir?: string;
     /**
      * The repository this checkout is a worktree of: the shared clone, or the
      * local repository itself. Log it so an operator can find it.
@@ -398,8 +505,15 @@ export interface WorkspacePlace {
      * named). Only when `created`.
      */
     baseRef?: string;
-    /** The commit it was cut at. Only when `created`. */
+    /** The commit it was cut at, when `created`; the commit a live checkout is on. */
     baseCommit?: string;
+    /**
+     * The branch `baseRef` named when the run's branch was cut: for `"HEAD"`,
+     * the branch the repository had checked out then. Only when `created`, in a
+     * repository the operator listed. Hand it to `baseTip` as `baseBranch`,
+     * beside `baseRef`: the branch checked out now may not be the one cut from.
+     */
+    baseBranch?: string;
     /**
      * Present when the checkout was handed back off the run's branch and moved
      * back onto it (see `MovedBack`). Tell the run, which may still think it is
@@ -559,13 +673,38 @@ export interface WorkspaceHost {
    * - refused, `in-use`, while a run holds the worktree in use
    *   (`occupyWorktree`);
    * - with `deleteBranch`, refused, `unique-commits`, while the branch holds
-   *   commits no other branch or remote-tracking ref holds, unless `force`.
+   *   commits no other branch or remote-tracking ref holds, unless `force`;
+   * - refused, `live-checkout`, for a listed repository's own checkout, where
+   *   a live run works (`RepoRunSource.live`): it is no worktree of the host's.
    *
-   * A refusal removes nothing. Kept files and held work are left alone: the
+   * Once every check passes, the processes the host runs in the worktree
+   * (`startProcess`) are stopped first, SIGTERM then SIGKILL, and only then
+   * does git remove it. A refusal removes nothing, and stops nothing. Kept files and held work are left alone: the
    * collection and the held-work store are their record. Rejects for a
    * target that names no worktree this host lists.
    */
   remove?(target: RemoveTarget, options?: RemoveOptions): Promise<RemovedWorktree>;
+  /**
+   * Start the process declared as `name` (`LocalWorkspaceHostOptions.processes`)
+   * in a worktree this host lists, or hand back the one already running
+   * there under that name. It runs until `stopProcess`, or until `remove`
+   * stops it before the worktree goes, whatever the caller does meanwhile.
+   * Rejects, `undeclared-process`, for a name the host does not declare.
+   * Optional, as `remove` is.
+   */
+  startProcess?(target: RemoveTarget, name: string): Promise<HostProcess>;
+  /**
+   * Stop the process running as `name` in a worktree this host lists:
+   * SIGTERM, then SIGKILL. `false` when none runs there. Optional, as
+   * `remove` is.
+   */
+  stopProcess?(target: RemoveTarget, name: string): Promise<boolean>;
+  /**
+   * The processes running for this host's worktrees (one worktree's, with
+   * `cwd`), read from the registry under the root: only those whose process
+   * is still the one that started. Optional, as `remove` is.
+   */
+  processes?(target?: { cwd: string }): Promise<readonly HostProcess[]>;
   /**
    * Record that `by` (a session or run) works in the place's worktree beside
    * its owner (`start: { worktreeOf }`): added to the row's `attached`, once.
@@ -577,13 +716,20 @@ export interface WorkspaceHost {
    * Read the place's worktree at a turn's end and write it to its row: the
    * branch HEAD is on and the commits past the row's `baseCommit` (`null`
    * when there is no base or git can't count), with the time, in one write.
+   * The count is the run's own (`readRunCommits`): with `baseRef`, the cut
+   * moves to this host's `baseTip` for that branch (`baseBranch`, when the
+   * run recorded one) first (`effectiveCut`), so a run that merged the
+   * moved-on base counts none of its commits, as its review does. A caller
+   * that has no base name but read the tip from this host's `baseTip` (a
+   * session's turn end) hands it as `baseTip`, which stands in for that
+   * read. Without either, or with no tip, it counts from the cut.
    * A directory that is gone marks the row `lost`. `by`, when attached, has
    * its own last-turn time set. Answers what it read, so a caller that reports
    * the branch or count uses this one read; `null` for a place with no row.
    * Optional, as `remove` is.
    */
   recordCheckout?(
-    target: { place: readonly string[] },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     options: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null>;
   /**
@@ -595,7 +741,7 @@ export interface WorkspaceHost {
    *
    * Rejects with a `WorkspaceRefusedError` saying what happened: a checkout
    * not in a listed repository is `land-unsupported`, and the rest are
-   * `landRun`'s.
+   * `landRun`'s. A git read that failed rejects with git's own error.
    */
   land?(target: LandTarget, request: LandRequest): Promise<Landed>;
   /**
@@ -614,19 +760,66 @@ export interface WorkspaceHost {
    */
   existingPullRequest?(target: LandTarget): Promise<ExistingPullRequest | null>;
   /**
+   * The GitHub repository (`host/owner/name`) a pull request from this
+   * checkout would be in: the one its base's pinned remote names, never read
+   * from the checkout, which the run can configure. What the turn-end check
+   * (`recordBranchPullRequests`) is told to ask. For a worktree of a listed
+   * repository, the remote its base's pin names; for a worktree of the
+   * host's clone of a remote, `remote`, the one the run's record names
+   * (`WorkspacePlace.repo.remote`), when it is allowed and the checkout is a
+   * worktree of that remote's clone. `undefined` otherwise. Never rejects.
+   */
+  pullRequestRepository?(
+    target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly remote?: string | null },
+  ): Promise<string | undefined>;
+  /**
    * The commit the run's base branch is at now, fetched from the remote the
    * host pinned: what a pull request from the run's branch would be diffed
    * against, so a review can leave out the base's commits a run merged in.
    * Only a commit this fetch brought, by the rules a new branch's fetch
    * follows (`fetchUpstream`), into the checkout's own object store: never a
    * local branch or tracking ref, which the run shares and could point at its
-   * own work. `undefined` for a checkout not in a listed repository, a base
-   * named only as `HEAD` (or none), whose branch is whichever the repository
-   * is on when asked, a base with no pinned upstream, and a fetch that fails.
-   * Never rejects. Optional,
-   * as `remove` is.
+   * own work. `baseBranch`, when given, is the branch `baseRef` named at the
+   * cut (`ProvisionedRepo.baseBranch`), asked in its place. A base named only
+   * as `HEAD` whose branch has no upstream to fetch (a preview branch, or none
+   * recorded) is read as the pinned remote's default branch
+   * (`pinnedDefaultBranch`, asked once per repository), never the branch the
+   * repository is on when asked, which someone can switch. `undefined` for a
+   * checkout not in a listed repository, no base, a `HEAD` whose remote names
+   * no default branch, a base with no pinned upstream, and a fetch that fails.
+   * Never rejects. Optional, as `remove` is.
    */
-  baseTip?(target: Pick<LandTarget, "cwd" | "baseRef">): Promise<string | undefined>;
+  baseTip?(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined>;
+  /**
+   * Where a run on open pull request `number` of `repo` starts: the pull
+   * request, and the `baseRef` that cuts the run's branch from its head,
+   * freshly fetched. Read from GitHub in the repository the pinned remote
+   * names. The run keeps a branch of its own, so it never collides with a
+   * checkout already on the pull request's; its work lands there with
+   * `LandTarget.pullRequest`.
+   *
+   * Rejects with a `WorkspaceRefusedError`: `pull-request-unsupported` for a
+   * repository the operator didn't list or one with no GitHub remote, or a
+   * pull request from a fork; `pull-request-gone` for one merged or closed;
+   * `pull-request-unreadable` when GitHub can't say.
+   */
+  pullRequestStart?(repo: string, number: number, options?: { readonly gh?: string }): Promise<PullRequestStart>;
+  /**
+   * Whether the account this host pushes as opened pull request `number` of
+   * `repo`. Rejects when GitHub can't say, and for a repository
+   * `pullRequestStart` refuses as `pull-request-unsupported`.
+   */
+  openedPullRequest?(repo: string, number: number, options?: { readonly gh?: string }): Promise<boolean>;
+}
+
+/** An open pull request a run starts on: {@link WorkspaceHost.pullRequestStart}. */
+export interface PullRequestStart {
+  readonly number: number;
+  readonly url: string;
+  /** The branch it is open from. */
+  readonly branch: string;
+  /** That branch on the pinned remote (`origin/<branch>`): the run's `baseRef`. */
+  readonly baseRef: string;
 }
 
 /**
@@ -677,6 +870,8 @@ export interface RemovedWorktree {
   branch: string | null;
   /** Whether the branch was deleted. */
   branchDeleted: boolean;
+  /** What the host's `onRemoved` hooks kept for this path and could not take; empty with none registered. */
+  leftBehind: readonly LeftBehind[];
 }
 
 const EMPTY_REPORT: FlushReport = { outcomes: [], conflicts: [], contested: [] };
@@ -689,6 +884,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   const fetchPins = new Map([...localRepositories].map((path) => [path, pinFetchSettings(root, path)] as const));
   const provisionTimeoutMs = options.provisionTimeoutMs ?? GIT_TIMEOUT_MS;
   const now = options.now ?? Date.now;
+  if (options.processes !== undefined) recordDeclaredProcesses(root, options.processes);
   const env = {
     GIT_ALLOW_PROTOCOL: allowedProtocols(allow),
     // A remote that wants a password fails instead of waiting on a prompt
@@ -708,22 +904,21 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   let id: string | undefined;
 
   /**
-   * Git as the host runs it: none of the repository's hooks (`NO_HOOKS`), and
-   * this host's environment, with the host's git settings and no credential.
+   * Git as the host runs it (`hostGit`), in this host's environment, with no
+   * credential.
    */
   async function git(cwd: string, args: string[], timeoutMs: number): Promise<string> {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], { cwd, timeoutMs, env, pass: HOST_GIT_PASS });
+    const { stdout } = await hostGit(args, { cwd, timeoutMs, env });
     return stdout.trim();
   }
 
   /** Git for held work: one budget, extra environment and input per call, and no hooks, as `git`. */
   function heldGit(left: () => number): Git {
     return async (cwd, args, extra) => {
-      const { stdout } = await run("git", [...NO_HOOKS, ...args], {
+      const { stdout } = await hostGit(args, {
         cwd,
         timeoutMs: left(),
         env: { ...env, ...extra?.env },
-        pass: HOST_GIT_PASS,
         ...(extra?.input !== undefined ? { input: extra.input } : {}),
       });
       return extra?.raw === true ? stdout : stdout.trim();
@@ -779,15 +974,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * on disk.
    */
   function serially<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(operation);
-    queues.set(key, next);
-    void next
-      .catch(() => undefined)
-      .finally(() => {
-        if (queues.get(key) === next) queues.delete(key);
-      });
-    return next;
+    return queueBehind(queues, key, operation);
   }
 
   /**
@@ -847,8 +1034,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       );
     }
     const dir = resolve(root, ...segments);
-    const rel = relative(root, dir);
-    if (rel === "" || rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel)) {
+    if (!isStrictlyInside(dir, root)) {
       throw new Error(`the place ${JSON.stringify(segments)} is not inside the host's root ${root}.`);
     }
     return dir;
@@ -925,17 +1111,18 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       scratch = scratchDir();
       const helpers = readCredentialHelpers(clone);
       const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: join(clone, "objects") };
-      const inScratch = async (args: string[], remoteCall: boolean) =>
+      const scratchRemote = async (args: string[]) =>
         (
-          await run("git", remoteCall ? [...remoteCallConfig(remote.scheme, helpers), ...args] : [...NO_HOOKS, ...args], {
+          await run("git", [...remoteCallConfig(remote.scheme, helpers), ...args], {
             cwd: scratch!,
             timeoutMs: left(),
-            env: remoteCall ? { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" } : isolated,
-            ...(remoteCall ? { pass: remotePass, gitCredentials: true } : { pass: HOST_GIT_PASS }),
+            env: { ...isolated, GIT_ALLOW_PROTOCOL: remote.scheme, GIT_SSH_COMMAND: "ssh" },
+            pass: remotePass,
+            gitCredentials: true,
           })
         ).stdout;
-      await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
-      const head = await inScratch(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"], true);
+      await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
+      const head = await scratchRemote(["ls-remote", "--symref", "--upload-pack=git-upload-pack", "--", remote.url, "HEAD"]);
       const match = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(head);
       if (match === null) throw new Error("the remote reports no default branch");
       defaultBranch = match[1]!;
@@ -949,21 +1136,18 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         );
       const before = await listRefs((args) => git(clone, args, left()));
       const seed = [...before].map(([ref, commit]) => `update ${ref} ${commit}\n`).join("");
-      if (seed !== "") await run("git", [...NO_HOOKS, "update-ref", "--stdin"], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS, input: seed });
-      await inScratch(
-        [
-          "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
-          "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
-        ],
-        true,
-      );
-      const after = await listRefs((args) => inScratch(args, false));
+      if (seed !== "") await hostGit(["update-ref", "--stdin"], { cwd: scratch, timeoutMs: left(), env: isolated, input: seed });
+      await scratchRemote([
+        "fetch", "--upload-pack=git-upload-pack", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head",
+        "--no-auto-maintenance", "--no-recurse-submodules", "--", remote.url, "+refs/heads/*:refs/remotes/origin/*",
+      ]);
+      const after = await listRefs(async (args) => (await hostGit(args, { cwd: scratch!, timeoutMs: left(), env: isolated })).stdout);
       const moves = [
         ...[...after].filter(([ref, commit]) => before.get(ref) !== commit).map(([ref, commit]) => `update ${ref} ${commit}\n`),
         ...[...before.keys()].filter((ref) => !after.has(ref)).map((ref) => `delete ${ref}\n`),
       ].join("");
       if (moves !== "") {
-        await run("git", [...NO_HOOKS, "update-ref", "--no-deref", "--stdin"], { cwd: clone, timeoutMs: left(), env, pass: HOST_GIT_PASS, input: moves });
+        await hostGit(["update-ref", "--no-deref", "--stdin"], { cwd: clone, timeoutMs: left(), env, input: moves });
       }
       await git(clone, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${defaultBranch}`], left());
     } catch (error) {
@@ -1062,7 +1246,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const clone = join(root, CLONES_DIR, `${remote.cloneKey}.git`);
     const shown = redactRemote(remote.url);
@@ -1079,6 +1263,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         env,
         deadline,
         now,
+        cutUnrecorded: cutUnrecorded && !existing,
         ...(ignored !== undefined ? { ignored } : {}),
         prepare: async (left) => {
           made = await ensureClone(remote, clone, left);
@@ -1125,9 +1310,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * clone: the run's branch stays in the repository. A new branch is cut
    * from the base, or from its upstream when that is ahead (`fetchUpstream`);
    * the repository's own branches, index and files never move. No lock over
-   * the repository: each run has its own place and branch, git keeps
-   * concurrent worktrees apart, and a fetch that loses a ref lock to another
-   * falls back like any failed fetch. Called holding the place's lock.
+   * the repository: each run has its own place and branch, only the
+   * `worktree add` itself waits its turn (`provisionWorktree`), and a fetch
+   * that loses a ref lock to another falls back like any failed fetch. Called
+   * holding the place's lock.
    */
   async function provisionLocalCheckout(
     repo: string,
@@ -1137,7 +1323,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const worktree = await provisionWorktree({
       repo,
@@ -1148,6 +1334,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       branch,
       deadline,
       now,
+      cutUnrecorded: cutUnrecorded && !existing,
       ...(ignored !== undefined ? { ignored } : {}),
       // Read before anything is made, so a ref the repository doesn't have,
       // or a base that has split from its upstream, fails naming it and
@@ -1164,6 +1351,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       branchCut: worktree.baseRef !== undefined,
       ...(started.baseRef !== undefined ? { baseRef: started.baseRef } : {}),
       ...(started.baseCommit !== undefined ? { baseCommit: started.baseCommit } : {}),
+      ...(worktree.baseBranch !== undefined ? { baseBranch: worktree.baseBranch } : {}),
       ...(worktree.movedBack !== undefined ? { movedBack: worktree.movedBack } : {}),
       ...(worktree.offBranch !== undefined ? { offBranch: worktree.offBranch } : {}),
     };
@@ -1180,7 +1368,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     repo: string,
     baseRef: string | undefined,
     left: () => number,
-  ): Promise<{ ref: string; commitish: string; commit: string }> {
+  ): Promise<{ ref: string; commitish: string; commit: string; branch?: string }> {
     const base = baseRef ?? "HEAD";
     // A pinned remote's branch (`origin/main`) is that branch as the remote
     // has it now: fetched first, then cut from. Only a commit this fetch
@@ -1211,19 +1399,21 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const branchRef = full.startsWith("refs/heads/") ? full : undefined;
     const local = await git(repo, ["rev-parse", "--verify", "--quiet", `${branchRef ?? base}^{commit}`], left());
     // Recorded as asked (`HEAD` when no base is named); the commit cut at
-    // is recorded beside it.
+    // is recorded beside it, and the branch the name was on then.
     const ref = base;
+    const named = branchRef === undefined ? {} : { branch: branchRef.slice("refs/heads/".length) };
     // Always fetched, on purpose: the cached tracking ref can say "ahead" while upstream has moved.
     const upstream = branchRef === undefined ? undefined : await fetchUpstream(repo, base, branchRef, left);
+    const gitLeft = (cwd: string, args: string[]) => git(cwd, args, left());
     // Equal, or local ahead: the person's branch, as it always was.
-    if (upstream === undefined || (await isAncestor(git, repo, upstream.commit, local, left()))) {
+    if (upstream === undefined || (await isAncestor(gitLeft, repo, upstream.commit, local))) {
       // The commit compared, not the name: the name can move while the fetch runs.
-      return { ref, commitish: local, commit: local };
+      return { ref, commitish: local, commit: local, ...named };
     }
     // Behind: cut at the commit, never the ref's name, so the run's branch
     // doesn't come out tracking the person's upstream.
-    if (await isAncestor(git, repo, local, upstream.commit, left())) {
-      return { ref, commitish: upstream.commit, commit: upstream.commit };
+    if (await isAncestor(gitLeft, repo, local, upstream.commit)) {
+      return { ref, commitish: upstream.commit, commit: upstream.commit, ...named };
     }
     throw new WorkspaceRefusedError(
       "base-diverged",
@@ -1344,10 +1534,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           scratch = scratchDir();
           const objects = join(await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], left()), "objects");
           const isolated = { ...env, GIT_DIR: scratch, GIT_OBJECT_DIRECTORY: objects };
-          await run("git", ["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+          await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env });
           // The copy last fetched, so only what is new crosses the wire.
           const previous = await git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], left()).catch(() => "");
-          if (previous !== "") await run("git", ["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS });
+          if (previous !== "") await hostGit(["update-ref", ref, previous], { cwd: scratch, timeoutMs: left(), env: isolated });
           await run(
             "git",
             [
@@ -1374,7 +1564,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
               gitCredentials: true,
             },
           );
-          const fetched = (await run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated, pass: HOST_GIT_PASS })).stdout.trim();
+          const fetched = (await hostGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: scratch, timeoutMs: left(), env: isolated })).stdout.trim();
           // Only over the copy this fetch started from: a provision running
           // beside this one may have fetched something newer since. A ref
           // that failed to move for any other reason (a lock) is a failed
@@ -1445,8 +1635,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     left: () => number,
   ): Promise<{ ref: string; commitish: string; commit: string }> {
-    const remotes = [...(fetchPins.get(repo)?.remotes.keys() ?? [])];
-    const remoteName = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+    const remoteName = singleRemote(fetchPins.get(repo));
     if (remoteName !== undefined) {
       const pinned = { ref: `refs/remotes/${remoteName}/${branch}`, remoteName, remoteRef: `refs/heads/${branch}` };
       // Only what this fetch brought: the tracking ref on disk is any run's to move.
@@ -1493,6 +1682,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   function locate(answer: RunSourceAnswer, request: Pick<PlaceRequest, "place">): { dir: string; cwd: string } {
     const dir = placeDir(request.place);
     if (answer.kind === "files") return { dir, cwd: join(dir, WORKSPACE_DIR) };
+    if (answer.kind === "repo" && answer.live === true) return { dir, cwd: localRepository(answer.repo) ?? resolve(answer.repo) };
     // A local repository is its own place only when no kept files sit beside it.
     if (answer.kind === "repo" && localRepository(answer.repo) !== undefined && answer.files === undefined) {
       return { dir, cwd: dir };
@@ -1547,7 +1737,25 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
   }
 
   async function provision(answer: RunSourceAnswer, request: PlaceRequest): Promise<WorkspacePlace> {
-    const recording = answer.kind === "repo" ? request.worktrees : undefined;
+    return await recordAccess(await provisionRecorded(answer, request), request);
+  }
+
+  // FIX-2997.
+  /**
+   * The place with its level (the request's, else this host's default, else
+   * none) and, for a checkout, the git directory it was made with: what a
+   * host's commit is pinned to later.
+   */
+  async function recordAccess(place: WorkspacePlace, request: PlaceRequest): Promise<WorkspacePlace> {
+    const access = request.access ?? options.access ?? null;
+    if (place.repo === undefined) return { ...place, access };
+    const gitDir = await git(place.cwd, ["rev-parse", "--absolute-git-dir"], GIT_TIMEOUT_MS);
+    return { ...place, access, repo: { ...place.repo, gitDir } };
+  }
+
+  async function provisionRecorded(answer: RunSourceAnswer, request: PlaceRequest): Promise<WorkspacePlace> {
+    // A live checkout is no worktree of the host's: it has no worktree record to write.
+    const recording = answer.kind === "repo" && answer.live !== true ? request.worktrees : undefined;
     if (recording === undefined) return await provisionPlace(answer, request);
     const key = worktreeKey(hostId(), request.place);
     // Both writes run under the place's lock, the one `remove` takes, so a
@@ -1598,6 +1806,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           "one without the other has no key prefix to keep them under.",
       );
     }
+    if (answer.live === true) return await provisionLive(answer, dir, deadline, request);
     const branch = request.branch;
     if (branch === undefined || !isPlainBranch(branch)) {
       throw new Error(`a repository run needs a plain branch name to cut; got ${JSON.stringify(branch)}.`);
@@ -1620,7 +1829,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
             branch,
             request.ignored,
             deadline,
-            request.existing === true,
+            request,
           );
           const place: WorkspacePlace = { kind: "repo", dir, cwd: dir, repo, origin: repo.created ? "new" : "live" };
           const placed = await withSetup(place, `${dir}${LOCAL_SETUP_SUFFIX}`, request, deadline);
@@ -1641,7 +1850,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           branch,
           request.ignored,
           deadline,
-          request.existing === true,
+          request,
         );
         oweSetup(repo, join(dir, SETUP_MARKER));
         writeFileSync(join(await git(join(dir, CHECKOUT_DIR), ["rev-parse", "--absolute-git-dir"], remainingBudget(deadline, now)), NESTED_LAYOUT_MARKER), "");
@@ -1694,7 +1903,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           ...(made.heldDir !== undefined ? { heldDir: made.heldDir } : {}),
         };
       } else {
-        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
         origin = repo.created ? "new" : "live";
       }
       oweSetup(repo, join(dir, SETUP_MARKER));
@@ -1708,6 +1917,59 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       await rows?.after(placed);
       return placed;
     });
+  }
+
+  /**
+   * A live checkout (`RepoRunSource.live`): the listed repository's own
+   * checkout, as it stands, with any kept files in the place's `project/`.
+   * Refused for a repository the host does not list, and while the checkout
+   * is on a preview branch (`./preview`) or on no branch, and as the request's
+   * `live` asks. Its `repo.baseCommit` is the commit it is on now.
+   */
+  async function provisionLive(answer: RepoRunSource, dir: string, deadline: number, request: PlaceRequest): Promise<WorkspacePlace> {
+    const local = localRepository(answer.repo);
+    if (local === undefined) {
+      throw new WorkspaceRefusedError("live-unlisted", `a live checkout must be a repository this host lists in localRepositories; ${answer.repo} is not.`);
+    }
+    const branch = await checkedOutBranch(local);
+    if (branch === null || branch.startsWith(PREVIEW_PREFIX)) {
+      throw new WorkspaceRefusedError(
+        branch === null ? "live-detached" : "preview-on",
+        branch === null
+          ? `${local} is on no branch, so a run there would commit to nothing. Check out a branch in it first.`
+          : `${local} is on the preview (${branch}), which a build rewrites. Switch it back to a branch of your own, then start again.`,
+      );
+    }
+    const wanted = request.live?.branch;
+    if (wanted !== undefined && branch !== wanted) {
+      throw new WorkspaceRefusedError("live-moved", `${local} is on ${branch}, and this work began on ${wanted}. Switch it back to ${wanted}, then try again.`);
+    }
+    const left = () => remainingBudget(deadline, now);
+    if (request.ignored !== undefined) {
+      const { ignored } = request;
+      await writeExcludeRule((args) => git(local, args, left()), local, ignored.rule);
+      const problem = await ignoredProblem(local, ignored, (args) => git(local, args, left()));
+      if (problem !== undefined) throw new WorkspaceRefusedError("live-not-ignored", problem);
+    }
+    if (request.live?.clean === true) {
+      const dirty = uncommittedPaths(await git(local, ["status", "--porcelain", "--untracked-files=normal"], left()));
+      if (dirty.length > 0) {
+        const more = dirty.length > MAX_DIRTY_NAMED ? ` and ${dirty.length - MAX_DIRTY_NAMED} more` : "";
+        throw new WorkspaceRefusedError(
+          "live-dirty",
+          `${local} has uncommitted changes (${dirty.slice(0, MAX_DIRTY_NAMED).join(", ")}${more}), and a run there would mix with them. Commit or stash them, then try again.`,
+        );
+      }
+    }
+    const baseCommit = await git(local, ["rev-parse", "HEAD"], left());
+    const place: WorkspacePlace = { kind: "repo", dir, cwd: local, repo: { remote: answer.repo, clone: local, branch, created: false, baseCommit }, origin: "live" };
+    if (answer.projectId !== undefined && answer.files !== undefined) {
+      const { projectId, files } = answer;
+      await locked(join(dir, LOCK_SUFFIX), deadline, () => provisionFiles(dir, PROJECT_DIR, projectId, files));
+      place.filesDir = join(dir, PROJECT_DIR);
+      place.holder = hold(place.filesDir);
+    }
+    return place;
   }
 
   /**
@@ -1753,13 +2015,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
 
     // Checked before anything moves: a mismatch changes nothing.
     if (recorded?.remote != null && recorded.remote !== answer.repo) {
-      throw mismatch("remote", `the run's record names another remote than "${redactRemote(answer.repo)}".`);
+      throw new HeldWorkMismatchError("remote", `the run's record names another remote than "${redactRemote(answer.repo)}".`);
     }
     if (recorded?.branch != null && recorded.branch !== branch) {
-      throw mismatch("branch", `the run's record names branch "${recorded.branch}", not "${branch}".`);
+      throw new HeldWorkMismatchError("branch", `the run's record names branch "${recorded.branch}", not "${branch}".`);
     }
     if (held !== null && !(held.key.startsWith(keyPrefix) && !held.key.slice(keyPrefix.length).includes("/"))) {
-      throw mismatch("scope", `the recorded held work (${held.key}) is not under this run's prefix (${keyPrefix}).`);
+      throw new HeldWorkMismatchError("scope", `the recorded held work (${held.key}) is not under this run's prefix (${keyPrefix}).`);
     }
 
     // **Live here: used as it is**, exactly as without holding. So is a place
@@ -1767,7 +2029,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // holding was on.
     const live = isLive(dir);
     if (recorded?.host == null || (recorded.host === hostId() && live)) {
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       const base =
         repo.baseCommit ?? held?.base ?? (await mergeBase(checkout, recorded?.baseRef ?? answer.baseRef, left));
       return { repo, origin: repo.created ? "new" : "live", base };
@@ -1784,7 +2046,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       // Nothing held, or held work its owner has answered for: start again
       // from the base, and lay the snapshot out beside the checkout.
       if (existsSync(clone)) await locked(cloneLock, deadline, () => branchAside(clone, branch, [], left));
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       let heldDir: string | undefined;
       if (held !== null) {
         // A pack that cannot be read, or is not the one recorded, leaves no
@@ -1828,23 +2090,23 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // On the remote as just fetched: reachable from one of its branches, not
     // merely an object this clone kept from before a force-push.
     if (!(await hasCommit(g, clone, held.base)) || (await g(clone, ["for-each-ref", "--contains", held.base, "--format=%(refname)", "refs/remotes/origin/"])) === "") {
-      throw mismatch("base", `the run's base commit ${held.base} is not on the remote.`);
+      throw new HeldWorkMismatchError("base", `the run's base commit ${held.base} is not on the remote.`);
     }
     const bytes = await heldWork!.get(held.key);
-    if (bytes === undefined) throw mismatch("pack", `the held pack ${held.key} is missing from the held-work store.`);
+    if (bytes === undefined) throw new HeldWorkMismatchError("pack", `the held pack ${held.key} is missing from the held-work store.`);
     if (sha256(bytes) !== held.sha256) {
-      throw mismatch("pack", `the held pack ${held.key} is not the one recorded: its hash differs.`);
+      throw new HeldWorkMismatchError("pack", `the held pack ${held.key} is not the one recorded: its hash differs.`);
     }
     try {
       await g(clone, ["index-pack", "--stdin"], { input: bytes });
     } catch {
-      throw mismatch("pack", `the held pack ${held.key} could not be read as a git pack.`);
+      throw new HeldWorkMismatchError("pack", `the held pack ${held.key} could not be read as a git pack.`);
     }
     if (!(await hasCommit(g, clone, held.head))) {
-      throw mismatch("head", `the run's head commit ${held.head} is in neither the held pack nor the remote.`);
+      throw new HeldWorkMismatchError("head", `the run's head commit ${held.head} is in neither the held pack nor the remote.`);
     }
     if (!(await hasCommit(g, clone, held.snapshot)) || (await g(clone, ["rev-parse", `${held.snapshot}^`])) !== held.head) {
-      throw mismatch("snapshot", `the held snapshot ${held.snapshot} is not in the held pack on top of the run's head.`);
+      throw new HeldWorkMismatchError("snapshot", `the held snapshot ${held.snapshot} is not in the held pack on top of the run's head.`);
     }
   }
 
@@ -1876,12 +2138,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const rebuilt = await snapshotWorkingTree(g, checkout, scratch);
       const expected = await g(clone, ["rev-parse", `${held.snapshot}^{tree}`]);
       if (rebuilt.tree !== expected || rebuilt.head !== held.head) {
-        throw mismatch("tree", `the rebuilt checkout does not match the held snapshot ${held.snapshot}.`);
+        throw new HeldWorkMismatchError("tree", `the rebuilt checkout does not match the held snapshot ${held.snapshot}.`);
       }
       // The same check a new or handed-back checkout gets: a run that dropped
       // the ignore rule, or began tracking the caller's files, is refused
       // here rather than handed to the harness.
       if (ignored !== undefined) {
+        await writeExcludeRule((args) => g(clone, args), clone, ignored.rule);
         const problem = await ignoredProblem(checkout, ignored, (args) => g(checkout, args));
         if (problem !== undefined) throw new Error(problem);
       }
@@ -1952,11 +2215,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
 
   /** Git for a read: raw output, a large buffer, and every path handed to it read literally. */
   async function readGit(cwd: string, args: string[], left: () => number): Promise<string> {
-    const { stdout } = await run("git", [...NO_HOOKS, ...args], {
+    const { stdout } = await hostGit(args, {
       cwd,
       timeoutMs: left(),
       env: { ...env, GIT_LITERAL_PATHSPECS: "1" },
-      pass: HOST_GIT_PASS,
       maxBuffer: READ_OUTPUT_MAX_BYTES,
     });
     return stdout;
@@ -2075,11 +2337,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // the rest, so the cut is exact and the output is never held whole.
     const search = async (dialect: GrepDialect): Promise<void> => {
       try {
-        await run("git", [...NO_HOOKS, "grep", "-I", "-n", "-z", "--no-color", "--no-column", dialect === "literal" ? "-F" : "-E", "-e", request.pattern, commit, ...prefix], {
+        await hostGit(["grep", "-I", "-n", "-z", "--no-color", "--no-column", dialect === "literal" ? "-F" : "-E", "-e", request.pattern, commit, ...prefix], {
           cwd: repo,
           timeoutMs: left(),
           env: { ...env, GIT_LITERAL_PATHSPECS: "1" },
-          pass: HOST_GIT_PASS,
           onLine: (record) => {
             // `<commit>:<path>\0<line>\0<text>`
             if (!record.startsWith(`${commit}:`)) return;
@@ -2218,7 +2479,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return listed;
   }
 
-  async function remove(target: RemoveTarget, removeOptions: RemoveOptions = {}): Promise<RemovedWorktree> {
+  /** The worktree `target` names, among those this host lists. Rejects when it names none. */
+  async function listedAt(target: RemoveTarget): Promise<ListedWorktree> {
     const wanted =
       "place" in target
         ? (entry: ListedWorktree) => entry.dir === (existsSync(placeDir(target.place)) ? realpathSync(placeDir(target.place)) : placeDir(target.place))
@@ -2227,6 +2489,28 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     if (entry === undefined) {
       throw new Error(`no worktree this host holds is at ${"place" in target ? JSON.stringify(target.place) : target.cwd}.`);
     }
+    return entry;
+  }
+
+  async function startProcess(target: RemoveTarget, name: string): Promise<HostProcess> {
+    const declaration = options.processes?.[name];
+    if (declaration === undefined) {
+      const declared = Object.keys(options.processes ?? {});
+      throw new WorkspaceRefusedError(
+        "undeclared-process",
+        `this host declares no process named "${name}"${declared.length === 0 ? ", and none at all" : ` (it declares ${declared.join(", ")})`}; nothing was started.`,
+      );
+    }
+    const entry = await listedAt(target);
+    return await startHostProcess(root, entry, name, declaration);
+  }
+
+  async function remove(target: RemoveTarget, removeOptions: RemoveOptions = {}): Promise<RemovedWorktree> {
+    // A listed repository's own checkout is where a live run works, and the user's: never a worktree to remove.
+    if ("cwd" in target && [resolve(target.cwd), existsSync(target.cwd) ? realpathSync(target.cwd) : ""].some((path) => localRepositories.has(path))) {
+      throw new WorkspaceRefusedError("live-checkout", `${target.cwd} is a repository's own checkout, not a worktree this host made; nothing was removed.`);
+    }
+    const entry = await listedAt(target);
     const deadline = now() + provisionTimeoutMs;
     const left = () => remainingBudget(deadline, now);
     // The lock a provision of this place holds, so a removal never races one.
@@ -2295,6 +2579,9 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           );
         }
       }
+      // Every check passed: the processes the host runs there stop first (SIGTERM, then
+      // SIGKILL), so none is left serving from a directory that is gone.
+      await stopHostProcesses(root, entry.cwd);
       // With its directory gone, `remove` drops only this worktree's metadata;
       // `prune` would drop every missing worktree's, and any detached HEAD with it.
       await git(entry.repository, ["worktree", "remove", entry.cwd], left());
@@ -2308,7 +2595,16 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       if (removeOptions.worktrees !== undefined) {
         await markWorktreeRemoved(removeOptions.worktrees, worktreeKey(hostId(), "place" in target ? target.place : entry.place));
       }
-      return { cwd: entry.cwd, branch, branchDeleted };
+      // Still under the locks: a new run in this directory would keep its state at the same paths.
+      const leftBehind: LeftBehind[] = [];
+      for (const hook of options.onRemoved ?? []) {
+        try {
+          leftBehind.push(...(await hook({ cwd: entry.cwd })));
+        } catch (error) {
+          leftBehind.push({ path: entry.cwd, reason: `a removal hook failed: ${(error as Error).message ?? String(error)}` });
+        }
+      }
+      return { cwd: entry.cwd, branch, branchDeleted, leftBehind };
     } finally {
       releaseLock(use);
       releaseLock(lease);
@@ -2346,7 +2642,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     );
   }
 
-  const landHost = (repo: string) => ({ repo, pins: fetchPins.get(repo), env, remotePass, pullRequestRepo: options.pullRequestRepo });
+  const landHost = (repo: string) => ({ repo, pins: fetchPins.get(repo), env, remotePass, pullRequestRepo: options.pullRequestRepo, pullRequestsAs: options.pullRequestsAs });
 
   /** `WorkspaceHost.land`: the run's checkout must be a worktree of a listed repository. */
   async function land(target: LandTarget, request: LandRequest): Promise<Landed> {
@@ -2365,29 +2661,106 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return repo === undefined ? null : await existingPullRequest(landHost(repo), target);
   }
 
+  /** `WorkspaceHost.pullRequestRepository`: none where `land` would refuse as `land-unsupported`. */
+  async function repositoryFor(
+    target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly remote?: string | null },
+  ): Promise<string | undefined> {
+    const repo = await listedRepositoryOf(target.cwd).catch(() => undefined);
+    if (repo !== undefined) return await pullRequestRepository(landHost(repo), target);
+    // A clone of a remote: the record's remote, never the clone's config, which its worktrees share with the run.
+    if (target.remote == null) return undefined;
+    const remote = checkRemote(target.remote, allow);
+    if ("reason" in remote) return undefined;
+    try {
+      const common = async (dir: string) =>
+        realpathSync(await git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"], GIT_TIMEOUT_MS));
+      const clone = join(root, CLONES_DIR, `${remote.cloneKey}.git`);
+      if ((await common(target.cwd)) !== (await common(clone))) return undefined;
+    } catch {
+      return undefined;
+    }
+    return (options.pullRequestRepo ?? repoOf)(target.remote);
+  }
+
+  /** The listed repository `asked` names, its one GitHub remote, and how `gh` reads it: as the account it is pushed as, which may be the only one here that can see it. */
+  function gitHubRepositoryOf(asked: string, number: number, gh: string | undefined) {
+    const unsupported = (why: string) => new WorkspaceRefusedError("pull-request-unsupported", `A run can't start on pull request #${number}: ${why}.`);
+    const repo = localRepository(asked);
+    if (repo === undefined) throw unsupported(`${redactRemote(asked)} isn't a repository listed on this machine`);
+    const pins = fetchPins.get(repo);
+    const remoteName = singleRemote(pins);
+    const named = remoteName === undefined ? undefined : (options.pullRequestRepo ?? repoOf)(pins!.remotes.get(remoteName)!);
+    if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
+    const [forge, owner, name] = named.split("/") as [string, string, string];
+    const { GH_TOKEN: token } = ghTokenOf(options, named);
+    return { unsupported, remoteName, forge, repository: `${owner}/${name}`, as: { cwd: repo, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) } };
+  }
+
+  /** `WorkspaceHost.openedPullRequest`. */
+  async function openedPullRequest(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<boolean> {
+    const { repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const [{ author }, login] = await Promise.all([readPullRequest({ ...as, number, repository }), gitHubLogin(as)]);
+    return author?.toLowerCase() === login.toLowerCase();
+  }
+
+  /** `WorkspaceHost.pullRequestStart`. */
+  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+    const { unsupported, remoteName, forge, repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const read = await readPullRequest({ ...as, number, repository });
+    if (read.merged || read.state !== "open") {
+      throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
+    }
+    if (read.branch === null || read.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+      throw unsupported("it is open from another repository, where this host can't push");
+    }
+    // A run is told this name in the command that pushes there, and git allows ones a shell would run (`fix$(id)`).
+    if (!/^[\w.\/@+=,%#-]+$/.test(read.branch)) throw unsupported("its branch name has characters a shell could run");
+    return { number, url: read.url ?? `https://${forge}/${repository}/pull/${number}`, branch: read.branch, baseRef: `${remoteName}/${read.branch}` };
+  }
+
+  /** Each listed repository's remote default branch, once read: stable for the host's life, so asked once. */
+  const defaultBranches = new Map<string, string>();
+
   /** `WorkspaceHost.baseTip`: the fetched commit `localBase` would compare, and never the local one. */
-  async function baseTip(target: Pick<LandTarget, "cwd" | "baseRef">): Promise<string | undefined> {
+  async function baseTip(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined> {
     const repo = await listedRepositoryOf(target.cwd).catch(() => undefined);
     if (repo === undefined) return undefined;
     const deadline = now() + provisionTimeoutMs;
     const left = () => remainingBudget(deadline, now);
-    // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run: none.
-    const base = target.baseRef;
-    if (base == null || base === "HEAD") return undefined;
+    const named = target.baseBranch ?? target.baseRef;
+    if (named == null) return undefined;
     try {
-      const remoteBranch = await pinnedRemoteBranch(repo, base, left);
-      if (remoteBranch !== undefined) return (await fetchPinned(repo, base, remoteBranch, left))?.commit;
-      const full = await git(repo, ["rev-parse", "--symbolic-full-name", base], left());
-      // Only the branch named itself: never another spelling (`@`) of whichever one the repository is on.
-      if (!full.startsWith("refs/heads/") || (full !== base && full !== `refs/heads/${base}`)) return undefined;
-      return (await fetchUpstream(repo, base, full, left))?.commit;
+      // The branch the base named at the cut, when it has an upstream to fetch.
+      const tip = named === "HEAD" ? undefined : await branchTip(repo, named, left);
+      if (tip !== undefined || target.baseRef !== "HEAD") return tip;
+      // A base named only as `HEAD` is whichever branch the repository is on now, which someone can switch mid-run, and
+      // the branch it was on at the cut may be local-only (a preview branch): read it as the remote's default branch
+      // instead, where a pull request from the run's branch is usually opened. A read that would hide a change landing
+      // onto the cut's branch still makes keeps the cut (`effectiveCut`).
+      const pins = fetchPins.get(repo);
+      let base = defaultBranches.get(repo);
+      if (base === undefined && pins !== undefined) {
+        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left(), pass: remotePass });
+        if (base !== undefined) defaultBranches.set(repo, base);
+      }
+      return base === undefined ? undefined : await branchTip(repo, base, left);
     } catch {
       return undefined;
     }
   }
 
+  /** The fetched tip of `base`, a branch of `repo` or a remote's: its pinned upstream's, or `undefined` when it has none. */
+  async function branchTip(repo: string, base: string, left: () => number): Promise<string | undefined> {
+    const remoteBranch = await pinnedRemoteBranch(repo, base, left);
+    if (remoteBranch !== undefined) return (await fetchPinned(repo, base, remoteBranch, left))?.commit;
+    const full = await git(repo, ["rev-parse", "--symbolic-full-name", base], left());
+    // Only the branch named itself: never another spelling (`@`) of whichever one the repository is on.
+    if (!full.startsWith("refs/heads/") || (full !== base && full !== `refs/heads/${base}`)) return undefined;
+    return (await fetchUpstream(repo, base, full, left))?.commit;
+  }
+
   async function recordCheckout(
-    target: { place: readonly string[] },
+    target: { place: readonly string[]; baseRef?: string | null; baseBranch?: string | null; baseTip?: string },
     recordOptions: { worktrees: WorktreeCollection; by?: WorktreeOwner },
   ): Promise<CheckoutSnapshot | null> {
     const key = worktreeKey(hostId(), target.place);
@@ -2403,12 +2776,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const branch = await checkedOutBranch(path);
     let commits: number | null = null;
     if (row.baseCommit !== null) {
-      try {
-        const counted = Number.parseInt(await git(path, ["rev-list", "--count", "HEAD", "--not", row.baseCommit], GIT_TIMEOUT_MS), 10);
-        commits = Number.isNaN(counted) ? null : counted;
-      } catch {
-        // Unknown, never 0.
-      }
+      const baseRef = target.baseRef ?? null;
+      // A tip can only take the base's commits out of the count (`effectiveCut`), so a handed one is safe.
+      const tip =
+        target.baseTip ?? (baseRef === null ? undefined : await baseTip({ cwd: path, baseRef, baseBranch: target.baseBranch ?? null }));
+      const cut = await effectiveCut(path, row.baseCommit, tip ?? null);
+      // With a cut, the reader counts from it (and the recorded cut) alone; the name only says there is a base.
+      const read = await readRunCommits(path, baseRef ?? "HEAD", cut, { cut: row.baseCommit });
+      // Unknown, never 0.
+      commits = read.verified ? read.count : null;
     }
     const read: CheckoutSnapshot = { present: true, branch, commits, at };
     await recordWorktreeCheckout(recordOptions.worktrees, key, read, recordOptions.by);
@@ -2432,8 +2808,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const how = listed !== undefined ? "worktree" : "clone";
     if (!existsSync(folder)) return { usable: false, problem: `there is no folder at ${folder} on this machine.` };
     const left = () => provisionTimeoutMs;
-    // Nothing the repository's config names is run while it is read: no hooks (`git`), no fsmonitor.
-    const read = (cwd: string, args: string[]) => git(cwd, ["-c", "core.fsmonitor=false", ...args], left());
+    // Nothing the repository's config names is run while it is read (`git`).
+    const read = (cwd: string, args: string[]) => git(cwd, args, left());
     const notRepository = { usable: false, problem: `${folder} is not a git repository. Run \`git init\` there, or name a repository's folder.` } as const;
     let workTree: string | undefined;
     try {
@@ -2466,11 +2842,11 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       }
     }
     if (options.ignored !== undefined) {
-      const problem = await committedIgnoredProblem(repo, options.ignored, { ownExcludes: how === "worktree", left });
+      const problem = await committedIgnoredProblem(repo, options.ignored, { left });
       if (problem !== undefined) {
-        // Only to choose the sentence: the working tree may hold the rule already, and then what is missing is the commit.
-        const uncommitted =
-          workTree !== undefined && (await ignoredProblem(workTree, options.ignored, (args) => read(workTree!, args))) === undefined;
+        // Only to choose the sentence: the working tree may be fixed already, and then what is missing is the commit.
+        // The host's rule is counted there too, through an excludes file of its own, never written to the repository.
+        const uncommitted = workTree !== undefined && (await workingTreeIgnores(workTree, options.ignored, left));
         return {
           usable: false,
           problem: uncommitted
@@ -2482,30 +2858,41 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return { usable: true, how };
   }
 
+  /** Whether `workTree` as it stands ignores `ignored.dir`, counting the host's rule. */
+  async function workingTreeIgnores(workTree: string, ignored: IgnoredDirectory, left: () => number): Promise<boolean> {
+    const scratch = mkdtempSync(join(tmpdir(), "fsdev-check-"));
+    try {
+      const excludes = join(scratch, "exclude");
+      writeFileSync(excludes, `${ignored.rule}\n`);
+      return (await ignoredProblem(workTree, ignored, (args) => git(workTree, ["-c", `core.excludesFile=${excludes}`, ...args], left()))) === undefined;
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
   /**
    * `ignoredProblem` on the tree a run's checkout gets: the last commit's,
    * not the working tree's. The commit's .gitignore files are written to a
    * scratch folder under a scratch index, and the same check runs there, so
    * an uncommitted rule (or an uncommitted removal of one) doesn't count.
-   * `ownExcludes`: a worktree shares the repository's `info/exclude`, so it
-   * counts; a clone gets none of it, so the check runs against an empty git
-   * directory instead.
+   * It runs against an empty git directory whose `info/exclude` holds only
+   * `ignored.rule`: the line a provision writes into the checkout's common
+   * git directory, so the check counts it without writing to the repository.
    */
   async function committedIgnoredProblem(
     repo: string,
     ignored: IgnoredDirectory,
-    { ownExcludes, left }: { ownExcludes: boolean; left: () => number },
+    { left }: { left: () => number },
   ): Promise<string | undefined> {
     const gitDir = await git(repo, ["rev-parse", "--absolute-git-dir"], left());
     const scratch = mkdtempSync(join(tmpdir(), "fsdev-check-"));
     const tree = join(scratch, "tree");
     mkdirSync(tree);
     const inScratch = (dir: string) => async (args: string[]) => {
-      const { stdout } = await run("git", [...NO_HOOKS, "-c", "core.fsmonitor=false", `--git-dir=${dir}`, `--work-tree=${tree}`, ...args], {
+      const { stdout } = await hostGit([`--git-dir=${dir}`, `--work-tree=${tree}`, ...args], {
         cwd: tree,
         timeoutMs: left(),
         env: { ...env, GIT_INDEX_FILE: join(scratch, "index") },
-        pass: HOST_GIT_PASS,
       });
       return stdout.trim();
     };
@@ -2518,16 +2905,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         const [meta, path] = entry.split("\t") as [string, string];
         const [mode, blob] = meta.split(" ") as [string, string];
         if (mode !== "100644" && mode !== "100755") continue;
-        const { stdout } = await run("git", [...NO_HOOKS, `--git-dir=${gitDir}`, "cat-file", "blob", blob], { cwd: tree, timeoutMs: left(), env, pass: HOST_GIT_PASS });
+        const { stdout } = await hostGit([`--git-dir=${gitDir}`, "cat-file", "blob", blob], { cwd: tree, timeoutMs: left(), env });
         mkdirSync(dirname(join(tree, path)), { recursive: true });
         writeFileSync(join(tree, path), stdout);
       }
-      let checked = source;
-      if (!ownExcludes) {
-        const empty = join(scratch, "git");
-        await git(scratch, ["init", "-q", "--bare", empty], left());
-        checked = inScratch(empty);
-      }
+      const empty = join(scratch, "git");
+      await git(scratch, ["init", "-q", "--bare", empty], left());
+      mkdirSync(join(empty, "info"), { recursive: true });
+      writeFileSync(join(empty, "info", "exclude"), `${ignored.rule}\n`);
+      const checked = inScratch(empty);
       // `repo` names the repository in the sentence; the git calls read the scratch tree and index.
       return await ignoredProblem(repo, ignored, checked);
     } finally {
@@ -2548,12 +2934,22 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     holds,
     list,
     remove,
+    startProcess,
+    async stopProcess(target, name) {
+      return (await stopHostProcesses(root, (await listedAt(target)).cwd, name)).length > 0;
+    },
+    async processes(target) {
+      return await hostProcesses(root, target === undefined ? undefined : existsSync(target.cwd) ? realpathSync(target.cwd) : resolve(target.cwd));
+    },
     attach,
     recordCheckout,
     land,
     landWays: ways,
     existingPullRequest: existing,
+    pullRequestRepository: repositoryFor,
     baseTip,
+    pullRequestStart,
+    openedPullRequest,
     async checkpoint(place, recorded) {
       const holding = place.holding;
       if (heldWork === undefined || holding === undefined || place.kind !== "repo") return null;
@@ -2616,12 +3012,8 @@ function notCompiled(error: unknown, pattern: string): boolean {
 }
 
 /** The file beside a clone that says when it was last fetched. */
-function fetchedFile(clone: string): string {
+export function fetchedFile(clone: string): string {
   return `${clone.replace(/\.git$/, "")}${FETCHED_SUFFIX}`;
-}
-
-function mismatch(field: HeldWorkMismatchField, message: string): HeldWorkMismatchError {
-  return new HeldWorkMismatchError(field, message);
 }
 
 /** Whether `commit` is a commit in the repository at `cwd`. A probe that failed is raised, never read as no. */

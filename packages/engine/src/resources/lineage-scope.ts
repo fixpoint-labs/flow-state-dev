@@ -1,4 +1,4 @@
-// FIX-1068; BP-030.
+// FIX-1068.
 /**
  * Where a session-scoped resource STORES, for execution and the HTTP routes alike.
  *
@@ -13,9 +13,9 @@
  * The address comes off the session record (`SessionRecord.lineageId`), minted
  * at session creation and inherited verbatim by every descendant — so the id is
  * read, never reconstructed, and a parent and a child cannot compute their way
- * to different answers. A record written before the field existed has no
- * `lineageId` and falls back to a value derived from its session key, prefixed
- * so it can never equal that key.
+ * to different answers. A record with no `lineageId` falls back to a value
+ * derived from its session key (`resolveLineageId`), prefixed so it can never
+ * equal that key.
  */
 import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { isCollectionConfig } from "./is-collection-config";
@@ -30,11 +30,8 @@ export type LineageSession = {
   id: string;
   /** The session's owner. Authoritative — it is the stored record's own field. */
   userId: string;
-  // FIX-1068; BP-030.
-  /**
-   * The lineage this session belongs to. Absent on a record written
-   * before the field existed, read as its own lineage keyed by `id`.
-   */
+  // FIX-1068.
+  /** The lineage this session belongs to. Absent: its own lineage, keyed by `id`. */
   lineageId?: string | null;
 };
 
@@ -181,6 +178,16 @@ export function resolveOwnershipFlag(
  * (a collection's), including keys no row holds yet.
  */
 export type StorageReach = { key: string } | { prefix: string };
+
+/**
+ * What a handle over `config` can reach: a collection's prefix (`""` for a
+ * pattern with none), else the single resource's own `storageKey`.
+ */
+export function storageReachOf(config: Parameters<typeof isCollectionConfig>[0], storageKey: string): StorageReach {
+  if (!isCollectionConfig(config)) return { key: storageKey };
+  const prefix = getPatternPrefix(config.pattern);
+  return { prefix: prefix === "" ? "" : `${prefix}/` };
+}
 
 /**
  * Whether any key `reach` can reach is owned by a declaration flagged in

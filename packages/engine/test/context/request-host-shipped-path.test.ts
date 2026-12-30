@@ -34,7 +34,7 @@ import {
   createInMemoryStores
 } from "../../src/host";
 import type { StoreRegistry } from "../../src/stores/types";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 
 /** A registry that declares itself shared, as a real Postgres-backed one does. */
 function withSharedRegistry(stores: StoreRegistry): StoreRegistry {
@@ -83,7 +83,7 @@ function probeFlow(kind: string, seen: Seen, ask: string[]) {
         const host = requireRequestHost(ctx);
         seen.hasHost = true;
         seen.hasLiveness = host.livenessOf !== undefined;
-        // Optional-call syntax is the shape a real capability wants: absence is
+        // Optional-call syntax is the shape a real mixin wants: absence is
         // a supported deployment state, not a wiring bug, so no `!` here.
         seen.answers = await host.livenessOf?.(ask);
         seen.dispatch = await dispatchThroughSeam(ctx, {
@@ -94,7 +94,7 @@ function probeFlow(kind: string, seen: Seen, ask: string[]) {
           from: "probe"
         });
       } catch (err) {
-        seen.error = err instanceof Error ? err.message : String(err);
+        seen.error = errorText(err);
       }
       return {};
     }

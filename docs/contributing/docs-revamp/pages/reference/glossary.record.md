@@ -50,6 +50,12 @@ Skipped: R-39 is kept in the sitemap, and the page was already at `glossary.md`.
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/glossary.md`: the Kind line's "A block's kind" reads "A block kind" (the retired-terms guard reads "block kind" as another subsystem's kind). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-07, page sha256 599c0e1afd87: exit 0.
+
+- After the mixins rename (capabilities became mixins), page sha256 abd243137c20: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
+- After the release docs pass for 2026-12-23, page sha256 cd26612f07ed: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 c24314290fbd, and the 35 Reference row(s) pass 6 moved.
@@ -61,6 +67,12 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: the `OutputItem` union holds `DataItem` and no component item (packages/contracts/src/items/types.ts:820-833); the term is the glossary's `Data item` entry (docs/contributing/glossary.mjs:171-176).
 
 Cutover, 2026-11-24: the Kind line's "A block's kind" reads "A block kind" (the retired-terms guard reads "block kind" as another subsystem's kind). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 599c0e1afd87): every line the pass added or changed was checked against packages/ by a read-only code reader, about 8 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 abd243137c20): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 cd26612f07ed): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 40 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

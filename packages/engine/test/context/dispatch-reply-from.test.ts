@@ -413,7 +413,7 @@ describe("the seam reads only a trusted stamp for { from: true }", () => {
         dispatch: {
           type: "internal",
           action: "work",
-          from: { block: "start-work", sessionId: "s_other" }
+          from: { block: "start-work", sessionId: "s_other", lineageId: "lin_s_other" }
         }
       }
     });
@@ -430,7 +430,7 @@ describe("the seam reads only a trusted stamp for { from: true }", () => {
         dispatch: {
           type: "internal",
           action: "work",
-          from: { block: "start-work", sessionId: "s_sender" }
+          from: { block: "start-work", sessionId: "s_sender", lineageId: "lin_s_sender" }
         }
       }
     });

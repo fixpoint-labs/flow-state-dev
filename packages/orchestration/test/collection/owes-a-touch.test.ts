@@ -19,21 +19,21 @@ const row = (fields: Partial<Task> & Pick<Task, "id" | "status">): Task =>
 describe("owesATouch", () => {
   it("is owed for a dependent behind a dependency whose debt is due", () => {
     const rows = [
-      row({ id: "a", status: "errored", cascadeOwed: { due: NOW } }),
-      row({ id: "b", status: "pending", deps: ["a"] }),
+      row({ id: "a", status: "failed", cascadeOwed: { due: NOW } }),
+      row({ id: "b", status: "queued", deps: ["a"] }),
     ];
     expect(owesATouch(rows, NOW)).toBe(true);
   });
 
   it("is owed for a dependent behind an ended dependency with no debt: the sweep cancels it", () => {
-    const rows = [row({ id: "a", status: "cancelled" }), row({ id: "b", status: "held", deps: ["a"] })];
+    const rows = [row({ id: "a", status: "cancelled" }), row({ id: "b", status: "waiting", deps: ["a"] })];
     expect(owesATouch(rows, NOW)).toBe(true);
   });
 
   it("is not owed while the dependency's debt isn't due: the ending's own pass is paying it", () => {
     const rows = [
-      row({ id: "a", status: "errored", cascadeOwed: { due: NOW + 1 } }),
-      row({ id: "b", status: "pending", deps: ["a"] }),
+      row({ id: "a", status: "failed", cascadeOwed: { due: NOW + 1 } }),
+      row({ id: "b", status: "queued", deps: ["a"] }),
     ];
     expect(owesATouch(rows, NOW)).toBe(false);
   });
@@ -42,7 +42,7 @@ describe("owesATouch", () => {
     // Only the filed half is owed, and a payer that can't reach its board
     // leaves it owed for good: the gate must not open on every idle turn.
     const rows = [
-      row({ id: "a", status: "errored", cascadeOwed: { due: NOW - 1 } }),
+      row({ id: "a", status: "failed", cascadeOwed: { due: NOW - 1 } }),
       row({ id: "b", status: "cancelled", deps: ["a"] }),
     ];
     expect(owesATouch(rows, NOW)).toBe(false);

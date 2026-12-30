@@ -94,6 +94,19 @@ describe("extending relative specifiers in built output", () => {
     ).toBe("./types/resource.js");
   });
 
+  // `rewriteRelativeImportExtensions` rewrites a `.ts` specifier in the emitted JavaScript, but
+  // tsc copies it into a declaration file as written, where it names a file `dist` doesn't have.
+  it("maps a TypeScript source specifier in a declaration file to the JavaScript it became", () => {
+    expect(rewrite("./settings.ts", ["/pkg/dist/settings.d.ts"], [], ".d.ts")).toBe("./settings.js");
+    expect(rewrite("../host.mts", ["/pkg/host.d.mts"], [], ".d.ts")).toBe("../host.mjs");
+    expect(rewrite("./view.tsx", ["/pkg/dist/view.d.ts"], [], ".d.ts")).toBe("./view.js");
+  });
+
+  it("leaves a TypeScript source specifier whose declaration isn't there", () => {
+    expect(rewrite("./settings.ts", [], [], ".d.ts")).toBe(null);
+    expect(rewriteText('import { a } from "./gone.ts";').unresolved).toEqual(["./gone.ts"]);
+  });
+
   it("never touches a bare package specifier", () => {
     const src = 'export * from "@flow-state-dev/contracts/helpers/to-error";\n';
     expect(rewriteText(src).count).toBe(0);

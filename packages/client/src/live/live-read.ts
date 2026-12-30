@@ -14,6 +14,9 @@
  * 4. **A failed read** tries again on its own, on the client's backoff (1 s
  *    doubling to 30 s), and the screen hears it is stale until a read lands:
  *    while push is up there is no timer, so nothing else would read again.
+ *    A 404 does not try again on its own: what it reads is not there, and
+ *    asking every 30 s won't make it so. The screen hears the error and stays
+ *    stale; a notice, a tick or `refresh()` still reads.
  *
  * A read may also return the topics to hear next (`topicsFromResult`). When
  * that set changes (deduped and sorted, so an unchanged set never churns) the
@@ -30,8 +33,9 @@
  */
 import { wireTopicKey, type WireNotice, type WireTopic } from "@flow-state-dev/contracts";
 import { backoffDelay } from "../internal/backoff";
-import type { SubscribeOptions, Subscription } from "../subscribe/push-hub";
-import { coalesce } from "./coalesce";
+import { ClientHttpError } from "../types";
+import type { PushCoverage, SubscribeOptions, Subscription } from "../subscribe/push-hub";
+import { coalesce, type ReadPace } from "./coalesce";
 import { hearsNotice, mayHold, type ViewHearing } from "@flow-state-dev/contracts/types/view-hearing";
 
 /** The pace a live read reads at wherever push can miss a change, unless told otherwise. */
@@ -54,7 +58,7 @@ export type LiveResult<T> = { value: T; topics: readonly WireTopic[]; hears?: re
 type LiveReadBase<T> = {
   /** Called with each value read, only when it differs (by value) from the last one reported. */
   onValue?: (value: T) => void;
-  /** Called with each failed read's error. The read tries again on its own. */
+  /** Called with each failed read's error. The read tries again on its own, except after a 404. */
   onError?: (error: unknown) => void;
   /** `true` when a read fails, `false` when one lands after it. */
   onStale?: (stale: boolean) => void;
@@ -72,6 +76,18 @@ type LiveReadBase<T> = {
   pollIntervalMs?: number | null;
   /** Read once at start. Default `true`; `false` leaves the first read to the subscription's connect. */
   readNow?: boolean;
+  /**
+   * Whether push covers the topics now, on each change (`client.subscribe`'s
+   * `onCoverage`). Nothing is said until the first answer is in.
+   */
+  onCoverage?: (coverage: PushCoverage) => void;
+  /**
+   * Read no faster than this: each read waits `quietMs` after the request
+   * that starts it, gathering the others, and starts no sooner than
+   * `minIntervalMs` after the read before it. Default: a read starts as soon
+   * as the one before it settles.
+   */
+  pace?: ReadPace;
 };
 
 /** Options for `client.live`. `read` gets the notice that woke it, or `null` for several, a connect or a tick. */
@@ -109,7 +125,7 @@ export function liveRead<T>(
   topics: readonly WireTopic[],
   options: LiveReadOptions<T> | LiveReadWithTopicsOptions<T>
 ): LiveRead {
-  const { hear, paths, onValue, onError, onStale, readNow = true } = options;
+  const { hear, paths, onValue, onError, onStale, onCoverage, pace, readNow = true } = options;
   const pollIntervalMs = options.pollIntervalMs === undefined ? LIVE_POLL_MS : options.pollIntervalMs;
   const ended = new AbortController();
   let closed = false;
@@ -153,8 +169,13 @@ export function liveRead<T>(
     reported = false;
     last = undefined;
     clearTimeout(retry);
-    retry = setTimeout(() => reads.request(null), backoffDelay(failures));
-    failures += 1;
+    retry = undefined;
+    if (error instanceof ClientHttpError && error.status === 404) {
+      failures = 0;
+    } else {
+      retry = setTimeout(() => reads.request(null), backoffDelay(failures));
+      failures += 1;
+    }
     if (!stale) {
       stale = true;
       onStale?.(true);
@@ -180,14 +201,15 @@ export function liveRead<T>(
     } else {
       landed(result as T);
     }
-  });
+  }, pace);
 
   const subscribeTo = (wanted: readonly WireTopic[]): Subscription =>
     subscribe(wanted, {
       onChange: (notice) => {
         if (notice === null || heard(notice)) reads.request(notice);
       },
-      ...(pollIntervalMs !== null ? { pollIntervalMs } : {})
+      ...(pollIntervalMs !== null ? { pollIntervalMs } : {}),
+      ...(onCoverage !== undefined ? { onCoverage: (coverage: PushCoverage) => !closed && onCoverage(coverage) } : {})
     });
 
   let currentKey = topicSetKey(topics);

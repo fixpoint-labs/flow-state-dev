@@ -5,7 +5,7 @@
  * exists to catch.
  *
  * Every case pairs the new behaviour with the assertion that an existing
- * caller — one that omits the option entirely — is unchanged (BP-030). A
+ * caller — one that omits the option entirely — is unchanged. A
  * widening that quietly narrows the default is the failure mode here, and it
  * is invisible from a test that only exercises the new option.
  */
@@ -170,7 +170,7 @@ describe.each(adapters)("list-option widenings — $name adapter", ({ create }) 
   });
 
   /**
-   * The legacy / round-tripped shape (BP-030): a record that encodes "no
+   * The round-tripped shape: a record that encodes "no
    * organization" as `null` is the same record as one that omits the key, and
    * owes the same answer to an `orgId: undefined` filter.
    *
@@ -378,7 +378,7 @@ describe.each(adapters)("list-option widenings — $name adapter", ({ create }) 
     );
 
     expect((await store.list(options)).map((r) => r.id)).toEqual(before);
-    // And the shipped default still moves, unchanged (BP-030).
+    // And the shipped default still moves, unchanged.
     expect((await store.list({ parentage: { parentOf: "p" } }))[0]!.id).toBe("s_0");
   });
 

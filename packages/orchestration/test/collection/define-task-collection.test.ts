@@ -95,7 +95,7 @@ describe("defineTaskCollection", () => {
     const base = {
       id: "t1",
       goal: "g",
-      status: "pending" as const,
+      status: "queued" as const,
       createdAt: 1,
       updatedAt: 1,
     };

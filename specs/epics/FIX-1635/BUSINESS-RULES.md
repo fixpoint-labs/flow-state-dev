@@ -43,4 +43,4 @@ run over real HTTP against installed tarballs.
 | # | The epic is done when | Proved by |
 |---|---|---|
 | ER-19 | [The goal](SPEC.md#the-goal-and-how-well-know-its-met) is met on one `main` commit: leg a passes in its standing job and fails against the 0.1.1 tarball; the HTTP suite (legs b and c) passes against the installed tarballs; every finding is fixed and retested | FIX-1636's goal check |
-| ER-20 | The authentication guide says a caller-chosen id is an address, not an ownership, and the architecture's request-id section no longer calls a request id a capability | FIX-1018's docs change ([DOCS.md](DOCS.md)) |
+| ER-20 | The authentication guide says a caller-chosen id is an address, not an ownership, and the architecture's request-id section no longer calls a request id a mixin | FIX-1018's docs change ([DOCS.md](DOCS.md)) |

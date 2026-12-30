@@ -22,7 +22,7 @@
  * would. It files no task and asks no reply, and the answer is
  * `{ published }` or `{ refused }`, never who heard.
  */
-import { defineCapability, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineMixin, handler, markDispatcher } from "@flow-state-dev/core";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type SubscriptionEvent } from "@flow-state-dev/core/types";
 import { withOutcome } from "@flow-state-dev/core/helpers";
@@ -30,9 +30,10 @@ import { z } from "zod";
 import type { WorkerInstallation } from "../../workers/installation";
 import { messageTurnStateSchema } from "../../messages/hop";
 import { workerMessagesResources } from "../../messages/message-log";
-import { payPlace } from "../../messages/send-message";
+import { PAUSE_NOTICE, payPlace } from "../../messages/send-message";
 import { SUBSCRIPTION_ROUTE_ENTRY } from "../../subscriptions/keys";
 import { INTERNAL_PROVIDER, internalThreadKey, undeclared, type InternalTopics } from "./topics";
+import { sha256Hex } from "../../sha256-hex";
 
 /** The verb's name, as a tool and as the dispatch's sending block. */
 const PUBLISH_EVENT_TOOL = "publishEvent";
@@ -68,9 +69,7 @@ const newEventId = () => `evt_${globalThis.crypto.randomUUID().replaceAll("-", "
 
 /** What one publish says, as one key: the same publish in one request is one event. */
 async function publishKey(input: PublishEventInput, data: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify([input.topic, input.kind, input.title, input.text, data ?? null]));
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(JSON.stringify([input.topic, input.kind, input.title, input.text, data ?? null]), 12);
 }
 
 /** The event's id for this publish in this request: the one kept for it, or a new one, kept. */
@@ -129,7 +128,8 @@ async function publish(ctx: PublishContext, options: PublishingOptions, given: P
   // One place in the turn's chain, however many hear it: the budget is the loop guard (D2).
   const id = await eventIdFor(ctx, await publishKey(given, data));
   const place = await payPlace(ctx, options.installation, id);
-  if (!place.ok) return { refused: place.error.replace("Nothing was sent.", "Nothing was published.") };
+  // A publish has no sent line, so no notice reaches the user.
+  if (!place.ok) return { refused: place.error.replace(PAUSE_NOTICE, "Nothing was published.").replace("Nothing was sent.", "Nothing was published.") };
 
   const thread = internalThreadKey(given.topic);
   const now = Date.now();
@@ -183,7 +183,7 @@ export function definePublishing(options: PublishingOptions) {
     execute: (input, ctx) => publish(ctx, options, input)
   });
   markDispatcher(tool, { type: "internal", action: SUBSCRIPTION_ROUTE_ENTRY, flowKind: options.kind });
-  const capability = defineCapability({
+  const mixin = defineMixin({
     name: "internalEvents",
     resources,
     presets: { tools: { tools: [tool] }, default: ["tools"] }
@@ -196,7 +196,7 @@ export function definePublishing(options: PublishingOptions) {
       }
       return publish(ctx, options, parsed.data);
     },
-    capability,
+    mixin,
     resources
   };
 }

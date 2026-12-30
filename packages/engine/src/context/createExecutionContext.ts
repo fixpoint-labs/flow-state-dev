@@ -15,6 +15,7 @@ import type {
   OrgScopeHandle,
   RequestScopeHandle,
   ResourceConfig,
+  ResourceFile,
   ResourceRef,
   ResourceRegistry,
   ResourceCollectionConfig,
@@ -68,7 +69,7 @@ import {
   buildBlockInstanceId,
   ROOT_BLOCK_PATH
 } from "@flow-state-dev/core/internal";
-import type { BlockContext, BlockOutputHint, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
+import type { ActionCore, BlockContext, EmitDataOptions, EmitMessageOptions, BlockResult, ExecutionParent, ProjectedResourceContext, StateRef } from "@flow-state-dev/core/types";
 import { createScopeStateOps, createStateContainer } from "../stores/state-container";
 import { attachBuiltInHost } from "./built-in-host";
 import {
@@ -81,6 +82,7 @@ import { runResourceCAS, type ResourceCASIntent } from "../stores/resource-cas";
 import { casMaxRetries, waitForCASRetry } from "../stores/cas";
 import {
   ConcurrentModificationError,
+  FlowStateConfigError,
   ResourceAlreadyExistsError
 } from "../errors/flow-error";
 import type { TraceStore, VersionedResourceState } from "../stores/types";
@@ -94,13 +96,18 @@ import type {
 import { createModelResolver } from "@flow-state-dev/core/models";
 import type { ModelResolver } from "@flow-state-dev/core";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, summarizeForLog } from "../execution/logging";
+import { runObserver } from "../execution/run-observer";
+import { HOOK_FILL_FAILED, hookIdentityOf } from "@flow-state-dev/core/internal";
+import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { createRequestSideChainPool } from "../execution/request-side-chain-pool";
 import { createRequestHost } from "./create-request-host";
 import { readDispatchStamp } from "../execution/dispatch-metadata";
-import { principalOwns, withRequestOrg, type Principal } from "./principal";
-import { resolveSessionKindRecord } from "./session-kind";
+import type { Principal } from "./principal";
 import { readDeliveryOrigin } from "../execution/delivery-origin";
 import { ownTaskOf, waitedByOf } from "../durability/wait-chain";
+import { createNamedSessionAt, isReachableCollection, namedReach, type NamedSessionTarget, type ResourceCell } from "./named-session-resources";
+import { createAcrossSessions } from "./across-sessions";
+import { changeTopicResource } from "../bus/owner-topic";
 
 /** The waiter a dispatched request was born with, as an optional field. */
 function waitedByStamp(source: string | undefined, metadata: unknown) {
@@ -111,9 +118,8 @@ import { ensureSessionRecord, refuseReadonlyStateChange } from "./session-birth"
 import { applyScopeStateDefaults, scopeStateSchema } from "./scope-state-defaults";
 import { clientVisibleStateKeys } from "./client-visible-state";
 import { foreignRecordRefusal, ownsRecord } from "./record-owner";
-import { resolveActionCore } from "../execution/resolve-action-core";
+import { resolveEntry } from "../execution/resolve-entry";
 import { estimateTokenCounter, isValidOrgId } from "@flow-state-dev/core";
-import type { TracingLevel } from "@flow-state-dev/core";
 import { cloneValue, getTransientKeys, getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
 import { AmbiguousBlockNameError } from "../errors/flow-error";
 import { normalizeError, displayCause } from "../errors/normalize-error";
@@ -147,24 +153,32 @@ import {
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { mergeOwnKeyRecords, ownKeyRecord } from "../resources/own-key-record";
 import {
+  contentTextOf,
+  readContentFile,
+  contentForIncarnation,
+  resourceContentWriter,
+  type ContentAddress
+} from "../resources/resource-content";
+import {
   isSharedToLineage,
   reachHasFlag,
   resolveOwnershipFlag,
   sessionRoutingIndex,
+  storageReachOf,
   type OwnershipBuckets,
   type StorageReach
 } from "../resources/lineage-scope";
-import type { StorageScopeType } from "../stores/types";
+import type { ResourceIndexPage, StorageScopeType } from "../stores/types";
+import { pageOfKeys } from "../stores/list-order";
 import type { CreateExecutionContextOptions, ExecutionContext } from "./types";
 import { createInitialRequestRecord } from "./initial-request-record";
 import {
   FlowInstanceBindingMismatchError,
   OrgBindingMismatchError,
-  RequestOwnerMismatchError,
   TenantBindingMismatchError,
   UserBindingMismatchError
 } from "./binding-errors";
-import { claimRequestRecord } from "./request-principal";
+import { assertRequestOwner, claimRequestRecord } from "./request-principal";
 import { refuseInstancePin } from "./instance-pin";
 import { requestInSessionScope, sessionRequestScope } from "./session-request-scope";
 import { recordRequestStop } from "../execution/record-request-stop";
@@ -182,12 +196,14 @@ import { shouldPersistScopeChange, wrapStateOpsWithEmit } from "./scope-emit";
 import {
   AttachmentUnavailableError,
   copyAttachments,
+  storeAttachments,
   discardAttachments,
   resolveAttachment,
   sessionBlobOwner,
   userBlobOwner,
   type ResolvedAttachment
 } from "../blobs/attachments";
+import { requireKeptFiles } from "../blobs/host-disk";
 import type { BlobStore } from "../blobs/types";
 import type { AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { resolveHistoryFiles } from "./history-files";
@@ -731,6 +747,19 @@ export async function createExecutionContext<
     accessorScope[accessor] = scope;
   }
 
+  // The session-scoped stored collections, read across the owner's sessions
+  // (`ctx.resources.acrossSessions()`): kept before a view with no session
+  // drops its session declarations below, since a user view reads them there.
+  const acrossSessionConfigs: Record<string, ResourceCollectionConfig> = Object.create(null);
+  for (const [accessor, config] of Object.entries(sessionResourceConfigs)) {
+    if (isReachableCollection(config)) acrossSessionConfigs[accessor] = config;
+  }
+  // Every session declaration and every accessor's scope, as the flow declares
+  // them: what `ctx.resources.at` reaches another session by, kept for the
+  // same reason, since a user or org view reads another session there too.
+  const declaredSessionConfigs: Record<string, ResourceConfig | ResourceCollectionConfig> = Object.assign(Object.create(null), sessionResourceConfigs);
+  const declaredAccessorScope: Record<string, "session" | "user" | "org"> = Object.assign(Object.create(null), accessorScope);
+
   // FIX-2623: a user or org view has no session, so it installs none of the
   // session's resources. Reaching for one refuses with `NoSessionError` (the
   // flat registry below), never "not registered".
@@ -743,7 +772,7 @@ export async function createExecutionContext<
       delete accessorScope[accessor];
     }
   }
-  resolveStringContentTemplates(sessionResourceConfigs);
+  resolveStringContentTemplates(declaredSessionConfigs);
   resolveStringContentTemplates(userResourceConfigs);
   resolveStringContentTemplates(orgResourceConfigs);
 
@@ -824,11 +853,10 @@ export async function createExecutionContext<
   // Asked before the read: a run that stops ending after this has already
   // recorded what it handed on, so the read below sees it (FIX-2145).
   const interruptedEndingLive = isInterruptedEndingHeld(stores.request, requestId);
-  const [storedSession, loadedRequest] = await Promise.all([
+  const [loadedSession, loadedRequest] = await Promise.all([
     noSession ? undefined : stores.session.get(sessionKey),
     stores.request.get(requestId)
   ]);
-  let loadedSession = storedSession;
   if (
     loadedSession !== undefined &&
     tenantMatches(loadedSession.tenantId, options.tenantId) &&
@@ -854,30 +882,15 @@ export async function createExecutionContext<
     );
   }
   // A request id is an address: another user's record under it is never
-  // adopted, however the id reached this run.
-  if (
-    loadedRequest !== undefined &&
-    !principalOwns(await withRequestOrg(stores, loadedRequest), { userId, orgId: options.orgId, tenantId: options.tenantId })
-  ) {
-    throw new RequestOwnerMismatchError(requestId);
+  // adopted, however the id reached this run, and nor is the caller's own
+  // from before organizations (BR-14).
+  if (loadedRequest !== undefined) {
+    assertRequestOwner(loadedRequest, { userId, orgId: options.orgId, tenantId: options.tenantId }, requestId);
   }
 
-  // FIX-2942: who this run is, as its door set it and carried unchanged: the
-  // options' principal, else the request record's (a continuation, a queued
-  // job), else its session's own kind (a wake or an owner run, started from
-  // a stored record with no principal kind of its own). A run that has none
-  // and creates its session is a machine's. Backfilling a session from before
-  // kinds writes the kind and moves its version on, so the run builds on the
-  // record as written, not the copy read above.
-  let runKind = options.principalKind ?? loadedRequest?.principalKind ?? undefined;
-  if (runKind === undefined && loadedSession !== undefined) {
-    const resolved = await resolveSessionKindRecord(stores, loadedSession, {
-      queuedGraceMs: options.effectiveRuntimeConfig?.queuedGraceMs
-    });
-    runKind = resolved.kind;
-    loadedSession = resolved.session;
-  }
-  runKind ??= "machine";
+  // FIX-2942: which resolver produced this run's principal, as its door set
+  // it and carried unchanged: the options', else the request record's (a
+  // continuation, a queued job).
   const runResolvedBy = options.resolvedBy ?? loadedRequest?.resolvedBy ?? undefined;
 
   // The same filter as the session's reads; see `sessionRequestScope`.
@@ -1042,8 +1055,7 @@ export async function createExecutionContext<
         },
         state: options.sessionState,
         fromCaller: true,
-        via: "action",
-        principalKind: runKind
+        via: "action"
       },
       () => ({
       id: sessionKey,
@@ -1163,17 +1175,12 @@ export async function createExecutionContext<
 
   const resolvedOrgId = sessionOrgId;
 
-  // The lineage root this session's `sharedToLineage` resources address
-  // (FIX-1068). Stamped on a child at creation by the dispatch seam; a
-  // record without it IS the root — true of every top-level session and of every
-  // record persisted before the field existed, so `== null` reads both the
-  // absent and the store-nulled form (BP-030).
   // The lineage this session addresses its shared resources through (FIX-1068).
   //
-  // Read back, not reconstructed. A record without the field predates it and is
-  // its own lineage, keyed by its session storage key — safe because a recreated
-  // session always gets a record that carries the field, so two records can
-  // never both land on one fallback id (BP-030).
+  // Read back, not reconstructed. A run with no session record, or a record
+  // without the field, is its own lineage, keyed by its session storage key —
+  // safe because a recreated session always gets a record that carries the
+  // field, so two records can never both land on one fallback id.
   // Prefixed, so the fallback can never EQUAL the session key. The storage
   // scope is decided by comparing a resolved address against this value, and if
   // an unstamped session's lineage id were its session key the two would be
@@ -1220,7 +1227,7 @@ export async function createExecutionContext<
 
   // The request-host seam (FIX-999), built ONCE here. Every nested scope
   // inherits this same reference below, exactly as `stores` does, so a
-  // memoized capability helper reached from a nested block sees the same
+  // memoized mixin helper reached from a nested block sees the same
   // request-bound operations as the root scope.
   //
   // Built HERE, after session and org binding resolution, rather than from the
@@ -1259,7 +1266,6 @@ export async function createExecutionContext<
             userId,
             orgId: resolvedOrgId,
             ...(options.tenantId !== undefined ? { tenantId: options.tenantId } : {}),
-            kind: runKind,
             ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {})
           } satisfies Principal,
           deliveryOrigin: readDeliveryOrigin(options.source, options.metadata),
@@ -1329,8 +1335,8 @@ export async function createExecutionContext<
   }
 
   if (requestHostBuild?.livenessRefusal !== undefined) {
-    // Named, not silent. An operator who never writes a capability still meets
-    // this, and a capability that is quietly missing reads as a bug.
+    // Named, not silent. An operator who never writes a mixin still meets
+    // this, and a mixin that is quietly missing reads as a bug.
     logRuntimeEvent(
       options.logger ?? DEFAULT_RUNTIME_LOGGER,
       "info",
@@ -1682,15 +1688,18 @@ export async function createExecutionContext<
   const retainOwnedKeys = <T>(
     scope: ContentScopeType,
     scopeId: string,
-    rows: Record<string, T>
+    rows: Record<string, T>,
+    scopeIdOf: (storageKey: string) => string | undefined = (key) => resolveResourceStorageScopeId(scope, key)
   ): Record<string, T> => {
     const owned = ownKeyRecord<T>();
+    // A session's rows are seeded by every session declaration: a view with no
+    // session of its own still reads another's (`ctx.resources.at`).
     const scopeConfigs = Object.values(
-      scope === "session" ? sessionResourceConfigs : scope === "user" ? userResourceConfigs : orgResourceConfigs
+      scope === "session" ? declaredSessionConfigs : scope === "user" ? userResourceConfigs : orgResourceConfigs
     );
     for (const [key, value] of Object.entries(rows)) {
       if (!ownerKeyMaySeed(key, userId, scopeConfigs)) continue;
-      if (resolveResourceStorageScopeId(scope, key) === scopeId) owned[key] = value;
+      if (scopeIdOf(key) === scopeId) owned[key] = value;
     }
     return owned;
   };
@@ -1745,13 +1754,16 @@ export async function createExecutionContext<
     return mergeOwnKeyRecords(...results);
   };
 
+  // What the session's own content is read through: a file another incarnation of its id saved reads as none.
+  const storedContent = contentForIncarnation(stores.content, () => sessionRecord.incarnationToken);
+
   const loadScopeContentByBuckets = async (
     scope: ContentScopeType,
     configs: Record<string, ResourceConfig | ResourceCollectionConfig>
   ): Promise<Record<string, string>> => {
     const groups = partitionConfigsByScopeId(scope, configs);
     const readContent = (id: string, sub: Record<string, ResourceConfig | ResourceCollectionConfig>) =>
-      loadDeclaredScopeContent(stores.content, storageScopeOf(scope, id), id, sub);
+      loadDeclaredScopeContent(storedContent, storageScopeOf(scope, id), id, sub);
     const results = await Promise.all(
       [...groups].map(async ([scopeId, sub]) =>
         adoptionFallback(
@@ -1794,7 +1806,6 @@ export async function createExecutionContext<
         tenantId: options.tenantId,
         orgId: orgRecord?.orgId,
         source: options.source,
-        principalKind: runKind,
         ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {}),
         metadata: options.metadata,
         input: options.input,
@@ -1816,10 +1827,6 @@ export async function createExecutionContext<
       flow,
       requestRecord as RequestRecord
     )) as typeof requestRecord;
-  } else if (requestRecord.source === undefined) {
-    // Pre-FIX-438 records read from a store that hasn't been migrated
-    // default to the HTTP source. New writes always carry the field.
-    requestRecord = { ...requestRecord, source: "http" };
   }
 
   if (requestRecord === undefined) {
@@ -2031,10 +2038,10 @@ export async function createExecutionContext<
   // sibling declaration owns at a different address (FIX-1068). Recording the
   // bare prefix would claim coverage the scan never had, and the next lazy read
   // of such a key would answer "absent" for a row that exists.
-  const isMissAuthoritative = (scope: ContentScopeType, storageKey: string): boolean => {
-    const scopeId = resolveResourceStorageScopeId(scope, storageKey);
+  const isMissAuthoritative = (cell: ResourceCell, storageKey: string): boolean => {
+    const scopeId = cell.scopeIdOf(storageKey);
     if (scopeId === undefined) return false;
-    for (const token of loadedCollectionPrefixes[scope]) {
+    for (const token of cell.loadedPrefixes) {
       const split = token.indexOf("\n");
       if (token.slice(0, split) !== scopeId) continue;
       if (storageKey.startsWith(token.slice(split + 1))) return true;
@@ -2087,32 +2094,49 @@ export async function createExecutionContext<
   const scopeVersionRef = (scope: ContentScopeType): { current: Record<string, number> } =>
     scope === "session" ? sessionVersionRef : scope === "user" ? userVersionRef : orgVersionRef;
 
+  const ownCell = (scope: ContentScopeType): ResourceCell => ({
+    scope,
+    token: scope,
+    stateRef: scopeStateRef(scope),
+    contentRef: scopeContentRef(scope),
+    versionRef: scopeVersionRef(scope),
+    loadedPrefixes: loadedCollectionPrefixes[scope],
+    missing: missingResourceKeys[scope],
+    deletedState: deletedStateKeys[scope],
+    deletedContent: deletedContentKeys[scope],
+    scopeIdOf: (storageKey) => resolveResourceStorageScopeId(scope, storageKey),
+    storageScopeOf: (scopeId) => storageScopeOf(scope, scopeId),
+    // Read on use, at session scope only: a view with no session refuses a read of the record.
+    get incarnation() {
+      return sessionRecord.incarnationToken;
+    }
+  });
+
   // FIX-688 Slice 3: per-scope on-demand loaders backing lazy collection
   // accessors. Reuses the same single-flight map and `loadedCollectionPrefixes`
   // as the eager waves, so a key fetched here and one fetched by a wave dedupe.
-  const makeLazyLoad = (scope: ContentScopeType): ScopeLazyLoad | undefined => {
-    if (scopeIdentityId(scope) === undefined) return undefined; // scope absent this request (org)
-    const stateRef = scopeStateRef(scope);
-    const contentRef = scopeContentRef(scope);
-    const versionRef = scopeVersionRef(scope);
+  const makeLazyLoad = (cell: ResourceCell): ScopeLazyLoad | undefined => {
+    if (scopeIdentityId(cell.scope) === undefined) return undefined; // scope absent this request (org)
+    const { stateRef, contentRef, versionRef } = cell;
+    const cellContent = contentForIncarnation(stores.content, () => cell.incarnation);
     return {
       async getInstance(storageKey: string): Promise<LazyLoadOutcome> {
         if (storageKey in stateRef.current) return { fetched: false, durationMs: 0 }; // already loaded
         // A miss under an already-bulk-loaded prefix is authoritative, and a
         // key confirmed absent earlier this request stays absent — skip the
         // store round-trip in both cases.
-        if (isMissAuthoritative(scope, storageKey)) return { fetched: false, durationMs: 0 };
-        if (missingResourceKeys[scope].has(storageKey)) return { fetched: false, durationMs: 0 };
+        if (isMissAuthoritative(cell, storageKey)) return { fetched: false, durationMs: 0 };
+        if (cell.missing.has(storageKey)) return { fetched: false, durationMs: 0 };
         // FIX-735: route to this key's isolation bucket (bare vs namespaced).
-        const scopeId = resolveResourceStorageScopeId(scope, storageKey)!;
+        const scopeId = cell.scopeIdOf(storageKey)!;
         let fetched = false;
         let durationMs = 0;
-        await runSingleFlight(`${scope}:key:${storageKey}`, async () => {
+        await runSingleFlight(`${cell.token}:key:${storageKey}`, async () => {
           if (storageKey in stateRef.current) return;
           const started = Date.now();
           const [row, content] = await Promise.all([
-            stores.resourceState.get(storageScopeOf(scope, scopeId), scopeId, storageKey),
-            stores.content.get(storageScopeOf(scope, scopeId), scopeId, storageKey)
+            stores.resourceState.get(cell.storageScopeOf(scopeId), scopeId, storageKey),
+            cellContent.get(cell.storageScopeOf(scopeId), scopeId, storageKey)
           ]);
           durationMs = Date.now() - started;
           fetched = true;
@@ -2124,7 +2148,7 @@ export async function createExecutionContext<
             versionRef.current[storageKey] = row!.version;
           } else {
             // Negatively cache: one round-trip caps repeated reads of an absent key.
-            missingResourceKeys[scope].add(storageKey);
+            cell.missing.add(storageKey);
           }
           if (typeof content === "string") {
             contentRef.current = mergeOwnKeyRecords({ [storageKey]: content }, contentRef.current);
@@ -2134,39 +2158,39 @@ export async function createExecutionContext<
       },
       async getByPrefix(keyPrefix: string): Promise<LazyLoadOutcome> {
         // FIX-735: the collection's prefix resolves to its isolation bucket.
-        const scopeId = resolveResourceStorageScopeId(scope, keyPrefix)!;
+        const scopeId = cell.scopeIdOf(keyPrefix)!;
         // A loaded ancestor prefix (the whole collection) already covers a sub-prefix.
-        if (isMissAuthoritative(scope, keyPrefix)) return { fetched: false, durationMs: 0 };
+        if (isMissAuthoritative(cell, keyPrefix)) return { fetched: false, durationMs: 0 };
         let fetched = false;
         let durationMs = 0;
-        await runSingleFlight(`${scope}:prefix:${keyPrefix}`, async () => {
-          if (loadedCollectionPrefixes[scope].has(coverageToken(scopeId, keyPrefix))) return;
+        await runSingleFlight(`${cell.token}:prefix:${keyPrefix}`, async () => {
+          if (cell.loadedPrefixes.has(coverageToken(scopeId, keyPrefix))) return;
           const started = Date.now();
           // Same ownership re-check as the eager waves: a lazy collection is
           // fetched by prefix too, so a broad prefix sweeps up keys a narrower
           // sibling owns at a different address.
           const [rawRows, rawContent] = await Promise.all([
-            stores.resourceState.getByPrefix(storageScopeOf(scope, scopeId), scopeId, keyPrefix),
-            stores.content.getByPrefix(storageScopeOf(scope, scopeId), scopeId, keyPrefix)
+            stores.resourceState.getByPrefix(cell.storageScopeOf(scopeId), scopeId, keyPrefix),
+            cellContent.getByPrefix(cell.storageScopeOf(scopeId), scopeId, keyPrefix)
           ]);
-          const rows = retainOwnedKeys(scope, scopeId, rawRows);
-          const content = retainOwnedKeys(scope, scopeId, rawContent);
+          const rows = retainOwnedKeys(cell.scope, scopeId, rawRows, cell.scopeIdOf);
+          const content = retainOwnedKeys(cell.scope, scopeId, rawContent, cell.scopeIdOf);
           durationMs = Date.now() - started;
           fetched = true;
           const state = toBareStates(rows);
-          stateRef.current = mergeOwnKeyRecords(withoutDeleted(state, deletedStateKeys[scope]), stateRef.current);
+          stateRef.current = mergeOwnKeyRecords(withoutDeleted(state, cell.deletedState), stateRef.current);
           // Versions for the keys this prefix read just brought in. Keys the
           // cache already held keep the version they were first read at, so a
           // later bulk load never silently re-bases an in-flight write.
           for (const [key, version] of Object.entries(toVersions(rows))) {
-            if (deletedStateKeys[scope].has(key)) continue;
+            if (cell.deletedState.has(key)) continue;
             versionRef.current[key] ??= version;
           }
           contentRef.current = mergeOwnKeyRecords(
-            withoutDeleted(content, deletedContentKeys[scope]),
+            withoutDeleted(content, cell.deletedContent),
             contentRef.current
           );
-          loadedCollectionPrefixes[scope].add(coverageToken(scopeId, keyPrefix));
+          cell.loadedPrefixes.add(coverageToken(scopeId, keyPrefix));
         });
         return { fetched, durationMs };
       }
@@ -2183,7 +2207,8 @@ export async function createExecutionContext<
     async (
       config: ResourceCollectionConfig,
       index: DeclaredResourceIndex,
-      value: string
+      value: string,
+      page?: ResourceIndexPage
     ): Promise<string[] | undefined> => {
       const indexes = stores.resourceState.indexes;
       if (indexes === undefined) return undefined;
@@ -2204,27 +2229,36 @@ export async function createExecutionContext<
       const rawPrefix = getPatternPrefix(config.pattern);
       const found = await Promise.all(
         [...cells].map(async (scopeId) => {
-          const keys = await findIndexedKeys(
-            {
-              store: stores.resourceState,
-              indexes,
-              scopeType: storageScopeOf(scope, scopeId),
-              scopeId,
-              collection: config.pattern,
-              keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
-            },
-            index,
-            value
-          );
-          return keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          const target = {
+            store: stores.resourceState,
+            indexes,
+            scopeType: storageScopeOf(scope, scopeId),
+            scopeId,
+            collection: config.pattern,
+            keyPrefix: rawPrefix === "" ? "" : `${rawPrefix}/`
+          };
+          const owned = (keys: string[]) => keys.filter((key) => resolveResourceStorageScopeId(scope, key) === scopeId);
+          if (page === undefined) return owned(await findIndexedKeys(target, index, value));
+          // A cell's page can hold keys another cell owns; read on past them
+          // until the cell fills the page or runs out, so a short page means
+          // the end.
+          const kept: string[] = [];
+          let cursor = page;
+          for (;;) {
+            const keys = await findIndexedKeys(target, index, value, cursor);
+            kept.push(...owned(keys));
+            if (kept.length >= page.limit || keys.length < cursor.limit) return kept;
+            cursor = { ...cursor, after: keys[keys.length - 1]! };
+          }
         })
       );
-      return [...new Set(found.flat())].sort();
+      // Each cell answered at most one page; together they answer one.
+      return pageOfKeys(new Set(found.flat()), page === undefined ? undefined : { ...page, after: undefined });
     };
 
-  const sessionLazyLoad = makeLazyLoad("session");
-  const userLazyLoad = makeLazyLoad("user");
-  const orgLazyLoad = makeLazyLoad("org");
+  const sessionLazyLoad = makeLazyLoad(ownCell("session"));
+  const userLazyLoad = makeLazyLoad(ownCell("user"));
+  const orgLazyLoad = makeLazyLoad(ownCell("org"));
 
   // FIX-688 Waves 2 & 3; FIX-701.
   /**
@@ -2282,7 +2316,7 @@ export async function createExecutionContext<
         // those here would shadow the child-owned row for the rest of the request.
         const [rawState, rawContent] = await Promise.all([
           loadDeclaredResourceState(stores.resourceState, storageScopeOf(scope, scopeId), scopeId, subConfig),
-          loadDeclaredScopeContent(stores.content, storageScopeOf(scope, scopeId), scopeId, subConfig)
+          loadDeclaredScopeContent(storedContent, storageScopeOf(scope, scopeId), scopeId, subConfig)
         ]);
         const stateSeed = retainOwnedKeys(scope, scopeId, rawState);
         const contentSeed = retainOwnedKeys(scope, scopeId, rawContent);
@@ -2362,7 +2396,7 @@ export async function createExecutionContext<
   // Form-aware: a webhook dispatch's handler lives on `flow.webhooks`, not
   // `flow.actions`, so resolve through the shared seam (gated on the webhook
   // source + keyed on `metadata.webhook`) rather than indexing `flow.actions`.
-  const dispatchedActionBlock = resolveActionCore(
+  const dispatchedActionBlock = resolveEntry<ActionCore>(
     flow,
     options.actionName,
     options.source,
@@ -2405,10 +2439,16 @@ export async function createExecutionContext<
   // `resolveResourceStorageScopeId(scope, key)` (each resource persists to its
   // own isolation bucket); the in-memory cache stays keyed by the resource key
   // regardless of which bucket backs it.
-  const makeKeyPersisters = (scope: ContentScopeType) => {
-    const stateRef = scopeStateRef(scope);
-    const versionRef = scopeVersionRef(scope);
-    const contentRef = scopeContentRef(scope);
+  const hostDisk = options.effectiveRuntimeConfig?.hostDisk;
+  const contentWriter = resourceContentWriter(stores, hostDisk);
+  const makeKeyPersisters = (cell: ResourceCell) => {
+    const { stateRef, versionRef, contentRef } = cell;
+    const contentAddress = (key: string): ContentAddress | undefined => {
+      const scopeId = cell.scopeIdOf(key);
+      if (scopeId === undefined) return undefined;
+      const scopeType = cell.storageScopeOf(scopeId);
+      return { scopeType, scopeId, key, ...(scopeType === "session" ? { incarnation: cell.incarnation } : {}) };
+    };
     return {
       // FIX-663; FIX-992 (D10).
       /**
@@ -2442,7 +2482,7 @@ export async function createExecutionContext<
         mutator: (current: JsonObject) => JsonObject | Promise<JsonObject>,
         opts?: { intent?: ResourceCASIntent; seed?: JsonObject }
       ): Promise<{ committed: boolean; previousState: JsonObject }> => {
-        const scopeId = resolveResourceStorageScopeId(scope, key);
+        const scopeId = cell.scopeIdOf(key);
         if (scopeId === undefined) {
           // Scope absent this request — nothing was read and nothing written.
           return { committed: false, previousState: opts?.seed ?? {} };
@@ -2470,14 +2510,14 @@ export async function createExecutionContext<
             signal: writesOutlivingAbort > 0 ? undefined : options.sideChainSignal,
             persist: (next, expectedVersion) =>
               stores.resourceState.set(
-                storageScopeOf(scope, scopeId),
+                cell.storageScopeOf(scopeId),
                 scopeId,
                 key,
                 next,
                 expectedVersion,
                 ownedWrite(flow.id)
               ),
-            reread: () => stores.resourceState.get(storageScopeOf(scope, scopeId), scopeId, key)
+            reread: () => stores.resourceState.get(cell.storageScopeOf(scopeId), scopeId, key)
           });
         } catch (err) {
           // A lost create still taught us something: the store reported the
@@ -2524,7 +2564,7 @@ export async function createExecutionContext<
         return { committed: result.committed, previousState: result.previousState };
       },
       deleteResourceKey: async (key: string): Promise<boolean> => {
-        const scopeId = resolveResourceStorageScopeId(scope, key);
+        const scopeId = cell.scopeIdOf(key);
         // `!(key in stateRef.current)` is a load-state check, not a
         // correctness guarantee: it scopes the delete to keys present in the
         // cache, matching the prior whole-map reconciliation (which only ever
@@ -2539,7 +2579,7 @@ export async function createExecutionContext<
         // only re-delete something it has already been told it does not own.
         const expectedVersion = versionRef.current[key] ?? 0;
         const result = await stores.resourceState.delete(
-          storageScopeOf(scope, scopeId),
+          cell.storageScopeOf(scopeId),
           scopeId,
           key,
           expectedVersion
@@ -2596,7 +2636,7 @@ export async function createExecutionContext<
         }
         delete stateRef.current[key];
         delete versionRef.current[key];
-        deletedStateKeys[scope].add(key);
+        cell.deletedState.add(key);
         return true;
       },
       /**
@@ -2608,25 +2648,33 @@ export async function createExecutionContext<
        * would cost the same round trip as the write and still race it.
        */
       persistResourceContentKey: async (key: string, content: string): Promise<void> => {
-        const scopeId = resolveResourceStorageScopeId(scope, key);
-        if (scopeId === undefined) return;
-        await stores.content.set(storageScopeOf(scope, scopeId), scopeId, key, content);
-        contentRef.current[key] = content;
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        contentRef.current[key] = await contentWriter.writeText(address, content);
       },
+      persistResourceFileKey: async (key: string, file: ResourceFile): Promise<void> => {
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        contentRef.current[key] = await contentWriter.writeFile(address, file, { userId, orgId: resolvedOrgId });
+      },
+      readResourceFileKey: async (key: string): Promise<ResourceFile | undefined> => {
+        const address = contentAddress(key);
+        return address === undefined ? undefined : readContentFile(stores, address);
+      },
+      // By address, loaded or not: the entry goes with it, so nothing would name a file left behind.
       deleteResourceContentKey: async (key: string): Promise<void> => {
-        const scopeId = resolveResourceStorageScopeId(scope, key);
-        // Load-state check, as in `deleteResourceKey` above.
-        if (scopeId === undefined || !(key in contentRef.current)) return;
-        await stores.content.delete(storageScopeOf(scope, scopeId), scopeId, key);
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        await contentWriter.delete(address);
         delete contentRef.current[key];
-        deletedContentKeys[scope].add(key);
+        cell.deletedContent.add(key);
       }
     };
   };
 
-  const sessionKeyPersisters = makeKeyPersisters("session");
-  const userKeyPersisters = makeKeyPersisters("user");
-  const orgKeyPersisters = makeKeyPersisters("org");
+  const sessionKeyPersisters = makeKeyPersisters(ownCell("session"));
+  const userKeyPersisters = makeKeyPersisters(ownCell("user"));
+  const orgKeyPersisters = makeKeyPersisters(ownCell("org"));
 
   const requestContainer = createStateContainer<TRequestState>(
     requestRef.current.state as TRequestState,
@@ -2635,7 +2683,7 @@ export async function createExecutionContext<
   // Scope state reads with its schema's defaults filled in, so a
   // defaulted field is present on a fresh or older record, as the state's
   // type promises. The schema is the flow's merged one, so a default a block
-  // or capability declares fills too. Nothing else of the stored blob changes. Every read of a
+  // or mixin declares fills too. Nothing else of the stored blob changes. Every read of a
   // stored record goes through these: the load here, and the records a write
   // or a conflict hands back (`createScopePersist`, `createScopeReread`).
   const readUserState = (state: unknown) =>
@@ -2865,7 +2913,14 @@ export async function createExecutionContext<
   // FIX-2623 D1: read once per context, for all three scopes' handlers.
   const hostHasViews = options.requestHost?.hostHasViews?.() === true;
 
-  function makeResourceChangeHandler(scope: "session" | "user" | "org") {
+  /**
+   * The change handler for one scope's resources: this run's own, or, with
+   * `named`, another session's resources this run reaches (`ctx.resources.at`).
+   * A write to a named session's resources publishes on that session's topics only, never on
+   * this run's stream, and starts a turn there only as the wake its write
+   * owed before it landed, never by running its `reactTo` blocks inside this turn.
+   */
+  function makeResourceChangeHandler(scope: "session" | "user" | "org", named?: NamedSessionTarget) {
     const scopeConfigs =
       scope === "session" ? sessionResourceConfigs : scope === "user" ? userResourceConfigs : orgResourceConfigs;
     const hasReactive = Object.values(scopeConfigs).some((c) => c.reactTo !== undefined);
@@ -2918,12 +2973,15 @@ export async function createExecutionContext<
       // the stored key's, by the ownership rule writes route by; the owner is
       // this session record's.
       publishSessionResourceChange(stores.bus, {
-        sessionId,
-        ownerUserId: sessionRef.current.userId,
+        sessionId: named?.sessionId ?? sessionId,
+        ownerUserId: named?.ownerUserId ?? sessionRef.current.userId,
         tenantId: options.tenantId,
         notice,
         lineageShared: reachHasFlag(scopeBuckets.session, { key: resourcePath }),
         hostHasViews,
+        ownerOrgId: named !== undefined ? named.ownerOrgId : sessionRef.current.orgId,
+        ownerFlowId: named !== undefined ? named.ownerFlowId : (sessionRef.current.flowId ?? flow.id),
+        storageKey: resourcePath,
         requestId: requestRef.current.id
       });
     };
@@ -2932,6 +2990,11 @@ export async function createExecutionContext<
     // (FIX-739 streaming), a `reactTo` binding (FIX-751), and/or a resource
     // to publish on a bus (FIX-1506). Reactive-only resources still dispatch
     // even with no emitter present.
+    if (named !== undefined) {
+      return async (resourcePath: string): Promise<void> => {
+        publishChange(resourcePath);
+      };
+    }
     if (!emitter && !hasReactive && !(stores.bus !== undefined && publishesAny)) return undefined;
 
     const dispatchReactive = hasReactive
@@ -3089,14 +3152,17 @@ export async function createExecutionContext<
     { scope: "user" as const, read: readUserResourceContent },
     { scope: "org" as const, read: readProjectResourceContent }
   ];
-  templateResolverRef.current = (ref: string): string | null => {
-    for (const { scope, read } of templateScopes) {
-      viewDependencies?.resource(scope, ref, { key: ref });
-      const content = read()[ref];
-      if (typeof content === "string") return content;
-    }
-    return null;
-  };
+  const resolveTemplateIn =
+    (scopes: typeof templateScopes) =>
+    (ref: string): string | null => {
+      for (const { scope, read } of scopes) {
+        viewDependencies?.resource(scope, ref, { key: ref });
+        const content = contentTextOf(read()[ref]);
+        if (content !== undefined) return content;
+      }
+      return null;
+    };
+  templateResolverRef.current = resolveTemplateIn(templateScopes);
 
 
 
@@ -3115,6 +3181,13 @@ export async function createExecutionContext<
   const providerOf = modelResolver.providerOf;
   if (providerOf !== undefined) {
     resolveModel.providerOf = (modelId: string) => providerOf.call(modelResolver, modelId);
+  }
+  const resolveList = modelResolver.resolveList;
+  if (resolveList !== undefined) {
+    resolveModel.resolveList = (modelIds, callOptions) => {
+      resolvedModelStorage.enterWith(modelIds[0]!);
+      return resolveList.call(modelResolver, modelIds, callOptions);
+    };
   }
   // A person's files reach the model at the call, through the one resolver,
   // for this session and this person only. The history and everything a run
@@ -3177,12 +3250,14 @@ export async function createExecutionContext<
     blobs === undefined
       ? undefined
       : {
-          keep: (files) =>
-            copyAttachments(blobs, files, {
+          keep: async (files) =>
+            copyAttachments(requireKeptFiles(blobs, hostDisk), files, {
               owner: userOwner,
               send: `keep:${requestId}:${(keptSends += 1)}`,
               read: (file) => readOnce(blobs, file)
             }),
+          // New files a block made, owned and read exactly as the copies above.
+          store: async (files) => storeAttachments(requireKeptFiles(blobs, hostDisk), files, { owner: userOwner, send: `keep:${requestId}:${(keptSends += 1)}`, uploader: runUser }),
           // Only what this flow kept for this user: a reference to anything else is left alone.
           discard: (files) => discardAttachments(blobs, files, { owner: userOwner, user: runUser })
         };
@@ -3211,7 +3286,7 @@ export async function createExecutionContext<
     const { byModel } = requestSpendLedger.total();
 
     const totalConsumed = Object.values(byModel).reduce((acc, model) => acc + model.total, 0);
-    const maxBudget = resolveActionCore(
+    const maxBudget = resolveEntry<ActionCore>(
       flow,
       options.actionName,
       options.source,
@@ -3258,7 +3333,14 @@ export async function createExecutionContext<
       transient: transientStateChanges,
       // FIX-1506: session, user and org writes publish on their scope's topic,
       // stream or not; request state publishes nothing.
-      ...(scope === "request" ? {} : { onCommitted: () => publishScopeNotice(scope, "state") })
+      ...(scope === "request"
+        ? {}
+        : {
+            onCommitted: () => publishScopeNotice(scope, "state"),
+            // The browser sees the fields the scope exposes, on the stream as in client data.
+            // Expose only, the clientData keys: not clientVisibleStateKeys (expose plus readonly).
+            exposedKeys: new Set<string>(flow[scope]?.client?.expose ?? [])
+          })
     });
   }
 
@@ -3527,15 +3609,14 @@ export async function createExecutionContext<
   /** What the handle at `accessor` can reach: its storage key, or a collection's prefix. */
   const reachOf = (accessor: string, scope: "session" | "user" | "org"): StorageReach => {
     const config = scope === "session" ? sessionResourceConfigs[accessor] : scope === "user" ? userResourceConfigs[accessor] : orgResourceConfigs[accessor];
-    return config !== undefined && isCollectionConfig(config)
-      ? { prefix: getPatternPrefix(config.pattern) === "" ? "" : `${getPatternPrefix(config.pattern)}/` }
-      : { key: scopeStorageKeyMaps[scope][accessor] ?? accessor };
+    const key = scopeStorageKeyMaps[scope][accessor] ?? accessor;
+    return config !== undefined ? storageReachOf(config, key) : { key };
   };
   // FIX-2623: in a view, every resource reached through `ctx.resources` is
   // recorded, by accessor, against its scope. The handle handed back is the
   // same object either way: code that keys by a handle's identity runs the
   // same branch recorded or not (FIX-2621). Every block's context shares this
-  // one registry, so a read by a child block, a step or a capability's block
+  // one registry, so a read by a child block, a step or a mixin's block
   // is recorded too.
   const recordResource = (accessor: string): void => {
     const scope = accessorScope[accessor];
@@ -3561,6 +3642,63 @@ export async function createExecutionContext<
       return Object.values(flatResourcesHandles);
     }
   } as ResourceRegistry<Record<string, AnyResourceRef>>;
+  // `ctx.resources.at({ session })`: another session's resources (`./named-session-resources`).
+  const namedAt = createNamedSessionAt({
+    options,
+    stores,
+    userId,
+    resolvedOrgId,
+    sessionId,
+    noSession,
+    runResolvedBy,
+    sessionResourceConfigs: declaredSessionConfigs,
+    accessorScope: declaredAccessorScope,
+    scopeBuckets,
+    // A view hears what it read in another session on that session's topic.
+    ...(viewDependencies !== undefined
+      ? { recordNamedRead: (session: string, accessor: string, reach: StorageReach) => viewDependencies.sessionResource(session, accessor, reach) }
+      : {}),
+    flatResourcesRegistry,
+    makeKeyPersisters,
+    makeLazyLoad,
+    makeResourceChangeHandler,
+    recordResourceLoad,
+    // A named session's template looks there first, then in the run's user and org.
+    resolveTemplateOutsideSession: resolveTemplateIn(templateScopes.filter(({ scope }) => scope !== "session")),
+    buildProjectedResourceContext
+  });
+  (flatResourcesRegistry as { at: unknown }).at = namedAt.at;
+
+  /**
+   * `ctx.resources.acrossSessions()`: this flow's session-scoped collections
+   * read across every session the run's owner has (`across-sessions.ts`).
+   * Each row is admitted as `ctx.resources.at` admits its session; a view's
+   * read is heard on the owner's change topic for each collection it lists.
+   */
+  let acrossSessionsHandles: ReturnType<typeof createAcrossSessions> | undefined;
+  const acrossSessions = (): ReturnType<typeof createAcrossSessions> => {
+    if (acrossSessionsHandles !== undefined) return acrossSessionsHandles;
+    const flows = options.requestHost?.flows;
+    if (flows === undefined) {
+      throw new FlowStateConfigError("`ctx.resources.acrossSessions()` needs the host's flow registry, to admit each session as the routes do.");
+    }
+    const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runResolvedBy });
+    acrossSessionsHandles = createAcrossSessions({
+      configs: acrossSessionConfigs,
+      store: stores.resourceState,
+      admission: { stores, registry: flows, hostResolver: options.effectiveRuntimeConfig?.hostResolver, principal: reach.principal, sessionId },
+      owner: { userId, orgId: resolvedOrgId, tenantId: options.tenantId },
+      actorUserId: userId,
+      origin: reach.fence.origin,
+      sharesLineage: (prefix) => sharesLineageRef.current({ prefix }),
+      ...(viewDependencies !== undefined
+        ? { record: (config: ResourceCollectionConfig) => viewDependencies.acrossSessions(changeTopicResource(flow.id, config.pattern)) }
+        : {})
+    });
+    return acrossSessionsHandles;
+  };
+  (flatResourcesRegistry as { acrossSessions: unknown }).acrossSessions = acrossSessions;
+
   // FIX-2625: a task board's ledger is named by the accessor whose handle its
   // task collection read through, and lives at that accessor's scope.
   const accessorOfHandle = (handle: object): string | undefined =>
@@ -3585,14 +3723,19 @@ export async function createExecutionContext<
           requestId,
           tenantId: options.tenantId,
           boardTopicOf: (ledger) => {
-            const accessor = accessorOfHandle(ledger);
-            const scope = accessor === undefined ? undefined : accessorScope[accessor];
+            // A handle `ctx.resources.at` handed out is the named session's
+            // ledger: its row goes out on that session's topic, never this run's.
+            const reached = namedAt.reachedThrough(ledger);
+            const accessor = reached?.accessor ?? accessorOfHandle(ledger);
+            const scope = reached !== undefined ? "session" : accessor === undefined ? undefined : accessorScope[accessor];
             if (accessor === undefined || scope === undefined) return undefined;
             // FIX-2733: a lineage-shared session ledger's row reaches the other
             // members' views on the owner's user topic, by the rule a
             // lineage-shared resource write publishes by (`publishSessionResourceChange`).
+            // A named session is this run's owner's (the only one `at` admits).
             const lineageShared = scope === "session" && hostHasViews && reachHasFlag(scopeBuckets.session, reachOf(accessor, scope));
-            return { scope, id: scopeTopicId(scope), ...(lineageShared ? { lineageOwnerUserId: sessionRef.current.userId } : {}) };
+            const owner = reached !== undefined ? userId : sessionRef.current.userId;
+            return { scope, id: reached?.session ?? scopeTopicId(scope), ...(lineageShared ? { lineageOwnerUserId: owner } : {}) };
           }
         })
       : undefined;
@@ -3679,7 +3822,7 @@ export async function createExecutionContext<
   const readResume = (): RequestResume | undefined => {
     const resumed = options.resumeContext;
     if (resumed?.resolution !== undefined) return { resolution: resumed.resolution, userSuspension: resumed.userSuspension === true };
-    const logged = (rootContext as { _replayLog?: ReplayLog })._replayLog?.resolvedInOrder().at(-1);
+    const logged = rootContext._replayLog?.resolvedInOrder().at(-1);
     if (logged?.resolution === undefined) return undefined;
     return { resolution: logged.resolution as SuspensionStatus, userSuspension: isUserSuspension({ reason: logged.reason ?? "" }) };
   };
@@ -4202,7 +4345,7 @@ export async function createExecutionContext<
     // Any other state, such as a handler's own `ctx.self`, is not in the
     // checkpoint and is left alone.
     const settleReplayedState = async (gateSuspensionId: string): Promise<void> => {
-      const resumeState = (rootContext as { _resumeState?: { state?: Record<string, unknown>; restored?: Record<string, unknown>; suspensionId?: string; blockInstanceId?: string } })._resumeState;
+      const resumeState = rootContext._resumeState;
       // A checkpoint from a step boundary (one written before checkpoints were
       // taken at the wait) names no gate and lacks the waiting step's writes:
       // the re-run's are the only copy, so they stay.
@@ -4233,9 +4376,46 @@ export async function createExecutionContext<
       }
     };
 
+    // A block's resolved fills. Fails closed: a block the build walk never
+    // reached has no resolved fills, so running none would silently drop the
+    // ones it was given.
+    const resolvedFor = (block: BlockDefinition<any, any>, what: string) => {
+      const resolved = flow.hookFills?.get(hookIdentityOf(block));
+      if (resolved === undefined) {
+        throw new Error(
+          `${what}, but it was not reachable when flow "${flow.kind}" was built, so its fills were never resolved. List it in its parent's children or in a router's routes.`
+        );
+      }
+      return resolved;
+    };
+
     const context: ExecutionContext<TRequestState, TSessionState, TUserState, TOrgState> = {
       flow,
       actionName: options.actionName,
+      // The fills this flow resolved for one of `owner`'s own lifecycle
+      // points, through the one list runner, as children of `owner` at `path`.
+      _runHook: async (owner, declaration, value, path) => {
+        // A flow not built by `defineFlow` resolved nothing, and runs no fills.
+        if (flow.hookFills === undefined) return;
+        const fills = resolvedFor(owner, `Block "${owner.name}" raised hook "${declaration.hook.name}"`).get(declaration.hook) ?? [];
+        if (fills.length === 0) return;
+        await runObserver(fills, value, context as unknown as ExecutionContext, {
+          point: declaration.hook.name,
+          declaration,
+          raisedBy: owner.name,
+          placement: { kind: "child", parentPath: path },
+          logger: options.logger
+        });
+      },
+      // The fills this flow resolved for a placed hook block, which runs them itself.
+      _hookFills: (block) => {
+        if (flow.hookFills === undefined) return { fills: [] };
+        const placement = block.hookPlacement;
+        const fills = placement === undefined ? [] : (resolvedFor(block, `Hook block "${block.name}" ran`).get(placement.hook) ?? []);
+        const placedBy = flow.hookPlacers?.get(hookIdentityOf(block));
+        return { fills, ...(placedBy !== undefined ? { placedBy } : {}) };
+      },
+      _reportHookFill: (report) => logRuntimeEvent(options.logger, "warn", HOOK_FILL_FAILED, report),
       requestRuntime: {
         requestId: requestRef.current.id,
         actionName: requestRef.current.actionName,
@@ -4261,6 +4441,8 @@ export async function createExecutionContext<
       ...(attachmentSeam !== undefined ? { [ATTACHMENT_SEAM]: attachmentSeam } : {}),
       ...(userAttachmentSeam !== undefined ? { [USER_ATTACHMENT_SEAM]: userAttachmentSeam } : {}),
       settings: options.settings ?? {},
+      _flowToolDefaults: flow.tools?.defaults,
+      ...(options.dataRoot !== undefined ? { dataRoot: options.dataRoot } : {}),
       // A view's run only (FIX-2625 D1): the change it may answer for.
       ...(options.view !== undefined ? { view: options.view } : {}),
       request: requestHandle,
@@ -4398,8 +4580,8 @@ export async function createExecutionContext<
       // (set later by `_withExecutionScope`).
       emit: undefined as unknown as BlockContext["emit"],
       _peekStatus: undefined as unknown as BlockContext["_peekStatus"],
-      // ctx.cap is populated per-block in executeBlock (see buildCapObject below).
-      cap: {} as any,
+      // ctx.fns is populated per-block in executeBlock (see buildMixinObject below).
+      fns: {} as any,
       // FIX-402: idempotency primitives. `idempotencyKey` is populated per
       // block by executeBlock (it depends on the current blockPath, which is
       // only known at execution time); `runOnce` closes over the request's
@@ -4438,7 +4620,7 @@ export async function createExecutionContext<
         // durable suspension/resume log (not a `completed` block trace), so it is
         // robust to suspend blocks whose trace stays `in_progress` because they
         // re-run on every replay. Runs on any replay (resume or crash-recovery).
-        const replayLog = (context as { _replayLog?: ReplayLog })._replayLog;
+        const replayLog = context._replayLog;
         if (replayLog !== undefined) {
           const resolved = replayLog.resolvedResumes(callerLogicalId);
           const consumed = resolvedResumeCursor.get(callerLogicalId) ?? 0;
@@ -4749,7 +4931,7 @@ export async function createExecutionContext<
           childSignal
         );
 
-        (childContext as { _blockIdentity?: unknown })._blockIdentity = {
+        childContext._blockIdentity = {
           blockName: resolvedParent.name,
           blockKind: resolvedParent.kind,
           blockInstanceId: resolvedParent.instanceId,
@@ -4764,7 +4946,7 @@ export async function createExecutionContext<
         // Propagate the request-scoped side-chain pool through every nested scope
         // so `.sideChain()` calls in inner sequencers reach the same pool the
         // request executor drains. See `request-side-chain-pool.ts`.
-        (childContext as { _requestSideChainPool?: unknown })._requestSideChainPool = requestSideChainPool;
+        childContext._requestSideChainPool = requestSideChainPool;
         attachRequestEndRegistry(childContext, requestEndRegistry);
         // What this block's own harness runs spent also goes on its completed
         // trace, so a continuation after the process died can hand it on (FIX-2145).
@@ -4780,7 +4962,9 @@ export async function createExecutionContext<
             requestSpendLedger.reportHarnessRun(run);
             const at = harnessSpendOfBlock.findIndex((reported) => reported.runId === run.runId);
             if (at >= 0) harnessSpendOfBlock.splice(at, 1);
-            harnessSpendOfBlock.push({ ...run });
+            // A trace is read outside the server, so no part of a key goes on it.
+            const { key: _key, ...traced } = run;
+            harnessSpendOfBlock.push(traced);
           },
           pending: () => requestSpendLedger.pending(),
           total: () => requestSpendLedger.total()
@@ -4804,21 +4988,21 @@ export async function createExecutionContext<
         // a displaced worker's `.sideChain()` generators go on calling models for
         // output the substrate will refuse. Without this line reading the
         // parent, that composition survives one scope and is then discarded.
-        (childContext as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal =
+        childContext._requestSideChainSignal =
           sideChainSignalOverride ??
-          (context as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal ??
+          context._requestSideChainSignal ??
           options.sideChainSignal;
         // FIX-406 6H: propagate the request's tracing level so sequencers in
         // any nested scope gate observability snapshots consistently.
-        (childContext as { _tracingLevel?: TracingLevel })._tracingLevel = options.tracingLevel;
+        childContext._tracingLevel = options.tracingLevel;
         // Resume replay (FIX-811): propagate the ReplayLog down every nested
         // scope so the core `executeBlock` replay short-circuit fires for blocks
         // anywhere in the tree, not just direct children of the root sequencer.
         // Read from the parent `context` (set by runAction on the root ctx) so a
         // late assignment still reaches descendants.
-        const inheritedReplayLog = (context as { _replayLog?: unknown })._replayLog;
+        const inheritedReplayLog = context._replayLog;
         if (inheritedReplayLog !== undefined) {
-          (childContext as { _replayLog?: unknown })._replayLog = inheritedReplayLog;
+          childContext._replayLog = inheritedReplayLog;
         }
         // Propagate `_resumeState` (the restored checkpoint state). Named by
         // the sequencer it belongs to, it reaches every scope, and only that
@@ -4826,9 +5010,9 @@ export async function createExecutionContext<
         // (a task entry's worker) gets its own state back. Unnamed, it is the
         // root's and reaches the root-level dispatch only (`parentChain ===
         // undefined`), so no nested sequencer is seeded with the root's state.
-        const inheritedResumeState = (context as { _resumeState?: { blockInstanceId?: string } })._resumeState;
+        const inheritedResumeState = context._resumeState;
         if (inheritedResumeState !== undefined && (parentChain === undefined || inheritedResumeState.blockInstanceId !== undefined)) {
-          (childContext as { _resumeState?: unknown })._resumeState = inheritedResumeState;
+          childContext._resumeState = inheritedResumeState;
         }
 
         // Capture start time before execution — this is the only trace cost paid
@@ -4853,14 +5037,14 @@ export async function createExecutionContext<
           // a downstream sibling can read it via `ctx.wasRescued(...)`. Written
           // by the sequencer runtime's rescue catch (see `_didRescue`).
           siblingEntry.result.rescued =
-            (childContext as { _didRescue?: boolean })._didRescue === true;
+            childContext._didRescue === true;
 
           // Harvest the BlockValue hint set by the child's execute (if any)
           // so the block_trace `output` patch carries a ref/structure rather
           // than duplicating content (FIX-413).
-          const capturedHint = (childContext as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
+          const capturedHint = childContext._blockOutputHint;
           if (capturedHint !== undefined) {
-            (childContext as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = undefined;
+            childContext._blockOutputHint = undefined;
           }
 
           // FIX-573: fire the `output` phase trace capture. The block_trace
@@ -4920,7 +5104,7 @@ export async function createExecutionContext<
               // Root block case: server's executeBlock reads the hint off
               // the outer (non-scoped) ctx. Forward the child's hint so the
               // root's block_trace can be emitted as ref/structure (FIX-413).
-              (context as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = capturedHint;
+              context._blockOutputHint = capturedHint;
             }
           }
 
@@ -5033,6 +5217,8 @@ export async function createExecutionContext<
         }
       }
     };
+    // retired-name-refusal: `ctx.hook()`, which a handler raised a point with. Spread into every child context.
+    (context as unknown as Record<string, unknown>).hook = refuseCtxHook;
 
     // Wire emission methods. `ctx.emit.trace.*` uses the active emission
     // context plus this context's `_blockIdentity` (set by
@@ -5044,13 +5230,7 @@ export async function createExecutionContext<
     const traceEmitters = buildTraceEmitters(
       activeEmCtx,
       stores.traces,
-      () => (context as { _blockIdentity?: {
-        blockName?: string;
-        blockKind?: "handler" | "generator" | "evaluator" | "sequencer" | "router";
-        blockInstanceId?: string;
-        parentBlockInstanceId?: string;
-        phase?: "main" | "sideChain";
-      } })._blockIdentity
+      () => context._blockIdentity
     );
     context.emit = {
       message: emitMessageImpl,
@@ -5151,7 +5331,7 @@ export async function createExecutionContext<
   // context constructed by `_withExecutionScope` re-attaches the same pool
   // explicitly (see the assignment alongside `_blockIdentity` there) — pool
   // identity is preserved across the entire request scope.
-  (rootContext as { _requestSideChainPool?: unknown })._requestSideChainPool = requestSideChainPool;
+  rootContext._requestSideChainPool = requestSideChainPool;
   attachRequestEndRegistry(rootContext, requestEndRegistry);
   (rootContext as { [REQUEST_SPEND_SEAM]?: RequestSpendSeam })[REQUEST_SPEND_SEAM] = requestSpendLedger;
   (rootContext as { [REQUEST_RESUME_SEAM]?: () => RequestResume | undefined })[REQUEST_RESUME_SEAM] = readResume;
@@ -5162,10 +5342,18 @@ export async function createExecutionContext<
   reactiveCtxRef.current = rootContext as unknown as ExecutionContext;
   // FIX-663: attach the background signal to the root context. Child scopes
   // re-attach it in `_withExecutionScope` (alongside the side-chain pool).
-  (rootContext as { _requestSideChainSignal?: AbortSignal })._requestSideChainSignal = options.sideChainSignal;
+  rootContext._requestSideChainSignal = options.sideChainSignal;
   // FIX-406 6H: stamp the tracing level on the root context too, for symmetry
   // with child scopes — keeps observability gating correct if a sequencer ever
   // executes directly on the root context.
-  (rootContext as { _tracingLevel?: TracingLevel })._tracingLevel = options.tracingLevel;
+  rootContext._tracingLevel = options.tracingLevel;
   return rootContext;
+}
+
+/** The removed handler raise, refused by name, naming what replaces it. */
+async function refuseCtxHook(): Promise<never> {
+  throw new Error(
+    "ctx.hook() was removed. A handler that raises a point mid-work is the hook's placement: " + // retired-name-refusal
+      "h.handler({ execute(input, ctx, { fills, hook }) }), calling hook(fill, value) for each fill."
+  );
 }

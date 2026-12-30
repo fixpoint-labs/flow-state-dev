@@ -12,7 +12,7 @@
  *   - The three `suspension` goals built the driver as a TEMPLATE LITERAL and
  *     wrote it to a transient `.goal-*.mts` inside the app. Running a real file
  *     means tsx loads it as ESM — top-level await works, which matters because
- *     kitchen-sink's `flowstate` import chain uses it. But the source was a
+ *     testbed's `flowstate` import chain uses it. But the source was a
  *     string: no typecheck, no highlighting, and escaping like `\\"`.
  *   - `response-auditor` and `webhook-transport` kept a real `harness.mts` and
  *     fed its SOURCE to `tsx -e`. Real file, no escaping — but `tsx -e`
@@ -71,7 +71,7 @@ export interface RunHarnessOptions {
 }
 
 /** A harness ran but printed no marker line, or exited non-zero. */
-export class HarnessError extends Error {}
+class HarnessError extends Error {}
 
 /**
  * Execute a harness inside `app` and return the parsed observations from its

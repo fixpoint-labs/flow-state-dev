@@ -37,10 +37,10 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 
 /** The session-state field a session's current hop count is kept in. Server-owned. */
-export const MESSAGE_HOP_STATE = "workforceMessageHop";
+const MESSAGE_HOP_STATE = "workforceMessageHop";
 
 /** The session-state field the chain id a session's count belongs to is kept in. Server-owned. */
-export const MESSAGE_CHAIN_STATE = "workforceMessageChain";
+const MESSAGE_CHAIN_STATE = "workforceMessageChain";
 
 // FIX-2106.
 /**
@@ -54,7 +54,7 @@ export const USER_LINES_STATE = "workforceUserLines";
 export const TURN_CHAIN_STATE = "workforceTurnChain";
 
 /** The request-state field a turn's hop count is copied to, and the per-turn send count beside it. */
-export const TURN_HOP_STATE = "workforceTurnHop";
+const TURN_HOP_STATE = "workforceTurnHop";
 export const TURN_SENT_STATE = "workforceMessagesSent";
 // FIX-2269.
 /** The request-state field naming the ids the per-turn count already holds, so a send repeated after a crash pays once. */
@@ -69,10 +69,6 @@ export const messageHopStateShape = {
 
 /** The request-state field saying an `onMessageReceived` request landed its message, so its reply step reads it by construction. */
 export const RECEIVED_LANDED_STATE = "workforceReceivedLanded";
-
-// FIX-2310.
-/** The request-state field naming the reply-requested message an `onMessageReceived` request landed, so its turn's end answers it. */
-export const RECEIVED_REPLY_OWED_STATE = "workforceReplyOwed";
 
 // FIX-2538 D2.
 /**
@@ -94,6 +90,18 @@ export const INFERRED_FORWARD_METADATA = "workforceInferredFrom";
 /** The request-state field saying the landed message runs no turn (the flow's `landsOnly` said so): its reply step reads it. */
 export const RECEIVED_TURNLESS_STATE = "workforceReceivedTurnless";
 
+// FIX-3318.
+/**
+ * The request-state field naming the message an `onMessageReceived` request
+ * landed: a turn on a message board reads it as its input, so its history
+ * leaves it out, and its final text goes on the board as the answer to it.
+ */
+export const RECEIVED_MESSAGE_ID_STATE = "workforceReceivedMessageId";
+
+// FIX-3318.
+/** The request-state field saying this turn posted on its own message board: its final text then stays off it. */
+export const TURN_POSTED_ON_BOARD_STATE = "workforceTurnPostedOnBoard";
+
 /** The request state the hop and the per-turn count are kept in. */
 export const messageTurnStateSchema = z.object({
   [TURN_HOP_STATE]: z.number().int().nonnegative().optional(),
@@ -101,9 +109,10 @@ export const messageTurnStateSchema = z.object({
   [TURN_SENT_STATE]: z.number().int().nonnegative().optional(),
   [TURN_PAID_STATE]: z.array(z.string()).optional(),
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
-  [RECEIVED_REPLY_OWED_STATE]: z.string().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
-  [RECEIVED_TURNLESS_STATE]: z.boolean().optional()
+  [RECEIVED_TURNLESS_STATE]: z.boolean().optional(),
+  [RECEIVED_MESSAGE_ID_STATE]: z.string().optional(),
+  [TURN_POSTED_ON_BOARD_STATE]: z.boolean().optional()
 });
 
 /** The forward mark of the message the running request landed, or `undefined` on any other turn. */
@@ -113,7 +122,7 @@ export function turnForwardOf(ctx: Pick<BlockContext, "request">): { readonly as
 }
 
 /** A session's current hop count: 0 for one that keeps none. */
-export function sessionHopOf(state: unknown): number {
+function sessionHopOf(state: unknown): number {
   const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_HOP_STATE];
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
 }
@@ -123,6 +132,11 @@ export function turnHopOf(ctx: Pick<BlockContext, "request" | "session">): numbe
   const value = ctx.request?.state?.[TURN_HOP_STATE];
   if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
   return sessionHopOf(ctx.session.state);
+}
+
+/** Whether this request started its turn at a hop already (`startTurnAtHop`): kept when it resumes. */
+export function turnStarted(ctx: Pick<BlockContext, "request">): boolean {
+  return ctx.request?.state?.[TURN_HOP_STATE] !== undefined;
 }
 
 /** How many user's lines a session has taken: 0 for one that counts none. */
@@ -137,7 +151,7 @@ export function newChainId(): string {
 }
 
 /** A session's current chain id, or `undefined` for one that keeps none. */
-export function sessionChainOf(state: unknown): string | undefined {
+function sessionChainOf(state: unknown): string | undefined {
   const value = (state as Record<string, unknown> | undefined)?.[MESSAGE_CHAIN_STATE];
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -189,8 +203,8 @@ export function freshHopMark(ctx: Pick<BlockContext, "session">): HopMark {
  * questions. Released, such a task starts a fresh chain ({@link freshHopMark});
  * a midway hold carries its budget on.
  */
-export function heldFromFiling(init: { readonly held?: boolean; readonly status?: string; readonly questions?: readonly unknown[] }): boolean {
-  return init.held === true || init.status === "held" || (init.questions?.length ?? 0) > 0;
+export function heldFromFiling(init: { readonly held?: boolean; readonly askUser?: readonly unknown[] }): boolean {
+  return init.held === true || (init.askUser?.length ?? 0) > 0;
 }
 
 const hopMarkSchema = z.object({

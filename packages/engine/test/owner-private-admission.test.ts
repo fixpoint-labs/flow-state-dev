@@ -18,7 +18,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  defineCapability,
+  defineMixin,
   defineFlow,
   defineResource,
   defineResourceCollection,
@@ -231,13 +231,13 @@ describe("owner-private admission · armed", () => {
     expect(registry.list().map((flow) => flow.id)).toEqual(["private"]);
   });
 
-  it("arms on an owner-private collection that reaches the flow through a block's capability", () => {
-    const notesCapability = defineCapability({ name: "private-notes", resources: { notes: ownerPrivate() } });
+  it("arms on an owner-private collection that reaches the flow through a block's mixin", () => {
+    const notesMixin = defineMixin({ name: "private-notes", resources: { notes: ownerPrivate() } });
     const block = handler({
       name: "uses-private-notes",
       inputSchema: z.object({}),
       outputSchema: z.object({ ok: z.boolean() }),
-      uses: [notesCapability],
+      uses: [notesMixin],
       execute: () => ({ ok: true }),
     });
     const flow = defineFlow({ kind: "capable", actions: { go: { inputSchema: z.object({}), block } } })();
@@ -290,8 +290,8 @@ describe("owner-private admission · a single resource keyed with a segment begi
     expect(registry.list()).toEqual([]);
   });
 
-  it("refuses one that reaches the flow through a block's capability", () => {
-    const forging = defineCapability({ name: "forging", resources: { worker: single("org", "notes/~bob/worker") } });
+  it("refuses one that reaches the flow through a block's mixin", () => {
+    const forging = defineMixin({ name: "forging", resources: { worker: single("org", "notes/~bob/worker") } });
     const block = handler({
       name: "uses-forging",
       inputSchema: z.object({}),

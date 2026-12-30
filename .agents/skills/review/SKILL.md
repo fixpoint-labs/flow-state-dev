@@ -85,7 +85,7 @@ approving adds a way to do a job". A bug-route change has no spec, so everything
      on **Sonnet** — they check decided work. **Coherence**, **Restraint** and **Reuse** keep
      the judgment tier (Opus); **Depth** inherits its skill's tier. In **OMP**, use the native dispatch below
      instead; the lens selection and criteria are unchanged.
-2. **Dedupe across lenses.** They overlap at the edges (a redundant capability is both a
+2. **Dedupe across lenses.** They overlap at the edges (a redundant mixin is both a
    coherence conflict and bloat). Merge duplicate findings into one, attributed to the
    sharpest framing. Never double-count. Note which lens(es) raised each merged finding.
 3. **Different-family judge (when more than one lens ran).** After the first-pass lenses
@@ -263,9 +263,11 @@ reviewed revision.
 ```
 Agent tool (superpowers:code-reviewer, model: sonnet):
   Review the change for quality (naming, structure, test coverage) and bugs/logic errors.
-  Run the SECOND-PATH CHECKLIST (BP-035) against the changed surface — treat an unhandled
-  path as must-fix unless explicitly out of scope:
-    - legacy / persisted records (BP-030); null / empty / boundary inputs and guard-clause
+  Run the SECOND-PATH CHECKLIST (BP-035) against the changed surface — only paths the change
+  touches and a test can fail on with today's inputs; a path the spec rules out is out of
+  scope, and a guard for it, or a second layer behind a guard that holds, is itself a finding
+  (BP-043). Treat an unhandled in-scope path as must-fix:
+    - null / empty / boundary inputs and guard-clause
       order; concurrent / duplicate (409) calls; cancel / error paths (ctx.signal, cleanup
       on synchronous throw); second-tenant key scoping (BP-031); cost / observability of any
       new model or tool call; React derived-state / no-op render (BP-010).

@@ -364,7 +364,7 @@ export const REFUSED_PERSONA_KEY_MESSAGE =
  * knows, so it is preserved verbatim and never read: an author can write it, be
  * wrong about what it does, and never be told.
  *
- * Refused only at this package's door. `readSkillsDirectory` also serves roots
+ * Refused only at this package's door. `skillsFromFiles` also serves folders
  * with no workforce tree around them, where there is no level and so no derived
  * scope for a file to contradict.
  */
@@ -386,15 +386,20 @@ export const REFUSED_SKILL_SCOPE_KEY_MESSAGE =
  * the paths: the fix is a rename or a deletion, and an author can only make it
  * if they are told which two files are in play. It says there is no precedence
  * rule outright, because the reading most authors arrive with is that the
- * nearer level quietly wins.
+ * nearer level quietly wins. When every copy is lent by a different plugin
+ * (`plugins`, one per path), the fix is a plugin turned off, and it says so.
  */
 export const duplicateSkillNameMessage = (
   name: string,
   worker: string,
   paths: string[],
+  plugins: readonly (string | undefined)[] = [],
 ): string =>
   `Skill "${name}" reaches worker "${worker}" from ${paths.length} levels — ` +
-  `${paths.join(" and ")}. Remove one: there is no precedence rule.`;
+  `${paths.join(" and ")}. ` +
+  (plugins.length === paths.length && plugins.every((plugin) => plugin !== undefined) && new Set(plugins).size === plugins.length
+    ? `Turn one of the plugins off: there is no precedence rule.`
+    : `Remove one: there is no precedence rule.`);
 
 /**
  * `workerTools` — imposed by the worker factory on every record, and where the
@@ -580,21 +585,14 @@ export interface ResourceDoc {
   /** The document itself: Markdown body verbatim, frontmatter removed. */
   body: string;
   /**
-   * The absolute path the record was read from.
+   * The whole file, frontmatter included, as the walk read it at start: set on
+   * a `references/` document, which is served from it. A reference's text is
+   * what the walk read, so no later read reaches past the walk's checks.
    *
-   * **Absent on a hand-built record**, which is the difference between "read
-   * from this file" and "there was no file" — the same shape
-   * {@link WorkerManifest.skills} uses, and the reason this is optional rather
-   * than `""`.
-   *
-   * A `references/` document needs it: its content is served FROM the file on
-   * every execution context rather than copied into a stored row, so the path
-   * is the thing the install half installs. A `resources/` document carries it
-   * too — the walk knows where it read, and one walk that records provenance
-   * beats two walks that disagree about whether to — but nothing consumes it
-   * there, and {@link ResourceDoc.body} stays that document's source.
+   * **Absent on a `resources/` document**, whose source is
+   * {@link ResourceDoc.body} and then its stored row.
    */
-  filePath?: string;
+  text?: string;
 }
 
 /**
@@ -709,7 +707,7 @@ export function refusedDeclarationMessage(
  *   second cost, which is why it is refused rather than ignored — an isolated
  *   resource stores under a flow-qualified bucket, so allowing it would make
  *   "where does this reference's content live" a per-file question, and the
- *   migration in `../clear-shadowed-references` could no longer name one place
+ *   migration in `./clear-shadowed-references` could no longer name one place
  *   to look.
  *
  * **Deliberately NOT added to {@link DERIVED_RESOURCE_KEYS}.** A `resources/`

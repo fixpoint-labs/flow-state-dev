@@ -51,7 +51,7 @@ const ended = (at: number): Task =>
   ({
     id: "t1",
     goal: "g",
-    status: "completed",
+    status: "done",
     attempts: 1,
     createdAt: 0,
     updatedAt: at,
@@ -99,6 +99,18 @@ describe("a board's pass", () => {
     const old = board([ended(0)], clock);
     await payBoardDebts(session([]) as never, old as never);
     expect((old.get("t1")!.metadata as Record<string, unknown>)["noticeUndeliverable:1:completed"]).toBeDefined();
+  });
+
+  it("ends an old notice marker stored with no due time, rather than restarting its age", async () => {
+    // An old record: abandoned, never re-stamped as due now.
+    const clock = { t: 86_400_000 * 2 };
+    const legacy = ended(0);
+    legacy.metadata = { "noticeOwed:1:completed": { attempt: 1, ending: "completed" } };
+    const ref = board([legacy], clock);
+    await payBoardDebts(session([]) as never, ref as never);
+    const metadata = ref.get("t1")!.metadata as Record<string, { due?: number } | undefined>;
+    expect(metadata["noticeOwed:1:completed"]?.due).toBeUndefined();
+    expect(metadata["noticeUndeliverable:1:completed"]).toBeDefined();
   });
 
   it("says when its next resend falls due, so the wake waits for it", async () => {

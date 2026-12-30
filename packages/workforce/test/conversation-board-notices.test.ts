@@ -165,7 +165,7 @@ describe("a task held on a question (FIX-2131)", () => {
       await touch(host, "alice", conv);
       // Nothing ended: the filer is told the question (FIX-2241), and no notice.
       const held = (await host.row("alice", filing, filed.taskId!))!;
-      expect(held.status).toBe("in_progress");
+      expect(held.status).toBe("waiting");
       const question = held.holds!.find((hold) => hold.source.kind === "task")!;
       expect(await linesAbout(host, conv, goal)).toEqual([expect.stringContaining(`answers: "${question.id}"`)]);
       const answered = await host.act("alice", conv, "updateTask_tasks", { id: filed.taskId, answers: question.id, message: "eu" });
@@ -174,7 +174,7 @@ describe("a task held on a question (FIX-2131)", () => {
       await touch(host, "alice", conv);
       await touch(host, "alice", conv);
       expect(await linesAbout(host, conv, goal)).toEqual([expect.stringContaining("asks:"), expect.stringContaining("completed by eng.tasker")]);
-      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "completed", attempts: 1 });
+      expect(await host.row("alice", filing, filed.taskId!)).toMatchObject({ status: "done", attempts: 1 });
     } finally {
       await host.dispose();
     }
@@ -288,7 +288,7 @@ describe("a notice that arrives mid-reply (BR-27)", () => {
         if (blockName !== "coordinator-judgment" || ++calls !== 1) return;
         // The task's own send is lost; touching the board mid-reply, once it is
         // past due, sends what the row still owes.
-        await until(async () => (await host.rows("alice")).some((row) => row.status === "completed"));
+        await until(async () => (await host.rows("alice")).some((row) => row.status === "done"));
         await until(() => lost.lost() > 0);
         lost.restore();
         await pastDue();
@@ -423,15 +423,19 @@ describe("a notice sent twice (BR-26)", () => {
       const filing = await host.filingOf("alice", conv);
       const filed = await file(host, "alice", conv, { goal: "once", assignee: "eng.tasker" });
       await host.settled();
-      // The marker back on the row, as a crash after the notice was acted on
-      // and before its marker cleared would leave it: the next touch sends it
-      // again.
+      // The marker back on the row, as its ending wrote it, as a crash after
+      // the notice was acted on and before its marker cleared would leave it:
+      // the next touch past its due time sends it again.
       const done = (await host.row("alice", filing, filed.taskId!))!;
       const { partition: _p, ...stored } = done;
       await host.writeRow("alice", filing, {
         ...(stored as Task),
-        metadata: { ...(stored.metadata ?? {}), "noticeOwed:1:completed": { attempt: 1, ending: "completed" } }
+        metadata: {
+          ...(stored.metadata ?? {}),
+          "noticeOwed:1:completed": { attempt: 1, ending: "completed", due: done.updatedAt + NOTICE_DUE_MS }
+        }
       });
+      await pastDue();
       await touch(host, "alice", conv);
       await touch(host, "alice", conv);
       expect(await linesAbout(host, conv, "once")).toHaveLength(1);
@@ -456,7 +460,7 @@ describe("the process dies between an ending and its notice (BR-26a)", () => {
       expect(lost.lost()).toBeGreaterThan(0);
       // The ending stands, and its notice is still owed: nothing landed.
       const ended = await host.row("alice", filing, filed.taskId!);
-      expect(ended?.status).toBe("completed");
+      expect(ended?.status).toBe("done");
       expect(ended?.metadata?.["noticeOwed:1:completed"]).toMatchObject({ attempt: 1, ending: "completed" });
       expect(await linesAbout(host, conv, "survives")).toEqual([]);
 
@@ -474,17 +478,23 @@ describe("the process dies between an ending and its notice (BR-26a)", () => {
 });
 
 describe("a notice that can't land (BR-28)", () => {
-  it("is refused when the conversation was deleted, and said in the task session; the ending stands", async () => {
+  it("is refused when the conversation's record is gone but its board remains, and said in the task session; the ending stands", async () => {
+    // Only a store-level delete of the record leaves the board: the engine's
+    // session delete removes the board and its tasks too, and a task ending after
+    // that is not reported (filer-gone-report.test.ts).
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "desk");
       const filing = await host.filingOf("alice", conv);
       const filed = await file(host, "alice", conv, { goal: "outlives it [slow:150]", assignee: "eng.tasker" });
       for (let i = 0; i < 100 && host.runs.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
-      await (await host.state.getRuntime()).stores.session.delete(conv);
+      const stores = (await host.state.getRuntime()).stores;
+      await stores.session.delete(conv);
       await host.settled();
-      const row = await host.row("alice", filing, filed.taskId!);
-      expect(row?.status).toBe("completed");
+      // The conversation's record is gone, so its board is read from the store directly.
+      void filing;
+      const row = (await stores.resourceState.get("session", conv, `tasks/${filed.taskId!}`))?.state as Task | undefined;
+      expect(row?.status).toBe("done");
       expect(row?.metadata?.["noticeOwed:1:completed"]).toBeNull();
       const said = (await host.messages(host.runs[0]!.sessionId)).map((message) => message.text);
       // The task as filed is the session's first message; then the refusal, said here.
@@ -497,7 +507,10 @@ describe("a notice that can't land (BR-28)", () => {
     }
   });
 
-  it("is refused when the conversation's worker was fired; the ending stands, still owed", async () => {
+  it("is settled undeliverable when the conversation's worker was fired: the ending stands, and nothing stays owed (FIX-2849)", async () => {
+    // A fired worker's conversation refuses every turn, so nothing it is owed
+    // can ever be paid there. The refused turn settles it, once, rather than
+    // leaving it owed for a pass that never runs.
     const host = bootBoardHost();
     try {
       const hired = await host.hire("alice", {
@@ -511,20 +524,18 @@ describe("a notice that can't land (BR-28)", () => {
       const filed = await file(host, "alice", conv, { goal: "orphaned [slow:150]", assignee: "eng.tasker" });
       for (let i = 0; i < 100 && host.runs.length === 0; i += 1) await new Promise((r) => setTimeout(r, 10));
       expect((await host.fire("alice", "my.desk")).error).toBeUndefined();
-      // The conversation takes the notice and refuses to run it, before any
-      // entry: a request whose start fails stays open on its record until the
-      // stale sweep, so wait for the notice's request rather than for quiet.
-      for (let i = 0; i < 300 && (await settledRequests(host, conv)).length === 0; i += 1) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      await new Promise((r) => setTimeout(r, 100));
+      // The conversation takes the notice and refuses to run it, before any entry.
+      expect(await until(async () => (await settledRequests(host, conv)).length > 0)).toBe(true);
+      await host.settled();
       const refused = await settledRequests(host, conv);
-      expect(refused.length).toBeGreaterThan(0);
-      expect(refused.every((request) => request.status !== "completed")).toBe(true);
+      expect(refused.map((request) => request.status)).toEqual(["failed"]);
       const row = await host.row("alice", filing, filed.taskId!);
-      expect(row?.status).toBe("completed");
-      expect(row?.metadata?.["noticeOwed:1:completed"]).toMatchObject({ attempt: 1, ending: "completed" });
-      expect(await linesAbout(host, conv, "orphaned [slow:150]")).toEqual([]);
+      expect(row?.status).toBe("done");
+      expect(row?.metadata?.["noticeOwed:1:completed"]).toBeNull();
+      expect(row?.metadata?.["noticeUndeliverable:1:completed"]).toMatchObject({ detail: "its worker was fired" });
+      expect(await linesAbout(host, conv, "orphaned [slow:150]")).toEqual([
+        expect.stringMatching(/^The conversation that filed task "orphaned \[slow:150\]" couldn't be told it completed: its worker was fired$/)
+      ]);
     } finally {
       await host.dispose();
     }

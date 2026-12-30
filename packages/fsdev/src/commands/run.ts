@@ -11,12 +11,12 @@ import {
   SessionCreateRefusedError,
   type SessionRecord
 } from "@flow-state-dev/engine/host";
-import { getReadonlyStateKeys } from "@flow-state-dev/core/helpers";
+import { getReadonlyStateKeys, errorText } from "@flow-state-dev/core/helpers";
 import { UNRESOLVED_INTENT_CODE } from "@flow-state-dev/core/errors/unresolved-intent-error";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute } from "node:path";
 import type { Command } from "commander";
-import type { OutputItem } from "@flow-state-dev/core/items";
+import type { Content, OutputItem } from "@flow-state-dev/core/items";
 import {
   runAction,
   resolveDurabilityProvider,
@@ -36,11 +36,11 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { FlowInstance, ModelResolver, JsonObject } from "@flow-state-dev/core/types";
 import { formatFailedImportSection } from "../resolve-flow";
 import { resolveRuntimeSource, assertNoFlowDirWithConfig, createCliLogger, resolveLogLevel } from "../resolve-runtime";
-import { forceModelResolver } from "../model-override";
+import { forceModelResolver } from "@flow-state-dev/core/internal";
 import { parseInputArg } from "../parse-input";
 import { CliError } from "../resolve-block";
 import { CONFIG_FILENAMES } from "../load-config";
-import { collectValues } from "../cli-options";
+import { cliAction, collectValues } from "../cli-options";
 import {
   askFlowState,
   checkSessionOwner,
@@ -51,7 +51,7 @@ import {
   type PinOf,
 } from "../principal";
 import { openLocalStores, parseStoreFlag, STORE_FLAG_HELP, type LocalStoreKind } from "../local-store";
-import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR, EXIT_INTERNAL_ERROR } from "../exit-codes";
+import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR, EXIT_INVALID_ARGS, EXIT_CONFIG_ERROR, EXIT_DISCOVERY_ERROR } from "../exit-codes";
 
 /** NDJSON event types emitted to stdout during flow execution. */
 export type FlowEvent =
@@ -59,6 +59,8 @@ export type FlowEvent =
   | { type: "item_updated"; itemId: string; patch: Record<string, unknown> }
   | { type: "item_done"; item: OutputItem }
   | { type: "content_delta"; itemId: string; delta: string }
+  /** A content part opens, or is re-placed: a reader joining `content_delta` lines starts the part over from `content`. */
+  | { type: "content_added"; itemId: string; contentIndex: number; content: Content }
   | { type: "state_change"; scope: string; resourcePath: string; changeType: string }
   | { type: "flow_complete"; output: unknown; durationMs: number; items: number }
   | ({ type: "suspended" } & RunSuspension)
@@ -147,21 +149,9 @@ export function registerRunCommand(program: Command): void {
     .option("--log-level <level>", "Stderr log level: debug | info | warn | error (default: info)")
     .option("--capture <path>", "Write the full structured run output to a JSON file")
     .option("--store <kind>", STORE_FLAG_HELP)
-    .action(async (flowKind: string, action: string, options: RunCommandOptions) => {
-      try {
-        await executeRunCommand(flowKind, action, options);
-      } catch (err) {
-        if (err instanceof CliError) {
-          process.stderr.write(err.message + "\n");
-          process.exitCode = err.exitCode;
-          return;
-        }
-        process.stderr.write(
-          `Unexpected error: ${err instanceof Error ? err.message : String(err)}\n`,
-        );
-        process.exitCode = EXIT_INTERNAL_ERROR;
-      }
-    });
+    .action(cliAction(async (flowKind: string, action: string, options: RunCommandOptions) => {
+      await executeRunCommand(flowKind, action, options);
+    }));
 }
 
 export interface RunCommandOptions {
@@ -254,13 +244,15 @@ export async function executeRunCommand(
             await resolved.flowState.dispose();
           } catch (err) {
             process.stderr.write(
-              `Warning: failed to dispose fsdev config: ${err instanceof Error ? err.message : String(err)}\n`,
+              `Warning: failed to dispose fsdev config: ${errorText(err)}\n`,
             );
           }
         }
       : undefined;
 
   let closeLocalStores: (() => void) | undefined;
+  /** fsdev's data root when the run opened its local store: its blocks' `ctx.dataRoot`. */
+  let localDataRoot: string | undefined;
   try {
     const storeKind = parseStoreFlag(options.store, resolved.source === "config");
     let flow: FlowInstance;
@@ -280,7 +272,7 @@ export async function executeRunCommand(
         runtime = await resolved.flowState.getRuntime();
       } catch (err) {
         throw new CliError(
-          `Failed to initialize fsdev config ${resolved.configPath}: ${err instanceof Error ? err.message : String(err)}`,
+          `Failed to initialize fsdev config ${resolved.configPath}: ${errorText(err)}`,
           EXIT_CONFIG_ERROR,
         );
       }
@@ -327,6 +319,7 @@ export async function executeRunCommand(
       } else {
         const local = await openLocalStores(storeKind);
         closeLocalStores = local.close;
+        localDataRoot = local.dataRoot;
         stores = local.stores;
         answerAt =
           local.kind === "filesystem"
@@ -444,8 +437,6 @@ export async function executeRunCommand(
             ...(seedData !== undefined ? { state: seedData } : {}),
             fromCaller: true,
             via: "cli",
-            // The terminal is a person's door, as the HTTP one is.
-            principalKind: "person",
           },
           () => ({
             id: sessionId,
@@ -527,7 +518,7 @@ export async function executeRunCommand(
     const runtimeConfig: RuntimeConfig =
       baseRuntimeConfig !== undefined
         ? { ...baseRuntimeConfig, modelResolver, logger }
-        : { modelResolver, logger };
+        : { modelResolver, logger, ...(localDataRoot !== undefined ? { dataRoot: localDataRoot } : {}) };
 
     const startMs = Date.now();
     let result: ExecutionResult;
@@ -541,8 +532,6 @@ export async function executeRunCommand(
         input: input ?? {},
         userId: principal.userId,
         orgId: principal.orgId,
-        // The terminal is a person's door, as the HTTP one is.
-        principalKind: "person",
         sessionId,
         stores,
         responseEmitter,
@@ -561,7 +550,7 @@ export async function executeRunCommand(
       success = false;
       result = { output: undefined, items: [], durationMs: Date.now() - startMs };
       error = {
-        message: err instanceof Error ? err.message : String(err),
+        message: errorText(err),
         stack: err instanceof Error ? err.stack : undefined,
       };
     }
@@ -627,7 +616,7 @@ export async function executeRunCommand(
         });
       } catch (err) {
         process.stderr.write(
-          `Failed to write --capture file: ${err instanceof Error ? err.message : String(err)}\n`
+          `Failed to write --capture file: ${errorText(err)}\n`
         );
       }
     }
@@ -698,7 +687,7 @@ function describeHeldStop(stop: RunSuspension): string {
  * Maps a ResponseEmitter stream event to a CLI-friendly NDJSON event.
  * Returns undefined for events we don't surface in the CLI.
  */
-function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | undefined {
+export function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | undefined {
   switch (event.type) {
     case "item.added": {
       const item = (event as any).item as OutputItem | undefined;
@@ -721,6 +710,16 @@ function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | un
       const item = (event as any).item as OutputItem | undefined;
       if (item !== undefined) {
         return { type: "item_done", item };
+      }
+      return undefined;
+    }
+
+    case "content.added": {
+      const itemId = (event as any).itemId as string | undefined;
+      const contentIndex = (event as any).contentIndex as number | undefined;
+      const content = (event as any).content as Content | undefined;
+      if (itemId !== undefined && contentIndex !== undefined && content !== undefined) {
+        return { type: "content_added", itemId, contentIndex, content };
       }
       return undefined;
     }

@@ -10,7 +10,7 @@ is superseded: all four shipped contracts this design composes.
 | **FIX-1477 D4** — a hired roster and a channel board are ordinary in-organization data, so the panels read them directly; the axis is the resource's **scope**, and a user-scoped collection does not qualify. Source [`../FIX-1477/DECISIONS.md#d4`](../FIX-1477/DECISIONS.md#d4) | **Retained and applied** to a seat hired from the rail | The rule is the product owner's. A rail hire writes an org-visible roster row because the rule says a member of the organization sees its workers unless they are user-scoped — so the row's visibility is derived, not decided afresh | [E1](DECISIONS.md#e1) | Additive. The roster collection's read declaration and `expose` are unchanged |
 | **FIX-1477 `PLAN.md` → Blocked on** — the shell's session cannot be bound to a viewer's organization, so in a deployment configuring operator tokens the panels render **correct and empty**; the binding belongs to FIX-1503. Source [`../FIX-1477/PLAN.md#blocked-on`](../FIX-1477/PLAN.md#blocked-on) | **Amended in its consequence, and, for kitchen-sink, in its cause** | There is still no viewer credential, and a session still binds to `ctx.principal?.orgId ?? DEFAULT_ORG_ID` (`packages/engine/src/routes/session-routes.ts:300`). What changed first is what that costs: this issue's hire resolves the organization by the same path as its reads, so the two can no longer disagree, and the failure mode stops being *empty with no reason* and becomes *a different organization, named*. What changed second is the principal itself. Under [D6](DECISIONS.md#d6), kitchen-sink's host names one organization as the fallback for every flow without a resolver of its own, which includes the shell's, so the shell's session is no longer on the default one | [D1](DECISIONS.md#d1), [D6](DECISIONS.md#d6), [PLAN.md → Blocked on](PLAN.md#blocked-on), BR-4 | The limit narrows. A persistent store written before PR-B is wiped, not upgraded (BR-34). FIX-1503 still removes the limit entirely |
 | **FIX-1475** — a runtime hire is stored in the hired-roster collection and read back at the next boot; the door in front of it is the **app's** to write and guard, and `workforce-admin` is a worked example rather than something the framework ships (`apps/docs/docs/workforce/durable-hire.md`) | **Retained**; its BR-35 is recorded as overtaken in code ([below](#br35-overtaken)) | The stored contract is untouched — same collection, same `create()`-as-duplicate-refusal, same compensating delete, same registration order | [D1](DECISIONS.md#d1)'s *What this is not* | `workforce-admin`'s sequence, rows and fail-closed registration are not touched. Its **organization is pinned** to kitchen-sink's by PR-B ([below](#amendment-named-org)) |
-| **FIX-1525 / FIX-1526** — `createSeatHireCapability` puts `hire` and `fire` on a worker kind's catalog, writing the roster and `inventory/seats/*`, and Discover lists a runtime hire by joining the two (merged in [#2079](https://github.com/fixpoint-labs/flow-state-dev/pull/2079)) | **Retained and extended additively** | The package already owns a durable-hire sequence the owner ratified. The rail reuses it rather than adding a third; the only change is a model-free export of the same handlers, with the capability's behaviour byte-for-byte unchanged | [E1](DECISIONS.md#e1), [PLAN S1](PLAN.md#surfaces) | Additive export. The capability's tests pass unedited (PLAN V1) |
+| **FIX-1525 / FIX-1526** — `createSeatHireMixin` puts `hire` and `fire` on a worker kind's catalog, writing the roster and `inventory/seats/*`, and Discover lists a runtime hire by joining the two (merged in [#2079](https://github.com/fixpoint-labs/flow-state-dev/pull/2079)) | **Retained and extended additively** | The package already owns a durable-hire sequence the owner ratified. The rail reuses it rather than adding a third; the only change is a model-free export of the same handlers, with the mixin's behaviour byte-for-byte unchanged | [E1](DECISIONS.md#e1), [PLAN S1](PLAN.md#surfaces) | Additive export. The mixin's tests pass unedited (PLAN V1) |
 
 <a name="amendment-option-c"></a>
 ## Amendment after merge — the owner decides C, and the tree has moved
@@ -30,9 +30,9 @@ through the panel read, which served only the channels section); checks V4 – V
 `ffe2b6e26`:
 
 - **The package already ships a hire sequence.** FIX-1525 and FIX-1526 put one behind
-  `createSeatHireCapability`. The approved S1 — extract `workforce-admin`'s sequence into the
+  `createSeatHireMixin`. The approved S1 — extract `workforce-admin`'s sequence into the
   package — would have made a third. [E1](DECISIONS.md#e1) reuses the package's instead, through
-  one additive export. Two things about the capability made that an export rather than a
+  one additive export. Two things about the mixin made that an export rather than a
   one-line call: its handlers are local, and an action has no public way to mount them.
 - **`workforce-admin` now writes user-owned rows** under a nested key the browser roster does not
   list (FIX-1529). A rail built on that shape would hire seats nobody could see in the rail.
@@ -173,20 +173,20 @@ roster (`workforce/roster/*`) and the inventory (`inventory/seats/*`) are two co
 inventory never deletes a row, a roster must."* Its reasoning: writing both makes a fire remove
 one and leave the other, and *"a reader could not tell which answer was current"*.
 
-**What shipped instead.** The seat-hire capability from FIX-1525 and FIX-1526 writes an inventory
+**What shipped instead.** The seat-hire mixin from FIX-1525 and FIX-1526 writes an inventory
 row on every hire, and its `fire` deletes the roster row and leaves the inventory row — exactly
 the split BR-35 warned about. This is tracked as
 [FIX-1540](https://linear.app/fixpoint-labs/issue/FIX-1540).
 
 **Why nobody sees it yet.** Discover's seat source joins the inventory with the declared side —
 the file tree and the live roster row — so a fired seat drops out of Discover
-(`packages/workforce/test/seat-hire-capability.test.ts:359`). No shipped surface reads the
+(`packages/workforce/test/seat-hire-mixin.test.ts:359`). No shipped surface reads the
 inventory collection directly. The stale row is a trap for the first one that does, which is why
 it is FIX-1539's third fence as well as FIX-1540's defect.
 
 **What this issue does and does not do about it.** It adds no inventory write of its own, and
 [D5](DECISIONS.md#d5) puts no inventory read in front of a person. But the rail's hire runs the
-capability's sequence, so a rail hire writes an inventory row too, and a later `fire` through
+mixin's sequence, so a rail hire writes an inventory row too, and a later `fire` through
 the export would leave it. The conflict is not dissolved by C. It is inherited, stated, and
 fixed where it is tracked.
 

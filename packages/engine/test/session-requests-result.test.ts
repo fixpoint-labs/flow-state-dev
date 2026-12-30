@@ -91,7 +91,7 @@ describe("session request list: action results", () => {
       expect(listed.req_refused!.result).toEqual({ hasOutput: true });
       expect(listed.req_hook_failed!.result).toEqual({ error: hookError, hasOutput: true });
       expect(listed.req_nothing!.result).toEqual({ hasOutput: false });
-      // A record from before results were stored lists as it always did (BP-030).
+      // A record with no stored result lists none.
       expect(listed.req_legacy!.result).toBeUndefined();
     });
   }

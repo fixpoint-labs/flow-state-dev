@@ -7,8 +7,7 @@ import {
   transportFetchError,
   truncateBody,
 } from "../errors";
-import { BlockedUrlError } from "../../_internal/public-url";
-import { fetchValidated, ResponseTooLargeError } from "../../_internal/fetch-validated";
+import { BlockedUrlError, fetchValidated, ResponseTooLargeError } from "@flow-state-dev/workspace/internal";
 
 export const builtinFetchAdapter: FetchProviderAdapter = {
   name: "builtin",
@@ -19,7 +18,9 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
 
     try {
       ({ response, finalUrl, readBody } = await fetchValidated(url, {
+        // The tool's own limit is on the signal; no second deadline here.
         signal: options.signal,
+        timeoutMs: false,
         allowedHosts: options.allowedHosts,
       }));
     } catch (cause) {
@@ -50,7 +51,7 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
     }
 
     const contentType = response.headers.get("content-type") ?? "text/html";
-    const parsed = htmlToMarkdown(body, finalUrl);
+    const parsed = htmlToMarkdown(body);
 
     return {
       url: finalUrl,

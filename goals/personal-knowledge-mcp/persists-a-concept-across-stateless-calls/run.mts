@@ -13,11 +13,15 @@
  * ephemeral session — its ability to read request A's write is exactly the
  * "durable, user-scoped, secured personal wiki" outcome.
  *
+ * Built on the goal DSL: `setup` serves the flow and defers its close; one
+ * `.it` per assertion (`create`, `read`, `list`, `auth`). No controls.
+ *
  * Run: pnpm tsx goals/personal-knowledge-mcp/persists-a-concept-across-stateless-calls/run.mts
  */
 import { PGlite } from "@electric-sql/pglite";
 import type { QueryExecutor } from "@flow-state-dev/store-postgres/host";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const SECRET = process.env.KB_MCP_SECRET ?? "goal-check-secret";
 
@@ -63,38 +67,40 @@ async function postMcp(
   return { status: res.status, json };
 }
 
-await runGoal(async (failures) => {
-  // Set before the FIRST (dynamic) import of the lab's config/flow modules —
-  // both read `process.env.KB_MCP_SECRET` at module-evaluation time to build
-  // the bearer-secret resolver and the fail-closed prod-profile guard.
-  process.env.KB_MCP_SECRET = SECRET;
+await goal("personal-knowledge-mcp › it persists a concept across stateless calls", { model: "n/a", issue: "FIX-855" })
+  .setup(async ({ defer }) => {
+    // Set before the FIRST (dynamic) import of the lab's config/flow modules —
+    // both read `process.env.KB_MCP_SECRET` at module-evaluation time to build
+    // the bearer-secret resolver and the fail-closed prod-profile guard.
+    process.env.KB_MCP_SECRET = SECRET;
 
-  const pglite = new PGlite();
-  const { createFlowState } = await import("@flow-state-dev/engine");
-  const { createMcpTransportAdapter } = await import("@flow-state-dev/mcp");
-  const { postgresStores } = await import("@flow-state-dev/store-postgres");
-  const { serve } = await import("@flow-state-dev/node");
-  const { default: knowledgeFlow } = await import("../../../examples/knowledge-base/src/flow.ts");
+    const pglite = new PGlite();
+    defer(() => pglite.close().catch(() => {}));
+    const { createFlowState } = await import("@flow-state-dev/engine");
+    const { createMcpTransportAdapter } = await import("@flow-state-dev/mcp");
+    const { postgresStores } = await import("@flow-state-dev/store-postgres");
+    const { serve } = await import("@flow-state-dev/node");
+    const { default: knowledgeFlow } = await import("../../../examples/knowledge-base/src/flow.ts");
 
-  const modelResolver = Object.assign(neverResolvesAModel, {
-    resolveId: neverResolvesAModel,
-  }) as any;
+    const modelResolver = Object.assign(neverResolvesAModel, {
+      resolveId: neverResolvesAModel,
+    }) as any;
 
-  const flowstate = createFlowState({
-    flows: [knowledgeFlow],
-    modelResolver,
-    adapters: [createMcpTransportAdapter()],
-    // The durable profile — PGlite executor, real schema init, real Postgres
-    // store code paths. Not in-memory: the goal is durable persistence.
-    stores: { prod: { primary: postgresStores({ executor: pgliteExecutor(pglite) }) } },
-    defaultProfile: "prod",
-  });
+    const flowstate = createFlowState({
+      flows: [knowledgeFlow],
+      modelResolver,
+      adapters: [createMcpTransportAdapter()],
+      // The durable profile — PGlite executor, real schema init, real Postgres
+      // store code paths. Not in-memory: the goal is durable persistence.
+      stores: { prod: { primary: postgresStores({ executor: pgliteExecutor(pglite) }) } },
+      defaultProfile: "prod",
+    });
 
-  const handle = await serve(flowstate, { port: 0, host: "127.0.0.1" });
-  const baseUrl = `http://127.0.0.1:${handle.port}/api/flows/knowledge/mcp`;
-
-  try {
-    // Request A: create the concept.
+    const handle = await serve(flowstate, { port: 0, host: "127.0.0.1" });
+    defer(() => handle.close());
+    return { baseUrl: `http://127.0.0.1:${handle.port}/api/flows/knowledge/mcp` };
+  })
+  .it("request A's create_concept succeeds", async ({ baseUrl, check }) => {
     const createRes = await postMcp(
       baseUrl,
       {
@@ -108,10 +114,13 @@ await runGoal(async (failures) => {
       },
       true,
     );
-    if (createRes.status !== 200 || createRes.json?.error !== undefined || createRes.json?.result?.isError === true) {
-      failures.push(`create_concept failed: ${JSON.stringify(createRes.json)}`);
-    }
-
+    check(
+      "create",
+      !(createRes.status !== 200 || createRes.json?.error !== undefined || createRes.json?.result?.isError === true),
+      `create_concept failed: ${JSON.stringify(createRes.json)}`,
+    );
+  })
+  .it("a separate request B's read_concept carries the held-out passphrase", async ({ baseUrl, includes }) => {
     // Request B: a SEPARATE request (fresh ephemeral session under MCP v1
     // statelessness) — read_concept + list_concepts, same bearer principal.
     const readRes = await postMcp(
@@ -123,43 +132,29 @@ await runGoal(async (failures) => {
     // Signal: the passphrase from request A's write appears in request B's
     // OWN response text — not asserted from the fixture directly, not from
     // request A's response, and not from reading the PGlite store directly.
-    if (!readText.includes(fixture.passphrase)) {
-      failures.push(
-        `read_concept (separate request) did not carry the held-out passphrase — got ${JSON.stringify(readText)}`,
-      );
-    }
-
+    includes("read", readText, fixture.passphrase, "read_concept (separate request)");
+  })
+  .it("a separate request's list_concepts carries the concept id", async ({ baseUrl, includes }) => {
     const listRes = await postMcp(
       baseUrl,
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_concepts", arguments: {} } },
       true,
     );
     const listText: string = listRes.json?.result?.content?.[0]?.text ?? "";
-    if (!listText.includes(fixture.id)) {
-      failures.push(
-        `list_concepts (separate request) did not carry the concept id — got ${JSON.stringify(listText)}`,
-      );
-    }
-
+    includes("list", listText, fixture.id, "list_concepts (separate request)");
+  })
+  .it("an unauthenticated tools/call is refused with 401", async ({ baseUrl, equal, evidence }) => {
     // Negative: no Authorization header must be refused, not silently served.
     const unauthRes = await postMcp(
       baseUrl,
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_concepts", arguments: {} } },
       false,
     );
-    if (unauthRes.status !== 401) {
-      failures.push(`unauthenticated tools/call returned ${unauthRes.status}, expected 401`);
-    }
-  } finally {
-    await handle.close();
-    await pglite.close().catch(() => {});
-  }
-
-  return {
-    failures,
-    evidence:
+    equal("auth", unauthRes.status, 401, "unauthenticated tools/call status");
+    evidence(
       `create_concept in request A; a separate request B's read_concept carried the held-out ` +
-      `passphrase and list_concepts carried the id (durable, PGlite-backed prod profile); an ` +
-      `unauthenticated tools/call was refused with 401. Real serve() host over the loopback socket.`,
-  };
-});
+        `passphrase and list_concepts carried the id (durable, PGlite-backed prod profile); an ` +
+        `unauthenticated tools/call was refused with 401. Real serve() host over the loopback socket.`,
+    );
+  })
+  .run();

@@ -10,7 +10,7 @@
 2. The expected seat does **not** sort first. The door returns entries sorted by id, and a model with no signal reaches for the first one.
 3. There are at least five seats, so a no-signal hit is 1 in 5 rather than 1 in 3.
 
-**Signal:** the real path — `hireWorkforce` mints the coordinator from a record, `runAction` runs its own turn against a real model through the real engine, and `discover` is the tool the capability contributed to that seat's generator.
+**Signal:** the real path — `hireWorkforce` mints the coordinator from a record, `runAction` runs its own turn against a real model through the real engine, and `discover` is the tool the mixin contributed to that seat's generator.
 
 (a) The coordinator calls `assign` exactly once, with the id of the seat whose purpose answers the task. `assign` is a real handler recording a real side effect, not a parse of the model's prose.
 (b) The coordinator's own prompt is asserted to contain none of the seat ids, so a run where the roster had leaked in would fail rather than pass for the wrong reason.

@@ -139,10 +139,6 @@ export function holdLeasePlace(
     leaseMs === undefined ? HOLD_RENEW_INTERVAL_MS : Math.min(HOLD_RENEW_INTERVAL_MS, leaseMs / 4);
   let stopped = false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  const unref = (timer: unknown): void => {
-    // Don't keep the event loop alive solely to renew a lease.
-    (timer as { unref?: () => void }).unref?.();
-  };
   const lose = (): void => {
     if (stopped) return;
     hold.stop();
@@ -152,7 +148,7 @@ export function holdLeasePlace(
     if (leaseMs === undefined || stopped) return;
     if (deadline !== undefined) clearTimeout(deadline);
     deadline = setTimeout(lose, leaseMs / 2);
-    unref(deadline);
+    deadline.unref?.();
   };
   const renewal = setInterval(() => {
     let pending: Promise<boolean | void>;
@@ -170,7 +166,8 @@ export function holdLeasePlace(
       () => undefined
     );
   }, intervalMs);
-  unref(renewal);
+  // Don't keep the event loop alive solely to renew a lease.
+  renewal.unref?.();
   const hold: LeasePlaceHold = {
     stop() {
       stopped = true;
@@ -287,7 +284,7 @@ export function planDeferWait(input: {
  * `planQueueWait` clamps this to its budget; a `defer` wait, which has none,
  * uses it as is.
  */
-export function recheckDelayMs(attempt: number, random: () => number = Math.random): number {
+function recheckDelayMs(attempt: number, random: () => number = Math.random): number {
   const ceiling = Math.min(QUEUE_WAIT_CAP_MS, QUEUE_WAIT_BASE_MS * 2 ** Math.min(attempt, 20));
   return Math.round(Math.max(QUEUE_WAIT_MIN_MS, random() * ceiling));
 }
@@ -399,7 +396,7 @@ export function createInMemoryLeaseBackend(): ConcurrencyLeaseBackend {
             reject(new ConcurrencyQueueTimeoutError(key, timeoutMs));
           }, timeoutMs);
           // Don't keep the event loop alive solely for a queued wait.
-          (timer as { unref?: () => void }).unref?.();
+          timer.unref?.();
         }
       });
     },

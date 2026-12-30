@@ -1,0 +1,55 @@
+diff --git a/packages/core/src/blocks/generator.ts b/packages/core/src/blocks/generator.ts
+index 4ca3aa494..6806ec1a0 100644
+--- a/packages/core/src/blocks/generator.ts
++++ b/packages/core/src/blocks/generator.ts
+@@ -542,6 +542,8 @@ export interface GeneratorConfig<
+   /** Typed user slot: accepts a function over TInput, a static string, or other non-function slot entries. */
+   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
+   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
++  /** Names of tools to leave out this turn, wherever they come from. */
++  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
+   /**
+    * Enable provider-native web search. When `true`, uses defaults.
+    * When an object, maps normalized config to the provider's native search tool.
+@@ -3008,6 +3010,16 @@ export function generator<
+     };
+   }
+ 
++  const disabledTools = (config as { disabledTools?: (input: unknown, ctx: BlockContext) => readonly string[] }).disabledTools;
++  if (disabledTools !== undefined && normalizedConfig.tools !== undefined) {
++    const all = normalizedConfig.tools as unknown;
++    (normalizedConfig as any).tools = async (input: unknown, ctx: BlockContext) => {
++      const off = disabledTools(input, ctx);
++      const tools: GeneratorTool[] = Array.isArray(all) ? all : await (all as any)(input, ctx);
++      return tools.filter((tool) => !off.includes(tool.name));
++    };
++  }
++
+   const definition = buildBlock<TInputSchema, TOutputSchema, TInput, TOutput>({
+     kind: "generator",
+     config: normalizedConfig as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
+diff --git a/packages/workforce/src/agent-worker-flow.ts b/packages/workforce/src/agent-worker-flow.ts
+index 6e29d93eb..a7536a56f 100644
+--- a/packages/workforce/src/agent-worker-flow.ts
++++ b/packages/workforce/src/agent-worker-flow.ts
+@@ -1282,6 +1282,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
+         if ((own === undefined || own.length === 0) && extra.length === 0) return named;
+         return [...named, ...(own ?? []), ...extra];
+       },
++      disabledTools: (_input, ctx) => (ctx.session.state as { disabledTools?: readonly string[] }).disabledTools ?? [],
+       // A task's ending this request heard reads as getTask's result, before
+       // the message or in its place (FIX-2345).
+       user: (input, ctx) => withTaskEndingReads(input.message, ctx),
+diff --git a/packages/workforce/src/workers/session-state.ts b/packages/workforce/src/workers/session-state.ts
+index fa5696efa..bd0a4a0d4 100644
+--- a/packages/workforce/src/workers/session-state.ts
++++ b/packages/workforce/src/workers/session-state.ts
+@@ -39,5 +39,7 @@ export const workerSessionStateSchema = z.object({
+   [TASK_FLOW_STATE_KEY]: z.string().min(1).readonly().optional(),
+   [FILING_PROJECT_STATE_KEY]: z.string().min(1).readonly().optional(),
+   // Written only by the work-project action (FIX-2161): server-owned, and changeable.
+-  [WORK_PROJECT_STATE_KEY]: z.string().min(1).optional()
++  [WORK_PROJECT_STATE_KEY]: z.string().min(1).optional(),
++  // Set when the session opens: the tools its worker goes without there.
++  disabledTools: z.array(z.string().min(1)).readonly().optional()
+ } as const);

@@ -1,4 +1,3 @@
-// FIX-2086.
 /**
  * The one read of a task as stored now.
  *

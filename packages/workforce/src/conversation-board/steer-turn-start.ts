@@ -64,3 +64,27 @@ export async function startOwedSteerTurn(ctx: BlockContext, row: Task, flowKind?
     return owed;
   }
 }
+
+/**
+ * How long the turn an event woke waits for the events sent with it. GitHub sends a review,
+ * then each of its comments, about a second apart: a turn started on the first would act on
+ * the review without them, and need another turn for the rest.
+ */
+const EVENTS_GATHER_MS = 5_000;
+
+// FIX-3352.
+/**
+ * {@link startOwedSteerTurn} for a turn an outside event woke: the wake alone, due once the
+ * events sent with it are in, so one turn reads them all. On a host that keeps no wakes, or
+ * when the wake isn't written, the turn starts at once.
+ */
+export async function startOwedEventTurn(ctx: BlockContext, task: Task, flowKind?: string): Promise<boolean> {
+  const sessionId = task.run?.sessionId;
+  if (sessionId === undefined) return false;
+  try {
+    if (await requestHostOf(ctx)?.wakes?.owe({ entry: STEER_TURN_ENTRY, dueAt: Date.now() + EVENTS_GATHER_MS, sessionId })) return true;
+  } catch {
+    // Not written: start it now, which says so if its own wake fails too.
+  }
+  return startOwedSteerTurn(ctx, task, flowKind);
+}

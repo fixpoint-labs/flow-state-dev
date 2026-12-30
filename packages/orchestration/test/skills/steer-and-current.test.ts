@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskToolsList, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
@@ -20,7 +20,7 @@ function toolNamed(tools: readonly unknown[], name: string): GeneratorTool {
 /** An empty board, its tools, and a reader for its rows. */
 async function board() {
   const { ctx } = buildDelegationCtx({ self: false });
-  const tools = buildTaskToolsList(ownStateResolver);
+  const tools = buildTaskTools(ownStateResolver);
   const ref = (await ownStateResolver(ctx as never))!;
   const call = (name: string, input: unknown) => runForTest(toolNamed(tools, name), input, ctx) as Promise<any>;
   return { ctx, ref, call, get: (id: string) => ref.get(id) as Task | undefined };
@@ -30,7 +30,7 @@ async function board() {
 async function ran(ref: TaskCollectionRef, id: string, ending: "completed" | "errored" | "cancelled", output: unknown, followUpOf?: string) {
   await ref.createTask({ id, goal: `do ${id}`, ...(followUpOf !== undefined ? { followUpOf } : {}) });
   const claimed = (await ref.claim("w", { eligibility: (t) => t.id === id }))!;
-  const claim = { claim: ticketForClaim(ref.collectionId, claimed, ref.partition) };
+  const claim = { claim: ticketForClaim(ref.collectionId, claimed, ref.session) };
   if (ending === "completed") await ref.complete(id, output, claim);
   if (ending === "errored") await ref.fail(id, "boom", claim);
   if (ending === "cancelled") await ref.cancel(id);
@@ -44,7 +44,7 @@ describe("updateTask's message (FIX-2086)", () => {
     expect(await b.call("updateTask", { id: "t", message: "Use the North America numbers" })).toEqual({ ok: true });
 
     const row = b.get("t")!;
-    expect(row).toMatchObject({ status: "pending", attempts: 0, goal: "count the rows" });
+    expect(row).toMatchObject({ status: "queued", attempts: 0, goal: "count the rows" });
     expect(row.steers).toEqual([expect.objectContaining({ message: "Use the North America numbers", from: "filer" })]);
     // Readable through getTask (D1), not taken until an attempt reads it.
     expect((await b.call("getTask", { id: "t" })).task.steers).toEqual([
@@ -59,7 +59,7 @@ describe("updateTask's message (FIX-2086)", () => {
 
     expect(await b.call("updateTask", { id: "t", message: "Skip the archive" })).toEqual({ ok: true });
 
-    expect(b.get("t")).toMatchObject({ status: "in_progress", attempts: 1, leaseUntil: claimed.leaseUntil });
+    expect(b.get("t")).toMatchObject({ status: "running", attempts: 1, leaseUntil: claimed.leaseUntil });
     expect(b.get("t")!.steers!.map((steer) => steer.message)).toEqual(["Skip the archive"]);
   });
 
@@ -82,7 +82,7 @@ describe("updateTask's message (FIX-2086)", () => {
 
   it.each([
     ["an edit", { goal: "count every row" }, "goal"],
-    ["a hold", { status: "held" }, "status"],
+    ["a hold", { status: "waiting" }, "status"],
   ] as const)("never half-applies: a message sent with %s is refused, and neither is written", async (_label, edit, named) => {
     // Two writes can't be one: the edit could land and the steer be refused
     // (a finish or the limit in between), so the pair is refused up front.
@@ -115,7 +115,7 @@ describe("updateTask's message (FIX-2086)", () => {
     await b.ref.createTask({ id: "t", goal: "count the rows" });
     const out = await b.call("updateTask", { id: "t", status: "cancelled", message: "never mind" });
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^cancel_takes_no_edits:/) });
-    expect(b.get("t")).toMatchObject({ status: "pending" });
+    expect(b.get("t")).toMatchObject({ status: "queued" });
     expect(b.get("t")!.steers).toBeUndefined();
   });
 
@@ -139,7 +139,7 @@ describe("updateTask's message (FIX-2086)", () => {
     await b.ref.createTask({ id: "t", goal: "fix the bug" });
     const claimed = (await b.ref.claim("w"))!;
     const wait = { prompt: "Waiting on pull request #7 to merge or close.", events: [{ event: "pull-request", key: "github.com/acme/app/7" }] };
-    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition) });
+    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session) });
     const actions = taskToolActions("desk", ownStateResolver);
     const asAlice = { ...(b.ctx as object), user: { identity: { userId: "u_alice" } } };
 
@@ -159,8 +159,8 @@ describe("updateTask's message (FIX-2086)", () => {
     for (let i = 0; i < MAX_STEERS - 1; i += 1) await b.ref.steer!("t", { message: `note ${i}`, from: "filer" });
     const wait = { prompt: "Waiting on pull request #7 to merge or close.", events: [{ event: "pull-request", key: "github.com/acme/app/7" }] };
     // Opened over untaken lines it would be answered at once, so they are taken first, as the turn did.
-    await b.ref.takeSteers!("t", { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition), takenIn: "turn-1" });
-    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.partition) });
+    await b.ref.takeSteers!("t", { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session), takenIn: "turn-1", requestId: "req_1" });
+    const opened = await b.ref.awaitExternal!("t", wait, { claim: ticketForClaim(b.ref.collectionId, claimed, b.ref.session) });
 
     expect(await b.call("updateTask", { id: "t", message: "fix the lint" })).toEqual({ ok: true });
     expect(b.get("t")!.steers!.at(-1)).toMatchObject({ message: "fix the lint", answers: opened.questions![0] });

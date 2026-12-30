@@ -9,7 +9,7 @@
  *
  * Two things are configuration and never block input — the directory a run
  * writes in and the conversation it continues — because this block is exposed
- * to models as a tool through its capability, and a field on the input is a
+ * to models as a tool through its mixin, and a field on the input is a
  * field a model can set. Both arrive through resolvers the host writes.
  * The write side of the second one is `onSession`: the moment the stream names
  * the thread, the id goes to the host's durable state, BEFORE anything that
@@ -21,39 +21,48 @@
  * starts core's recorder, which reads Codex's command and MCP calls as they
  * settle. It is a session resource, not session state, so a task board still
  * dispatches the block.
+ *
+ * Two opt-in options change what the block touches, and both are off by
+ * default except pull requests: `recordPlan` writes Codex's confirmed to-do
+ * list into core's plan record.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
 import {
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
+  harnessAbortRace,
   harnessRunInputSchema,
   observedPullRequestsCollection,
+  openHarnessPlanWriter,
+  planRecordResources,
   promptWithTurnText,
   readHarnessTurnFiles,
   recordPullRequests as startPullRequestRecorder,
   reportHarnessActivity,
   reportHarnessEvent,
   reportHarnessSpend,
-} from "@flow-state-dev/core/harness";
-import type {
-  HarnessActivityHook,
-  HarnessEventHook,
-  HarnessBilling,
-  HarnessCallbackContext,
-  HarnessResolver,
-  HarnessRunOutcome,
-  HarnessSessionHook,
+  type HarnessAccess,
+  type HarnessActivityHook,
+  type HarnessBilling,
+  type HarnessCallbackContext,
+  type HarnessEventHook,
+  type HarnessPlanWriter,
+  type HarnessResolver,
+  type HarnessRunOutcome,
+  type HarnessSessionHook,
 } from "@flow-state-dev/core/harness";
 import type { UsesSlot } from "@flow-state-dev/core";
 import {
+  clientAppliesConfig,
   createDefaultResolveCodexClient,
   readInstalledCodexSdkVersion,
 } from "./codex-client";
 import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
+import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, codexAccessOptions } from "./access";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -68,6 +77,7 @@ import {
   codexAgentHandleSchema,
   type CodexAgentHandle,
   type CodexClientOptions,
+  type CodexEffort,
   type CodexRunUsage,
   type CodexThreadEvent,
   type CodexThreadLike,
@@ -75,6 +85,7 @@ import {
   type CodexTurnInput,
   type ResolveCodexClient,
 } from "./types";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
@@ -88,7 +99,7 @@ export interface CodexAgentOptions {
    *
    * **A resolver, never a field on the block's input** — a correctness
    * constraint, not a style preference. The same block is a model-facing tool
-   * through the capability, so a directory reachable from the input is one the
+   * through the mixin, so a directory reachable from the input is one the
    * model could choose. Omit it and the run works in the host
    * process's own directory, which is almost never what a host wants.
    */
@@ -101,6 +112,26 @@ export interface CodexAgentOptions {
    * model resuming any conversation it has seen into the current checkout.
    */
   resume?: HarnessResolver<string | null | undefined>;
+  /**
+   * More directories the run may write, resolved once per invocation beside
+   * `cwd` and added after `thread.additionalDirectories`. For the ones that
+   * depend on the run, such as a worktree checkout's git dirs. Same fence as
+   * `cwd`: a resolver, never the input.
+   */
+  writableDirectories?: HarnessResolver<readonly string[] | undefined>;
+  /**
+   * Raw `--config` overrides for one run, such as a permission profile that
+   * names the run's own directories. Called once per invocation of a run fed
+   * no level, after `cwd` and `writableDirectories` resolve, with what they
+   * resolved to, and handed to `resolveCodexClient` (the default adds them
+   * after `client.configOverrides`). The directories then reach Codex only
+   * through it, never as `additionalDirectories`. Same fence as `cwd`: never
+   * derived from the input.
+   */
+  runConfig?: (
+    run: { readonly workingDirectory: string | undefined; readonly writableDirectories: readonly string[] },
+    ctx: HarnessCallbackContext,
+  ) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
   // LAB-152 §9.
   /**
    * The write side of {@link resume}: called once, with the thread id, the
@@ -114,6 +145,22 @@ export interface CodexAgentOptions {
    * no dead id is ever written back over a good one.
    */
   onSession?: HarnessSessionHook;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches, resolved once per run, before the thread starts
+   * or resumes. `undefined` (or no resolver) is {@link thread} and
+   * {@link client} as they are. Each level is Codex's own sandbox, over
+   * whatever {@link thread} sets (`codexAccessOptions`): `"read-only"` the
+   * read-only sandbox with no approval and no network; `"contained"` a
+   * permission profile of the run's own with no approval: its folder and
+   * {@link writableDirectories} (its git dirs), never /tmp or
+   * `additionalDirectories`, and network to GitHub only. The profile reaches
+   * the client as config: a `resolveCodexClient` of the host's is handed it and
+   * must build its client with `createDefaultResolveCodexClient`, or the run is
+   * refused before its thread starts; `"full"` `danger-full-access`
+   * with no approval. The block lists all three in `enforcesAccess`.
+   */
+  access?: HarnessResolver<HarnessAccess | undefined>;
   // FIX-2290.
   /**
    * Called with each assistant message and each tool call the run starts,
@@ -139,6 +186,12 @@ export interface CodexAgentOptions {
    * refused when the block is built: one owner per value.
    */
   model?: string | HarnessResolver<string | null | undefined>;
+  /**
+   * How hard the run thinks: a fixed level, or a resolver called once per
+   * invocation, like `model`. A level it names wins over
+   * `thread.modelReasoningEffort`; `null` and `undefined` leave that one.
+   */
+  effort?: CodexEffort | HarnessResolver<CodexEffort | null | undefined>;
   /**
    * The SDK's thread options, forwarded verbatim (model, sandbox mode, approval
    * policy, reasoning effort, network and web-search settings, the git-repo
@@ -168,7 +221,18 @@ export interface CodexAgentOptions {
    * `gh pr view` is not. `false` declares nothing and records nothing.
    */
   recordPullRequests?: boolean;
-  /** Capabilities forwarded to the underlying handler. */
+  /**
+   * Record Codex's to-do list in the run's plan record, core's
+   * `observed-plan` collection, with its `observed-plan-list` marker. Default
+   * `false`.
+   *
+   * On, the block declares both collections and, each time Codex confirms an
+   * update to its list, writes the whole list it confirmed through core's
+   * `replacePlanList` under the thread's conversation namespace
+   * (`harnessConversationNamespace(threadId)`). Off, the block writes no plan.
+   */
+  recordPlan?: boolean;
+  /** Mixins forwarded to the underlying handler. */
   uses?: UsesSlot;
   /** Block name. Default `"codex-agent"`. */
   name?: string;
@@ -196,7 +260,6 @@ interface InternalTestSeams {
 const REFUSED_THREAD_KEYS = ["workingDirectory", "signal"] as const;
 const REFUSED_CLIENT_KEYS = ["signal"] as const;
 
-// BP-031.
 /**
  * Refuse a forwarded option group carrying something the block owns.
  *
@@ -232,14 +295,19 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   const {
     cwd: resolveCwd,
     resume: resolveResume,
+    writableDirectories: resolveWritableDirectories,
+    runConfig: resolveRunConfig,
     onSession,
     onActivity,
     onEvent,
+    access: resolveAccess,
     model,
+    effort,
     thread: threadOptions,
     client: clientOptions,
     resolveCodexClient = createDefaultResolveCodexClient(clientOptions ?? {}),
     recordPullRequests = true,
+    recordPlan = false,
     uses,
     name = "codex-agent",
   } = options;
@@ -273,6 +341,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   // token; anything else (a ChatGPT sign-in, a key the CLI finds itself) is
   // not this block's to know.
   const billing: HarnessBilling | null = clientOptions?.apiKey ? "api-key" : null;
+  // The CLI uses a key in its environment over any saved sign-in, so that key names the run too (FIX-3430).
+  const spendKey = keyEnding(clientOptions?.apiKey ?? (clientOptions?.env ?? process.env).CODEX_API_KEY);
 
   // Declares `accepts` (core's harness contract): the image types a turn may
   // carry, read by a host before it starts the turn.
@@ -286,10 +356,17 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     // silent if the contract's input ever grew.
     inputSchema: harnessRunInputSchema,
     outputSchema: codexAgentHandleSchema,
-    ...(recordPullRequests ? { resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection } } : {}),
+    ...((recordPullRequests || recordPlan)
+      ? {
+          resources: {
+            ...(recordPlan ? planRecordResources : {}),
+            ...(recordPullRequests ? { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection } : {}),
+          },
+        }
+      : {}),
     ...(uses !== undefined ? { uses } : {}),
     execute: async (input, ctx: HarnessCallbackContext): Promise<CodexAgentHandle> => {
-      const prompt = input.prompt?.trim();
+      const prompt = input.prompt.trim();
       if (!prompt) {
         throw new CodexAgentRunError("codexAgent requires a non-empty prompt.");
       }
@@ -322,12 +399,32 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const resumeId = resumeIdRaw === undefined || resumeIdRaw === "" ? null : resumeIdRaw;
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
+      const runEffort = typeof effort === "function" ? await effort(ctx) : effort;
+      const runDirectories = resolveWritableDirectories === undefined ? [] : ((await resolveWritableDirectories(ctx)) ?? []);
+      const additionalDirectories = [...new Set([...(threadOptions?.additionalDirectories ?? []), ...runDirectories])];
 
-      const client = await resolveCodexClient(ctx);
+      // FIX-2900, FIX-2997: resolved beside them; the level's sandbox wins over the host's thread options.
+      const level = resolveAccess === undefined ? undefined : await resolveAccess(ctx);
+      // The level's config goes after the host's (createDefaultResolveCodexClient), and a client not built that way is refused below.
+      const access = codexAccessOptions(level, threadOptions, { workingDirectory, writableDirectories: runDirectories, env: clientOptions?.env });
+      // A run fed no level keeps the host's own per-run config and directories; a level replaces both.
+      const runOverrides =
+        level !== undefined || resolveRunConfig === undefined
+          ? undefined
+          : await resolveRunConfig({ workingDirectory, writableDirectories: runDirectories }, ctx);
+      const asked = access.client ?? (runOverrides === undefined ? undefined : { configOverrides: [...runOverrides] });
+      const client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
+      // FIX-2997: a run that asks its client for config runs only on a client that took it.
+      if (asked !== undefined && !clientAppliesConfig(client, asked)) {
+        throw new CodexAgentConfigError(access.client === undefined ? CODEX_CLIENT_IGNORED_RUN_CONFIG : CODEX_CLIENT_IGNORED_ACCESS);
+      }
       const dispatchedAt = Date.now();
       const threadArgs = {
-        ...threadOptions,
+        ...access.thread,
+        // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
+        ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
+        ...(runEffort != null ? { modelReasoningEffort: runEffort } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };
       const thread =
@@ -336,6 +433,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           : client.resumeThread(resumeId, threadArgs);
 
       const emitState = createEmitState();
+      let writePlan: HarnessPlanWriter | null = null;
       let sessionId: string | null = resumeId;
       let hookFired = false;
       let usage: CodexRunUsage | null = null;
@@ -365,6 +463,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           outputTokens: usage?.outputTokens ?? null,
           costUsd: null,
           billing,
+          key: spendKey,
         });
       reportSpend();
       // The turn's images, in a folder of the turn's own outside the checkout,
@@ -386,7 +485,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           // closes (POC finding, §9), and a subprocess the CLI spawned can hold
           // that open long past the caller's deadline — at which point the
           // deadline no longer bounds what it promised to.
-          const deadline = abortRace(ctx.signal);
+          const deadline = harnessAbortRace(ctx.signal, (reason) => new CodexAgentAbortedError(null, reason));
           try {
             for (;;) {
               const pending = iterator.next();
@@ -412,8 +511,12 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                     hookFired = true;
                     await onSession?.(event.threadId, ctx);
                   }
+                  if (recordPlan) writePlan = await openHarnessPlanWriter(ctx, event.threadId, "Codex");
                   ctx.emit.status(`Codex thread ${event.threadId}`);
                   continue;
+                }
+                if (event.kind === "plan_list") {
+                  await writePlan?.(event.items);
                 }
                 if (event.kind === "turn_completed") {
                   outcome = "finished";
@@ -510,8 +613,9 @@ export function codexAgent(options: CodexAgentOptions = {}) {
         if (images !== undefined) await removeTurnImages(images.folder);
       }
     },
-  }), { accepts: CODEX_ACCEPTS });
+  }), { accepts: CODEX_ACCEPTS, enforcesAccess: CODEX_ACCESS });
 }
+
 
 /**
  * The error a failed run should throw, given whatever the stream threw.
@@ -549,7 +653,7 @@ function toRunFailure(
   // "Codex run failed:" prefix and tells a caller nothing new.
   if (err instanceof CodexSdkNotInstalledError) return err;
   if (err instanceof CodexAgentRunError) return err;
-  const reason = err instanceof Error ? err.message : String(err);
+  const reason = errorText(err);
   // Codex refusing the thread this run asked for, before naming any thread, is
   // the one failure classified in core's vocabulary: a host shows it refused
   // and keeps the id. Every other failure, early or late, is an ordinary error.
@@ -591,40 +695,3 @@ async function runStreamed(
   return events;
 }
 
-/**
- * A promise that rejects with {@link CodexAgentAbortedError} the moment `signal`
- * fires, and a `dispose` that removes the listener.
- *
- * `dispose` is not tidiness. A request-scoped signal outlives every block under
- * it, so a listener left behind accumulates one per run; and the losing side of
- * the race stays pending forever, which Node reports as an unhandled rejection
- * once nothing is awaiting it.
- */
-function abortRace(signal: AbortSignal | undefined): {
-  promise: Promise<never>;
-  dispose: () => void;
-} {
-  if (signal === undefined) {
-    return { promise: new Promise<never>(() => {}), dispose: () => {} };
-  }
-  // An AbortSignal that is ALREADY aborted never fires `abort` again, so a
-  // listener on its own would wait forever. That is not a hypothetical window:
-  // the two resolvers, the SDK import, the thread start and `runStreamed` all
-  // await before this is armed, and a deadline landing anywhere in there would
-  // leave the block waiting on the vendor's stream — the exact hang the race
-  // exists to prevent, arrived at by the one path the race did not cover.
-  if (signal.aborted) {
-    const rejected = Promise.reject(new CodexAgentAbortedError(null, signal.reason));
-    rejected.catch(() => {});
-    return { promise: rejected, dispose: () => {} };
-  }
-  let onAbort: () => void = () => {};
-  const promise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new CodexAgentAbortedError(null, signal.reason));
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  // Claimed here so the loser of the race is never an unhandled rejection. The
-  // real handling is at the `await`, which sees the same rejection.
-  promise.catch(() => {});
-  return { promise, dispose: () => signal.removeEventListener("abort", onAbort) };
-}

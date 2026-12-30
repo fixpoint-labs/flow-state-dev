@@ -98,26 +98,26 @@ tools apply with no new rule.
 - Descriptions. A tool with no guidance prints exactly as today (epic ER-2).
 - `describeTools` and its default. No new switch ([D2](DECISIONS.md#d2)).
 - The board tools. Their message-or-task rule stays in the identity layer ([D1](DECISIONS.md#d1)).
-- Capability context such as the bash guidance preset.
+- Mixin context such as the bash guidance preset.
 
 ## What's already here, and the debt
 
 | Already here | What this does with it |
 |---|---|
-| **Whatever already does this job** (tell the model how to use a tool it holds): `bundled-tools` descriptions; field `.describe()`; core's `<tools>` list; `capability` presets (bash, MCP guidance); `TOOL_USE_RULE` and identity's message-or-task rule; WORKER.md bodies; `skills`' `whenToUse`, the same shape for skills. Searched `whenToUse`, `guidance`, `describeTools`, `promptSnippet` in `packages/`. The eighth place such text can live | **Extends** the closest, the `<tools>` list, with a field beside `description` |
+| **Whatever already does this job** (tell the model how to use a tool it holds): `bundled-tools` descriptions; field `.describe()`; core's `<tools>` list; `mixin` presets (bash, MCP guidance); `TOOL_USE_RULE` and identity's message-or-task rule; WORKER.md bodies; `skills`' `whenToUse`, the same shape for skills. Searched `whenToUse`, `guidance`, `describeTools`, `promptSnippet` in `packages/`. The eighth place such text can live | **Extends** the closest, the `<tools>` list, with a field beside `description` |
 | Teammates researcher's citing sentence | **Removes** (ER-3) |
 | Epic [D3](../../epics/FIX-2490/DECISIONS.md#d3), [ER-2](../../epics/FIX-2490/DECISIONS.md#who-owns-what), Adds row "a guidance field on a tool" | **Kept.** The field is the epic's; this settles its shape and scope |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `guidance` on a block, and on `.as()` | `bundled-tools` description · `capability` context · `skills` `whenToUse` | A description prints for every holder, so a line about another tool names one it may lack. A preset is not fenced. Composed into the existing list |
+| `guidance` on a block, and on `.as()` | `bundled-tools` description · `mixin` context · `skills` `whenToUse` | A description prints for every holder, so a line about another tool names one it may lack. A preset is not fenced. Composed into the existing list |
 | Lines on search, fetch and the three project-source reads | Their descriptions | Description says what it does; guidance says what to cite and how to treat output |
 
 | The debt | |
 |---|---|
 | **Removes** | Teammates' citing sentence |
 | **Adds** | A second field a tool author chooses between: what the tool does goes in `description`, what to cite and when goes in `guidance`. Permanent by design. Per-turn tokens: about 150 for a researcher holding all five tools |
-| **Leaves** | Capability context that prints when the fence dropped its tools (FIX-2708) · long descriptions elsewhere |
+| **Leaves** | Mixin context that prints when the fence dropped its tools (FIX-2708) · long descriptions elsewhere |
 
 **Net: up, slightly.** One field and per-turn tokens; one app sentence goes.
 

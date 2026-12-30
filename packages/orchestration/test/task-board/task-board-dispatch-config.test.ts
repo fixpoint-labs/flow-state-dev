@@ -10,9 +10,8 @@
  * Two properties carry most of the weight:
  *
  * - **The off state.** A bare worker value and a board that dispatches nothing
- *   behave exactly as they do today. This is the flag's second state (BP-035)
- *   and the BP-030 promise that no existing board needs editing — asserted,
- *   not assumed, because every refusal below is one bad predicate away from
+ *   behave exactly as they do today. This is the flag's second state (BP-035):
+ *   no existing board needs editing — asserted, not assumed, because every refusal below is one bad predicate away from
  *   firing on an ordinary board.
  * - **Refusals are loud and by name.** A silent degrade fails the criterion
  *   this issue inherited from the epic. Each assertion pins the *reason* in the
@@ -20,7 +19,7 @@
  *   failure rather than a passing test about the wrong thing.
  */
 import { describe, expect, it } from "vitest";
-import { defineCapability, defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import {
   defineTaskCollection,
@@ -58,7 +57,7 @@ function assignee(action = "implement"): TaskWorker {
 
 const durable = defineTaskCollection({ id: "dispatch-config-tasks", scope: "user" });
 
-describe("task dispatch — the off state (BP-030 / BP-035)", () => {
+describe("task dispatch — the off state (BP-035)", () => {
   it("leaves a bare-worker board untouched: no boardId, nothing dispatched", () => {
     const board = taskBoard({
       name: "inline-board",
@@ -223,11 +222,11 @@ describe("task dispatch — construction-time refusals (decision 11)", () => {
     ).toThrow(/sessionStateSchema/);
   });
 
-  it("refuses a dispatched entry block whose capability declares sessionStateSchema", () => {
+  it("refuses a dispatched entry block whose mixin declares sessionStateSchema", () => {
     // The schema arrives through `uses`, not the block's own config, and lands
     // in the same shared child session; the refusal reads the block's resolved
-    // capabilities so the channel does not matter.
-    const memo = defineCapability({
+    // mixins so the channel does not matter.
+    const memo = defineMixin({
       name: "memo",
       sessionStateSchema: z.object({ topic: z.string() }),
     });
@@ -244,7 +243,7 @@ describe("task dispatch — construction-time refusals (decision 11)", () => {
         actions: { run: { block: board.drain } },
         task: { actions: { implement: { block: worker("impl-cap", { uses: [memo] }) } } },
       })
-    ).toThrow(/via capability "memo"/);
+    ).toThrow(/via mixin "memo"/);
   });
 
   it("accepts a durable dispatched board with a boardId", () => {
@@ -291,87 +290,6 @@ describe("task dispatch — the uniform and floor assignees", () => {
       defaultWorker: assignee("floor-impl"),
     });
     expect(board.dispatchers.map((s) => [s.kind, s.label])).toEqual([["floor", "floor"]]);
-  });
-});
-
-describe("task dispatch — a session-scoped ledger is refused at construction", () => {
-  /**
-   * A dispatched worker runs in its own child session, and a session-scoped
-   * collection resolves against the running session — so the child addresses
-   * an empty ledger and never finds the row it was dispatched for.
-   *
-   * Nothing about that announces itself at runtime. The start gate reads the
-   * missing row as a stale claim and returns cleanly, the row stays
-   * `in_progress`, the next drain reclaims and redispatches it, and the board
-   * loops — burning dispatches, making no progress, and terminating only when
-   * the abandonment cap finally errors the row out. A refusal at construction is
-   * the only version of this a person can diagnose from the symptom, which is
-   * why it is asserted here and not against a running board.
-   */
-  const sessionScoped = defineTaskCollection({ id: "session-tasks", scope: "session" });
-
-  it("refuses, naming the board and pointing at the scopes that work", () => {
-    expect(() =>
-      taskBoard({
-        name: "session-dispatch",
-        boardId: "session-dispatch",
-        mode: "delegation",
-        collection: sessionScoped,
-        workers: { implement: assignee("implement") },
-      })
-    ).toThrow(/session-scoped collection/);
-  });
-
-  it("names the declared worker, so the message points at what would not run", () => {
-    expect(() =>
-      taskBoard({
-        name: "session-dispatch-named",
-        boardId: "session-dispatch-named",
-        mode: "delegation",
-        collection: sessionScoped,
-        workers: { implement: assignee("implement") },
-      })
-    ).toThrow(/assignee:implement/);
-  });
-
-  it("points at sharedToLineage as the fix", () => {
-    expect(() =>
-      taskBoard({
-        name: "session-dispatch-fix",
-        boardId: "session-dispatch-fix",
-        mode: "delegation",
-        collection: sessionScoped,
-        workers: { implement: assignee("implement") },
-      })
-    ).toThrow(/sharedToLineage/);
-  });
-
-  it("leaves a session-scoped board with nothing dispatched alone", () => {
-    // The refusal is about the dispatch, not about the scope. An inline board
-    // never leaves its request, so a session-scoped ledger is exactly right for
-    // it — and refusing one would outlaw a shape that works today.
-    expect(() =>
-      taskBoard({
-        name: "session-inline",
-        collection: defineTaskCollection({ id: "session-inline-tasks", scope: "session" }),
-        workers: { implement: worker("impl-session-inline") },
-      })
-    ).not.toThrow();
-  });
-
-  it("accepts a dispatched board on a user-scoped ledger", () => {
-    // The control: same declaration, reachable scope. Without this the refusal
-    // above would pass just as well against a guard that refused every
-    // dispatched board.
-    expect(() =>
-      taskBoard({
-        name: "user-dispatch",
-        boardId: "user-dispatch",
-        mode: "delegation",
-        collection: defineTaskCollection({ id: "user-tasks", scope: "user" }),
-        workers: { implement: assignee("implement") },
-      })
-    ).not.toThrow();
   });
 });
 

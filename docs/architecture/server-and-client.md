@@ -53,7 +53,8 @@ The canonical router refuses POST, PUT, PATCH and DELETE requests carrying
 `Sec-Fetch-Site: cross-site` with 403. A JSON route answers 415 to a non-empty
 body whose `Content-Type` isn't `application/json` (parameters such as
 `; charset=utf-8` are fine); an empty body still reads as `{}`. Inbound transport routes remain governed
-by their adapters. The Node host's `serve()` rejects non-loopback Host headers
+by their adapters; one that sets or clears a secret makes the same refusals, and answers a caller the
+principal resolver refuses with that refusal's status, through `guardSecretRoute` (`engine/host`). The Node host's `serve()` rejects non-loopback Host headers
 with 403 when bound to loopback; network binds retain their configured hosting.
 
 ### Next.js Catch-All Route
@@ -95,7 +96,7 @@ custom) mount alongside it via the `adapters` option — see
 | GET | `/api/flows/sessions/:sessionId` | Session detail (projected: `state` holds only `session.client.expose` and readonly fields; no journal or stored resources) |
 | GET | `/api/flows/sessions/:sessionId/requests` | Session requests |
 | GET | `/api/flows/sessions/:sessionId/state` | State snapshot |
-| GET | `/api/flows/sessions/:sessionId/stream` | SSE session stream (every request's finished items, unfinished runs) |
+| GET | `/api/flows/sessions/:sessionId/changes` | What a session kept since a floor (`since`): every request's finished items, and its unfinished runs. One short read a notice on the push socket wakes ([Following a session](./streaming.md#following-a-session)) |
 | POST | `/api/flows/:flowId/sessions` | Create session |
 | DELETE | `/api/flows/sessions/:sessionId` | Delete session |
 | POST | `/api/flows/blobs` | Upload one attachment as the raw body (`content-type` is its type, `filename` query optional); `201 { attachment }` with `data: "fsd-blob:<id>"`. Checked by the host's resolver |
@@ -164,8 +165,8 @@ defineFlow({
 - Eviction is lazy (runs after each completed request). No background process.
 - Operates at **request granularity** — entire old requests are removed, not individual items.
 - The current request is never evicted. Failed requests are not eviction candidates.
-- A request is not evicted until its run has finished, `onFinished` included (a `suspended` request never finishes a run and is never evicted; retention evicts only completed and interrupted requests), and twice the live-tail liveness timeout (`LIVE_TAIL_LIVENESS_MS`, 30s by default, so 60s) has passed since. Its record turns terminal before its run finishes writing, and a live stream may still be following it; evicting it earlier frees a caller-supplied id while either is active. The run marks its record `finalizedAtMs` as its last write, after `.sideChain()` work its hooks queued has settled, and retention waits for that mark rather than for a length of time, because `onFinished` has no time limit and another process's run is invisible to this one. The mark is fenced on the record's `incarnation`, so it never lands on a request that took the id since. When two runs of one request overlap (a `/continue` started after the sweep took a slow but live run for dead), only the last of them to end in this process marks the record and removes the shared active-registry entry; an overlapping run in another process is judged by its heartbeat, as the sweep already does. A run that dies before marking it, or whose late writes failed to flush, or whose mark the store refused three times, is marked by the stale-request sweep, but only when the run was heartbeating through its tail (a completed run with heartbeats on): with heartbeats off (`request.heartbeatIntervalMs: 0`) a stale entry proves nothing, so such a record is marked only by its own run, and is kept for good if that run is gone. With the sweep disabled, such a request is kept too. **Rollout safety:** a record with no `finalizedAtMs` field at all was written by a version that never marks, and during a rolling deploy its run may still be finishing on an old instance. It is kept until the stale-request threshold (60s, or the host's `staleSweepThresholdMs` if longer) or `maxAge`, whichever is larger, plus the window, has passed since it completed. A request spared this way is evicted when the session's next request completes, so a session can sit above its limits until then. Its items still count toward `maxItems` while it waits, so older history is evicted to make room for them.
-- An `interrupted` request is evicted like a completed one, aged from when it was found interrupted (`interruptedAt`). One the stale sweep marked has no run left to stamp `finalizedAtMs`, so it is held for the rollout-safety bound above, counted from `interruptedAt`. An interrupted request parked on a gate that drives it again (pending, or resolved and owed a re-drive) is not dead (the same id runs again), and is never evicted, though its items still count toward `maxItems`; like the history view and a stop, retention reads its gates through the host's durability provider (`parkedInterruptedIds`). A gate read that fails ends the pass with nothing deleted.
+- A request is not evicted until its run has finished, its `requestFinished` fills included (a `suspended` request never finishes a run and is never evicted; retention evicts only completed and interrupted requests), and twice the live-tail liveness timeout (`LIVE_TAIL_LIVENESS_MS`, 30s by default, so 60s) has passed since. Its record turns terminal before its run finishes writing, and a live stream may still be following it; evicting it earlier frees a caller-supplied id while either is active. The run marks its record `finalizedAtMs` as its last write, after `.sideChain()` work its hooks queued has settled, and retention waits for that mark rather than for a length of time, because a `requestFinished` fill has no time limit and another process's run is invisible to this one. The mark is fenced on the record's `incarnation`, so it never lands on a request that took the id since. When two runs of one request overlap (a `/continue` started after the sweep took a slow but live run for dead), only the last of them to end in this process marks the record and removes the shared active-registry entry; an overlapping run in another process is judged by its heartbeat, as the sweep already does. A run that dies before marking it, or whose late writes failed to flush, or whose mark the store refused three times, is marked by the stale-request sweep, but only when the run was heartbeating through its tail (a completed run with heartbeats on): with heartbeats off (`request.heartbeatIntervalMs: 0`) a stale entry proves nothing, so such a record is marked only by its own run, and is kept for good if that run is gone. With the sweep disabled, such a request is kept too. A record stored with no `finalizedAtMs` field at all (an earlier release's) never says its run finished, so it is kept too. A request spared this way is evicted when the session's next request completes, so a session can sit above its limits until then. Its items still count toward `maxItems` while it waits, so older history is evicted to make room for them.
+- An `interrupted` request is evicted like a completed one, aged from when it was found interrupted (`interruptedAt`). One the stale sweep marked has no run left to stamp `finalizedAtMs`, so it is held until the stale-request threshold (60s, or the host's `staleSweepThresholdMs` if longer) or `maxAge`, whichever is larger, plus the window, has passed since `interruptedAt`. An interrupted request parked on a gate that drives it again (pending, or resolved and owed a re-drive) is not dead (the same id runs again), and is never evicted, though its items still count toward `maxItems`; like the history view and a stop, retention reads its gates through the host's durability provider (`parkedInterruptedIds`). A gate read that fails ends the pass with nothing deleted.
 - For items that should never be stored, use `transient: true` on block definitions instead.
 
 ## Client Setup
@@ -256,11 +257,11 @@ that can no longer be read as `no longer available`; a reference never reaches
 a provider. Re-sent files are billed as input on every call; prompt caching is
 what keeps that cheap.
 
-A generator that installs `attachmentsCapability` (`@flow-state-dev/core/attachments`,
+A generator that installs `attachmentsMixin` (`@flow-state-dev/core/attachments`,
 beside `recordAttachments`) reads its history with `ItemQuery.earlierDocuments:
 "named"`: an earlier turn's document is not re-sent but named with its id
 (`[document: q3.pdf, id b_…, not re-sent; read it with readAttachment]`), and
-images keep the window. The capability's context lists the session's newest
+images keep the window. The mixin's context lists the session's newest
 documents from the `attachments` list; its `readAttachment` tool takes an id or
 a name (matched against the whole list) and reads through `ATTACHMENT_SEAM`, so
 a file not this session's answers "not in this conversation". The tool's output,
@@ -358,7 +359,7 @@ coordinate?, status? }` — a named field set, not a `SessionSummary`.
   derived from, and the `<type>:<target>` entry it was dispatched to. They
   route, authorize and identify nothing, and are absent on any session that
   is not dispatched work.
-- Every optional field is `== null`-guarded by consumers (BP-030).
+- Every optional field is `== null`-guarded by consumers.
 
 The client's one piece of filtering is a compatibility check: a row whose
 `parentSessionId` does not match the requested parent is dropped rather than
@@ -395,15 +396,16 @@ org. `items`, `state` and `resync` name nothing. Ids are hints: a reader that
 can't use them reads everything, and a client from before them ignores the
 field.
 
-A `board` notice for a row added to a partitioned ledger (a conversation's
-board, kept per conversation on the user's scope) also names its `partition`
-(FIX-2750), and a view's answer lists the partitions it read in its hearing
-(`ViewHearing.partitions`), empty ones included. The client's hearing rule
-(`hearsNotice`) skips a `board` notice whose partition the answer didn't read,
-so one conversation's filing, which goes out on the user topic every board of
-that user hears, wakes no other conversation's board. A notice with no
-partition (an unpartitioned ledger's, an older server's, or a fold of two
-partitions) wakes every board, and so does an answer that lists none. Inside
+A conversation's board is its own session's (FIX-2946), so its `board` notices
+go out on that session's topic, and a screen of one conversation reads it
+across sessions with `where: { session }`, heard on the owner's change topic
+below. A `board` notice can still name a `partition` (FIX-2750), and a view's
+answer lists the partitions it read in its hearing (`ViewHearing.partitions`),
+empty ones included: the client's hearing rule (`hearsNotice`) skips a `board`
+notice whose partition the answer didn't read. No task board names one since
+boards moved to session scope; the owner notice below does. A notice with no
+partition (an older server's, or a fold of two partitions) wakes every board,
+and so does an answer that lists none. Inside
 the server the partition is raw; it reaches a browser only as an opaque key
 (`push/partition-key.ts`): an HMAC-SHA256 under the router's push secret over
 the tenant and the partition, made where it leaves the server, by the socket
@@ -412,6 +414,22 @@ session id, so the key is keyed rather than a plain hash, which could be
 matched by hashing guessed ids. The push secret is the one every process
 behind an address already shares for tickets; a host with no push names no
 partition in its answers.
+
+A view that reads a collection across the caller's sessions
+(`ctx.resources.acrossSessions()`) is heard on that owner's change topic for
+the collection (`bus/owner-topic.ts`, `state-and-scopes.md` → "Looking across
+sessions"). A client names it as the user topic narrowed to
+`/sessions/<view flow>/<pattern>`, which no storage path can be; the mint grants it from
+the verified principal's user *and* organization, and on the bus it has a scope
+of its own (`owner`), so a socket in another of the user's organizations, or
+one holding the bare user topic, never hears it. Every write to any session's
+resources publishes one owner notice, narrowed to the session's flow instance and
+carrying the written key, on the bus only. The mint resolves the caller at the
+view's flow and grants a change topic only for the flow instances the read's
+own admission admits for that principal (`namedRecordAdmission`); a session's
+delete publishes one owner notice for the whole session; the socket matches the key against each
+change topic's pattern and sends a match on that topic with no ids and no
+origin, its `partition` (the session written) keyed like a board's.
 
 Three points every notice passes, so each rule lives once:
 
@@ -505,11 +523,11 @@ fact — this hook dispatched the interaction — so no board option, dropped
 connection or `items: false` can remove it. The cost is one child-session read
 per turn, independent of task-board activity.
 
-A view that sets `live: true` also re-reads it on the session stream's
-run-changed notice (`GET /sessions/:sessionId/stream`), through the same
-guarded read, so the generation and sequence guards below cover both. The
-notice names the unfinished runs, and the hook keeps any the page lacks, so an
-unfinished run older than the page still shows.
+A view that sets `live: true` also re-reads it each time its session follow
+reports a new run set (`GET /sessions/:sessionId/changes`, woken by the push
+socket), through the same guarded read, so the generation and sequence guards
+below cover both. The follow names every unfinished run, and the hook keeps any
+the page lacks, so an unfinished run older than the page still shows.
 
 Reads are guarded twice, because the two hazards are different. A **generation**
 advances whenever the read identity changes — the session id or the session
@@ -592,7 +610,7 @@ Client                        Server
 - Framework examples use `userId: "devuser"` as local default
 - POST returns `202 Accepted` immediately — execution is async
 - Client can pre-generate `requestId` and pass it in the POST body
-- The action's result is stored on the request record as `result` (`output`, and/or `error`) in the same write as the final status. `GET /sessions/:id/requests` returns it, with `result.output` only on `include_result_output=true` (every entry carries `hasOutput`). `GET /requests/:requestId/status?include_result_output=true` returns the same projection for one request by its id, the read for a caller that wants one request's answer; without the flag the status snapshot carries no `result`. A missing `result` means unfinished, aborted/interrupted, or a legacy record (BP-030)
+- The action's result is stored on the request record as `result` (`output`, and/or `error`) in the same write as the final status. `GET /sessions/:id/requests` returns it, with `result.output` only on `include_result_output=true` (every entry carries `hasOutput`). `GET /requests/:requestId/status?include_result_output=true` returns the same projection for one request by its id, the read for a caller that wants one request's answer; without the flag the status snapshot carries no `result`. A missing `result` means unfinished, aborted/interrupted, or a legacy record
 
 ## Canonical Authority
 

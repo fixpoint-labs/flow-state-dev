@@ -1,9 +1,8 @@
 import { defineResource } from '@flow-state-dev/core'
-import type { CapabilityRef } from '@flow-state-dev/core'
+import type { MixinRef } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { ZodTypeAny } from 'zod'
 import type {
-  MemoryProvider,
   RankedMemoryItem as ProviderRankedMemoryItem,
   MemoryContextSections,
 } from './provider'
@@ -45,7 +44,7 @@ import {
   allFacts,
   query,
 } from './semantic-memory-helpers'
-import { memorySystemCapture, memorySystemConsolidate, memorySystemPrune } from './memory-system-blocks'
+import { memorySystemCapture, memorySystemConsolidate, memorySystemPrune, messageText } from './memory-system-blocks'
 import type { CaptureEvaluatorBlock } from './capture-evaluator'
 import { memorySystemJanitor } from './janitor-blocks'
 import {
@@ -65,8 +64,7 @@ import { digestRegenerate } from './digest-blocks'
 import { createMemoryContextFormatter } from './formatter'
 import { createRecallTool } from './tools/recall-tool'
 import type { createConnectTool } from './tools/connect-tool'
-import { buildMemoryCapability } from './memory-capability'
-import type { BuiltInStrategyName } from './tools/strategies/index'
+import { buildMemoryMixin, type BuiltMemoryMixin, type MemoryMixin } from './memory-mixin'
 import type { RetrievalStrategy } from './tools/types'
 
 // ---------------------------------------------------------------------------
@@ -119,7 +117,7 @@ export const memorySystemResource = defineResource({
 // ---------------------------------------------------------------------------
 
 /**
- * Orthogonal section presets exposed on the composed memory capability.
+ * Orthogonal section presets exposed on the composed memory mixin.
  *
  * Each preset toggles one slice of the memory surface independently:
  *
@@ -147,7 +145,7 @@ export const memorySystemResource = defineResource({
  * non-default `topN` / `limit` values should bypass the preset and use
  * `createMemoryContextFormatter({...})` directly in `context: { memory: … }`.
  */
-export const MEMORY_CAPABILITY_PRESETS = [
+export const MEMORY_MIXIN_PRESETS = [
   'digest',
   'working',
   'semantic',
@@ -155,8 +153,8 @@ export const MEMORY_CAPABILITY_PRESETS = [
   'recall',
 ] as const
 
-/** Union of valid preset names on the composed memory capability. */
-export type MemoryCapabilityPreset = (typeof MEMORY_CAPABILITY_PRESETS)[number]
+/** Union of valid preset names on the composed memory mixin. */
+export type MemoryMixinPreset = (typeof MEMORY_MIXIN_PRESETS)[number]
 
 // ---------------------------------------------------------------------------
 // Default config constants
@@ -346,10 +344,10 @@ export { DEFAULT_HYGIENE_CONFIG } from './janitor'
 /** Configuration for the agent-invocable recall tool. */
 export interface MemoryToolConfig {
   /**
-   * Retrieval strategy. Either a built-in name or a custom `RetrievalStrategy`
-   * object. Default: `'llm-filter'`.
+   * Retrieval strategy: a custom `RetrievalStrategy` object. Default: the
+   * built-in `createLlmFilterStrategy({ model })`.
    */
-  strategy?: BuiltInStrategyName | RetrievalStrategy
+  strategy?: RetrievalStrategy
   /**
    * Model id for the strategy's LLM filter call (when applicable).
    * Defaults to `MemorySystemConfig.model`.
@@ -373,15 +371,6 @@ export interface MemorySystemConfig {
    * provider errors.
    */
   model: string | string[]
-  /**
-   * Model override for the consolidation generator. Defaults to `model`.
-   * Consolidation has heavier structured-output demands than the observer,
-   * so a stronger primary with a cheap fallback (e.g.
-   * `['gpt-6.1-sol', 'gpt-6-luna']`) is a common configuration.
-   */
-  consolidationModel?: string | string[]
-  /** Model override for the prune generator. Defaults to `model`. */
-  pruneModel?: string | string[]
   /** Working memory config. `true` for defaults. Required. */
   working: WorkingMemorySystemConfig | true
   /** Episodic memory config. `true` for defaults. Omit to disable. */
@@ -403,9 +392,7 @@ export interface MemorySystemConfig {
   inputSchema?: ZodTypeAny
   /** Optional custom source function — overrides reading from ctx.session.items. */
   source?: (input: unknown, ctx: any) => string
-  /** Max chars of assistant response to include in captureFromItems. Default: 500. */
-  maxAssistantChars?: number
-  /** Recall-tool config. Omit to use defaults (`llm-filter` strategy). */
+  /** Recall-tool config. Omit to use defaults (the `createLlmFilterStrategy` strategy). */
   tool?: MemoryToolConfig
   // FIX-411.
   /**
@@ -438,7 +425,7 @@ export interface MemorySystemConfig {
 export type RankedMemoryItem = ProviderRankedMemoryItem
 
 /** The full memory system returned by memory.system(). */
-export interface MemorySystem extends MemoryProvider {
+export interface MemorySystem {
   /** Unified capture pipeline: observe → reflect → tick (+ consolidation when semantic). Takes string input. */
   capture: ReturnType<typeof memorySystemCapture>
   /** Self-serving capture: reads last user message + truncated assistant response from session items. Use with `.sideChain()` after the generator. */
@@ -475,8 +462,6 @@ export interface MemorySystem extends MemoryProvider {
    * `createMemoryContextFormatter(options)` directly.
    */
   contextFormatter: (input: unknown, ctx: any) => MemoryContextSections | undefined
-  /** Alias of `contextFormatter` exposed under the `MemoryProvider` name. */
-  formatContext: (input: unknown, ctx: any) => MemoryContextSections | undefined
   /** Working memory module — resource and helpers. */
   working: {
     resource: typeof workingMemoryResource
@@ -560,7 +545,7 @@ export interface MemorySystem extends MemoryProvider {
   }
 
   /**
-   * Composed memory capability for all configured tiers.
+   * Composed memory mixin for all configured tiers.
    *
    * Use on generators to auto-install resources, context formatting, typed
    * helpers, and the agent-invocable recall tool. Five orthogonal section
@@ -580,20 +565,20 @@ export interface MemorySystem extends MemoryProvider {
    *
    * ```ts
    * // Primary agent — default; digest + working + recall
-   * generator({ uses: [mem.capability] })
+   * generator({ uses: [mem.mixin] })
    *
    * // Worker — recall tool only, no memory injected into the prompt
    * generator({
-   *   uses: [mem.capability.with({ digest: false, working: false })],
+   *   uses: [mem.mixin.with({ digest: false, working: false })],
    * })
    *
    * // Add semantic facts alongside the defaults
-   * generator({ uses: [mem.capability.with({ semantic: true })] })
+   * generator({ uses: [mem.mixin.with({ semantic: true })] })
    *
    * // For non-default top-N / limit values, bypass presets and use the
    * // factory directly:
    * generator({
-   *   uses: [mem.capability.with({ digest: false, working: false })],
+   *   uses: [mem.mixin.with({ digest: false, working: false })],
    *   context: {
    *     memory: createMemoryContextFormatter({
    *       digest: true,
@@ -608,29 +593,29 @@ export interface MemorySystem extends MemoryProvider {
    * helpers:
    * ```ts
    * handler({
-   *   uses: [mem.capability.with({
+   *   uses: [mem.mixin.with({
    *     digest: false, working: false, recall: false,
    *   })],
    *   execute: async (input, ctx) => {
-   *     const items = ctx.cap.memory.recall()
-   *     await ctx.cap.workingMemory.add({ content: '...', importance: 0.8 })
+   *     const items = ctx.fns.memory.recall()
+   *     await ctx.fns.workingMemory.add({ content: '...', importance: 0.8 })
    *   },
    * })
    * ```
    */
-  capability: CapabilityRef
+  mixin: MixinRef
 
-  /** Working memory capability. Available on all block kinds. */
-  workingMemoryCapability: CapabilityRef
+  /** Working memory mixin. Available on all block kinds. */
+  workingMemoryMixin: MixinRef
 
-  /** Episodic memory capability (when episodic configured). */
-  episodicMemoryCapability?: CapabilityRef
+  /** Episodic memory mixin (when episodic configured). */
+  episodicMemoryMixin?: MixinRef
 
-  /** Semantic memory capability (when semantic configured). */
-  semanticMemoryCapability?: CapabilityRef
+  /** Semantic memory mixin (when semantic configured). */
+  semanticMemoryMixin?: MixinRef
 
-  /** Digest memory capability (when digest configured). */
-  digestMemoryCapability?: CapabilityRef
+  /** Digest memory mixin (when digest configured). */
+  digestMemoryMixin?: MixinRef
 
   // FIX-409.
   /**
@@ -660,17 +645,6 @@ export interface MemorySystem extends MemoryProvider {
 // ---------------------------------------------------------------------------
 
 /**
- * Extract text content from a session item.
- */
-function extractItemText(item: any): string {
-  return typeof item.payload === 'string'
-    ? item.payload
-    : typeof item.content === 'string'
-      ? item.content
-      : ''
-}
-
-/**
  * Build a connector function that reads recent conversation context,
  * the current user message, and truncated assistant response from session
  * items. Used by `captureFromItems`.
@@ -679,19 +653,19 @@ function extractItemText(item: any): string {
  * observer can resolve pronouns and references (e.g., "her name is Jane"
  * makes sense when the prior message mentioned "my wife").
  */
-function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
+export function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
   return (_input: unknown, ctx: any): string => {
     const items = ctx.session?.items?.all?.() ?? []
     if (items.length === 0) return ''
 
     // Find all user messages in order
     const userMessages = items.filter(
-      (item: any) => item.type === 'message' && (item as any).role === 'user',
+      (item: any) => item.type === 'message' && item.role === 'user',
     )
     if (userMessages.length === 0) return ''
 
     const lastUser = userMessages[userMessages.length - 1]
-    const currentText = extractItemText(lastUser)
+    const currentText = messageText(lastUser)
     if (!currentText) return ''
 
     // Build result with recent context → current message → assistant response
@@ -705,7 +679,7 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
       )
       if (priorMessages.length > 0) {
         const priorTexts = priorMessages
-          .map((item: any) => extractItemText(item))
+          .map((item: any) => messageText(item))
           .filter(Boolean)
         if (priorTexts.length > 0) {
           parts.push('Recently said:\n' + priorTexts.map((t: string) => `[user] ${t}`).join('\n'))
@@ -719,12 +693,12 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
     // Assistant response after the current user message
     const lastUserIdx = items.indexOf(lastUser)
     const assistantItems = items.slice(lastUserIdx + 1).filter(
-      (item: any) => item.type === 'message' && (item as any).role === 'assistant',
+      (item: any) => item.type === 'message' && item.role === 'assistant',
     )
 
     if (assistantItems.length > 0) {
       const assistantText = assistantItems
-        .map((item: any) => extractItemText(item))
+        .map((item: any) => messageText(item))
         .filter(Boolean)
         .join('\n')
 
@@ -768,26 +742,59 @@ function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
  * ```
  */
 export function system(config: MemorySystemConfig): MemorySystem {
-  // Build the composed memory capability first. It validates tier
-  // dependencies and the required model, resolves the tier configs, and owns
-  // the resource references. system() reuses its resources, tiers, and recall
-  // tool below so the same defineResource() references flow everywhere
-  // (FIX-435) and `mem.capability === memCap` holds by construction.
-  const built = buildMemoryCapability({
+  // The lifecycle blocks' config, on the mixin's own resolved tier
+  // configs and defineResource() references (FIX-435: no divergent refs for
+  // one accessor key).
+  const blocksConfigOf = (
+    resolved: BuiltMemoryMixin['resolved'],
+    hygiene: BuiltMemoryMixin['hygiene'],
+    userResources: MemoryMixin['userResources'],
+  ) => ({
+    name: config.name,
     model: config.model,
-    working: config.working,
-    episodic: config.episodic,
-    semantic: config.semantic,
-    digest: config.digest,
-    tool: config.tool,
-    hygiene: config.hygiene,
+    working: resolved.resolvedWorking,
+    episodic: resolved.episodicConfig,
+    _episodicResource: userResources.episodicMemory,
+    semantic: resolved.semanticConfig,
+    _semanticResource: userResources.semanticMemory,
+    digest: resolved.digestConfig,
+    _digestResource: userResources.digestMemory,
+    source: config.source,
+    hygiene: hygiene === false ? undefined : hygiene,
+    evaluator: config.evaluator,
   })
-  const memCap = built.capability
 
-  // Reuse the resolved tier configs, hygiene, and recall helper the capability
-  // already produced — single resolution pass, no drift between the capability
+  // Built inside the mixin's construction, so its `capture` preset can
+  // carry `captureFromItems` and `mem.mixin === memMixin` still holds.
+  // `buildMemoryMixin` calls the callback exactly once, synchronously,
+  // before it returns, so the three below are assigned by the time they are read.
+  let blocksConfig!: ReturnType<typeof blocksConfigOf>
+  let capture!: ReturnType<typeof memorySystemCapture>
+  let captureFromItems!: MemorySystem['captureFromItems']
+  const built = buildMemoryMixin(
+    {
+      model: config.model,
+      working: config.working,
+      episodic: config.episodic,
+      semantic: config.semantic,
+      digest: config.digest,
+      tool: config.tool,
+      hygiene: config.hygiene,
+    },
+    ({ resolved, hygiene, userResources }) => {
+      blocksConfig = blocksConfigOf(resolved, hygiene, userResources)
+      capture = memorySystemCapture(blocksConfig)
+      // The self-serving variant that reads from session items: the capture preset's fill.
+      captureFromItems = capture.connectInput(buildItemsConnector(DEFAULT_OBSERVER_CONFIG.maxAssistantChars))
+      return captureFromItems
+    },
+  )
+  const memMixin = built.mixin
+
+  // Reuse the resolved tier configs, hygiene, and recall helper the mixin
+  // already produced — single resolution pass, no drift between the mixin
   // and the lifecycle blocks below.
-  const { resolvedWorking, episodicConfig, semanticConfig, digestConfig } = built.resolved
+  const { episodicConfig, semanticConfig, digestConfig } = built.resolved
   const hygiene = built.hygiene
 
   // Operator-visibility warning: the janitor is being asked to run but
@@ -807,30 +814,9 @@ export function system(config: MemorySystemConfig): MemorySystem {
     )
   }
 
-  // Source the typed resource references from the composed capability so the
-  // lifecycle blocks below share the exact same defineResource() references
-  // the capability bundled (FIX-435 — no divergent refs for one accessor key).
-  const episodicResource = memCap.userResources.episodicMemory
-  const semanticResource = memCap.userResources.semanticMemory
-  const digestResource = memCap.userResources.digestMemory
-
-  // Build blocks config — pass shared resources to avoid resource conflicts
-  const blocksConfig = {
-    name: config.name,
-    model: config.model,
-    consolidationModel: config.consolidationModel,
-    pruneModel: config.pruneModel,
-    working: resolvedWorking,
-    episodic: episodicConfig,
-    _episodicResource: episodicResource,
-    semantic: semanticConfig,
-    _semanticResource: semanticResource,
-    digest: digestConfig,
-    _digestResource: digestResource,
-    source: config.source,
-    hygiene: hygiene === false ? undefined : hygiene,
-    evaluator: config.evaluator,
-  }
+  const episodicResource = memMixin.userResources.episodicMemory
+  const semanticResource = memMixin.userResources.semanticMemory
+  const digestResource = memMixin.userResources.digestMemory
 
   // Build the janitor block exposed as `mem.janitor` (manual scheduling /
   // direct invocation). Auto-wired pipelines (consolidation, capture) build
@@ -842,9 +828,6 @@ export function system(config: MemorySystemConfig): MemorySystem {
     ? memorySystemJanitor({ ...blocksConfig, hygiene })
     : undefined
 
-  // Create capture pipeline
-  const capture = memorySystemCapture(blocksConfig)
-
   // Create standalone consolidation and prune sequencers (when semantic configured)
   const consolidate = semanticConfig
     ? memorySystemConsolidate(blocksConfig)
@@ -855,7 +838,7 @@ export function system(config: MemorySystemConfig): MemorySystem {
     : undefined
 
   // The bundled formatter retains the previous default behaviour (digest +
-  // working) for direct consumers of `mem.contextFormatter`. Capability
+  // working) for direct consumers of `mem.contextFormatter`. Mixin
   // presets register their own per-section entries below so each toggle is
   // truly independent.
   const contextFormatterFn = createMemoryContextFormatter({
@@ -863,17 +846,12 @@ export function system(config: MemorySystemConfig): MemorySystem {
     working: true,
   })
 
-  // Create captureFromItems — self-serving variant that reads from session items
-  const maxAssistantChars = config.maxAssistantChars ?? DEFAULT_OBSERVER_CONFIG.maxAssistantChars
-  const captureFromItems = capture.connectInput(buildItemsConnector(maxAssistantChars))
-
   // Assemble the system
   const result: MemorySystem = {
     capture,
     captureFromItems,
     recall: built.recall,
     contextFormatter: contextFormatterFn,
-    formatContext: contextFormatterFn,
     working: {
       resource: workingMemoryResource,
       helpers: {
@@ -889,16 +867,16 @@ export function system(config: MemorySystemConfig): MemorySystem {
       },
     },
     sessionResources: {
-      ...memCap.sessionResources,
+      ...memMixin.sessionResources,
       ...(janitorBlock ? { janitor: janitorResource } : {}),
     },
-    userResources: memCap.userResources,
-    capability: memCap,
-    workingMemoryCapability: memCap.tiers.working,
+    userResources: memMixin.userResources,
+    mixin: memMixin,
+    workingMemoryMixin: memMixin.tiers.working,
     tool: {
-      recall: () => memCap.recallToolBlock,
-      ...(memCap.connectToolBlock
-        ? { connect: () => memCap.connectToolBlock! }
+      recall: () => memMixin.recallToolBlock,
+      ...(memMixin.connectToolBlock
+        ? { connect: () => memMixin.connectToolBlock! }
         : {}),
     },
   }
@@ -927,8 +905,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.episodic) {
-    result.episodicMemoryCapability = memCap.tiers.episodic
+  if (memMixin.tiers.episodic) {
+    result.episodicMemoryMixin = memMixin.tiers.episodic
   }
 
   if (semanticConfig && semanticResource) {
@@ -945,8 +923,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     }
   }
 
-  if (memCap.tiers.semantic) {
-    result.semanticMemoryCapability = memCap.tiers.semantic
+  if (memMixin.tiers.semantic) {
+    result.semanticMemoryMixin = memMixin.tiers.semantic
   }
 
   if (digestConfig && digestResource) {
@@ -964,8 +942,8 @@ export function system(config: MemorySystemConfig): MemorySystem {
     result.regenerateDigest = manualBlock.connectInput(() => ({ force: true })) as any
   }
 
-  if (memCap.tiers.digest) {
-    result.digestMemoryCapability = memCap.tiers.digest
+  if (memMixin.tiers.digest) {
+    result.digestMemoryMixin = memMixin.tiers.digest
   }
 
   return result

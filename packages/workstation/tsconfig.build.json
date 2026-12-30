@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"],
+    // `plugin-ui/` holds components.
+    "jsx": "react-jsx",
+    // Packages resolve through their built `dist/` types, not the workspace's source mappings.
+    "paths": {}
+  },
+  "include": ["cli/**/*.ts", "server/**/*.ts", "host.mts", "kit.mts", "fsdev.config.mts", "flows/**/*.mts", "src/lib/coding-harnesses.ts", "plugin-ui/index.ts", "src/sidebar-fills/*.ts", "src/coder-fills/*.ts", "src/devtool-fills/*.ts"]
+}

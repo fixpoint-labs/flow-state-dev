@@ -51,9 +51,8 @@ const DERIVED_KEYS = new Set<string>(DERIVED_RESOURCE_KEYS);
  *
  * Throws, rather than collecting, when a record cannot become a resource — a
  * declaration the convention derives, or frontmatter `defineResource` itself
- * rejects. That is startup misconfiguration, and the loader's
- * collect-don't-throw discipline does not extend to it, exactly as
- * `hireWorkforce` throws where `readWorkforceDirectory` collects.
+ * rejects. That is startup misconfiguration: it throws, as `hireWorkforce`
+ * does and as the kit's readers fail the install.
  */
 export function resourcesFromDocs(documents: ResourceDoc[]): DeclaredResources {
   const resources: DeclaredResources = emptyMap();

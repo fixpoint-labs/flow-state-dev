@@ -3,8 +3,7 @@
  * `conversationLedgers`, the resolver the gate reads the dispatched row
  * through. A session works the board of the conversation it was opened for,
  * and, on another conversation's board, only a row filed for this very
- * session (`Task.targetSessionId`, server-written): a routed task for a
- * workstream. No model: a probe flow calls the resolver in its own session.
+ * session (`Task.targetSessionId`, server-written). No model: a probe flow calls the resolver in its own session.
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -33,15 +32,19 @@ const probe = handler({
   }
 });
 
+/** Start a session: the other conversation must exist for its board to be reached. */
+const open = handler({ name: "ledger-open", inputSchema: z.object({}), outputSchema: z.object({}), execute: async () => ({}) });
+
 const probeFlow = defineFlow({
   kind: "probe",
   resources: { ...conversationLedgerResources },
-  actions: { probe }
+  actions: { probe, open }
 });
 
 describe("the ledger a work entry's gate reads", () => {
   it("is another conversation's board only for a row filed for this session; any other row there is refused", async () => {
     const host = bootHost({ flows: { probe: probeFlow() as unknown as FlowInstance } });
+    expect((await host.act("alice", "someone-elses-conversation", "open", {}, "probe")).error).toBeUndefined();
     const run = async (taskId: string, filedForMe: boolean) => {
       const result = await host.act("alice", "probe-session", "probe", { partition: "someone-elses-conversation", taskId, filedForMe }, "probe");
       expect(result.error, messageOf(result.error)).toBeUndefined();

@@ -10,17 +10,22 @@
  * assertions read that, or the client's answer.
  */
 import { describe, expect, it } from "vitest";
+import { createClient } from "@flow-state-dev/client";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { COORDINATOR_FLOW, defineCoordinatorFlow, defineSessionBoard, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, SET_SESSION_FIELDS_ACTION, workerConfigSchema } from "../src/index";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";
 import type { SessionFields } from "../src/workers/session-fields";
 import { setSessionFieldsAction } from "../src/workers/session-fields";
+import { AFTER_REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
+import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
+import { createWorkforceClient } from "../src/workers/client";
 import { bootProjectsHost, ORG } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
@@ -28,9 +33,11 @@ const doorInput = z.object({ message: z.string() });
 /** One delegate's turn: the task it held and the session state it ran with. */
 type Run = { goal: string; sessionId: string; state: Record<string, unknown> };
 
-/** The delegates' flow: a turn keeps its state, and a task whose goal starts "split" files one piece for `eng.coder`. */
+/**
+ * The delegates' flow: a turn keeps its state, and a task whose goal starts "split" files one piece for `eng.coder`.
+ */
 function takerFlow(installation: WorkerInstallation, runs: Run[]) {
-  const board = defineSessionBoard({ installation, flowKind: "taker" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "taker" });
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
@@ -49,20 +56,19 @@ function takerFlow(installation: WorkerInstallation, runs: Run[]) {
       return "done";
     }
   });
-  const planned = board.planned(turn);
   return defineFlow({
     kind: "taker",
     configSchema: workerConfigSchema(),
     session: installation.session(board.sessionStateShape),
     resources: { ...installation.resources, ...board.resources },
     actions: {
-      respond: { inputSchema: doorInput, block: planned, userMessage: (i: { message: string }) => i.message },
+      respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message },
       // Declared here as the agent and coordinator flows declare it, so a task session's write reaches the action's refusal.
       [SET_SESSION_FIELDS_ACTION]: setSessionFieldsAction(installation.sessionFields),
       ...board.actions
     },
-    internal: { actions: board.entries(planned) },
-    task: { actions: { work: workerTaskEntry({ name: "taker-task", turn: planned }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "taker-task", turn }) } }
   } as never);
 }
 
@@ -73,7 +79,7 @@ const standardWorkers: WorkerManifest[] = [
   worker("eng.coder", { flow: "taker", description: "Codes." })
 ];
 
-async function boot(sessionFields: SessionFields = { repository: z.string().min(1) }) {
+async function boot(sessionFields: SessionFields = { repository: { schema: z.string().min(1) } }) {
   const runs: Run[] = [];
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
   const h = await bootProjectsHost({
@@ -160,12 +166,50 @@ describe("an app's session field, written at open and carried down the hand-over
   });
 
   it("keeps the value its schema parsed at open, once, at every hop: a transforming schema doesn't run again on the stored value", { timeout: 30_000 }, async () => {
-    const h = await boot({ repository: z.string().transform((name) => `${name}-repo`) });
+    const h = await boot({ repository: { schema: z.string().transform((name) => `${name}-repo`) } });
     const session = await h.open("billing");
     expect((await h.stateOf(session)).repository).toBe("billing-repo");
     await h.ok("alice", COORDINATOR_FLOW, session, "createTask_tasks", { goal: "split the work", assignee: "eng.taker" });
     await h.settled();
     const ran = Object.fromEntries(h.runs.map((run) => [run.goal, run.state.repository]));
     expect(ran).toEqual({ "split the work": "billing-repo", "piece of split the work": "billing-repo" });
+  });
+});
+
+describe("the client's `setSessionFields`", () => {
+  // It never learns the session's flow, and gives up on no clock: the write is held until a turn in flight
+  // ends, and a caller that stopped waiting could not take it back.
+  it("writes on the flow the session runs on, waiting with no limit; a refusal rejects with its reason and writes nothing", { timeout: 30_000 }, async () => {
+    const h = await boot();
+    const session = await h.openSession("alice", COORDINATOR_FLOW, { workerId: "lead" });
+    const fsd = createClient({ userId: "alice", fetcher: h.fetcherFor("alice") });
+    const waits: Array<number | undefined> = [];
+    const alice = createWorkforceClient({
+      ...fsd,
+      flow: (name: string) => {
+        const flow = fsd.flow(name);
+        return {
+          ...flow,
+          send: async (...sent: Parameters<typeof flow.send>) => {
+            const handle = await flow.send(...sent);
+            return { ...handle, result: (options?: { timeoutMs?: number }) => (waits.push(options?.timeoutMs), handle.result(options)) };
+          }
+        };
+      }
+    } as typeof fsd);
+    await expect(alice.setSessionFields(session, { repository: "" })).rejects.toThrow(/Refused: "repository"/);
+    expect(await h.stateOf(session)).not.toHaveProperty("repository");
+    expect(await alice.setSessionFields(session, { repository: "repo-a" })).toEqual({ repository: "repo-a" });
+    expect(await h.stateOf(session)).toMatchObject({ repository: "repo-a" });
+    expect(waits).toEqual([undefined, undefined]);
+  });
+
+  it("waits behind the conversation's turn on both built-in flows", async () => {
+    const h = await boot();
+    const flows = [
+      defineCoordinatorFlow({ installation: h.installation, routeModel: "typesafe-ai/jev" })({ id: COORDINATOR_FLOW }),
+      defineAgentWorkerFlow({ installation: h.installation })({ id: "agent" })
+    ] as unknown as { actions: Record<string, { concurrency?: unknown }> }[];
+    for (const flow of flows) expect(flow.actions[SET_SESSION_FIELDS_ACTION]!.concurrency).toBe(AFTER_REPLY_CONCURRENCY);
   });
 });

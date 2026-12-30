@@ -46,7 +46,7 @@ import {
   listExposedResources,
   renderContent
 } from "@flow-state-dev/engine/internal";
-import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId, errorText } from "@flow-state-dev/core/helpers";
 import { isCollectionConfig } from "@flow-state-dev/core/types";
 import type { ActionConfig, ActionMcpConfig, McpConfig } from "@flow-state-dev/core/types";
 import {
@@ -436,7 +436,7 @@ async function handleToolsCall(
         jsonRpcError(JSON_RPC_SERVER_BUSY, error.message, { retryable: true })
       );
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     // Capacity overflow is the documented framework signal for "the host
     // is at its concurrent-stream cap." Map to the JSON-RPC server-busy
     // code so MCP clients can implement back-off.

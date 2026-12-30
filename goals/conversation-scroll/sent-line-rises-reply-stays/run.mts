@@ -13,14 +13,8 @@
  *   registry/read-only               the registry Conversation with no feed (b, d, e)
  *   devtool/stream                   DevTool's stream view
  *   devtool/first-send               a first request into an empty session, sent while the stream is its empty state (f.empty only)
- *   shift-manager/conversation       Shift Manager's conversation
- *   shift-manager/task-session       a task's Session tab
- *   shift-manager/first-send         a first line into a conversation the send creates (f only)
- *   claude-code-style/thread         the Claude Code-style lab's main thread
- *   claude-code-style/task-thread    a task's thread
- *   claude-code-style/task-panel     the task panel's sheet (never sends: b, d, e)
- *   teammates/conversation           the Teammates lab's conversation
- *   teammates/popup                  a session popup (never sends: b, d, e)
+ *   workstation/conversation           the Workstation lab's conversation
+ *   workstation/popup                  a session popup (never sends: b, d, e)
  *
  * Signals, read off rendered boxes and `scrollTop`, never the hook:
  *
@@ -30,13 +24,25 @@
  *   c        a wheel scroll mid-reply, then no move for the rest of it
  *   d        a line that isn't the person's lands: `scrollTop` stays, and the arrow shows
  *   e        a switch to the other conversation is at its end on every frame it is drawn, from the first
- *   f        a first send that creates its conversation: the line lands near the top, and the long reply
- *            grows past the bottom edge with `scrollTop` moving no more than 1px, and the arrow shows
- *   f.empty  the same, for a first send made while the view draws an empty state in place of the feed
+ *   f.empty  a first send made while the view draws an empty state in place of the feed: the line lands near
+ *            the top, and the long reply grows past the bottom edge with `scrollTop` moving no more than 1px,
+ *            and the arrow shows
+ *
+ * Workstation's conversation follows (`follow`), so there three of them read the other way:
+ *
+ *   b        the reply grows past the bottom edge and the view ends at its end, with no arrow
+ *   c        a wheel turned up mid-reply, then no move for the rest of it, and the arrow shows
+ *   d        a line that isn't the person's lands: the view is at its end, with no arrow
+ *
  *   g        (registry/send) a send whose landing holds no line of the person's: `scrollTop` moves no more than 1px
  *
+ * Built on the goal DSL: each surface is a leg, its id the surface's, so a signal's tag reads
+ * `registry/send:a.short`. Each control must fail its signals on every surface in its scope that
+ * has them; `--list` prints the tags. `GOAL_ONLY=<prefix>` declares only the surfaces whose id
+ * starts with it, controls included.
+ *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/conversation-scroll/sent-line-rises-reply-stays/run.mts
- * Control: GOAL_CONTROL=main-rule | no-reserve | key-reset | mount-history | main-registry, same command (goal.md → Controls).
+ * Control: GOAL_CONTROL=main-rule | no-reserve | mount-history | no-follow | main-registry, same command (goal.md → Controls).
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -44,7 +50,8 @@ import { createServer, type Server } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Locator, Page } from "playwright";
-import { goalTmpDir, REPO_ROOT, repoPath, runGoal } from "../../lib/index.mts";
+import { goalTmpDir, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { goal as defineGoal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { installRegistryHost } from "../../lib/registry-host.mts";
 
@@ -53,6 +60,9 @@ const SCRATCH = goalTmpDir("sent-line-rises");
 const say = (s: string) => console.error(`[sent-line-rises] ${s}`);
 /** How far below the feed's top a risen line may sit. */
 const NEAR_TOP = 48;
+/** Workstation's notch needs a larger gap (`Conversation.tsx`'s `gapAboveLine`). */
+const NEAR_TOP_WORKSTATION = 72;
+const NEAR_TOP_FOR = (surfaceId: string) => (surfaceId.startsWith("workstation/") ? NEAR_TOP_WORKSTATION : NEAR_TOP);
 /** The commit before FIX-2456's registry change: what `main-registry` installs the registry items from. */
 const REGISTRY_BEFORE = "f459e5fce";
 /**
@@ -66,13 +76,14 @@ const REGISTRY_CHANGED = ["conversation.tsx", "request-group.tsx", "prompt-input
 
 // ---- the controls ----------------------------------------------------------------
 
-type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f" | "f.empty" | "g";
+type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f.empty" | "g";
 /**
  * Each control serves the hook patched (`build.mts`), or the registry items as on `main`, and must fail exactly
  * these signals, on every surface that has them. `only`: the control changes only the surfaces whose id starts with it.
- * `ungraded`: signals whose outcome the control does not fix, reported but held to neither colour.
+ * `followFails`: the signals it must also fail on a surface that follows.
+ * `ungraded`: signals whose outcome the control does not fix, allowed red but not required.
  */
-const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; ungraded?: Signal[] }> = {
+const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; ungraded?: Signal[]; followFails?: Signal[] }> = {
   // The registry's own rule: ScrollOnNewRequest goes to the end on any new request, over a 70dvh last group.
   "main-registry": {
     why: `the registry items as on main (${REGISTRY_BEFORE}): ScrollOnNewRequest, the 50px rule and the 70dvh last group`,
@@ -82,16 +93,13 @@ const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; un
     // nudges it up to 3px as the reply grows, and sometimes not at all: run to run, the same code reads either.
     ungraded: ["b"],
   },
-  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f", "f.empty", "g"] },
+  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f.empty", "g"], followFails: ["b", "d"] },
+  "no-follow": { why: "useJumpToLatest ignores `follow`: new content stays below", fails: [], followFails: ["b", "d"], only: "workstation/" },
   // The person's line lands before its reply starts, so with no space it can't reach the top under either length.
-  "no-reserve": { why: "useJumpToLatest keeps no space under the sent line", fails: ["a.short", "a.long", "f"] },
-  // The conversation's id arriving before its first line reopens the feed, as if switched to: the reply scrolls as history.
-  "key-reset": { why: "useJumpToLatest reopens on a key that arrives after a send", fails: ["f"] },
+  "no-reserve": { why: "useJumpToLatest keeps no space under the sent line", fails: ["a.short", "a.long"] },
   // A send made before the feed mounts is not kept for the line the feed mounts with: the reply scrolls as history.
   "mount-history": { why: "useJumpToLatest counts the lines a feed mounts with as shown, even with a send waiting", fails: ["f.empty"] },
 };
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
 
 // ---- the apps and their surfaces --------------------------------------------------
 
@@ -100,48 +108,31 @@ type App = { name: string; dir: string; entry: string; aliases?: Record<string, 
 const APPS: App[] = [
   { name: "registry", dir: repoPath("packages", "ui"), entry: "goal/registry.tsx", registry: true },
   { name: "devtool", dir: repoPath("apps", "devtool"), entry: "src/goal/devtool.tsx", aliases: { "@devtool-src": repoPath("packages", "devtool", "src") } },
-  { name: "shift-manager", dir: repoPath("packages", "shift-manager"), entry: "src/goal/shift-manager/main.tsx" },
-  { name: "claude-code-style", dir: repoPath("labs", "claude-code-style"), entry: "src/goal/claude-code.tsx" },
-  { name: "teammates", dir: repoPath("labs", "teammates"), entry: "src/goal/teammates.tsx" },
+  { name: "workstation", dir: repoPath("packages", "workstation"), entry: "src/goal/workstation.tsx" },
 ];
 
 /** How a surface sends: through its own composer, or as the app learns of a send from elsewhere (`goal.send`). */
 type Send = { composer: string; key: string } | "goal" | "none";
 /**
- * `first`: the send creates the conversation, so the feed's key arrives after the send and before its line.
- * `empty`: the text the view draws in place of the feed until its first line, so the send is made before the feed mounts.
+ * `first`: the surface makes one send, the conversation's first, while the view draws the text `first` in place of the feed.
  */
-type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: true; empty?: string; unmarked?: true };
-/** `unmarked`: the page offers `goal.unmarked()`, a send whose landing has no line of the person's (signal g). */
+type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: string; unmarked?: true; follows?: true };
+/** `follows`: a reader at the end is kept there. `unmarked`: the page offers `goal.unmarked()`, a send whose landing has no line of the person's (signal g). */
 const SURFACES: Surface[] = [
   { id: "registry/send", app: "registry", query: "send", feed: '[role="log"]', send: { composer: '[data-testid="message-input"]', key: "Enter" }, unmarked: true },
   { id: "registry/read-only", app: "registry", query: "read-only", feed: '[role="log"]', send: "none" },
   { id: "devtool/stream", app: "devtool", query: "stream", feed: ".overflow-auto.bg-fs-surface", send: "goal" },
-  { id: "devtool/first-send", app: "devtool", query: "first-send", feed: ".overflow-auto.bg-fs-surface", send: "goal", first: true, empty: "No requests yet" },
-  { id: "shift-manager/conversation", app: "shift-manager", query: "conversation", feed: '[data-testid="conversation-feed"]', send: { composer: '[data-testid="conversation-composer-input"]', key: "Enter" } },
-  {
-    id: "shift-manager/first-send",
-    app: "shift-manager",
-    query: "first-send",
-    feed: '[data-testid="conversation-feed"]',
-    send: { composer: '[data-testid="conversation-composer-input"]', key: "Enter" },
-    first: true,
-  },
-  { id: "shift-manager/task-session", app: "shift-manager", query: "task-session", feed: '[data-testid="session"]', send: "goal" },
-  { id: "claude-code-style/thread", app: "claude-code-style", query: "thread", feed: 'main[aria-label="Main thread"] .overflow-y-auto', send: { composer: '[aria-label="Message the main session"]', key: "Enter" } },
-  // The labs' `SessionOverlay`: its feed is the dialog's scrolling `div`; its `footer` scrolls on its own too.
-  { id: "claude-code-style/task-thread", app: "claude-code-style", query: "task-thread", feed: '[role="dialog"] > div.overflow-y-auto', send: { composer: '[aria-label="Message this task"]', key: "ControlOrMeta+Enter" } },
-  { id: "claude-code-style/task-panel", app: "claude-code-style", query: "task-panel", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
-  { id: "teammates/conversation", app: "teammates", query: "conversation", feed: "[data-scroller]", send: { composer: '[aria-label="Message Helper"]', key: "Enter" } },
-  { id: "teammates/popup", app: "teammates", query: "popup", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
+  { id: "devtool/first-send", app: "devtool", query: "first-send", feed: ".overflow-auto.bg-fs-surface", send: "goal", first: "No requests yet" },
+  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: 'textarea[placeholder^="Message Helper"]', key: "Enter" }, follows: true },
+  { id: "workstation/popup", app: "workstation", query: "popup", feed: '[role="dialog"] div.overflow-y-auto', send: "none" },
 ];
 
 // ---- building and serving ----------------------------------------------------------
 
 /** Run `build.mts` for `root` in its own process, into `<scratch>/<name>/pages`. */
-function buildPages(app: App, root: string, host = false): string {
+function buildPages(app: App, root: string, control: string, host = false): string {
   const pages = join(SCRATCH, app.name, "pages");
-  const built = spawnSync(repoPath("node_modules", ".bin", "tsx"), [join(HERE, "build.mts"), JSON.stringify({ repo: REPO_ROOT, root, outDir: pages, control: CONTROL, aliases: app.aliases ?? {}, host })], {
+  const built = spawnSync(repoPath("node_modules", ".bin", "tsx"), [join(HERE, "build.mts"), JSON.stringify({ repo: REPO_ROOT, root, outDir: pages, control, aliases: app.aliases ?? {}, host })], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, NODE_ENV: "production" },
@@ -154,10 +145,10 @@ function buildPages(app: App, root: string, host = false): string {
  * The registry items installed into a fresh host with `fsdev ui add`, proven byte-equal to the registry, then
  * (under `main-registry`) the changed files put back as on `main`; the goal's registry page at `goal/`.
  */
-async function buildRegistry(app: App): Promise<string> {
+async function buildRegistry(app: App, control: string): Promise<string> {
   const { host } = await installRegistryHost(join(SCRATCH, app.name), REGISTRY_ITEMS);
   if (!/--attention:/.test(readFileSync(join(host, "app", "globals.css"), "utf8"))) throw new Error("setup [registry]: the install did not add the tokens item to the host's stylesheet");
-  if (CONTROL === "main-registry") {
+  if (control === "main-registry") {
     for (const file of REGISTRY_CHANGED) {
       const old = execFileSync("git", ["show", `${REGISTRY_BEFORE}:packages/ui/registry/components/${file}`], { cwd: REPO_ROOT, encoding: "utf8" });
       writeFileSync(join(host, "components", "flow-state", file), old);
@@ -166,25 +157,24 @@ async function buildRegistry(app: App): Promise<string> {
   mkdirSync(join(host, "goal"), { recursive: true });
   for (const file of ["script.ts", "registry.tsx"]) cpSync(join(HERE, "pages", file), join(host, "goal", file));
   writeFileSync(join(host, "index.html"), `<!doctype html>\n<html lang="en">\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/${app.entry}"></script>\n  </body>\n</html>\n`);
-  return buildPages(app, host, true);
+  return buildPages(app, host, control, true);
 }
 
 /** The app copied to scratch with the goal's pages at `src/goal/`, built by its own config, into `<scratch>/<name>/pages`. */
-async function build(app: App): Promise<string> {
-  if (app.registry) return await buildRegistry(app);
+async function build(app: App, control: string): Promise<string> {
+  if (app.registry) return await buildRegistry(app, control);
   const root = join(SCRATCH, app.name, "source");
-  cpSync(app.dir, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.fsdev)$/.test(src) });
+  cpSync(app.dir, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(app.dir, "node_modules"), join(root, "node_modules"));
   // The copy sits outside the workspace: what its configs reach by `../..` is the checkout.
   for (const file of ["tsconfig.json", "vite.config.ts"]) {
     const path = join(root, file);
     if (existsSync(path)) writeFileSync(path, readFileSync(path, "utf8").replaceAll('"../../', `"${REPO_ROOT}/`).replaceAll('"../.."', JSON.stringify(REPO_ROOT)));
   }
-  // Shift Manager's fakes go only into its own copy: the build swaps them in wherever they are.
-  cpSync(join(HERE, "pages"), join(root, "src", "goal"), { recursive: true, filter: (src) => app.name === "shift-manager" || !src.includes(`${join("pages", "shift-manager")}`) });
+  cpSync(join(HERE, "pages"), join(root, "src", "goal"), { recursive: true });
   const html = join(root, "index.html");
   writeFileSync(html, readFileSync(html, "utf8").replace(/src="\/src\/main\.tsx"/, `src="/${app.entry}"`));
-  return buildPages(app, root);
+  return buildPages(app, root, control);
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
@@ -281,7 +271,10 @@ async function landed(page: Page, surface: Surface, text: string): Promise<Read>
   return await must(page, surface.feed, text);
 }
 
-const nearTop = (r: Read) => r.lineTop !== null && r.lineTop >= -0.5 && r.lineTop <= NEAR_TOP;
+const nearTop = (r: Read, limit = NEAR_TOP) => r.lineTop !== null && r.lineTop >= -0.5 && r.lineTop <= limit;
+/** At the end of the feed, with nothing to jump to: where a view that follows keeps its reader. */
+const keptAtEnd = (r: Read) => r.height - r.top - r.view <= 1 && !r.arrow;
+const ending = (r: Read) => `${(r.height - r.top - r.view).toFixed(0)}px from the end; arrow ${r.arrow ? "shown" : "not shown"}`;
 const where = (r: Read) => (r.lineTop === null ? "the line is not in the feed" : `the line's top is ${r.lineTop.toFixed(0)}px below the feed's top (view ${r.view}px)`);
 
 // ---- one surface -------------------------------------------------------------------
@@ -300,17 +293,18 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
   try {
     await page.goto(`${origin}/?surface=${surface.query}`);
     await page.waitForFunction(() => (window as unknown as { goal?: { ready: boolean } }).goal?.ready === true, undefined, { timeout: 15_000 });
-    if (surface.empty === undefined) {
+    if (surface.first === undefined) {
       await page.waitForSelector(surface.feed, { timeout: 15_000 });
       await settled(page, surface.feed);
     } else {
-      await page.getByText(surface.empty).waitFor({ timeout: 15_000 });
+      await page.getByText(surface.first).waitFor({ timeout: 15_000 });
       if ((await read(page, surface.feed)) !== null) throw new Error(`${surface.id}: the feed is drawn before the first send`);
     }
     const stamp = Date.now().toString(36);
+    const topSlack = NEAR_TOP_FOR(surface.id);
 
-    if (surface.first) {
-      // f: the first line, into a conversation that doesn't exist until the send opens it; a reply of a few screens.
+    if (surface.first !== undefined) {
+      // f.empty: the first line, sent before the feed is drawn; a reply of a few screens.
       await goal(page, "reply", "long");
       const first = `goal line ${stamp} first`;
       await send(page, surface, first);
@@ -318,8 +312,8 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const { drift, last } = await driftUntilDone(page, surface.feed, r.top);
       const below = last.height - last.top - last.view > 40;
       grade(
-        surface.empty === undefined ? "f" : "f.empty",
-        nearTop(r) && drift <= 1 && last.arrow && below,
+        "f.empty",
+        nearTop(r, topSlack) && drift <= 1 && last.arrow && below,
         `landed: ${where(r)}; scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`,
       );
       return out;
@@ -333,7 +327,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const r1 = await landed(page, surface, short);
       for (let i = 0; i < 100 && (await busy(page)); i++) await page.waitForTimeout(50);
       const r1done = await must(page, surface.feed, short);
-      grade("a.short", nearTop(r1) && nearTop(r1done), `landed: ${where(r1)}; reply done: ${where(r1done)}`);
+      grade("a.short", nearTop(r1, topSlack) && nearTop(r1done, topSlack), `landed: ${where(r1)}; reply done: ${where(r1done)}`);
 
       // a.long and b: from far up, a reply of a few screens.
       await page.evaluate((feed) => document.querySelector<HTMLElement>(feed)!.scrollTo({ top: 0, behavior: "instant" }), surface.feed);
@@ -342,10 +336,11 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const long = `goal line ${stamp} long`;
       await send(page, surface, long);
       const r2 = await landed(page, surface, long);
-      grade("a.long", nearTop(r2), where(r2));
+      grade("a.long", nearTop(r2, topSlack), where(r2));
       const { drift, last } = await driftUntilDone(page, surface.feed, r2.top);
       const below = last.height - last.top - last.view > 40;
-      grade("b", drift <= 1 && last.arrow && below, `scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`);
+      if (surface.follows) grade("b", drift > 40 && keptAtEnd(last), `scrollTop moved ${drift.toFixed(0)}px with the reply; ${ending(last)}`);
+      else grade("b", drift <= 1 && last.arrow && below, `scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`);
 
       // c: a wheel mid-reply, then nothing moves.
       const wheeled = `goal line ${stamp} wheel`;
@@ -354,11 +349,11 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       await page.waitForTimeout(700);
       const box = await page.locator(surface.feed).boundingBox();
       await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-      await page.mouse.wheel(0, 120);
+      await page.mouse.wheel(0, surface.follows ? -120 : 120);
       const after = await settled(page, surface.feed, 300);
       const stillBusy = await busy(page);
       const c = await driftUntilDone(page, surface.feed, after.top);
-      grade("c", stillBusy && c.drift <= 1, `${stillBusy ? "wheel mid-reply" : "the reply had ended before the wheel"}; scrollTop moved ${c.drift.toFixed(1)}px after it`);
+      grade("c", stillBusy && c.drift <= 1 && (!surface.follows || c.last.arrow), `${stillBusy ? "wheel mid-reply" : "the reply had ended before the wheel"}; scrollTop moved ${c.drift.toFixed(1)}px after it`);
     } else {
       // b on a view that never sends: the worker writes while the reader is at the end.
       await goal(page, "reply", "long");
@@ -375,7 +370,8 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
     await goal(page, "background");
     await page.waitForTimeout(600);
     const bg = await settled(page, surface.feed, 200);
-    grade("d", Math.abs(bg.top - before.top) <= 1 && bg.arrow, `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; arrow ${bg.arrow ? "shown" : "not shown"}`);
+    if (surface.follows) grade("d", bg.top - before.top > 40 && keptAtEnd(bg), `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; ${ending(bg)}`);
+    else grade("d", Math.abs(bg.top - before.top) <= 1 && bg.arrow, `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; arrow ${bg.arrow ? "shown" : "not shown"}`);
 
     // g: the page says the person sent, and what lands has no line of theirs: nothing rises, nothing moves.
     if (surface.unmarked) {
@@ -426,51 +422,68 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
 
 // ---- the run -----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  say(`scratch ${SCRATCH}${CONTROL === "" ? "" : `; control ${CONTROL}: ${CONTROLS[CONTROL]!.why}`}`);
+/** The signals a surface is graded on. */
+const signalsOf = (surface: Surface): Signal[] =>
+  surface.first
+    ? ["f.empty"]
+    : surface.send === "none"
+      ? ["b", "d", "e"]
+      : ["a.short", "a.long", "b", "c", "d", ...(surface.unmarked ? (["g"] as const) : []), "e"];
+
+// GOAL_ONLY=<prefix>: only the surfaces whose id starts with it, while working on one. Undeclared, the rest run
+// under no control either, so a control's tags are only its signals on the surfaces declared.
+const DECLARED = SURFACES.filter((s) => s.id.startsWith(process.env.GOAL_ONLY ?? ""));
+const inScope = (only = "") => DECLARED.filter((s) => s.id.startsWith(only));
+/** `signals` as tags, on every surface in scope that has them. */
+const tagsOf = (signals: Signal[], only?: string, followed: Signal[] = []) =>
+  inScope(only).flatMap((surface) => signalsOf(surface).filter((signal) => signals.includes(signal) || (surface.follows && followed.includes(signal))).map((signal) => `${surface.id}:${signal}`));
+
+let declared = defineGoal("conversation-scroll › a sent line rises, and its reply stays in view", { model: "n/a", issue: "FIX-2360" });
+for (const [name, control] of Object.entries(CONTROLS)) {
+  declared = declared.control(name, {
+    mustFail: tagsOf(control.fails, control.only, control.followFails),
+    alsoRed: tagsOf(control.ungraded ?? [], control.only),
+    // A control that changes only some surfaces runs only those: on the rest it changes nothing, so its reds could not show.
+    ...(control.only === undefined ? {} : { legs: inScope(control.only).map((s) => s.id) }),
+  });
+}
+let built = declared.setup(async ({ control, defer }) => {
+  say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}: ${CONTROLS[control]!.why}`}`);
   mkdirSync(SCRATCH, { recursive: true });
-  const served = new Map<string, { origin: string; server: Server }>();
-  // GOAL_ONLY=<prefix>: only the surfaces whose id starts with it, while working on one. A control that changes
-  // only some surfaces runs only those: on the rest it changes nothing, so its reds could not show.
-  const only = process.env.GOAL_ONLY ?? "";
-  const scope = CONTROLS[CONTROL]?.only ?? "";
-  const surfaces = SURFACES.filter((s) => s.id.startsWith(only) && s.id.startsWith(scope));
-  for (const app of APPS.filter((a) => surfaces.some((s) => s.app === a.name))) {
-    say(`building ${app.name}`);
-    served.set(app.name, await serve(await build(app)));
-  }
-  const lines: string[] = [];
-  const expected = new Set(CONTROLS[CONTROL]?.fails ?? []);
   const browser = await launchChromium();
-  try {
-    for (const surface of surfaces) {
-      say(surface.id);
-      let verdicts: Map<Signal, Verdict>;
-      try {
-        verdicts = await runSurface(browser, served.get(surface.app)!.origin, surface);
-      } catch (error) {
-        failures.push(`${surface.id} setup: ${(error as Error).message.slice(0, 600)}`);
-        continue;
-      }
-      const signals: Signal[] = surface.first
-        ? [surface.empty === undefined ? "f" : "f.empty"]
-        : surface.send === "none"
-          ? ["b", "d", "e"]
-          : ["a.short", "a.long", "b", "c", "d", ...(surface.unmarked ? (["g"] as const) : []), "e"];
-      for (const signal of signals) {
-        const v = verdicts.get(signal) ?? { pass: false, note: "never ran" };
-        const line = `${surface.id} ${signal} ${v.pass ? "PASS" : "FAIL"} ${v.note}`;
-        lines.push(line);
-        say(line);
-        if (CONTROLS[CONTROL]?.ungraded?.includes(signal)) say(`${surface.id} ${signal}: not graded under ${CONTROL}`);
-        else if (!v.pass && expected.has(signal)) failures.push(`(expected under ${CONTROL}) ${line}`);
-        else if (!v.pass) failures.push(`${CONTROL === "" ? "" : "WRONG: "}${line}`);
-        else if (expected.has(signal)) failures.push(`WRONG: stayed green under ${CONTROL}: ${line}`);
-      }
+  defer(() => browser.close());
+  // Each app is built and served once, by the first leg that needs it.
+  const served = new Map<string, Promise<string>>();
+  const originOf = (name: string): Promise<string> => {
+    if (!served.has(name)) {
+      served.set(
+        name,
+        (async () => {
+          say(`building ${name}`);
+          const { origin, server } = await serve(await build(APPS.find((a) => a.name === name)!, control));
+          defer(() => server.close());
+          return origin;
+        })(),
+      );
     }
-  } finally {
-    await browser.close();
-    for (const { server } of served.values()) server.close();
-  }
-  return { failures, evidence: lines.join("\n") };
+    return served.get(name)!;
+  };
+  return { browser, originOf };
 });
+for (const surface of DECLARED) {
+  built = built.leg(surface.id, `${surface.app}, ${surface.query}: ${signalsOf(surface).join(", ")}`, async ({ browser, originOf, fail, check, evidence }) => {
+    let verdicts: Map<Signal, Verdict>;
+    try {
+      verdicts = await runSurface(browser, await originOf(surface.app), surface);
+    } catch (error) {
+      fail("setup", (error as Error).message.slice(0, 600));
+      return;
+    }
+    for (const signal of signalsOf(surface)) {
+      const v = verdicts.get(signal) ?? { pass: false, note: "never ran" };
+      say(`${surface.id} ${signal} ${v.pass ? "PASS" : "FAIL"} ${v.note}`);
+      if (check(signal, v.pass, v.note)) evidence(`${signal} ${v.note}`);
+    }
+  });
+}
+await built.run();

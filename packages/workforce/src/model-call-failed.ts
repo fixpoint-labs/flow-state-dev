@@ -9,6 +9,7 @@
 import { handler } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** What a failed model call leaves: the reason, as a value. */
 export const failedCallSchema = z.object({ failed: z.string() });
@@ -21,7 +22,7 @@ export function callFailed(name: string): BlockDefinition<z.ZodUnknown, typeof f
     outputSchema: failedCallSchema,
     execute: (error: unknown, ctx) => {
       if (ctx.signal.aborted) throw error;
-      return { failed: error instanceof Error ? error.message : String(error) };
+      return { failed: errorText(error) };
     }
   });
 }

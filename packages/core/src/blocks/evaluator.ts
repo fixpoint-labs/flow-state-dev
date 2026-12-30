@@ -40,22 +40,25 @@ import type {
   EvaluationModel,
   EvaluatorOutput,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreQuestion
 } from "../types/evaluation";
 import type {
-  InferCapabilities,
-  InferCapabilityOwnState,
-  InferCapabilityResources,
-  InferCapabilitySequencerState,
-  InferCapabilitySessionState,
+  InferMixinFns,
+  InferMixinOwnState,
+  InferMixinResources,
+  InferMixinSequencerState,
+  InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
   UsesEntry,
-} from "../capability/types";
+} from "../mixin/types";
 import { parseModelString } from "../models/providerDetection";
-import { runEvaluation } from "../models/evaluate";
+import { runEvaluation, type EvaluationCallResult } from "../models/evaluate";
+import { assertModelTimeout, DEFAULT_MODEL_CALL_LIMIT_MS } from "../errors/model-stall";
+import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
-import { resolveCapabilities } from "./internal/resolve-capabilities";
+import { resolveMixins } from "./internal/resolve-mixins";
 
 // ---------------------------------------------------------------------------
 // Question builders
@@ -140,7 +143,7 @@ function refuse(blockName: string, message: string): never {
  * one model: a text model, an intent, a fallback array or a `selectModel`
  * function.
  */
-function checkModelConfig(blockName: string, model: unknown): void {
+export function checkModelConfig(blockName: string, model: unknown): void {
   if (typeof model === "string") {
     if (parseModelString(model).type === "intent") {
       refuse(
@@ -196,12 +199,6 @@ function checkQuestions(blockName: string, questions: unknown): asserts question
   }
 }
 
-function isPlainObject(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
 /** Refuse a state the model cannot read: anything but a string, an array or a plain object. */
 function checkState(blockName: string, state: unknown): asserts state is EvaluationInput {
   if (typeof state === "string" || Array.isArray(state) || isPlainObject(state)) return;
@@ -220,7 +217,7 @@ function checkState(blockName: string, state: unknown): asserts state is Evaluat
 async function resolveModelString(
   blockName: string,
   modelId: string,
-  ctx: BlockContext
+  ctx: Pick<BlockContext, "resolveModel">
 ): Promise<EvaluationModel> {
   const resolve = ctx.resolveModel?.resolveEvaluationModel;
   if (resolve === undefined) {
@@ -235,6 +232,37 @@ async function resolveModelString(
     refuse(blockName, `the model resolver returned a model for "${modelId}" that cannot evaluate.`);
   }
   return model;
+}
+
+/** A model as its string, or `provider/modelId` for an instance. */
+const requestedOf = (model: string | EvaluationModel): string =>
+  typeof model === "string" ? model : `${model.provider}/${model.modelId}`;
+
+/**
+ * Ask one evaluation model as `blockName`: look the model up through the app's
+ * model setup, make the one call, and report what it spent. What the evaluator
+ * block and `outsideTextCheck` both run.
+ */
+export async function callEvaluationModel(
+  blockName: string,
+  model: string | EvaluationModel,
+  call: { state: EvaluationInput; questions: EvaluatorQuestions; stepMs?: number },
+  ctx: Pick<BlockContext, "resolveModel" | "signal" | "_runtimeHooks">
+): Promise<EvaluationCallResult> {
+  const requested = requestedOf(model);
+  const result = await runEvaluation({
+    ...call,
+    model: typeof model === "string" ? await resolveModelString(blockName, model, ctx) : model,
+    signal: ctx.signal,
+    requested
+  });
+  ctx._runtimeHooks?.onGeneratorModelResult?.({
+    model: requested,
+    usage: result.usage,
+    identity: result.identity,
+    account: result.account
+  });
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -322,17 +350,17 @@ export interface EvaluatorConfig<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
@@ -354,9 +382,15 @@ export interface EvaluatorConfig<
     BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, TParentInput, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   >;
+  /**
+   * The limit on the model call ({@link EvaluatorTimeout}): a call that takes
+   * longer than `stepMs` fails with a named error. Omitted, it is 4 minutes;
+   * `false` sets none.
+   */
+  timeout?: EvaluatorTimeout | false;
   /**
    * What the model evaluates: a string, an array or a plain object. Defaults
    * to the block's input.
@@ -366,7 +400,7 @@ export interface EvaluatorConfig<
     ctx: BlockContext<
       TRequestState, TSessionState, TUserState, TOrgState,
       TResources, TSequencerState, TParentInput, TMergedTargetSchemas,
-      TCapabilities, TSelfState, TParentState, TFlowConfig
+      TMixinFns, TSelfState, TParentState, TFlowConfig
     >
   ) => EvaluationInput | Promise<EvaluationInput>;
   /** What this block requires of the flow that installs it; types `ctx.flow.config`. */
@@ -385,7 +419,7 @@ export interface EvaluatorConfig<
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
   /**
-   * Capabilities to install: resources, state and helpers. Capabilities
+   * Mixins to install: resources, state and helpers. Mixins
    * cannot supply an evaluator's model, tools or context.
    */
   uses?: TUses;
@@ -448,17 +482,17 @@ export function evaluator<
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
   TUses extends readonly UsesEntry[] = readonly [],
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
-  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferCapabilitySessionState<TUses>>,
+  TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
   TOrgState extends object = InferStateFromSchema<TOrgStateSchema>,
-  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferCapabilitySequencerState<TUses>>,
+  TSequencerState extends object = Prettify<InferStateFromSchema<TSequencerStateSchema> & InferMixinSequencerState<TUses>>,
   TParentInput = TParentInputSchema extends ZodTypeAny ? z.infer<TParentInputSchema> : unknown,
-  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferCapabilityResources<TUses>>,
+  TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
-  TCapabilities extends Record<string, Record<string, (...args: any[]) => any>> = InferCapabilities<TUses>,
+  TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
-  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferCapabilityOwnState<TUses>>,
+  TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
@@ -468,17 +502,20 @@ export function evaluator<
     TRequestStateSchema, TSessionStateSchema, TUserStateSchema, TOrgStateSchema, TSequencerStateSchema, TParentInputSchema,
     TResourceDefs, TTargetSchemas, TUses,
     TRequestState, TSessionState, TUserState, TOrgState, TSequencerState, TParentInput,
-    TResources, TMergedTargetSchemas, TCapabilities, TStateSchema, TParentStateSchema, TSelfState, TParentState,
+    TResources, TMergedTargetSchemas, TMixinFns, TStateSchema, TParentStateSchema, TSelfState, TParentState,
     TFlowConfigSchema, TFlowConfig
   >
 ): EvaluatorDefinition<TInputSchema, TInput, TQuestions> {
   const blockName = config.name;
   checkModelConfig(blockName, config.model);
+  assertModelTimeout(config.timeout, `Evaluator "${blockName}"`, ["stepMs"]);
+  const stepMs =
+    config.timeout === false ? undefined : (config.timeout?.stepMs ?? DEFAULT_MODEL_CALL_LIMIT_MS);
   if (typeof config.questions !== "function") {
     checkQuestions(blockName, config.questions);
   }
 
-  const { declaredResources, resolvedCapabilities, stateSchema } = resolveCapabilities(config, "evaluator");
+  const { declaredResources, resolvedMixins, stateSchema } = resolveMixins(config, "evaluator");
 
   // The callbacks are typed by the block's declarations; at runtime they
   // receive the block's ctx, as a handler's `execute` does.
@@ -502,33 +539,12 @@ export function evaluator<
     const state = stateFn !== undefined ? await stateFn(input, ctx) : input;
     checkState(blockName, state);
 
-    const requestedModel =
-      typeof config.model === "string"
-        ? config.model
-        : `${config.model.provider}/${config.model.modelId}`;
     ctx._runtimeHooks?.onBlockTraceCapture?.(
-      { phase: "evaluator", data: { evaluator: { model: requestedModel, questions } } },
+      { phase: "evaluator", data: { evaluator: { model: requestedOf(config.model), questions } } },
       ctx
     );
 
-    const model =
-      typeof config.model === "string"
-        ? await resolveModelString(blockName, config.model, ctx)
-        : config.model;
-
-    const result = await runEvaluation({
-      model,
-      state,
-      questions,
-      signal: ctx.signal,
-      requested: requestedModel,
-    });
-
-    ctx._runtimeHooks?.onGeneratorModelResult?.({
-      model: requestedModel,
-      usage: result.usage,
-      identity: result.identity,
-    });
+    const result = await callEvaluationModel(blockName, config.model, { state, questions, stepMs }, ctx);
 
     return { answers: result.answers } as EvaluatorOutput<TQuestions>;
   };
@@ -539,6 +555,6 @@ export function evaluator<
     execute,
     declaredResources,
     ownDeclaredResources: declaredResources,
-    resolvedCapabilities,
+    resolvedMixins,
   });
 }

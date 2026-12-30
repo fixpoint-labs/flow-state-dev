@@ -19,9 +19,9 @@ import { describe, expect, it, vi } from "vitest";
 /** Toggles for the two seams a leg breaks: the Error Reporter's intake, and the take's acknowledgement. */
 const seams = vi.hoisted(() => ({ refuseReportInUserTurn: false, failAckInUserTurn: false, reports: [] as string[] }));
 
-vi.mock("../src/conversation-board/report-owed", async (original) => {
-  const actual = await original<typeof import("../src/conversation-board/report-owed")>();
-  const { isUserTurn } = await import("../src/standing-rules/user-turn");
+vi.mock("../src/error-reporter/report-owed", async (original) => {
+  const actual = await original<typeof import("../src/error-reporter/report-owed")>();
+  const { isUserTurn } = await import("../src/standing-rules/user-turn-read");
   return {
     ...actual,
     sendTaskReport: async (...args: Parameters<typeof actual.sendTaskReport>) => {
@@ -38,14 +38,14 @@ vi.mock("../src/conversation-board/report-owed", async (original) => {
 
 vi.mock("../src/conversation-board/ledger", async (original) => {
   const actual = await original<typeof import("../src/conversation-board/ledger")>();
-  const { isUserTurn } = await import("../src/standing-rules/user-turn");
+  const { isUserTurn } = await import("../src/standing-rules/user-turn-read");
   return {
     ...actual,
     // A process that dies between the dedupe write and the acknowledgement, in
     // a user's turn: the clear of a notice's marker never lands.
-    ownConversationLedger: async (ctx: Parameters<typeof actual.ownConversationLedger>[0]) => {
-      const ref = await actual.ownConversationLedger(ctx);
-      if (ref === undefined || !seams.failAckInUserTurn || !isUserTurn(ctx)) return ref;
+    conversationLedgerAt: async (ctx: Parameters<typeof actual.conversationLedgerAt>[0], session?: string) => {
+      const ref = await actual.conversationLedgerAt(ctx, session);
+      if (ref === undefined || session !== undefined || !seams.failAckInUserTurn || !isUserTurn(ctx)) return ref;
       return new Proxy(ref, {
         get(target, key, receiver) {
           if (key !== "patchMetadata") return Reflect.get(target, key, receiver);
@@ -67,25 +67,24 @@ import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
-import { defineSessionBoard, finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
-import { ownConversationLedger } from "../src/conversation-board/ledger";
+import { finishedTasksAnswerAgain, MAX_ANSWERS_AGAIN, workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
+import { conversationLedgerAt } from "../src/conversation-board/ledger";
 import { takesNotice } from "../src/conversation-board/take-finished";
 import { TASK_RESULT_DATA_TYPE } from "../src/messages/keys";
 import { REPLY_CONCURRENCY } from "../src/conversation-board/task-settled";
-import { markUserTurnStep } from "../src/standing-rules/user-turn";
+import { SESSION_HOOK_FILLS } from "@flow-state-dev/core/internal";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
 const doorInput = z.object({ message: z.string() });
 const FINISHED = "These tasks you handed out finished while you answered";
-const PLAN = "The steps you filed for yourself have ended";
-const STEP = "You are working a step you filed for yourself";
 
-type Turn = { requestId: string; kind: "turn" | "again" | "notice" | "step"; message: string };
+type Turn = { requestId: string; kind: "turn" | "again" | "notice"; message: string };
 
 type Controls = {
-  /** What the user's turn files for `eng.tasker`, or (with `self`) for the worker itself, as a step. */
-  file: Array<{ id: string; goal: string; self?: boolean }>;
+  /** What the user's turn files for `eng.tasker`. */
+  file: Array<{ id: string; goal: string }>;
   /** Held after the filing, before the turn answers: the endings land meanwhile. */
   waitInTurn?: () => Promise<void>;
   /** Held in the nth answer again (from 1), before it answers. */
@@ -95,7 +94,7 @@ type Controls = {
 
 /** An app's own worker flow on the filing factory: a door, a turn that files and answers, and the answer-again source under test. */
 function deskFlow(installation: WorkerInstallation, controls: Controls, source: BlockDefinition<any, any> | undefined, marksUserTurn: boolean) {
-  const board = defineSessionBoard({ installation, flowKind: "desk" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "desk" });
   const turn = handler({
     name: "desk-turn",
     inputSchema: doorInput,
@@ -105,11 +104,7 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       const ctx = rawCtx as unknown as BlockContext;
       const requestId = ctx.request.identity.id;
       const message = input.message;
-      if (message.startsWith(STEP)) {
-        controls.turns.push({ requestId, kind: "step", message });
-        return "step done";
-      }
-      if (message.startsWith(FINISHED) || message.startsWith(PLAN) || message.startsWith("again:")) {
+      if (message.startsWith(FINISHED) || message.startsWith("again:")) {
         controls.turns.push({ requestId, kind: "again", message });
         const n = controls.turns.filter((t) => t.kind === "again" && t.requestId === requestId).length;
         await controls.inAnswerAgain?.(n);
@@ -121,14 +116,15 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
       }
       controls.turns.push({ requestId, kind: "turn", message });
       const ref = await board.board.turnResolver(ctx as never);
-      const worker = String((ctx.session.state as Record<string, unknown>).workerId);
-      for (const task of controls.file) await ref!.createTask({ id: task.id, goal: task.goal, assignee: task.self === true ? worker : "eng.tasker" });
+      for (const task of controls.file) await ref!.createTask({ id: task.id, goal: task.goal, assignee: "eng.tasker" });
       await controls.waitInTurn?.();
       return "filed";
     }
   });
-  const planned = board.planned(turn, source);
-  const door = marksUserTurn ? sequencer({ name: "desk-user-turn", inputSchema: doorInput }).tap(markUserTurnStep).step(planned) : planned;
+  const planned = source === undefined ? turn : board.planned(turn, source);
+  // Workforce's own fill marks the `respond` door; the control drops it from the session, as the goal's control does.
+  const session = installation.session(board.sessionStateShape);
+  const fills = marksUserTurn ? session[SESSION_HOOK_FILLS] : session[SESSION_HOOK_FILLS].filter((fill) => fill.block.name !== "workforce-mark-user-turn");
   const resolveWorker = handler({
     name: "desk-resolve-worker",
     inputSchema: z.unknown(),
@@ -139,20 +135,20 @@ function deskFlow(installation: WorkerInstallation, controls: Controls, source: 
   return defineFlow({
     kind: "desk",
     configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
+    session: { ...session, [SESSION_HOOK_FILLS]: fills, serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: {
         inputSchema: doorInput.strict(),
-        block: door,
+        block: planned,
         userMessage: (input: { message: string }) => input.message,
         // The user's door holds the reply line, as the agent flow's does, so a queued notice waits for the reply.
         concurrency: REPLY_CONCURRENCY
       },
       ...board.actions
     },
-    internal: { actions: board.entries(planned) }
+    internal: { actions: board.entries({ onMessageReceived: planned, onTaskSettled: planned, steerTurn: planned }) }
   } as never);
 }
 
@@ -265,10 +261,10 @@ describe("a user's turn hears a task that finished while it answered (FIX-2159)"
       outputSchema: z.object({ message: z.string().optional() }),
       execute: async (_input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const ref = await ownConversationLedger(ctx);
+        const ref = await conversationLedgerAt(ctx);
         const row = ref === undefined ? undefined : await readCommittedTask(ref, "t-1");
         const said = (ctx.request.state as Record<string, unknown> | undefined)?.readOnlySaid === true;
-        if (said || row === undefined || row.status !== "completed") return {};
+        if (said || row === undefined || row.status !== "done") return {};
         await ctx.request.patchState({ readOnlySaid: true } as never);
         return { message: `again: t-1 finished: ${String(row.output)}` };
       }
@@ -390,7 +386,7 @@ describe("the take keeps the queued handling's guarantees (D1)", () => {
 });
 
 describe("one answer-again step, under one cap", () => {
-  it(`answers again at most ${MAX_ANSWERS_AGAIN} times in a request, the plan's answer counted, then the request ends`, async () => {
+  it(`answers again at most ${MAX_ANSWERS_AGAIN} times in a request, then the request ends`, async () => {
     const handed: unknown[] = [];
     const always = handler({
       name: "always-asks",
@@ -404,16 +400,11 @@ describe("one answer-again step, under one cap", () => {
     const h = host({ source: always });
     try {
       const session = await deskSession(h);
-      // A step the worker files for itself: the plan's source has its answer too.
-      h.controls.file = [{ id: "s-1", goal: "Outline it", self: true }];
       const respond = await h.sendMessage(session);
       const again = h.controls.turns.filter((turn) => turn.kind === "again");
       expect(again).toHaveLength(MAX_ANSWERS_AGAIN);
       expect(again.every((turn) => turn.requestId === respond)).toBe(true);
-      // The first answer covers both sources: the plan's steps and the app's message.
-      expect(again[0]!.message).toContain(PLAN);
-      expect(again[0]!.message).toContain("again: one more thing");
-      expect(again.slice(1).map((turn) => turn.message)).toEqual(["again: one more thing", "again: one more thing"]);
+      expect(again.map((turn) => turn.message)).toEqual(["again: one more thing", "again: one more thing", "again: one more thing"]);
       // The source is handed the worker's last answer each time, and runs no more once the cap is reached.
       expect(handed).toEqual(["filed", "answered again (1)", "answered again (2)"]);
       const request = (await h.requestsOf(session)).find((r) => r.id === respond)!;
@@ -495,10 +486,9 @@ describe("the agent flow's `answerAgain: true`", () => {
   });
 });
 
-// The take hands over only what the queued handling would deliver to the turn. A retry runs the
-// board again, a waited-on row resumes the request that waits, and a routed result goes to the
-// flow's own handling: taken here, each would be said as a line and acknowledged, and its own
-// path would never run.
+// The take hands over only what the queued handling would deliver to the turn. A waited-on row
+// resumes the request that waits, and a routed result goes to the flow's own handling: taken here,
+// each would be said as a line and acknowledged, and its own path would never run.
 describe("what the take leaves to its own path", () => {
   const notice = { boardId: "b", taskId: "t-1", attempt: 1 } as const;
 
@@ -508,9 +498,8 @@ describe("what the take leaves to its own path", () => {
     }
   });
 
-  it("leaves a retry, a waited-on row's ending, and a routed result", () => {
+  it("leaves a waited-on row's ending and a routed result", () => {
     expect(takesNotice({ ...notice, ending: "errored" }, "conversation")).toBe(false);
-    expect(takesNotice({ ...notice, ending: "retried" }, undefined)).toBe(false);
     // A waited-on row: the request parked on its ending resumes with it.
     const waitedOn = true as const;
     expect(takesNotice({ ...notice, ending: "completed", waitedOn }, undefined)).toBe(false);

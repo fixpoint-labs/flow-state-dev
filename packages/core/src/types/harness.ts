@@ -29,6 +29,9 @@
  * - {@link HarnessBlock} — the conformance alias.
  * - {@link HarnessResolver} and {@link HarnessSessionHook} — the signatures a
  *   host feeds per-run configuration through.
+ * - {@link HarnessAccess} — how far one run reaches, `"read-only"`,
+ *   `"contained"` or `"full"`, fed per run and held by a harness that lists
+ *   the level in `enforcesAccess`.
  * - {@link HarnessFailureKind} / {@link harnessFailureKind} — the neutral
  *   classification a harness puts on the error it fails with.
  * - {@link HarnessUsageWindow} / {@link harnessUsageWindowSchema},
@@ -36,10 +39,12 @@
  *   {@link HarnessUsageReport} and {@link HarnessUsageHook} — a
  *   subscription's usage windows as a vendor reports them, and the on-demand
  *   read a host registers per harness.
- * - {@link HarnessReadiness} and {@link HarnessReadinessCheck} — whether a
- *   harness can run on this machine, and the check a host registers per harness.
+ * - {@link HarnessReadiness}, {@link HarnessCredential} and
+ *   {@link HarnessReadinessCheck} — whether a harness can run on this machine
+ *   and what it signs in with, and the check a host registers per harness.
  * - {@link HarnessModelInfo} and {@link HarnessModelList} — the models a
- *   harness offers, as each package's model-list function answers.
+ *   harness offers, as each package's model-list function answers;
+ *   {@link HarnessModel} / {@link harnessModelSchema}, one model as a run takes it.
  * - {@link HarnessRunSpend}, {@link HarnessBilling} and
  *   {@link reportHarnessSpend} — what one run spent, reported into the
  *   running request as the run goes and when it ends.
@@ -59,6 +64,8 @@
 import { z } from "zod";
 import type { BlockContext, BlockDefinition, InternalBlockContext } from "./block";
 import type { AnyResourceRef } from "./resource";
+import type { ModelUsageEntry } from "./flow";
+import { findModelEntry, modelPricingEstimator } from "../adapters/model-lookup";
 import { REQUEST_SPEND_SEAM } from "./request-end";
 import type { FileContent } from "../items/content";
 import { attachmentReferenceSchema, type AttachmentAccepts } from "../attachments";
@@ -79,7 +86,9 @@ export type HarnessSource = string;
  * A fire-and-forget door only ever reports `"dispatched"`; a harness that
  * observes its run reaches `"completed"` or `"errored"`.
  */
-export type HarnessRunStatus = "dispatched" | "running" | "completed" | "errored";
+export type HarnessRunStatus = z.infer<typeof harnessRunStatusSchema>;
+/** Runtime validator for {@link HarnessRunStatus}. */
+const harnessRunStatusSchema = z.enum(["dispatched", "running", "completed", "errored"]);
 
 /**
  * How a run ended, in framework vocabulary — `null` until known.
@@ -88,7 +97,9 @@ export type HarnessRunStatus = "dispatched" | "running" | "completed" | "errored
  * budget, time), or it failed. A vendor's own richer reason stays on the
  * vendor's extension, so no framework code ever branches on a vendor string.
  */
-export type HarnessRunOutcome = "finished" | "stopped-at-limit" | "failed";
+export type HarnessRunOutcome = z.infer<typeof harnessRunOutcomeSchema>;
+/** Runtime validator for {@link HarnessRunOutcome}. */
+const harnessRunOutcomeSchema = z.enum(["finished", "stopped-at-limit", "failed"]);
 
 /** Token usage a harness reported, or `null` when it reported none. */
 export interface HarnessRunUsage {
@@ -103,12 +114,25 @@ export interface HarnessRunUsage {
  * because the harness reports no cost at all. Carried so a report can never
  * show a precision the harness never gave.
  */
-export type HarnessCostBasis = "reported" | "estimated";
+export type HarnessCostBasis = z.infer<typeof harnessCostBasisSchema>;
+/** Runtime validator for {@link HarnessCostBasis}. */
+const harnessCostBasisSchema = z.enum(["reported", "estimated"]);
 
 /** What a run cost, and where the number came from. */
 export interface HarnessRunCost {
   usd: number;
   basis: HarnessCostBasis;
+}
+
+/**
+ * Price a run's token usage from core's model table, or `null`: absent, never
+ * zero, when there is no usage, no model, or no priced row for the model (the
+ * estimator alone would answer `0` there). The basis is always `"estimated"`.
+ */
+export function estimateHarnessCost(usage: ModelUsageEntry | null, model: string | undefined): HarnessRunCost | null {
+  if (usage === null || model === undefined || model === "") return null;
+  if (findModelEntry(model)?.pricing === undefined) return null;
+  return { usd: modelPricingEstimator().estimate(usage, model), basis: "estimated" };
 }
 
 /** What a caller hands a harness for one run. */
@@ -164,7 +188,7 @@ export interface HarnessRunEnvelope {
 /** Runtime validator for {@link HarnessRunEnvelope}. */
 export const harnessRunEnvelopeSchema = z.object({
   source: z.string(),
-  status: z.enum(["dispatched", "running", "completed", "errored"]),
+  status: harnessRunStatusSchema,
   sessionId: z.string().nullable(),
   url: z.string().nullable(),
   dispatchedAt: z.number(),
@@ -188,7 +212,6 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
   cost: HarnessRunCost | null;
 }
 
-// BP-030.
 /**
  * Runtime validator for {@link HarnessRunHandle}.
  *
@@ -199,14 +222,14 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
  * a vendor added beside it.
  */
 export const harnessRunHandleSchema = harnessRunEnvelopeSchema.extend({
-  outcome: z.enum(["finished", "stopped-at-limit", "failed"]).nullable().default(null),
+  outcome: harnessRunOutcomeSchema.nullable().default(null),
   finalMessage: z.string().nullable().default(null),
   usage: z
     .object({ inputTokens: z.number(), outputTokens: z.number() })
     .nullable()
     .default(null),
   cost: z
-    .object({ usd: z.number(), basis: z.enum(["reported", "estimated"]) })
+    .object({ usd: z.number(), basis: harnessCostBasisSchema })
     .nullable()
     .default(null),
 });
@@ -246,6 +269,15 @@ export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRun
    * returns, as `stopsOnAbort` is.
    */
   readonly accepts?: AttachmentAccepts;
+  // FIX-2900, FIX-2997.
+  /**
+   * The {@link HarnessAccess} levels this harness holds with its vendor's own
+   * limit, never the prompt, when its run is fed one (through
+   * {@link HarnessFeeds}'s `access`). A host reads it before the run and runs
+   * no harness under a level it doesn't list (`includes(level)`). Absent means
+   * none. Stamped on the block the factory returns, as `stopsOnAbort` is.
+   */
+  readonly enforcesAccess?: readonly HarnessAccess[];
 };
 
 /**
@@ -265,7 +297,7 @@ export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRun
  *
  * - **session state**, present or absent depending on whether the harness runs
  *   detached;
- * - **targets** and **capability namespaces**, both derived from the harness
+ * - **targets** and **mixin namespaces**, both derived from the harness
  *   block's `uses`.
  *
  * Everything else takes its default, so scope state reads `unknown` and has to
@@ -295,7 +327,7 @@ export type HarnessCallbackContext = BlockContext<
  *
  * The working directory a run writes in, and the session it resumes, arrive
  * this way rather than on {@link HarnessRunInput} — the input schema is
- * model-facing through a block's capability tool preset, so a field there is a
+ * model-facing through a block's mixin tool preset, so a field there is a
  * field a model could set. A resolver's answer is trusted.
  *
  * **It is handed the context and NOTHING ELSE, and that is the guarantee rather
@@ -323,6 +355,70 @@ export type HarnessCallbackContext = BlockContext<
  * cast is the honest spelling of that split rather than a hole in it.
  */
 export type HarnessResolver<T> = (ctx: HarnessCallbackContext) => T | Promise<T>;
+
+// FIX-2900, FIX-2997.
+/**
+ * How far one run reaches, as its place sets it and a host may narrow it:
+ *
+ * - `"read-only"`: read the working folder and nothing else. No file write,
+ *   no command that changes anything, no network.
+ * - `"contained"`: read and write inside the working folder, through the file
+ *   tool and the shell alike, and write nothing outside it. Not a secrets
+ *   boundary: what the run can read is the vendor's to say.
+ * - `"full"`: wherever the harness's process can reach.
+ *
+ * A harness lists the levels it holds with its vendor's own limit in
+ * `enforcesAccess`, and is fed one level or nothing; nothing is its own
+ * options, unchanged. Compose a run's level with {@link narrowestAccess}.
+ *
+ * Fed through {@link HarnessFeeds}'s `access`, never on {@link HarnessRunInput}:
+ * a model could set a field there.
+ */
+export type HarnessAccess = z.infer<typeof harnessAccessSchema>;
+/** Runtime validator for {@link HarnessAccess}. */
+const harnessAccessSchema = z.enum(["read-only", "contained", "full"]);
+
+// FIX-2997.
+/** Every {@link HarnessAccess} level, narrowest first. */
+export const HARNESS_ACCESS_LEVELS: readonly HarnessAccess[] = ["read-only", "contained", "full"];
+
+// FIX-2997.
+/**
+ * The level a run is fed: the place's level, narrowed by each request beside it
+ * (a harness value's own level, a turn's). The narrowest wins, `read-only`
+ * below `contained` below `full`. A request only narrows: a request for `"full"`
+ * narrows nothing, so only the place names `full`. Unset inputs are ignored,
+ * and with nothing set the answer is `undefined`: feed the harness nothing,
+ * and it runs its own options.
+ *
+ * @param place The level the run's place sets, if any.
+ * @param asks Narrower requests; `undefined` and `"full"` change nothing.
+ */
+export function narrowestAccess(
+  place: HarnessAccess | null | undefined,
+  ...asks: ReadonlyArray<HarnessAccess | null | undefined>
+): HarnessAccess | undefined {
+  let level: HarnessAccess | undefined = place ?? undefined;
+  for (const ask of asks) {
+    if (ask == null || ask === "full") continue;
+    if (level === undefined || HARNESS_ACCESS_LEVELS.indexOf(ask) < HARNESS_ACCESS_LEVELS.indexOf(level)) level = ask;
+  }
+  return level;
+}
+
+/**
+ * The `access` option a harness value hands its block, as a spread: the fed
+ * resolver narrowed to at most the value's `own` level ({@link narrowestAccess},
+ * which never widens), or the fed resolver as it came when there is no `own`,
+ * or nothing when neither is set.
+ */
+export function ownLevelAccess(
+  fed: HarnessResolver<HarnessAccess | undefined> | undefined,
+  own: HarnessAccess | undefined,
+): { access?: HarnessResolver<HarnessAccess | undefined> } {
+  if (own !== undefined) return { access: async (ctx) => narrowestAccess(await fed?.(ctx), own) };
+  return fed === undefined ? {} : { access: fed };
+}
 
 /**
  * Called by a harness the moment its vendor names a session, so the host can
@@ -423,7 +519,9 @@ export interface HarnessUsageWindow {
 }
 
 /** How close a {@link HarnessUsageWindow} is to its limit. */
-export type HarnessUsageLevel = "ok" | "warning" | "reached";
+export type HarnessUsageLevel = z.infer<typeof harnessUsageLevelSchema>;
+/** Runtime validator for {@link HarnessUsageLevel}. */
+const harnessUsageLevelSchema = z.enum(["ok", "warning", "reached"]);
 
 /** Runtime validator for {@link HarnessUsageWindow}. `level` defaults to `null`, so a window stored before it existed still parses. */
 export const harnessUsageWindowSchema = z.object({
@@ -431,7 +529,7 @@ export const harnessUsageWindowSchema = z.object({
   label: z.string().nullable().default(null),
   minutes: z.number().nullable().default(null),
   usedPercent: z.number().finite().min(0).max(100).nullable(),
-  level: z.enum(["ok", "warning", "reached"]).nullable().default(null),
+  level: harnessUsageLevelSchema.nullable().default(null),
   resetsAt: z.number().nullable().default(null),
 });
 
@@ -474,10 +572,21 @@ export type HarnessUsageReader = (options?: { signal?: AbortSignal }) => Promise
  * `unanswered` is set when the check got no answer (it timed out, was stopped,
  * or could not start), so nothing is known either way; such a row usually has
  * no remedy, since there is nothing to fix yet.
+ *
+ * `ready: true` carries `credential`, what a run will sign in with, when the
+ * harness can tell, and for a login `account`, who is signed in (an email or
+ * a plan name) when the harness reports it. Neither is ever a key or token
+ * value. Absent means unknown, not "none".
  */
 export type HarnessReadiness =
-  | { ready: true }
+  | { ready: true; credential?: HarnessCredential; account?: string }
   | { ready: false; reason: string; remedy?: string; unanswered?: true };
+
+/**
+ * What a harness run signs in with: `login`, a person's sign-in to the
+ * vendor (a subscription or account login), or `api-key`, a key it was given.
+ */
+export type HarnessCredential = "login" | "api-key";
 
 /**
  * Check, with no run, whether a harness can run on this machine: its SDK, its
@@ -502,6 +611,36 @@ export interface HarnessModelInfo {
    */
   isDefault: boolean;
 }
+
+// FIX-2878.
+/**
+ * A model as a harness takes it: an id, or an id with the settings it runs at
+ * (Cursor runs one model at several variants, each a set of `params`). Two
+ * values with the same id and other params are different models.
+ */
+export type HarnessModel = string | { readonly id: string; readonly params?: Readonly<Record<string, unknown>> };
+
+/**
+ * The id of a {@link HarnessModel}, for a harness whose models take no params
+ * (a selection's params are another harness's notion); `undefined` for none.
+ */
+export function harnessModelId(model: HarnessModel | null | undefined): string | undefined {
+  if (model === null || model === undefined) return undefined;
+  return typeof model === "string" ? model : model.id;
+}
+
+/** A {@link HarnessModel} as a user reads it: its id, then its params (`grok-5 (effort high)`). */
+export function harnessModelLabel(model: HarnessModel): string {
+  if (typeof model === "string") return model;
+  const params = Object.entries(model.params ?? {});
+  return params.length === 0 ? model.id : `${model.id} (${params.map(([name, value]) => `${name} ${String(value)}`).join(", ")})`;
+}
+
+/** What a {@link HarnessModel} is checked against wherever one is stored. */
+export const harnessModelSchema: z.ZodType<HarnessModel, z.ZodTypeDef, unknown> = z.union([
+  z.string(),
+  z.object({ id: z.string(), params: z.record(z.string(), z.unknown()).optional() }),
+]);
 
 /**
  * What a harness's model-list function found (`listClaudeCodeModels`,
@@ -573,7 +712,7 @@ export interface HarnessRunSpend {
   runId?: string;
   /** The harness, by the name a usage record is kept under (`claude-code`, `codex`, `cursor`). */
   harness: string;
-  // FIX-2288; BP-030.
+  // FIX-2288.
   /**
    * The model the run uses, as the harness knows it: the one its
    * vendor named, else the one the run was started with. `null` when neither
@@ -589,6 +728,9 @@ export interface HarnessRunSpend {
   costUsd: number | null;
   /** How the run was paid for, or `null` when the harness can't tell. */
   billing: HarnessBilling | null;
+  // FIX-3430.
+  /** The last four characters of the key the run used, or `null` (or absent) when it used a sign-in or the harness can't tell. Never more of it. */
+  key?: string | null;
 }
 
 // FIX-2145; FIX-2288.
@@ -641,12 +783,15 @@ export type HarnessSteerHook = (steer: HarnessSteer | null, ctx: HarnessCallback
 // FIX-2290.
 /**
  * One thing a run did, as a {@link HarnessActivityHook} is handed it:
- * a completed assistant message, or a tool call it started, in the
- * shapes a harness's translator already produces. Reasoning is never one.
+ * a completed assistant message, a tool call it started, or a whole block of
+ * reasoning (`thinking`), in the shapes a harness's translator already
+ * produces. Thinking carries no text: a host says only that the run is
+ * thinking, never what the model reasoned.
  */
 export type HarnessActivity =
   | { kind: "message"; text: string }
-  | { kind: "tool"; name: string; /** The call's arguments, as the JSON text the vendor sent. */ arguments: string };
+  | { kind: "tool"; name: string; /** The call's arguments, as the JSON text the vendor sent. */ arguments: string }
+  | { kind: "thinking" };
 
 /**
  * Called by a harness with each {@link HarnessActivity} of its run, so the host
@@ -737,12 +882,33 @@ export interface HarnessFeeds {
    * sandbox's writable paths). Its real path once `cwd` has provisioned it.
    */
   readonly worktree: HarnessResolver<string>;
+  // FIX-2878.
   /**
-   * The model this run uses, or `undefined` for the harness's own default.
-   * Filled by the session runner (the session's pick); a task run leaves it
-   * unset.
+   * The git directories outside the working directory that git writes when
+   * the run commits, fetches or pushes there: a worktree checkout's own git
+   * dir, its repository's objects, the run's branch folder and one remote's
+   * tracking refs; never its config, hooks or other branches. For a sandbox
+   * that names what a run may write; empty, or absent, when there are none to
+   * add. Filled by the task runner, its talk turn, and the session runner when
+   * its workspace names them.
    */
-  readonly model?: HarnessResolver<string | undefined>;
+  readonly gitDirs?: HarnessResolver<readonly string[]>;
+  /**
+   * The model this run uses, or `undefined` for the harness's own options.
+   * Filled by the session runner (the session's pick) and by the task runner
+   * (the model the task's first claim froze). A harness hands it to its
+   * vendor in place of its own `model` option.
+   */
+  readonly model?: HarnessResolver<HarnessModel | undefined>;
+  // FIX-2900, FIX-2997.
+  /**
+   * How far this run reaches ({@link HarnessAccess}), or `undefined` for the
+   * harness's own options, unchanged. A harness reads it once per run, a
+   * resumed one included, and sets its vendor's limit for the level it is
+   * handed. Filled by a runner from {@link narrowestAccess} over the place's
+   * level and its own asks; absent is `undefined`.
+   */
+  readonly access?: HarnessResolver<HarnessAccess | undefined>;
   /**
    * Called by a harness whose run can take a line into its turn in flight,
    * with the steer that does it, and with `null` once it can't. Both runners
@@ -788,8 +954,29 @@ export interface Harness {
   readonly pass: readonly string[];
   /** How much of its subscription the machine has used, when the harness reports it. */
   readonly usage?: HarnessUsageReader;
+  // FIX-2878.
+  /**
+   * The model a run of it uses when it is fed none: what a task that names no
+   * model freezes at its first claim, so a later change to it never reaches a
+   * task already claimed. Absent: the harness's own options pick, and a task
+   * freezes no model.
+   */
+  readonly defaultModel?: HarnessModel;
   /** The models it offers, when it can list them. */
   readonly models?: (options?: { signal?: AbortSignal }) => Promise<HarnessModelList>;
+  // FIX-2997.
+  /**
+   * The value's own level ({@link HarnessAccess}): every run of it is narrowed
+   * to at most this, whatever its place sets. A runner composes it with
+   * {@link narrowestAccess}; it never widens a place. Absent: no narrowing.
+   */
+  readonly access?: HarnessAccess;
+  // FIX-3452.
+  /**
+   * Nothing can check what a run of it reads from outside by itself (the web, MCP tools, `gh`)
+   * for attempts to misuse it, so a runner tells it so at the start of its task. Absent: it isn't told.
+   */
+  readonly readsUnchecked?: true;
 }
 
 const harnessFunction = (message: string) =>
@@ -804,6 +991,9 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     readiness: harnessFunction("a harness's `readiness` checks whether this machine can run it"),
     pass: z.array(z.string()).readonly(),
     usage: harnessFunction("a harness's `usage` reads its subscription usage").optional(),
+    defaultModel: harnessModelSchema.optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
+    access: harnessAccessSchema.optional(),
+    readsUnchecked: z.literal(true).optional(),
   })
   .passthrough() as never;

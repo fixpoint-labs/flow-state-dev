@@ -3,16 +3,15 @@
  * refuses. A pure function, so the rules are tested without starting anything;
  * `run.mjs` prints `error` and exits with `exitCode` when one is set.
  */
+import { isLoopbackHost, plainHttpRefusal } from "@flow-state-dev/node/sign-in";
 import { APPS } from "./apps.mjs";
-
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
 
 /**
  * @param {"dev"|"serve"} mode
  * @param {Record<string, string|undefined>} env
  * @returns {{ error: string, exitCode: number } | {
  *   error?: undefined, port: number, host: string, apps: import("./apps.mjs").HostedApp[],
- *   credentials?: { username: string, password: string }, secret?: string
+ *   credentials?: { username: string, password: string }, secret?: string, appEnv: Record<string, string>
  * }}
  */
 export function resolveSettings(mode, env) {
@@ -29,7 +28,7 @@ export function resolveSettings(mode, env) {
     return { error: `PORT must be an integer from 1 to 65535, got "${portText}".`, exitCode: 2 };
   }
   const host = env.HOST ?? (mode === "serve" ? "0.0.0.0" : "127.0.0.1");
-  const loopback = LOOPBACK.has(host);
+  const loopback = isLoopbackHost(host);
 
   const username = env.SUPER_APP_USERNAME || undefined;
   const password = env.SUPER_APP_PASSWORD || undefined;
@@ -45,20 +44,21 @@ export function resolveSettings(mode, env) {
     };
   }
   // Off loopback the password and the session cookie cross a network: only over HTTPS, unless the operator says otherwise.
-  if (!loopback && env.SUPER_APP_SECURE_COOKIE !== "1" && env.SUPER_APP_ALLOW_HTTP !== "1") {
-    return {
-      error:
-        `Refusing to serve on ${host} over plain HTTP: the password and session cookie would cross the network unencrypted.\n` +
-        "Put HTTPS in front and set SUPER_APP_SECURE_COOKIE=1, or set SUPER_APP_ALLOW_HTTP=1 on a network you trust.",
-      exitCode: 3,
-    };
-  }
+  const refusal = plainHttpRefusal(host, {
+    secureCookie: env.SUPER_APP_SECURE_COOKIE === "1",
+    allowHttp: env.SUPER_APP_ALLOW_HTTP === "1",
+    names: { secureCookie: "SUPER_APP_SECURE_COOKIE", allowHttp: "SUPER_APP_ALLOW_HTTP" },
+  });
+  if (refusal !== undefined) return { error: refusal, exitCode: 3 };
 
   return {
     port,
     host,
     apps,
     ...(username === undefined ? {} : { credentials: { username, password } }),
+    // Workstation opens its DevTool's debug reads where only this machine reaches it. Behind the sign-in others do, on a
+    // loopback address it can't tell from its own, so it is told; the super app's DevTool page is there for everyone.
+    appEnv: username === undefined ? {} : { WORKSTATION_DEVTOOL: "false" },
     ...(env.SUPER_APP_SECRET ? { secret: env.SUPER_APP_SECRET } : {}),
   };
 }

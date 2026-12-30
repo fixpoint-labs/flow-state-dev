@@ -39,6 +39,7 @@ import { createWorkerInstallation } from "../src/workers/installation";
 import { workerConfigOf } from "../src/workers/verified-worker";
 import { hearsMessages } from "./conversation-board-harness";
 import { workerMessagesResources } from "../src/messages/message-log";
+import { storedBoardEntries } from "./board-rows";
 
 type ModelMessage = { role: string; content: unknown };
 
@@ -102,7 +103,7 @@ function scriptedRoute() {
 
 /**
  * An app's own delegate flow, as the coordinators page shows it: the worker is
- * loaded in `request.onStarted`, and the door is a generator that answers
+ * loaded in `request.hooks.requestStarted`, and the door is a generator that answers
  * with the worker's own instructions (`workerConfigOf`) over its session's
  * history, taking routed tasks on `work`. Each worker's body names it, so a
  * turn that missed its instructions is graded as `unknown`.
@@ -132,7 +133,7 @@ function researchFlow(installation: ReturnType<typeof createWorkerInstallation>)
     session: installation.session(),
     resources: { ...installation.resources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, "research") },
-    request: { onStarted: loadWorker },
+    request: { hooks: { requestStarted: [loadWorker] } },
     actions: { respond: { block: door, userMessage: (turn: { message: string }) => turn.message } },
     task: { actions: { [WORKER_TASK_ENTRY]: workerTaskEntry({ name: "research-task", turn: door }) } }
   });
@@ -253,8 +254,8 @@ async function openDesk(routing: "best-fit" | "round-robin", options: DeskOption
 
   /** The conversation's post rows, read from the store. */
   const postRows = async (): Promise<any[]> =>
-    Object.values(await runtime.stores.resourceState.getByPrefix("user", "alice:~org:acme", "tasks/"))
-      .map((value) => value.state as any)
+    (await storedBoardEntries(runtime.stores, "alice", "acme", "tasks/"))
+      .map((entry) => entry.state as any)
       .filter((row) => typeof row?.sealed?.messageRequestId === "string");
 
   /** The session each delegate worked its post in, from the conversation's post rows. */
@@ -335,7 +336,7 @@ describe("a follow-up keeps its conversation's context", () => {
     const first = "My laptop won't join the office wifi. [route:devices]";
     const answered = await desk.post(first, 1);
     expect(answered.agentName).toBe("devices");
-    expect((await desk.postRows()).map((row) => [row.assignee, row.status])).toEqual([["devices", "completed"]]);
+    expect((await desk.postRows()).map((row) => [row.assignee, row.status])).toEqual([["devices", "done"]]);
     expect(await desk.requests()).toContainEqual(["onTaskSettled", "in_progress", true]);
 
     // Routed while that request is still open. Its answer is released once the follow-up has been routed.

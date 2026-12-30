@@ -13,13 +13,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.7",
+    "@ai-sdk/openai": "^4.0.142",
     "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/core": "workspace:*",
-    "@flow-state-dev/react": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
     "@flow-state-dev/next": "workspace:*",
-    "ai": "^7.0.133",
+    "@flow-state-dev/react": "workspace:*",
+    "ai": "^7.1.16",
     "clsx": "^2.1.1",
     "lucide-react": "^0.575.0",
     "next": "^16.1.6",

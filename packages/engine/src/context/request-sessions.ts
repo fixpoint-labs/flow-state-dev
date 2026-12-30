@@ -317,6 +317,8 @@ export function createRequestSessions(inputs: RequestSessionsInputs): RequestSes
     return perSession
       .flat()
       .filter((request) => actions === undefined || actions.has(request.actionName))
+      // An old build's request, stored with no source: no route runs it again, and it is no turn here.
+      .filter((request) => request.source != null)
       .sort((a, b) => b.startedAtMs - a.startedAtMs)
       .map(turnOf);
   }
@@ -448,7 +450,8 @@ export function createRequestSessions(inputs: RequestSessionsInputs): RequestSes
           ...(typeof record.title === "string" && record.title.length > 0 ? { title: record.title } : {}),
           createdAt: record.createdAt,
           updatedAt: record.updatedAt,
-          state: stateOf(record, "visible")
+          state: stateOf(record, "visible"),
+          ...(record.metadata !== undefined ? { metadata: record.metadata } : {})
         });
       }
       return { sessions: answered, more: stored.length > limit };

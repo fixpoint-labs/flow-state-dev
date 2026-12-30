@@ -9,20 +9,19 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import type { HarnessBlock, HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import { z } from "zod";
 import { agentWorkerTurn, type AgentWorkerFlowOptions } from "../agent-worker-flow";
-import type { ProjectMcpToolsResolver, RelayedMcpServer } from "../projects/project-mcp-tools";
-import { MCP_CREDENTIALS_RESOURCE } from "../projects/mcp-credentials";
+import { MCP_CREDENTIALS_RESOURCE, defineMcpCredentialsCollection, type ProjectMcpToolsResolver, type RelayedMcpServer } from "@flow-state-dev/projects";
 import { readStandingRules } from "../standing-rules/rules-record";
 import { renderRules } from "../standing-rules/rules-list";
 import { STANDING_RULES_ACTION, standingRulesAction } from "../standing-rules/rules-action";
-import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../projects/work-project";
-import { markUserTurnStep } from "../standing-rules/user-turn";
+import { defineSetWorkProjectBlock, setWorkProjectInputSchema } from "../project-work/work-project";
 import { turnConfigOf } from "../workers/verified-worker";
 import type { WorkerInstallation } from "../workers/installation";
 import { workerMessagesResources } from "../messages/message-log";
-import { PROJECT_STATE_KEY, SET_WORK_PROJECT_ACTION } from "../workers/keys";
-import { defineMcpCredentialsCollection } from "../projects/mcp-credentials";
+import {
+  SET_WORK_PROJECT_ACTION,
+  WORK_PROJECT_STATE_KEY
+} from "../workers/keys";
 import { conversationLedgerAt, conversationLedgerResources } from "../conversation-board/ledger";
-import { reportOwedKey } from "../conversation-board/report-owed";
 import { ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_ENTRY } from "./keys";
 import { defineErrorHistoryCollection, ERROR_HISTORY_RESOURCE, historyRecords, historyRequestSchema } from "./history-view";
 import { redact, secretsFromEnv } from "./redact";
@@ -35,6 +34,7 @@ import {
   occurrenceSchema,
   readHistory,
   readReport,
+  reportDraftSchema,
   reportsOf,
   sourceInWords,
   statusInWords,
@@ -222,6 +222,9 @@ function reportUpdater(reporter: ErrorReporter) {
   return (...[reports, id, change]: Parameters<typeof updateStoredReport>) => updateStoredReport(reports, id, change, { log: (m) => reporter.log(m) });
 }
 
+/** An approved draft, with the operator's answer: what `approve` takes and passes on to the filing prompt. */
+const approvedDraftSchema = z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough();
+
 /** A line the reporter writes in its conversation: the words anyone may read, and the operator's own. */
 const lineInputSchema = z.object({ text: z.string(), forOperator: z.string().optional() });
 
@@ -284,7 +287,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   const updateReport = reportUpdater(reporter);
 
   /**
-   * `ctx` as the tracker's project's run: its session reads as one linked to
+   * `ctx` as the tracker's project's run: its session reads as one working in
    * the Lab's tracker project, so the project's MCP servers are the ones the
    * run gets. The project is the Lab's configuration, never a caller's.
    */
@@ -292,7 +295,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
     const project = reporter.tracker?.project;
     if (project === undefined) return ctx;
     const session = Object.create(ctx.session) as Record<string, unknown>;
-    Object.defineProperty(session, "state", { value: { ...(ctx.session.state as object), [PROJECT_STATE_KEY]: project } });
+    Object.defineProperty(session, "state", { value: { ...(ctx.session.state as object), [WORK_PROJECT_STATE_KEY]: project } });
     const view = Object.create(ctx) as Record<string, unknown>;
     Object.defineProperty(view, "session", { value: session });
     return view as unknown as HarnessCallbackContext;
@@ -483,7 +486,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   /** The preview: an ordinary form in Inbox. Skipped for an error kind the Lab files without asking. */
   const preview = handler({
     name: "error-reporter-preview",
-    inputSchema: z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) }),
+    inputSchema: reportDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (draft, ctx): Promise<PreviewAnswer & { title: string; body: string }> => {
       const id = reportIdOf(ctx);
@@ -541,7 +544,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
    */
   const approve = handler({
     name: "error-reporter-approve",
-    inputSchema: z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough(),
+    inputSchema: approvedDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (draft, ctx) => {
       const id = reportIdOf(ctx);
@@ -564,7 +567,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
   /** The prompt that files it, with the operator's answer folded in; a storm's list as it is now. */
   const filePrompt = handler({
     name: "error-reporter-file-prompt",
-    inputSchema: z.object({ title: z.string(), body: z.string(), instructions: z.string().optional() }).passthrough(),
+    inputSchema: approvedDraftSchema,
     resources: { ...errorReportsResources },
     execute: async (input, ctx) => {
       const tracker = reporter.tracker;
@@ -779,7 +782,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
     { kind: flowKind, answerName: "error-reporter-answer", extraTools: [reportProblem as never] }
   );
 
-  const door = sequencer({ name: "error-reporter-user-turn", inputSchema: turn.inputSchema }).tap(markUserTurnStep).step(turn.run);
+  const door = sequencer({ name: "error-reporter-user-turn", inputSchema: turn.inputSchema }).step(turn.run);
 
   /**
    * A line in this conversation: what the reporter filed or commented, or a
@@ -814,7 +817,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
       [RESPOND_ACTION]: { ...doorTask(turn.inputSchema.strict()), block: door, userMessage: (input: { message: string }) => input.message },
       // Public so its preview is answerable from Inbox (a dispatched run is never reopened from outside).
       // It takes no input, runs only in a report's own session, and only for the operator.
-      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, onErrored: releaseClaim },
+      [REPORT_ENTRY]: { inputSchema: reportInputSchema, block: report, hooks: { actionErrored: [releaseClaim] } },
       [STANDING_RULES_ACTION]: standingRulesAction,
       // Never on a report's session, which the reporter opens for its own work (FIX-2161).
       [SET_WORK_PROJECT_ACTION]: {
@@ -831,7 +834,7 @@ export function defineErrorReporterFlow(options: ErrorReporterFlowOptions) {
         // The session board's entries, as any agent worker's: a worker's
         // message wakes the reporter's turn (FIX-2238), and the board's pass
         // sends again a message the reporter sent that hasn't landed (FIX-2271).
-        ...(turn.board?.entries(turn.run) ?? {})
+        ...(turn.board?.entries({ onMessageReceived: turn.run, onTaskSettled: turn.run, steerTurn: turn.run }) ?? {})
       }
     }
   } as never);
@@ -889,11 +892,6 @@ export function defineErrorReporterIntakeFlow(options: ErrorReporterIntakeFlowOp
         secrets: await secretsFor(ctx, reporter),
         log: (m) => reporter.log(m)
       });
-      // Taken: the board's owed mark is cleared here, once the report holds it, never on the send alone.
-      if (occurrence.kind === "task" && occurrence.partition !== undefined) {
-        const ledger = await conversationLedgerAt(ctx, occurrence.partition);
-        await ledger?.patchMetadata(occurrence.taskId, { [reportOwedKey(occurrence.attempt)]: null });
-      }
       reporter.follow(decision);
       return decision;
     }

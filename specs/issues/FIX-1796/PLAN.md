@@ -120,7 +120,7 @@ it names one board file on Workforce's ground (the task-board page's mailbox sec
 - Rebase on `main` and re-run the census; its counts are the sweep's real size. Most of today's
   hits are in code FIX-1788, FIX-1791, FIX-1792 and FIX-1793 rewrite or remove.
 - Each child's list of old exports it left: FIX-1788 [PLAN](../FIX-1788/PLAN.md#at-implement-time)
-  (`hireWorkforce`, `seatDoorOf`, `SeatDoor`, `createSeatHireCapability`, the `seat*` keys;
+  (`hireWorkforce`, `seatDoorOf`, `SeatDoor`, `createSeatHireMixin`, the `seat*` keys;
   `HIRED_ROSTER_*` goes with FIX-1788's S14); FIX-1789 [PLAN](../FIX-1789/PLAN.md#at-implement-time) (`resolvableKinds`,
   `missingKindRefusal`, `KindRefusedHireError`; it renamed `kinds` to `workerFlows`); FIX-1791
   [PLAN](../FIX-1791/PLAN.md#at-implement-time) (the mailbox flow's exports, likely gone with

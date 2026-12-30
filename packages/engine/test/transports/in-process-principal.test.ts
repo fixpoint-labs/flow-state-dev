@@ -69,11 +69,11 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
     const app = createFlowState({
       flows: [flow("echo")],
       stores: { default: { primary: inMemoryStores() } },
-      resolvePrincipal: () => ({ userId: "devuser", orgId: "kitchen-sink" })
+      resolvePrincipal: () => ({ userId: "devuser", orgId: "testbed" })
     });
-    await expect(app.resolveInProcessPrincipal(question("echo"))).resolves.toEqual({ kind: "person", resolvedBy: expect.any(String),
+    await expect(app.resolveInProcessPrincipal(question("echo"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "devuser",
-      orgId: "kitchen-sink",
+      orgId: "testbed",
       from: "resolver"
     });
   });
@@ -82,9 +82,9 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
     const app = createFlowState({
       flows: [flow("own", { resolvePrincipal: () => ({ userId: "flow-user", orgId: "flow-org" }) })],
       stores: { default: { primary: inMemoryStores() } },
-      resolvePrincipal: () => ({ userId: "devuser", orgId: "kitchen-sink" })
+      resolvePrincipal: () => ({ userId: "devuser", orgId: "testbed" })
     });
-    await expect(app.resolveInProcessPrincipal(question("own"))).resolves.toEqual({ kind: "person", resolvedBy: expect.any(String),
+    await expect(app.resolveInProcessPrincipal(question("own"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "flow-user",
       orgId: "flow-org",
       from: "resolver"
@@ -96,7 +96,7 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
       flows: [flow("echo")],
       stores: { default: { primary: inMemoryStores() } }
     });
-    await expect(app.resolveInProcessPrincipal(question("echo", "alice"))).resolves.toEqual({ kind: "person", resolvedBy: expect.any(String),
+    await expect(app.resolveInProcessPrincipal(question("echo", "alice"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "alice",
       orgId: DEFAULT_ORG_ID,
       from: "development-default"
@@ -110,7 +110,7 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
   it("answers a bare registry the same way (the discovery path)", async () => {
     const registry = createFlowRegistry();
     registry.register(flow("echo"));
-    await expect(resolveInProcessPrincipal({ registry }, question("echo"))).resolves.toEqual({ kind: "person", resolvedBy: expect.any(String),
+    await expect(resolveInProcessPrincipal({ registry }, question("echo"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "cli-user",
       orgId: DEFAULT_ORG_ID,
       from: "development-default"
@@ -133,7 +133,7 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
       flows: [flow("admin", {
                 resolvePrincipal: createBearerSecretPrincipalResolver({
                   secret: "s3cret",
-                  principal: { userId: "admin", orgId: "kitchen-sink" }
+                  principal: { userId: "admin", orgId: "testbed" }
                 })
               })],
       stores: { default: { primary: inMemoryStores() } }
@@ -225,7 +225,7 @@ describe("source \"cli\" is reserved for the in-process entry point", () => {
       /^refused: source "cli" is reserved for the engine's in-process entry point/
     );
     // The same app still answers its own terminal.
-    await expect(app.resolveInProcessPrincipal(question("echo"))).resolves.toEqual({ kind: "person", resolvedBy: expect.any(String),
+    await expect(app.resolveInProcessPrincipal(question("echo"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "local-dev",
       orgId: "acme",
       from: "resolver"

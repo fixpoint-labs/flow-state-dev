@@ -12,7 +12,6 @@ import {
   TOOL_GROUP_DISTINCT_CAP,
   TOOL_VERB_MAP,
   TOOL_GROUP_INTENT_CAP,
-  toolRunOpen,
   toolRunState,
   toolStepState,
   triedLabel,
@@ -100,6 +99,13 @@ describe("knownToolVerbs", () => {
     expect(knownToolVerbs("private-token")).toBeUndefined();
   });
 
+  it("names a Workforce coordinator's own tools, so its answering line and step labels never fall back to a bare tool name", () => {
+    const tools = ["retryTask", "hire", "fire", "listRoutines", "saveRoutine", "pauseRoutine", "deleteRoutine", "setGitHubReviewers", "listDelegates", "addDelegate", "removeDelegate", "setFallback"];
+    for (const tool of tools) expect(knownToolVerbs(tool), tool).toBeDefined();
+    expect(knownToolVerbs("retryTask")?.present).toBe("retrying a task");
+    expect(composeToolGroupLabel(["hire", "saveRoutine"])).toBe("Hired a teammate and saved a routine");
+  });
+
   it("gives every entry a phrase for a call under way", () => {
     for (const [tool, verbs] of Object.entries(TOOL_VERB_MAP)) {
       expect(verbs.present, tool).toMatch(/^[a-z]+ing\b/);
@@ -152,7 +158,7 @@ describe("workforce and task tools in a run", () => {
 
   it("names the task tools by what they did, a board-qualified one as its base", () => {
     expect(composeToolGroupLabel(["createTask_tasks", "createTask", "getTask"])).toBe("Started 2 tasks and checked on a task");
-    expect(composeToolGroupLabel(["sendMessage", "reportProgress"])).toBe("Sent a message and noted progress");
+    expect(composeToolGroupLabel(["tell", "reportProgress"])).toBe("Sent a message and noted progress");
   });
 });
 
@@ -164,7 +170,7 @@ describe("a run's state", () => {
     expect(toolStepState("done", "grepProjectSource", { kind: "grep", matches: [], cut: null })).toBe("completed");
     // Running and waiting are the call's status; no result is read yet.
     expect(toolStepState("running", "createTask", { ok: false, error: "x" })).toBe("running");
-    expect(toolStepState("waiting", "suspendForUser")).toBe("waiting");
+    expect(toolStepState("waiting", "askUser")).toBe("waiting");
   });
 
   it("is failed over waiting over running over done", () => {
@@ -180,12 +186,6 @@ describe("a run's state", () => {
     expect(withToolState("Read 6 files", "error", 1, 6)).toBe("Read 6 files (1 failed)");
     expect(withToolState("Ask for your answer", "waiting")).toBe("Ask for your answer (waiting)");
     expect(withToolState("Read a.ts", "completed")).toBe("Read a.ts");
-  });
-
-  // Steps show while a turn works and fold away once it is over, whatever the outcome.
-  it("is open only while running", () => {
-    expect(toolRunOpen("running")).toBe(true);
-    for (const state of ["completed", "error", "waiting"] as const) expect(toolRunOpen(state)).toBe(false);
   });
 
   // A failed call the agent then made again, and got through, was an attempt: the run is not failed for it.
@@ -214,5 +214,12 @@ describe("a run's state", () => {
       ];
       expect(withRedone(steps).map((s) => [s.state, s.redone])).toEqual([["error", false], ["completed", false], ["error", false]]);
     });
+  });
+});
+
+describe("composeToolGroupLabel, skills", () => {
+  it("counts a group's skills as skills", () => {
+    expect(composeToolGroupLabel(["Skill"])).toBe("Used a skill");
+    expect(composeToolGroupLabel(["Skill", "Skill", "Read"])).toBe("Used 2 skills and read a file");
   });
 });

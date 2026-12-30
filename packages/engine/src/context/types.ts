@@ -25,7 +25,7 @@ import type { DurabilityProvider } from "../durability/types";
 import type { RuntimeConfig } from "../runtime-config";
 import type { RecordedRead } from "./view-reads";
 import type { SessionAdmission, SuspensionAdmission } from "./request-sessions";
-import type { PrincipalKind } from "./principal";
+import type { FlowRegistry } from "../registry/flow-registry";
 
 export type RequestRuntime = {
   requestId: string;
@@ -108,13 +108,6 @@ export type CreateExecutionContextOptions<
    * Defaults to `"http"` for callers that don't supply one.
    */
   source?: string;
-  // FIX-2942.
-  /**
-   * The kind of the principal this run runs as, as its door set it
-   * (`context/principal.ts`). Absent → the request record's, then the
-   * session's; a run that creates its session with none is a machine's.
-   */
-  principalKind?: PrincipalKind;
   /** The resolver identity that produced the principal (`Principal.resolvedBy`). Absent → the request record's, or none. */
   resolvedBy?: string;
   requestState?: TRequestState;
@@ -150,6 +143,8 @@ export type CreateExecutionContextOptions<
   modelResolver?: ModelResolver;
   /** Instance-level settings exposed on every block as `ctx.settings`. */
   settings?: FlowStateSettings;
+  /** The app's data root, exposed on every block as `ctx.dataRoot`. */
+  dataRoot?: string;
   stores: StoreRegistry;
   logger?: RuntimeLogger;
   // FIX-406 6H.
@@ -242,7 +237,7 @@ export type RequestHostConstructionInputs = {
    * Starts the request a dispatch becomes, through the same host-level arbiter
    * and enqueue-time materialization. Absent → the dispatch seam refuses
    * `no-dispatch-operation` — the `process-only` case: that mode constructs no
-   * dispatcher, so a deployment whose capabilities dispatch must supply this
+   * dispatcher, so a deployment whose mixins dispatch must supply this
    * there explicitly.
    */
   dispatchOperation?: DispatchOperation;
@@ -267,6 +262,13 @@ export type RequestHostConstructionInputs = {
    * same fail-closed shape `dispatchOperation` has.
    */
   resolveFlow?: (address: string) => FlowInstance | undefined;
+  /**
+   * The host's flow registry, as a named reach's admission reads it
+   * (`admitNamedSession`): which flow owns a session, and which resolver
+   * that flow answers with. Wired beside `resolveFlow`. Absent → every
+   * session a block names reads as missing.
+   */
+  flows?: Pick<FlowRegistry, "get" | "list">;
   // FIX-2725 D1.
   /**
    * A view run's per-session admission, on top of the owner rule every

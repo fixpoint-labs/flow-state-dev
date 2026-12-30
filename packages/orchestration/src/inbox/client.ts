@@ -1,9 +1,8 @@
-// the epic FIX-2058's ER-7; FIX-2129; FIX-2133 D1; FIX-2381.
 /**
  * The Inbox's browser client: its one answer call, routed by each hold's
  * source. A suspension goes to the engine's answer
  * route, with the answer its ask takes mapped to the engine's
- * resume action there; an own hold, a question or a confirm, goes to the
+ * resume action there; an own hold, a question or an approval, goes to the
  * board's `updateTask` action on the session that holds the board, as the
  * signed-in user. The routing lives here and nowhere else.
  *
@@ -13,7 +12,7 @@
  */
 import { ClientHttpError, viewRef, type Client, type RequestResult, type ViewRef } from "@flow-state-dev/client";
 import type { ResumeAction } from "@flow-state-dev/core/types";
-import type { readTaskView } from "../skills/task-tools-capability";
+import type { readTaskView } from "../skills/task-tools-mixin";
 import type { TaskListView } from "../skills/views/task-list-view";
 import { taskToolSuffix } from "../skills/task-tool-suffix";
 import type { InboxAnswer, InboxAskKind, InboxHold, InboxItem, OwnHoldSource } from "./types";
@@ -27,12 +26,12 @@ function resumeOf(kind: InboxAskKind, answer: InboxAnswer): { action: ResumeActi
   throw new Error(`An answer to ${kind === "approval" ? "an approval" : `a ${kind}`} question doesn't take ${JSON.stringify(answer)}`);
 }
 
-/** The board's `updateTask` input for an own hold's answer: a question's words, or a confirm's go with its note. */
+/** The board's `updateTask` input for an own hold's answer: a question's words, or an approval's yes or no with its note. */
 function updateOf(kind: InboxAskKind, answer: InboxAnswer): { message?: string; done?: boolean } {
   const a = answer as Record<string, unknown>;
   if (kind === "question" && typeof a.text === "string" && a.text.trim().length > 0) return { message: a.text };
-  if (kind === "confirm" && typeof a.done === "boolean") {
-    return { done: a.done, ...(typeof a.note === "string" && a.note.trim().length > 0 ? { message: a.note } : {}) };
+  if (kind === "approval" && typeof a.approved === "boolean") {
+    return { done: a.approved, ...(typeof a.note === "string" && a.note.trim().length > 0 ? { message: a.note } : {}) };
   }
   throw new Error(`An answer to a ${kind} question doesn't take ${JSON.stringify(answer)}`);
 }
@@ -55,7 +54,6 @@ export function taskActionName(tool: TaskActionTool, board: string): string {
   return `${tool}_${taskToolSuffix(board)}`;
 }
 
-// FIX-2623.
 /**
  * The client's handle on board `board`'s task list, the session view
  * `listTasks_<suffix>` flow `flow` declares (orchestration's
@@ -74,34 +72,17 @@ type BoardRoute = { flowId: string; sessionId: string; action: string };
 type BoardOutput = { ok?: boolean; error?: string } & Record<string, unknown>;
 
 /**
- * A 4xx refusal as an error carrying the route's own words (its body's
- * `error`, else its `message`), not the transport's "Request failed (409)"; any other failure as it came.
- */
-function refusalOf(error: unknown): unknown {
-  if (!(error instanceof ClientHttpError) || error.status < 400 || error.status >= 500) return error;
-  const body = error.body as { error?: unknown; message?: unknown } | null | undefined;
-  const said = [body?.error, body?.message].find((text): text is string => typeof text === "string" && text !== "");
-  // Still the route's refusal, status and body kept: only its message is the route's own words.
-  return new ClientHttpError(said ?? error.message, { status: error.status, body: error.body });
-}
-
-/**
  * Send one board action and read what it said back: the one routine every
  * board action and every row answer goes through. Resolves to the action's
  * output when the board said `ok: true`. Rejects with the board's own words
- * on `ok: false`, with the request's error when it failed, with the reason on
- * a 4xx, and when the action finished but its answer couldn't be read (an
+ * on `ok: false`, with the request's error when it failed, with the client's
+ * error when the send was refused, and when the action finished but its answer couldn't be read (an
  * answer not read is never a yes, though the board may have written).
  */
 async function sendBoardAction(client: Client, route: BoardRoute, input: Record<string, unknown>, what: string): Promise<BoardOutput> {
   const { flowId, sessionId, action } = route;
   const flow = client.flow(flowId);
-  let requestId: string;
-  try {
-    requestId = (await flow.send(action, input, { sessionId })).id;
-  } catch (error) {
-    throw refusalOf(error);
-  }
+  const { id: requestId } = await flow.send(action, input, { sessionId });
   let settled: RequestResult;
   try {
     settled = await flow.request(requestId).result({ pollMs: ANSWER_POLL_MS, timeoutMs: ANSWER_TIMEOUT_MS });
@@ -174,11 +155,16 @@ export type BoardActions = {
   get(id: string): Promise<BoardTaskRead>;
   /** Cancel a task. Resolves to the ids of the dependents the board cancelled with it. */
   cancel(id: string): Promise<string[]>;
-  /** Send words to an open task: they join its brief. Uses no try, never cancels. */
-  steer(id: string, message: string): Promise<void>;
-  /** Release a held task: it goes back to pending. */
+  /**
+   * Send words to an open task: they join its brief. Uses no try, never
+   * cancels. Resolves to the board's note when it kept the words but what
+   * should follow didn't (no turn could start for them), so the sender can be
+   * told; to `undefined` otherwise.
+   */
+  steer(id: string, message: string): Promise<string | undefined>;
+  /** Release a held task: it goes back to queued. */
   release(id: string): Promise<void>;
-  /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
+  /** Retry a failed, cancelled or stuck (open, with no run on it) task as the same task: its id, history and spend kept, one more try counted. */
   retry(id: string): Promise<void>;
   /**
    * File `row`'s task again as a new one: its goal, title, context, assignee,
@@ -225,12 +211,7 @@ export function createInboxClient(client: Client): InboxClient {
     const { flowId, requestId, suspensionId } = hold.source;
     if (flowId === null) throw new Error(`Inbox question "${hold.id}" names no flow`);
     const resume = resumeOf(hold.ask.kind, answer);
-    // A refusal (the round already answered, say) rejects with the route's own words.
-    try {
-      await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
-    } catch (error) {
-      throw refusalOf(error);
-    }
+    await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
   };
   return {
     answerOne,
@@ -258,10 +239,11 @@ export function createInboxClient(client: Client): InboxClient {
           return output.cancelled as string[];
         },
         async steer(id, message) {
-          await send("updateTask", { id, message }, "message");
+          const output = await send("updateTask", { id, message }, "message");
+          return typeof output.note === "string" ? output.note : undefined;
         },
         async release(id) {
-          await send("updateTask", { id, status: "pending" }, "release");
+          await send("updateTask", { id, status: "queued" }, "release");
         },
         async retry(id) {
           await send("retryTask", { id }, "retry");

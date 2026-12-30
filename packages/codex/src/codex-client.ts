@@ -15,6 +15,8 @@
  * real SDK — the shape `claude-code/sdk/sdk-client.ts` already uses.
  */
 import { CodexSdkNotInstalledError } from "./errors";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
+import { deepMerge, errorText } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
   CodexClientOptions,
@@ -41,17 +43,19 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and constructs its client
- * with `clientOptions`. Throws {@link CodexSdkNotInstalledError} when the module
+ * with `given`, and a run's own `configOverrides` after the client's.
+ * Each call constructs a client of its own, so one run's overrides never reach
+ * another's. Throws {@link CodexSdkNotInstalledError} when the module
  * cannot be loaded or does not export `Codex`.
  *
  * Exported mainly so a test can supply an importer that rejects; production
  * uses the default the block installs for itself.
  */
 export function createDefaultResolveCodexClient(
-  clientOptions: CodexClientOptions = {},
+  given: CodexClientOptions = {},
   importSdk: CodexSdkImporter = defaultImporter,
 ): ResolveCodexClient {
-  return async (): Promise<ResolvedCodexClient> => {
+  return async (_ctx, overrides): Promise<ResolvedCodexClient> => {
     let mod: { Codex?: unknown };
     try {
       mod = await importSdk();
@@ -60,7 +64,7 @@ export function createDefaultResolveCodexClient(
       // something that is not an `Error`, and the install hint reading
       // "undefined" would waste the one message a host gets here.
       throw new CodexSdkNotInstalledError(undefined, {
-        cause: err instanceof Error ? err.message : String(err),
+        cause: errorText(err),
       });
     }
     if (typeof mod.Codex !== "function") {
@@ -69,6 +73,47 @@ export function createDefaultResolveCodexClient(
       );
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
-    return new Ctor(clientOptions);
+    // Codex runs on its own sign-in or key: no key for direct model calls gets past here.
+    const clientOptions: CodexClientOptions = { ...given, env: withoutDirectApiKeys(given.env ?? (process.env as Record<string, string>)) };
+    // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
+    if (overrides?.config === undefined && overrides?.configOverrides === undefined) return new Ctor(clientOptions);
+    // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too,
+    // and the run's own raw overrides after those.
+    const client = new Ctor({
+      ...clientOptions,
+      ...(overrides.config === undefined ? {} : { config: deepMerge(clientOptions.config ?? {}, overrides.config) }),
+      configOverrides: [
+        ...(clientOptions.configOverrides ?? []),
+        ...(overrides.config === undefined ? [] : dottedOverrides(overrides.config)),
+        ...(overrides.configOverrides ?? []),
+      ],
+    });
+    builtWithConfig.set(client, overrides);
+    return client;
   };
 }
+
+// FIX-2997.
+/** `config` as `key.path=value` overrides, one per leaf. Leaves are booleans, numbers or strings. */
+function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(config).flatMap(([key, value]) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? dottedOverrides(value as Record<string, unknown>, `${prefix}${key}.`)
+      : [`${prefix}${key}=${JSON.stringify(value)}`],
+  );
+}
+
+/** Each client this module's resolver built with a run's asks, and those asks. */
+const builtWithConfig = new WeakMap<object, Pick<CodexClientOptions, "config" | "configOverrides">>();
+
+/**
+ * Whether `client` was built by {@link createDefaultResolveCodexClient} with
+ * `asked` (a level's config, or a run's own raw overrides) laid over its own.
+ * A run whose level asks its client for config, or that asks raw overrides,
+ * runs only on such a client: a host resolver that builds its own client, or
+ * drops the config, gets no run rather than a sandbox wider than its level.
+ */
+export function clientAppliesConfig(client: object, asked: Pick<CodexClientOptions, "config" | "configOverrides">): boolean {
+  return builtWithConfig.get(client) === asked;
+}
+

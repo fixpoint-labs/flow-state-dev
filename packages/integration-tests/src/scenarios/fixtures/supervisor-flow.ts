@@ -36,7 +36,6 @@ const pipeline = sequencer({ name: "supervisor-pipeline", inputSchema })
 
 const supervisorFlow = defineFlow({
   kind: "test-supervisor",
-  requireUser: true,
   actions: {
     run: {
       inputSchema,

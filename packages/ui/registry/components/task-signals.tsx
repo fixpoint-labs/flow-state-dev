@@ -12,11 +12,10 @@ import { durationText } from "./spend";
  *
  * - **working · 4m 12s**: a running row, timed from this attempt's run start
  *   (`run.startedAt`), so a retried task never counts its earlier attempts.
- * - **idle · 3d**: a running task no lease holds: no run is on it (it is
- *   kept open, owes a turn, or waits on its pull request), so it is not
- *   working, however long ago its run started. Counted from the task's last
- *   write. Not *waiting*, which {@link taskCounts} keeps for a task held for
- *   a person.
+ * - **idle · 3d**: a running task no lease holds: no run is on it, so it is
+ *   not working, however long ago its run started. Counted from the task's
+ *   last write. A task that waits (on a person, its pull request, or the work
+ *   it filed) is `waiting`, which shows no signal.
  * - **quiet for 7m**: a running row whose lease has lapsed, by the board's own
  *   rule (`leaseLapsed`): no live run renews it. A live run in one long step
  *   keeps renewing, so it never reads quiet. Counted from the row's last
@@ -29,8 +28,8 @@ import { durationText } from "./spend";
 
 /** What the signal reads of a row: orchestration's `TaskView` fits. */
 export interface TaskSignalView {
-  /** `taskView`'s `state`: queued, held, running, waiting, failed, done or cancelled. */
-  state: string;
+  /** The task's stored status: queued, running, waiting, done, failed or cancelled. */
+  status: string;
   times: { updatedAt: number | null; completedAt: number | null };
 }
 
@@ -64,8 +63,8 @@ export function agoText(ms: number): string {
 }
 
 /**
- * A row's signal at `now`, or `null` when it has none: a queued, held or
- * waiting row, a running row it was given no run for (nothing says whether a
+ * A row's signal at `now`, or `null` when it has none: a queued or waiting
+ * row, a running row it was given no run for (nothing says whether a
  * lease holds it), a running row whose run hasn't linked itself yet, or an
  * ended row with no time. A running row whose run holds no lease reads
  * *idle*: the claim writes the lease with the claim, so a claimed row never
@@ -73,25 +72,25 @@ export function agoText(ms: number): string {
  */
 export function taskSignal(view: TaskSignalView, run: TaskSignalRun | null | undefined, now: number, options: { stale?: boolean } = {}): TaskSignal | null {
   const { updatedAt, completedAt } = view.times;
-  if (ENDED.has(view.state)) {
+  if (ENDED.has(view.status)) {
     const at = completedAt ?? updatedAt;
     return at == null ? null : { kind: "ended", text: agoText(now - at) };
   }
-  if (view.state !== "running" || run == null) return null;
-  // No lease, no run on it: a kept-open or parked task is idle, it does not work.
+  if (view.status !== "running" || run == null) return null;
+  // No lease, no run on it: the task is idle, it does not work.
   if (run.leaseUntil == null) return { kind: "idle", text: updatedAt == null ? "idle" : `idle · ${spanText(now - updatedAt)}` };
   // The board's rule, on the row as listed: only the status and the lease deadline are read.
-  const lapsed = leaseLapsed({ status: "in_progress", leaseUntil: run.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
+  const lapsed = leaseLapsed({ status: "running", leaseUntil: run.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
   if (lapsed && options.stale !== true) return { kind: "quiet", text: updatedAt == null ? "quiet" : `quiet for ${spanText(now - updatedAt)}` };
   return run.startedAt == null ? null : { kind: "working", text: `working · ${durationText(now - run.startedAt)}` };
 }
 
 /** "2 running · 1 waiting · 1 failed · 28 done": the states a person acts on, without zeros. Empty when none. */
-export function taskCounts(views: readonly Pick<TaskSignalView, "state">[]): string {
+export function taskCounts(views: readonly Pick<TaskSignalView, "status">[]): string {
   return (["running", "waiting", "failed", "done"] as const)
-    .map((state) => [state, views.filter((v) => v.state === state).length] as const)
+    .map((status) => [status, views.filter((v) => v.status === status).length] as const)
     .filter(([, n]) => n > 0)
-    .map(([state, n]) => `${n} ${state}`)
+    .map(([status, n]) => `${n} ${status}`)
     .join(" · ");
 }
 

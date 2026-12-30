@@ -13,7 +13,7 @@ const installation = createWorkerInstallation({
   workerFlows: () => flows as never,          // circular: needs the map before it exists
 });
 flows = {
-  [AGENT_FLOW]: { flow: defineAgentWorkerFlow({ installation, uses: [ /* 4 capabilities */ ], … }) },
+  [AGENT_FLOW]: { flow: defineAgentWorkerFlow({ installation, uses: [ /* 4 mixins */ ], … }) },
   [CODER_FLOW]: coderFlow({ harnesses, defaultHarness, workspace, checks, … }),
 };
 const copies = hireWorkforce(installation) as Array<{ id: string }>;

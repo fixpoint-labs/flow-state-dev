@@ -285,7 +285,7 @@ modes: {
 | The kit's `coder` flow (`coderWorkerFlow`) | **Extends** with three options; becomes Shift Manager's coder |
 | Shift Manager's `defineCoderWorkerFlow` (438 lines) | **Removes.** Of its 25 pieces, 14 the kit already has, 4 go, and 7 land in the three options: three fork keys in `modes` (`phase`, `answerPhase`, `answerWorkspace`), `approveTools` in its own, and `resources`, the `document` setting and the inspect action in the app's worker extension ([poc/option-map](poc/option-map/README.md)) |
 | Other ways to pick a coder: `DEVFORCE_LAB_HARNESS`, `harnessValues`, `TEAMMATES_HARNESS`, the host's `?? "cursor"`, Lead's fallback, `LEAD_FALLBACK_HARNESS`, the agent-flow setting | **Fold into** `defaultHarness`; the env vars feed it. Searched `harness` across `labs/` and `packages/shift-manager` by hand; the checker confirms each of these sites, and the readers of what goes are listed [above](#what-changes) by grep |
-| `harnessReadinessCapability` and `READINESS_GUIDANCE`, already steering Lead (`goals/teammates-lab/routes-only-to-ready-harnesses`) | **Extends** with the default coder |
+| `harnessReadinessMixin` and `READINESS_GUIDANCE`, already steering Lead (`goals/teammates-lab/routes-only-to-ready-harnesses`) | **Extends** with the default coder |
 | [FIX-2627 → What stays as it is](../FIX-2627/SPEC.md#what-stays-as-it-is): Shift Manager's flow "stays its own" | **Superseded**, as [epic ER-1](../../epics/FIX-2876/DECISIONS.md#who-owns-what) says. [D1](../FIX-2627/DECISIONS.md#d1)'s escape hatch stays for apps outside this repo |
 | FIX-2486: a Shift Manager coder names a harness | **Kept**, on the kit's `harness:` setting |
 | FIX-2878's run settings, filler and lock | **Builds before it.** FIX-2877 merges first: FIX-2878 imports and renames `harnessFeature`. **Hands over** [D2](DECISIONS.md#d2): FIX-2878's filler writes the default run settings on the no-pick path, at FIX-2894's filing check, whatever worker the model names |
@@ -297,7 +297,7 @@ modes: {
 | `approveTools` | `harnessManager({ approveTools })` | **Extends**: forwarded, like `review` |
 | The app's worker settings, documents and actions on `coder` | The agent flow's `settings` option | **Extends** in the same shape; the flow never reads them. `resources` is the fork's file-declared documents (`resourcesFromDocs`), installed at flow level beside the installation's |
 | `retiredSettings` on a worker-flow registration | The agent flow's `settings` and `showSettings` | **Extends** the registration in the same shape: a stored worker reads without a retired setting, and a hire or edit naming one is refused (BP-030). Teammates retires `harness` with it ([D3](DECISIONS.md#d3)) |
-| The default coder in the kit's context | `harnessReadinessCapability` | **Extends** the same capability |
+| The default coder in the kit's context | `harnessReadinessMixin` | **Extends** the same mixin |
 
 | The debt | |
 |---|---|

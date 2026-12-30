@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Test-driven development for FSD blocks, patterns, capabilities, and flows using a strict red-green-refactor loop with vertical (tracer-bullet) slices. Use when building a new block / pattern / capability / flow, fixing a bug, or any time the user mentions "red-green-refactor", "TDD", "tracer bullet", or "test-first".
+description: Test-driven development for FSD blocks, patterns, mixins, and flows using a strict red-green-refactor loop with vertical (tracer-bullet) slices. Use when building a new block / pattern / mixin / flow, fixing a bug, or any time the user mentions "red-green-refactor", "TDD", "tracer bullet", or "test-first".
 ---
 
 # Test-Driven Development
@@ -72,12 +72,12 @@ RIGHT (vertical):
 
 ### 1. Planning
 
-When exploring the codebase, use FSD vocabulary throughout — block / generator / sequencer / router / pattern / capability / flow / scope / item. Test names should describe behaviour in those terms, not implementation steps. Read the relevant `docs/architecture/<area>.md` doc before deciding what behaviours actually matter.
+When exploring the codebase, use FSD vocabulary throughout — block / generator / sequencer / router / pattern / mixin / flow / scope / item. Test names should describe behaviour in those terms, not implementation steps. Read the relevant `docs/architecture/<area>.md` doc before deciding what behaviours actually matter.
 
 Before writing any code:
 
 - [ ] **State the goal** as an observable real-world outcome, and the **goal check** that will prove it (real model, out of CI — see "Two kinds of test"). The goal frames everything below: the behaviours you test are the steps to it, the goal check is how you confirm you arrived. If this is one of the no-goal-check cases (pure refactor, docs-only, exploratory UI/prose, diagnose-driven bug — see "Verify the goal"), state that no goal check applies and why, rather than inventing a hollow one.
-- [ ] Identify which FSD construct you're building: block (which kind?), pattern, capability, flow action
+- [ ] Identify which FSD construct you're building: block (which kind?), pattern, mixin, flow action
 - [ ] Identify the public surface: `inputSchema`, `outputSchema`, emitted item types, state scope reads/writes, lifecycle hooks
 - [ ] Identify deepening opportunities (see `improve-codebase-architecture`) — small interface, deep implementation
 - [ ] List the **behaviours** to test (not implementation steps). Behaviours are observable through: items emitted to the stream, state ops applied to scopes, return values from `.execute`, retry/rescue triggers
@@ -119,6 +119,7 @@ Rules:
 - One test at a time
 - Only enough code to pass the current test
 - Don't anticipate future tests
+- Don't add an option or export just because a test wants to drive it; a test is not a consumer
 - Each test asserts on **observable** behaviour through the public surface — items emitted, state mutated, return values, lifecycle hooks fired. Not internal data shape, not call order, not private intermediate values
 - For sequencer/router behaviour: assert on the terminal output or stream, not the intermediate `.step()` step shapes
 - For generator behaviour: assert on emitted items (`message`, `block_output`, `step_error`, `state_change`) and on the final `output` — not on which model call was made or the order of mocked responses
@@ -127,8 +128,8 @@ Rules:
 
 After all tests pass, look for:
 
-- [ ] Duplication across blocks → extract a utility, a connector function (BP-013), or a capability
-- [ ] Repeated tool / context / resource wiring → extract a capability (`defineCapability`)
+- [ ] Duplication across blocks → extract a utility, a connector function (BP-013), or a mixin
+- [ ] Repeated tool / context / resource wiring → extract a mixin (`defineMixin`)
 - [ ] Shallow handlers whose `execute` is a single transform → fold into the sequencer via `.map()` or a connector
 - [ ] Handlers that just return their input → replace with `.tap()` (BP-012, BP-014)
 - [ ] Wrapper sequencers gating a single step → replace with `.stepIf` / `.sideChainIf` / `.tapIf` (BP-036)
@@ -140,7 +141,7 @@ After the refactor:
 - Per-package check: `pnpm --filter @flow-state-dev/<pkg> typecheck && pnpm --filter @flow-state-dev/<pkg> test`
 - Cross-package: root `pnpm typecheck` (also runs the package boundary validator)
 - User-facing API change: write the changeset (BP-022); don't edit `packages/<pkg>/README.md` or `apps/docs`, they're written at release (CLAUDE.md rule)
-- BP-007: any new file gets a header comment and doc-comment on every export
+- BP-007: any new file gets a header comment; doc-comment every published export
 
 ### 5. Verify the goal
 
@@ -169,9 +170,9 @@ Green specs mean the units behave. They do **not** mean you reached the goal —
 
 ## When NOT to use TDD
 
-TDD is the default for new blocks, patterns, capabilities, and flow actions. Skip it (or relax it) when:
+TDD is the default for new blocks, patterns, mixins, and flow actions. Skip it (or relax it) when:
 
 - The work is purely refactoring with existing tests covering the behaviour — the existing tests are the safety net; don't pretend to TDD a non-functional change.
 - The work is documentation-only.
-- The change is in `apps/docs` or `apps/kitchen-sink` and is exploratory UI/prose work.
+- The change is in `apps/docs` or `apps/testbed` and is exploratory UI/prose work.
 - You're debugging a specific bug via `diagnose` — diagnose's Phase 5 already covers the "regression test before the fix" discipline, which is TDD-shaped but framed around the bug, not the feature.

@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
@@ -90,6 +90,8 @@ interface SeenStep {
   /** The checkout the step ran in, and whether its lock was held while it ran. */
   cwd: string;
   locked: boolean;
+  /** The git dirs the step was fed, for a sandboxed harness. */
+  gitDirs: readonly string[] | null;
 }
 
 function stubHarness(
@@ -117,6 +119,7 @@ function stubHarness(
           request: (ctx as { request: { identity: { id: string } } }).request.identity.id,
           cwd,
           locked: existsSync(`${cwd}.lock`),
+          gitDirs: (await feeds.gitDirs?.(ctx as never)) ?? null,
         });
         if (step === "throws") throw new Error("the harness failed");
         if (step !== "no-session-later") await feeds.onSession(session, ctx as never);
@@ -241,9 +244,9 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["steer-board"];
       if ((await tasks.getTask(TASK_ID)) === undefined) {
         await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 3 });
       }
@@ -255,7 +258,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-write",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -270,7 +273,7 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-cancel",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx as never,
@@ -286,11 +289,27 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
     name: "steer-follow-up",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["steer-board"];
       await tasks.createTask({ id: FOLLOW_UP_ID, goal: "the follow-up", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", followUpOf: TASK_ID, held: true });
       return { id: FOLLOW_UP_ID };
+    },
+  });
+  // The follow-up let go, as starting it from the board does: the next drain runs it.
+  const releaseFollowUp = handler({
+    name: "steer-release-follow-up",
+    inputSchema: z.object({}),
+    outputSchema: z.unknown(),
+    uses: [board.mixin],
+    execute: async (_input, ctx) => {
+      const tasks = await getOrCreateTaskCollection({
+        ctx: ctx as never,
+        backing: "resource",
+        collectionId: BOARD_ID,
+        collection: resolveResourceCollection(ctx as never, BOARD_ID)!,
+      });
+      return tasks.release(FOLLOW_UP_ID);
     },
   });
   const doorBoard = async (ctx: BlockContext) => ({
@@ -300,25 +319,25 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
       collectionId: BOARD_ID,
       collection: resolveResourceCollection(ctx, BOARD_ID)!,
     }),
-    runOf: () => ({ issue: ISSUE, mode: { name: PHASE } }),
+    runOf: () => ({ issue: ISSUE, mode: PHASE }),
   });
   // The coding flow's own door: a line in the run's session.
   const message = harnessSessionDoor({
     name: "steer-host",
-    uses: [board.capability],
+    uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
-    board: doorBoard,
+    taskBoard: doorBoard,
   });
   // The door's talk half on its own, as a coder runs it for a message (FIX-2160).
   const talk = harnessTalkTurn({
     name: "steer-host-talk",
-    uses: [board.capability],
+    uses: [board.mixin],
     harness: stubHarness(options.script, seen, started),
-    board: doorBoard,
+    taskBoard: doorBoard,
   });
   const flow = defineFlow({
     kind: "steer-host",
-    actions: { seed: { block: seed }, drain: { block: board.drain }, steer: { block: steer }, cancel: { block: cancel }, followUp: { block: followUp }, message, talk: { block: talk } },
+    actions: { seed: { block: seed }, drain: { block: board.drain }, steer: { block: steer }, cancel: { block: cancel }, followUp: { block: followUp }, releaseFollowUp: { block: releaseFollowUp }, message, talk: { block: talk } },
     internal: { actions: { ...heard } },
     task: { actions: { work: { block: manager } } },
   } as never)({ id: "steer-host" } as never);
@@ -343,12 +362,12 @@ function host(options: { script: Step[]; stopsOnAbort?: boolean; declares?: bool
       runtimeConfig: { ...rt.runtimeConfig },
     } as never)) as { output?: any; error?: any };
   };
-  const row = async (): Promise<Task> =>
-    (await (await runtime()).stores.resourceState.get("org", ORG_ID, `${BOARD_ID}/${TASK_ID}`))?.state as Task;
-  const until = async (predicate: (task: Task) => boolean, what: string, timeoutMs = 30_000): Promise<Task> => {
+  const row = async (id = TASK_ID): Promise<Task> =>
+    (await (await runtime()).stores.resourceState.get("org", ORG_ID, `${BOARD_ID}/${id}`))?.state as Task;
+  const until = async (predicate: (task: Task) => boolean, what: string, timeoutMs = 30_000, id = TASK_ID): Promise<Task> => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const current = await row();
+      const current = await row(id);
       if (current !== undefined && predicate(current)) return current;
       if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; row is ${JSON.stringify(current)}`);
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -397,7 +416,7 @@ describe("a steer reaches a coding run", () => {
 
       const steered = await h.act("steer", { message: "Use the v2 API instead." });
       expect(steered.output).toEqual({ outcome: "recorded" });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       expect(h.seen).toHaveLength(2);
       // The next step resumes the session the stopped step confirmed, with the steer.
@@ -423,7 +442,7 @@ describe("a steer reaches a coding run", () => {
       await first;
 
       await h.act("steer", { message: "Use the v2 API instead." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       expect(h.seen).toHaveLength(2);
       expect(h.seen[1]!.prompt).toContain("Use the v2 API instead.");
@@ -462,7 +481,7 @@ describe("a steer reaches a coding run", () => {
       await first;
 
       await h.act("steer", { message: "Add a changelog line." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
 
       expect(h.seen).toHaveLength(2);
       expect(h.seen[1]).toMatchObject({ resume: "sess_1" });
@@ -485,7 +504,7 @@ describe("a steer reaches a coding run", () => {
       });
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
 
       expect(h.seen).toHaveLength(2);
       expect(h.seen[0]!.prompt).not.toContain("Also bump the version.");
@@ -546,7 +565,7 @@ describe("a steer reaches a coding run", () => {
       await first;
       slow = true;
       setTimeout(() => (slow = false), STEER_POLL_MS + 100);
-      await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       // Two poll periods after the run: nothing reads its row.
       const after = reads;
@@ -567,11 +586,11 @@ describe("a steer reaches a coding run", () => {
       for (let n = 1; n <= MAX_STEERS + 1; n += 1) h.duringVerdict.push(() => h.steerPastTheCap(n));
       await h.act("seed");
       await h.act("drain");
-      const failed = await h.until((t) => t.status !== "in_progress" && t.feedback !== undefined, "the attempt to fail", 60_000);
+      const failed = await h.until((t) => t.status !== "running" && t.feedback !== undefined, "the attempt to fail", 60_000);
 
       // Its first step and one per steer up to the cap, then the attempt fails
       // (and is retried), leaving the steer past the cap untaken.
-      expect(failed).toMatchObject({ status: "pending", attempts: 1 });
+      expect(failed).toMatchObject({ status: "queued", attempts: 1 });
       expect(failed.feedback).toContain(`already taken ${MAX_STEERS} steps for steers`);
       expect(h.seen).toHaveLength(MAX_STEERS + 1);
       expect(failed.steers!.filter((steer) => steer.takenBy === undefined).map((steer) => steer.id)).toEqual([`raw_${MAX_STEERS + 1}`]);
@@ -589,9 +608,9 @@ describe("a steer reaches a coding run", () => {
       await first;
 
       await h.act("steer", { message: "Use the v2 API instead." });
-      const done = await h.until((t) => t.status === "completed" || t.status === "errored", "the run to end", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done" || t.status === "failed", "the run to end", 10_000 + STEER_POLL_MS);
 
-      expect(done).toMatchObject({ status: "completed", attempts: 1 });
+      expect(done).toMatchObject({ status: "done", attempts: 1 });
       expect(h.seen).toHaveLength(1);
     } finally {
       await h.dispose();
@@ -604,7 +623,7 @@ describe("a steer reaches a coding run", () => {
       await h.act("seed");
       await h.act("steer", { message: "Keep the old flag." });
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
 
       expect(h.seen).toHaveLength(1);
       expect(h.seen[0]!.prompt).toContain("Keep the old flag.");
@@ -627,7 +646,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
         await first;
 
         await h.act("steer", { message: "Use the v2 API instead." });
-        const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+        const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
         expect(h.live.handed).toHaveLength(1);
         expect(h.live.handed[0]).toContain("Use the v2 API instead.");
@@ -652,7 +671,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
       await first;
 
       await h.act("steer", { message: "Add a changelog line." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       expect(h.live.handed).toHaveLength(1);
       expect(h.seen).toHaveLength(2);
@@ -693,7 +712,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
       await first;
 
       await h.act("steer", { message: "Keep the old flag as an alias." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       // Never handed to the ended turn: the next step took it in its prompt.
       expect(h.live.handed).toHaveLength(0);
@@ -720,7 +739,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
       await second;
       expect(h.seen[1]!.prompt).toContain("A: rename the flag.");
       await h.act("steer", { message: "B: update the docs." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 20_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 20_000 + STEER_POLL_MS);
 
       expect(h.live.handed).toHaveLength(2);
       expect(h.live.handed[1]).toContain("B: update the docs.");
@@ -740,7 +759,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
       await first;
 
       await h.act("steer", { message: "Use the v2 API instead." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 10_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 10_000 + STEER_POLL_MS);
 
       // Handed live first: the stop follows the refusal, not the steer.
       expect(h.live.handed).toHaveLength(1);
@@ -766,7 +785,7 @@ describe("a steer reaches a run that takes it live (FIX-2254)", () => {
       await h.act("steer", { message: "First: rename the flag." });
       await h.until((t) => t.steers?.[0]?.takenBy === 1, "the first line to be taken", 10_000);
       await h.act("steer", { message: "Second: update the docs." });
-      const done = await h.until((t) => t.status === "completed", "the run to complete", 15_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the run to complete", 15_000 + STEER_POLL_MS);
 
       expect(h.live.handed).toHaveLength(2);
       expect(h.seen).toHaveLength(2);
@@ -796,7 +815,7 @@ describe("a line typed in a coding run's session", () => {
 
       expect(line.error).toBeUndefined();
       expect(line.output).toEqual({ steered: TASK_ID });
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       expect(h.seen[1]!.prompt).toContain("Rename the flag too.");
       expect(done.steers).toEqual([expect.objectContaining({ from: "user", by: ALICE, takenBy: 1 })]);
     } finally {
@@ -809,7 +828,7 @@ describe("a line typed in a coding run's session", () => {
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       const filed = await h.act("followUp");
       expect(filed.error).toBeUndefined();
 
@@ -819,6 +838,15 @@ describe("a line typed in a coding run's session", () => {
       expect(line.output).toEqual({ steered: FOLLOW_UP_ID });
       // No talk ran: the line waits on the follow-up for its first prompt.
       expect(h.seen).toHaveLength(1);
+
+      // Started, the follow-up continues the root's run, with the line in its first prompt.
+      expect((await h.act("releaseFollowUp")).error).toBeUndefined();
+      await h.act("drain");
+      const followed = await h.until((t) => ["done", "failed"].includes(t.status), "the follow-up to end", 30_000, FOLLOW_UP_ID);
+      expect(followed.status, followed.error).toBe("done");
+      expect(h.seen).toHaveLength(2);
+      expect(h.seen[1]!.prompt).toContain("And update the docs.");
+      expect(h.seen[1]).toMatchObject({ resume: "sess_1", cwd: h.seen[0]!.cwd });
     } finally {
       await h.dispose();
     }
@@ -829,7 +857,7 @@ describe("a line typed in a coding run's session", () => {
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       const before = JSON.stringify(await h.row());
 
       const line = await h.act("message", { message: "What did you change?" }, done.run!.sessionId);
@@ -842,6 +870,11 @@ describe("a line typed in a coding run's session", () => {
       // The talk held the checkout while it ran, and let it go when it ended.
       expect(h.seen[1]).toMatchObject({ cwd: h.seen[0]!.cwd, locked: true });
       expect(existsSync(`${h.seen[1]!.cwd}.lock`)).toBe(false);
+      // The talk is fed the same git dirs as the run, from what the run recorded,
+      // so a sandboxed harness can still commit and push in the checkout.
+      expect(h.seen[0]!.gitDirs!.length).toBeGreaterThan(1);
+      expect(h.seen[0]!.gitDirs![0]).toContain(`${sep}worktrees${sep}`);
+      expect(h.seen[1]!.gitDirs).toEqual(h.seen[0]!.gitDirs);
     } finally {
       await h.dispose();
     }
@@ -852,7 +885,7 @@ describe("a line typed in a coding run's session", () => {
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
 
       const line = await h.act("message", { message: "What did you change?" }, done.run!.sessionId);
 
@@ -884,7 +917,7 @@ describe("a message about a coding task, through the talk turn (FIX-2160)", () =
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       const before = JSON.stringify(await h.row());
 
       const turn = await h.act("talk", { message: "Which files changed?" }, done.run!.sessionId);
@@ -911,8 +944,8 @@ describe("a message about a coding task, through the talk turn (FIX-2160)", () =
 
       const turn = await h.act("talk", { message: "Rename the flag too." }, running.run!.sessionId);
 
-      expect(String(turn.error?.message ?? turn.error)).toContain("still running");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
+      expect(String(turn.error?.message ?? turn.error)).toContain("still open");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
       // The control is the door's own line above, which steers the same open task.
       expect(done.steers ?? []).toEqual([]);
       expect(h.seen).toHaveLength(1);

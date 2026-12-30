@@ -22,10 +22,7 @@
  * independent of the JSX wrapper. No React imports here.
  */
 import type { OutputItem, DataItem } from "@flow-state-dev/core/items";
-import {
-  attributeItemsToTasks,
-  collectAttributedItemIds,
-} from "@flow-state-dev/core/items";
+import { collectAttributedItemIds } from "@flow-state-dev/core/items";
 
 // ---------------------------------------------------------------------------
 // Substrate-mirrored types
@@ -42,11 +39,11 @@ import {
  * values that should still render with the fallback config.
  */
 export type TaskStatus =
-  | "pending"
-  | "in_progress"
-  | "held"
-  | "completed"
-  | "errored"
+  | "queued"
+  | "running"
+  | "waiting"
+  | "done"
+  | "failed"
   | "cancelled"
   | (string & {});
 
@@ -98,11 +95,11 @@ export type TaskChangeKind =
 /** Counts payload on `task-board-meta` completion. */
 export type BoardCounts = {
   total: number;
-  pending: number;
-  in_progress: number;
-  held: number;
-  completed: number;
-  errored: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  failed: number;
   cancelled: number;
 };
 
@@ -152,11 +149,11 @@ export const STATUS_SECTIONS: ReadonlyArray<{
   status: TaskStatus;
   label: string;
 }> = [
-  { status: "pending", label: "Todo" },
-  { status: "in_progress", label: "In progress" },
-  { status: "held", label: "Held" },
-  { status: "completed", label: "Done" },
-  { status: "errored", label: "Failed" },
+  { status: "queued", label: "Todo" },
+  { status: "running", label: "In progress" },
+  { status: "waiting", label: "Waiting" },
+  { status: "done", label: "Done" },
+  { status: "failed", label: "Failed" },
   { status: "cancelled", label: "Cancelled" },
 ];
 
@@ -256,29 +253,6 @@ export function collectTaskOwnedItemIds(
     if (attributed.has(item.id) && item.taskId !== undefined && planned.has(item.taskId)) owned.add(item.id);
   }
   return owned;
-}
-
-// ---------------------------------------------------------------------------
-// Per-task item windowing
-// ---------------------------------------------------------------------------
-
-/**
- * Returns, per task id, the items emitted under that task in `collectionId`,
- * driving each task's expansion in `<TaskPlan />`.
- *
- * Delegates to the shared `@flow-state-dev/core/items` attribution algorithm:
- * attribution is by the emit-time `taskId` stamped on each item,
- * so each item lands in exactly one task's bucket — even when sibling workers
- * run concurrently or one worker runs several tasks in sequence. Items the
- * substrate emitted about itself — `task-change`, `task-board-meta` and
- * `task-board-recorder-failure` — are excluded. This returns the same buckets
- * as the substrate's `task.items()`.
- */
-export function extractTaskItemWindows(
-  items: ReadonlyArray<OutputItem>,
-  collectionId: string,
-): Map<string, OutputItem[]> {
-  return attributeItemsToTasks(items, collectionId);
 }
 
 // ---------------------------------------------------------------------------

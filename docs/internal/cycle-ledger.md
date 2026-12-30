@@ -85,3 +85,10 @@ earlier cycle files are records and are not rewritten.
 | 30 | webhook routing epic wrap (FIX-2471) (2026-11-11) | [`cycle-30.md`](cycle-ledger/cycle-30.md) |
 | 31 | Clean SDK epic wrap (FIX-2447) (2026-11-15) | [`cycle-31.md`](cycle-ledger/cycle-31.md) |
 | 32 | push-channel epic wrap (FIX-2367) (2026-11-20) | [`cycle-32.md`](cycle-ledger/cycle-32.md) |
+| 33 | smarter agents epic wrap (FIX-2490) (2026-12-06) | [`cycle-33.md`](cycle-ledger/cycle-33.md) |
+| 34 | vocabulary glossary epic wrap (FIX-2600) (2026-12-07) | [`cycle-34.md`](cycle-ledger/cycle-34.md) |
+| 35 | hooks epic wrap (FIX-3130) (2026-12-08) | [`cycle-35.md`](cycle-ledger/cycle-35.md) |
+| 36 | coder selection epic wrap (FIX-2876) (2026-12-11) | [`cycle-36.md`](cycle-ledger/cycle-36.md) |
+| 37 | Teammates 1.0 epic wrap (FIX-3151) (2026-12-13) | [`cycle-37.md`](cycle-ledger/cycle-37.md) |
+| 38 | smaller task API epic wrap (FIX-3298) (2026-12-19) | [`cycle-38.md`](cycle-ledger/cycle-38.md) |
+| 39 | Workstream Kit epic wrap (FIX-3307) (2026-12-29) | [`cycle-39.md`](cycle-ledger/cycle-39.md) |

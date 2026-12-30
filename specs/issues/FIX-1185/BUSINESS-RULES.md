@@ -14,7 +14,7 @@ The cases, written as rules. Each says what a host or the run does and what happ
 | BR-3 | A host gives `""` | Forwarded as `""`: the run starts blank, exactly as every run does on today's `main` | CI · the goal check's control |
 | BR-4 | A host gives the preset with `append` | Forwarded as is: Claude Code's prompt plus the host's text | CI |
 | BR-5 | A host gives an array of prompt blocks, or any other shape the SDK accepts | Forwarded as is. The SDK validates it, as it does `sandbox` | CI, one array case |
-| BR-6 | The block is attached as a capability with any of the above | The same as the block built directly | CI |
+| BR-6 | The block is attached as a mixin with any of the above | The same as the block built directly | CI |
 
 ## Every run, not only the first
 

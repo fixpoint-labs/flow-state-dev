@@ -70,12 +70,12 @@ table, not off which host is shorter.
 | `createWorkerInstallation` and `hireWorkforce` (`packages/workforce/src/workers/`) | **Extended in variant B** (a better install API), and **wrapped in variant A** (the kit installs through them) |
 | `createFlowState({ flows })` | **Builds on.** Variant A adds a rough `kits: [...]` beside it, in the POC only |
 | `readDeclaredRoster` and the walk primitives in `packages/workforce/src/loader` (`openRoot`, `classify`, `validateSegment`, `IGNORED_ENTRIES`) | **Wrapped in variant A.** The kit's install reads the host's `workforce/` tree through the primitives, imported from `@flow-state-dev/workforce/loader` as a stand-in for the engine subpath FIX-2626 lifts them to ([O1](../../epics/FIX-2618/DECISIONS.md#o1)); the host never calls the reader itself |
-| `defineCapability` | **Considered.** It installs into one block and can't add flows or views (`define-capability.ts`), so it can't be the unit |
+| `defineMixin` | **Considered.** It installs into one block and can't add flows or views (`define-mixin.ts`), so it can't be the unit |
 | [FIX-2152 ER-1](../../epics/FIX-2152/DECISIONS.md#who-owns-what): an app is configuration, UI and small flows | **Builds on.** It is the bar both variants are measured against |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| A retained POC: a rough `defineKit` with an owned directory, two rebuilt hosts, and the host-parity check | `defineCapability`, `createWorkerInstallation`, `defineFlow`, the loader's walk primitives | Composed from them; nothing is added to a package. The proof measures what the kit removes that B cannot |
+| A retained POC: a rough `defineKit` with an owned directory, two rebuilt hosts, and the host-parity check | `defineMixin`, `createWorkerInstallation`, `defineFlow`, the loader's walk primitives | Composed from them; nothing is added to a package. The proof measures what the kit removes that B cannot |
 
 | The debt | |
 |---|---|

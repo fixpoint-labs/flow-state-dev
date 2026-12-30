@@ -58,7 +58,7 @@ packages/patterns/src/<pattern-name>/
 
 3. **Config interface**: Every internal block should be overridable via the config. Use `BlockDefinition<any, any>` for block slots.
 
-4. **Capabilities**: If the pattern bundles resources, context formatters, and helper functions that blocks should opt into, package them as a `defineCapability()`. This is the preferred approach when the pattern provides reusable infrastructure that other blocks (outside the pattern) may also need.
+4. **Mixins**: If the pattern bundles resources, context formatters, and helper functions that blocks should opt into, package them as a `defineMixin()`. This is the preferred approach when the pattern provides reusable infrastructure that other blocks (outside the pattern) may also need.
 
 ### Step 4: Write the Pattern
 
@@ -100,7 +100,7 @@ export interface <PatternName>Config<
   /** Tools forwarded to default internal generators. */
   tools?: ToolsSlot;
 
-  /** Capabilities installed on default internal blocks. */
+  /** Mixins installed on default internal blocks. */
   uses?: UsesSlot;
 }
 ```
@@ -194,26 +194,26 @@ export function <patternName>(config: <PatternName>Config) {
 }
 ```
 
-**Do not put a `resources` key on `sequencer()`.** `SequencerConfig` has no such field — a sequencer's own declarations are exactly its capability-injected ones. A conditional spread (`...(resources ? { resources } : {})`) slips past excess-property checking, so the compiler stays silent while the pattern leans on an internal seam. The same spread onto a `generator()` or `handler()` is fine — those block kinds do declare `resources`; it is the sequencer that does not.
+**Do not put a `resources` key on `sequencer()`.** `SequencerConfig` has no such field — a sequencer's own declarations are exactly its mixin-injected ones. A conditional spread (`...(resources ? { resources } : {})`) slips past excess-property checking, so the compiler stays silent while the pattern leans on an internal seam. The same spread onto a `generator()` or `handler()` is fine — those block kinds do declare `resources`; it is the sequencer that does not.
 
 Three supported places for a resource:
 
 - **On the child block that uses it** — `generator()` and `handler()` both take `resources`. The sequencer collects `declaredResources` from every child and bubbles them up to the flow, so declaring it on the consumer registers it just as well. This is the default.
 - **Forwarded from your factory's config onto that child block** — the same route, with the caller choosing the resource instead of the pattern hard-coding it. `planAndExecute` (`resources`), `routedSpecialists` (`workspace`), and `debate` (`transcript`) all do this.
-- **In a capability, installed through `uses`** — when the resource is shared infrastructure that blocks outside the pattern also need. See [Exporting a Capability](#exporting-a-capability) below.
+- **In a mixin, installed through `uses`** — when the resource is shared infrastructure that blocks outside the pattern also need. See [Exporting a Mixin](#exporting-a-mixin) below.
 
-Whichever route, an accessor name must map to one `defineResource()` reference. A capability and its consuming block that declare the same accessor with two different references fail at construction with `Resource conflict` — pass the shared reference around (this is why `debate` accepts a `transcript` instance).
+Whichever route, an accessor name must map to one `defineResource()` reference. A mixin and its consuming block that declare the same accessor with two different references fail at construction with `Resource conflict` — pass the shared reference around (this is why `debate` accepts a `transcript` instance).
 
 `uses` and `tools` go on the generators that actually call LLMs. Only spread them when the consumer hasn't provided a custom override block.
 
-#### Exporting a Capability
+#### Exporting a Mixin
 
-Some patterns provide reusable infrastructure (shared resources, context formatters, helper tools) that blocks outside the pattern also need. In that case, export a `defineCapability()` alongside the factory:
+Some patterns provide reusable infrastructure (shared resources, context formatters, helper tools) that blocks outside the pattern also need. In that case, export a `defineMixin()` alongside the factory:
 
 ```typescript
-import { defineCapability, defineResource } from "@flow-state-dev/core";
+import { defineMixin, defineResource } from "@flow-state-dev/core";
 
-export const <patternName>Capability = defineCapability({
+export const <patternName>Mixin = defineMixin({
   name: "<pattern-name>",
   resources: {
     <resourceName>: defineResource({ scope: "session", stateSchema: <schema>, writable: true }),
@@ -230,7 +230,7 @@ export const <patternName>Capability = defineCapability({
 });
 ```
 
-This is the less common case. Most patterns just forward `uses` from their config. Only create a dedicated capability when the pattern owns resources that external blocks should opt into.
+This is the less common case. Most patterns just forward `uses` from their config. Only create a dedicated mixin when the pattern owns resources that external blocks should opt into.
 
 #### Sequencer DSL Reference
 
@@ -325,9 +325,9 @@ Pair with `<TaskPlan collectionId={config.name} />` after `fsdev ui add task-pla
   export { create<BlockName> } from "./blocks/<name>";
   export { create<PatternName>StateSchema } from "./schemas";
   ```
-- **Export the capability** if the pattern provides shared infrastructure:
+- **Export the mixin** if the pattern provides shared infrastructure:
   ```typescript
-  export { <patternName>Capability } from "./capability";
+  export { <patternName>Mixin } from "./mixin";
   ```
 
 ### Step 5: Add Exports

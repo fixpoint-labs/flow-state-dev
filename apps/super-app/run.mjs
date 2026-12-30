@@ -2,7 +2,7 @@
 /**
  * Bring up every hosted app and the proxy in front of them.
  *
- *     node apps/super-app/run.mjs dev     # root `pnpm dev`: Kitchen Sink on `next dev`, the labs' pages rebuilt first
+ *     node apps/super-app/run.mjs dev     # root `pnpm super-app:dev`: Testbed on `next dev`, the labs' pages rebuilt first
  *     node apps/super-app/run.mjs serve   # root `pnpm serve`: what `pnpm build` built
  *
  * Settings, from the environment:
@@ -10,8 +10,8 @@
  * - `PORT` (default 80 for `serve`, 8080 for `dev`) and `HOST` (default
  *   `0.0.0.0` for `serve`, `127.0.0.1` for `dev`): where the proxy listens.
  * - `SUPER_APP_USERNAME` and `SUPER_APP_PASSWORD`: the one sign-in. With them
- *   set, nothing but `/login` gets through without the session cookie it sets
- *   (`auth.mjs`). `serve` refuses to start without them, and so does `dev` on
+ *   set, nothing but `/sign-in` gets through without the session cookie it sets
+ *   (`@flow-state-dev/node/sign-in`). `serve` refuses to start without them, and so does `dev` on
  *   any host but loopback: the labs run coding agents on this machine.
  * - `SUPER_APP_SECRET`: signs the session cookie, so sign-ins survive a
  *   restart. Unset, a random one per process.
@@ -20,7 +20,10 @@
  *   set, or the start is refused: the password would cross the network in the clear.
  * - `SUPER_APP_ALLOW_HTTP=1`: serve plain HTTP off loopback anyway, on a
  *   network you trust.
- * - `SUPER_APP_ONLY=kitchen-sink,teammates`: start only these apps.
+ * - `SUPER_APP_ONLY=testbed,workstation`: start only these apps.
+ * - `SUPER_APP_WORKSTATION_FOLDER`: the folder Workstation opens (`flow-state start
+ *   <folder>`), cloned from this repository when missing or empty
+ *   (`workstation-folder.mjs`). Unset: this checkout.
  *
  * The DevTool page at `/devtool/` is built into `dist/` (`pnpm build:devtool`):
  * `dev` builds it and rebuilds it (and the labs' pages) as the source changes,
@@ -38,13 +41,14 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
+import { createSignIn, hashPassword } from "@flow-state-dev/node/sign-in";
 import { REPO } from "./apps.mjs";
-import { createAuth } from "./auth.mjs";
 import { createLifecycle } from "./lifecycle.mjs";
 import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
 import { reclaimPort } from "./reclaim.mjs";
 import { resolveSettings } from "./settings.mjs";
+import { ensureWorkstationFolder } from "./workstation-folder.mjs";
 import { installWorkspace } from "./workspace.mjs";
 
 const mode = process.argv[2];
@@ -59,10 +63,21 @@ if (settings.error !== undefined) {
   process.exit(settings.exitCode);
 }
 const { port, host, apps } = settings;
+// Every app's process starts with this one's environment.
+Object.assign(process.env, settings.appEnv);
+// The sign-in keeps only a hash of the password, made once here.
+const passwordHash = settings.credentials === undefined ? undefined : hashPassword(settings.credentials.password);
 const auth =
   settings.credentials === undefined
     ? undefined
-    : createAuth({ ...settings.credentials, ...(settings.secret === undefined ? {} : { secret: settings.secret }) });
+    : createSignIn({
+        cookie: "fsd_super_app",
+        name: "flow-state-dev",
+        username: settings.credentials.username,
+        passwordHash: () => passwordHash,
+        secureCookie: process.env.SUPER_APP_SECURE_COOKIE === "1",
+        ...(settings.secret === undefined ? {} : { secret: settings.secret }),
+      });
 
 const lifecycle = createLifecycle({
   apps,
@@ -161,7 +176,7 @@ const proxy = createProxy({
   ...(mode === "dev" ? { changed: lifecycle.changed, restartable: lifecycle.restartable, restart: lifecycle.restart } : {}),
 });
 proxy.on("error", (error) => {
-  const hint = error.code === "EACCES" ? ` Port ${port} needs root here; run with PORT=8080, or grant node the bind capability.` : "";
+  const hint = error.code === "EACCES" ? ` Port ${port} needs root here; run with PORT=8080, or grant node the bind mixin.` : "";
   process.stderr.write(`[super-app] can't listen on ${host}:${port}: ${error.message}.${hint}\n`);
   stopAll();
   process.exitCode = 1;
@@ -173,7 +188,24 @@ proxy.listen(port, host, () => {
 });
 
 await ready;
-for (const app of apps) {
-  if (lifecycle.stopping || blocked.has(app.id)) continue;
-  void lifecycle.start(app.id);
+const start = (id) => {
+  if (!lifecycle.stopping && !blocked.has(id)) void lifecycle.start(id);
+};
+// The folder's clone can take a while. Start every other app first.
+for (const app of apps) if (app.id !== "workstation") start(app.id);
+if (apps.some((a) => a.id === "workstation")) {
+  // Before the clone, so a stale setting doesn't pay for one.
+  const retired = ["TEAMMATES_WORKDIR", "TEAMMATES_APP"].find((name) => process.env[name] !== undefined); // retired-name-refusal
+  // The operator names the path (`SUPER_APP_WORKSTATION_FOLDER`); we only clone there.
+  const folder = retired !== undefined
+    ? { status: "error", reason: `${retired} is no longer read; name Workstation's folder in SUPER_APP_WORKSTATION_FOLDER` }
+    : await ensureWorkstationFolder({
+        log: (line) => process.stdout.write(`[super-app] ${line}\n`),
+        warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
+      });
+  if (folder.status === "error") {
+    process.stderr.write(`[super-app] Workstation will fail to start: ${folder.reason}\n`);
+  } else {
+    start("workstation");
+  }
 }

@@ -7,7 +7,6 @@ import {
   createClaudeCodeWorkRecorder,
   type UpsertableCollection,
 } from "../../src/sdk/work-recorder";
-import { claudeCodeFileOpStateSchema } from "../../src/sdk/work-collections";
 import type { TranslatedEvent } from "../../src/sdk/types";
 
 /**
@@ -358,26 +357,6 @@ describe("createClaudeCodeWorkRecorder — file operations", () => {
   });
 });
 
-describe("claudeCodeFileOpStateSchema", () => {
-  it("loads a row written before the count existed", () => {
-    // BP-030: the recorder must never break the run, and it parses whatever the
-    // store hands back. A legacy row reads `null` rather than `0` — the two say
-    // different things, and only `null` means "this row predates counting".
-    expect(
-      claudeCodeFileOpStateSchema.parse({
-        lastKind: "edited",
-        outcome: "applied",
-        lastTouchedAt: 1_700_000_000_000,
-      }),
-    ).toEqual({
-      lastKind: "edited",
-      outcome: "applied",
-      lastTouchedAt: 1_700_000_000_000,
-      appliedCount: null,
-    });
-  });
-});
-
 describe("canonicalFilePathKey", () => {
   it("gives one key to one file however the run spelled the path", () => {
     expect(canonicalFilePathKey("/work/repo/./src/a.ts")).toBe(
@@ -452,7 +431,7 @@ describe("canonicalFilePathKey — the run's own working directory", () => {
   });
 
   it("behaves exactly as before when no directory is configured", () => {
-    // BP-030, and §9's first row: the off state is the common case for every
+    // §9's first row: the off state is the common case for every
     // existing caller. The empty string is included because a resolver that
     // returns one must not become `resolve("", raw)` by accident.
     for (const raw of ["src/a.ts", "/work/repo/src/a.ts", "../up/a.ts"]) {

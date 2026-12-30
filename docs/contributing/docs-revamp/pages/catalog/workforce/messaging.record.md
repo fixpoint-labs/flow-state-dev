@@ -51,6 +51,8 @@ Written by `docs-writer` (sonnet), 984 words. Scenario: chief-of-staff messages 
 - After the loop (PR review): the PR review was taken: the message log is called a resource collection and `workforce:received` an item in the receiving session, not views. Page sha256 b46085344fe3: the page check exits 0 and the brand lint has 0 findings.
 - After the loop (review): emit.data migration: a landed message is a `workforce:received` data item, defined once; the slots paragraph says data item. 1008 words. Page sha256 b3cabff7943d.
 
+- After the release docs pass for 2026-12-23, page sha256 d82cbbc3966d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 ffef9eece3b7, and the 10 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 ffe
 - Shift Manager draws a sent message as *To researcher: …*, and the page's own example sends to "teammates.researcher". Untrue: Shift Manager draws the `to` argument verbatim, with no shortening of the id. A send to "teammates.researcher" is drawn "To teammates.researcher: …". The line is "To <id>" for a plain send, "Asked <id>" when replyRequested or wait is set, and "Not sent to <id>" when refused. Worker ids are "<team>.<worker>" (an org worker's is its folder name alone), so a bare "researcher" is a real id only for an org worker. (/home/user/flow-state-dev/packages/shift-manager/src/components/ToolLine.tsx:143-182 (messageTargetLabel returns the string `to` as given; label built at 174-182); id shape at /home/user/flow-state-dev/packages/workforce/README.md:111)
 - Re-run after the review edit: the edit checked against the code, true. The log is `workerMessagesCollection` in `workerMessagesResources` (`messages/message-log.ts:53-56`); `workforce:received` is a stored component item (`messages/keys.ts:22`, `message-received-entry.ts:215-248`).
 - Re-run after the review edit: `emit.data(RECEIVED_MESSAGE_DATA_TYPE, { id, from, text, inReplyTo?, budget, replyRequested?, noAnswer? }, { agentName, itemVisibility: { client: true, history: false } })` (packages/workforce/src/messages/message-received-entry.ts:245-257); `RECEIVED_MESSAGE_DATA_TYPE` is `"workforce:received"` (packages/workforce/src/messages/keys.ts:22); the test reads `item.dataType` and `item.value` (packages/workforce/test/worker-messages.test.ts:102,134).
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 d82cbbc3966d): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 30 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

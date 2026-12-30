@@ -78,7 +78,8 @@ describe("the stop report crosses as reported", () => {
     // Found the sites at all, or everything below examined nothing. The count
     // is asserted rather than bounded so a NEW read has to come here and be
     // classified deliberately, which is the whole point of the check.
-    expect(reads.length).toBe(5);
+    // Six: the sixth phrases what an errored plan-harness turn reported beside the write it made (FIX-2878).
+    expect(reads.length).toBe(6);
 
     for (const read of reads) {
       // Asymmetric on purpose: a read is either the pass-through it sits in,

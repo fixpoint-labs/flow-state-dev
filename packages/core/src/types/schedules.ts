@@ -19,6 +19,7 @@
 import { CronExpressionParser } from "cron-parser";
 import type { ResolvedPrincipal } from "./auth";
 import type { ActionCore, InstanceOwnerPin } from "./flow";
+import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 /**
  * Subset of `StoreRegistry` exposed to dynamic resolvers. Defined
@@ -131,7 +132,7 @@ export type ScheduleInputFn = (ctx: ScheduleInputContext) => unknown | Promise<u
  * endpoint, never the public action surface or MCP.
  *
  * Static entries live in `SchedulesConfig.static` and are validated at
- * registration time; the dispatch resolves them through `resolveActionCore`
+ * registration time; the dispatch resolves them through the engine's `resolveEntry`
  * via the `metadata.schedule.scheduleId` coordinate. Dynamic entries are
  * produced by the resolver hook and validated at dispatch time (failures map
  * to `400 invalid_schedule`); their core is carried inline on the dispatch
@@ -439,7 +440,7 @@ export function validateScheduleConfig(args: {
   try {
     CronExpressionParser.parse(schedule.cron, schedule.timezone === undefined ? {} : { tz: schedule.timezone });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new Error(
       `Flow "${kind}" schedule "${id}" has an invalid cron expression ${JSON.stringify(schedule.cron)}: ${message}. ` +
         `Expected POSIX 5-field syntax (minute hour day-of-month month day-of-week).`

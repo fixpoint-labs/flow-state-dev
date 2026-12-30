@@ -1,4 +1,3 @@
-// BP-030.
 /**
  * The pure interpretation layer: one Cursor wire message in, the framework's
  * vocabulary out. No side effects, no context, no vendor word past this

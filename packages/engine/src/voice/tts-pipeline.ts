@@ -12,7 +12,7 @@
 import type { OutputAudioContent } from "@flow-state-dev/core/items";
 import type { SpeakChunk, TTSConfig, VoiceProvider } from "@flow-state-dev/core/types";
 import { canSpeakStream, VoiceError } from "@flow-state-dev/core/types";
-import { withTimeout } from "@flow-state-dev/core/helpers";
+import { withDeadline, errorText } from "@flow-state-dev/core/helpers";
 import type { ResponseEmitter } from "../streaming/response-emitter";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { createSentenceBuffer, type SentenceBuffer } from "./sentence-buffer";
@@ -23,7 +23,7 @@ const MAX_CONCURRENCY = 3;
  * First-chunk / whole-call synthesis timeout in milliseconds. For streaming
  * this bounds time-to-first-chunk only; once audio is flowing there is no
  * per-chunk timer (request-level abort is the escape hatch). For batch it
- * bounds the whole `speak()` call.
+ * bounds the whole `speak()` call, and aborts it.
  */
 const SYNTHESIS_TIMEOUT_MS = 15_000;
 
@@ -45,6 +45,12 @@ export type TTSPipeline = {
   onContentDelta(itemId: string, contentIndex: number, delta: string): void;
   /** Called when the stream finishes to flush remaining buffered text. */
   flush(itemId: string): Promise<void>;
+  /**
+   * The item's text was re-placed with `text` (a model step started again
+   * and took back what it streamed): drop what is buffered or
+   * queued past it, and speak what it keeps. Audio already emitted stays.
+   */
+  reset(itemId: string, text: string): void;
   /** Wait for all pending synthesis to complete (success path). */
   drain(): Promise<void>;
   /**
@@ -54,6 +60,10 @@ export type TTSPipeline = {
    */
   cancel(): Promise<void>;
 };
+
+/** A queued sentence's place in its item's text. */
+type Span = { start: number; end: number; withdrawn: boolean };
+type ItemText = { fed: string; consumed: number; queued: Span[] };
 
 /** Error raised when a slot is requested after the pipeline was cancelled. */
 class PipelineCancelledError extends Error {
@@ -76,6 +86,24 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
   const streaming = canSpeakStream(options.provider);
   const buffers = new Map<string, SentenceBuffer>();
   const contentIndexes = new Map<string, number>();
+  // Each item's text so far, where its sentence buffer starts in it, and the
+  // sentences queued from it by their span, so `reset` can withdraw exactly
+  // the sentences that run past the text it keeps.
+  const texts = new Map<string, ItemText>();
+  const textOf = (itemId: string): ItemText => {
+    let t = texts.get(itemId);
+    if (t === undefined) {
+      t = { fed: "", consumed: 0, queued: [] };
+      texts.set(itemId, t);
+    }
+    return t;
+  };
+  /** Emit this sentence now? False once `reset` withdrew it. */
+  const speakNow = (itemId: string, span: Span): boolean => {
+    const t = textOf(itemId);
+    t.queued = t.queued.filter((q) => q !== span);
+    return !span.withdrawn;
+  };
 
   // Per-item emission chain ensures audio is emitted in sentence order even
   // though synthesis calls run concurrently.
@@ -151,7 +179,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
         : new VoiceError({
             kind: "unknown",
             provider: options.provider.providerName,
-            message: error instanceof Error ? error.message : String(error),
+            message: errorText(error),
             cause: error
           });
 
@@ -202,28 +230,25 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * slot is released as soon as the call settles (emission is chained
    * separately and ordered).
    */
-  function enqueueBatch(itemId: string, text: string): void {
+  function enqueueBatch(itemId: string, text: string, span: Span): void {
     const resultPromise = (async () => {
       await acquireSlot();
       try {
         if (cancelled) throw new PipelineCancelledError();
-        // Compose the request signal with the pipeline's own cancel signal so
-        // `pipeline.cancel()` from runAction's error path actually aborts an
-        // in-flight `speak()` instead of waiting up to SYNTHESIS_TIMEOUT_MS.
-        const speakSignal =
-          options.signal !== undefined
-            ? AbortSignal.any([options.signal, cancelController.signal])
-            : cancelController.signal;
-        return await withTimeout(
-          options.provider.speak!({
-            text,
-            voice: options.config.voice,
-            speed: options.config.speed,
-            model: options.config.model,
-            signal: speakSignal
-          }),
-          SYNTHESIS_TIMEOUT_MS,
-          "tts batch synthesis"
+        // A stop reaches `speak()` through its signal, and its own rejection says
+        // what happened, so `withDeadline` is given only the limit.
+        const stops = [cancelController.signal];
+        if (options.signal !== undefined) stops.push(options.signal);
+        return await withDeadline(
+          (deadline) =>
+            options.provider.speak!({
+              text,
+              voice: options.config.voice,
+              speed: options.config.speed,
+              model: options.config.model,
+              signal: AbortSignal.any([...stops, deadline!])
+            }),
+          { timeoutMs: SYNTHESIS_TIMEOUT_MS, label: "tts batch synthesis" }
         );
       } finally {
         releaseSlot();
@@ -237,6 +262,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
     const next = prev.then(async () => {
       try {
         const result = await resultPromise;
+        if (!speakNow(itemId, span)) return;
         const audioContent = buildAudioContent(
           uint8ArrayToBase64(result.audio),
           result.mediaType,
@@ -260,7 +286,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
    * closes the part. The slot is held for the whole drain (head-of-line
    * blocking across sentences is intrinsic and accepted).
    */
-  function enqueueStreaming(itemId: string, text: string): void {
+  function enqueueStreaming(itemId: string, text: string, span: Span): void {
     // Kick the stream + first-chunk pull concurrently (subject to the slot
     // limit). Resolves to the live iterator and its first chunk, or rejects.
     const startPromise = (async (): Promise<{
@@ -340,9 +366,9 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       }
 
       const { iterator, first } = started;
-      // Cancelled between first-chunk pull and our turn in the chain — bail
-      // without emitting; the finally still returns the iterator.
-      if (cancelled) {
+      // Cancelled (or withdrawn) between first-chunk pull and our turn in the
+      // chain — bail without emitting; the finally still returns the iterator.
+      if (cancelled || !speakNow(itemId, span)) {
         void iterator.return?.().catch(() => {});
         activeIterators.delete(iterator);
         releaseSlot();
@@ -422,22 +448,56 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
     emitChains.set(itemId, next);
   }
 
-  function enqueue(itemId: string, text: string): void {
+  function enqueue(itemId: string, text: string, span: Span): void {
     if (cancelled) return;
+    textOf(itemId).queued.push(span);
     if (streaming) {
-      enqueueStreaming(itemId, text);
+      enqueueStreaming(itemId, text, span);
     } else {
-      enqueueBatch(itemId, text);
+      enqueueBatch(itemId, text, span);
     }
+  }
+
+  /** Feed `delta` to the item's buffer and queue each sentence it completes, with its span. */
+  function feed(itemId: string, delta: string): void {
+    const t = textOf(itemId);
+    const buffer = getBuffer(itemId);
+    t.fed += delta;
+    const sentences = buffer.append(delta);
+    const consumedTo = t.fed.length - buffer.pending().length;
+    sentences.forEach((sentence, i) => {
+      const at = t.fed.indexOf(sentence, t.consumed);
+      let end = i === sentences.length - 1 ? consumedTo : at + sentence.length;
+      while (end < consumedTo && /\s/.test(t.fed[end]!)) end++;
+      enqueue(itemId, sentence, { start: t.consumed, end, withdrawn: false });
+      t.consumed = end;
+    });
+    t.consumed = consumedTo;
   }
 
   return {
     onContentDelta(itemId: string, _contentIndex: number, delta: string) {
-      const buffer = getBuffer(itemId);
-      const sentences = buffer.append(delta);
-      for (const sentence of sentences) {
-        enqueue(itemId, sentence);
+      feed(itemId, delta);
+    },
+
+    reset(itemId: string, text: string) {
+      const t = textOf(itemId);
+      // Withdraw every queued sentence that runs past the kept text, and
+      // buffer again from where the first of them started. A spoken sentence
+      // is no longer queued and ends before any queued one starts, so it is
+      // never spoken again.
+      let restart = Math.min(t.consumed, text.length);
+      for (const span of t.queued) {
+        if (span.end > text.length) {
+          span.withdrawn = true;
+          restart = Math.min(restart, span.start);
+        }
       }
+      t.queued = t.queued.filter((span) => !span.withdrawn);
+      t.fed = text.slice(0, restart);
+      t.consumed = restart;
+      getBuffer(itemId).clear();
+      feed(itemId, text.slice(restart));
     },
 
     async flush(itemId: string) {
@@ -448,10 +508,12 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
 
       const remaining = buffer.flush();
       if (remaining !== undefined) {
-        enqueue(itemId, remaining);
+        const t = textOf(itemId);
+        enqueue(itemId, remaining, { start: t.consumed, end: t.fed.length, withdrawn: false });
       }
 
       buffers.delete(itemId);
+      texts.delete(itemId);
 
       const chain = emitChains.get(itemId);
       if (chain !== undefined) {

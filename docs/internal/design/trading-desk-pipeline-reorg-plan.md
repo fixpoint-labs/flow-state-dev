@@ -46,7 +46,7 @@ All paths below are under `labs/trading-desk/src/flows/trading-desk/` (abbreviat
 ```
 …/flow.ts state.ts flow-schema.ts analyze-input.ts resources.ts   (contract — stays, flow.ts shrinks in Task 8)
 …/registry.ts            (was agents.ts)
-…/capability.ts          (unchanged)
+…/mixin.ts          (unchanged)
 …/compute-spine.ts store-price-history.ts + the surface/flow resources   (stay at root)
 …/agents/_recipe/        define-analyst.ts approach-generator.ts memo-writer.ts memo-setup.ts
 …/agents/analysts/       analysts.ts thesis-schema.ts writer.ts setup.ts prompts/
@@ -122,7 +122,7 @@ Run:
 git grep -l 'phase-1/tools\|/providers/\|lib/cache\|lib/fixtures\|lib/discover' labs/trading-desk/src
 git grep -ln "from \"\.\./providers\|from \"\./providers\|tools/schemas\|empty-payloads\|indicators-math" labs/trading-desk/src
 ```
-This lists the phase files, `capability.ts`, and any tool-runtime consumers. Each needs its import specifier repointed to `tools/…`, `tools/data/…`, `tools/runtime/…`, or `tools/providers/…`.
+This lists the phase files, `mixin.ts`, and any tool-runtime consumers. Each needs its import specifier repointed to `tools/…`, `tools/data/…`, `tools/runtime/…`, or `tools/providers/…`.
 
 - [ ] **Step 3: Repoint imports until typecheck is clean**
 
@@ -196,7 +196,7 @@ git add -A && git commit -m "refactor(trading-desk): extract agents/_recipe/ fac
 - Move: `…/phase-1/{analysts,thesis-schema,writer,setup}.ts` → `…/agents/analysts/`
 - Move: `…/phase-1/prompts/` → `…/agents/analysts/prompts/`
 - Leave: `…/phase-1/index.ts` in place for now (it is orchestration — moves in Task 8).
-- Modify: importers of the moved files (the index.ts, cross-phase schema imports, capability).
+- Modify: importers of the moved files (the index.ts, cross-phase schema imports, mixin).
 
 - [ ] **Step 1: Move**
 

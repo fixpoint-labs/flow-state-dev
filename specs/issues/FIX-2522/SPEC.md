@@ -81,7 +81,7 @@ orchestration README's task-row fields gain the line.
 | `ComposerShell` / `TurnComposer` (`shift-manager/src/components/TurnComposer.tsx`) | **Extends** with FIX-2518's hook and strip |
 | `sendTurn` (`shift-manager/src/lib/send.ts`) | **Extends**: attachments in the send options |
 | The task row's `context` and its `until-start` field rule (`orchestration/src/tasks/schema/task.ts`, `collection/field-rules.ts`) | **Builds on**: `attachments` takes the same rule ([D1](DECISIONS.md#d1)) |
-| The coordinator's create-task tool (`orchestration/src/skills/task-tools-capability.ts`) | **Extends**: a task filed during a turn carries that turn's files |
+| The coordinator's create-task tool (`orchestration/src/skills/task-tools-mixin.ts`) | **Extends**: a task filed during a turn carries that turn's files |
 | `TaskBrief` / `taskBriefOf` (`workforce/src/conversation-board/task-brief.ts`, `shift-manager/src/components/TaskBrief.tsx`) | **Extends**: the brief's user line holds the files too |
 | FIX-2371's draft-until-the-send-lands | **Extends** to files |
 

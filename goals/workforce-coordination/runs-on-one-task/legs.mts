@@ -1,12 +1,11 @@
 /**
- * What Alice does in the closure's walk, over HTTP against the Lab served by Shift Manager's
- * command, through the shipped clients. It only acts and waits; `run.mts` grades, from what
+ * What Alice does in the closure's walk, over HTTP against the Lab served by
+ * `fsdev dev`, through the shipped clients. It only acts and waits; `run.mts` grades, from what
  * Alice's actions answered and from the store file, read-only.
  *
  * Every wait is on the store: until a row the leg is about ends, then until nothing runs, then
  * a grace for anything late (a second notice, a stray run).
  */
-import { DatabaseSync } from "node:sqlite";
 import { PEOPLE } from "../../workers/files-and-splits-down-the-chain/lab/people.mts";
 import { connect, quiet, type Acted, type Shipped } from "../../workers/files-and-splits-down-the-chain/scripted.mts";
 import { allTaskRows, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
@@ -15,21 +14,7 @@ import { sleep } from "../../lib/time.mts";
 
 /** The wait after things go quiet, before the store is read. */
 export const GRACE_MS = 6_000;
-const TERMINAL = new Set(["completed", "errored", "cancelled"]);
-
-/** Every row on a plan ledger (`plan/<partition>/<id>`), with its partition. */
-export function planRows(file: string): Array<StoredTask & { session?: string; filedByTask?: string }> {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    db.exec("PRAGMA busy_timeout = 5000");
-    return (db.prepare("SELECT resource_key, state FROM resource_state WHERE resource_key LIKE 'plan/%'").all() as Array<{ resource_key: string; state: string }>).map((row) => ({
-      ...(JSON.parse(row.state) as StoredTask),
-      partition: decodeURIComponent(row.resource_key.split("/")[1] ?? ""),
-    }));
-  } finally {
-    db.close();
-  }
-}
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
 
 /** Wait until the row `pick` finds is terminal, then until the store is quiet, then a grace. */
 export async function settled(store: string, pick: (rows: StoredTask[]) => StoredTask | undefined, timeoutMs = 420_000): Promise<StoredTask | undefined> {
@@ -77,7 +62,7 @@ export async function walkA(o: { origin: string; store: string; shipped: Shipped
   const turn = await a.act("coordinator", conv, "respond", { message: askFor(o.cast) });
   const listedAtOnce = await a.act("coordinator", conv, "listTasks_tasks", {});
   const routed = await settled(o.store, routedFor(turn.requestId, CAST.writer));
-  if (routed === undefined || routed.status !== "completed") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
+  if (routed === undefined || routed.status !== "done") return { conv, turn, listedAtOnce, routed, before: undefined, followUp: undefined, followUpRow: undefined, after: undefined, followUpRead: undefined };
   const before = await a.act("coordinator", conv, "getTask_tasks", { id: routed.id });
   o.say(`a: the follow-up of ${routed.id}`);
   const followUp = await a.act("coordinator", conv, "createTask_tasks", {
@@ -116,7 +101,7 @@ export async function journeyCoordinator(o: { origin: string; store: string; shi
     const rows = allTaskRows(o.store);
     const routed = routedFor(steerTurn.requestId, CAST.writer)(rows);
     if (routed === undefined || TERMINAL.has(routed.status)) continue;
-    if (!rows.some((r) => (r as { filedByTask?: string }).filedByTask === routed.id)) continue;
+    if (!rows.some((r) => (r as { parent?: string }).parent === routed.id)) continue;
     o.say(`j2: steering ${routed.id}`);
     steer = await a.act("coordinator", steerConv, "updateTask_tasks", { id: routed.id, message: `Also use the word "${o.cast.steerWord}".` });
   }

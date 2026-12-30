@@ -50,6 +50,7 @@ function pendingRecord(overrides: Partial<SuspensionRecord> = {}): SuspensionRec
     actionName: "ask",
     userId: "user_1",
     reason: "user_approval",
+    allow: ["approve", "reject"],
     message: "Approve this draft?",
     status: "pending",
     blockInstanceId: "b1",

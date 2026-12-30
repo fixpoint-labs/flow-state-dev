@@ -7,6 +7,9 @@
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { collectionAt } from "@flow-state-dev/core/helpers";
+import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
+import { MESSAGE_BOARDS_RESOURCE, messageBoardOfState, messageBoardsCollection } from "./message-board";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";
 
 export * from "./log-row";
@@ -47,15 +50,39 @@ export const workerMessagesCollection = defineResourceCollection({
 export const workerMessagesResource = workerMessagesCollection;
 
 /** Where the chain rows live, one per user's turn whose exchange sent a message. **Pinned**: persisted. */
-export const MESSAGE_CHAINS_PATTERN = "workforce/message-chains/*";
+const MESSAGE_CHAINS_PATTERN = "workforce/message-chains/*";
 
 /** The accessor a flow declares the chain rows under. */
 export const MESSAGE_CHAINS_RESOURCE = "workforceMessageChains";
 
-/** One chain: the ids of the messages sent in it, in the order their sends counted. */
-const messageChainResourceStateSchema = z.object({ sent: z.array(z.string()).default([]) });
+// FIX-3159.
+/** What the loop check said of one window: whether its messages made progress, or that the check failed. */
+export const loopCheckVerdictSchema = z.enum(["progress", "no_progress", "failed"]);
+
+/** One window's check: its number (window k holds messages 6k-5 to 6k), the verdict, and the check's one-line reason. */
+const loopCheckSchema = z.object({
+  window: z.number().int().positive(),
+  verdict: loopCheckVerdictSchema,
+  reason: z.string(),
+  at: z.number()
+});
+
+/**
+ * One chain: the ids of the messages sent in it, in the order their sends
+ * counted, and the loop check's verdict on each window it judged. A
+ * `no_progress` verdict pauses the chain ({@link chainPaused}).
+ */
+const messageChainResourceStateSchema = z.object({
+  sent: z.array(z.string()).default([]),
+  checks: z.array(loopCheckSchema).default([])
+});
 
 export type MessageChainResourceState = z.infer<typeof messageChainResourceStateSchema>;
+
+/** Whether the loop check paused this chain: every later send in it is refused until a user's line starts a new one. */
+export function chainPaused(chain: MessageChainResourceState): boolean {
+  return chain.checks.some((check) => check.verdict === "no_progress");
+}
 
 /**
  * The chain rows, at `workforce/message-chains/*` in the user's scope: an
@@ -69,32 +96,36 @@ export const messageChainsCollection = defineResourceCollection({
   stateSchema: messageChainResourceStateSchema
 });
 
-/** The flow resources that install the log and the chain rows. */
+/** The flow resources that install the log, the chain rows and the message boards. */
 export const workerMessagesResources = {
   [WORKER_MESSAGES_RESOURCE]: workerMessagesCollection,
-  [MESSAGE_CHAINS_RESOURCE]: messageChainsCollection
+  [MESSAGE_CHAINS_RESOURCE]: messageChainsCollection,
+  [MESSAGE_BOARDS_RESOURCE]: messageBoardsCollection
 } as const;
 
 /** The log, as the running block declared it. */
 export function messageLogOf(ctx: BlockContext): ResourceCollectionRef<WorkerMessageResourceState> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[WORKER_MESSAGES_RESOURCE];
-  if (ref === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the message log ("${WORKER_MESSAGES_RESOURCE}"). Spread the session factory's \`resources\` into the flow.`
-    );
-  }
-  return ref as unknown as ResourceCollectionRef<WorkerMessageResourceState>;
+  return collectionAt<WorkerMessageResourceState>(
+    ctx,
+    WORKER_MESSAGES_RESOURCE,
+    (accessor) => `The running flow doesn't declare the message log ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
+  );
+}
+
+/** Whether the running turn is on a message board, answering a message its sender waits on. */
+export async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean> {
+  const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
+  if (messageBoardOfState(ctx.session.state) === undefined || typeof heard !== "string") return false;
+  return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
 }
 
 /** The chain rows, as the running block declared them. */
 export function messageChainsOf(ctx: BlockContext): ResourceCollectionRef<MessageChainResourceState> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[MESSAGE_CHAINS_RESOURCE];
-  if (ref === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the message chains ("${MESSAGE_CHAINS_RESOURCE}"). Spread the session factory's \`resources\` into the flow.`
-    );
-  }
-  return ref as unknown as ResourceCollectionRef<MessageChainResourceState>;
+  return collectionAt<MessageChainResourceState>(
+    ctx,
+    MESSAGE_CHAINS_RESOURCE,
+    (accessor) => `The running flow doesn't declare the message chains ("${accessor}"). Spread the session factory's \`resources\` into the flow.`
+  );
 }
 
 /** A new message id. */

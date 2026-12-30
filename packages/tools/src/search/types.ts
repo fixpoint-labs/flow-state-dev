@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { utility } from "@flow-state-dev/core";
+import { warningField } from "../outside-text";
 
 // --- Provider enum ---
 
@@ -20,6 +22,7 @@ export type SearchTier = (typeof searchTiers)[number];
 // --- Normalized output ---
 
 export const searchResultSchema = z.object({
+  ...warningField,
   title: z.string(),
   url: z.string(),
   snippet: z.string(),
@@ -32,6 +35,7 @@ export const searchResultSchema = z.object({
 export type SearchResult = z.infer<typeof searchResultSchema>;
 
 export const searchOutputSchema = z.object({
+  ...warningField,
   query: z.string(),
   results: z.array(searchResultSchema),
   answer: z.string().optional(),
@@ -41,17 +45,22 @@ export type SearchOutput = z.infer<typeof searchOutputSchema>;
 
 // --- Tool input schema ---
 
-export const searchInputSchema = z.object({
-  query: z.string().describe("The search query to execute"),
-  maxResults: z
-    .number()
-    .default(5)
-    .describe("Maximum number of results to return"),
-  topic: z
-    .enum(["general", "news"])
-    .default("general")
-    .describe("Topic filter"),
-});
+/** The tool's input schema, with `maxResults` and `topic` defaulting to a {@link SearchConfig}'s values. */
+export function searchInputSchemaFor(config: Pick<SearchConfig, "maxResults" | "topic"> = {}) {
+  return z.object({
+    query: z.string().describe("The search query to execute"),
+    maxResults: z
+      .number()
+      .default(config.maxResults ?? 5)
+      .describe("Maximum number of results to return"),
+    topic: z
+      .enum(["general", "news"])
+      .default(config.topic ?? "general")
+      .describe("Topic filter"),
+  });
+}
+
+export const searchInputSchema = searchInputSchemaFor();
 
 export type SearchInput = z.infer<typeof searchInputSchema>;
 
@@ -60,7 +69,7 @@ export type SearchInput = z.infer<typeof searchInputSchema>;
 export interface SearchConfig {
   /** Override auto-selection. Use a specific provider. */
   provider?: SearchProviderName;
-  /** Maximum results to return. Default: 5. */
+  /** Maximum results to return when the model doesn't say. Default: 5. */
   maxResults?: number;
   /** Search depth. 'basic' is faster/cheaper, 'advanced' returns full content. Default: 'basic'. */
   searchDepth?: "basic" | "advanced";
@@ -89,10 +98,22 @@ export interface SearchConfig {
   includeDomains?: string[];
   /** Exclude these domains from results, where the provider supports it. */
   excludeDomains?: string[];
-  /** Topic filter. Default: 'general'. */
+  /** Topic filter when the model doesn't say. Default: 'general'. */
   topic?: "general" | "news";
   /** Explicit API keys. If omitted, auto-detect from env vars. */
   keys?: Partial<Record<SearchProviderName, string>>;
+  /**
+   * How long one search may take, in milliseconds, on every provider. Default
+   * 60s; `false` for no limit. A search past it is aborted and fails with
+   * `tool "search" timed out after <n>`.
+   */
+  timeoutMs?: number | false;
+  /**
+   * Checks each result, and the provider's own answer, for attempts to misuse the model that reads it
+   * (`utility.outsideTextCheck`). A flagged one comes with a `warning`, and so
+   * does one that couldn't be checked; the user sees a line for each. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // --- Provider capability descriptor ---
@@ -128,6 +149,8 @@ export interface SearchProviderAdapter {
       /** Domain deny-list, where the provider supports it. */
       excludeDomains?: string[];
       apiKey: string;
+      /** The run's signal joined with the tool's limit; aborting it aborts the request where the provider can. */
+      signal?: AbortSignal;
     }
   ): Promise<SearchOutput>;
 }

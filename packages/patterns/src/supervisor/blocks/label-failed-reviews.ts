@@ -45,7 +45,7 @@ export function createLabelFailedReviews(options: LabelFailedReviewsOptions) {
       // reviewer-check) rather than `ctx.sequencer`, so the read still
       // works if this handler is ever wrapped inside another sequencer.
       const reviewMetadata = ctx.targets[name]?.state.reviewMetadata;
-      for (const task of collection.list({ status: "errored" })) {
+      for (const task of collection.list({ status: "failed" })) {
         const review = reviewMetadata?.[task.id];
         const labels = task.labels ?? [];
         const label =

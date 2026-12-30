@@ -193,7 +193,7 @@ describe("two same-owner contexts racing to create one absent id", () => {
   it("leaves the handed-off record the same request as the one read before it, on purpose", async () => {
     // The hand-off overwrites `createdAt`, so before incarnations a read
     // taken before a same-owner retry and one taken after disagreed. The
-    // session stream's re-read (`isSameRequest`) now treats the retry as the
+    // session changes read (`isSameRequest`) now treats the retry as the
     // request it is.
     const stores = createInMemoryStores();
     const flow = flowCapturing([]);

@@ -82,7 +82,7 @@ export interface InternalServiceFlow {
    */
   publishEvent(ctx: BlockContext, input: unknown): Promise<PublishOutcome>;
   /** `publishEvent` as a worker's tool: name it in a worker flow's `uses`. */
-  readonly capability: ReturnType<typeof definePublishing>["capability"];
+  readonly mixin: ReturnType<typeof definePublishing>["mixin"];
   /** What a block that calls `publishEvent` declares: the message chains a publish pays its place in. */
   readonly resources: ReturnType<typeof definePublishing>["resources"];
 }
@@ -113,5 +113,5 @@ export function internalServiceFlow(options: InternalServiceFlowOptions): Intern
     ...(options.maxOwnerRuns === undefined ? {} : { maxOwnerRuns: options.maxOwnerRuns })
   });
   const publishing = definePublishing({ installation: options.installation, topics: options.topics, kind });
-  return { flow, provider, publishEvent: publishing.publishEvent, capability: publishing.capability, resources: publishing.resources };
+  return { flow, provider, publishEvent: publishing.publishEvent, mixin: publishing.mixin, resources: publishing.resources };
 }

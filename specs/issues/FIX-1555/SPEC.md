@@ -72,7 +72,7 @@ app passed. Core resolves that model when the block runs.
   consolidation, prune, digest and hygiene run as today.
 - **Attaching memory to your own agent kind** ([FIX-1364](https://linear.app/fixpoint-labs/issue/FIX-1364)),
   per-tier isolation ([FIX-1396](https://linear.app/fixpoint-labs/issue/FIX-1396)), the
-  read-only `createMemoryCapability`, and standalone working-memory capture.
+  read-only `createMemoryMixin`, and standalone working-memory capture.
 - **Memory's dependencies.** Core only. No Jev, no lab, no provider package.
 
 ## Sign off

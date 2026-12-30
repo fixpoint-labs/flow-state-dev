@@ -21,9 +21,15 @@
  * request merged, a fork's included.
  *
  * Host-side only: this is where the framework talks to GitHub. It never throws.
- * A missing or signed-out `gh`, a checkout with no GitHub remote, or a store
- * that fails comes back as `unavailable` with the reason, for the host to show
- * as a note; it never fails the turn it runs after.
+ * A missing or signed-out `gh`, no repository to ask, or a store that fails
+ * comes back as `unavailable` with the reason, for the host to show as a note;
+ * it never fails the turn it runs after.
+ *
+ * The turn-end check's `gh` holds the host's credentials, so it never runs in
+ * the run's checkout, whose remotes and config the run can write: it runs in
+ * an empty directory and is told the repository (`repository`, from the
+ * host's pinned remote, `WorkspaceHost.pullRequestRepository`), as `land`
+ * does.
  */
 import {
   OBSERVED_PULL_REQUESTS,
@@ -34,18 +40,30 @@ import {
   type PullRequestCollection,
   type PullRequestRef,
 } from "@flow-state-dev/core/harness";
-import { HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
+import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
+import { hostGit } from "./host-git";
+import { scratchDir } from "./held-work";
 import { addWorktreePullRequests, type WorktreeCollection } from "./worktrees";
 import { WorkspaceRefusedError } from "./refused";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long the whole check may take, by default: every command it runs shares this one deadline. */
 export const BRANCH_PULL_REQUESTS_TIMEOUT_MS = 30_000;
 
 /** Options for {@link recordBranchPullRequests}. */
 export interface RecordBranchPullRequestsOptions {
-  /** The checkout whose current branch is checked. */
+  /** The checkout whose current branch is checked. Only git reads it; `gh` never runs there. */
   readonly cwd: string;
+  /**
+   * The GitHub repository to ask, as `host/owner/name` (the slug `gh --repo` takes; `gh api` gets it as `--hostname` and the path): the
+   * one the host pinned for the checkout (`WorkspaceHost.pullRequestRepository`),
+   * never read from the checkout. Absent, nothing is asked and the check is
+   * `unavailable`.
+   */
+  readonly repository?: string;
   /**
    * More branches to check beside the checkout's current one: the branch the
    * host made for the session, which an agent may have left with
@@ -89,7 +107,7 @@ export interface BranchPullRequestsContext {
 }
 
 /** One pull request as GitHub's REST list returns it; only what is read. */
-interface ListedPullRequest {
+export interface ListedPullRequest {
   number?: unknown;
   html_url?: unknown;
   title?: unknown;
@@ -97,7 +115,65 @@ interface ListedPullRequest {
   draft?: unknown;
   created_at?: unknown;
   merged_at?: unknown;
-  head?: { ref?: unknown };
+  head?: { ref?: unknown; sha?: unknown };
+  base?: { ref?: unknown; repo?: { default_branch?: unknown } | null };
+}
+
+/** Where {@link listBranchPullRequests} asks, and with what. */
+export interface ListBranchPullRequestsOptions {
+  /** Where `gh` runs. Without {@link repository}, a checkout whose remote `gh` resolves the repository from. */
+  readonly cwd: string;
+  /** The branch whose pull requests are listed. */
+  readonly branch: string;
+  /**
+   * The repository, as `host/owner/name`, when the caller names it: asked
+   * directly, so no checkout's remotes pick it. Absent, `gh` fills it from
+   * the remote of the checkout at {@link cwd}.
+   */
+  readonly repository?: string;
+  readonly timeoutMs: number;
+  /** The `gh` to run. Default `"gh"` on `PATH`. */
+  readonly gh?: string;
+  /** The environment names `gh` may see. Default `HOST_REMOTE_PASS`. */
+  readonly pass?: readonly string[];
+  /** More environment for `gh`. */
+  readonly env?: Record<string, string>;
+}
+
+/**
+ * The pull requests on one branch, open or closed, as GitHub's REST list
+ * returns them (`repos/<repo>/pulls?head=<owner>:<branch>&state=all`): the one
+ * by-branch read, which the turn-end check and the proof that a worktree's
+ * work merged (`./merged`) both make. Only the repository's own branch is
+ * matched, so a fork's pull request of the same branch name is never listed.
+ *
+ * @throws when `gh` fails or answers something that is not a list.
+ */
+export async function listBranchPullRequests(options: ListBranchPullRequestsOptions): Promise<ListedPullRequest[]> {
+  const named = options.repository === undefined ? undefined : /^([^/]+)\/([^/]+)\/([^/]+)$/.exec(options.repository);
+  if (options.repository !== undefined && named === null) {
+    throw new Error(`${JSON.stringify(options.repository)} is not a repository as host/owner/name.`);
+  }
+  // Unnamed, `gh` fills `{owner}` and `{repo}` from the checkout's remote.
+  const [host, owner, name] = named === undefined || named === null ? [undefined, "{owner}", "{repo}"] : [named[1], named[2], named[3]];
+  const { stdout } = await run(
+    options.gh ?? "gh",
+    [
+      "api",
+      ...(host === undefined ? [] : ["--hostname", host]),
+      `repos/${owner}/${name}/pulls?head=${owner}:${encodeURIComponent(options.branch)}&state=all&per_page=20`,
+    ],
+    {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs,
+      env: { GH_PROMPT_DISABLED: "1", ...options.env },
+      pass: options.pass ?? HOST_REMOTE_PASS,
+      gitCredentials: true,
+    },
+  );
+  const listed = JSON.parse(stdout) as unknown;
+  if (!Array.isArray(listed)) throw new Error("GitHub's answer is not a list of pull requests");
+  return listed as ListedPullRequest[];
 }
 
 /** How far GitHub's clock may run behind this host's before a pull request opened in the turn reads as older. */
@@ -106,7 +182,15 @@ const CLOCK_SLACK_MS = 60_000;
 function reasonOf(err: unknown): string {
   const stderr = (err as { stderr?: unknown }).stderr;
   if (typeof stderr === "string" && stderr.trim() !== "") return stderr.trim().split("\n")[0] ?? stderr.trim();
-  return err instanceof Error ? err.message : String(err);
+  return errorText(err);
+}
+
+/** `host/owner/name` split, or `null` when it is absent or not that shape. */
+function repositoryParts(repository: string | undefined): { host: string; owner: string; name: string } | null {
+  const parts = repository?.split("/") ?? [];
+  if (parts.length !== 3 || parts.some((part) => part === "")) return null;
+  const [host, owner, name] = parts as [string, string, string];
+  return { host, owner, name };
 }
 
 /** A listed pull request as a ref, or `null` when its link is not a pull request's. */
@@ -129,13 +213,14 @@ function refOf(listed: ListedPullRequest): PullRequestRef | null {
  *
  * The branches are the checkout's current one (unless it is detached) and
  * `options.branches`. Each is asked of GitHub's REST API through `gh api`,
- * in the repository `gh` resolves from the checkout's remote, open or closed,
- * all at once. Before writing, it waits for the request's in-turn recorder to
+ * in `options.repository`, open or closed, all at once, from an empty
+ * directory. Before writing, it waits for the request's in-turn recorder to
  * finish its writes, so a pull request seen in a create call keeps
  * `source: "tool"`.
  *
  * ```ts
- * const result = await recordBranchPullRequests(ctx, { cwd: worktree, branches: [sessionBranch] });
+ * const repository = await host.pullRequestRepository?.({ cwd: worktree, baseRef });
+ * const result = await recordBranchPullRequests(ctx, { cwd: worktree, branches: [sessionBranch], repository });
  * if (result.status === "unavailable") ctx.emit.status(`Pull requests on the branch were not checked: ${result.reason}`);
  * ```
  */
@@ -156,7 +241,7 @@ export async function recordBranchPullRequests(
 
   const branches = new Set<string>();
   try {
-    const head = (await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: options.cwd, timeoutMs: left(), pass: HOST_GIT_PASS })).stdout.trim();
+    const head = (await hostGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: options.cwd, timeoutMs: left() })).stdout.trim();
     if (head !== "" && head !== "HEAD") branches.add(head);
   } catch (err) {
     return { status: "unavailable", reason: `the checkout's branch can't be read: ${reasonOf(err)}` };
@@ -164,21 +249,40 @@ export async function recordBranchPullRequests(
   for (const branch of options.branches ?? []) if (branch !== "") branches.add(branch);
   if (branches.size === 0) return { status: "recorded", branches: [], pullRequests: [] };
 
-  const asked = await Promise.all(
-    [...branches].map(async (branch) => {
-      try {
-        const { stdout } = await run(
-          gh,
-          // `gh` fills `{owner}` and `{repo}` from the checkout's remote.
-          ["api", `repos/{owner}/{repo}/pulls?head={owner}:${encodeURIComponent(branch)}&state=all&per_page=20`],
-          { cwd: options.cwd, timeoutMs: left(), env: { GH_PROMPT_DISABLED: "1" }, pass: HOST_REMOTE_PASS, gitCredentials: true },
-        );
-        return { branch, listed: JSON.parse(stdout) as unknown };
-      } catch (err) {
-        return { branch, error: reasonOf(err) };
-      }
-    }),
-  );
+  if (repositoryParts(options.repository) === null) {
+    return { status: "unavailable", reason: "no GitHub repository is pinned for this checkout, so GitHub was not asked" };
+  }
+  // An empty directory, so `gh` reads no repository the run can configure; the ceiling keeps it from climbing out.
+  let ghDir: string;
+  try {
+    ghDir = scratchDir();
+  } catch (err) {
+    return { status: "unavailable", reason: `no empty directory could be made to run gh in: ${reasonOf(err)}` };
+  }
+  let asked: Array<{ branch: string; listed: ListedPullRequest[] } | { branch: string; error: string }>;
+  try {
+    asked = await Promise.all(
+      [...branches].map(async (branch) => {
+        try {
+          const listed = await listBranchPullRequests({
+            cwd: ghDir,
+            branch,
+            repository: options.repository,
+            timeoutMs: left(),
+            gh,
+            env: { GIT_CEILING_DIRECTORIES: dirname(ghDir) },
+          });
+          return { branch, listed };
+        } catch (err) {
+          return { branch, error: reasonOf(err) };
+        }
+      }),
+    );
+  } finally {
+    try {
+      rmSync(ghDir, { recursive: true, force: true });
+    } catch {}
+  }
   const found: PullRequestRef[] = [];
   // Every pull request GitHub listed, before the turn cutoff: the row's known
   // ones are refreshed from it, so a merge or close a later turn sees lands.
@@ -187,8 +291,7 @@ export async function recordBranchPullRequests(
     if ("error" in answer) {
       return { status: "unavailable", reason: `GitHub could not be asked about branch ${answer.branch}: ${answer.error}` };
     }
-    if (!Array.isArray(answer.listed)) continue;
-    for (const entry of answer.listed as ListedPullRequest[]) {
+    for (const entry of answer.listed) {
       const ref = refOf(entry);
       if (ref === null) continue;
       listed.push(ref);
@@ -234,6 +337,8 @@ export interface ReadPullRequestOptions {
   readonly timeoutMs?: number;
   /** The `gh` to run. Default `"gh"` on `PATH`. */
   readonly gh?: string;
+  /** The GitHub token `gh` asks with (`GH_TOKEN`). Default: the host's own login. */
+  readonly token?: string;
 }
 
 /** One pull request, as {@link readPullRequest} read it. */
@@ -245,14 +350,21 @@ export interface PullRequestRead {
   readonly state: "open" | "closed";
   /** Whether it was merged. */
   readonly merged: boolean;
+  // FIX-3022.
+  /** When it was merged, as GitHub's ISO time; `null` when it wasn't, or GitHub named no time. */
+  readonly mergedAt: string | null;
   /** The branch its work is on. */
   readonly branch: string | null;
+  /** The branch it merges into; `null` when GitHub named none. */
+  readonly base: string | null;
   /** The commit at its head when asked. */
   readonly commit: string | null;
   /** `owner/name` of the repository its head is in; another repository's for a fork's. `null` once that repository is gone. */
   readonly headRepository: string | null;
   /** `owner/name` of the repository it merges into. */
   readonly baseRepository: string | null;
+  /** The login that opened it; `null` once that account is gone. */
+  readonly author: string | null;
 }
 
 /** What GitHub answered for one pull request; `state` is `null` when it named none. */
@@ -266,11 +378,12 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
   let answer: {
     html_url?: unknown;
     title?: unknown;
+    user?: { login?: unknown } | null;
     state?: unknown;
     merged?: unknown;
     merged_at?: unknown;
     head?: { ref?: unknown; sha?: unknown; repo?: { full_name?: unknown } | null };
-    base?: { repo?: { full_name?: unknown } | null };
+    base?: { ref?: unknown; repo?: { full_name?: unknown } | null };
   };
   const repo = options.repository ?? "{owner}/{repo}";
   // Named, it is passed on even when it is github.com: left to gh, a `GH_HOST` set for an Enterprise host would win.
@@ -279,7 +392,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     const { stdout } = await run(options.gh ?? "gh", ["api", ...host, `repos/${repo}/pulls/${options.number}`], {
       cwd: options.cwd,
       timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
-      env: { GH_PROMPT_DISABLED: "1" },
+      env: { GH_PROMPT_DISABLED: "1", ...(options.token === undefined ? {} : { GH_TOKEN: options.token }) },
       pass: HOST_REMOTE_PASS, gitCredentials: true,
     });
     answer = JSON.parse(stdout) as typeof answer;
@@ -293,11 +406,27 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     title: text(answer.title),
     state: answer.state === "open" || answer.state === "closed" ? answer.state : null,
     merged: answer.merged === true || typeof answer.merged_at === "string",
+    mergedAt: text(answer.merged_at),
     branch: text(answer.head?.ref),
+    base: text(answer.base?.ref),
     commit: text(answer.head?.sha),
     headRepository: text(answer.head?.repo?.full_name),
     baseRepository: text(answer.base?.repo?.full_name),
+    author: text(answer.user?.login),
   };
+}
+
+/** The login `gh` asks GitHub as (`gh api user`). Rejects when it can't say: signed out, or a token of no user. */
+export async function gitHubLogin(options: Pick<ReadPullRequestOptions, "cwd" | "host" | "gh" | "token" | "timeoutMs">): Promise<string> {
+  const { stdout } = await run(options.gh ?? "gh", ["api", ...(options.host === undefined ? [] : ["--hostname", options.host]), "user"], {
+    cwd: options.cwd,
+    timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
+    env: { GH_PROMPT_DISABLED: "1", ...(options.token === undefined ? {} : { GH_TOKEN: options.token }) },
+    pass: HOST_REMOTE_PASS, gitCredentials: true,
+  });
+  const { login } = JSON.parse(stdout) as { login?: unknown };
+  if (typeof login !== "string" || login === "") throw new Error("GitHub named no login.");
+  return login;
 }
 
 /**
@@ -315,6 +444,56 @@ export async function readPullRequest(options: ReadPullRequestOptions): Promise<
     throw new WorkspaceRefusedError("pull-request-unreadable", `GitHub named no state for pull request #${options.number}.`);
   }
   return { ...read, state: read.state };
+}
+
+// FIX-3022.
+/** Options for {@link commitInPullRequestHead}. */
+export interface CommitInPullRequestHeadOptions {
+  /** Where `gh` runs; with no `repository`, `gh` resolves it from this checkout's remote. */
+  readonly cwd: string;
+  /** `owner/name`, when known. */
+  readonly repository?: string;
+  /** The forge's host, passed to `gh` as `--hostname`. */
+  readonly host?: string;
+  /** The pull request's head commit, as GitHub read it. */
+  readonly head: string;
+  /** The commit asked about. */
+  readonly commit: string;
+  /** The wall clock for the one `gh` call. Default {@link BRANCH_PULL_REQUESTS_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+  /** The `gh` to run. Default `"gh"` on `PATH`. */
+  readonly gh?: string;
+}
+
+/** A full commit id, the only kind a head or a commit is compared by. */
+const COMMIT_ID = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether a pull request's head holds `commit` in its history, asked of GitHub
+ * (`repos/<repo>/compare/<head>...<commit>`), which has every commit pushed to
+ * it, those a checkout never fetched included. `true` when GitHub says the two
+ * are the same or `commit` is behind the head, `false` when it says `commit`
+ * has history the head lacks, and `null` when it can't say (`gh` failed, an
+ * answer with no status, or either side not a full commit id).
+ */
+export async function commitInPullRequestHead(options: CommitInPullRequestHeadOptions): Promise<boolean | null> {
+  if (!COMMIT_ID.test(options.head) || !COMMIT_ID.test(options.commit)) return null;
+  const repo = options.repository ?? "{owner}/{repo}";
+  const host = options.host !== undefined ? ["--hostname", options.host] : [];
+  try {
+    const { stdout } = await run(options.gh ?? "gh", ["api", ...host, `repos/${repo}/compare/${options.head}...${options.commit}`], {
+      cwd: options.cwd,
+      timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
+      env: { GH_PROMPT_DISABLED: "1" },
+      pass: HOST_REMOTE_PASS, gitCredentials: true,
+    });
+    const status = (JSON.parse(stdout) as { status?: unknown }).status;
+    if (status === "identical" || status === "behind") return true;
+    if (status === "ahead" || status === "diverged") return false;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** Options for {@link pullRequestHead}. */

@@ -4,11 +4,11 @@
  *
  * Two kinds, by how each takes its sub-route:
  *
- * - `next`: Kitchen Sink, built with Next's `basePath` set to the route
- *   (`KITCHEN_SINK_BASE_PATH`), so it serves under the prefix itself. The proxy
+ * - `next`: Testbed, built with Next's `basePath` set to the route
+ *   (`TESTBED_BASE_PATH`), so it serves under the prefix itself. The proxy
  *   passes the path through unchanged. Its sub-route build lives in its own
  *   `distDir`, apart from the root-served `.next`.
- * - `spa`: the `fsdev dev --app` labs. Each serves at the root of its port, so
+ * - `spa`: Workstation, on the app host (`flow-state start`). It serves at the root of its port, so
  *   the proxy strips the prefix on the way in, and rewrites the page's
  *   `<base href="/">` to the prefix on the way out: the pages build with
  *   relative asset URLs and read their API's base from that `<base>`
@@ -18,11 +18,14 @@
  */
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { resolveWorkstationFolder } from "./workstation-folder.mjs";
 
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 const TSX = join(REPO, "node_modules/.bin/tsx");
-const FSDEV = join(REPO, "packages/fsdev/bin/fsdev.ts");
+const WORKSTATION_BIN = join(REPO, "packages/workstation/cli/bin.ts");
+/** The one folder Workstation opens, named: `SUPER_APP_WORKSTATION_FOLDER`, else this checkout, whose `.flow-state/` is committed. */
+const WORKSTATION_FOLDER = resolveWorkstationFolder() ?? REPO;
 const bin = (dir, name) => join(REPO, dir, "node_modules/.bin", name);
 const RECORD_SERVER_INPUTS = join(REPO, "apps/super-app/record-server-inputs.mjs");
 
@@ -35,17 +38,21 @@ const serverInputsDir = (id) => join(REPO, "node_modules/.cache/super-app/server
  *
  * @param {string} id
  * @param {Step} step  Its `cmd` is `tsx`, which passes `--import` to Node.
+ * @param {{ supervised?: boolean }} [options]  `supervised`: the step runs the app kit's restart parent
+ *   (`flow-state start`), so the process that loads the server is the child it starts, not the step's own.
  * @returns {Step}
  */
-function recordingServer(id, step) {
+function recordingServer(id, step, { supervised = false } = {}) {
   const dir = serverInputsDir(id);
-  return { ...step, args: ["--import", RECORD_SERVER_INPUTS, ...step.args], env: { ...step.env, SUPER_APP_SERVER_INPUTS: dir }, serverInputs: dir };
+  // A supervised step's first process is the app kit's restart parent: the child it re-runs itself as serves, and records.
+  const env = { ...step.env, SUPER_APP_SERVER_INPUTS: dir, ...(supervised ? { SUPER_APP_SERVER_INPUTS_CHILD: "1" } : {}) };
+  return { ...step, args: ["--import", RECORD_SERVER_INPUTS, ...step.args], env, serverInputs: dir };
 }
 
-/** Kitchen Sink's env for its sub-route build and server: `next.config.mjs` reads both. */
-export const KITCHEN_SINK_ENV = {
-  KITCHEN_SINK_BASE_PATH: "/kitchen-sink",
-  KITCHEN_SINK_DIST_DIR: ".next-super-app",
+/** Testbed's env for its sub-route build and server: `next.config.mjs` reads both. */
+export const TESTBED_ENV = {
+  TESTBED_BASE_PATH: "/testbed",
+  TESTBED_DIST_DIR: ".next-super-app",
 };
 
 /**
@@ -67,90 +74,75 @@ export const KITCHEN_SINK_ENV = {
  * @property {"next"|"spa"} kind
  * @property {string} [devtoolUserId]  The one user the app runs as, for the DevTool to open it as. An `spa` app declares its own in the pages it serves, which the DevTool reads; a Next app's pages carry none.
  * @property {{ dev: Step[], serve: Step[] }} run  Steps in order; the last one is the long-lived server.
+ * @property {PreviewBoot} [preview]  How `fsdev worktrees --preview` boots the app on a merged tree, on a free port, to check it loads. None for an app whose boot would write what its running server reads (Testbed's `next dev` build folder): the preview says it was not boot-checked.
+ *
+ * @typedef {object} PreviewBoot  `@flow-state-dev/workspace`'s `PreviewBoot`: `{port}` and `{scratch}` (an empty folder for its store) are filled in.
+ * @property {string} id
+ * @property {string[]} command
+ * @property {string} [cwd]  Relative to the checkout.
+ * @property {Record<string,string>} [env]
+ * @property {string} loaded  The path whose 2xx answer says it loaded.
  */
 
 /** @type {HostedApp[]} */
 export const APPS = [
   {
-    id: "kitchen-sink",
-    title: "Kitchen Sink",
+    id: "testbed",
+    title: "Testbed",
     blurb: "The reference app: Flow State mode and the coding harness modes.",
-    prefix: "/kitchen-sink",
+    prefix: "/testbed",
     port: 3110,
     kind: "next",
-    // `KITCHEN_SINK_USER_ID` in `apps/kitchen-sink/lib/kitchen-sink-principal.ts`: every caller of the app resolves to it.
+    // `TESTBED_USER_ID` in `apps/testbed/lib/testbed-principal.ts`: every caller of the app resolves to it.
     devtoolUserId: "devuser",
     run: {
       dev: [
         {
-          cmd: bin("apps/kitchen-sink", "next"),
+          cmd: bin("apps/testbed", "next"),
           args: ["dev", "-p", "3110", "-H", "127.0.0.1"],
-          cwd: join(REPO, "apps/kitchen-sink"),
-          env: { ...KITCHEN_SINK_ENV, WATCHPACK_POLLING: "true" },
+          cwd: join(REPO, "apps/testbed"),
+          env: { ...TESTBED_ENV, WATCHPACK_POLLING: "true" },
         },
       ],
       serve: [
         {
-          cmd: bin("apps/kitchen-sink", "next"),
+          cmd: bin("apps/testbed", "next"),
           args: ["start", "-p", "3110", "-H", "127.0.0.1"],
-          cwd: join(REPO, "apps/kitchen-sink"),
-          env: KITCHEN_SINK_ENV,
+          cwd: join(REPO, "apps/testbed"),
+          env: TESTBED_ENV,
         },
       ],
     },
   },
   {
-    id: "shift-manager",
-    title: "Shift Manager",
-    blurb: "Work a Workforce Lab: the inbox, the task board, the roster.",
-    prefix: "/shift-manager",
-    port: 3120,
-    kind: "spa",
-    // The checkout's `start` script: rebuilds the pages first when they are older than their source.
-    run: (() => {
-      const cwd = join(REPO, "packages/shift-manager");
-      const step = { cmd: TSX, args: ["scripts/checkout.mts", "--port", "3120", "--no-open"], cwd };
-      // The checkout builds the pages once, when they're stale; this rebuilds them as their source changes.
-      const pages = { cmd: bin("packages/shift-manager", "vite"), args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") };
-      return { dev: [pages, recordingServer("shift-manager", step)], serve: [step] };
-    })(),
-  },
-  {
-    id: "teammates",
-    title: "Teammates",
+    id: "workstation",
+    title: "Workstation",
     blurb: "Teammates to talk to, and coding workers that take on their tasks.",
-    prefix: "/teammates",
+    prefix: "/workstation",
     port: 3130,
     kind: "spa",
+    // `flow-state start`, as every route into Workstation runs it, on the one folder named.
     run: (() => {
-      const cwd = join(REPO, "labs/teammates");
-      const server = { cmd: TSX, args: [FSDEV, "dev", "--app", "@flow-state-dev/teammates", "--port", "3130", "--no-open"], cwd };
-      const vite = bin("labs/teammates", "vite");
+      const cwd = join(REPO, "packages/workstation");
+      const server = { cmd: TSX, args: [WORKSTATION_BIN, "start", WORKSTATION_FOLDER, "--port", "3130", "--host", "127.0.0.1", "--no-open"], cwd: REPO };
+      const vite = bin("packages/workstation", "vite");
       return {
-        dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("teammates", server)],
+        dev: [{ cmd: vite, args: ["build"], cwd }, { cmd: vite, args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") }, recordingServer("workstation", server, { supervised: true })],
         serve: [server],
       };
     })(),
-  },
-  {
-    id: "claude-code-style",
-    title: "Claude Code Style",
-    blurb: "A Claude Code style desk: threads, projects and coding runs.",
-    prefix: "/claude-code-style",
-    port: 3140,
-    kind: "spa",
-    // Runs from the repository root, as its own `dev` script does: its data folder and default repository are read from there.
-    run: (() => {
-      const server = {
-        cmd: TSX,
-        args: [FSDEV, "dev", "--config", "labs/claude-code-style/fsdev.config.mts", "--app", "@flow-state-dev/claude-code-style", "--port", "3140", "--no-open"],
-        cwd: REPO,
-      };
-      const lab = join(REPO, "labs/claude-code-style");
-      const vite = bin("labs/claude-code-style", "vite");
-      const pages = { cmd: vite, args: ["build"], cwd: lab };
-      const watch = { cmd: vite, args: ["build"], cwd: lab, background: true, rebuildOnChange: join(lab, "dist-client") };
-      return { dev: [pages, watch, recordingServer("claude-code-style", server)], serve: [server] };
-    })(),
+    // The server alone, on its built pages, on a folder of its own: the running server's folder is never opened.
+    // `start` takes a git repository Workstation's settings are in, so the scratch folder is made one, untrusted, first.
+    preview: {
+      id: "workstation",
+      command: ["sh", "-c", 'git init -q "$2" && "$0" "$1" init "$2" && exec "$0" "$1" start "$2" --port "$3" --no-open', TSX, WORKSTATION_BIN, "{scratch}", "{port}"],
+      loaded: "/",
+    },
   },
 ];
+
+/** Every app's boot, for `pnpm wt:preview` (`fsdev worktrees --preview --boot`). */
+export const PREVIEW_BOOTS = APPS.flatMap((app) => (app.preview === undefined ? [] : [app.preview]));
+
+/** The apps the preview never boots, so its output can say they were not boot-checked. */
+export const PREVIEW_NOT_BOOTED = APPS.filter((app) => app.preview === undefined).map((app) => app.id);

@@ -1,6 +1,6 @@
 /**
  * A message addressed to a task or to one of the user's conversations
- * (FIX-2160): `sendMessage({ to: { task } })` lands in the session that
+ * (FIX-2160): `tell({ to: { task } })` lands in the session that
  * works the task, and `{ to: { session } }` in that conversation, each checked
  * on its own record before anything is written.
  *
@@ -19,7 +19,7 @@ import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/te
 import type { WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
-import { sendMessageInputSchema } from "../src/messages/message-tool";
+import { tellInputSchema } from "../src/messages/message-tool";
 
 const ORG = "acme";
 
@@ -39,7 +39,7 @@ function callsOnce(marker: string, calls: () => Array<Record<string, unknown>>):
       when: (input: unknown) => {
         if (called || !textOf(input).includes(marker)) return false;
         called = true;
-        step.toolCalls = calls().map((args, i) => ({ toolCallId: `${marker}-${i}`, toolName: "sendMessage", args }));
+        step.toolCalls = calls().map((args, i) => ({ toolCallId: `${marker}-${i}`, toolName: "tell", args }));
         return true;
       },
       then: step
@@ -104,7 +104,7 @@ describe("a message to a task", () => {
       await fileTask(h, "alice", "chief", "Write the report", "otto");
       await h.settled();
       const [task] = await h.rows("alice");
-      expect(task!.status).toBe("completed");
+      expect(task!.status).toBe("done");
       ids.task = task!.id;
       const taskSession = task!.run!.sessionId;
 
@@ -184,45 +184,6 @@ describe("a message to a task", () => {
     }
   });
 
-  it("lands though an older release's id markers are still in the store, one naming another conversation", async () => {
-    // BP-030: that release kept a `tasks__ids` marker per (task id,
-    // conversation), and a failed add could leave one naming a conversation
-    // that holds no row. Filing no longer writes them, and the lookup never
-    // reads the ones left behind.
-    const ids: { task?: string } = {};
-    const agentAnswer = mockGenerator({
-      script: [
-        { when: (input) => textOf(input).includes("Write the notes"), then: { text: "Notes written." } },
-        ...callsOnce("Please ask about the notes", () => [{ to: { task: ids.task }, text: "How are the notes?" }]),
-        fallback
-      ]
-    });
-    const h = bootBoardHost({ judgment: mockGenerator({ script: [fallback] }), standard: team(), agentAnswer });
-    try {
-      await fileTask(h, "alice", "chief", "Write the notes", "otto");
-      await h.settled();
-      const [task] = await h.rows("alice");
-      ids.task = task!.id;
-      const runtime = await h.state.getRuntime();
-      const cell = `alice:~org:${ORG}`;
-      expect(await runtime.stores.resourceState.getByPrefix("user", cell, "tasks__ids"), "a filing writes no marker").toEqual({});
-      // Markers as the older release left them: one per conversation, one of which holds no row.
-      const markerOf = (conversation: string) => `tasks__ids/${encodeURIComponent(task!.id)}/${encodeURIComponent(conversation)}`;
-      for (const conversation of [task!.run!.sessionId!, "conv_failed_add"]) {
-        const planted = await runtime.stores.resourceState.set("user", cell, markerOf(conversation), { partition: conversation } as never, "absent");
-        expect(planted.ok).toBe(true);
-      }
-
-      const curious = await h.client("alice").ensureWorkerSession({ worker: "curious" });
-      await h.post("alice", curious.id, "respond", { message: "Please ask about the notes" }, "agent");
-      await h.settled();
-      expect(await logRows(h, "alice")).toEqual([expect.objectContaining({ addressedBy: "task", toSession: task!.run!.sessionId, status: "delivered" })]);
-      expect(Object.keys(await runtime.stores.resourceState.getByPrefix("user", cell, "tasks__ids")), "the old markers stay, untouched").toHaveLength(2);
-    } finally {
-      await h.dispose();
-    }
-  });
-
   it("refuses an unknown id and another user's task alike, no_task_session, writing nothing", async () => {
     const ids: { bobs?: string } = {};
     const agentAnswer = mockGenerator({
@@ -281,7 +242,7 @@ describe("a message to a task", () => {
       release();
       await h.settled();
       const task = (await h.rows("alice"))[0]!;
-      expect(task.status).toBe("completed");
+      expect(task.status).toBe("done");
       await h.post("alice", curious.id, "respond", { message: "Please ask once it ended" }, "agent");
       await h.settled();
       expect(await logRows(h, "alice")).toEqual([expect.objectContaining({ to: "eng.tasker", addressedBy: "task", toSession: task.run!.sessionId, status: "delivered" })]);
@@ -320,7 +281,7 @@ describe("a message to a conversation by its id", () => {
     // worker that sent the question, which here is the same worker.
     const ids: { second?: string } = {};
     let answered = false;
-    const answer = { toolCalls: [{ toolCallId: "answer-self", toolName: "sendMessage", args: {} as Record<string, unknown> }] };
+    const answer = { toolCalls: [{ toolCallId: "answer-self", toolName: "tell", args: {} as Record<string, unknown> }] };
     const agentAnswer = mockGenerator({
       script: [
         ...callsOnce("Ask your other conversation", () => [{ to: { session: ids.second }, text: "Which name did we pick?" }]),
@@ -411,9 +372,9 @@ describe("a message to a conversation by its id", () => {
 
 describe("the tool's input", () => {
   it("takes a worker's id, { task } or { session }, and nothing else in to", () => {
-    expect(sendMessageInputSchema.safeParse({ to: { task: "t1" }, text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: { session: "s1" }, text: "Hi." }).success).toBe(true);
-    expect(sendMessageInputSchema.safeParse({ to: { task: "t1", session: "s1" }, text: "Hi." }).success).toBe(false);
-    expect(sendMessageInputSchema.safeParse({ to: { worker: "lead" }, text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: { task: "t1" }, text: "Hi." }).success).toBe(true);
+    expect(tellInputSchema.safeParse({ to: { session: "s1" }, text: "Hi." }).success).toBe(true);
+    expect(tellInputSchema.safeParse({ to: { task: "t1", session: "s1" }, text: "Hi." }).success).toBe(false);
+    expect(tellInputSchema.safeParse({ to: { worker: "lead" }, text: "Hi." }).success).toBe(false);
   });
 });

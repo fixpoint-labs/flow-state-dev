@@ -254,9 +254,8 @@ describe("flow config bag — the value and its door", () => {
   });
 
   /**
-   * Behaviour 9. What must not change (BP-030): every flow written before this
-   * option existed declares nothing, passes nothing, and reads a frozen empty
-   * object.
+   * Behaviour 9. A flow that declares neither option passes nothing and reads
+   * a frozen empty object.
    */
   it("gives a flow that declares neither option a frozen empty bag", () => {
     const flow = defineFlow({ kind: "plain-flow", actions: {} });

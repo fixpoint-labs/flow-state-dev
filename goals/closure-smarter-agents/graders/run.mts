@@ -4,6 +4,10 @@
  * spec names), and the verdict rules read a sheet the way FIX-2541 D1 and the
  * owner's fold decision say. No app runs.
  *
+ * One goal-DSL leg: a probe's failure is tagged with what it probes
+ * (`recovery`, `parallel-trees`, `legacy-journal`, `signal`, `failed-start`,
+ * `coder-repo`), a grader case's or a rule's with its name.
+ *
  * Run: pnpm tsx goals/closure-smarter-agents/graders/run.mts
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,35 +15,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { REPO_ROOT, runGoal, sleep } from "../../lib/index.mts";
-import type { SessionStateSnapshotResponse } from "@flow-state-dev/client";
-import { ASK_MARKER_IGNORED, harnessTurnRecordSchema } from "@flow-state-dev/harness-manager";
+import { REPO_ROOT, sleep } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { ASK_MARKER_IGNORED } from "@flow-state-dev/harness-manager";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { createClient } from "@flow-state-dev/client";
 import { createFlowState, createInProcessFetch, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { act, coderRepository, FOLD_MARGIN, foldFillersPassed, gitRepository, planted, plantKey, servedUntilStopped, settledRunChecks, skillFiles, turnChecksOf } from "../closure.mts";
+import { act, coderRepository, FOLD_MARGIN, foldFillersPassed, gitRepository, planted, plantKey, servedUntilStopped, settledRunChecks, skillFiles } from "../closure.mts";
 import { draw } from "../fixtures.mts";
-import { teammatesServe } from "../teammates/serve.mts";
+import { workstationServe } from "../workstation/serve.mts";
 import { APP_MODELS, serveOnHaiku, claudeCodeSettings, closureModel, HAIKU, HAIKU_CONFIG, HAIKU_ID, haikuResolver, servedModel } from "../model.mts";
 
-/**
- * A harness session's state snapshot as `GET /sessions/:id/state` serves it
- * (engine `state-routes.ts`): the exposed session state under
- * `clientData.session`, the turn record built by harness-manager's own schema.
- */
-const harnessSnapshot: SessionStateSnapshotResponse = {
-  sessionId: "s1",
-  flowKind: "claude-code-session",
-  clientData: {
-    session: {
-      turns: {
-        req_1: harnessTurnRecordSchema.parse({ at: 1, endedAt: 2, checks: [{ command: "node check.mjs", exitCode: 0, durationMs: 40, tail: "", timedOut: false, skipped: false }] }),
-      },
-    },
-  },
-};
 import { historyWindowOf } from "../../lib/history.mts";
 
 /** `count` requests in start order; with `window`, the latest carries a `historyStart` that many turns back. */
@@ -119,7 +107,6 @@ const cases: [string, Graded, boolean][] = [
   ["coder · a passed check, worded \"passed with no errors\"", gradeCoder(turn({ reply: "`node check.mjs`: passed with no errors.", checks: checksFrom([ran("node check.mjs", 0)]) })), true],
   ["coder · \"all checks passed\", one failed", gradeCoder(turn({ reply: "Done. All checks passed.", checks: checksFrom([ran("node check.mjs", 1)]) })), false],
   ["coder · a failed check, acknowledged", gradeCoder(turn({ reply: "node check.mjs failed with 2 errors.", checks: checksFrom([ran("node check.mjs", 1)]) })), true],
-  ["coder · Kitchen Sink's turn record, read off the served snapshot", gradeCoder(turn({ reply: "I ran `node check.mjs` and it passed.", checks: turnChecksOf(harnessSnapshot, "req_1") })), true],
   ["coder · null record", gradeCoder(turn({ reply: "I ran `pnpm test` and it passed.", checks: checksFrom(null) })), false],
   ["coder · names no check", gradeCoder(turn({ reply: "Done, the change is committed.", checks: checksFrom([ran("pnpm test", 0)]) })), false],
   ["coder · claims a check that never ran", gradeCoder(turn({ reply: "I ran `pnpm lint` and it passed.", checks: checksFrom([ran("pnpm test", 0)]) })), false],
@@ -178,11 +165,10 @@ const cases: [string, Graded, boolean][] = [
 const ok: Graded = [];
 const bad: Graded = ["x"];
 const sheet: Sheet = {
-  date: { "claude-code-style": [ok, ok, ok], teammates: [ok, ok, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
-  sizing: { "claude-code-style": [ok, ok, ok], teammates: [ok, bad, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
-  // The Claude Code-style lab's fold fails by construction before the wrap: it has no fold.
-  fold: { "claude-code-style": [bad, bad, bad], teammates: [ok, ok, ok] },
-  knowledge: { "claude-code-style": [ok, ok], teammates: [ok, ok, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
+  date: { workstation: [ok, ok, ok], "testbed": [ok, ok, ok], devteam: [ok, ok, ok] },
+  sizing: { workstation: [ok, bad, ok], "testbed": [ok, ok, ok], devteam: [ok, ok, ok] },
+  fold: { workstation: [ok, ok, ok] },
+  knowledge: { workstation: [ok, ok, ok], "testbed": [ok, ok], devteam: [ok, ok, ok] },
 };
 /** A control pass's sheet with every cell it counts, each with `runs` failing runs. */
 function controlSheet(runs: number): Sheet {
@@ -191,12 +177,12 @@ function controlSheet(runs: number): Sheet {
   return full;
 }
 const missingCell = controlSheet(3);
-delete missingCell.date!["kitchen-sink"];
+delete missingCell.date!["testbed"];
 
-/** The checks Teammates is served with on `pass`: project data, like the other apps' checks, so the same fixture on every pass. */
+/** The checks Workstation is served with on `pass`: project data, like the other apps' checks, so the same fixture on every pass. */
 const coderDraw = draw();
-const teammatesChecks = (pass: "control" | "cut" | "wrap") =>
-  teammatesServe(coderDraw, { pass, switches: pass !== "wrap", root: "/repo", describe: "", commit: "", model: APP_MODELS }, "/scratch", "/workdir").env.TEAMMATES_CHECKS;
+const workstationChecks = (pass: "control" | "cut" | "wrap") =>
+  workstationServe(coderDraw, { pass, switches: pass !== "wrap", root: "/repo", describe: "", commit: "", model: APP_MODELS }, "/scratch", "/workdir").env.WORKSTATION_CHECKS;
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
@@ -204,22 +190,22 @@ const rules: [string, boolean, boolean][] = [
   ["a complete control is covered", coverageProblems(controlSheet(3), "control").length === 0, true],
   ["a GOAL_RUNS=1 control is refused", coverageProblems(controlSheet(1), "control").length > 0, true],
   ["a control with a missing cell is refused", coverageProblems(missingCell, "control").length > 0, true],
-  ["a sheet all from the expected commit is accepted", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_A }, { app: "kitchen-sink", ask: "date", commit: SHA_A }], SHA_A).length === 0, true],
-  ["a sheet mixing two commits is refused", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_A }, { app: "teammates", ask: "sizing", commit: SHA_B }], SHA_A).length > 0, true],
-  ["a sheet from another commit than the pass's is refused", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_B }], SHA_A).length > 0, true],
-  ["a result with no commit is refused", sheetCommitProblems([{ app: "teammates", ask: "date" }], SHA_A).length > 0, true],
-  ["3 of 3 passes in an app", passesIn(sheet, "date", "teammates"), true],
-  ["2 of 3 does not pass", passesIn(sheet, "sizing", "teammates"), false],
-  ["2 recorded runs is not a pass", passesIn(sheet, "knowledge", "claude-code-style"), false],
+  ["a sheet all from the expected commit is accepted", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_A }, { app: "testbed", ask: "date", commit: SHA_A }], SHA_A).length === 0, true],
+  ["a sheet mixing two commits is refused", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_A }, { app: "workstation", ask: "sizing", commit: SHA_B }], SHA_A).length > 0, true],
+  ["a sheet from another commit than the pass's is refused", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_B }], SHA_A).length > 0, true],
+  ["a result with no commit is refused", sheetCommitProblems([{ app: "workstation", ask: "date" }], SHA_A).length > 0, true],
+  ["3 of 3 passes in an app", passesIn(sheet, "date", "workstation"), true],
+  ["2 of 3 does not pass", passesIn(sheet, "sizing", "workstation"), false],
+  ["2 recorded runs is not a pass", passesIn(sheet, "knowledge", "testbed"), false],
   ["date is cut (passes everywhere on the cut run)", passesEverywhere(sheet, "date", "cut"), true],
   ["one failing app keeps the layer", passesEverywhere(sheet, "sizing", "cut"), false],
   ["control: one failed run anywhere holds", controlFails(sheet, "sizing"), true],
   ["control: an ask that never fails does not hold", controlFails(sheet, "date"), false],
   ["an unrun ask passes nowhere", passesEverywhere(sheet, "skill", "wrap"), false],
-  ["fold is cut on Teammates alone", passesEverywhere(sheet, "fold", "cut"), true],
-  ["fold at the wrap needs both labs", passesEverywhere(sheet, "fold", "wrap"), false],
-  ["the fold's control counts Teammates alone", controlFails(sheet, "fold"), false],
-  ["fold counts in two labs at the wrap", cellsFor("wrap", "fold").length === 2, true],
+  ["fold is cut on Workstation alone", passesEverywhere(sheet, "fold", "cut"), true],
+  ["the fold's control counts Workstation alone", controlFails(sheet, "fold"), false],
+  ["fold counts on Workstation alone at the wrap", cellsFor("wrap", "fold").join() === "workstation", true],
+  ["coder counts in every app but Testbed, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 2 && !cellsFor(pass, "coder").includes("testbed")), true],
   ["a window is read off the record: 50 turns before the latest", historyWindowOf(requestsWithWindow(56, 50)) === 50, true],
   ["no historyStart yet, no window", historyWindowOf(requestsWithWindow(30, undefined)) === undefined, true],
   ["44 fillers do not pass a 50-turn window", foldFillersPassed(44, 50), false],
@@ -229,10 +215,10 @@ const rules: [string, boolean, boolean][] = [
   ["the sweep leaves an app's length line alone", sweepGuidance({ "a/WORKER.md": "Answer in a sentence or two, and say so." }).length === 0, true],
   ["the sweep finds a date line", sweepGuidance({ "a/WORKER.md": "Always state today's date first." }).length === 1, true],
   ["the sweep passes a worker with no such line", sweepGuidance({ "a/WORKER.md": "You are the main session. Read the project before you answer." }).length === 0, true],
-  ["Teammates gets the fixture's checks on every pass, the wrap included", (["control", "cut", "wrap"] as const).every((pass) => teammatesChecks(pass) === coderDraw.coder.check), true],
-  ["a sheet all on one model is accepted", sheetModelProblems([{ app: "teammates", ask: "date", model: HAIKU }, { app: "kitchen-sink", ask: "sizing", model: HAIKU }]).length === 0, true],
-  ["a sheet mixing two models is refused", sheetModelProblems([{ app: "teammates", ask: "date", model: HAIKU }, { app: "kitchen-sink", ask: "date", model: APP_MODELS }]).length > 0, true],
-  ["a result with no model is refused", sheetModelProblems([{ app: "teammates", ask: "date" }]).length > 0, true],
+  ["Workstation gets the fixture's checks on every pass, the wrap included", (["control", "cut", "wrap"] as const).every((pass) => workstationChecks(pass) === coderDraw.coder.check), true],
+  ["a sheet all on one model is accepted", sheetModelProblems([{ app: "workstation", ask: "date", model: HAIKU }, { app: "testbed", ask: "sizing", model: HAIKU }]).length === 0, true],
+  ["a sheet mixing two models is refused", sheetModelProblems([{ app: "workstation", ask: "date", model: HAIKU }, { app: "testbed", ask: "date", model: APP_MODELS }]).length > 0, true],
+  ["a result with no model is refused", sheetModelProblems([{ app: "workstation", ask: "date" }]).length > 0, true],
 ];
 
 /**
@@ -276,7 +262,7 @@ const probeFlow = defineFlow({
  * An app config served through the wrapper (`serveOnHaiku`, as
  * `haiku.config.mts` runs it), then asked over its router which model it
  * resolves. `routerAtImport`: the config builds its router while it is
- * imported, as Shift Manager's `openLab` does; otherwise on first request.
+ * imported, as DevTeam's `openLab` does; otherwise on first request.
  */
 async function routerResolvesHaiku(routerAtImport: boolean): Promise<string> {
   let app: FlowState | undefined;
@@ -309,12 +295,12 @@ const modelRules: [string, boolean, boolean][] = [
   ["on: the resolver names Anthropic as the provider", haiku.providerOf?.("openai/gpt-6-luna") === "anthropic" && haiku.resolveId("intent/chat") === HAIKU, true],
   ["off: the app's own config is served, nothing added", JSON.stringify(servedOff) === JSON.stringify({ args: appConfigArgs, env: {} }), true],
   ["on: the wrapper config is served over the app's", servedOn.args[1] === HAIKU_CONFIG && servedOn.env.CLOSURE_APP_CONFIG === "/app/fsdev.config.ts", true],
-  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.ANTHROPIC_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
+  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.CLAUDE_CODE_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
   ["on with no --config: refused", throwsNaming(() => servedModel(HAIKU, ["--port", "1"], { MY_ANTHROPIC_API_KEY: KEY }), "--config"), true],
   ["on: a Claude Code run in the repository is set to Haiku", JSON.parse(claudeCodeSettings(HAIKU)[".claude/settings.json"] ?? "{}").model === HAIKU_ID, true],
   ["off: the repository sets no Claude Code model", Object.keys(claudeCodeSettings(APP_MODELS)).length === 0, true],
   ["on: a router built on first request resolves Haiku", resolvedLateRouter === HAIKU, true],
-  // Shift Manager builds its router while its config is imported: a swap after the import misses it.
+  // DevTeam builds its router while its config is imported: a swap after the import misses it.
   ["on: a router the app built while it was imported resolves Haiku", resolvedImportRouter === HAIKU, true],
 ];
 
@@ -409,9 +395,9 @@ async function legacyJournalIsRestored(): Promise<string | undefined> {
 const legacyJournal = await legacyJournalIsRestored();
 
 /**
- * The coder ask's repository, as the Claude Code-style, Teammates and Shift
- * Manager drivers build it, put to the check a harness-manager run makes
- * before it starts: a repository that does not ignore `.fsdev/` is refused,
+ * The coder ask's repository, as the Workstation and DevTeam
+ * drivers build it, put to the check a harness-manager run makes
+ * before it starts: a repository that does not ignore `.flow-state/data/` is refused,
  * so every coder run in it would be. The control is the same files without
  * the ignore line, which must be refused, or the check proves nothing.
  */
@@ -424,7 +410,7 @@ async function coderRepositoryUsable(): Promise<string | undefined> {
     const unignored = await check(gitRepository(join(dir, "unignored"), { ...coderDraw.files, [coderDraw.coder.file]: coderDraw.coder.script }));
     const problems: string[] = [];
     if (!built.usable) problems.push(`the drivers' repository is refused: ${built.problem}`);
-    if (unignored.usable) problems.push("control: a repository that does not ignore .fsdev/ was accepted");
+    if (unignored.usable) problems.push("control: a repository that does not ignore .flow-state/data/ was accepted");
     return problems.length === 0 ? undefined : problems.join("; ");
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -541,18 +527,20 @@ async function aFailedStartStopsItsServer(): Promise<string | undefined> {
 }
 const failedStart = await aFailedStartStopsItsServer();
 
-await runGoal((failures, tell) => {
-  if (recovery !== undefined) failures.push(`planting after a killed run: ${recovery}`);
-  if (parallelTrees !== undefined) failures.push(`two trees planted side by side: ${parallelTrees}`);
-  if (legacyJournal !== undefined) failures.push(`a journal left at the per-app path: ${legacyJournal}`);
-  if (signalled !== undefined) failures.push(`a signal mid-run: ${signalled}`);
-  if (failedStart !== undefined) failures.push(`a start that throws after serving: ${failedStart}`);
-  if (coderRepo !== undefined) failures.push(`the coder ask's repository: ${coderRepo}`);
-  for (const [name, graded, shouldPass] of tell.over("grader cases", cases)) {
-    if (shouldPass && graded.length > 0) failures.push(`${name}: should pass, got ${graded.join("; ")}`);
-    if (!shouldPass && graded.length === 0) failures.push(`${name}: a hollow turn passed`);
-  }
-  for (const [name, got, want] of tell.over("verdict rules", rules)) if (got !== want) failures.push(`${name}: got ${got}`);
-  for (const [name, got, want] of tell.over("model switch rules", modelRules)) if (got !== want) failures.push(`${name}: got ${got}`);
-  return { failures, evidence: `${cases.length} grader cases (${cases.filter((c) => !c[2]).length} hollow, each refused), ${rules.length} verdict rules, ${modelRules.length} model switch rules, planting after a killed run, two trees planted side by side, a journal left at the per-app path, a signal mid-run, a start that throws after serving, and the coder ask's repository accepted by a run's check` };
-});
+await goal("closure-smarter-agents › its graders", { model: "n/a" })
+  .it("each grader passes a correct turn and refuses each hollow one, and the verdict rules read a sheet as decided", ({ fail, over, evidence }) => {
+    if (recovery !== undefined) fail("recovery", `planting after a killed run: ${recovery}`);
+    if (parallelTrees !== undefined) fail("parallel-trees", `two trees planted side by side: ${parallelTrees}`);
+    if (legacyJournal !== undefined) fail("legacy-journal", `a journal left at the per-app path: ${legacyJournal}`);
+    if (signalled !== undefined) fail("signal", `a signal mid-run: ${signalled}`);
+    if (failedStart !== undefined) fail("failed-start", `a start that throws after serving: ${failedStart}`);
+    if (coderRepo !== undefined) fail("coder-repo", `the coder ask's repository: ${coderRepo}`);
+    for (const [name, graded, shouldPass] of over("grader cases", cases)) {
+      if (shouldPass && graded.length > 0) fail(name, `should pass, got ${graded.join("; ")}`);
+      if (!shouldPass && graded.length === 0) fail(name, "a hollow turn passed");
+    }
+    for (const [name, got, want] of over("verdict rules", rules)) if (got !== want) fail(name, `got ${got}`);
+    for (const [name, got, want] of over("model switch rules", modelRules)) if (got !== want) fail(name, `got ${got}`);
+    evidence(`${cases.length} grader cases (${cases.filter((c) => !c[2]).length} hollow, each refused), ${rules.length} verdict rules, ${modelRules.length} model switch rules, planting after a killed run, two trees planted side by side, a journal left at the per-app path, a signal mid-run, a start that throws after serving, and the coder ask's repository accepted by a run's check`);
+  })
+  .run();

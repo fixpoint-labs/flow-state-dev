@@ -1,7 +1,7 @@
 ---
 title: Flows and actions
 type: reference
-description: "Every defineFlow field, action field and session setting, how to run several copies of one flow and what a request names to reach one, the isolation flags, and the lifecycle hooks."
+description: "Every defineFlow field, action field and session setting, how to run several copies of one flow and what a request names to reach one, the isolation flags, and the request and action hooks."
 ---
 
 # Flows and actions
@@ -39,7 +39,7 @@ export const supportFlow = defineFlow({
     stateSchema: z.object({ plan: z.string().default("free") }),
     client: { expose: ["plan"] },
   },
-  request: { onFinished: auditReply },
+  request: { hooks: { requestFinished: [auditReply] } },
   isolateUserState: true,
 });
 ```
@@ -96,30 +96,29 @@ export const auditReply = handler({
 
 ## `defineFlow` fields
 
-`defineFlow(definition)` returns a definition. Calling it with optional instance options returns an instance. Fields marked "definition only" throw if passed as instance options.
+`defineFlow(definition)` returns a definition. Calling it with optional [instance options](#instance-options) returns an instance. Every field below is set here; only `resources` can also be given to an instance.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `kind` | `string` | required | The definition's id. A singleton's instance id is its kind. An instance option `kind` overrides it for that instance. |
+| `kind` | `string` | required | The definition's id. A singleton's instance id is its kind. |
 | `description` | `string` | none | One sentence on what the flow is for. Display only. It goes out on the flow list as `FlowListEntry.description`. See [Naming a flow and its sessions](#naming-a-flow-and-its-sessions). |
-| `cardinality` | `"singleton" \| "collection"` | `"singleton"` | How many copies the flow runs as. See [Running several copies](#running-several-copies-of-one-flow). Definition only. |
-| `configSchema` | Zod object | none | The settings a copy is created with. Definition only. |
+| `cardinality` | `"singleton" \| "collection"` | `"singleton"` | How many copies the flow runs as. See [Running several copies](#running-several-copies-of-one-flow). |
+| `configSchema` | Zod object | none | The settings a copy is created with. |
 | `actions` | `Record<string, entry>` | required | The entries a caller can name over HTTP, MCP and voice. An entry is a bare block or `{ block, ...fields }`. `{}` is accepted. See [Action fields](#action-fields). |
-| `internal` | `{ actions }` | none | Entries no caller can name. See [Entries no caller names](#entries-no-caller-names). Definition only. |
-| `task` | `{ actions }` | none | Entries a task board dispatches a claimed row to. Definition only. |
-| `views` | `Record<string, view>` | none | Blocks a screen watches, each made with `defineView`. A value that is not a `defineView` result throws. Definition only. |
+| `internal` | `{ actions }` | none | Entries no caller can name. See [Entries no caller names](#entries-no-caller-names). |
+| `task` | `{ actions }` | none | Entries a task board dispatches a claimed row to. |
+| `views` | `Record<string, view>` | none | Blocks a screen watches, each made with `defineView`. A value that is not a `defineView` result throws. |
 | `session` | `SessionConfig` | none | See [Session settings](#session-settings). |
 | `request` | `RequestConfig` | none | See [Request settings](#request-settings) and [Lifecycle hooks](#lifecycle-hooks). |
 | `user`, `org` | `{ stateSchema?, cas?, client? }` | none | The state record kept per user and per organization. See [User and org records](#user-and-org-records). |
 | `resources` | map | none | Resources and collections, one flat map. A resource's own `scope` decides where it is stored. Resources a block declares reach the flow without being repeated here. A single resource declared here with `prefetchMode: "lazy"` throws. See [Resources](./resources.md). |
-| `tools` | `ToolsConfig` | none | `defaults.timeoutMs`, `defaults.retry`, and the hooks `onToolStarted`, `onToolCompleted`, `onToolErrored` (a function or a block). Applies to every generator action block, internal and task entry, webhook handler and static schedule block. A cache hit fires started and completed with `cached: true`, and never fires `onToolErrored`. |
-| `voice` | `VoiceConfig` | none | Text-to-speech provider and speak defaults. An instance value replaces the definition's value whole. |
-| `mcp` | `{ enabled?, exposeResources? }` | off | `enabled` defaults to `false`, `exposeResources` to `true`. With `enabled: true`, every action not opted out needs a non-empty `description`, its own or its block's, or `defineFlow` throws. Definition only. See [MCP server](./mcp-server.md). |
-| `webhooks` | `WebhookConfig` | none | Event bindings per provider. Each binding is an action in webhook form and is not an entry of `actions`. Definition only. See [Webhooks](./webhooks.md). |
-| `schedules` | `SchedulesConfig` | none | `static`, `resolve`, `index`. Definition only. See [Schedules in a flow](#schedules-in-a-flow). |
-| `resourceVisibility` | `(ctx, resource) => "visible" \| "read-only" \| "hidden"` | every resource reachable as its own `llmReadable` and `llmWritable` flags allow | Which resources the model's resource tools reach each turn. It only narrows. `"hidden"` answers like a resource that is not registered; `"read-only"` refuses a write as a resource that is not `llmWritable` does. Block code that names a resource directly is not narrowed. Definition only. |
-| `requireUser` | `boolean` | `true` | Shorthand for `authentication.requireUser`. The order the value is taken in, and what a flow with `false` may not declare, are on [Authentication](./authentication.md#requireuser-and-defaultuserid). |
-| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser`. On an instance, each of the three comes from the instance when it sets it, else from the definition. See [Authentication](./authentication.md). |
+| `tools` | `ToolsConfig` | none | `defaults.timeoutMs` and `defaults.retry` for every tool call. Applies to every generator action block, internal and task entry, webhook handler and static schedule block. |
+| `voice` | `VoiceConfig` | none | Text-to-speech provider and speak defaults. |
+| `mcp` | `{ enabled?, exposeResources? }` | off | `enabled` defaults to `false`, `exposeResources` to `true`. With `enabled: true`, every action not opted out needs a non-empty `description`, its own or its block's, or `defineFlow` throws. See [MCP server](./mcp-server.md). |
+| `webhooks` | `WebhookConfig` | none | Event bindings per provider. Each binding is an action in webhook form and is not an entry of `actions`. See [Webhooks](./webhooks.md). |
+| `schedules` | `SchedulesConfig` | none | `static`, `resolve`, `index`. See [Schedules in a flow](#schedules-in-a-flow). |
+| `resourceVisibility` | `(ctx, resource) => "visible" \| "read-only" \| "hidden"` | every resource reachable as its own `llmReadable` and `llmWritable` flags allow | Which resources the model's resource tools reach each turn. It only narrows. `"hidden"` answers like a resource that is not registered; `"read-only"` refuses a write as a resource that is not `llmWritable` does. Block code that names a resource directly is not narrowed. |
+| `authentication` | `AuthenticationConfig` | none | `resolvePrincipal`, `defaultUserId`, `requireUser` (default `true`). What a flow with `requireUser: false` may not declare is on [Authentication](./authentication.md#requireuser-and-defaultuserid). |
 | `tokenCounter` | `TokenCounter` | `estimateTokenCounter` | Counts tokens when history is packed. Blocks read it as `ctx.tokenCounter`. |
 | `costEstimator` | `{ estimate(usage, model) => number }` | none | Custom USD cost from model usage. |
 | `isolateUserState` | `boolean` | `false` | See [Isolation flags](#isolation-flags). |
@@ -134,16 +133,12 @@ The argument to the factory, `supportFlow({ ... })`.
 | Option | What it does |
 |---|---|
 | `id` | A singleton defaults to its kind. A collection member needs a non-empty `id`. |
-| `kind` | Overrides the definition's kind for this instance. |
 | `config` | The copy's settings, checked against `configSchema`. |
-| `requireUser`, `authentication` | As above. |
-| `actions` | Per-instance overrides. For a name the definition has, the entry is spread over the definition's, so `{ block }` keeps the definition's `userMessage`, `concurrency` and the rest. A new name adds an action. |
-| `session`, `request`, `user`, `org` | Merged one level over the definition's: a key the instance sets replaces that key, other keys stay. |
 | `resources` | Replaces the definition's flow-level `resources` map whole. Resources blocks declare are merged in as well. |
-| `tools` | `defaults` merged one level; each hook comes from the instance when set. |
-| `voice`, `tokenCounter`, `costEstimator` | Instance value, else the definition's. |
-| `isolateUserState`, `isolateOrgState` | Instance value, else the definition's, else `false`. |
-| `ownerPin` | `{ orgId, userId? }` for an instance only one owner can reach. A caller outside the pin gets the `404` an unregistered address gets, and the instance is left out of that caller's `GET /api/flows`. Omitted, the instance is shared. See [Authentication](./authentication.md). |
+
+Any other key throws, naming it: ``Flow "<kind>" instance options set "<key>", which is not an instance option``. Set it on `defineFlow` instead, and give a copy that behaves differently a setting in `config`.
+
+To limit an instance to one owner, pass `{ pin: { orgId, userId? } }` to `register(flow, { pin })`. A caller outside the pin gets the `404` an unregistered address gets, and the instance is left out of that caller's `GET /api/flows`. See [Authentication](./authentication.md).
 
 ### What `defineFlow` refuses
 
@@ -176,7 +171,7 @@ An action is a bare block, or an object. Only `block` is required. `internal` an
 | `durable` | `boolean` | `false` | Has no effect. Every request suspends, resumes and recovers from a crash whether or not it is set. See [Pause, resume and replay](./durable-execution.md). |
 | `concurrency` | `ConcurrencyConfig` | `request.concurrency`, else `"allow"` | What a second request on the same key does. See [Concurrency policies](./concurrency.md). |
 | `autoResume` | `boolean` | `true` | Whether a request on this entry becomes the session's auto-resume target, the request a client that attaches to the session reattaches to. With `false` the request is recorded and listed, and the target remains on the request before it. For a control action sent beside a running request. |
-| `onCompleted`, `onErrored` | `BlockDefinition` | none | Hooks for this action. They are blocks, not functions. See [Lifecycle hooks](#lifecycle-hooks). |
+| `hooks` | `{ actionErrored?: BlockDefinition[] }` | none | Blocks run when the request fails. See [Request and action hooks](#lifecycle-hooks). |
 
 ### Token budgets
 
@@ -187,7 +182,7 @@ The budget is checked once, after the block returns, against the tokens counted 
 | `maxTotalTokens` | The limit. Over means consumed is greater than this. |
 | `warnAt` | A fraction of the limit. At or past it, and not over, a transient `status` item reads `Token budget warning: consumed <n> of <max>` and the request completes. The item has `detail.code` `system.token_budget_warning`. |
 | `onExceeded: "error"` (default) | The request fails with a `validation_error`: `Token budget exceeded: consumed <n> > <max>`. |
-| `onExceeded: "stop"` | A transient `status` item reads `Token budget exceeded: consumed <n> of <max>`. The request ends `incomplete`. `onCompleted` hooks do not run; `onFinished` does, with status `incomplete`. |
+| `onExceeded: "stop"` | A transient `status` item reads `Token budget exceeded: consumed <n> of <max>`. The request ends `incomplete`. `requestFinished` fills run, with status `incomplete`. |
 | `onExceeded: "warn"` | The same one `status` item, and the request completes. |
 
 ### A generator action with no `itemVisibility`
@@ -225,7 +220,7 @@ A `dispatcher()` with no `flowKind` resolves on its own flow's `internal.actions
 | `retention` | `{ maxItems?, maxAge? }` | unbounded | See [Retention](#retention). |
 | `historyWindow` | `{ turns: number }` | `50` | How many of the most recent past turns load as cross-turn history for each request. Counts completed requests and requests cut short when their server died. Interrupted requests that were retried, and requests parked on a gate, take a slot in the window but are not shown, so a full window can show fewer than `turns` turns. It limits the default generator's in-prompt history; the full session stays readable through the state endpoint. `history({ limit })` refines within the window and cannot widen it. `0` or a negative number gives no cross-turn history. |
 | `cas` | `{ maxRetries?, baseDelayMs? }` | `3` retries, `10` ms | Retry budget for session writes that collide. The same option exists on `user` and `org`, not on `request`. |
-| `createCheck` | `(input) => { ok: true } \| { ok: false, message, status? }` | none | Runs before a session of this flow is written, on every path that creates one. See [Creating a session](#creating-a-session). |
+| `createCheck` | `(input) => { ok: true, state? } \| { ok: false, message, status? }` | none | Runs before a session of this flow is written, on every path that creates one. See [Creating a session](#creating-a-session). |
 | `serverOwned` | `string[]` | none | Session-state fields only the flow's own code writes. A create that carries a value for one is refused `400` with `{ error: "Session state field \"<field>\" is written only by flow \"<kind>\"; a caller cannot set it.", field }`. State a dispatching block names for its child session is not caller state and is not refused. |
 | `label` | `({ id, state }) => string \| undefined` | none | What a reader calls a session that has no title. See [Naming a flow and its sessions](#naming-a-flow-and-its-sessions). |
 
@@ -256,7 +251,7 @@ A scope with no `client`, or an empty `expose`, sends nothing, and `clientData.<
 
 ### Creating a session
 
-`createCheck` receives `{ principal: { userId, orgId, tenantId? }, sessionId, flow: { kind, id }, state, via, readCollectionResource(ref, topic) }`. `state` is the initial state after `stateSchema` parsed it. `via` is `"create"`, `"action"`, `"webhook"`, `"cli"` or `"dispatch"`. `readCollectionResource` reads one item of a user- or org-scoped collection of this flow at the creating principal's own scope, and throws for any other ref. A refusal answers with its `status` (`400`, `403` or `404`, default `400`) and `{ error: <message> }`, and writes nothing.
+`createCheck` receives `{ principal: { userId, orgId, tenantId? }, sessionId, flow: { kind, id }, state, via, readCollectionResource(ref, topic) }`. `state` is the initial state after `stateSchema` parsed it. `via` is `"create"`, `"action"`, `"webhook"`, `"cli"` or `"dispatch"`. `readCollectionResource` reads one item of a user- or org-scoped collection of this flow at the creating principal's own scope, and throws for any other ref. `{ ok: true, state }` creates the session with those fields written over the initial state; use it for fields the check derives from what it read, such as a display name. A refusal answers with its `status` (`400`, `403` or `404`, default `400`) and `{ error: <message> }`, and writes nothing.
 
 | Case | What happens |
 |---|---|
@@ -280,7 +275,7 @@ Retention runs only when a request on the session ends `completed`, so a session
 | What is evicted | Whole past turns, oldest first by when each ended. A past turn is a `completed` request, or an `interrupted` one whose server died. A `failed` request is never evicted. |
 | Order | `maxAge` first: turns that ended more than `maxAge` ago. Then `maxItems`: walking newest first, turns are kept while the running item total, counting the current request and every protected request, stays within `maxItems`. `maxItems: 0` evicts every prior turn. |
 | Never evicted | The current request. A request that is running, or whose run finished within the grace window (60 seconds by default). An interrupted request waiting at a pending gate, or one the server will run again after a crash ([Pause, resume and replay](./durable-execution.md)). A protected request counts toward `maxItems`, so a busy session can briefly exceed its limits. |
-| A run's end | When it has finished writing, including `onFinished` and the background work it started. |
+| A run's end | When it has finished writing, including `requestFinished` fills and the background work it started. |
 | Deleting a request | Removes its record, items, event log and cached step results, and ends live streams of it. |
 
 ## Request settings
@@ -288,7 +283,7 @@ Retention runs only when a request on the session ends `completed`, so a session
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `stateSchema` | Zod object | none | Request-scoped state. |
-| `onStarted`, `onCompleted`, `onErrored`, `onFinished` | `BlockDefinition` | none | Lifecycle hooks. See [Lifecycle hooks](#lifecycle-hooks). |
+| `hooks` | `{ requestStarted?: BlockDefinition[], requestFinished?: BlockDefinition[] }` | none | Blocks run as each request starts and ends. See [Request and action hooks](#lifecycle-hooks). |
 | `heartbeatIntervalMs` | `number` | `10000` | How often a running request reports that it is alive, and how often it looks for a cancel sent from another process. `0` turns both off. A cancel sent from another process then never reaches the run, and a run longer than 60 seconds (the default stale threshold) can be marked `interrupted` while it is running. Each run checks for a cancel once as it starts. |
 | `sseHeartbeatMs` | `number` | `15000` | How often a `: ping` comment frame goes down this flow's streams. `0` turns it off. A flow value beats the host default. |
 | `concurrency` | `ConcurrencyConfig` | `"allow"` | The default for every entry that sets none. |
@@ -303,7 +298,7 @@ Who owns each stored part, who can see it, where it is stored and how many exist
 
 ## State a block declares
 
-A block can declare session, user and org state fields (`sessionStateSchema`, `userStateSchema`, `orgStateSchema`). `defineFlow` merges every declaration of each scope, from the flow, each block it reaches and each capability they use, and throws when two disagree on a field. A capability counts by its top-level schemas when the block lists it statically, and so do the capabilities it depends on; a preset, a config resolver, a dynamic entry and `requestStateSchema` contribute none ([Capabilities](./capabilities.md#what-a-preset-can-declare)). A read of the scope's state fills in the merged schema's defaults. The merged schema does not check writes.
+A block can declare session, user and org state fields (`sessionStateSchema`, `userStateSchema`, `orgStateSchema`). `defineFlow` merges every declaration of each scope, from the flow, each block it reaches and each mixin they use, and throws when two disagree on a field. A mixin counts by its top-level schemas when the block lists it statically, and so do the mixins it depends on; a preset, a config resolver, a dynamic entry and `requestStateSchema` contribute none ([Mixins](./mixins.md#what-a-preset-can-declare)). A read of the scope's state fills in the merged schema's defaults. The merged schema does not check writes.
 
 The error is `ScopeStateSchemaConflictError`, exported from `@flow-state-dev/core/helpers`.
 
@@ -329,7 +324,7 @@ Two declarations agree, and do not conflict, when:
 
 They are refused when they give two different types (`.nullable()` is part of the type), two different static defaults, or wrappers that differ any other way. Two declarations agree on a default factory only when it is the same function.
 
-A block or capability may declare a default factory only when it restates the flow's own session factory. In user and org scope, use a static default.
+A block or mixin may declare a default factory only when it restates the flow's own session factory. In user and org scope, use a static default.
 
 ## Running several copies of one flow
 
@@ -367,7 +362,7 @@ Registration refuses with `FlowIdentityConflictError`, naming a `reason`, and le
 | Storage | Never persisted, never on the wire, no part of any storage key. A request that resumes after a deploy runs on the settings the process started with. |
 | Block requirements | A block's `flowConfigSchema` declares what it needs of any flow it is installed on. A flow with no `configSchema` that reaches such a block throws at definition. A bag the block cannot read throws at the factory call, naming the flow, instance and block. A `flowConfigSchema` that would change the bag (a default, a transform, a coercion) throws. Put the default on the flow's `configSchema`. |
 
-A definition carries `kind`, `cardinality`, `requireUser`, `config`, `requiresConfig` and `actions`. `requiresConfig` is `true` when its `configSchema` does not parse `{}`. An instance carries `id`, `kind`, `cardinality`, `requireUser` and `config`, which is a frozen empty object when there is no `configSchema`.
+A definition carries `kind`, `cardinality`, `requireUser` (read-only, resolved from `authentication.requireUser`), `config`, `requiresConfig` and `actions`. `requiresConfig` is `true` when its `configSchema` does not parse `{}`. An instance carries `id`, `kind`, `cardinality`, `requireUser` and `config`, which is a frozen empty object when there is no `configSchema`.
 
 ### What a request names to reach one copy
 
@@ -406,27 +401,32 @@ Turning the flag on, or renaming an instance, points the flow at a different rec
 
 Limits of the check: a collection pattern that overlaps a concrete ref is not caught, and two instances of one kind with different per-instance `resources` overrides are not compared.
 
-## Lifecycle hooks
+## Request and action hooks {/* #lifecycle-hooks */}
 
-Hooks are blocks, not functions. `request.onStarted`, `onCompleted`, `onErrored`, `onFinished` and the action's `onCompleted` and `onErrored` each take a `BlockDefinition`. Each runs as its own block beside the action's block, and what the action's block emitted stays in the session's items. They observe: nothing they return changes the request's result. Each takes one input object. A block's own `onCompleted` and the tool hooks are set on a block, and are in [Blocks](./blocks.md).
+`request.hooks` takes `requestStarted` and `requestFinished`. An entry's `hooks` takes `actionErrored`. Each is a list of blocks, run in order, and nothing they return changes the request's result. Each point's input and failure rule are on [Hooks](./hooks.md#built-in-points).
 
-| Hook | Fires | Input | If it throws |
-|---|---|---|---|
-| `request.onStarted` | When the request starts, before the action's block. | `{ requestId, actionName }` | The failure propagates and `runAction` rejects with it. |
-| `action.onCompleted` | After the block returns, when the request ends `completed`. Not for `incomplete`, `failed`, `aborted` or `interrupted`. Runs before the request hook. | `{ requestId, actionName, output }` | Propagates as a failure of the request. |
-| `request.onCompleted` | The same condition, after `action.onCompleted`. | `{ requestId, actionName, output }` | The same. |
-| `action.onErrored` | When the request fails. | `{ requestId, actionName, error }` | Swallowed. The primary failure is kept. |
-| `request.onErrored` | When the request fails, after `action.onErrored`. | The same. | Swallowed. |
-| `request.onFinished` | Once when a request's run ends, whatever the ending: `completed`, `incomplete`, `failed`, `aborted` or `interrupted`. After the terminal status is recorded and emitted, and after `onCompleted` or `onErrored` where those run. | `{ requestId, actionName, status, output? }` for `completed` and `incomplete`; `status: "failed"` with `error`; `status: "aborted"`; `status: "interrupted"`. | Swallowed on `failed`, `aborted` and `interrupted`. |
+```ts title="src/flows/support/flow.ts"
+import { defineFlow } from "@flow-state-dev/core";
+import { reply } from "./blocks/reply";
+import { auditReply } from "./blocks/audit-reply";
+import { releaseTicket } from "./blocks/release-ticket";
 
-On success the order is `onStarted`, the block, `action.onCompleted`, `request.onCompleted`, `onFinished`. On failure it is `onStarted`, the block, `action.onErrored`, `request.onErrored`, `onFinished`.
+export const supportFlow = defineFlow({
+  kind: "support",
+  actions: { reply: { block: reply, hooks: { actionErrored: [releaseTicket] } } },
+  request: { hooks: { requestFinished: [auditReply] } },
+});
+```
 
-- A request that suspends at a gate (`ctx.suspend`) ends the run as `suspended`. `onCompleted`, `onErrored` and `onFinished` do not run then, and none runs until a resumed run ends.
-- A token budget with `onExceeded: "stop"` ends the request `incomplete`: `onCompleted` hooks are skipped and `onFinished` reports `incomplete`.
-- A cancel accepted before the completion hooks ends the request `aborted`, skips `onCompleted`, and `onFinished` reports `aborted` once.
-- Work a hook queues as a side chain is waited for before the request settles. The request's record is not evictable until `onFinished` and that work have finished.
-- `request.onStepErrored` is accepted by the type and nothing runs it. Do not rely on it.
-- A plain function in a `request` hook throws a `TypeError` when the flow is defined.
+On success the order is `requestStarted`, the block, `requestFinished`. On failure it is `requestStarted`, the block, `actionErrored`, `requestFinished`.
+
+- A request that suspends at a gate (`ctx.suspend`) ends the run as `suspended`. Neither `actionErrored` nor `requestFinished` runs until a resumed run ends.
+- A token budget with `onExceeded: "stop"` ends the request `incomplete`, and `requestFinished` reports it.
+- A cancel accepted before the request completes ends it `aborted`, and `requestFinished` reports `aborted` once.
+- Work a fill queues as a side chain is waited for before the request settles. The request's record is not evictable until `requestFinished` and that work have finished.
+- A failed step or side chain does not run `actionErrored`. That point runs only when the request itself fails. The failed `block_trace` goes to the DevTool trace channel (see [Items](./items.md)).
+
+A block's own `blockCompleted` and `blockErrored` are filled on the block. See [Hooks](./hooks.md).
 
 ## How a module counts as a flow
 

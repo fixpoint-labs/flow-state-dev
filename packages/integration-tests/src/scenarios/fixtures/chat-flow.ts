@@ -3,7 +3,7 @@
  *
  * Stays intentionally small — one generator with a search tool — so the
  * scenarios under `scenarios/` can assert on tool-loop convergence and
- * single-round-trip happy paths without inheriting the kitchen-sink
+ * single-round-trip happy paths without inheriting the testbed
  * chat-agent flow's transitive baggage (skills, MCP, perspective
  * generators, bias analyzers).
  */
@@ -42,7 +42,6 @@ const chatPipeline = sequencer({ name: "chat-pipeline", inputSchema: chatInputSc
 
 const chatFlow = defineFlow({
   kind: "test-chat",
-  requireUser: true,
   actions: {
     chat: {
       inputSchema: chatInputSchema,

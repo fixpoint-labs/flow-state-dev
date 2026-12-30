@@ -2,7 +2,7 @@
  * Central item renderer for stream view.
  *
  * Chat-first: messages and errors render inline. Tool calls and reasoning
- * are compact collapsibles. Clicking any item opens detail in the sidebar.
+ * are compact collapsibles. Clicking an item selects it and opens inline detail on Trace.
  * Debug overlays only appear in debug mode.
  */
 import { memo } from "react";

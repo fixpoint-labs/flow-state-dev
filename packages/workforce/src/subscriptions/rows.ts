@@ -31,6 +31,7 @@ import {
   SUBSCRIPTIONS_PATTERN,
   SUBSCRIPTIONS_RESOURCE
 } from "./keys";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { routineMakerSchema } from "../routines/listed-routine";
 import { listsTrustedListScreen } from "../service-flows/github/reviewers-document";
 import { ROSTER_FLOW } from "../workers/keys";
@@ -84,7 +85,7 @@ const screenSettingsSchema = z.object({
    * ({@link botsHandedOn}).
    */
   botsScreenedBy: z.string().min(1).max(100).optional(),
-  // FIX-2873; BP-030.
+  // FIX-2873; BP-034.
   /**
    * `2` on every pull-request follow (`hearsClose`) written since the trusted reviewers' list,
    * so a follow the removed allow-list follower wrote, which lacks it, can be told apart from a
@@ -100,6 +101,14 @@ const screenSettingsSchema = z.object({
   hostScreens: z.array(listedScreenSchema).optional(),
   /** The subscriber's own id at the provider, for `own`. */
   self: z.string().min(1).optional(),
+  // FIX-3315.
+  /**
+   * Every sender passes the `sender` and `own` screens: the subscriber's own actions and any
+   * bot's too. For a session that reads the thread from the provider itself and acts on no event's
+   * words (a Pull Request workstream's follow, whose judges read GitHub). Set only by host code
+   * (`SubscribeWrite`), never a model's input.
+   */
+  anySender: z.literal(true).optional(),
   /**
    * The subscription hears only what no other subscription heard: an event
    * every ordinary subscription refused on content, of a kind the app
@@ -129,6 +138,14 @@ export const subscriptionResourceStateSchema = screenSettingsSchema.extend({
    * a close ends it unheard unless its kinds and screens pass the close.
    */
   hearsClose: z.literal(true).optional(),
+  // FIX-3008.
+  /**
+   * What its thread's close is, for a follow that hears it: a pull-request follow names
+   * `{ event: "pull-request", key }` (the pull request's record key), and the close it is
+   * delivered carries it, so a task's stop that names the same pull request ends.
+   * Server-written only (`followPullRequest`); absent, its close ends no stop.
+   */
+  closes: z.object({ event: z.string().min(1), key: z.string().min(1) }).strict().optional(),
   userId: z.string().min(1),
   /** The organization it was made in: the host's owner-run check reads it. */
   orgId: z.string().min(1),
@@ -136,7 +153,7 @@ export const subscriptionResourceStateSchema = screenSettingsSchema.extend({
   tenantId: z.string().min(1).optional(),
   /** `false` once it ended. The host's owner-run check reads it as off. */
   enabled: z.boolean(),
-  // FIX-2536 D3; BP-030.
+  // FIX-2536 D3.
   /** How often, in minutes, it is polled when its app polls: one of `ROUTINE_CADENCES`. Absent, the app's default. */
   everyMinutes: z.number().int().positive().optional(),
   /**
@@ -173,7 +190,7 @@ export const subscriptionCursorSchema = z.object({
    * longer counts.
    */
   inFlight: z.array(z.tuple([z.string(), z.number(), z.number()])).default([]),
-  // FIX-2536 D2; BP-030.
+  // FIX-2536 D2.
   /**
    * The versions a poll's screens refused or held for this subscription, or
    * gave up on, as `[id, version, at]` (`at` the event's own time), oldest
@@ -224,7 +241,7 @@ export function botsHandedOn(entry: { readonly botsScreenedBy?: string | undefin
 
 type ListedScreen = z.infer<typeof listedScreenSchema>;
 
-// FIX-2873; BP-030.
+// FIX-2873; BP-034.
 /**
  * Whether a subscription is a run's pull-request follow saved before the trusted reviewers' one
  * list, and so fails closed: a follow (it hears its thread's close) with no `followRev`, unless it
@@ -312,11 +329,7 @@ export const subscriptionResources = {
 } as const;
 
 function declared<T extends JsonObject>(ctx: BlockContext, name: string): ResourceCollectionRef<T> {
-  const ref = (ctx.resources as Record<string, unknown> | undefined)?.[name];
-  if (ref === undefined) {
-    throw new Error(`The running block doesn't declare "${name}". Spread \`subscriptionResources\` into its resources.`);
-  }
-  return ref as unknown as ResourceCollectionRef<T>;
+  return collectionAt<T>(ctx, name, (accessor) => `The running block doesn't declare "${accessor}". Spread \`subscriptionResources\` into its resources.`);
 }
 
 /** The running user's subscriptions. */

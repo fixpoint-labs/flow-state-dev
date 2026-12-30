@@ -1,21 +1,15 @@
 import type { MessageItem, RequestCreatedEvent, RequestStreamEvent, RequestStatusEvent } from "@flow-state-dev/core/items";
 import { describe, expect, it } from "vitest";
 import { createResponseEmitter } from "../src/host";
-import { createStreamEventId } from "../src/streaming/encode-event";
-import { encodeStreamEvent } from "../src/internal";
+import { encodeStreamEvent } from "../src/streaming";
 import {
-  parseStartingAfter,
+  parseSequence,
   parseStreamEventId,
   replayRequestEvents,
   resolveRequestReplayCursor
 } from "../src/streaming/resume";
-import { serializeSSEFrame, serializeSSEFrames } from "../src/streaming/sse";
-import { encodeStreamEventInternal } from "../src/streaming/encode-event";
-import { NOOP_INTERNAL_STREAMING_SEAMS } from "../src/streaming/internal/seams";
-import {
-  createInternalResponseEmitter,
-  type RequestStreamEventWithId
-} from "../src/streaming/response-emitter";
+import { serializeSSEFrame } from "../src/streaming/sse";
+import type { RequestStreamEventWithId } from "../src/streaming/response-emitter";
 
 function makeMessageItem(options: {
   requestId: string;
@@ -171,15 +165,6 @@ describe("streaming runtime", () => {
       ": heartbeat\nid: req_1:4\nevent: debug\nretry: 2500\ndata: line-a\ndata: line-b\n\n"
     );
 
-    expect(
-      serializeSSEFrames([
-        { event: "ping", data: { ok: true } },
-        { event: "ping", data: { ok: false } }
-      ])
-    ).toBe(
-      "event: ping\ndata: {\"ok\":true}\n\nevent: ping\ndata: {\"ok\":false}\n\n"
-    );
-
     const created: RequestCreatedEvent = {
       stream: "request",
       type: "request.created",
@@ -189,54 +174,12 @@ describe("streaming runtime", () => {
       ts: 1
     };
 
-    expect(createStreamEventId(created)).toBe("req_1:4");
-
     const encoded = encodeStreamEvent(created);
     const lines = encoded.trimEnd().split("\n");
     expect(lines[0]).toBe("id: req_1:4");
     expect(lines[1]).toBe("event: request.created");
     expect(lines[2]?.startsWith("data: ")).toBe(true);
     expect(JSON.parse(lines[2]!.slice("data: ".length))).toEqual(created);
-  });
-
-  it("keeps output parity when internal seam plumbing is enabled with no handlers", async () => {
-    const baseEmitter = createResponseEmitter({
-      requestId: "req_noop",
-      now: () => 500
-    });
-
-    const seamEmitter = createInternalResponseEmitter({
-      requestId: "req_noop",
-      now: () => 500,
-      internalSeams: NOOP_INTERNAL_STREAMING_SEAMS
-    });
-
-    const item = makeMessageItem({
-      requestId: "req_noop",
-      itemIndex: 0,
-      ts: 500
-    });
-
-    await baseEmitter.emitRequestCreated();
-    await baseEmitter.emitRequestStatus("in_progress");
-    await baseEmitter.emitItemAdded(item);
-
-    await seamEmitter.emitRequestCreated();
-    await seamEmitter.emitRequestStatus("in_progress");
-    await seamEmitter.emitItemAdded(item);
-
-    expect(seamEmitter.getEvents()).toEqual(baseEmitter.getEvents());
-    expect(seamEmitter.getItems()).toEqual(baseEmitter.getItems());
-  });
-
-  it("keeps encoded SSE parity when encode seams are configured as no-op", () => {
-    const event = makeRequestStatusEvent("req_encode", 8);
-    const encodedDefault = encodeStreamEvent(event);
-    const encodedInternal = encodeStreamEventInternal(event, {
-      internalSeams: NOOP_INTERNAL_STREAMING_SEAMS
-    });
-
-    expect(encodedInternal).toBe(encodedDefault);
   });
 
   it("caps buffered events when maxBufferSize is reached", async () => {
@@ -257,8 +200,8 @@ describe("streaming runtime", () => {
   });
 
   it("parses replay cursors with starting_after precedence and filters replay events", () => {
-    expect(parseStartingAfter("42")).toBe(42);
-    expect(parseStartingAfter(-1)).toBeUndefined();
+    expect(parseSequence("42")).toBe(42);
+    expect(parseSequence(-1)).toBeUndefined();
     expect(parseStreamEventId("req_1:7")).toEqual({
       streamId: "req_1",
       sequenceNumber: 7

@@ -57,7 +57,7 @@ const baseRuntimeConfig = () => ({ modelResolver: createMockModelResolver({}) })
 
 function runCarried(
   flow: ReturnType<typeof plainFlow>,
-  core: { block: unknown; onCompleted?: unknown; onErrored?: unknown }
+  core: { block: unknown; hooks?: { actionErrored?: unknown[] } }
 ) {
   return runAction({
     orgId: DEFAULT_ORG_ID,
@@ -106,23 +106,14 @@ describe("a dispatch-time core carrying an unroutable dispatch is refused by nam
     );
   });
 
-  it("refuses a dispatcher mounted on the core's onCompleted observer", async () => {
-    // `runAction` executes the observers as real blocks, so a dispatcher under
+  it("refuses a dispatcher mounted on the core's actionErrored fills", async () => {
+    // `runAction` executes the fills as real blocks, so a dispatcher under
     // one dispatches exactly as one under the root. Checking only `core.block`
-    // left the observers as a way in.
-    await expect(
-      runCarried(plainFlow(), {
-        block: handler({ name: "ordinary-root", execute: () => ({ ok: true }) }) as never,
-        onCompleted: missingDispatch() as never
-      })
-    ).rejects.toThrow(/wake-missing/);
-  });
-
-  it("refuses a dispatcher mounted on the core's onErrored observer", async () => {
+    // left the fills as a way in.
     await expect(
       runCarried(plainFlow(), {
         block: handler({ name: "ordinary-root-2", execute: () => ({ ok: true }) }) as never,
-        onErrored: missingDispatch() as never
+        hooks: { actionErrored: [missingDispatch() as never] }
       })
     ).rejects.toThrow(/wake-missing/);
   });
@@ -205,17 +196,15 @@ describe("a carried core that dispatches to another flow is not checked against 
     expect(result.error).toBeUndefined();
   });
 
-  it("does not refuse a cross-flow dispatcher mounted on the core's onCompleted observer", async () => {
-    // Adoption is the check under test. A sender-map miss rejects with
-    // ValidationError before the request is registered; resolving at all
-    // means the walk skipped the foreign address. The observer then runs
-    // and the hand-built host has no seam — a later failure, not this one.
+  // Fills resolve when the flow is built; a core made at dispatch time never
+  // was, so the fills it carries would silently never run. Refused instead.
+  it("refuses actionErrored fills on a dispatch-time core, which the flow never resolved", async () => {
     await expect(
       runCarried(plainFlow(), {
         block: handler({ name: "ordinary-root-cross-hook", execute: () => ({ ok: true }) }) as never,
-        onCompleted: crossFlowDispatch("wake-billing-done") as never
+        hooks: { actionErrored: [crossFlowDispatch("wake-billing-done") as never] }
       })
-    ).resolves.toBeDefined();
+    ).rejects.toThrow(/dispatch-time action core carries hooks\.actionErrored/);
   });
 
   it("does not refuse a cross-flow dispatcher reachable only through a generator's static tools", async () => {

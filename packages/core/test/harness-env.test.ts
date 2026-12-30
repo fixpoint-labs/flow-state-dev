@@ -6,7 +6,7 @@
  * that was not named must never reach it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HARNESS_BASE_PASS, harnessEnv } from "../src/harness";
+import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv, parseHarnessPass, withoutDirectApiKeys } from "../src/harness";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -122,5 +122,62 @@ describe("HARNESS_BASE_PASS", () => {
   it("is the pass value for harnessEnv, with a host's own names after it", () => {
     const env = harnessEnv({ pass: [...HARNESS_BASE_PASS, "MY_KEY"], env: { PATH: "/bin", MY_KEY: "k", OTHER: "x" } });
     expect(env).toEqual({ PATH: "/bin", MY_KEY: "k" });
+  });
+});
+
+describe("appendGitConfigEnv", () => {
+  it("numbers its pairs after the ones the environment already counts, so neither set overwrites the other", () => {
+    const env = { PATH: "/bin", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "A" };
+    const out = appendGitConfigEnv(env, [["gc.auto", "0"], ["fetch.unpackLimit", "9"]]);
+    expect(out).toEqual({
+      ...env,
+      GIT_CONFIG_COUNT: "3",
+      GIT_CONFIG_KEY_1: "gc.auto",
+      GIT_CONFIG_VALUE_1: "0",
+      GIT_CONFIG_KEY_2: "fetch.unpackLimit",
+      GIT_CONFIG_VALUE_2: "9",
+    });
+    expect(env.GIT_CONFIG_COUNT).toBe("1");
+  });
+
+  it("starts at zero when nothing is counted, or the count is not a number", () => {
+    expect(appendGitConfigEnv({}, [["gc.auto", "0"]])).toEqual({
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "gc.auto",
+      GIT_CONFIG_VALUE_0: "0",
+    });
+    expect(appendGitConfigEnv({ GIT_CONFIG_COUNT: "x" }, [["gc.auto", "0"]]).GIT_CONFIG_KEY_0).toBe("gc.auto");
+  });
+});
+
+describe("parseHarnessPass", () => {
+  it("reads a comma list into names: trimmed, blanks dropped, each once", () => {
+    expect(parseHarnessPass(" LINEAR_API_KEY, GH_TOKEN,,LINEAR_API_KEY ")).toEqual({ names: ["LINEAR_API_KEY", "GH_TOKEN"], invalid: [], direct: [] });
+  });
+
+  it("takes a list as given in a settings file, read the same way", () => {
+    expect(parseHarnessPass([" A_KEY", "", "A_KEY", "_B"])).toEqual({ names: ["A_KEY", "_B"], invalid: [], direct: [] });
+  });
+
+  it("names what is not a variable name, so a host can refuse it by its own setting's name", () => {
+    expect(parseHarnessPass("GOOD,$(id),1BAD")).toEqual({ names: ["GOOD"], invalid: ["$(id)", "1BAD"], direct: [] });
+  });
+
+  // A coding run on a direct key bills an account nobody chose for coding.
+  it("keeps a key for direct model calls out of the names, so a host can refuse it", () => {
+    expect(parseHarnessPass("LINEAR_API_KEY,ANTHROPIC_API_KEY,OPENROUTER_API_KEY")).toEqual({ names: ["LINEAR_API_KEY"], invalid: [], direct: ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"] });
+  });
+
+  it("reads nothing as no names", () => {
+    expect(parseHarnessPass(undefined)).toEqual({ names: [], invalid: [], direct: [] });
+    expect(parseHarnessPass("  ")).toEqual({ names: [], invalid: [], direct: [] });
+  });
+});
+
+describe("withoutDirectApiKeys", () => {
+  it("drops the providers' and the gateways' keys, keeps a harness's own, and leaves its input alone", () => {
+    const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o", AI_GATEWAY_API_KEY: "v", CLAUDE_CODE_API_KEY: "c", PATH: "/bin" };
+    expect(withoutDirectApiKeys(env)).toEqual({ CLAUDE_CODE_API_KEY: "c", PATH: "/bin" });
+    expect(env.ANTHROPIC_API_KEY).toBe("a");
   });
 });

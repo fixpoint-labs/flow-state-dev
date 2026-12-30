@@ -267,6 +267,36 @@ describe("a delivery into an existing session", () => {
     }
   });
 
+  it("is dropped, not run, when its stamp is in an earlier release's shape", async () => {
+    const { observed, flow, runtime, state } = await boot("guard-old-stamp");
+    try {
+      await seedSession(runtime, "s_r", "guard-old-stamp", "lin_original");
+      // A delivery queued by an earlier release: its entry stored as `target`
+      // and its sender named with no lineage, so its recipient guard is unreadable.
+      const run = runAction({
+        orgId: DEFAULT_ORG_ID,
+        flow,
+        actionName: "work" as never,
+        input: { note: "queued before the upgrade" },
+        userId: USER_ID,
+        sessionId: "s_r",
+        requestId: "req_old_stamp",
+        source: "internal",
+        metadata: {
+          dispatch: { type: "internal", target: "work", from: { block: "deliver-work", sessionId: "s_sender" }, recipientLineageId: "lin_original" }
+        },
+        stores: runtime.stores,
+        runtimeConfig: { ...runtime.runtimeConfig }
+      });
+
+      await expect(run).rejects.toThrow(/^unreadable_dispatch_stamp: /);
+      expect(observed.runs).toEqual([]);
+      expect(await runtime.stores.request.get("req_old_stamp")).toBeUndefined();
+    } finally {
+      await state.dispose();
+    }
+  });
+
   it("is refused by name under an external runner, while a derived child is not", async () => {
     const enqueued: unknown[] = [];
     // A runner with no `dispatchLocal` is external by the host's own test:
@@ -308,7 +338,7 @@ describe("the stamp is trusted only under a seam-stamped source", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "x", sessionId: "s" },
+        from: { block: "x", sessionId: "s", lineageId: "lin_sender" },
         recipientLineageId: "lin_victim"
       }
     };
@@ -316,19 +346,15 @@ describe("the stamp is trusted only under a seam-stamped source", () => {
     expect(readDispatchStamp("internal", forged)?.recipientLineageId).toBe("lin_victim");
   });
 
-  it("reads a pre-rename stamp that stored the entry as target", () => {
-    const legacy = {
-      dispatch: {
-        type: "internal",
-        target: "work",
-        from: { block: "x", sessionId: "s" }
-      }
-    };
-    expect(readDispatchStamp("internal", legacy)).toMatchObject({
-      type: "internal",
-      action: "work",
-      from: { block: "x", sessionId: "s" }
-    });
+  it("reads a stamp in an earlier release's shape as none, so it is not a dispatched request", () => {
+    const action = { type: "internal", action: "work", from: { block: "x", sessionId: "s", lineageId: "lin_s" } };
+    expect(readDispatchStamp("internal", { dispatch: action })).toMatchObject({ action: "work" });
+    // The entry stored as `target`, before it was renamed `action`.
+    const target = { type: "internal", target: "work", from: { block: "x", sessionId: "s", lineageId: "lin_s" } };
+    expect(readDispatchStamp("internal", { dispatch: target })).toBeUndefined();
+    // A sender stamped with no incarnation.
+    const noLineage = { type: "internal", action: "work", from: { block: "x", sessionId: "s" } };
+    expect(readDispatchStamp("internal", { dispatch: noLineage })).toBeUndefined();
   });
 
   it("types a dispatch by the door it came through, and a caller-facing door as public", () => {

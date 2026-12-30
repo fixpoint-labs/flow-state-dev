@@ -24,6 +24,7 @@ import type {
 } from "@flow-state-dev/engine/host";
 import { toJobOptions } from "./retry";
 import { DEFAULT_LEASE_MS, leaseJobId } from "./lease-backend";
+import { errorTerminal } from "./stream-bridge";
 import type { RetryConfig } from "./types";
 
 export interface CreateJobQueueRunnerOptions {
@@ -155,7 +156,7 @@ function watchJobEnd(
         state === "failed"
           ? job?.failedReason || `Job "${jobId}" failed`
           : `Job "${jobId}" ended without delivering a result`;
-      resolve({ error: { message } } as unknown as ExecutionResult);
+      resolve(errorTerminal(message));
     };
     schedule();
   });

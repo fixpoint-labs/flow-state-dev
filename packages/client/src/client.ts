@@ -21,12 +21,7 @@ import {
   type Transport
 } from "./internal/http";
 import { pause } from "./internal/pause";
-import {
-  openRequestStream,
-  openSessionStream,
-  type SessionStreamOptions,
-  type StreamResumeOptions
-} from "./stream-client/streams";
+import { openRequestStream, type StreamResumeOptions } from "./stream-client/streams";
 import { createPushHub, type SubscribeOptions, type Subscription } from "./subscribe/push-hub";
 import { liveRead, type LiveRead, type LiveReadOptions, type LiveReadWithTopicsOptions } from "./live/live-read";
 import { scopeResourceHandle, type ScopeHandleOf, type ScopeResourceDef } from "./resource-client/scope-resource";
@@ -36,8 +31,12 @@ import type {
   ClientFetch,
   CollectionResourceState,
   CollectionListPage,
+  DebugCollectionResource,
   DebugCollectionResourcesResponse,
   DebugResourcesResponse,
+  DebugStorageResponse,
+  DebugStoredRecordsResponse,
+  DebugStoredResourcesResponse,
   DebugSuspensionsResponse,
   ExecuteActionRequestBody,
   ExecuteActionResponse,
@@ -52,9 +51,9 @@ import type {
   SessionDetail,
   SessionRequestSummary,
   SessionStateSnapshotResponse,
-  SessionStreamHandle,
   SessionSummary
 } from "./types";
+import type { SessionChanges } from "@flow-state-dev/core/items";
 
 // ---------------------------------------------------------------------------
 // Options and shapes
@@ -164,6 +163,42 @@ export type GetSessionStateOptions = {
   limit?: number;
 };
 
+/**
+ * What one changes read asks for: the floor and the session from an earlier
+ * answer or snapshot, the open runs the last whole answer named, or the
+ * cursor of a run walk under way.
+ */
+export type SessionChangesOptions = {
+  /**
+   * The `at` of the last answer, or of the snapshot the reads follow on from.
+   * The read reaches a few seconds before it. Omitted, it reaches back about a
+   * minute.
+   */
+  since?: number;
+  /**
+   * The `sessionCreatedAt` the reads follow: once the id holds another
+   * session, the read answers 404.
+   */
+  sessionCreatedAt?: number;
+  /** Answer only these item types. */
+  itemTypes?: string[];
+  /**
+   * The ids of the runs the last whole answer named as unfinished. The read
+   * checks each again by key, so a run that ended with no change to its own
+   * session still leaves `runs`. Omitted, or more than `SESSION_RUNS_PAGE`,
+   * the read walks the session's runs a page at a time instead.
+   */
+  openRuns?: readonly string[];
+  /**
+   * The `cursor` an answer handed back: the next page of a run walk, with no
+   * items. Read it at once; a cursor that has expired starts the walk again
+   * (`restarted`).
+   */
+  cursor?: string;
+  /** Abort the read. */
+  signal?: AbortSignal;
+};
+
 /** What a new session starts with. The flow and user come from the handle and client. */
 export type CreateSessionOptions = {
   sessionId?: string;
@@ -186,7 +221,10 @@ export type UpdateSessionMetadataOptions = {
 export type ResourceContentResponse = {
   ref: string;
   topic?: string;
-  content: string;
+  /** The text, or `null` when there is none, as when the content is a file. */
+  content: string | null;
+  /** The file the content is, without its bytes. Read those with `getResourceFile` or `getCollectionResourceFile`. */
+  file?: { mediaType: string; filename?: string; size: number };
 };
 
 /** A new resource in a collection. */
@@ -503,11 +541,14 @@ export interface SessionsApi {
   updateMetadata(sessionId: string, options: UpdateSessionMetadataOptions): Promise<SessionDetail>;
   delete(sessionId: string): Promise<void>;
   /**
-   * Follow a whole session: every finished item any request in it keeps, and
-   * a notice whenever its unfinished runs change. Reconnects with backoff; a
-   * 401, 403, 404, 409 or 501 stops it for good (`onStop`).
+   * What changed in a session since a floor: the finished items any request in
+   * it kept, and its unfinished runs. One short read; a live follow makes it on
+   * each notice (`client.live`). Copies of an item can come again across
+   * reads: tell them apart by `requestId` and `id`. `runs` is the whole set
+   * unless the answer carries a `cursor`; then read on with it at once, a page
+   * at a time, until one answers without.
    */
-  stream(sessionId: string, options?: SessionStreamOptions): SessionStreamHandle;
+  changes(sessionId: string, options?: SessionChangesOptions): Promise<SessionChanges>;
   /**
    * Privileged reads for the DevTool. The server must opt in
    * (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`); otherwise 403.
@@ -529,6 +570,10 @@ export interface SessionsApi {
 export interface ResourcesApi {
   getResourceContent(sessionId: string, ref: string): Promise<ResourceContentResponse>;
   getCollectionResourceContent(sessionId: string, ref: string, topic: string): Promise<ResourceContentResponse>;
+  /** The file a resource's content is, as a `Blob` of its media type. Rejects with status 404 when the content is text or there is none. */
+  getResourceFile(sessionId: string, ref: string): Promise<Blob>;
+  /** {@link ResourcesApi.getResourceFile} for one item of a collection. */
+  getCollectionResourceFile(sessionId: string, ref: string, topic: string): Promise<Blob>;
   createCollectionResource(sessionId: string, ref: string, options: CreateCollectionResourceOptions): Promise<{ topic: string }>;
   updateResourceContent(
     sessionId: string,
@@ -561,6 +606,22 @@ export interface Client {
   flow<TFlow extends TypedFlow = UntypedFlow>(address: string): FlowHandle<TFlow>;
   sessions: SessionsApi;
   resources: ResourcesApi;
+  /**
+   * Privileged host-wide reads for the DevTool. The server must opt in
+   * (`debugEndpointsEnabled` / `FSDEV_DEBUG_ENDPOINTS=1`); otherwise 403.
+   */
+  debug: {
+    /** How much space the host's store takes, or `storage: null` when it can't measure itself. */
+    storage(): Promise<DebugStorageResponse>;
+    /** Every user and org resource stored for the caller, across all flows, by count and size, and the records no flow declares any more. */
+    listStored(): Promise<DebugStoredResourcesResponse>;
+    /** A page of one stored resource's records by name and size, addressed by its entry's `flow` and `ref`. `topic` keeps names that contain it, in any case. */
+    listStoredRecords(flow: string, ref: string, options?: ListDebugCollectionResourcesOptions): Promise<DebugStoredRecordsResponse>;
+    /** One stored record, by its `storageKey`: its state, and its text by size only. */
+    fetchStoredRecord(flow: string, ref: string, storageKey: string): Promise<DebugCollectionResource>;
+    /** The text of one stored record, by its `storageKey`. */
+    fetchStoredContent(flow: string, ref: string, storageKey: string): Promise<string>;
+  };
   /**
    * One user or org resource or collection, by its definition: read by scope
    * and key with no session, and written through the flow its `runBy` names. A
@@ -705,10 +766,19 @@ export function createClient(options: CreateClientOptions): Client {
     delete: async (sessionId) => {
       await t.raw(`/api/flows/sessions/${sid(sessionId)}`, { method: "DELETE" });
     },
-    stream: (sessionId, streamOptions = {}) => {
-      const path = `/api/flows/sessions/${sid(sessionId)}/stream`;
-      return openSessionStream({ fetcher: t.fetcher, url: (query) => t.url(path, query) }, streamOptions);
-    },
+    changes: (sessionId, changesOptions = {}) =>
+      t.json<SessionChanges>(
+        `/api/flows/sessions/${sid(sessionId)}/changes`,
+        changesOptions.signal !== undefined ? { signal: changesOptions.signal } : undefined,
+        {
+          since: changesOptions.since,
+          session_created_at: changesOptions.sessionCreatedAt,
+          item_types: joined(changesOptions.itemTypes),
+          // A JSON array: an id may hold a comma.
+          open_runs: changesOptions.openRuns !== undefined ? JSON.stringify(changesOptions.openRuns) : undefined,
+          cursor: changesOptions.cursor
+        }
+      ),
     debug: {
       listResources: (sessionId) =>
         t.json<DebugResourcesResponse>(`/api/flows/sessions/${sid(sessionId)}/debug/resources`),
@@ -743,6 +813,9 @@ export function createClient(options: CreateClientOptions): Client {
     getResourceContent: (sessionId, ref) => t.json(`${resourcePath(sessionId, ref)}/content`),
     getCollectionResourceContent: (sessionId, ref, topic) =>
       t.json(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/content`),
+    getResourceFile: async (sessionId, ref) => (await t.raw(`${resourcePath(sessionId, ref)}/file`)).blob(),
+    getCollectionResourceFile: async (sessionId, ref, topic) =>
+      (await t.raw(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/file`)).blob(),
     createCollectionResource: (sessionId, ref, item) =>
       t.json(resourcePath(sessionId, ref), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(item) }),
     updateResourceContent: async (sessionId, ref, topic, update) => {
@@ -768,6 +841,9 @@ export function createClient(options: CreateClientOptions): Client {
   const capabilities = (): Promise<FlowCapabilities> => t.json<FlowCapabilities>("/api/flows/capabilities");
   const push = createPushHub({ transport: t, userId, capabilities });
 
+  const storedPath = (flow: string, ref: string): string =>
+    `/api/flows/debug/resources/${seg(requireValue(flow, "flow"))}/${seg(requireValue(ref, "ref"))}`;
+
   const client: Client = {
     userId,
     flows: async () => (await t.json<{ flows: FlowListEntry[] }>("/api/flows")).flows,
@@ -775,6 +851,21 @@ export function createClient(options: CreateClientOptions): Client {
     flow: <TFlow extends TypedFlow = UntypedFlow>(address: string) => flowHandle<TFlow>(t, userId, address, sendLimit),
     sessions,
     resources,
+    debug: {
+      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage"),
+      listStored: () => t.json<DebugStoredResourcesResponse>("/api/flows/debug/resources", undefined, { userId }),
+      listStoredRecords: (flow, ref, listOptions) =>
+        t.json<DebugStoredRecordsResponse>(`${storedPath(flow, ref)}/items`, undefined, {
+          userId,
+          limit: listOptions?.limit,
+          cursor: listOptions?.cursor ?? undefined,
+          topic: listOptions?.topic
+        }),
+      fetchStoredRecord: (flow, ref, storageKey) =>
+        t.json<DebugCollectionResource>(`${storedPath(flow, ref)}/record`, undefined, { userId, key: storageKey }),
+      fetchStoredContent: async (flow, ref, storageKey) =>
+        (await t.raw(`${storedPath(flow, ref)}/content`, undefined, { userId, key: storageKey })).text()
+    },
     resource: (def, resourceOptions) =>
       scopeResourceHandle(
         t,

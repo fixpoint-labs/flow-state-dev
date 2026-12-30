@@ -13,7 +13,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { declaredRoutineKey, type DeclaredRoutine } from "../src/routines";
-import { bootSubscriptionsHost, event, pollTimeline, type SubscriptionsHost, type SubscriptionsHostOptions } from "./subscriptions-harness";
+import { githubSubscriptionProvider } from "../src/service-flows";
+import { bootSubscriptionsHost, event, github, pollTimeline, type SubscriptionsHost, type SubscriptionsHostOptions } from "./subscriptions-harness";
 
 const PR = "github:acme/api#412";
 const T0 = Date.parse("2026-11-09T10:00:00Z");
@@ -32,6 +33,7 @@ beforeEach(() => {
   pollTimeline.calls = [];
   pollTimeline.incomplete = false;
   pollTimeline.overlapMs = 0;
+  pollTimeline.failWith = undefined;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -166,6 +168,71 @@ describe("the mark holds at what is still owed", () => {
       // Once the mark passes it, the entry is pruned: a fetch from the mark never returns it.
       expect((await host.cursorOf("alice", id)).screened).toEqual([]);
     }));
+});
+
+// FIX-3359.
+/**
+ * Every delivery is owed until the next poll sees it was taken, so "a delivery is owed" is the normal state for a
+ * whole cadence after any review. Red before: the poll dropped the head it had kept with its validators, read the
+ * pushed head as the first it ever saw, and that head was never reviewed.
+ */
+describe("a pull request pushed to while a delivery is owed", () => {
+  const [first, fix] = ["1".repeat(40), "2".repeat(40)];
+
+  it("reports the push once, and still asks for everything in full while the delivery is owed", async () => {
+    const iso = (ms: number) => new Date(ms).toISOString();
+    let head = first;
+    let updated = T0;
+    const alice = { login: "alice", type: "User" };
+    const asked: Array<{ at: number; conditional: boolean }> = [];
+    const answer = (path: string): unknown => {
+      const at = "/repos/acme/api";
+      if (path === at) return { full_name: "acme/api", private: false };
+      if (path === `${at}/issues/412`) return { number: 412, title: "Rename", state: "open", user: alice, created_at: iso(T0 - MINUTE), updated_at: iso(updated), pull_request: {}, labels: [] };
+      if (path === `${at}/pulls/412`) return { number: 412, title: "Rename", state: "open", user: alice, updated_at: iso(updated), head: { sha: head, ref: "rename", repo: { full_name: "acme/api" } }, labels: [] };
+      if (path === `${at}/pulls/412/reviews`) return [{ id: 9, state: "commented", body: "rename foo", user: { login: "bob", type: "User" }, author_association: "MEMBER", submitted_at: iso(T0 + 30_000) }];
+      if (path.endsWith("/check-runs")) return { check_runs: [] };
+      return [];
+    };
+    const fetch = (async (url: string, init: { headers: Record<string, string> }) => {
+      const body = JSON.stringify(answer(new URL(url).pathname));
+      asked.push({ at: Date.now(), conditional: init.headers["if-none-match"] !== undefined });
+      if (init.headers["if-none-match"] === body) return new Response(null, { status: 304 });
+      return new Response(body, { status: 200, headers: { etag: body } });
+    }) as unknown as typeof globalThis.fetch;
+    const lastPoll = () => asked.filter((a) => a.at === asked.at(-1)!.at);
+    const real = githubSubscriptionProvider({ token: () => "t", fetch });
+    const poll = vi.spyOn(github, "poll").mockImplementation((thread, cursor, ctx) => real.poll!(thread, cursor, ctx));
+    try {
+      await withPolling(async (host) => {
+        const one = await host.follower("alice");
+        // Who pushed isn't read, so the push comes from no known sender: let it through.
+        await host.subscribe("alice", one, { thread: PR, outsiders: true });
+        const pushes = async () => (await host.serviceRows("alice")).filter((r) => r.text.includes("head: "));
+        await run(host, 5);
+        expect(await host.serviceRows("alice")).toHaveLength(1);
+        expect((await host.pollSchedules("alice"))[0]!.input.owed).toHaveLength(1);
+
+        // The fix for the review lands before the next poll.
+        head = fix;
+        updated = now + 30_000;
+        await run(host, 5);
+        expect((await pushes()).map((r) => r.text)).toEqual([expect.stringContaining(`head: ${fix}`)]);
+        // Held back while the review was owed, so an unchanged answer couldn't hide its retry.
+        expect(lastPoll().map((a) => a.conditional)).not.toContain(true);
+
+        // Later activity moves the pull request's own time: the same head is no new push.
+        updated = now + 30_000;
+        await run(host, 15);
+        expect(await pushes()).toHaveLength(1);
+        // Nothing owed: the validators are back.
+        expect((await host.pollSchedules("alice"))[0]!.input.owed).toBeUndefined();
+        expect(lastPoll().map((a) => a.conditional)).toContain(true);
+      });
+    } finally {
+      poll.mockRestore();
+    }
+  }, 30_000);
 });
 
 describe("a poll that couldn't read everything", () => {
@@ -400,4 +467,70 @@ describe("declared routines on a polled thread", () => {
       { hire: { routines: { declared } } }
     );
   });
+});
+
+// A poll that fails after its dispatch was accepted leaves nothing behind but a failed request: a token
+// GitHub refuses would stop every poll in silence. A failure says which thread and why, once per reason.
+describe("a poll that fails", () => {
+  it("reports a provider that throws before returning its promise", () =>
+    withPolling(async (host) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const poll = vi.spyOn(github, "poll").mockImplementation(() => { throw new Error("provider could not start"); });
+      try {
+        const session = await host.follower("alice");
+        await host.subscribe("alice", session, { thread: PR });
+        await run(host, 5);
+        expect(poll).toHaveBeenCalledOnce();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`polling ${PR} failed, and each poll tries again: provider could not start`));
+      } finally {
+        poll.mockRestore();
+        warn.mockRestore();
+      }
+    }));
+
+  it("reports the same user's failing thread separately in each organization", () =>
+    withPolling(async (host) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const first = await host.follower("alice");
+        await host.subscribe("alice", first, { thread: PR });
+        const path = ["follower", "sessions"];
+        const response = await (await host.router()).POST(new Request(`http://localhost/api/flows/${path.join("/")}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-user": "alice", "x-org": "other-org" },
+          body: JSON.stringify({ userId: "alice", state: { workerId: "eng.follower" } }),
+        }), { params: { path } });
+        expect(response.status).toBe(201);
+        const second = (await response.json()).session.id;
+        const saved = await host.act("alice", second, "saveRoutine", { trigger: { event: { provider: "github", interest: "what happens on it", thread: PR } } }, "follower", "other-org");
+        expect(saved.output).toMatchObject({ ok: true });
+        pollTimeline.failWith = "GitHub answered 401";
+        await run(host, 5);
+        expect(pollTimeline.calls).toHaveLength(2);
+        expect(warn.mock.calls.filter(([line]) => String(line).startsWith(`[workforce] polling ${PR} failed`))).toHaveLength(2);
+      } finally {
+        warn.mockRestore();
+      }
+    }));
+
+  it("says which thread failed and why, once per reason, keeps its mark, and says when it works again", () =>
+    withPolling(async (host) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const session = await host.follower("alice");
+        await host.subscribe("alice", session, { thread: PR });
+        pollTimeline.failWith = "GitHub /repos/acme/api/pulls/412 answered 401";
+        await run(host, 10);
+        const said = warn.mock.calls.filter(([line]) => String(line).startsWith(`[workforce] polling ${PR} failed`));
+        expect(pollTimeline.calls.length).toBe(2);
+        expect(said).toHaveLength(1);
+        expect(String(said[0]![0])).toContain("answered 401");
+        expect(new Set(pollTimeline.calls.map((c) => c.since)).size).toBe(1);
+        pollTimeline.failWith = undefined;
+        await run(host, 5);
+        expect(warn.mock.calls.map(([line]) => String(line))).toContain(`[workforce] polling ${PR} works again`);
+      } finally {
+        warn.mockRestore();
+      }
+    }));
 });

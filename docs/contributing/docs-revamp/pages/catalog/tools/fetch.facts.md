@@ -174,11 +174,11 @@ Evidence: `F/index.ts:26-32` (the whole `execute`), `F/resolver.ts:342-353` (key
   test or a run shows it. Suggest the writer asks for it, or runs `fsdev run` with a flow that fetches
   `http://127.0.0.1`.
 - F45. Retry: tool retry is OFF unless the flow sets a retry policy in `tools.defaults.retry`
-  (`maxAttempts`, `baseDelayMs`, `maxDelayMs`, optional `retryableErrors`). It filters by error class
-  (`retryableErrors`), not by `FlowError.retryable`. `packages/core/src/blocks/internal/tool-executor.ts:81,405-453`.
+  (`maxAttempts`, `baseDelayMs`, `maxDelayMs`, optional `retryableErrors`). It skips a `FlowError` with
+  `retryable: false` and filters by error class (`retryableErrors`). `packages/core/src/helpers/retry-policy.ts`.
   So the existing page's claim that "a generator's built-in retry reads this, so transient server
   failures are backed off for you without any extra wiring" is NOT supported by what I read. The
-  `retryable` flag is a field callers can read; do not state that the framework retries on it.
+  `retryable` flag is a field callers can read; the framework reads it only when the flow sets `tools.defaults.retry`.
   Flag for the caller.
 
 ## How it pairs with search (sitemap question 3)

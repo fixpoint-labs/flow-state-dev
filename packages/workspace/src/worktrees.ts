@@ -30,7 +30,7 @@ import { z } from "zod";
 export const WORKTREES = "worktrees" as const;
 
 /** Where a worktree is in its life. */
-export const worktreeStatusSchema = z.enum(["provisioning", "ready", "removed", "lost"]);
+const worktreeStatusSchema = z.enum(["provisioning", "ready", "removed", "lost"]);
 
 /** Where a worktree is in its life: being made, ready, removed by its owner, or gone from disk. */
 export type WorktreeStatus = z.infer<typeof worktreeStatusSchema>;
@@ -49,7 +49,7 @@ export type WorktreeOwner = z.infer<typeof worktreeOwnerSchema>;
  * turn there ended. A bare string, which no released row holds, reads as a
  * session never yet read at a turn's end.
  */
-export const worktreeAttachedSchema = z.preprocess(
+const worktreeAttachedSchema = z.preprocess(
   (value) => (typeof value === "string" ? { kind: "session", id: value } : value),
   z.object({
     kind: z.enum(["session", "run"]),
@@ -62,7 +62,7 @@ export const worktreeAttachedSchema = z.preprocess(
 export type WorktreeAttached = z.infer<typeof worktreeAttachedSchema>;
 
 /** A pull request on a worktree's branch, as last seen. The session's `observed-pull-requests` rows are the full record. */
-export const worktreePullRequestSchema = z.object({
+const worktreePullRequestSchema = z.object({
   url: z.string(),
   number: z.number().int().nullable().default(null),
   state: z.string().nullable().default(null),
@@ -72,10 +72,9 @@ export const worktreePullRequestSchema = z.object({
 /** A pull request on a worktree's branch. */
 export type WorktreePullRequest = z.infer<typeof worktreePullRequestSchema>;
 
-// BP-023, BP-030.
+// BP-023.
 /**
- * One worktree. Every field is nullable or defaulted, so a row written by an
- * older or newer shape still parses.
+ * One worktree. Every field is nullable or defaulted, so a partial row parses.
  */
 export const worktreeResourceStateSchema = z.object({
   /** The row's own key, as {@link worktreeKey} made it. */

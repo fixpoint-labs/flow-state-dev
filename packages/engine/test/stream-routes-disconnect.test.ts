@@ -6,6 +6,7 @@
  * long as the stream is open, not just its signal. Otherwise the tail keeps
  * its store subscription open after the caller has gone.
  */
+import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
@@ -40,6 +41,7 @@ describe("live tail whose caller aborts", () => {
         actionName: "run",
         source: "http",
         userId: "alice",
+        orgId: DEFAULT_ORG_ID,
         sessionId: "sess_alice",
         status: "in_progress",
         startedAtMs: 100,

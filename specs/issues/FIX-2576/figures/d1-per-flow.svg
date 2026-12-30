@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 478" role="img" aria-label="D1, where block and capability scope schemas are reconciled. Chosen: each flow reconciles its own reachable blocks when it is defined. Instead of: one process-wide schema registry. It comes down to the first row: under a registry a session reads defaults another flow declared; per flow it reads only its own. Second row: a registry refuses two unrelated flows that share blocks; per flow they both define. Third row: a registry adds a name and an error to core&#x27;s root export; per flow adds nothing there. Locks in: the merged schema is internal to the flow. Flips if: something must read scope schemas with no flow loaded, such as a store migration or a devtool list."
+<svg viewBox="0 0 940 478" role="img" aria-label="D1, where block and mixin scope schemas are reconciled. Chosen: each flow reconciles its own reachable blocks when it is defined. Instead of: one process-wide schema registry. It comes down to the first row: under a registry a session reads defaults another flow declared; per flow it reads only its own. Second row: a registry refuses two unrelated flows that share blocks; per flow they both define. Third row: a registry adds a name and an error to core&#x27;s root export; per flow adds nothing there. Locks in: the merged schema is internal to the flow. Flips if: something must read scope schemas with no flow loaded, such as a store migration or a devtool list."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -36,7 +36,7 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Where do a flow&#x27;s block and capability scope schemas get reconciled?</text>
+    <text class="t-q" x="32" y="52">Where do a flow&#x27;s block and mixin scope schemas get reconciled?</text>
   </g>
 
   <g id="options">

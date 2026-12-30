@@ -9,7 +9,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ORG_ID, defineFlow, handler } from "@flow-state-dev/core";
-import type { BlockContext, FlowInstance } from "@flow-state-dev/core/types";
+import type { BlockContext, FlowInstance, JsonObject, ResourceCollectionRef, ResourceFindPage, ResourceRef } from "@flow-state-dev/core/types";
+import { encodeUserSegment } from "@flow-state-dev/core/types";
 import {
   createFlowApiRouter,
   createFlowRegistry,
@@ -22,7 +23,7 @@ import {
 } from "@flow-state-dev/engine/host";
 import { z } from "zod";
 import { defineSkillsCollection } from "../../src/skills/collection";
-import { resolveSkillsCollection } from "../../src/skills/partition";
+import { SKILLS_PARTITION_KEY, resolveSkillsCollection } from "../../src/skills/partition";
 
 function drawerFlow(partitioned: boolean): FlowInstance {
   // The collection the library declares, on its own: a handler can't take
@@ -125,5 +126,52 @@ describe("a skills library kept per partition", () => {
     const { keep } = await boot(false);
     expect(await keep("s-a", "alpha")).toEqual(["alpha"]);
     expect(await keep("s-b", "beta")).toEqual(["alpha", "beta"]);
+  });
+});
+
+describe("a partition's found pages", () => {
+  /** A bucket holding one skill for `worker-a` and three for `worker-b`, every one found by `byTopic`. */
+  function bucket(): ResourceCollectionRef {
+    const a = `skills/${encodeUserSegment("worker-a")}`;
+    const b = `skills/${encodeUserSegment("worker-b")}`;
+    const keys = [`${a}/one`, `${b}/one`, `${b}/two`, `${b}/three`].sort();
+    const ref = (path: string) => ({ path }) as ResourceRef<JsonObject>;
+    return {
+      pattern: "skills/**",
+      config: { [SKILLS_PARTITION_KEY]: (ctx: BlockContext) => (ctx.session.state as { party: string }).party },
+      create: () => undefined,
+      findPage: async (_index: string, _value: unknown, page: ResourceFindPage) => {
+        const ordered = page.order === "desc" ? [...keys].reverse() : keys;
+        const after = page.after;
+        const past = after === undefined ? ordered : ordered.filter((k) => (page.order === "desc" ? k < after : k > after));
+        const taken = past.slice(0, page.limit);
+        return { entries: taken.map(ref), ...(taken.length === page.limit ? { next: taken[taken.length - 1] } : {}) };
+      },
+    } as unknown as ResourceCollectionRef;
+  }
+
+  it("never names another party's entry, in a page or its cursor, and walks to its own end", async () => {
+    const inner = bucket();
+    for (const party of ["worker-a", "worker-b"]) {
+      const own = `skills/${encodeUserSegment(party)}/`;
+      const view = resolveSkillsCollection({ resources: { skills: inner }, session: { state: { party } } } as unknown as BlockContext, "skills")!;
+      for (const limit of [1, 2]) {
+        for (const order of ["asc", "desc"] as const) {
+          const seen: string[] = [];
+          let after: string | undefined;
+          let pages = 0;
+          do {
+            const found = await view.findPage("byTopic", "x", { limit, order, ...(after !== undefined ? { after } : {}) });
+            seen.push(...found.entries.map((entry) => entry.path));
+            // A cursor is a path: one in another partition names that party and its skill.
+            if (found.next !== undefined) expect(found.next.startsWith(own), `${party} limit ${limit} ${order}`).toBe(true);
+            after = found.next;
+            pages += 1;
+          } while (after !== undefined && pages < 10);
+          expect(seen.every((path) => path.startsWith(own)), `${party} limit ${limit} ${order}`).toBe(true);
+          expect(seen.length, `${party} limit ${limit} ${order}`).toBe(party === "worker-a" ? 1 : 3);
+        }
+      }
+    }
   });
 });

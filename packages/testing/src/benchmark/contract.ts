@@ -75,7 +75,7 @@ export interface BenchmarkSubject {
 export interface BenchmarkAdapterOptions {
   /** Executor model every generator in the materialized pattern uses. */
   model: string;
-  /** Capabilities forwarded into the pattern's internal generators. */
+  /** Mixins forwarded into the pattern's internal generators. */
   uses?: UsesSlot;
 }
 

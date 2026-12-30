@@ -12,7 +12,8 @@
  *   yes costs one read, a false no leaves a screen stale);
  * - a value is reported only when it changed;
  * - a failed read tries again on its own, 1 s doubling to 30 s, and says the
- *   screen is stale until a read lands, with no notice needed (D2);
+ *   screen is stale until a read lands, with no notice needed (D2); a 404
+ *   does not, since what it reads is not there and asking again won't make it;
  * - topics can come from the last result, and an unchanged set never churns;
  * - nothing is reported after `close`.
  *
@@ -21,7 +22,7 @@
  * client's own subscription.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createClient, type SubscribeOptions, type WireNotice, type WireTopic } from "../src";
+import { ClientHttpError, createClient, type SubscribeOptions, type WireNotice, type WireTopic } from "../src";
 import { liveRead } from "../src/live/live-read";
 import { mayHold, type ViewHearing } from "@flow-state-dev/contracts/types/view-hearing";
 import { storageRootsOf } from "../src/live/paths";
@@ -340,6 +341,77 @@ describe("liveRead: a failed read recovers on its own", () => {
     expect(at.length - before).toBe(2);
   });
 
+  it("does not retry a 404 on its own: the screen hears the error and stays stale, and a notice or refresh still reads", async () => {
+    const sub = fakeSubscribe();
+    let reads = 0;
+    const stale: boolean[] = [];
+    const errors: unknown[] = [];
+    const notFound = new ClientHttpError("Request failed (404)", { status: 404, body: { error: "not found" } });
+    const live = liveRead(sub.subscribe, [{ scope: "user" }], {
+      read: async () => {
+        reads += 1;
+        throw notFound;
+      },
+      onStale: (value) => stale.push(value),
+      onError: (error) => errors.push(error),
+      pollIntervalMs: null
+    });
+    await flush();
+    expect(errors).toEqual([notFound]);
+    expect(stale).toEqual([true]);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(reads).toBe(1);
+
+    // Something that may have created it still reads.
+    sub.notify(null);
+    await flush();
+    live.refresh();
+    await flush();
+    expect(reads).toBe(3);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(reads).toBe(3);
+  });
+
+  it("still retries any other failed request, a 500 or a request that never got an answer", async () => {
+    for (const status of [500, 0]) {
+      const sub = fakeSubscribe();
+      let reads = 0;
+      const live = liveRead(sub.subscribe, [{ scope: "user" }], {
+        read: async () => {
+          reads += 1;
+          throw new ClientHttpError("failed", { status, body: null });
+        },
+        pollIntervalMs: null
+      });
+      await flush();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reads).toBe(2);
+      live.close();
+    }
+  });
+
+  it("starts the backoff over after a 404, so the next failure retries at 1 s again", async () => {
+    const sub = fakeSubscribe();
+    const statuses = [500, 500, 404, 500];
+    let reads = 0;
+    liveRead(sub.subscribe, [{ scope: "user" }], {
+      read: async () => {
+        const status = statuses[reads] ?? 500;
+        reads += 1;
+        throw new ClientHttpError("failed", { status, body: null });
+      },
+      pollIntervalMs: null
+    });
+    await vi.advanceTimersByTimeAsync(1_000 + 2_000);
+    expect(reads).toBe(3);
+    sub.notify(null);
+    await flush();
+    expect(reads).toBe(4);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(reads).toBe(5);
+  });
+
   it("drops a waiting retry on close", async () => {
     const sub = fakeSubscribe();
     let reads = 0;
@@ -447,5 +519,50 @@ describe("client.live", () => {
     const live = client.live([{ scope: "user" }], { read: () => client.capabilities(), onValue: (value) => seen.push(value) });
     await vi.waitFor(() => expect(seen).toEqual([{ push: null }]));
     live.close();
+  });
+});
+
+// FIX-3078.
+/**
+ * `pace`: a session follow reads no faster than the session stream it
+ * replaced, once a second after 100 ms of quiet, through the one coalescer.
+ * A burst of notices is one read, and a second burst waits its turn.
+ */
+describe("client.live with a pace", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("gathers a burst into one read after the quiet, and starts the next no sooner than the interval", async () => {
+    const { subscribe, notify } = fakeSubscribe();
+    const reads: Array<WireNotice | null> = [];
+    liveRead(subscribe, [{ scope: "user" }], {
+      read: async (notice) => void reads.push(notice),
+      readNow: false,
+      pace: { quietMs: 100, minIntervalMs: 1000 }
+    });
+    notify(resource("a"));
+    notify(resource("a"));
+    notify(resource("a"));
+    await vi.advanceTimersByTimeAsync(99);
+    expect(reads).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads).toHaveLength(1);
+
+    notify(resource("a"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(reads).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reads).toHaveLength(2);
+  });
+
+  it("reads as soon as the one before settles when no pace is given", async () => {
+    const { subscribe, notify } = fakeSubscribe();
+    const reads: Array<WireNotice | null> = [];
+    liveRead(subscribe, [{ scope: "user" }], { read: async (notice) => void reads.push(notice), readNow: false });
+    notify(resource("a"));
+    await flush();
+    expect(reads).toHaveLength(1);
   });
 });

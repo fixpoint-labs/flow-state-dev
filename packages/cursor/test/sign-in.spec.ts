@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const authStatus = vi.fn<() => Promise<{ status: string }>>();
+const authStatus = vi.fn<() => Promise<{ status: string; email?: string }>>();
 vi.mock("@cursor/sdk", () => ({ Cursor: { auth: { status: authStatus } } }));
 
 import { checkCursorReadiness, cursorSignIn, CURSOR_SIGN_IN_REMEDY } from "../src/sign-in";
@@ -48,10 +48,19 @@ describe("checkCursorReadiness", () => {
     authStatus.mockReset();
   });
 
-  it("is ready on a key or a stored login", async () => {
-    expect(await checkCursorReadiness({ CURSOR_API_KEY: "k" })).toEqual({ ready: true });
+  it("is ready on an API key when CURSOR_API_KEY is set, even beside a stored login", async () => {
+    authStatus.mockResolvedValue({ status: "logged-in", email: "a@b.c" });
+    expect(await checkCursorReadiness({ CURSOR_API_KEY: "k" })).toEqual({ ready: true, credential: "api-key" });
+  });
+
+  it("is ready on a login, naming the email the stored login reports", async () => {
+    authStatus.mockResolvedValue({ status: "logged-in", email: "a@b.c" });
+    expect(await checkCursorReadiness({})).toEqual({ ready: true, credential: "login", account: "a@b.c" });
+  });
+
+  it("is ready on a login with no account when the stored login names no email", async () => {
     authStatus.mockResolvedValue({ status: "logged-in" });
-    expect(await checkCursorReadiness({})).toEqual({ ready: true });
+    expect(await checkCursorReadiness({})).toEqual({ ready: true, credential: "login" });
   });
 
   it("is not ready with the reason and the sign-in remedy when there is neither", async () => {

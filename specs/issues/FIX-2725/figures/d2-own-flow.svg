@@ -89,6 +89,6 @@
     <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="351">FLIPS IF</text>
     <text class="t-b" x="494" y="371">A view needs another flow&#x27;s session resource</text>
-    <text class="t-s" x="494" y="389">then views ride a slot or a capability</text>
+    <text class="t-s" x="494" y="389">then views ride a slot or a mixin</text>
   </g>
 </svg>

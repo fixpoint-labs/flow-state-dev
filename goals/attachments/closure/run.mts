@@ -2,16 +2,17 @@
  * The attachments closure (FIX-2565, epic FIX-2516): every chat in our apps
  * takes images and documents. See goal.md.
  *
- * Runs each app's legs (`<app>/run.mts`: Kitchen Sink's four chats, Shift
- * Manager, the Claude Code-style lab, the Teammates lab) one after another,
- * then the model-free sweeps (`sweeps/run.mts`), and reports one verdict:
+ * Runs each app's legs (`<app>/run.mts`: Testbed's four chats, the
+ * Workstation) one after another, then the model-free sweeps (`sweeps/run.mts`), and reports one verdict:
  * PASS only when every app and the sweeps passed. Each part is also runnable
  * on its own.
  *
  * Run:  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/attachments/closure/run.mts
  *       --sweeps-only                  the model-free sweeps alone
- *       GOAL_APPS=kitchen-sink,teammates  a subset of the apps
- *       GOAL_CONTROL=strip-file-parts  legs a and b must FAIL on names-both and code-word in every app
+ *       GOAL_APPS=testbed,workstation  a subset of the apps
+ *       GOAL_CONTROL=strip-file-parts  each app's run is graded as that control: it exits 0 with
+ *                                      CONTROL HELD when names-both and code-word went red in every
+ *                                      surface, so the closure passes when every app's control held
  */
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import { REPO_ROOT, runGoal } from "../../lib/index.mts";
 import { refuseStubs } from "./legs.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const APPS = ["kitchen-sink", "shift-manager", "claude-code-style", "teammates"] as const;
+const APPS = ["testbed", "workstation"] as const;
 const sweepsOnly = process.argv.includes("--sweeps-only");
 const asked = (process.env.GOAL_APPS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const unknown = asked.filter((a) => !(APPS as readonly string[]).includes(a));

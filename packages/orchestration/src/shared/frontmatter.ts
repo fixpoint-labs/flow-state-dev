@@ -9,7 +9,7 @@
  * is the divergence the shared module exists to prevent.
  *
  * Lives under `shared/` rather than `skills/` because neither convention file
- * owns it — the same reason `resolve-catalog-tools` sits here.
+ * owns it.
  *
  * Extracted from `skill-md.ts`, which still parses `SKILL.md` on top of it, with
  * one deliberate change: records are null-prototype, so a `__proto__:` key is

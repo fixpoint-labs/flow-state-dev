@@ -126,7 +126,7 @@ context; it does not filter app code that reads a resource directly by reference
 its author's, as FIX-1788's D6 has it for a custom worker flow. FIX-1788's P4 builds it, and the
 option's name is FIX-1788's.
 
-**Rejected.** B, Workforce-only document tools that check grants: an app tool or capability
+**Rejected.** B, Workforce-only document tools that check grants: an app tool or mixin
 built on core's document tools would still see every document on the copy, a silent breach no
 test catches. C, a copy per worker for workers holding grants: it contradicts FIX-1788's S10, one
 copy per flow, and keeps the per-worker minting P4 removes.

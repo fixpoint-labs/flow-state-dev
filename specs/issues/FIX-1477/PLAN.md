@@ -496,7 +496,7 @@ Inputs, not instructions. Adopt, adapt, or discard; you owe no justification for
   that made it, and there is no cross-session fan-out of organization-scoped changes anywhere in
   the engine — the entire route surface carries two streaming routes, one per request, and one
   per user that returns 501 ([EVOLUTION.md](EVOLUTION.md) has the derivation). **Building it means adding a framework
-  capability**, and that capability now has an issue —
+  mixin**, and that mixin now has an issue —
   [FIX-1506](https://linear.app/fixpoint-labs/issue/FIX-1506), *"An org-scoped resource change
   can't reach a session other than the one that wrote it"*, which is this gap exactly. Raised to
   be gated there rather than absorbed here

@@ -9,6 +9,13 @@
 
 import type { ResourceContext } from '@flow-state-dev/core'
 import { shortId, updateStateWith } from '@flow-state-dev/core/helpers'
+import type { z } from 'zod'
+import {
+  PERSPECTIVE_DEFAULT_CATEGORY,
+  PERSPECTIVE_DEFAULT_CONFIDENCE,
+  type perspectiveObservationEntryInputSchema,
+  type perspectivePositionInputSchema,
+} from './perspective'
 import type {
   PerspectiveInstance,
   PerspectiveSalience,
@@ -26,20 +33,10 @@ export type PerspectiveObservationsRef = ResourceContext<PerspectiveObservations
 export type PerspectivePositionsRef = ResourceContext<PerspectivePositionsState>
 
 /** Input shape for `addPerspectiveObservation` — server fills id and addedAt. */
-export interface AddPerspectiveObservationInput {
-  content: string
-  category?: string
-  confidence?: number
-  source?: string
-}
+export type AddPerspectiveObservationInput = z.input<typeof perspectiveObservationEntryInputSchema>
 
 /** Input shape for `addPerspectivePosition` — server fills id, addedAt, challenges. */
-export interface AddPerspectivePositionInput {
-  claim: string
-  reasoning: string
-  confidence?: number
-  supportingObservations?: string[]
-}
+export type AddPerspectivePositionInput = z.input<typeof perspectivePositionInputSchema>
 
 // ---------------------------------------------------------------------------
 // Section formatters
@@ -223,8 +220,8 @@ export async function addPerspectiveObservation(
     const observation: PerspectiveObservation = {
       id,
       content: input.content,
-      category: input.category ?? 'observation',
-      confidence: input.confidence ?? 0.7,
+      category: input.category ?? PERSPECTIVE_DEFAULT_CATEGORY,
+      confidence: input.confidence ?? PERSPECTIVE_DEFAULT_CONFIDENCE,
       source: input.source,
       addedAt: s.turnCounter,
     }
@@ -350,7 +347,7 @@ export async function addPerspectivePosition(
       id,
       claim: input.claim,
       reasoning: input.reasoning,
-      confidence: input.confidence ?? 0.7,
+      confidence: input.confidence ?? PERSPECTIVE_DEFAULT_CONFIDENCE,
       supportingObservations: input.supportingObservations ?? [],
       challenges: [],
       addedAt,
@@ -451,7 +448,7 @@ export function formatPerspectivePositions(ref: PerspectivePositionsRef): string
  * Format both observations and positions into a single context block.
  *
  * Returns an empty string when both resources are empty. Useful for the
- * `accumulated` capability preset that injects evolving state into
+ * `accumulated` mixin preset that injects evolving state into
  * generator prompts alongside the static perspective framing.
  */
 export function formatPerspectiveAccumulated(

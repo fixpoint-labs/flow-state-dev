@@ -109,7 +109,7 @@ describe("write-record authorization", () => {
     const uses = body.split("\n").filter((line) => /\bhostResolver\b/.test(line)).map((line) => line.trim());
     expect(uses).toEqual([
       "const hostResolver = host.hostResolver ?? defaultBodyUserIdPrincipalResolver;",
-      "const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) =>"
+      "const address = resolveAddress(registry, hostResolver, target.scope, target.key, (flow) => flow.id === target.admittedBy);"
     ]);
     // And no store but the running runtime's.
     expect(body).not.toMatch(/options\.stores|\bstores\s*[,:]\s*StoreRegistry/);

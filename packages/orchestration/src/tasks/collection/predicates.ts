@@ -1,4 +1,3 @@
-// FIX-660.
 /**
  * Wake filters for callers waiting on a task collection.
  *
@@ -14,7 +13,7 @@
 import type { DataItem } from "@flow-state-dev/core/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type { TaskChangeEvent } from "./change-event";
-import { TASK_CHANGE_DATA_TYPE } from "./get-or-create";
+import { TASK_CHANGE_DATA_TYPE } from "@flow-state-dev/contracts/items/task-attribution";
 
 /**
  * Wake filter matching `task-change` data items for a specific

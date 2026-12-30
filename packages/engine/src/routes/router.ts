@@ -90,9 +90,9 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
       sessionId: p.sessionId
     }))
   ],
-  session_stream: [
-    entry("GET", "/sessions/:sessionId/stream", (p) => ({
-      kind: "session_stream",
+  session_changes: [
+    entry("GET", "/sessions/:sessionId/changes", (p) => ({
+      kind: "session_changes",
       sessionId: p.sessionId
     }))
   ],
@@ -279,6 +279,22 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
       })
     )
   ],
+  get_resource_file: [
+    entry("GET", "/sessions/:sessionId/resources/:ref/file", (p) => ({
+      kind: "get_resource_file",
+      sessionId: p.sessionId,
+      ref: p.ref
+    }))
+  ],
+  get_collection_item_file: [
+    // `*topic`: as the item content route above.
+    entry("GET", "/sessions/:sessionId/resources/:ref/*topic/file", (p) => ({
+      kind: "get_collection_item_file",
+      sessionId: p.sessionId,
+      ref: p.ref,
+      topic: p.topic
+    }))
+  ],
   create_collection_item: [
     entry("POST", "/sessions/:sessionId/resources/:ref", (p) => ({
       kind: "create_collection_item",
@@ -329,6 +345,29 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
   ],
 
   // --- Debug endpoints (gated; see debug-routes.ts) ---
+  debug_storage: [entry("GET", "/debug/storage", () => ({ kind: "debug_storage" }))],
+  debug_list_stored: [entry("GET", "/debug/resources", () => ({ kind: "debug_list_stored" }))],
+  debug_list_stored_records: [
+    entry("GET", "/debug/resources/:flowKind/:ref/items", (p) => ({
+      kind: "debug_list_stored_records",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
+  debug_get_stored_record: [
+    entry("GET", "/debug/resources/:flowKind/:ref/record", (p) => ({
+      kind: "debug_get_stored_record",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
+  debug_get_stored_content: [
+    entry("GET", "/debug/resources/:flowKind/:ref/content", (p) => ({
+      kind: "debug_get_stored_content",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
   debug_list_resources: [
     entry("GET", "/sessions/:sessionId/debug/resources", (p) => ({
       kind: "debug_list_resources",

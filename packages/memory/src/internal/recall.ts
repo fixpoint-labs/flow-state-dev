@@ -3,7 +3,7 @@
  *
  * Builds the `recall(ctx, cue?)` helper that queries working, episodic, and
  * semantic stores, deduplicates, and ranks by relevance. Shared between the
- * composed memory capability (`createMemoryCapability`) and the full
+ * composed memory mixin (`createMemoryMixin`) and the full
  * lifecycle factory (`system()`) so both expose an identical recall function
  * without duplicating the ranking logic. Internal-only — not re-exported from
  * the package index.
@@ -55,8 +55,8 @@ export function buildRecall(
           const now = Date.now()
           for (const fact of facts) {
             // Relevance: effective × (0.5 + 0.5 × normalizedReinforcement).
-            // When hygiene's confidence-decay is disabled we fall through
-            // to the raw fact.confidence — pre-FIX-411 ranking.
+            // When hygiene's confidence-decay is disabled, ranking uses the
+            // raw fact.confidence.
             const baseConfidence = decayConfig
               ? effectiveConfidence(fact, now, decayConfig.halfLife)
               : fact.confidence
@@ -102,7 +102,7 @@ export function buildRecall(
             content: entry.content,
             source: 'working',
             relevance,
-            category: entry.category ?? 'identity',
+            category: entry.category,
             id: entry.id,
           })
         }

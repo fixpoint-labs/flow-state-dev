@@ -56,8 +56,8 @@ Then its own issue writes a headless page, and this one still deletes the remote
   The coordinator fenced the resolver; dropping the subpath would break its callers too.
 - **The resolver's own doc comments are left as they are**, though they mention "the dispatch
   block". The fence says untouched; the stale wording is a follow-up.
-- **Two doc comments outside the fence are corrected**: the SDK capability's header ("Mirrors
-  `createClaudeCliCapability`") and core's harness-source example (`claude-code/cli-remote`).
+- **Two doc comments outside the fence are corrected**: the SDK mixin's header ("Mirrors
+  `createClaudeCliMixin`") and core's harness-source example (`claude-code/cli-remote`).
   Provenance after a removal (BP-034), comment-only.
 - **The package description** (`package.json`) and the repo's package map in `CLAUDE.md` stop
   saying "dispatch cloud coding tasks". Otherwise the first line a reader sees describes the

@@ -128,7 +128,7 @@ async function boot() {
     expect(parent.error).toBeUndefined();
     for (let i = 0; i < 100; i++) {
       const rows = await Promise.all(["t-lead", "t-research"].map((id) => row(who, id)));
-      if (rows.every((r) => r?.status !== "in_progress" && r?.status !== "pending")) break;
+      if (rows.every((r) => r?.status !== "running" && r?.status !== "queued")) break;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   };
@@ -145,7 +145,7 @@ async function expectRefused(h: Awaited<ReturnType<typeof boot>>, who: Who, task
   expect(h.ran.filter((line) => line.startsWith(`${assigneeId} `))).toEqual([]);
   expect(await h.assigneeSessions(who, assigneeId)).toEqual([]);
   const settled = await h.row(who, taskId);
-  expect(settled?.status).toBe("errored");
+  expect(settled?.status).toBe("failed");
   expect(settled?.claimedBy).toBeUndefined();
   return settled;
 }
@@ -182,7 +182,7 @@ describe("a board drain onto a hired worker", () => {
       const research = await expectRefused(h, BOB, "t-research", RESEARCH);
       expect(research?.error).toContain(`no flow instance "${RESEARCH}" is registered`);
       // Bob is inside the lead assignee's pin, so his board dispatches to it.
-      expect((await h.row(BOB, "t-lead"))?.status).toBe("completed");
+      expect((await h.row(BOB, "t-lead"))?.status).toBe("done");
       expect(h.ran).toEqual([`${LEAD} t-lead as bob@acme`]);
     } finally {
       await h.state.dispose();
@@ -193,8 +193,8 @@ describe("a board drain onto a hired worker", () => {
     const h = await boot();
     try {
       await h.drain(ALICE);
-      expect((await h.row(ALICE, "t-lead"))?.status).toBe("completed");
-      expect((await h.row(ALICE, "t-research"))?.status).toBe("completed");
+      expect((await h.row(ALICE, "t-lead"))?.status).toBe("done");
+      expect((await h.row(ALICE, "t-research"))?.status).toBe("done");
       expect([...h.ran].sort()).toEqual([
         `${RESEARCH} t-research as alice@acme`,
         `${LEAD} t-lead as alice@acme`,

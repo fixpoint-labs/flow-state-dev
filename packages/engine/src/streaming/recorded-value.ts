@@ -21,7 +21,7 @@ import type { BlockValueInternal } from "@flow-state-dev/core/internal";
 export const DEFAULT_MAX_RECORDED_VALUE_BYTES = 256 * 1024;
 
 /** How many characters of the serialized value a placeholder keeps. */
-export const OMITTED_PREVIEW_CHARS = 512;
+const OMITTED_PREVIEW_CHARS = 512;
 
 const UNSERIALIZABLE = Symbol("unserializable");
 

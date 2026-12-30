@@ -60,15 +60,13 @@ import { createCaptureAndPlan } from "./blocks/capture-and-plan";
 import { resolveGoalSynthesisStep } from "../shared/planning-entry";
 import { pickTaskCapOverrides } from "../shared/task-caps";
 import { createEvaluateProgress } from "./blocks/evaluate-progress";
-import { createSynthesize, normalizeOutputStatus } from "./blocks/synthesize";
+import { createSynthesize, planOutputSchema } from "./blocks/synthesize";
 
 // ---------------------------------------------------------------------------
 // Re-exports (schemas + block factories)
 // ---------------------------------------------------------------------------
 
 export {
-  PlanSchema,
-  PlanTaskSchema,
   planAndExecuteStateSchema,
   planAndExecuteInputSchema,
   iterationOutputSchema,
@@ -76,8 +74,6 @@ export {
 } from "./schemas";
 
 export type {
-  Plan,
-  PlanTask,
   PlanAndExecuteState,
   PlanAndExecuteInput,
   IterationOutput,
@@ -234,10 +230,8 @@ export interface PlanAndExecuteConfig<
   /** Instructions appended to the default synthesizer's prompt. */
   synthesizeInstructions?: string;
 
-  /** Capabilities to install on default blocks. */
+  /** Mixins to install on default blocks. */
   uses?: UsesSlot;
-  /** Item visibility for default planner. Default: `{ client: true, history: false }`. */
-  plannerVisibility?: ItemVisibility;
   /** Item visibility for default executor. Default: `{ client: true, history: false }`. */
   stepExecutorVisibility?: ItemVisibility;
   /** Item visibility for default synthesizer. Default: `{ client: true, history: true }`. */
@@ -275,8 +269,8 @@ function createDefaultReplanner(config: {
     model: config.model ?? "openai/gpt-6-luna",
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.history !== undefined ? { history: config.history } : {}),
-    ...(config.tools !== undefined ? { tools: config.tools as any } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.tools !== undefined ? { tools: config.tools } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     outputSchema: replannerOutputSchema,
     sequencerStateSchema: planAndExecuteStateSchema,
     search: true,
@@ -353,11 +347,11 @@ function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
     outputSchema: executorOutputSchema,
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.tools !== undefined ? { tools: config.tools } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
+    ...(config.uses ? { uses: config.uses } : {}),
     ...(config.search !== undefined ? { search: config.search } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     prompt: [config.instructions, basePrompt, config.executionInstructions],
-    user: (input: { goal: string; context?: string; dependencyResults?: Record<string, unknown> }) => {
+    user: (input) => {
       const parts = [`Task: ${input.goal}`];
       // FIX-827: per-task support text (the request slice this task needs).
       if (typeof input.context === "string" && input.context.length > 0) {
@@ -572,22 +566,8 @@ function createDefaultSynthesizer(config: {
     ...(config.context !== undefined ? { context: config.context } : {}),
     ...(config.history !== undefined ? { history: config.history } : {}),
     ...(config.tools !== undefined ? { tools: config.tools } : {}),
-    ...(config.uses ? { uses: config.uses as any } : {}),
-    inputSchema: z.object({
-      goal: z.string(),
-      status: z.string().optional(),
-      tasks: z.array(
-        z.object({
-          id: z.string(),
-          goal: z.string(),
-          status: z.string(),
-          result: z.unknown().optional(),
-          error: z.string().optional(),
-        }),
-      ),
-      completedSteps: z.number(),
-      totalSteps: z.number(),
-    }),
+    ...(config.uses ? { uses: config.uses } : {}),
+    inputSchema: planOutputSchema,
     outputSchema: z.string(),
     prompt: [config.instructions, basePrompt, config.synthesizeInstructions],
     user: buildSynthesizerUserPrompt,

@@ -1,10 +1,10 @@
 // FIX-2083.
 /**
- * Which routed task a session by id works now: a workstream's
- * session, the one session several of its user's conversations can route to.
+ * Which routed task a session by id works now: a session a row targets by
+ * id (`targetSessionId`), which several of its user's conversations can route to.
  *
  * Rule 5 (one open task per session) is each board's own check, and a
- * workstream's session is no one board's: two conversations route to it from
+ * session targeted by id is no one board's: two conversations route to it from
  * two boards. So the session has one record, in the user's scope, naming the
  * routed task that holds it and the board that task is on. A board takes the
  * record before it claims a routed task for the session, in one
@@ -17,15 +17,16 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { isTerminalStatus, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
+import { boardHoldOf, readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { conversationLedgerAt } from "./ledger";
 
 /** The resource key the records are declared under. */
 const ROUTED_SESSIONS_RESOURCE = "workforceRoutedSessions";
 
 /** One session's record: the routed task that holds it, and the board it is on. */
-const routedSessionSchema = z.object({ partition: z.string().min(1), taskId: z.string().min(1) });
+const routedSessionSchema = z.object({ session: z.string().min(1), taskId: z.string().min(1) });
 
 export type RoutedSessionHolder = z.infer<typeof routedSessionSchema>;
 
@@ -48,14 +49,13 @@ function recordsOf(ctx: BlockContext): ResourceCollectionRef<RoutedSessionHolder
 }
 
 function requireRecords(ctx: BlockContext): ResourceCollectionRef<RoutedSessionHolder> {
-  const records = recordsOf(ctx);
-  if (records === undefined) {
-    throw new Error(
-      `The running flow doesn't declare the routed-session records ("${ROUTED_SESSIONS_RESOURCE}"), so a routed task ` +
-        "can't hold its session. Spread the session factory's `resources` into the flow."
-    );
-  }
-  return records;
+  return collectionAt<RoutedSessionHolder>(
+    ctx,
+    ROUTED_SESSIONS_RESOURCE,
+    (accessor) =>
+      `The running flow doesn't declare the routed-session records ("${accessor}"), so a routed task ` +
+      "can't hold its session. Spread the session factory's `resources` into the flow."
+  );
 }
 
 /** A session id as one key segment: it may hold any character. */
@@ -67,9 +67,9 @@ const keyOf = (sessionId: string): string => encodeURIComponent(sessionId);
  * record it was named in: the record is what keeps two boards out of one session.
  */
 async function holds(ctx: BlockContext, holder: RoutedSessionHolder, sessionId: string): Promise<boolean> {
-  const ledger = await conversationLedgerAt(ctx, holder.partition);
+  const ledger = await conversationLedgerAt(ctx, holder.session);
   const row = ledger === undefined ? undefined : await readCommittedTask(ledger, holder.taskId);
-  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && row.status !== "held";
+  return row !== undefined && row.targetSessionId === sessionId && !isTerminalStatus(row.status) && boardHoldOf(row, "release") === undefined;
 }
 
 /**
@@ -87,23 +87,23 @@ export async function holdRoutedSession(
   sessionId: string,
   taskId: string
 ): Promise<string | undefined> {
-  const partition = board.partition;
-  if (partition === undefined) return taskId;
-  const mine: RoutedSessionHolder = { partition, taskId };
+  const session = board.session;
+  if (session === undefined) return taskId;
+  const mine: RoutedSessionHolder = { session, taskId };
   const ref = await requireRecords(ctx).getOrCreate(keyOf(sessionId), mine);
   // Re-run against the stored record on every lost race: two boards taking
   // one session at once can't both see it free.
   return updateStateWith<RoutedSessionHolder, string | undefined>(ref, async (holder) => {
-    if (holder.partition === partition && holder.taskId === taskId) return { state: holder, result: taskId };
+    if (holder.session === session && holder.taskId === taskId) return { state: holder, result: taskId };
     if (await holds(ctx, holder, sessionId)) {
-      return { state: holder, result: holder.partition === partition ? holder.taskId : undefined };
+      return { state: holder, result: holder.session === session ? holder.taskId : undefined };
     }
     return { state: mine, result: taskId };
   });
 }
 
 /**
- * Record, from the `work` entry, the routed task it just let into
+ * Record, from the `onTaskReceived` entry, the routed task it just let into
  * `sessionId`, when the record names no task that holds it: none yet, or one
  * that has ended or was held (a task claimed by a host before claims took the
  * record, as in a rolling deploy). A record naming a task still open there is
@@ -114,7 +114,7 @@ export async function holdRoutedSession(
 export async function noteRoutedSession(ctx: BlockContext, sessionId: string, holder: RoutedSessionHolder): Promise<void> {
   const ref = await requireRecords(ctx).getOrCreate(keyOf(sessionId), holder);
   await updateStateWith<RoutedSessionHolder, undefined>(ref, async (stored) => {
-    if (stored.partition === holder.partition && stored.taskId === holder.taskId) return { state: stored, result: undefined };
+    if (stored.session === holder.session && stored.taskId === holder.taskId) return { state: stored, result: undefined };
     return { state: (await holds(ctx, stored, sessionId)) ? stored : holder, result: undefined };
   });
 }
@@ -136,7 +136,7 @@ export async function sessionsHeldElsewhere(ctx: BlockContext, board: TaskCollec
   );
   for (const sessionId of targets) {
     const holder = (await records.getOptional(keyOf(sessionId)))?.state;
-    if (holder === undefined || holder.partition === board.partition) continue;
+    if (holder === undefined || holder.session === board.session) continue;
     if (await holds(ctx, holder, sessionId)) held.add(sessionId);
   }
   return held;

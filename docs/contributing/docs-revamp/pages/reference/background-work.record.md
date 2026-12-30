@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 7443 words. Scenario: A support desk: its sup
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `draftReply` drafts with a `draftReplyFor` stand-in and `summarizeTicket` posts a summary from a `summarize` stand-in, instead of echoing the message; `auditAccount` returns findings from a `findAccountIssues` stand-in instead of an empty list. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 4836 words. Page sha256 7df2fb00891b.
 
+- After the release docs pass for 2026-12-23, page sha256 335a92eb7b4d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 02f5709fe655, and the 26 Reference row(s) pass 6 moved.
@@ -59,11 +61,13 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 02f
 - "Passing the old `worker` option to `bullmqJobQueue` or `createFlowState` throws." Untrue: Only `createFlowState` throws on the retired `worker` option ("the `worker` option is now `jobQueue`"). `bullmqJobQueue` has no check for it and does not throw. (packages/engine/src/flowstate/createFlowState.ts:371-376; packages/bullmq/src/flowstate-adapter.ts (no throw anywhere in the file))
 - `.forEachSideChain(...)` "Queues one task per array element." Untrue: It queues one pool task for the whole batch (named `forEachSideChain[N]`). Iterations run inside that task, `concurrency` at a time (default 16), and each iteration's failure is isolated. The batch task then fails with only the first failure, so `backgroundFailures` carries one entry for the batch, not one per element. (packages/core/src/blocks/sequencer.ts:1721-1733 (single `dispatchSideChainTask` for the batch; `failed[0].reason` thrown))
 - `taskLedgers` `resolve(ledgerId, ctx, partition?, taskId?)`, with `taskId` optional. Untrue: `taskId` is not optional. The signature is `resolve(ledgerId: string, ctx: BlockContext, partition: string | undefined, taskId: string)`. `partition` is always passed but may be `undefined`. (packages/orchestration/src/task-board/task-entry.ts:224-229 (type), 337 and 395 (calls))
-- A `wait: true` dispatcher that cannot hold a wait throws "a plain `Error` whose message starts `wait_unavailable`". Untrue: The message does not start with `wait_unavailable`. It starts with the block label, as `[dispatcher] "<name>": wait_unavailable: ...`. The same applies to `wait_too_deep`: `[dispatcher] "<name>": wait_too_deep: ...`. Only the `getTask` tool's message starts with `wait_unavailable:`. (packages/core/src/blocks/dispatcher.ts:477-483, 497-501 (dispatcher messages); packages/orchestration/src/skills/task-tools-capability.ts:2124 (getTask))
+- A `wait: true` dispatcher that cannot hold a wait throws "a plain `Error` whose message starts `wait_unavailable`". Untrue: The message does not start with `wait_unavailable`. It starts with the block label, as `[dispatcher] "<name>": wait_unavailable: ...`. The same applies to `wait_too_deep`: `[dispatcher] "<name>": wait_too_deep: ...`. Only the `getTask` tool's message starts with `wait_unavailable:`. (packages/core/src/blocks/dispatcher.ts:477-483, 497-501 (dispatcher messages); packages/orchestration/src/skills/task-tools-mixin.ts:2124 (getTask))
 
 - Re-run after the review edit: each changed line was checked against the code it cites by the writer and the hand-run final fact check. No untrue claim remains open.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 335a92eb7b4d): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 7 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

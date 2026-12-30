@@ -45,6 +45,10 @@ clean** — "nothing to reuse: searched X, Y, Z" is a full answer. Padding is no
    Linear issues and features created or changed since the watermark (see "The watermark"),
    merged PRs in the same area, a prior-art change. Name each and whether it moves anything.
 5. **Necessity.** Should this exist at all, and at this size? What is the leaner version?
+   Which ranked priority in [`docs/objectives.md`](../../../docs/objectives.md) does it serve?
+   Work that serves none, or sits on its not-now list, is a finding to surface, not a refusal.
+   A new general-purpose framework concept needs a concrete product requirement until the
+   release ships; one without it is refused at the gate, as that file's rules say.
 6. **Developer ergonomics.** How many "WTFs" would a developer say on meeting this? Read it as
    a newcomer to the SDK: write the few lines they'd write for the common case (or use the
    spec's diff, if it shows the change in use), starting from their first import. Count what
@@ -109,7 +113,7 @@ from a fresh `reuse-review` run (objective 1), not from the author's own search.
 
 **Alternatives.** On an **epic spec**, always run [`adhd`](../adhd/SKILL.md) in its analysis
 context — dividing a set into issues is the most expensive shape to get wrong. On an **issue
-spec**, run it only when the spec adds new public API surface, a new pattern / capability /
+spec**, run it only when the spec adds new public API surface, a new pattern / mixin /
 block kind, or a schema or scope decision **and** its *Considered and dropped* weighs no real
 alternative. Otherwise objective 3 is answered from the author's research in a line.
 

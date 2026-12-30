@@ -11,6 +11,9 @@
  *   branch listing a run's end makes, and one pull request's state, from a
  *   state file {@link githubStub}'s `set` writes, logging every call.
  *
+ * A host starts git and gh with a filtered environment, so each stub's own
+ * settings are written into the program on `PATH`, not the environment.
+ *
  * ```ts
  * const github = githubStub(scratch);
  * const repo = github.checkout(join(scratch, "repo"), { "NOTES.md": "# Notes\n" });
@@ -40,6 +43,8 @@ export interface StubPullRequest {
   match?: string;
   state: "open" | "merged" | "closed";
   title?: string | null;
+  /** The login that opened it. */
+  author?: string;
 }
 
 const BIN = fileURLToPath(new URL("./github-stub/bin", import.meta.url));
@@ -57,7 +62,15 @@ export function githubStub(scratch: string) {
   writeFileSync(sshLog, "");
   writeFileSync(stateFile, JSON.stringify({ prs: {} }));
 
-  const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean } => JSON.parse(readFileSync(stateFile, "utf8"));
+  const bin = join(scratch, "github-stub-bin");
+  mkdirSync(bin, { recursive: true });
+  const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+  const program = (name: "ssh" | "gh", settings: Record<string, string>) =>
+    writeFileSync(join(bin, name), `#!/bin/sh\n${Object.entries(settings).map(([key, value]) => `${key}=${quoted(value)} `).join("")}exec ${quoted(join(BIN, name))} "$@"\n`, { mode: 0o755 });
+  program("ssh", { GOAL_SSH_ROOT: sshRoot, GOAL_SSH_LOG: sshLog });
+  program("gh", { GOAL_GH_STATE: stateFile, GOAL_GH_LOG: ghLog, GOAL_GH_REMOTE: bare });
+
+  const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean; login?: string } => JSON.parse(readFileSync(stateFile, "utf8"));
   const write = (state: ReturnType<typeof read>) => writeFileSync(stateFile, JSON.stringify(state));
   const lines = (file: string) =>
     readFileSync(file, "utf8")
@@ -66,13 +79,9 @@ export function githubStub(scratch: string) {
       .map((line) => JSON.parse(line) as { args: string[]; code: number });
 
   return {
-    /** The server's environment: the stubs first on `PATH`, and where they read and log. */
+    /** The server's environment: the stubs first on `PATH`. */
     env: {
-      PATH: `${BIN}:${process.env.PATH ?? ""}`,
-      GOAL_GH_STATE: stateFile,
-      GOAL_GH_LOG: ghLog,
-      GOAL_SSH_ROOT: sshRoot,
-      GOAL_SSH_LOG: sshLog,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
       // No `url.*.insteadOf` from the environment (a sandbox may rewrite github.com to https): the push must reach the stub ssh.
       GIT_CONFIG_COUNT: "0",
     } as Record<string, string>,
@@ -88,7 +97,7 @@ export function githubStub(scratch: string) {
     },
     /**
      * A git checkout at `dir` on `main`, one commit of `files` (and a
-     * `.gitignore` of `.fsdev/`), its `origin` {@link REMOTE}, `main` pushed
+     * `.gitignore` of `.flow-state/data/`), its `origin` {@link REMOTE}, `main` pushed
      * there and tracked, so a run's branch has a base on the remote.
      */
     checkout(dir: string, files: Record<string, string> = {}): string {
@@ -96,7 +105,7 @@ export function githubStub(scratch: string) {
       const git = (...args: string[]) =>
         execFileSync("git", ["-c", "user.email=goal@example.com", "-c", "user.name=goal", ...args], { cwd: dir, stdio: "pipe" });
       git("init", "-q", "-b", "main");
-      writeFileSync(join(dir, ".gitignore"), ".fsdev/\n");
+      writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
       for (const [name, text] of Object.entries({ "README.md": "# App\n", ...files })) writeFileSync(join(dir, name), text);
       git("add", ".");
       git("commit", "-q", "-m", "start");
@@ -111,6 +120,17 @@ export function githubStub(scratch: string) {
     pullRequest: (n: number): StubPullRequest | undefined => read().prs[n],
     /** Every pull request the stub holds, by number. */
     pullRequests: () => read().prs,
+    /** Hold pull request `n` as already open, from a branch cut from `main` on the remote. */
+    open(n: number, pr: { branch: string; author: string }) {
+      execFileSync("git", ["branch", "-q", pr.branch, "main"], { cwd: bare });
+      const now = read();
+      now.prs[n] = { ...pr, state: "open" };
+      write(now);
+    },
+    /** The login `gh` is signed in as; until it is set, `gh` can't say. */
+    signIn(login: string) {
+      write({ ...read(), login });
+    },
     /** Set pull request `n`'s state, as GitHub would after a merge or a close. */
     set(n: number, state: StubPullRequest["state"]) {
       const now = read();

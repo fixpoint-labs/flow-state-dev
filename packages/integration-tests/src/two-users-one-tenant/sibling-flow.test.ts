@@ -93,28 +93,6 @@ async function settled(caller: Caller, flow: string, requestId: string, headers 
   }, `request ${requestId} to settle`);
 }
 
-/** Everything a live session stream sends in its first `ms`. */
-async function streamFor(caller: Caller, path: string, ms: number): Promise<string> {
-  const abort = new AbortController();
-  const response = await caller(path, { signal: abort.signal });
-  const reader = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  const stop = setTimeout(() => abort.abort(), ms);
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-  } catch {
-    // Aborted: the window is over.
-  } finally {
-    clearTimeout(stop);
-  }
-  return text;
-}
-
 describe("a session's stored flow", () => {
   it("never carries another flow's run, nor serves one to a caller only it admits", async () => {
     const alice = server.as("alice");
@@ -140,7 +118,7 @@ describe("a session's stored flow", () => {
     }
 
     // Read as a caller the session's own flow admits and the vault does not:
-    // the listing with items, the state with items, and the live stream.
+    // the listing with items, the state with items, and the changes a live follow reads.
     const listing = await alice(`/sessions/${SESSION}/requests?include_items=true`);
     expect(listing.status).toBe(200);
     const listed = await listing.text();
@@ -154,9 +132,11 @@ describe("a session's stored flow", () => {
     expect(stated).toContain(NOTE_TEXT);
     expect(stated).not.toContain(VAULT_SECRET);
 
-    const streamed = await streamFor(alice, `/sessions/${SESSION}/stream?since=0`, 1_500);
-    expect(streamed).toContain(NOTE_TEXT);
-    expect(streamed).not.toContain(VAULT_SECRET);
+    const changes = await alice(`/sessions/${SESSION}/changes?since=0`);
+    expect(changes.status).toBe(200);
+    const changed = await changes.text();
+    expect(changed).toContain(NOTE_TEXT);
+    expect(changed).not.toContain(VAULT_SECRET);
 
     // The run was refused at the door, and nothing was written under its id.
     expect(stray.status).toBe(409);

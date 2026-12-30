@@ -11,7 +11,7 @@ import { runForTest } from "@flow-state-dev/testing";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { getOrCreateTaskCollection, type TaskCollectionRef, type TaskInit } from "../../src/tasks";
-import { taskToolActions, taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-capability";
+import { taskToolActions, taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-mixin";
 import { createFakeSequencerState } from "../helpers";
 
 const ctx = {
@@ -105,10 +105,56 @@ describe("createTask with no assignee", () => {
   });
 });
 
-describe("a replay of a call an older build filed with no assignee (BP-030)", () => {
-  it("answers the task it filed, not assignee_required, though the roster now refuses a new one", async () => {
-    // The request record as the older build left it: the call's filing id,
-    // and no decision about a missing assignee, which that build never made.
+describe("releasing a held task with no assignee", () => {
+  /** A held, unassigned task filed by the model, and its release through updateTask. */
+  async function heldOn(roster: AssigneeRoster | undefined, atRelease: AssigneeRoster | undefined = roster) {
+    const on = await createTaskOn(roster);
+    const filed = await on.call({ goal: "Pick someone", held: true });
+    const tools = taskToolsForTurn(async () => on.board, atRelease, { dispatches: true })(ctx);
+    const update = tools.find((t) => (t as { name?: string }).name === "updateTask") as GeneratorTool;
+    const release = (input: Record<string, unknown> = {}) =>
+      runForTest(update as never, { id: filed.taskId, status: "queued", ...input } as never, ctx) as Promise<{ ok: boolean; error?: string }>;
+    return { ...on, taskId: filed.taskId!, release };
+  }
+
+  it("goes to the roster's one worker at its release, as a filing then would", async () => {
+    // Filed while two could take it, so unassigned; by its release one is left.
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]), rosterOf(["desk.coder"]));
+    expect(collection.get(taskId)?.assignee).toBeUndefined();
+    expect((await release()).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued", assignee: "desk.coder" });
+  });
+
+  it("is refused by name, and stays waiting, when nothing would take it", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]));
+    const out = await release();
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/^no_taker: /);
+    expect(out.error).toContain("desk.coder, desk.researcher");
+    // Released, it would sit queued with nothing to run it: it stays waiting on its release.
+    const stays = collection.get(taskId);
+    expect(stays?.status).toBe("waiting");
+    expect(stays?.assignee).toBeUndefined();
+  });
+
+  it("is left unassigned on a board whose default worker claims a task naming nobody", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"], { claimsUnassigned: true }));
+    expect((await release()).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued" });
+    expect(collection.get(taskId)?.assignee).toBeUndefined();
+  });
+
+  it("goes to the worker the release names, checked as before", async () => {
+    const { release, collection, taskId } = await heldOn(rosterOf(["desk.coder", "desk.researcher"]));
+    expect((await release({ assignee: "desk.researcher" })).ok).toBe(true);
+    expect(collection.get(taskId)).toMatchObject({ status: "queued", assignee: "desk.researcher" });
+  });
+});
+
+describe("a replay of a call whose request recorded no decision about a missing assignee", () => {
+  it("is refused assignee_required like a new call: an old request record is not read as a filing", async () => {
+    // The request record an older build left: the call's filing id, and no
+    // decision about a missing assignee. Abandoned, not answered from the row.
     const recorded = new Map<string, unknown>();
     const replay = {
       ...ctx,
@@ -128,8 +174,8 @@ describe("a replay of a call an older build filed with no assignee (BP-030)", ()
     const tools = taskToolsForTurn(async () => collection, rosterOf(["desk.coder", "desk.researcher"]), { dispatches: true })(replay);
     const tool = tools.find((t) => (t as { name?: string }).name === "createTask") as GeneratorTool;
     const out = (await runForTest(tool as never, { goal: "Rename the greeting" } as never, replay)) as { ok: boolean; taskId?: string; error?: string };
-    expect(out).toEqual(expect.objectContaining({ ok: true, taskId: "task_old" }));
-    // Still one task: the replay found its own row instead of filing a second.
+    expect(out.ok).toBe(false);
+    expect(out.error).toMatch(/^assignee_required: /);
     expect(collection.list()).toHaveLength(1);
   });
 });

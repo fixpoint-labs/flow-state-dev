@@ -10,6 +10,7 @@
  * Tools: `create_issue`, `get_issue`, `create_comment`, `list_teams`.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** One recorded tool call. */
 export interface TrackerCall {
@@ -148,7 +149,7 @@ export async function startRecordingTracker(key: string): Promise<{
           const result = call(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>);
           return reply({ content: [{ type: "text", text: JSON.stringify(result) }] });
         } catch (error) {
-          return reply({ content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true });
+          return reply({ content: [{ type: "text", text: errorText(error) }], isError: true });
         }
       default:
         return { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `no method ${String(message.method)}` } };

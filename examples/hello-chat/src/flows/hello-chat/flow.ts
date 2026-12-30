@@ -5,7 +5,7 @@
  * user messages to an LLM and streams the response back token-by-token.
  *
  * This is a good starting point for understanding the framework's core
- * concepts before moving on to the kitchen-sink reference app:
+ * concepts before moving on to the testbed reference app:
  *   - generator() — wraps an LLM call (defaults to z.string() text output)
  *   - handler()   — synchronous logic (here: incrementing a counter)
  *   - sequencer() — composes blocks into a linear pipeline
@@ -70,7 +70,6 @@ const chatPipeline = sequencer({ name: "chat-pipeline", inputSchema: chatInputSc
 // framework emits a user-role MessageItem in the conversation stream.
 const helloChatFlow = defineFlow({
   kind: "hello-chat",
-  requireUser: true,
   actions: {
     chat: {
       block: chatPipeline,

@@ -12,10 +12,10 @@ import { describe, expect, it } from "vitest";
 import { runForTest } from "@flow-state-dev/testing";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import {
-  createTaskToolsCapability,
+  createTaskToolsMixin,
   taskToolActions,
-  taskToolSuffix,
-} from "../../src/skills/task-tools-capability";
+} from "../../src/skills/task-tools-mixin";
+import { taskToolSuffix } from "../../src/skills/task-tool-suffix";
 import type { TaskCollectionRef } from "../../src/tasks";
 import { createResourceBackedTaskCollection } from "../../src/tasks/collection/resource-backed";
 import { createFakeResourceCollection } from "../helpers";
@@ -31,7 +31,6 @@ async function deliveryBoard(): Promise<TaskCollectionRef> {
     delivery: {
       ownSession: FILER,
       hooks: {
-        filerOf: () => FILER,
         beforeEnding: async () => {},
         owePassAt: async () => {},
         afterEnding: async () => {},
@@ -47,11 +46,11 @@ const owesANotice = (board: TaskCollectionRef, id: string): boolean =>
   Object.keys(board.get(id)?.metadata ?? {}).some((key) => key.startsWith("noticeOwed:"));
 
 function modelsTool(board: TaskCollectionRef): GeneratorTool {
-  // As the task tools test reads them: the capability's control tools, chosen per turn.
-  const capability = createTaskToolsCapability(async () => board) as unknown as {
+  // As the task tools test reads them: the mixin's control tools, chosen per turn.
+  const mixin = createTaskToolsMixin(async () => board) as unknown as {
     __presetDefs?: { tools?: { controlTools?: unknown } };
   };
-  const list = capability.__presetDefs?.tools?.controlTools;
+  const list = mixin.__presetDefs?.tools?.controlTools;
   const tools = (typeof list === "function" ? list({}) : (list ?? [])) as GeneratorTool[];
   return tools.find((tool) => tool.config?.name === "updateTask")!;
 }

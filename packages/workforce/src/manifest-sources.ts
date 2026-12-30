@@ -34,7 +34,7 @@
  * From BOOT state, handed in once — the file tree — plus, when the app names
  * the roster key, from that collection at call time. A runtime hire has
  * no file; its roster row is the declared half so Discover can see it.
- * `readDeclaredRoster` is a synchronous filesystem tree walk, and
+ * Reading the tree is a walk of the folders in scope, and
  * this runs behind a tool a model may call on every step — so the file tree is
  * resolved where the app already resolves it and passed here as data. That is
  * also why this module is node-free and lives at the package root rather than
@@ -53,7 +53,7 @@ import type { WorkerInventoryResourceState } from "./inventory/collections";
 
 /**
  * The declared half, as the sources need it — a structural subset of
- * `DeclaredRoster`, so `readDeclaredRoster(...)`'s result satisfies it
+ * `WorkforceRoster`, so `readWorkforceRoster(...)`'s result satisfies it
  * directly.
  *
  * Typed this loosely on purpose: a hand-built roster is as valid a declaration
@@ -141,7 +141,7 @@ async function listRows<T>(
     throw new Error(
       `The ${domain} collection "${key}" is not registered on ctx.resources. ` +
         `Install it on the block that carries the discovery door, or drop that key ` +
-        `from createWorkforceCapability.`,
+        `from createWorkforceMixin.`,
     );
   }
   return ((await collection.list()) ?? []) as unknown as { state: T }[];
@@ -161,7 +161,7 @@ function workersSource(
   const files = new Map(roster.workers.map((worker) => [worker.id, worker]));
   return {
     domain: "workers",
-    origin: "createWorkforceCapability",
+    origin: "createWorkforceMixin",
     entries: async (ctx: BlockContext): Promise<ManifestEntry[]> => {
       const declared = files;
       const entries: ManifestEntry[] = [];
@@ -192,8 +192,8 @@ function workersSource(
  * The workforce's manifest sources — the workers domain, when its inventory key
  * was named.
  *
- * Exported beside `createWorkforceCapability` for an app that assembles its own
- * registry (a flow that is not a worker flow, say). The capability is the
+ * Exported beside `createWorkforceMixin` for an app that assembles its own
+ * registry (a flow that is not a worker flow, say). The mixin is the
  * ordinary door and calls this.
  *
  * @param options The boot-resolved roster and the inventory registry keys.

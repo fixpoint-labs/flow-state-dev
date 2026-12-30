@@ -26,10 +26,7 @@ import {
   type RuntimeConfig
 } from "../runtime-config";
 import type { ErrorCaptureHandler } from "../errors/error-capture";
-import {
-  createFlowRouteHandlers,
-  NOOP_INTERNAL_ROUTE_SEAMS
-} from "./http-handlers";
+import { createFlowRouteHandlers } from "./http-handlers";
 import {
   createHttpTransportAdapter,
   HTTP_TRANSPORT_SOURCE
@@ -499,7 +496,9 @@ export function createFlowApiRouter(options: CreateFlowApiRouterOptions): FlowAp
     requestHost: {
       ...baseRuntimeConfig.requestHost,
       staleThresholdMs: staleSweepThresholdMs,
-      staleSweepIntervalMs
+      staleSweepIntervalMs,
+      // a direct router caller's flows are this router's.
+      flows: baseRuntimeConfig.requestHost?.flows ?? options.registry
     }
   };
 
@@ -517,7 +516,6 @@ export function createFlowApiRouter(options: CreateFlowApiRouterOptions): FlowAp
   const handlers = createFlowRouteHandlers({
     ...options,
     runtimeConfig,
-    internalSeams: NOOP_INTERNAL_ROUTE_SEAMS,
     runner: options.runner,
     arbiter: options.arbiter
   });
@@ -576,14 +574,13 @@ export function createFlowApiRouter(options: CreateFlowApiRouterOptions): FlowAp
           retention: durabilityRetention ?? {},
           prune: durabilityRetention !== undefined,
           logger: runtimeConfig.logger,
-          // Lets the sweep resume an overdue wait with `wait_timed_out`
-          // through this router's host (FIX-1816).
+          // Lets the sweep resume an overdue wait through this router's host (FIX-1816).
           continueRequest: continueWithoutReader((opts) => handlers.host.continueRequest(opts)),
           // A due wake's entry runs through this router's host, as a dispatched
           // internal request in its session, as its owner (FIX-2078 D1). Off
           // where the host offers no wakes, a store that can't read them included.
           ...(runtimeConfig.requestHost?.wakes !== undefined
-            ? { fireWake: (wake: WakeRecord) => fireWakeThrough(handlers.host, wake, holdFiredWake, { queuedGraceMs }) }
+            ? { fireWake: (wake: WakeRecord) => fireWakeThrough(handlers.host, wake, holdFiredWake) }
             : {})
         })
       : { dispose: () => {}, timesOutWaits: () => false };

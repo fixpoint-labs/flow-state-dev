@@ -6,10 +6,10 @@
  * ended, once, and can file it again (FIX-1794). See goal.md.
  *
  * - Legs a, c and d (`scripted.mts`): a goal-local Lab (`lab/`) on the real
- *   engine and a SQLite store, served by Shift Manager's own command, two
+ *   engine and a SQLite store, served by `fsdev dev`, two
  *   people signed in over HTTP with their own verified bearers, scripted
  *   models.
- * - Leg e (`devteam.mts`): Shift Manager's DevTeam install, served by its own
+ * - Leg e (`devteam.mts`): The DevTeam install, served by its own
  *   command over a fresh store, its Shift Coordinator on the real model its
  *   `WORKER.md` names.
  *
@@ -18,22 +18,22 @@
  * conversation's own `listTasks`.
  *
  * Run:      pnpm tsx goals/coordinators/files-tasks-down-the-owners-chain/run.mts
- * Controls: GOAL_CONTROL=unpartitioned | no-follow-up (each runs the legs it must fail)
+ * Controls: GOAL_CONTROL=one-board | no-follow-up (each runs the legs it must fail)
  * Before:   GOAL_COMMIT=<sha> serves that commit, from its own tree and install
  * Legs:     GOAL_LEGS=a,c,d,e (default: all)
  * Attempts: GOAL_ATTEMPTS=<n> fresh Labs for leg e, until it first passes (default 3; under a control, only while the first turn never filed)
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, runGoal } from "../../lib/index.mts";
+import { checkoutFor } from "../../lib/checkout.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
-import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager } from "../../lib/shift-manager.mts";
+import { devteamDir, devteamShiftCoordinatorModel, serveLab } from "../../lib/lab-server.mts";
 import { SHIFT_COORDINATOR, legE, loadShipped, type LegE, type Person } from "./devteam.mts";
 import { loadScriptedClients, scriptedLegs } from "./scripted.mts";
 import { allTaskRows, items, requests, sessions, taskRows, textOf, toolOutput, type StoredItem, type StoredTask } from "./store.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SCRATCH = goalTmpDir("coordinators-tasks");
@@ -41,6 +41,8 @@ const ALL_LEGS = ["a", "c", "d", "e"] as const;
 const HOST_LEGS = new Set(["a", "c", "d"]);
 const say = (s: string) => console.error(`[tasks ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 500);
+/** The session whose board a `filingSessionId` names: the conversation's (`<session>~<lineage>`). */
+const boardOf = (filing: unknown) => (typeof filing === "string" ? filing.slice(0, filing.lastIndexOf("~") < 0 ? undefined : filing.lastIndexOf("~")) : undefined);
 
 // ---- controls -------------------------------------------------------------------
 
@@ -55,31 +57,26 @@ interface Control {
 }
 
 const CONTROLS: Record<string, Control> = {
-  unpartitioned: {
-    name: "unpartitioned",
+  "one-board": {
+    name: "one-board",
     legs: ["c"],
     assertions: ["c:runs-its-own", "c:lists-its-own"],
     patches: [
-      // partitionBy: the drain's claim.
+      // Every read and write of a conversation board, the drain's claim included, lands on the
+      // first session that touched one (FIX-1992: patch the one resolver, not its callers).
       {
         module: "packages/workforce/src/conversation-board/ledger.ts",
-        from: String.raw`return filingSessionIdOf\(\{`,
-        to: 'return Promise.resolve("one-ledger"); return filingSessionIdOf({',
+        from: String.raw`const named = session !== undefined && session !== runningSessionIdOf\(ctx\) \? session : undefined;`,
+        to: 'if (ledgerId === CONVERSATION_LEDGER_ID) session = ((globalThis as { oneBoard?: string }).oneBoard ??= session ?? runningSessionIdOf(ctx)); const named = session !== undefined && session !== runningSessionIdOf(ctx) ? session : undefined;',
       },
-      // conversationLedgerAt: every caller (FIX-1992).
-      {
-        module: "packages/workforce/src/conversation-board/ledger.ts",
-        from: String.raw`collection,\s*partition,`,
-        to: 'collection, partition: "one-ledger",',
-      },
-      // The task entry's check that a task session works only its own conversation's partition.
+      // The task entry's check that a task session works only its own conversation's board.
       {
         module: "packages/workforce/src/conversation-board/task-entry.ts",
-        from: String.raw`if \(filingPartitionOf\(ctx\) === partition\) return ledgerId === PLAN_LEDGER_ID \? planLedgerAt\(ctx, partition\) : conversationLedgerAt\(ctx, partition\);`,
-        to: "return ledgerId === PLAN_LEDGER_ID ? planLedgerAt(ctx, partition) : conversationLedgerAt(ctx, partition);",
+        from: String.raw`if \(filing !== undefined && sessionIdOfFiling\(filing\) === session\) \{`,
+        to: "if (filing !== undefined) {",
       },
     ],
-    does: "one ledger for all of a user's conversations: every conversation's board reads and writes one partition, and a task session takes its task from it whichever conversation opened it",
+    does: "one board for all of a user's conversations: every conversation's board reads and writes the first one's, and a task session takes its task from it whichever conversation opened it",
   },
   "no-follow-up": {
     name: "no-follow-up",
@@ -87,16 +84,16 @@ const CONTROLS: Record<string, Control> = {
     assertions: ["a:one-notice", "e:one-notice"],
     patches: [
       {
-        module: "packages/orchestration/src/tasks/notice/task-notice.ts",
-        from: String.raw`return policy === "judgment" \? \{ act: "wake-turn" \} : \{ act: "line" \};`,
-        to: 'return { act: "none" };',
+        // What an ending wakes is the board's: the turn the flow's onTaskSettled names, or a line
+        // without one. Both say nothing here, so an ending is heard by no turn and no line.
+        module: "packages/workforce/src/conversation-board/task-settled.ts",
+        from: String.raw`const heard = \(ctx: BlockContext\): "wake-turn" \| "line" => \(options.turn === undefined \|\| options.wakes\?\.\(ctx\) === false \? "line" : "wake-turn"\);`,
+        to: 'const heard = (_ctx: BlockContext) => "none" as "wake-turn" | "line";',
       },
       {
-        // Workforce's conversation board maps the decision to a turn or a line itself for a
-        // turn-filed failure (FIX-2115) and an unrouted one (FIX-2122), so `none` there read as a
-        // line, and leg e's failure was still said: both maps say nothing too.
+        // An unrouted failure or cancel (FIX-2122) is mapped to a line itself: that map says nothing too.
         module: "packages/workforce/src/conversation-board/task-settled.ts",
-        from: String.raw`const act = (unrouted && )?decideNotice\(notice, options\.policy\(ctx\)\)\.act === "wake-turn" \? "wake-turn" : "line";`,
+        from: String.raw`const act = unrouted \? heard\(ctx\) : "line";`,
         to: 'const act = "none" as const;',
       },
     ],
@@ -123,28 +120,6 @@ const asks = JSON.parse(readFileSync(join(HERE, "fixtures", "asks.json"), "utf8"
 // ---- the tree under test --------------------------------------------------------
 
 /** The tree a run serves: this checkout, or another commit's own tree and install. */
-function checkoutFor(commit: string | undefined): { root: string; commit: string; describe: string } {
-  const git = (...args: string[]) => execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" }).trim();
-  if (commit === undefined || commit === "") {
-    const head = git("rev-parse", "HEAD");
-    const dirty = git("status", "--porcelain", "--", ".", ":(exclude)goals").length > 0;
-    return { root: REPO_ROOT, commit: head, describe: `this checkout, \`${head.slice(0, 9)}\`${dirty ? " with uncommitted changes outside goals/" : ""}` };
-  }
-  const sha = git("rev-parse", `${commit}^{commit}`);
-  // Kept across runs: a commit's tree and install don't change.
-  const root = join(tmpdir(), "fsd-goal-coordinators-trees", sha.slice(0, 12));
-  if (!existsSync(join(root, "package.json"))) {
-    mkdirSync(root, { recursive: true });
-    execFileSync("sh", ["-c", `git -C "${REPO_ROOT}" archive --format=tar ${sha} | tar -x -C "${root}"`]);
-  }
-  if (!existsSync(join(root, "node_modules"))) {
-    say(`installing ${sha.slice(0, 9)} in ${root}`);
-    const installed = spawnSync("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { cwd: root, encoding: "utf8", timeout: 900_000 });
-    if (installed.status !== 0) throw new Error(`setup: ${sha} did not install: ${(installed.stdout + installed.stderr).slice(-1500)}`);
-  }
-  return { root, commit: sha, describe: `\`${sha.slice(0, 9)}\` (GOAL_COMMIT=${commit}), its own tree and install` };
-}
-
 /**
  * The goal-local Lab's config in `root`'s goals: this checkout's own, or a
  * copy of `lab/` and `fixtures/` placed in another commit's tree, so its
@@ -187,12 +162,12 @@ function gradeA(o: any, store: string): LegResult {
   const reqs = requests(store);
   const row = rows.find((t) => t.id === A.taskId);
 
-  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || !row.partition.startsWith(`${A.conv}~`) || row.partition !== A.filingSessionId) {
+  if (A.taskId === null || row === undefined || row.assignee !== "desk.alpha" || row.board !== A.conv || boardOf(A.filingSessionId) !== row.board) {
     r.failures.push(
-      `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (partition ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
+      `a:filed — wanted the coordinator's own createTask to store a task for desk.alpha on this conversation's board (filing ${show(A.filingSessionId)}); its turn ${A.filing.status}, tools ${show(A.filed)}, row ${show(row)}`,
     );
   }
-  if (row === undefined || row.status !== "completed" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
+  if (row === undefined || row.status !== "done" || row.completedAt === undefined || row.completedAt - A.filing.startedAt > 60_000) {
     r.failures.push(`a:completed-60s — wanted the task completed within 60 s of the filing; it is ${row?.status ?? "missing"}${row?.completedAt === undefined ? "" : `, ${row.completedAt - A.filing.startedAt} ms after`}`);
   }
   const ts = all.filter((s) => s.state.taskId === A.taskId);
@@ -204,7 +179,7 @@ function gradeA(o: any, store: string): LegResult {
     t!.parentSessionId !== A.conv ||
     t!.flowKind !== "agent" ||
     t!.state.workerId !== "desk.alpha" ||
-    t!.state.filingSessionId !== row?.partition
+    boardOf(t!.state.filingSessionId) !== row?.board
   ) {
     r.failures.push(`a:task-session — wanted one new session for the task: Alice's, a child of the conversation, on agent, born naming desk.alpha and the conversation; found ${show(ts)}`);
   }
@@ -218,7 +193,7 @@ function gradeA(o: any, store: string): LegResult {
     r.failures.push(`a:one-notice — wanted one completed notice, read after a ${o.graceMs} ms grace; the conversation holds ${lines.length} line(s) ${show(lines.map(textOf))} and acted on ${show(keys)}`);
   }
   const filingReq = reqs.find((q) => q.id === A.filing.requestId);
-  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === "work");
+  const work = reqs.filter((q) => q.sessionId === t?.id && q.actionName === taskEntry);
   const firstWork = work[0];
   if (filingReq === undefined || firstWork === undefined || !(filingReq.updatedAt < firstWork.updatedAt) || firstWork.updatedAt - firstWork.createdAt < o.holdMs * 0.9) {
     r.failures.push(
@@ -236,18 +211,18 @@ function gradeA(o: any, store: string): LegResult {
   const subSessions = all.filter((s) => s.state.taskId === S.taskId && S.taskId !== null);
   const sub = subSessions[0];
   const subTool = sub === undefined ? [] : items(store, sub.id, "tool_output").filter((i) => i.toolCall?.name === "createTask").map(toolOutput);
-  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.partition.startsWith(`${sub.id}~`));
+  const pieces = allTaskRows(store).filter((x) => sub !== undefined && x.board === sub.id);
   const toolPiece = pieces.find((x) => x.goal === `a piece of: Plan the ${S.word} rollout`);
   const pieceRun = toolPiece === undefined ? undefined : all.find((s) => s.state.taskId === toolPiece.id);
   // The output is the worker's answer, never a list of its pieces.
   const listsPieces = (subRow?.output as { pieces?: unknown } | null | undefined)?.pieces !== undefined;
   const heardSub = ((conv?.state.taskNotices as string[] | undefined) ?? []).filter((k) => k.startsWith(`${S.taskId}:`) && k.endsWith(":completed"));
   if (
-    subRow?.status !== "completed" ||
+    subRow?.status !== "done" ||
     subSessions.length !== 1 ||
     subTool.length !== 1 ||
     subTool[0]?.ok !== true ||
-    toolPiece?.status !== "completed" ||
+    toolPiece?.status !== "done" ||
     toolPiece.assignee !== "desk.alpha" ||
     pieceRun?.parentSessionId !== sub?.id ||
     listsPieces ||
@@ -293,7 +268,7 @@ function gradeC(o: any, store: string): LegResult {
     r.failures.push(`c:lists-its-own — wanted c1 to list [t1, t3] and c2 [t2]; c1 lists ${show(list1)}, c2 ${show(list2)} (t1 ${t1}, t2 ${t2}, t3 ${t3})`);
   }
   const t2Row = rows.find((x) => x.id === t2);
-  const t2Run = reqs.filter((q) => q.actionName === "work" && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
+  const t2Run = reqs.filter((q) => q.actionName === taskEntry && sessionsOf(t2).some((s) => s.id === q.sessionId))[0];
   const t3FiledAt = C.filed.t3.startedAt as number;
   const runs1 = reqs.filter((q) => q.sessionId === C.c1 && q.actionName === "dispatch" && q.createdAt >= t3FiledAt);
   const t2Running = t2Run !== undefined && t2Run.createdAt <= t3FiledAt && t2Row?.completedAt !== undefined && t2Row.completedAt > t3FiledAt;
@@ -339,7 +314,7 @@ function gradeD(o: any, store: string): LegResult {
   const touched = aliceRows.filter((x) => (x.updatedAt ?? 0) >= D.bobStartedAt);
   const bobNamesHers = bobRows.filter((x) => x.assignee === D.hers);
   const bobSessionsOfHers = all.filter((s) => s.userId === bob && s.state.workerId === D.hers);
-  if (herTask?.status !== "completed" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
+  if (herTask?.status !== "done" || touched.length > 0 || bobNamesHers.length > 0 || bobSessionsOfHers.length > 0) {
     r.failures.push(
       `d:her-rows-untouched — wanted none of Bob's runs to touch Alice's rows or her worker; her own task ${herTask?.status ?? "missing"}, her rows written after Bob began ${show(touched.map((x) => x.id))}, Bob's rows naming her worker ${bobNamesHers.length}, Bob's sessions with it ${bobSessionsOfHers.length}`,
     );
@@ -347,7 +322,7 @@ function gradeD(o: any, store: string): LegResult {
   const bobsTaskId = okTaskId(D.bobsOwn);
   const bobsTask = bobRows.find((x) => x.id === bobsTaskId);
   const bobsSessions = all.filter((s) => bobsTaskId !== null && s.state.taskId === bobsTaskId);
-  if (bobsTask?.status !== "completed" || !bobsTask.partition.startsWith(`${D.dB}~`) || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
+  if (bobsTask?.status !== "done" || bobsTask.board !== D.dB || bobsSessions.length !== 1 || bobsSessions[0]!.userId !== bob || bobsSessions[0]!.parentSessionId !== D.dB) {
     r.failures.push(`d:bobs-own-runs — wanted Bob's own filing to run in a session of his, a child of his conversation; filed ${show(D.bobsOwn.output ?? D.bobsOwn.status)}, row ${show(bobsTask)}, sessions ${show(bobsSessions)}`);
   }
   const aliceConvs = new Set([o.a?.conv, o.c?.c1, o.c?.c2, D.dA].filter((x): x is string => typeof x === "string"));
@@ -384,12 +359,12 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   const filedIds = firstFiled.filter((x) => x?.ok === true).map((x) => x.taskId as string);
   const task = rows.find((x) => filedIds.includes(x.id) && x.assignee === E.broken);
   const T = task?.id ?? "(none)";
-  if (task === undefined || !task.partition.startsWith(`${E.conv}~`)) {
+  if (task === undefined || task.board !== E.conv) {
     r.failures.push(`e:filed — wanted the Shift Coordinator's first turn to file a task for ${E.broken} with createTask; the turn ${E.turn.status}, its createTask calls answered ${show(firstFiled)}; tools it called: ${show(tools.filter((i) => i.requestId === E.turn.requestId).map((i) => i.toolCall?.name))}`);
     return r;
   }
   const maxAttempts = (task as StoredTask & { maxAttempts?: number }).maxAttempts ?? 2;
-  if (task.status !== "errored" || task.attempts !== maxAttempts) {
+  if (task.status !== "failed" || task.attempts !== maxAttempts) {
     r.failures.push(`e:errored — wanted the task to fail both its attempts; it is ${task.status} after ${task.attempts} of ${maxAttempts}: ${task.error ?? ""}`);
   }
   // The notice is a line under the delegate's name; the coordinator's reply may quote it, and isn't one.
@@ -410,7 +385,7 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
   }
   const woke = heard[0]?.requestId;
   const refiled = tools.filter((i) => i.requestId === woke && i.toolCall?.name === "createTask").map(toolOutput);
-  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.partition === task.partition && x.goal.includes(E.goalWord));
+  const again = rows.filter((x) => refiled.some((y) => y?.ok === true && y.taskId === x.id) && x.board === task.board && x.goal.includes(E.goalWord));
   if (woke === undefined || again.length === 0) {
     r.failures.push(`e:refiled — wanted the turn the notice woke to file the task again with createTask; its createTask calls answered ${show(refiled)}; tools it called ${show(tools.filter((i) => i.requestId === woke).map((i) => i.toolCall?.name))}`);
   }
@@ -431,8 +406,20 @@ function gradeE(E: LegE, store: string, alice: string, org: string): LegResult {
 
 // ---- the run ------------------------------------------------------------------------
 
+/**
+ * The task entry's name in the checkout being graded: its requests are recorded under it, and
+ * a commit before the entry points were named records `work`.
+ */
+let taskEntry = "onTaskReceived";
+function taskEntryIn(root: string): string {
+  const declared = /export const WORKER_TASK_ENTRY = "(\w+)"/.exec(readFileSync(join(root, "packages/workforce/src/worker-task-entry.ts"), "utf8"));
+  if (declared === null) throw new Error(`no WORKER_TASK_ENTRY in ${root}'s packages/workforce/src/worker-task-entry.ts`);
+  return declared[1]!;
+}
+
 await runGoal(async () => {
-  const checkout = checkoutFor(process.env.GOAL_COMMIT);
+  const checkout = checkoutFor(process.env.GOAL_COMMIT, "coordinators");
+  taskEntry = taskEntryIn(checkout.root);
   mkdirSync(join(SCRATCH, "stores"), { recursive: true });
   const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
   rmSync(mark, { force: true });
@@ -442,17 +429,13 @@ await runGoal(async () => {
 
   const results: Record<string, LegResult> = {};
   const evidence: string[] = [];
-
-  say(`building Shift Manager's pages`);
-  const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
   const serve = (label: string, config: string, labEnv: Record<string, string>) =>
-    startShiftManager({
+    serveLab({
       scratch: SCRATCH,
       label,
       config,
-      pages,
       env: { ...labEnv, ...env },
-      root: join(checkout.root, "packages", "shift-manager"),
+      root: checkout.root,
       tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
       timeoutMs: 180_000,
     });
@@ -480,10 +463,10 @@ await runGoal(async () => {
         try {
           results[l] = graders[l]!(o, store);
         } catch (error) {
-          results[l] = { failures: [`${l}:grade — grading threw: ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+          results[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
         }
       }
-      evidence.push(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
+      evidence.push(`the goal-local Lab as ${o.people.alice.userId} and ${o.people.bob.userId}`);
     }
   }
 
@@ -493,7 +476,7 @@ await runGoal(async () => {
     if (!modelKeys.some((k) => (process.env[k] ?? "") !== "")) {
       results.e = { failures: [`blocked: no key here serves the Shift Coordinator's model, ${shiftCoordinatorModel}; none of ${modelKeys.join(", ")} is set`], notes: [] };
     } else {
-      const profile = join(checkout.root, "packages", "shift-manager", "teams", "devteam");
+      const profile = devteamDir(checkout.root);
       const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }>; LAB_ORG_ID?: string };
       const owner = host.LAB_USERS?.owner;
       if (owner === undefined || host.LAB_ORG_ID === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner or LAB_ORG_ID");
@@ -516,7 +499,7 @@ await runGoal(async () => {
           say(`leg e attempt ${attempt}: hired ${show(observed.hired.map((h) => h.output ?? h.error ?? h.status))}; added ${show(observed.added.map((h) => h.status))}; the turn ${observed.turn.status}`);
           graded = gradeE(observed, store, alice.userId, host.LAB_ORG_ID);
         } catch (error) {
-          graded = { failures: [`e:setup — ${error instanceof Error ? error.message : String(error)}`], notes: [] };
+          graded = { failures: [`e:setup — ${errorText(error)}`], notes: [] };
         } finally {
           await served.stop();
         }

@@ -42,7 +42,7 @@ per request, not stamped.
 |---|---|
 | **Instead of** | Keep a count on the top task's row, written on each filing · or keep a chain record, moved into the top's session |
 | **Because** | Depth and the top's id are fixed at filing, so they are D1's kind of value: the parent's depth plus one, and the parent's top. Breadth is then the number of rows whose top is this one, which a declared `top` index ([FIX-2532](https://linear.app/fixpoint-labs/issue/FIX-2532)) answers through FIX-2945's read across sessions, stopping at the limit plus one. A kept count is a second record of that number: every filing writes the top's row, pieces filing at once contend on it and retry, and a filing that fails after counting leaves it wrong. Today's chain record carries reservations and a lease (`chain.ts`, 229 lines) for exactly that |
-| **Locks in** | A filing reads at most the limit plus one index entries, in one query, and writes nothing but its own row. Pieces filing at the same moment can each see room, so the limit can be passed by the number filing together; it is a guard against runaway splitting, not an exact quota. Nothing to clean up: the count is the rows. Rows written before the upgrade get their top's id from FIX-2946's mover |
+| **Locks in** | A filing reads at most the limit plus one index entries, in one query, and writes nothing but its own row. Pieces filing at the same moment can each see room, so the limit can be passed by the number filing together; it is a guard against runaway splitting, not an exact quota. Nothing to clean up: the count is the rows. Rows written before the upgrade are reset, not given a top (no mover, [FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)) |
 
 ![D2: depth and top on each row with breadth an indexed count, chosen, beside a count kept on the top's row. Decides it: whether filing writes a shared record. Price: pieces filing at once can pass the limit by their number. Locks in a bounded indexed count per filing; flips if an app needs the limit exact under concurrent filing](figures/d2-chain-on-rows.svg)
 
@@ -60,7 +60,8 @@ the count is kept on the top's row with a versioned write, and filings contend o
 - **Message hops keep their own count** (`messages/hop.ts`'s hop and chain id): those are about an
   exchange, not a session's parentage. Only the carried filing values go.
 - **Old sessions keep working.** Their stamped state is ignored; their tasks' rows carry the
-  project, and the mover gives rows written before the upgrade their depth and top (BP-030).
+  project. Rows written before the upgrade are reset, not given a depth and top (no mover,
+  [FIX-2946 D2](../FIX-2946/DECISIONS.md#d2)).
 - **FIX-1090, FIX-1108 close** as obsolete; FIX-1132 keeps its `testFlow` half on its own route.
 
 ## Considered and dropped

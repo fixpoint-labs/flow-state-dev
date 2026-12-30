@@ -3,7 +3,7 @@
 Sources cited: the exported surface and doc comments in `packages/tools/src/crawl/`, the shared
 helpers it calls in `packages/tools/src/_internal/`, its tests in `packages/tools/test/crawl/`, the
 existing user docs (`apps/docs/docs/tools/crawl.md`, `apps/docs/docs/tools/overview.md`,
-`packages/tools/README.md`), and one example (`apps/kitchen-sink/flows/chat-agent/shared/capabilities/features.ts`).
+`packages/tools/README.md`), and one example (`apps/kitchen-sink/flows/chat-agent/shared/mixins/features.ts`).
 Paths are relative to the repo root; `C/` abbreviates `packages/tools/src/crawl/`, `T/` abbreviates
 `packages/tools/test/crawl/`, `I/` abbreviates `packages/tools/src/_internal/`. No spec is cited.
 
@@ -26,7 +26,7 @@ or `process.env`).
 - F3. Reachable as `tools.crawl(...)` and `crawl` from `@flow-state-dev/tools`, and as `crawl` from
   the subpath `@flow-state-dev/tools/crawl`. `packages/tools/src/index.ts:6,26`;
   `packages/tools/package.json` (`./crawl` export); example import
-  `apps/kitchen-sink/flows/chat-agent/shared/capabilities/features.ts:23`. `tools.crawl()` and
+  `apps/kitchen-sink/flows/chat-agent/shared/mixins/features.ts:23`. `tools.crawl()` and
   `crawl()` return the same kind of block. `T/crawl.test.ts:81-86`.
 - F4. `crawl(config: CrawlConfig = {})`, so a call with no argument is valid.
   `C/index.ts:91`. Example: `const crawlTool = crawl();` `features.ts:47`.
@@ -228,7 +228,7 @@ or `process.env`).
 
 ## The one example the page can use
 
-- F44. The only in-repo use is `apps/kitchen-sink/flows/chat-agent/shared/capabilities/features.ts`:
+- F44. The only in-repo use is `apps/kitchen-sink/flows/chat-agent/shared/mixins/features.ts`:
   `crawl()` with no config is built at module level (line 47), added to a skills catalog (line 70),
   and pushed into a tools list when a per-request feature flag is on (line 187). It shows no pattern
   config. Existing docs show a generator with `tools: [tools.crawl()]` and

@@ -1,0 +1,100 @@
+<svg viewBox="0 0 940 276" role="img" aria-label="Who owns what: five rules by three issues. FIX-3227 owns ER-1, no plugin module evaluated before Apply; ER-2, one way in; ER-3, a failed start's writes are undone; ER-4, only the operator, by Apply; and ER-8, one view to approve with one Apply. FIX-3161 uses all five. The closure, FIX-3243, checks ER-1, ER-3 and ER-4. ER-5 to ER-7 moved to the child specs. Every rule has exactly one owner."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="276"/>
+  <g id="header">
+    <text class="t-h c-lost" x="470" y="40" text-anchor="middle">FIX-3227</text>
+    <text class="t-s" x="470" y="58" text-anchor="middle">install, export</text>
+    <text class="t-h c-lost" x="640" y="40" text-anchor="middle">FIX-3161</text>
+    <text class="t-s" x="640" y="58" text-anchor="middle">Plugin Builder</text>
+    <text class="t-h c-lost" x="810" y="40" text-anchor="middle">FIX-3243</text>
+    <text class="t-s" x="810" y="58" text-anchor="middle">closure</text>
+  </g>
+  <g id="er-1">
+    <text class="t-tag c-mute" x="16" y="97">ER-1</text>
+    <text class="t-b" x="62" y="97">nothing evaluated before Apply</text>
+    <rect class="own" x="410" y="80" width="120" height="26" rx="4"/>
+    <text class="t-tag c-code" x="470" y="97" text-anchor="middle">OWNS</text>
+    <rect class="use" x="580" y="80" width="120" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="640" y="97" text-anchor="middle">USES</text>
+    <rect class="cell" x="750" y="80" width="120" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="810" y="97" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-2">
+    <text class="t-tag c-mute" x="16" y="133">ER-2</text>
+    <text class="t-b" x="62" y="133">one way in</text>
+    <rect class="own" x="410" y="116" width="120" height="26" rx="4"/>
+    <text class="t-tag c-code" x="470" y="133" text-anchor="middle">OWNS</text>
+    <rect class="use" x="580" y="116" width="120" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="640" y="133" text-anchor="middle">USES</text>
+  </g>
+  <g id="er-3">
+    <text class="t-tag c-mute" x="16" y="169">ER-3</text>
+    <text class="t-b" x="62" y="169">a failed start's writes are undone</text>
+    <rect class="own" x="410" y="152" width="120" height="26" rx="4"/>
+    <text class="t-tag c-code" x="470" y="169" text-anchor="middle">OWNS</text>
+    <rect class="use" x="580" y="152" width="120" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="640" y="169" text-anchor="middle">USES</text>
+    <rect class="cell" x="750" y="152" width="120" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="810" y="169" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-4">
+    <text class="t-tag c-mute" x="16" y="205">ER-4</text>
+    <text class="t-b" x="62" y="205">only the operator, by Apply</text>
+    <rect class="own" x="410" y="188" width="120" height="26" rx="4"/>
+    <text class="t-tag c-code" x="470" y="205" text-anchor="middle">OWNS</text>
+    <rect class="use" x="580" y="188" width="120" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="640" y="205" text-anchor="middle">USES</text>
+    <rect class="cell" x="750" y="188" width="120" height="26" rx="4"/>
+    <text class="t-tag c-mute" x="810" y="205" text-anchor="middle">CHECKS</text>
+  </g>
+  <g id="er-8">
+    <text class="t-tag c-mute" x="16" y="241">ER-8</text>
+    <text class="t-b" x="62" y="241">one view to approve, one Apply</text>
+    <rect class="own" x="410" y="224" width="120" height="26" rx="4"/>
+    <text class="t-tag c-code" x="470" y="241" text-anchor="middle">OWNS</text>
+    <rect class="use" x="580" y="224" width="120" height="26" rx="4"/>
+    <text class="t-tag c-acc" x="640" y="241" text-anchor="middle">USES</text>
+  </g>
+</svg>

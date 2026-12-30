@@ -21,7 +21,6 @@ import {
   matchesMembership,
   mergeItemsById,
   withHeldItems,
-  withRequestSourceDefault,
   withStoredAbortRequested
 } from "../shared";
 import { matchesOrgFilter, matchesTenantFilter, resolveRequestIncarnation } from "../scope-keys";
@@ -268,9 +267,7 @@ export class FilesystemRequestStore implements RequestStore {
       this.hasAbortMarker(id)
     ]);
     if (record === undefined) return undefined;
-    return withRequestSourceDefault(
-      withStoredAbortRequested(record, marked ? true : undefined)
-    );
+    return withStoredAbortRequested(record, marked ? true : undefined);
   }
 
   /**
@@ -522,8 +519,7 @@ export class FilesystemRequestStore implements RequestStore {
 
   async list(options?: RequestListOptions): Promise<RequestRecord[]> {
     const records = await this.store.list(options);
-    const overlaid = await this.overlayAbortMarkers(records);
-    return overlaid.map((record) => withRequestSourceDefault(record));
+    return this.overlayAbortMarkers(records);
   }
 
   persistItems(requestId: string, items: RuntimeItem[]): void {

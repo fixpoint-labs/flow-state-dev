@@ -1,65 +1,59 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { DevtoolItem as OutputItem } from "../lib/item-types";
-import type { StateSnapshot, TraceNode } from "../lib/trace-tree";
+import type { TraceNode } from "../lib/trace-tree";
 
-/**
- * Selection is either an inline stream item (message, error, etc.) or a
- * block node whose detail panel composes all observability data attached
- * to that block (debug payload, state snapshots, output).
- */
-export type Selection =
-  | { kind: "item"; id: string; item: OutputItem; stateSnapshots: StateSnapshot[] | null }
+type Selection =
+  | { kind: "item"; id: string; item: OutputItem }
   | { kind: "block"; id: string; node: TraceNode };
 
 type SelectionState = {
-  selection: Selection | null;
-
-  /** Convenience accessors — kept so existing item-selection consumers don't
-   *  all have to branch on `selection.kind`. */
   selectedItemId: string | null;
-  selectedItem: OutputItem | null;
-  selectedStateSnapshots: StateSnapshot[] | null;
   selectedBlockNode: TraceNode | null;
 
-  selectItem: (itemId: string, item: OutputItem, stateSnapshots?: StateSnapshot[]) => void;
+  selectItem: (itemId: string, item: OutputItem) => void;
   selectBlock: (node: TraceNode) => void;
   clearSelection: () => void;
 };
 
 const SelectionContext = createContext<SelectionState | null>(null);
 
-export function SelectionProvider({ children }: { children: ReactNode }) {
+type SelectionProviderProps = {
+  children: ReactNode;
+  /**
+   * Item and block inspection lives inline on the Trace tab. Call when
+   * selection is made from another surface (Stream rows, ref badges) so the
+   * panel can switch to Trace and show the detail there.
+   */
+  onSelectOutsideTrace?: () => void;
+};
+
+export function SelectionProvider({ children, onSelectOutsideTrace }: SelectionProviderProps) {
   const [selection, setSelection] = useState<Selection | null>(null);
 
-  const selectItem = useCallback((itemId: string, item: OutputItem, stateSnapshots?: StateSnapshot[]) => {
-    setSelection({
-      kind: "item",
-      id: itemId,
-      item,
-      stateSnapshots: stateSnapshots ?? null,
-    });
-  }, []);
+  const selectItem = useCallback(
+    (itemId: string, item: OutputItem) => {
+      onSelectOutsideTrace?.();
+      setSelection({ kind: "item", id: itemId, item });
+    },
+    [onSelectOutsideTrace],
+  );
 
-  const selectBlock = useCallback((node: TraceNode) => {
-    setSelection({ kind: "block", id: node.id, node });
-  }, []);
+  const selectBlock = useCallback(
+    (node: TraceNode) => {
+      onSelectOutsideTrace?.();
+      setSelection({ kind: "block", id: node.id, node });
+    },
+    [onSelectOutsideTrace],
+  );
 
   const clearSelection = useCallback(() => {
     setSelection(null);
   }, []);
 
   const value = useMemo<SelectionState>(() => {
-    const isItem = selection?.kind === "item";
     const isBlock = selection?.kind === "block";
     return {
-      selection,
       selectedItemId: selection?.id ?? null,
-      selectedItem: isItem ? selection.item : null,
-      selectedStateSnapshots: isItem
-        ? selection.stateSnapshots
-        : isBlock
-          ? selection.node.stateSnapshots ?? null
-          : null,
       selectedBlockNode: isBlock ? selection.node : null,
       selectItem,
       selectBlock,
@@ -67,11 +61,7 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
     };
   }, [selection, selectItem, selectBlock, clearSelection]);
 
-  return (
-    <SelectionContext.Provider value={value}>
-      {children}
-    </SelectionContext.Provider>
-  );
+  return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 }
 
 export function useSelection(): SelectionState {

@@ -16,8 +16,7 @@ form builds on:
 type ActionCore<TBlock extends BlockDefinition = BlockDefinition> = {
   block: TBlock;                 // the executable unit
   inputSchema?: TBlock["inputSchema"];
-  onCompleted?: BlockDefinition;
-  onErrored?: BlockDefinition;
+  hooks?: { actionErrored?: BlockDefinition[] };
   userMessage?: (input) => string | { text: string; metadata?: Record<string, unknown> };
   tokenBudget?: { maxTotalTokens: number; warnAt?: number; onExceeded?: ... };
   durable?: boolean;
@@ -69,20 +68,21 @@ the same block reference. The `action` recorded on the dispatched request is
 the handler block's `name`, for provenance only — it is never used to resolve
 the handler.
 
-## The resolution seam: `resolveActionCore`
+## The resolution seam: the engine's `resolveEntry`
 
-`resolveActionCore(flow, actionName, source, metadata)` (in
-`@flow-state-dev/engine`, `execution/resolve-action-core.ts`) is the single
+`resolveEntry(flow, actionName, source, metadata)` (in
+`@flow-state-dev/engine`, `execution/resolve-entry.ts`) is the single
 function that finds the core to run:
 
 ```ts
-function resolveActionCore(flow, actionName, source, metadata): ActionCore | undefined {
+function resolveEntry<TEntry>(flow, actionName, source, metadata): TEntry | undefined {
   const type = dispatchTypeOf(source);                         // public | webhook | schedule | task | internal
-  return resolveEntry(flow, type, actionName, metadata);       // ONE map, no fallback
+  if (type === undefined) return undefined;
+  return resolveTypedEntry(flow, type, actionName, metadata);  // core's resolveEntry: ONE map, no fallback
 }
 ```
 
-`resolveEntry` reads exactly one map for the dispatch's type: `flow.actions`
+Core's `resolveEntry` reads exactly one map for the dispatch's type: `flow.actions`
 by name for `public`; `flow.webhooks[md.webhook.provider].on[md.webhook.eventType]`
 and `flow.schedules.static[md.schedule.scheduleId]`
 by their **namespaced** metadata coordinate for the event forms;
@@ -133,7 +133,7 @@ refused by name, and both maps are definition-only like the transport maps.
 reads exactly one map — `flow.actions` for `public`, `flow.internal.actions`
 for `internal`, `flow.task.actions` for `task`, and the transport maps by their
 coordinate for `webhook` / `schedule` — and returns `undefined` when
-the name is not there. `resolveActionCore` delegates to `resolveEntry` for
+the name is not there. The engine's `resolveEntry` delegates to it for
 every source, so the event branches no longer fall through to `flow.actions`
 when their coordinate misses: an absent binding is a refusal, not a pivot into
 a caller-addressed handler. `dispatchTypeOf(source)`
@@ -205,10 +205,11 @@ recreated in between (the incarnation guard), deleting the request row rather
 than running a stale envelope against a new incarnation.
 
 The dispatched request carries `source: "internal"` or `"task"` and a
-server-assembled stamp, `metadata.dispatch = { type, target, from: { block,
-sessionId }, key?, recipientLineageId?, ...provenance }`, read back through
-`readDispatchStamp`, which is gated on those two sources exactly as the event
-coordinates are gated on theirs. Neither source is re-enterable from a public
+server-assembled stamp, `metadata.dispatch = { type, action, from: { block,
+sessionId, lineageId }, key?, recipientLineageId?, ...provenance }`, read back
+through `readDispatchStamp`, which is gated on those two sources exactly as the
+event coordinates are gated on theirs, and reads a stamp in any other shape as
+none. Neither source is re-enterable from a public
 route: `isPublicReentryAllowed` is an allow-list (`http` / `mcp` /
 `scheduled`) that retry, continue and resume all route through; it never
 admits `task` or `internal`, and `assertPublicReentrySources` refuses a host
@@ -218,7 +219,9 @@ caller-addressed caller-chosen input. A deployment adds its **own**
 transports' sources with the `publicReentrySources` host option, since
 `InboundTransportAdapter.source` is an open string; it cannot add `webhook`,
 `task` or `internal`, because the reason each is excluded is a property of the
-framework rather than of the deployment.
+framework rather than of the deployment. A stored request with no source is
+refused too: the stores hand it back as written, and nothing says which
+transport it came through.
 
 A screen never copies this list to decide where to offer Retry. Each
 `SessionTurn` that `ctx.sessions.turns` reads carries `retryable`, set by the

@@ -1,4 +1,3 @@
-// FIX-1005.
 /**
  * The per-worker seam a *composed* worker reaches its lease-renewal driver
  * through.
@@ -17,7 +16,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { LeaseRenewalDriver } from "./lease-renewal";
 
-// FIX-1005.
 /**
  * The running driver for the claim whose async chain this call is in
  * — the seam a *composed* worker reaches it through.

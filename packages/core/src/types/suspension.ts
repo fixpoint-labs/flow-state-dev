@@ -45,7 +45,6 @@ export interface SuspensionRecord {
   suspensionId: string;
   requestId: string;
   flowKind: string;
-  // BP-030.
   /**
    * The flow instance that owns the suspended run — the address a resume must
    * re-enter it through. Two copies of one kind suspend independently, so the
@@ -68,11 +67,9 @@ export interface SuspensionRecord {
    * reason.
    */
   kind?: SuspendForUserKind;
-  // BP-030.
   /**
    * The suspension's short heading; `message` is then its body. Absent when the
-   * suspension gave none, including every record persisted before it existed:
-   * a reader falls back to `message`.
+   * suspension gave none: a reader falls back to `message`.
    */
   title?: string;
   message: string;
@@ -88,11 +85,11 @@ export interface SuspensionRecord {
   /**
    * The resolution actions this suspension permits. The resume route rejects an
    * inbound action outside this set (409), and renderers read it to decide which
-   * controls to show (e.g. a Skip button appears iff `"skip"` is present). When
-   * absent — including on records persisted before this field existed — the
-   * suspension is treated as binary `["approve", "reject"]` for back-compat.
+   * controls to show (e.g. a Skip button appears iff `"skip"` is present). A
+   * record stored without it, by an older version, is refused, never read as
+   * approve/reject.
    */
-  allow?: ResumeAction[];
+  allow: ResumeAction[];
 
   status: SuspensionStatus;
 

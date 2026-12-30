@@ -8,7 +8,7 @@ Add a PTY-backed resolver so `claude --remote` cloud dispatch actually works.
 
 New exports from `@flow-state-dev/claude-code/cli`:
 
-- `resolvePtyClaudeCli` — a `ResolveClaudeCli` that runs PATH `claude` under `script(1)` (a pseudo-terminal). Pass it as `resolveClaudeCli` to `claudeRemoteDispatch` / `createClaudeCliCapability`.
+- `resolvePtyClaudeCli` — a `ResolveClaudeCli` that runs PATH `claude` under `script(1)` (a pseudo-terminal). Pass it as `resolveClaudeCli` to `claudeRemoteDispatch` / `createClaudeCliMixin`.
 - `scriptPtyClaudeCliExec` — the underlying `ClaudeCliExec`, if you want to build your own resolver around it.
 - `stripAnsi` — the helper used to clean PTY output before banner parsing.
 

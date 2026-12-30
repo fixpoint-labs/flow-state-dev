@@ -90,7 +90,7 @@ export function createMockContext(overrides?: MockContextOverrides): BlockContex
     getBlockOutput: () => undefined,
     getBlockResult: () => ({ status: "not_started" as const }),
     wasRescued: () => false,
-    cap: {} as any,
+    fns: {} as any,
     // The narrowed flow view every production context carries (FIX-1331). A
     // frozen empty bag, so a block that reads `ctx.flow.config` here sees what
     // an unconfigured flow gives it rather than `undefined`.

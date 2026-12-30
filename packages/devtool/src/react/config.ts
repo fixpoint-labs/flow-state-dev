@@ -73,7 +73,7 @@ export function readBearerToken(): string | undefined {
 
 /**
  * The path prefix the page is served under, from its `<base href>`: `""` at the
- * root of its origin, `"/teammates"` when a proxy serves it at `/teammates/`.
+ * root of its origin, `"/workstation"` when a proxy serves it at `/workstation/`.
  * Prefix the API's `baseUrl` and the page's own addresses with it. `""` with no
  * `window` or no `<base>` element.
  */
@@ -130,29 +130,6 @@ export function writeSessionHint(scope: SessionHintScope, sessionId: string | nu
   }
 }
 
-/**
- * A hint written by an earlier panel, which keyed on the flow kind alone.
- *
- * Offered ONLY for a singleton, whose id and kind are the same string and which
- * therefore has exactly one possible owner. A collection member must never read
- * one: its kind names a family, so the saved session could belong to any peer,
- * and handing it over is exactly the "guess a copy" this design refuses.
- *
- * Like any hint it is revalidated before installation and dropped when that
- * fails. Nothing here migrates a key — it just stops offering one it has proven
- * useless.
- */
-export function readLegacySingletonSessionHint(kind: string): string | null {
-  if (!hasWindow()) return null;
-  return window.localStorage.getItem(ACTIVE_SESSION_PREFIX + kind) || null;
-}
-
-/** Forget a legacy kind-keyed hint that failed revalidation. */
-export function clearLegacySingletonSessionHint(kind: string): void {
-  if (!hasWindow()) return;
-  window.localStorage.removeItem(ACTIVE_SESSION_PREFIX + kind);
-}
-
 /** Last action dispatched against this exact instance id. */
 export function readLastAction(flowId: string): string | null {
   if (!hasWindow()) return null;
@@ -170,8 +147,8 @@ export function readDebugMode(): boolean {
 }
 
 export function readTraceItemsVisible(): boolean {
-  // Default off — the block-level detail sidebar is the primary surface for
-  // trace data. Users can flip this on to show raw trace item rows.
+  // Default off — inline block detail on the Trace tab is the primary surface.
+  // Users can flip this on to show raw trace item rows.
   if (!hasWindow()) return false;
   return window.localStorage.getItem(TRACE_ITEMS_VISIBLE_KEY) === "true";
 }
@@ -187,7 +164,7 @@ export const SESSION_ADDRESS_PARAM = "session";
 /**
  * The session id the page's address names (`?session=<id>`), or `undefined`.
  * The standalone shell hands it to `DevToolPanel`'s `openSessionId`, so a link
- * such as Shift Manager's *Open trace* opens that run without a paste.
+ * to a run opens it without a paste.
  */
 export function readSessionAddress(): string | undefined {
   if (!hasWindow()) return undefined;

@@ -23,7 +23,7 @@
  * in for them.
  */
 import { describe, expect, it } from "vitest";
-import { defineResourceCollection, handler, sequencer } from "@flow-state-dev/core";
+import { handler, sequencer } from "@flow-state-dev/core";
 import type { JsonObject } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { testBlock } from "@flow-state-dev/testing";
@@ -143,12 +143,12 @@ function buildScenario() {
   const actor = handler({
     name: `${boardName}-actor`,
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
       // Let the worker run its first (empty) claim and park in the wait, so
       // what follows lands after it took its view of the task set.
       await delay(IDLE_POLL_MS * 20);
-      const tasks: TaskCollectionRef = await ctx.cap[boardName].tasks();
+      const tasks: TaskCollectionRef = await ctx.fns[boardName].tasks();
 
       await tasks.createTask({ id: "parked", goal: "parked", input: { topic: "p" } });
       const claimed = await tasks.claim("external-actor", {
@@ -232,13 +232,11 @@ describe("taskBoard - durable collection resolutions inside one request", () => 
     // declared the usual way can never evict. Where it can happen, eviction
     // removes the instance through the same per-key delete an explicit
     // `delete()` uses, so one reconciliation covers both.
-    const evicting = defineResourceCollection({
-      scope: "session",
-      pattern: "evicting/**",
-      stateSchema: z.record(z.unknown()),
-      maxInstances: 2,
-      eviction: "oldest",
-    });
+    // A task ledger, with the eviction policy no declaration exposes laid over it.
+    const evicting = {
+      ...defineTaskCollection({ id: "evicting", scope: "session", maxInstances: 2 }),
+      eviction: "oldest" as const,
+    };
 
     const probe = handler({
       name: "evicting-probe",
@@ -310,9 +308,9 @@ describe("taskBoard - durable collection resolutions inside one request", () => 
       name: "two-resolutions-probe",
       inputSchema: z.unknown(),
       outputSchema: z.object({ viaA: z.number(), viaB: z.number() }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        const acc = ctx.cap["two-resolutions-board"];
+        const acc = ctx.fns["two-resolutions-board"];
         // Both refs resolve before the add — the shape of a parked worker.
         const refA: TaskCollectionRef = await acc.tasks();
         const refB: TaskCollectionRef = await acc.tasks();

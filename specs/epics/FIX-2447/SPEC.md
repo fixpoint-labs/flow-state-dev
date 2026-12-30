@@ -185,7 +185,7 @@ blocks the closure in Linear.
 | A shared jump button (FIX-2456) | The registry's `ConversationScrollButton`; Shift Manager's `JumpToLatestButton` | Extends the registry's button onto `useJumpToLatest`; the copies go |
 | Legs a to c and the closure manifest (FIX-2564) | `scripts/packed-install/run.mjs`, its `runChecks`/`CHECKS` and `--control=<name>` form | Extends them; the manifest is one file beside it, deleted at the wrap |
 | Stores shorthand (FIX-2452); harness parity (FIX-2458); `testFlow` durability (FIX-2460); one method table (FIX-2462, built by FIX-2459) | `StoreAdapter` and `warnOnceDev`; `isAbortLike`, harness readiness and codex's `assertTestedSdkVersion`; checkpoint durability, the engine's answer path and FIX-2455's status read; the `apply*` helpers and FIX-2056's task primitive | Each extends the named piece |
-| Entry names refused at hire (FIX-2463) | Capabilities; the `board.entries()` and `markRolePiece` bundles | Extends the hire's role table; no flow-part primitive, since the trigger fired ([ER-6](DECISIONS.md#who-owns-what)) |
+| Entry names refused at hire (FIX-2463) | Mixins; the `board.entries()` and `markRolePiece` bundles | Extends the hire's role table; no flow-part primitive, since the trigger fired ([ER-6](DECISIONS.md#who-owns-what)) |
 
 | The debt | |
 |---|---|

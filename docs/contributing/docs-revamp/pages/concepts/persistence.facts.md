@@ -201,7 +201,7 @@ Q4's answer: no flow code changes. A flow never names a store; the app's `create
 - Every adapter implements the same `StoreRegistry`; the engine ships conformance suites a custom store runs: request, scope, resource, lease, wake, trace, retention, session-stream, parked-gate. `eng/src/stores/testing/` (files: `request-store-conformance.ts`, `scope-store-conformance.ts`, `resource-store-conformance.ts`, `lease-store-conformance.ts`, `wake-store-conformance.ts`, ...); `pe:285` (`createWakeStoreConformanceTests` from `@flow-state-dev/engine/testing`). [ref: reference/stores]
 - A store you pass as a `StoreRegistry` yourself must set `bus` to use your own; the engine wraps request and session stores so every write publishes. `pe:342`. [ref]
 - Moving existing data between stores is not covered by the framework as a call; B-31 owns it. Only the operator procedures for attributing owners and organizations are documented, `pe:141-254`. [ref: B-31]
-- The Postgres adapter and the SQLite adapter add nullable columns on open, with an index, and never backfill: `flow_id`, `tenant_id`, `org_id`. `pe:141`, `pe:267`. Upgrading an existing database needs no manual step for `tenant_id`. [ref]
+- The Postgres adapter and the SQLite adapter do not migrate a database created by an older version. On open they refuse one whose table lacks a column the current schema declares, naming the table and column (`active_requests has no queued_at column`); the fix is a fresh database. `store-sqlite/src/schema.ts`, `store-postgres/src/schema.ts` (`refuseOlderSchema`). [ref]
 
 ## 7. What it gets you (each point something observable)
 

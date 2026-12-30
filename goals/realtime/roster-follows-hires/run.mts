@@ -1,20 +1,17 @@
 /**
  * realtime › the roster follows hires (FIX-2412).
  *
- * One `serve()` host on a bound port with Kitchen Sink's workforce tree, on
+ * One `serve()` host on a bound port with Testbed's workforce tree, on
  * the crossing double (`goals/lib/crossing-bus.mts`), and each app's own
  * roster view, with real clients (Node's `fetch` and `WebSocket`):
  *
- *   - Kitchen Sink's `TeamPanel`, rendered by react-dom over a happy-dom
+ *   - Testbed's `TeamPanel`, rendered by react-dom over a happy-dom
  *     document, read off the rows it draws;
- *   - Shift Manager's `useRoster`, under its real `LabProvider`, read off what
- *     the hook hands back;
- *   - the Teammates lab's roster watch (workforce's `watchRoster`, through
+ *   - the Workstation lab's roster watch (workforce's `watchRoster`, through
  *     `useWorkforce` under its `AppProvider`), read off the rows it reports.
  *
  * Each view has its own credential, so its reads are counted at its own
- * fetcher (Shift Manager's `connect` uses the global `fetch`, so its reads are
- * told apart by its token). A roster read is counted where it calls the roster
+ * fetcher, told apart by its token. A roster read is counted where it calls the roster
  * flow's view, which every view watches the roster through (FIX-2623). Alice's
  * other tab is a separate client, which writes as an app does: through the
  * workforce client, on the roster flow the workers collection's `runBy`
@@ -28,7 +25,7 @@
  *        changes and never show her workers.
  *   c  — the same views on a host with no push (`serve({ push: false })`):
  *        a hire shows within the fallback pace (3 s) + 1 s.
- *   d  — Kitchen Sink's rail, on the tree with a second coordinator
+ *   d  — Testbed's rail, on the tree with a second coordinator
  *        `WORKER.md`: it lists exactly the two coordinators.
  *
  * `a:within-1s` covers the Workers panel, not the rail: the rail reads the
@@ -39,12 +36,15 @@
  *   GOAL_CONTROL=read-once  the watch reads at start and ignores notices and the timer: a and c must FAIL.
  *   GOAL_CONTROL=hand-list  the rail lists `support.help` by hand: d must FAIL.
  *   GOAL_CONTROL=timer      the watch keeps a timer of its own with the socket up: a:quiet and b's reads must FAIL.
+ *
+ * Built on the goal DSL as one `.it`: the legs run in turn on shared hosts, and
+ * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
+ * its own. `--list` prints the controls.
  */
-import { spawnSync } from "node:child_process";
+import "../../lib/react-global.mts";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
-import * as React from "react";
 import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FlowInstance } from "@flow-state-dev/core/types";
@@ -55,18 +55,16 @@ import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { COORDINATOR_FLOW } from "@flow-state-dev/workforce";
 import { createWorkforceClient, ROSTER_FLOW, rosterView, type RosterEntry, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { crossingBus } from "../../lib/crossing-bus.mts";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, installWorkers, kitFlows, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
-import { kitchenSinkWorkforce, workforceRoot } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
-import { TeamPanel } from "../../../apps/kitchen-sink/components/team-panel.tsx";
-import { railSessions } from "../../../apps/kitchen-sink/lib/rail-sessions.ts";
-import { ROUTE_MODEL } from "../../../apps/kitchen-sink/lib/models.ts";
-import * as generated from "../../../apps/kitchen-sink/workforce/workforce.gen.ts";
-import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
-import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
-import { AppProvider as TeammatesProvider } from "../../../labs/teammates/src/app/index.ts";
-import { useWorkforce } from "../../../labs/teammates/src/lib/roster.ts";
+import { RUN_STAMP, goalTmpDir, installWorkers, kitFlows, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
+import { testbedFolders, testbedWorkforce, workforceRoot } from "../../../apps/testbed/lib/workforce-kit.ts";
+import { TeamPanel } from "../../../apps/testbed/components/team-panel.tsx";
+import { railSessions } from "../../../apps/testbed/lib/rail-sessions.ts";
+import { ROUTE_MODEL } from "../../../apps/testbed/lib/models.ts";
+import * as generated from "../../../apps/testbed/workforce/workforce.gen.ts";
+import { AppProvider as WorkstationProvider } from "../../../packages/workstation/src/app/index.ts";
+import { useWorkforce } from "../../../packages/workstation/src/lib/roster.ts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-roster-follows");
 const BOUND_MS = 1_000;
 const FALLBACK_MS = 3_000;
@@ -98,28 +96,19 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // The rail's coordinators kept by hand, as `SHELL_COORDINATORS` was.
   "hand-list": [
     {
-      module: "apps/kitchen-sink/lib/rail-sessions.ts",
+      module: "apps/testbed/lib/rail-sessions.ts",
       from: String.raw`\(await workforce\.roster\(\)\)\.filter\(\(worker\) => isCoordinatorFlow\(worker\.flow\)\)`,
       to: `[{ id: "support.help" }]`,
     },
   ],
 };
 
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) },
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
+/** The assertions each control must redden, and the co-failures it may also turn red. */
+const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
+  "read-once": { mustFail: ["a:within-1s", "c:no-push"] },
+  "hand-list": { mustFail: ["d:rail"] },
+  "timer": { mustFail: ["a:quiet", "b:other-user"] }
+};
 
 // ---------------------------------------------------------------------------
 // A DOM for react-dom, and nothing else: fetch and WebSocket stay Node's own
@@ -127,16 +116,14 @@ if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefine
 
 const happy = new Window();
 // tsx compiles the apps' `.tsx` files with the classic JSX transform, which calls the global `React`.
-Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false, React });
+Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false });
 
 /** Each credential's user. A view's token is its own, so its reads are its own. */
 const TOKENS: Record<string, string> = {
   "tok-alice-ks": "alice",
-  "tok-alice-sm": "alice",
   "tok-alice-tm": "alice",
   "tok-alice-tab": "alice",
   "tok-bob-ks": "bob",
-  "tok-bob-sm": "bob",
   "tok-bob-tm": "bob",
 };
 
@@ -164,7 +151,7 @@ globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
 type Host = { handle: ServeHandle; base: string; stores: StoreRegistry; roster: FlowInstance };
 
 async function host(push: boolean): Promise<Host> {
-  const copies = await kitFlows([kitchenSinkWorkforce()]);
+  const copies = await kitFlows([testbedWorkforce()], undefined, testbedFolders());
   const registry = createFlowRegistry();
   for (const copy of copies) registry.register(copy);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: crossingBus() };
@@ -201,12 +188,11 @@ function clientOf(on: Host, token: string): Client {
 
 type Shown = ReadonlyMap<string, string | null>;
 type Seen = Array<{ at: number; value: Shown }>;
-type Views = { ks: Seen; sm: Seen; tm: Seen; tokens: Record<"ks" | "sm" | "tm", string>; close: () => void };
+type Views = { ks: Seen; tm: Seen; tokens: Record<"ks" | "tm", string>; close: () => void };
 
 function mountViews(on: Host, user: "alice" | "bob"): Views {
-  const tokens = { ks: `tok-${user}-ks`, sm: `tok-${user}-sm`, tm: `tok-${user}-tm` };
+  const tokens = { ks: `tok-${user}-ks`, tm: `tok-${user}-tm` };
   const ks: Seen = [];
-  const sm: Seen = [];
   const tm: Seen = [];
   const record = (seen: Seen, value: Shown) => {
     const last = seen[seen.length - 1]?.value;
@@ -214,7 +200,7 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
     seen.push({ at: Date.now(), value });
   };
 
-  // Kitchen Sink: the Workers panel, read off its rows.
+  // Testbed: the Workers panel, read off its rows.
   const ksContainer = happy.document.createElement("div");
   const ksRoot: Root = createRoot(ksContainer as unknown as Element);
   ksRoot.render(createElement(TeamPanel, { workforce: createWorkforceClient(clientOf(on, tokens.ks)), onTalk: async () => {} }));
@@ -224,21 +210,7 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
     record(ks, new Map(rows.map((row) => [row.getAttribute("data-worker-id")!, row.querySelector("p")?.textContent ?? null])));
   }, 10);
 
-  // Shift Manager: the roster hook under its real provider, read off what it hands back.
-  function Probe() {
-    const read = useRoster();
-    const entries = read !== undefined && "entries" in read ? read.entries : undefined;
-    const key = JSON.stringify(entries ?? null);
-    useEffect(() => {
-      if (entries !== undefined) record(sm, new Map(entries.map((e: RosterEntry) => [e.id, e.description])));
-    }, [key]);
-    return null;
-  }
-  const smContainer = happy.document.createElement("div");
-  const smRoot: Root = createRoot(smContainer as unknown as Element);
-  smRoot.render(createElement(LabProvider, { connection: { userId: user, bearerToken: tokens.sm, baseUrl: on.base }, children: createElement(Probe) }));
-
-  // Teammates: the list's roster watch (workforce's, over the client under its provider), read off the rows it reports.
+  // Workstation: the list's roster watch (workforce's, over the client under its provider), read off the rows it reports.
   function TmProbe() {
     const workforce = useWorkforce();
     useEffect(() => workforce.watchRoster((rows: RosterEntry[]) => record(tm, new Map(rows.map((row) => [row.id, row.description || null])))), [workforce]);
@@ -247,12 +219,11 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
   const tmClient = clientOf(on, tokens.tm);
   const tmContainer = happy.document.createElement("div");
   const tmRoot: Root = createRoot(tmContainer as unknown as Element);
-  tmRoot.render(createElement(TeammatesProvider, { client: tmClient, children: createElement(TmProbe) }));
+  tmRoot.render(createElement(WorkstationProvider, { client: tmClient, children: createElement(TmProbe) }));
 
   let closed = false;
   return {
     ks,
-    sm,
     tm,
     tokens,
     close: () => {
@@ -260,7 +231,6 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
       closed = true;
       clearInterval(ksTimer);
       ksRoot.unmount();
-      smRoot.unmount();
       tmRoot.unmount();
     },
   };
@@ -364,11 +334,11 @@ async function act(on: Host, tab: Tab, write: (workforce: WorkforceClient) => Pr
 }
 
 /**
- * The tree with a second coordinator `WORKER.md`, installed through the workforce kit as Kitchen Sink
+ * The tree with a second coordinator `WORKER.md`, installed through the workforce kit as Testbed
  * installs its own: its generated module, and `agent` and `coordinator` on its tool catalog.
  */
 async function twoCoordinatorTree(): Promise<FlowInstance[]> {
-  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`);
+  const root = join(SCRATCH, `two-coordinators-${RUN_STAMP}`, "workforce");
   rmSync(root, { recursive: true, force: true });
   cpSync(join(workforceRoot, "teams"), join(root, "teams"), { recursive: true });
   mkdirSync(join(root, "teams/support/workers/desk"), { recursive: true });
@@ -384,7 +354,10 @@ async function twoCoordinatorTree(): Promise<FlowInstance[]> {
   return copies;
 }
 
-await runGoal(async (failures, tell) => {
+const declared = goal("realtime › the roster follows hires", { model: "n/a" });
+for (const [name, grade] of Object.entries(CONTROLS)) declared.control(name, { patches: PATCHES[name]!, ...grade });
+await declared.it("every view's roster follows hires and releases, and reads nothing idle", async (ctx) => {
+  const { fail, over } = ctx;
   const evidence: string[] = [];
   const hosts: Host[] = [];
   const closers: Array<() => void> = [];
@@ -401,8 +374,8 @@ await runGoal(async (failures, tell) => {
     // Past the first read and any tick before the socket's first crossing frame.
     await delay(1_500);
     await quiet([...aliceTokens, ...bobTokens], FALLBACK_MS + 500);
-    const ready = [alice.ks, alice.sm, alice.tm, bob.ks, bob.sm, bob.tm].every((seen) => seen.length > 0);
-    if (!ready) failures.push("setup: a view never showed its first roster");
+    const ready = [alice.ks, alice.tm, bob.ks, bob.tm].every((seen) => seen.length > 0);
+    if (!ready) fail("setup", "a view never showed its first roster");
     const bobFrom = new Map(bobTokens.map((token) => [token, readsOf(token).length]));
 
     const changes: Array<{ what: string; run: () => Promise<number>; shows: (value: Shown) => boolean }> = [
@@ -434,39 +407,39 @@ await runGoal(async (failures, tell) => {
     for (const change of changes) {
       const from = Date.now();
       const doneAt = await change.run();
-      for (const [name, seen] of [["Kitchen Sink panel", alice.ks], ["Shift Manager roster", alice.sm], ["Teammates list", alice.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", alice.ks], ["Workstation list", alice.tm]] as const) {
         const at = await firstAt(seen, change.shows, from, 3_000);
-        if (at === undefined) failures.push(`a:within-1s: ${name} never showed the ${change.what} within 3 s`);
+        if (at === undefined) fail("a:within-1s", `${name} never showed the ${change.what} within 3 s`);
         else {
           const ms = Math.max(0, at - doneAt);
           latencies.push(ms);
-          if (ms >= BOUND_MS) failures.push(`a:within-1s: ${name} showed the ${change.what} ${ms} ms after it completed (bound ${BOUND_MS})`);
+          if (ms >= BOUND_MS) fail("a:within-1s", `${name} showed the ${change.what} ${ms} ms after it completed (bound ${BOUND_MS})`);
         }
       }
     }
-    const graded = tell.over("a:within-1s · each view showing each change", latencies);
-    if (graded.length === changes.length * 3 && graded.every((ms) => ms < BOUND_MS)) {
-      evidence.push(`a: 3 views × ${changes.length} changes shown, slowest ${Math.max(...graded)} ms after the change completed`);
+    const graded = over("a:within-1s · each view showing each change", latencies);
+    if (graded.length === changes.length * 2 && graded.every((ms) => ms < BOUND_MS)) {
+      evidence.push(`a: 2 views × ${changes.length} changes shown, slowest ${Math.max(...graded)} ms after the change completed`);
     }
 
     await quiet(aliceTokens, 800);
     const idleFrom = new Map(aliceTokens.map((token) => [token, readsOf(token).length]));
     await delay(IDLE_MS);
     const idle = aliceTokens.map((token) => [token, readsOf(token).length - idleFrom.get(token)!] as const);
-    tell.over("a:quiet · roster reads per view over 10 s idle", idle);
+    over("a:quiet · roster reads per view over 10 s idle", idle);
     const busy = idle.filter(([, n]) => n > 0);
-    if (busy.length > 0) failures.push(`a:quiet: ${busy.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads over ${IDLE_MS / 1000} s idle`);
-    else evidence.push(`a: 0 roster reads over ${IDLE_MS / 1000} s idle in each of 3 views`);
+    if (busy.length > 0) fail("a:quiet", `${busy.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads over ${IDLE_MS / 1000} s idle`);
+    else evidence.push(`a: 0 roster reads over ${IDLE_MS / 1000} s idle in each of 2 views`);
 
     // b · bob's views, open through all of alice's changes.
     const bobReads = bobTokens.map((token) => [token, readsOf(token).length - bobFrom.get(token)!] as const);
-    tell.over("b:other-user · bob's views' roster reads during alice's changes", bobReads);
-    const bobShown = [bob.ks, bob.sm, bob.tm].flatMap((seen) => seen.map((entry) => entry.value));
-    tell.over("b:other-user · bob's shown rosters", bobShown);
+    over("b:other-user · bob's views' roster reads during alice's changes", bobReads);
+    const bobShown = [bob.ks, bob.tm].flatMap((seen) => seen.map((entry) => entry.value));
+    over("b:other-user · bob's shown rosters", bobShown);
     const leaked = bobShown.filter((value) => ["scribe", "general-mine", "drafter"].some((id) => value.has(id)));
-    if (bobReads.some(([, n]) => n > 0)) failures.push(`b:other-user: ${bobReads.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads during alice's changes`);
-    if (leaked.length > 0) failures.push(`b:other-user: bob's views showed alice's workers`);
-    if (bobReads.every(([, n]) => n === 0) && leaked.length === 0) evidence.push("b: bob's 3 views read 0 times and never showed alice's workers");
+    if (bobReads.some(([, n]) => n > 0)) fail("b:other-user", `${bobReads.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads during alice's changes`);
+    if (leaked.length > 0) fail("b:other-user", `bob's views showed alice's workers`);
+    if (bobReads.every(([, n]) => n === 0) && leaked.length === 0) evidence.push("b: bob's 2 views read 0 times and never showed alice's workers");
     alice.close();
     bob.close();
 
@@ -481,13 +454,13 @@ await runGoal(async (failures, tell) => {
       const from = Date.now();
       const doneAt = await act(plain, plainTab, (w) => w.hire({ id: "noter", flow: "agent", description: "Notes" }));
       const lat: Array<[string, number | undefined]> = [];
-      for (const [name, seen] of [["Kitchen Sink panel", views.ks], ["Shift Manager roster", views.sm], ["Teammates list", views.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", views.ks], ["Workstation list", views.tm]] as const) {
         const at = await firstAt(seen, (v) => v.get("noter") === "Notes", from, FALLBACK_MS + BOUND_MS + 1_000);
         lat.push([name, at === undefined ? undefined : Math.max(0, at - doneAt)]);
       }
-      tell.over("c:no-push · views showing the hire", lat.filter(([, ms]) => ms !== undefined));
+      over("c:no-push · views showing the hire", lat.filter(([, ms]) => ms !== undefined));
       for (const [name, ms] of lat) {
-        if (ms === undefined || ms >= FALLBACK_MS + BOUND_MS) failures.push(`c:no-push: ${name} on a host with no push: ${ms ?? "never"} ms (bound ${FALLBACK_MS + BOUND_MS})`);
+        if (ms === undefined || ms >= FALLBACK_MS + BOUND_MS) fail("c:no-push", `${name} on a host with no push: ${ms ?? "never"} ms (bound ${FALLBACK_MS + BOUND_MS})`);
       }
       if (lat.every(([, ms]) => ms !== undefined && ms < FALLBACK_MS + BOUND_MS)) evidence.push(`c: no push, the hire shown in ${lat.map(([, ms]) => ms).join("/")} ms`);
       views.close();
@@ -505,13 +478,13 @@ await runGoal(async (failures, tell) => {
       });
       const client = createClient({ userId: "alice", fetcher: createInProcessFetch(router) });
       const listed = await railSessions(client, createWorkforceClient(client)).sessions.list({ flowKind: COORDINATOR_FLOW, userId: "alice", include: "dispatch-runs" });
-      const titles = tell.over("d:rail · the rail's coordinators", listed.map((session) => session.title ?? "")).sort();
-      if (JSON.stringify(titles) !== JSON.stringify(["support.desk", "support.help"])) failures.push(`d:rail: the rail listed ${JSON.stringify(titles)}, not the tree's two coordinators`);
+      const titles = over("d:rail · the rail's coordinators", listed.map((session) => session.title ?? "")).sort();
+      if (JSON.stringify(titles) !== JSON.stringify(["support.desk", "support.help"])) fail("d:rail", `the rail listed ${JSON.stringify(titles)}, not the tree's two coordinators`);
       else evidence.push(`d: the rail listed ${titles.join(" and ")}`);
     }
   } finally {
     for (const close of closers) close();
     for (const h of hosts) await h.handle.close();
   }
-  return { failures, evidence: evidence.join(" · ") };
-});
+  ctx.evidence(evidence.join(" · "));
+}).run();

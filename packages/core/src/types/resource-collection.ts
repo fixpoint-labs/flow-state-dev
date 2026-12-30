@@ -8,22 +8,7 @@ import type { EdgeSlotConfig } from "../graph";
 import type { ProjectedClient } from "../helpers/client-projection";
 import type { ReactiveBindings } from "./resource-change";
 import type { ResourceIndexDeclaration, ResourceIndexValue } from "./resource-index";
-
-// Re-export pattern utilities for consumers
-export {
-  extractBareTopic,
-  extractPatternParams,
-  getPatternPrefix,
-  isDeepWildcard,
-  isParameterizedPattern,
-  isSingleWildcard,
-  matchesPattern,
-  normalizeResourcePath,
-  resolveCollectionKey,
-  validatePattern,
-  encodeUserSegment,
-  ownerSegment,
-} from "./collection-patterns";
+import { isZodObject } from "../helpers/zod-introspect";
 
 // ---------------------------------------------------------------------------
 // Config & Definition
@@ -111,6 +96,17 @@ export type ResourceCollectionConfig<TState extends JsonObject = JsonObject> = {
    * write one instance set. Session-scope only; rejected at user/org scope.
    */
   sharedToLineage?: boolean;
+  /**
+   * The internal entry a write from another session starts a turn of, in the
+   * session written (`ctx.resources.at({ session })`). The turn is a wake on
+   * that session and entry, so writes that land before it runs fold into one
+   * turn: the entry reads what changed, not one event, and settles its wake
+   * (`requestHost.wakes`) as every wake's entry does. Absent, a write from
+   * another session is heard on the change bus and starts no turn. A write
+   * from the session itself never starts one; `reactTo` answers those.
+   * Session-scope only.
+   */
+  wakeEntry?: string;
   stateSchema: ZodTypeAny;
   maxInstances?: number;
   eviction?: EvictionPolicy;
@@ -299,6 +295,14 @@ export type DefinedResourceCollection<
 > =
   ResourceCollectionConfig & {
     readonly __brand: "ResourceCollection";
+    /**
+     * @internal The hook blocks this collection carries: every flow that
+     * declares it places them (the flow's walk finds them here), each with no
+     * placing block, so only a kit's fills reach them. The package that
+     * defines the collection raises them where its writes run
+     * (`raiseCarriedHook`). A task ledger's delivery points.
+     */
+    readonly __hookBlocks?: readonly import("./block").BlockDefinition<any, any>[];
     StateType: TState;
     ClientType: TClient;
   };
@@ -319,11 +323,11 @@ export type DefinedResourceCollection<
  *
  * `ResourceRef.state` is a synchronous getter on the ref itself — do NOT await it.
  */
-export interface ResourceCollectionRef<TState extends JsonObject = JsonObject> {
+export interface ResourceCollectionRef<TState extends JsonObject = JsonObject, TScope extends ScopeType = ScopeType> {
   /** The collection's declared pattern. */
   pattern: string;
-  /** Scope this collection is registered in. */
-  scope: ScopeType;
+  /** Scope this collection is registered in: its declaration's, when the declaration names one literally. */
+  scope: TScope;
 
   /** Get an existing instance. Rejects if not found. */
   get(key: string | Record<string, string>): Promise<ResourceRef<TState>>;
@@ -391,6 +395,16 @@ export interface ResourceCollectionRef<TState extends JsonObject = JsonObject> {
   findBy(index: string, value: ResourceIndexValue): Promise<ResourceRef<TState>[]>;
 
   /**
+   * One page of {@link findBy}: at most `page.limit` instances, in key order
+   * (`order: "desc"` from the last key back), past `page.after`. `next` is set
+   * while more may remain: pass it back as `after`. A page can be short, even
+   * empty, while `next` is set (a hit whose row changed is dropped). On a
+   * store that keeps index entries a page reads only its own rows; elsewhere
+   * it scans the collection, as `findBy` does.
+   */
+  findPage(index: string, value: ResourceIndexValue, page: ResourceFindPage): Promise<ResourceFoundPage<TState>>;
+
+  /**
    * Delete an instance. No-op if the instance does not exist.
    * Throws the same read-only error as `setState` when the collection
    * is `writable: false`.
@@ -404,11 +418,27 @@ export interface ResourceCollectionRef<TState extends JsonObject = JsonObject> {
   config: Readonly<ResourceCollectionConfig>;
 }
 
+/** What {@link ResourceCollectionRef.findPage} reads: how many, from where, which way. */
+export type ResourceFindPage = {
+  /** The most instances to answer. */
+  limit: number;
+  /** A previous page's `next`: this page starts past it. */
+  after?: string;
+  /** Key order. Default `"asc"`. */
+  order?: "asc" | "desc";
+};
+
+/** One page of {@link ResourceCollectionRef.findPage}. */
+export type ResourceFoundPage<TState extends JsonObject = JsonObject> = {
+  readonly entries: ResourceRef<TState>[];
+  /** The cursor for the next page, while more may remain. */
+  readonly next?: string;
+};
+
 // ---------------------------------------------------------------------------
 // defineResourceCollection()
 // ---------------------------------------------------------------------------
 
-import { z } from "zod";
 import { extractPatternParams, validatePattern } from "./collection-patterns";
 import { validateClientProjection } from "../helpers/client-projection";
 import { validateReactTo } from "./resource-change";
@@ -464,6 +494,12 @@ export function defineResourceCollection<
     );
   }
 
+  if (config.wakeEntry !== undefined && (config.scope !== "session" || typeof config.wakeEntry !== "string" || config.wakeEntry.length === 0)) {
+    throw new Error(
+      `defineResourceCollection() takes wakeEntry only on a session-scoped collection, as the name of an internal entry (got ${JSON.stringify(config.wakeEntry)} at ${config.scope} scope)`
+    );
+  }
+
   if (config.maxInstances !== undefined && config.maxInstances < 1) {
     throw new Error("defineResourceCollection() maxInstances must be >= 1");
   }
@@ -511,7 +547,7 @@ export function defineResourceCollection<
 
   if (
     config.stampOrgId === true &&
-    config.stateSchema instanceof z.ZodObject &&
+    isZodObject(config.stateSchema) &&
     !("orgId" in config.stateSchema.shape)
   ) {
     throw new Error(
@@ -528,7 +564,7 @@ export function defineResourceCollection<
   // is enough to seed `edges: []` on every new instance.
   let stateSchema = config.stateSchema as ZodTypeAny;
   if (config.edges) {
-    if (!(stateSchema instanceof z.ZodObject)) {
+    if (!isZodObject(stateSchema)) {
       throw new Error(
         `defineResourceCollection() with edges requires an object stateSchema (got ${stateSchema.constructor.name})`
       );

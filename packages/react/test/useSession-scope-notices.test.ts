@@ -43,7 +43,6 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
         resources: resourcesMock as never,
         flow: flowMock,
         requestStream: () => noopSSE(),
-        sessionStream: () => ({ close() {}, lastAt: undefined, stopped: false }),
         subscribe: (topics, options) => {
           const entry = { topics, options, closed: false };
           subscriptions.push(entry);
@@ -56,6 +55,12 @@ vi.mock("@flow-state-dev/client", async (importOriginal) => {
       })
   };
 });
+
+// The live session follow is not under test here: it follows nothing.
+vi.mock("@flow-state-dev/client/internal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flow-state-dev/client/internal")>()),
+  followSession: () => ({ close() {}, reachBack() {} })
+}));
 
 import { topic } from "@flow-state-dev/client";
 import { useSession } from "../src/hooks/useSession";

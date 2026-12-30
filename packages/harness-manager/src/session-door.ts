@@ -1,4 +1,3 @@
-// FIX-2086; BP-031; FIX-2160.
 /**
  * A coding run's door: a person's line typed in the run's session.
  *
@@ -18,11 +17,12 @@
  *
  * The talk half is {@link harnessTalkTurn}, one block the door runs for a
  * finished task and a coder runs for a message about one: there is
- * one talk path. A message never steers, so the turn refuses an open task.
+ * one talk path. The turn itself never steers, so it refuses an open task: a
+ * coder's messages steer that one before the turn (`steersOpenTask`).
  */
-import { handler, sequencer, type DefinedCapability } from "@flow-state-dev/core";
+import { handler, sequencer, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import type { HarnessBlock } from "@flow-state-dev/core/harness";
+import { harnessModelSchema, type HarnessBlock, type HarnessModel } from "@flow-state-dev/core/harness";
 import {
   isTerminalStatus,
   type Task,
@@ -34,13 +34,15 @@ import {
   steerFromLine,
   type LineSteerRefusal,
 } from "@flow-state-dev/orchestration/internal";
+import { checkoutGitDirs } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
-import { readModeRunRecord, RUNS, runRecordCollection } from "./run-record";
-import { HARNESS_USAGE, harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
-import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runBoardSegment } from "./workspace";
+import { readRunRecord, runTopic, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
+import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
+import { HARNESS_USAGE } from "./usage-keys";
+import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runTaskBoardSegment } from "./workspace";
 
-/** What the door takes: the line. Shift Manager builds it without knowing the kind. */
+/** What the door takes: the line. A caller builds it without knowing the kind. */
 export const sessionDoorInputSchema = z.object({ message: z.string() });
 
 /** What the door did: steered the open task, or answered the line. */
@@ -58,16 +60,18 @@ export const harnessTalkOutputSchema = z.object({ reply: z.string().nullable(), 
 /**
  * Why the door refused a line. The steer refusals (`steer-limit`, `finished`,
  * `not-supported`) read as they do on every door that takes a line.
- * `task-running` is a talk turn's alone: a message about a task still open,
- * which never steers it.
+ * `task-running` is a talk turn's alone: it was asked to talk about a task
+ * still open, running or waiting, which it never steers.
  */
-export type SessionDoorRefusalReason = "not-started" | "cannot-continue" | "task-running" | LineSteerRefusal;
+export type SessionDoorRefusalReason = "not-started" | "cannot-continue" | "task-running" | "before-run-settings" | LineSteerRefusal;
 
 /** What a person reads for each refusal. */
 const REFUSAL_TEXT: Record<SessionDoorRefusalReason, string> = {
   "not-started": "This task hasn't started here, so there's no session to write into.",
   "cannot-continue": "This run's harness confirmed no coding session, so it can't take a message once finished.",
-  "task-running": "This task is still running, so a message can't reach its coding session until it finishes.",
+  "task-running": "This task is still open, so there is no finished work to talk about yet. Steer the task instead, or send this again once it ends.",
+  "before-run-settings":
+    "This task ran before its coder was recorded with it, so its coding session can't be continued safely. File a new task to go on with the work.",
   ...LINE_STEER_REFUSALS,
 };
 
@@ -80,16 +84,27 @@ export class SessionDoorRefused extends Error {
 }
 
 /** The board a session's run may be on, as the host resolves it per request. */
-export interface SessionDoorBoard {
+export interface SessionDoorTaskBoard {
   /** The board's rows, as the managers that ran them read them. */
   readonly tasks: TaskCollectionRef;
-  // BP-030.
   /**
    * The issue and mode a row's run is keyed by, or `undefined` for a row no
-   * manager behind this door runs. A mode's `formerName` finds a run stored
-   * under it before the rename.
+   * manager behind this door runs.
    */
-  readonly runOf: (row: Task) => { issue: string; mode: { readonly name: string; readonly formerName?: string } } | undefined;
+  readonly runOf: (
+    row: Task,
+  ) =>
+    | { issue: string; mode: string }
+    | undefined
+    | Promise<{ issue: string; mode: string } | undefined>;
+}
+
+// BP-034: a renamed option is refused by name, never ignored.
+/** Refuse the option `taskBoard` replaced. */
+export function refuseBoardOption(options: object, factory: string): void {
+  if (Object.hasOwn(options, "board")) {
+    throw new Error(`${factory}: \`board\` is now \`taskBoard\`: the task board the session's run is on.`); // retired-name-refusal
+  }
 }
 
 /** How a host builds a talk turn: the door's options but the steer's. */
@@ -100,11 +115,11 @@ export interface HarnessTalkTurnOptions {
    * The board the calling session's run is on, resolved per request from
    * server state (the session's own fields), never from the line.
    */
-  readonly board: (ctx: BlockContext) => Promise<SessionDoorBoard | undefined>;
+  readonly taskBoard: (ctx: BlockContext) => Promise<SessionDoorTaskBoard | undefined>;
   /** The harness, as the managers behind the door are given it: talk resumes the coding session with it. */
   readonly harness: HarnessSlot;
-  /** Capabilities the turn's blocks hold, for the board ledgers `board` resolves. */
-  readonly uses?: readonly DefinedCapability[];
+  /** Mixins the turn's blocks hold, for the board ledgers `taskBoard` resolves. */
+  readonly uses?: readonly DefinedMixin[];
   /**
    * How long one talk run may take, in ms, which also sizes the hold on the
    * checkout it runs in. Default 10 minutes.
@@ -137,13 +152,24 @@ function newest(rows: readonly Task[]): Task {
  * latest open one, a follow-up waiting to start; else, every one finished,
  * the latest that ran here, whose coding session talk resumes.
  */
-export function sessionTask(tasks: TaskCollectionRef, sessionId: string): Task | undefined {
-  const rows = tasksInSession(tasks, sessionId);
+export async function sessionTask(tasks: TaskCollectionRef, sessionId: string): Promise<Task | undefined> {
+  const rows = await tasksInSession(tasks, sessionId);
   const linked = rows.filter((task) => task.run?.sessionId === sessionId);
   if (linked.length === 0) return undefined;
   const open = rows.filter((task) => !isTerminalStatus(task.status));
   const here = open.filter((task) => task.run?.sessionId === sessionId);
   return newest(here.length > 0 ? here : open.length > 0 ? open : linked);
+}
+
+/**
+ * The run record of `task`'s run, as a session reads it: keyed by the board's
+ * `runOf`, so the root and each of its follow-ups read the one run.
+ */
+export async function readSessionRunRecord(ctx: BlockContext, board: SessionDoorTaskBoard, task: Task): Promise<RunRecordState | undefined> {
+  const identity = await board.runOf(task);
+  if (identity === undefined) return undefined;
+  const epic = runTaskBoardSegment(board.tasks.collectionId, board.tasks.session);
+  return readRunRecord(ctx, runTopic(epic, identity.issue, identity.mode));
 }
 
 /** The default bound on one talk run. */
@@ -155,14 +181,18 @@ const talkPromptSchema = z.object({ prompt: z.string() });
 /** The talk's per-request values: where it runs and what it resumes. */
 const talkStateSchema = z.object({
   cwd: z.string().nullable().default(null),
+  /** The repository the checkout is a worktree of, and its branch, from the run record: what its git dirs are found from. */
+  repository: z.string().nullable().default(null),
+  branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
+  /** The model the finished run's first claim froze; `null` for none (the harness's own options). */
+  model: harnessModelSchema.nullable().default(null),
   taskId: z.string().nullable().default(null),
   /** The hold on the checkout the talk runs in, released when it ends. */
   lockPath: z.string().nullable().default(null),
   leaseToken: z.string().nullable().default(null),
 });
 
-// FIX-2160.
 /**
  * The talk half of a coding run's door, as a block of its own: one
  * harness run resumes the coding session of this session's finished task with
@@ -178,6 +208,7 @@ const talkStateSchema = z.object({
  * @returns A block taking `{ message }` and answering `{ reply, taskId }`.
  */
 export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
+  refuseBoardOption(options, "harnessTalkTurn");
   const name = options.name ?? "harness-manager";
   const talkTimeoutMs = options.talkTimeoutMs ?? DEFAULT_TALK_TIMEOUT_MS;
   const { ownership } = resolveOwnership({ runTimeoutMs: talkTimeoutMs });
@@ -194,10 +225,19 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const cwd = sequencer?.state.cwd;
       return typeof cwd === "string" ? cwd : "";
     },
+    // The checkout's git dirs, from what the run recorded, never from the checkout itself.
+    gitDirs: ({ sequencer }) => {
+      const { cwd, repository, branch } = sequencer?.state ?? {};
+      return typeof cwd === "string" && typeof repository === "string" && typeof branch === "string"
+        ? checkoutGitDirs({ repository, checkout: cwd, branch })
+        : [];
+    },
     resume: ({ sequencer }) => {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
     },
+    // The run's frozen model, so a talk never runs another model on its session.
+    model: ({ sequencer }) => (sequencer?.state.model as HarnessModel | null | undefined) ?? undefined,
     onSession: () => undefined,
     // A talk is one turn the person waits on: a line while it runs is its own talk.
     onSteerable: () => undefined,
@@ -216,22 +256,21 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection },
     uses: options.uses,
     execute: async (input, ctx) => {
-      const board = await options.board(ctx);
-      const row = board === undefined ? undefined : sessionTask(board.tasks, ctx.session.identity.id);
+      const board = await options.taskBoard(ctx);
+      const row = board === undefined ? undefined : await sessionTask(board.tasks, ctx.session.identity.id);
       if (board === undefined || row === undefined) throw new SessionDoorRefused("not-started");
       if (!isTerminalStatus(row.status)) throw new SessionDoorRefused("task-running");
-      const identity = board.runOf(row);
-      const record =
-        identity === undefined
-          ? undefined
-          : (await readModeRunRecord(ctx, runBoardSegment(board.tasks.collectionId, board.tasks.partition), identity.issue, identity.mode, row.id)).record;
+      const record = await readSessionRunRecord(ctx, board, row);
       if (record?.sessionId == null || record.workspacePath == null) throw new SessionDoorRefused("cannot-continue");
       // The checkout is held for the talk, as for any run, so a follow-up
       // claimed meanwhile waits rather than resume the same session beside it.
       const lease = await acquireCheckout(record.workspacePath, `talk:${row.id}:${ctx.request.identity.id}`, ownership, Date.now, ctx.signal);
       await ctx.sequencer!.patchState({
         cwd: record.workspacePath,
+        repository: record.repository,
+        branch: record.branch,
         resume: record.sessionId,
+        model: record.frozenModel ?? null,
         taskId: row.id,
         lockPath: lease.lockPath,
         leaseToken: lease.token,
@@ -277,7 +316,7 @@ const decidedSchema = z.union([z.object({ steered: z.string() }), z.object({ tal
 
 /**
  * A coding run's door: declare it as the coding flow's action,
- * `actions: { message: harnessSessionDoor({ board, harness }) }`.
+ * `actions: { message: harnessSessionDoor({ taskBoard, harness }) }`.
  *
  * @returns The action entry.
  */
@@ -293,15 +332,15 @@ export function harnessSessionDoor(options: HarnessSessionDoorOptions) {
     outputSchema: decidedSchema,
     uses: options.uses ?? [],
     execute: async (input, ctx: BlockContext) => {
-      const board = await options.board(ctx);
-      const row = board === undefined ? undefined : sessionTask(board.tasks, ctx.session.identity.id);
+      const board = await options.taskBoard(ctx);
+      const row = board === undefined ? undefined : await sessionTask(board.tasks, ctx.session.identity.id);
       if (board === undefined || row === undefined) throw new SessionDoorRefused("not-started");
       if (isTerminalStatus(row.status)) return { talk: input.message };
       const refused = await steerFromLine(board.tasks, row.id, input.message, ctx);
       if (refused !== undefined) throw new SessionDoorRefused(refused);
       const after = board.tasks.get(row.id);
-      // A line that answered the task's last open question owes it its turn too (FIX-2133).
-      if (after?.keptOpenBy === "steer" || after?.turnOwed === true) await options.onSteered?.(ctx, after);
+      // A line that answered the task's last open question owes it its turn too.
+      if (after?.turnOwed === true) await options.onSteered?.(ctx, after);
       return { steered: row.id };
     },
   });

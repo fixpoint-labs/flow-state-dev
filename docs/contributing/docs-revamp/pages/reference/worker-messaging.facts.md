@@ -1,7 +1,7 @@
 # Fact sheet: Worker messaging (R-26, reference, `reference/worker-messaging`)
 
 Pass 1. Cites only what a fact sheet may cite: existing user docs (`apps/docs/**`, `packages/workforce/README.md`), the
-exported surface and its doc comments, tests, `goals/`, and one example (`labs/teammates`). No spec, issue, changeset,
+exported surface and its doc comments, tests, `goals/`, and one example (`packages/teammates`). No spec, issue, changeset,
 `docs/internal`, `CLAUDE.md`, PR or commit message was read. Source files carry tracker ids in header comments; none of
 them goes on the page.
 
@@ -55,7 +55,7 @@ All paths are under `/home/user/flow-state-dev/`.
 | `t4` | `packages/workforce/test/worker-messages-delivery.test.ts` |
 | `t5` | `packages/workforce/test/worker-messages-targets.test.ts` |
 | `t6` | `packages/workforce/test/worker-messages-recheck.test.ts` |
-| `lab` | `labs/teammates/src/components/Conversation.tsx`, `labs/teammates/src/lib/talk.ts` |
+| `lab` | `packages/teammates/src/components/Conversation.tsx`, `packages/teammates/src/lib/talk.ts` |
 
 ## 0. Flags (read first)
 

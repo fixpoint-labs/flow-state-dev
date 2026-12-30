@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · [Decisions](DECISIONS.md) · [Rules](BUSINESS-RULES.md) · [Plan](PLAN.md) · **Docs** · [Evolution](EVOLUTION.md)
 
 Proposed reader-facing text, by destination. The shared story ("Giving another worker work") is
-the epic's and FIX-1875 publishes it ([epic DOCS.md](../../epics/FIX-1870/DOCS.md)); this issue
+the epic's and FIX-1875 publishes it ([epic DOCS.md](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DOCS.md)); this issue
 publishes the glossary rows, renames the board's dispatch section, and rewords every remaining
 page the sweep lists. Unchanged pages are not copied. Voice to watch: no em-dash chains, no
 "seamless", and say *dispatch* the first time with what it does.

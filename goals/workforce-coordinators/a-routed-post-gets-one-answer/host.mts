@@ -2,7 +2,7 @@
  * A fresh app with a routed support coordinator, as a new app would write it.
  *
  * Everything here comes from the published packages and the team's files: no
- * kitchen-sink code, and no dispatcher or router of the app's own. The
+ * testbed code, and no dispatcher or router of the app's own. The
  * coordinators are worker files (`flow: coordinator`); the routed one says
  * `routing: best-fit` and names its `fallback:`. The app registers
  * Workforce's `coordinator` flow once, with the built-in `agent` as the flow
@@ -42,6 +42,7 @@ import {
 } from "@flow-state-dev/testing";
 import { defineAgentWorkerFlow, defineCoordinatorFlow, workerFlow, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { workforceFolders } from "../../lib/index.mts";
 
 /** The user who talks to the coordinators. */
 export const OWNER = "u_routed_host";
@@ -145,7 +146,7 @@ export async function startRoutedHost(tree: string, seams: HostSeams = {}): Prom
 
   const route = scriptedRoute();
   const state = createFlowState({
-    kits: [workforce({ directory: tree })],
+    kits: [workforce()], folders: workforceFolders(tree),
     fill: { [workforce.slots.workerFlows]: workerFlows },
     stores: { default: { primary: inMemoryStores() } },
     // Who every request is, and the org its sessions bind to. Ignores the

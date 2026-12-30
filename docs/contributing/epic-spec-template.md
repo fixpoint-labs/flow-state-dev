@@ -453,7 +453,11 @@ Sections, in order:
    change my mind** on the objective, and its **trade-off figure**, `figures/dN-<slug>.svg`, with
    the sentence naming the row it came down to ([`spec-figures.md`](spec-figures.md) → "The
    trade-off"). Every card on `SPEC.md`'s sign-off has one; the PR body pins only the ones its
-   own sign-off lists, which in the PR body example above is D1 and D3.
+   own sign-off lists, which in the PR body example above is D1 and D3. A card that decides
+   who owns a value more than one app, person or issue reads carries the five-row ownership table
+   ([`spec-template.md`](spec-template.md) → `DECISIONS.md`, item 2), settled before any
+   child is specced; that is a different thing from *who owns what* below, which says which
+   issue owns a rule.
 3. **Who owns what** — the ownership matrix figure: rule × issue, each rule with exactly one
    *decides* or *builds* cell and any number of *consumes* cells. Read a row to see where a
    decision is made, where it's built, and where it's only consumed; a *consumes* cell is a

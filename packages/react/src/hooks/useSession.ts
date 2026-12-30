@@ -26,13 +26,14 @@ import type {
   OutputItem,
   ReasoningItem,
   ResourceChangeItem,
-  SessionItemEvent,
   SessionMetadataChangedEvent,
   SessionRun,
   StateChangeItem,
   SuspensionItem
 } from "@flow-state-dev/core/items";
-import { followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
+import { backoffDelay, followSession, mayReplaceItem, readSessionHistory, liveRead, storageRootsOf } from "@flow-state-dev/client/internal";
+import { isRequestStoppedItem, REQUEST_STOPPED_CODE } from "@flow-state-dev/contracts/items/request-stopped";
+import { ENDED_REQUEST_STATUSES } from "@flow-state-dev/contracts/types/request-status";
 import { mayHold } from "@flow-state-dev/contracts/types/view-hearing";
 import type { RequestStatus, ResumeAction } from "@flow-state-dev/core/types";
 // Canonical helper from the zero-dependency contracts layer (value-import).
@@ -70,14 +71,6 @@ type SnapshotRead = { arrivalsBefore: number; sequence: number; state: StateRead
 const KEPT_LIVE_CHANGES = 256;
 
 /**
- * In live mode, how soon a shown request read as not yet ended is read
- * again, first and at most: the wait doubles between the two.
- */
-const RUNNING_STATUS_REREAD_MS = 1_000;
-
-const RUNNING_STATUS_REREAD_MAX_MS = 30_000;
-
-/**
  * Whether a live change can be put back on top of a read that may already
  * hold it (see `isReplayableStateChange`). A resource change carries the
  * whole entry, so it always can.
@@ -102,17 +95,9 @@ export type SessionRefreshOptions = {
   items?: boolean;
 };
 
-const TERMINAL_REQUEST_STATUSES: ReadonlySet<string> = new Set([
-  "completed",
-  "failed",
-  "incomplete",
-  "interrupted",
-  "aborted"
-]);
-
 /** Whether a request with this status has ended (a suspended one has not). */
 function hasEnded(status: RequestStatus): boolean {
-  return TERMINAL_REQUEST_STATUSES.has(status);
+  return ENDED_REQUEST_STATUSES.has(status);
 }
 
 /**
@@ -165,14 +150,9 @@ async function serverRefusedStop(
   return true;
 }
 
-/** The code of the status item that records a request was stopped. */
-const STOP_CODE = "system.request_aborted";
-
 /** Whether `item` is a record that `requestId` was stopped: the server's or the view's own. */
 function isStopRecordOf(item: OutputItem, requestId: string): boolean {
-  if (item.requestId !== requestId || item.type !== "status") return false;
-  const detail = (item as { detail?: unknown }).detail;
-  return typeof detail === "object" && detail !== null && (detail as { code?: unknown }).code === STOP_CODE;
+  return item.requestId === requestId && isRequestStoppedItem(item);
 }
 
 /**
@@ -190,8 +170,8 @@ function keyOfItem(item: OutputItem): string {
 
 /**
  * Whether a copy of an item is finished. The view joins three sources that can
- * deliver one item in any order: its own request stream, the session stream,
- * and snapshots. Once the view holds a finished copy, an unfinished copy of
+ * deliver one item in any order: its own request stream, the live session
+ * follow, and snapshots. Once the view holds a finished copy, an unfinished copy of
  * that item is older than it, whichever source it came from.
  */
 function isFinished(item: OutputItem | undefined): boolean {
@@ -272,19 +252,18 @@ export type UseSessionHookOptions = {
   autoResume?: boolean;
   /**
    * When true, the view also hears requests it didn't send: another tab,
-   * another person, an agent answering in the same session. The hook opens one
-   * stream for the session after its first snapshot, and each finished item
-   * any request keeps joins `items` about a second later, in the order a
-   * reload shows. `childSessions` is re-read whenever a run under the session
+   * another person, an agent answering in the same session. The hook follows
+   * the session after its first snapshot, on the client's one socket, and
+   * each finished item any request keeps joins `items` about a second later
+   * (a few seconds on a host without push), in the order a reload shows. `childSessions` is re-read whenever a run under the session
    * starts or finishes, and keeps an unfinished run the page lacks.
    *
-   * The stream holds a connection open while the view is mounted, and the
-   * server reads the session about once a second for it. Leave it off for a
-   * view only one person writes to: the request stream already carries
-   * everything there. A server without the stream, or one that refuses it,
-   * leaves the view as it is without `live`, with no error. Once the stream
-   * has named the runs, losing it (a reconnect that fails, a refusal, the
-   * session gone) keeps the rows and raises `childSessionsStale`.
+   * Each change the session's notice announces costs one short read. Leave
+   * it off for a view only one person writes to: the request stream already
+   * carries everything there. A server that refuses the read leaves the view
+   * as it is without `live`, with no error. Once a read has named the runs,
+   * losing the follow (a read that fails, a refusal, the session gone) keeps
+   * the rows and raises `childSessionsStale`.
    *
    * A live view also hears changes other sessions make to the scopes it reads:
    * its session's resources, and its user's and organization's state and
@@ -421,10 +400,10 @@ export type SessionView = {
    * get" — without it a job that has since failed renders as still running.
    * Cleared by the next successful read.
    *
-   * With `live: true`, also true while the session stream, having named the
-   * runs, is not following the session: once a reconnect has failed, until a
-   * connection names the runs again, and for good once the stream is refused
-   * or the session is gone. The rows are kept either way.
+   * With `live: true`, also true while the live follow, having named the
+   * runs, is not following the session: once a read has failed, until a read
+   * names the runs again, and for good once the follow is refused or the
+   * session is gone. The rows are kept either way.
    */
   readonly childSessionsStale: boolean;
   /** Returns items owned by a container scope (items where `ownedBy === blockInstanceId`). */
@@ -672,7 +651,7 @@ export function useSession(
   // send whose POST is still out, and the request the open stream follows.
   // Once that stream closes, at the end, on a drop or when another replaces
   // it, the request's notices are heard again: a write after the terminal
-  // status (`onFinished`, an error observer) reaches no stream.
+  // status (a `requestFinished` or `actionErrored` fill) reaches no stream.
   const pendingOwnRef = useRef(new Set<string>());
   const streamRequestIdRef = useRef<string | null>(null);
   // Background work running under this session. Read from the server, never
@@ -680,15 +659,15 @@ export function useSession(
   // session, not a message.
   const [childSessions, setChildSessions] = useState<ChildSessionSummary[]>([]);
   const [childSessionsStale, setChildSessionsStale] = useState(false);
-  // `live: true` only. The unfinished runs the session stream last named, kept
-  // past the page `childSessions` reads; null until a stream has named any.
+  // `live: true` only. The unfinished runs the live follow last named, kept
+  // past the page `childSessions` reads; null until a read has named any.
   const [liveRuns, setLiveRuns] = useState<SessionRun[] | null>(null);
-  // `live: true` only. The stream had named the runs and has stopped following
-  // the session: a reconnect failed, or it was refused for good. The rows stay,
-  // the last the view heard, and read as stale until a connection names the
-  // runs again.
+  // `live: true` only. The follow had named the runs and has stopped following
+  // the session: a read failed, or it was refused for good. The rows stay,
+  // the last the view heard, and read as stale until a read names the runs
+  // again.
   const [liveLapsed, setLiveLapsed] = useState(false);
-  // The session whose first snapshot has been applied: the live stream opens
+  // The session whose first snapshot has been applied: the live follow starts
   // only after it, so its first read covers the gap the snapshot left.
   const [snapshotAppliedFor, setSnapshotAppliedFor] = useState<string | undefined>(undefined);
   // Every live copy the view took, by key, with its place in arrival order,
@@ -696,7 +675,7 @@ export function useSession(
   // is how many copies have arrived so far.
   const liveItemsRef = useRef(new Map<string, number>());
   const liveArrivalsRef = useRef(0);
-  // The server time the applied snapshot's read began. The live stream starts
+  // The server time the applied snapshot's read began. The live follow reads
   // from it, so nothing kept after that read is missed however long the
   // snapshot took to arrive.
   const snapshotAtRef = useRef<number | undefined>(undefined);
@@ -996,7 +975,7 @@ export function useSession(
 
   /**
    * Take one copy of an item from a live source: the view's own request
-   * stream (`own`) or the session stream (`session`). Every live copy comes
+   * stream (`own`) or the live session follow (`session`). Every live copy comes
    * through here, so each rule of the join holds whichever source it came
    * from:
    *
@@ -1197,7 +1176,7 @@ export function useSession(
       // that arrived after the read was requested can be newer than what the
       // read saw, or missing from it, however long the read took; it stays
       // until a later snapshot settles it. A copy that arrived before is
-      // settled here. What the session stream sends is already kept, so the
+      // settled here. What the live follow reads is already kept, so the
       // read holds it or shows it is gone. (The view's own stream can run a
       // moment ahead of what is kept; its request's closing snapshot settles
       // those.) And a read taken while an item was still being written holds
@@ -1601,14 +1580,7 @@ export function useSession(
           // record says where it goes next (resumed elsewhere, say), so the
           // stream's status does not stand over it.
           setStreamStatus(event.status === "suspended" ? (current) => (current?.id === requestId ? null : current) : { id: requestId, status: event.status });
-          if (
-            event.status === "completed" ||
-            event.status === "failed" ||
-            event.status === "incomplete" ||
-            event.status === "interrupted" ||
-            event.status === "aborted" ||
-            event.status === "suspended"
-          ) {
+          if (hasEnded(event.status) || event.status === "suspended") {
             flushContentDeltas();
             setIsStreaming(false);
             setIsFinishing(false);
@@ -1920,12 +1892,12 @@ export function useSession(
   }, [sessionId, cancelScheduledFlush]);
 
   // `live: true`: follow the whole session. The latest refresher is read
-  // through a ref so a new identity doesn't reopen the connection.
+  // through a ref so a new identity doesn't start the follow again.
   const refreshChildSessionsRef = useRef(refreshChildSessions);
   refreshChildSessionsRef.current = refreshChildSessions;
-  // The session the applied snapshot read, as the stream is told to follow
+  // The session the applied snapshot read, as the follow is told to read
   // it. A snapshot that lands from another session under the id (deleted and
-  // created again) opens the stream again, on that one.
+  // created again) starts the follow again, on that one.
   const followedSessionCreatedAt = snapshot?.sessionCreatedAt;
 
   useEffect(() => {
@@ -1941,32 +1913,37 @@ export function useSession(
     // the item or is still behind, and the finished copy replaces it. A same
     // id from another request is a different item, held under its own key, as
     // a reload holds it.
-    const acceptItem = ({ item }: SessionItemEvent): void => {
+    const acceptItem = (item: OutputItem): void => {
       if (!itemConfig.enabled || !passesItemFilter(item, filter)) return;
       if (takeLiveItem(item, "session")) setItems(storeRef.current.getSorted());
     };
 
-    // Every connection names the runs first. Until one has, the stream has
-    // vouched for nothing, so a stream refused or dropped before then leaves
-    // the view as it would be without `live` (BR-16).
-    const close = followSession({
+    // Every read names the runs. Until one has landed, the follow has vouched
+    // for nothing, so a follow refused before then leaves the view as it
+    // would be without `live` (BR-16). It rides the client's one socket.
+    const follow = followSession({
       sessionId,
       client: fsd,
       after: { at: snapshotAtRef.current, sessionCreatedAt: followedSessionCreatedAt },
       itemTypes: itemConfig.itemTypes,
       onItem: acceptItem,
-      onRuns: (event) => {
-        setLiveRuns(event.runs);
+      onRuns: (runs) => {
+        setLiveRuns([...runs]);
         setLiveLapsed(false);
         void refreshChildSessionsRef.current();
       },
-      // A reconnect failed, or the stream was refused for good. Nothing may
-      // say when the runs finish, so none of the rows may read as working.
+      // A read landed again: the rows are current, though the follow names
+      // the runs only when they change (a quiet session's stay the same).
+      onConnection: (state) => {
+        if (state === "live" || state === "reconnecting") setLiveLapsed(false);
+      },
+      // A read failed, or the follow was refused for good. Nothing may say
+      // when the runs finish, so none of the rows may read as working.
       onLapsed: () => setLiveLapsed(true)
     });
 
     return () => {
-      close();
+      follow.close();
       setLiveRuns(null);
       setLiveLapsed(false);
     };
@@ -1997,7 +1974,7 @@ export function useSession(
   // `live: true`: hear other sessions' changes to the scopes this view reads
   // (FIX-1506). After the first snapshot, one subscription to the session's,
   // the user's and the org's topics. It acts on `state` and `resource` only;
-  // items, requests and runs are the session stream's. A notice this view's
+  // items, requests and runs are the live follow's. A notice this view's
   // own request made is skipped. Each resource change is handed to the
   // resource hooks as it arrives; the scope's state is read again through the
   // client's live read: one in flight, one waiting, a failed one tried again.
@@ -2133,7 +2110,7 @@ export function useSession(
         provenance: { blockName: "runtime", blockInstanceId: "runtime", phase: "main" },
         ts: Date.now(),
         message: "Request was stopped.",
-        detail: { code: STOP_CODE }
+        detail: { code: REQUEST_STOPPED_CODE }
       } as OutputItem;
 
       storeRef.current.upsert(abortItem);
@@ -2493,7 +2470,9 @@ export function useSession(
   const runningRereadCount = runningRereads.id === runningReadId ? runningRereads.count : 0;
   useEffect(() => {
     if (runningReadId === null) return;
-    const wait = Math.min(RUNNING_STATUS_REREAD_MAX_MS, RUNNING_STATUS_REREAD_MS * 2 ** runningRereadCount);
+    // In live mode, a shown request read as not yet ended is read again after
+    // 1 s, doubling, at most 30 s: the client's reconnect backoff.
+    const wait = backoffDelay(runningRereadCount);
     const timer = setTimeout(() => {
       setRunningRereads({ id: runningReadId, count: runningRereadCount + 1 });
       if (shownIsLatest) void refreshLatestRequest();

@@ -58,6 +58,8 @@ Written by `docs-writer` (sonnet), 7608 words. Scenario: The support desk: a `su
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/runtime.md`: "scheduled work" reads "work due at a set time" in the `maxDebtAgeMs` row (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-23, page sha256 77a09166d550: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 c4d4f35afcc0, and the 29 Reference row(s) pass 6 moved.
@@ -69,7 +71,7 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 c4d
 
 Final fact check of the page as it closed, sha256 6726a59441ed: 7 untrue, fixed in a last round.
 
-- staleSweepThresholdMs: a threshold under twice the flow's `request.heartbeatIntervalMs` (default 10 s) logs a warning. Untrue: The stale-request sweeper does not read any flow's `request.heartbeatIntervalMs`. It compares the threshold with a fixed 10 s registry heartbeat (`registryHeartbeatMs`, default 10000), so any threshold under 20000 ms logs `stale-request sweeper threshold may be too low`, whatever the flows set. The source says the sweeper does not consult per-flow `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so it only appears in a process that built a router. (docs/contributing/docs-revamp/pages/reference/runtime.md:104 (true per packages/engine/src/execution/stale-request-sweeper.ts:48-54 and 87-111))
+- staleSweepThresholdMs: a threshold under twice the flow's `request.heartbeatIntervalMs` (default 10 s) logs a warning. Untrue: The stale-request sweeper does not read any flow's `request.heartbeatIntervalMs`. It compares the threshold with a fixed 10 s registry heartbeat (the internal constant `REGISTRY_HEARTBEAT_MS`, 10000), so any threshold under 20000 ms logs `stale-request sweeper threshold may be too low`, whatever the flows set. The source says the sweeper does not consult per-flow `request.heartbeatIntervalMs`, because flows can be registered after the router is built. The warning comes from the sweeper, so it only appears in a process that built a router. (docs/contributing/docs-revamp/pages/reference/runtime.md:104 (true per packages/engine/src/execution/stale-request-sweeper.ts:48-54 and 87-111))
 - Any use after dispose() throws FlowStateDisposedError with the message `FlowState.getRouter()/ready() called after dispose()`. Untrue: Only `getRouter()` and `ready()` use that message. `getRuntime()` throws the same class and code with the message `FlowState.getRuntime() called after dispose()`. `register()` and `unregister()` do not check disposal and do not throw. (docs/contributing/docs-revamp/pages/reference/runtime.md:164 (true per packages/engine/src/flowstate/createFlowState.ts:944-950 and 960-966))
 - `models.intents` set with no `models.default`, or a `default` that is an `intent/*` string, fails at start with `createModelResolver: defaultModel is required when intents are configured`. Untrue: That message is only for intents with no default. A `default` that is an `intent/*` string fails with a different message: `createModelResolver: defaultModel must not be an intent/* string (got "...").`. (docs/contributing/docs-revamp/pages/reference/runtime.md:162 (true per packages/core/src/models/createModelResolver.ts:483-496))
 - A start failure rejects `ready()`, `getRouter()` and `getRuntime()`, and every later call returns the same rejection. Untrue: This holds only for failures in building the runtime (kits, stores, profile, models, config validation, job queue). A failure while building the router (adapter route collision, a webhook provider the mount did not configure, `publicReentrySources`, `maxChildSessionListLimit`) rejects only `ready()` and `getRouter()`, which share `#initPromise`. `getRuntime()` is memoized separately and has already resolved. The page's own rows 158, 160 and 161 are router-build failures. (docs/contributing/docs-revamp/pages/reference/runtime.md:138 (true per packages/engine/src/flowstate/createFlowState.ts:948-973 and 1291-1312))
@@ -89,6 +91,8 @@ Final fact check of the page as it closed, sha256 6726a59441ed: 7 untrue, fixed 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
 
 Cutover, 2026-11-24: "scheduled work" reads "work due at a set time" in the `maxDebtAgeMs` row (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 77a09166d550): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. 2 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 
@@ -121,7 +125,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 ## Reference rows
 
 - Table: SSE response headers by stream kind (POST live, plain GET, Vercel-wrapped), ping interval, and the nginx and Caddy proxy directives → R-13
-- Table: push by host; capabilities answer; ticket mint route (30 s ticket, topics); socket close reasons (`no ticket`, `ticket refused`, `bad frame`); shared `pushSecret` across processes → R-13
+- Table: push by host; mixins answer; ticket mint route (30 s ticket, topics); socket close reasons (`no ticket`, `ticket refused`, `bad frame`); shared `pushSecret` across processes → R-13
 - Table: request source against re-entry rule (allowed by default, always refused, refused unless named); the not-found answer for a refused source → R-13
 - Table: host, entry, what it takes, SSE headers it adds (Node, portable app, Lambda, Next.js, Vercel); also the generated api pages for node, next and vercel → R-13
 - Row: network authentication guard: which hosts run it, the 500 it answers, `allowUnauthenticated` override, not cached → R-20

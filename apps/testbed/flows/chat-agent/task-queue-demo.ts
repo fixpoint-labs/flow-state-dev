@@ -1,0 +1,126 @@
+/**
+ * Task-queue demo — chat-agent action.
+ *
+ * Demonstrates serial task dispatch with mid-run enqueue using `taskBoard` +
+ * `fifoClaimOrder`. The substrate replaces the retired `eventQueue` pattern;
+ * the chain shape (SEARCH → ANALYZE → maybe EXTRACT → done) is unchanged.
+ *
+ * Each handler enqueues follow-up tasks by resolving the same request-scoped
+ * collection via `getOrCreateTaskCollection` and calling `createTask`. Workers
+ * are routed by `task.assignee`.
+ */
+import { handler } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { getOrCreateTaskCollection } from "@flow-state-dev/orchestration/tasks";
+import { taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
+
+const COLLECTION_ID = "task-queue-demo";
+
+// ---------------------------------------------------------------------------
+// Per-step input shapes (carried on `task.input`)
+// ---------------------------------------------------------------------------
+
+const searchInputSchema = z.object({ query: z.string() });
+const analyzeInputSchema = z.object({ data: z.string() });
+const extractInputSchema = z.object({
+  source: z.string(),
+  fields: z.array(z.string()),
+});
+
+// ---------------------------------------------------------------------------
+// Handlers — receive `TaskWorkerInput`, enqueue follow-ups via the collection
+// ---------------------------------------------------------------------------
+
+function getCollection(ctx: BlockContext) {
+  return getOrCreateTaskCollection({
+    ctx,
+    backing: "state",
+    collectionId: COLLECTION_ID,
+  });
+}
+
+const handleSearch = handler({
+  name: "handle-search",
+  inputSchema: taskWorkerInputSchema.extend({ input: searchInputSchema }),
+  outputSchema: z.object({ found: z.string() }),
+  execute: async (input, ctx) => {
+    const { query } = input.input;
+    const found = `Search results for "${query}": [doc-1, doc-2, doc-3]`;
+
+    const collection = await getCollection(ctx);
+    await collection.createTask({
+      goal: `analyze: ${query}`,
+      assignee: "ANALYZE",
+      input: { data: found },
+    });
+
+    ctx.emit.status(`Searched for: ${query}`);
+    return { found };
+  },
+});
+
+const handleAnalyze = handler({
+  name: "handle-analyze",
+  inputSchema: taskWorkerInputSchema.extend({ input: analyzeInputSchema }),
+  outputSchema: z.object({ analysis: z.string() }),
+  execute: async (input, ctx) => {
+    const { data } = input.input;
+    const hasStructuredData = data.includes("doc-");
+    const analysis = `Analyzed: ${data.slice(0, 60)}`;
+
+    if (hasStructuredData) {
+      const collection = await getCollection(ctx);
+      await collection.createTask({
+        goal: "extract fields",
+        assignee: "EXTRACT",
+        input: { source: data, fields: ["title", "author", "date"] },
+      });
+    }
+
+    ctx.emit.status(`Analyzed data (${hasStructuredData ? "structured" : "unstructured"})`);
+    return { analysis };
+  },
+});
+
+const handleExtract = handler({
+  name: "handle-extract",
+  inputSchema: taskWorkerInputSchema.extend({ input: extractInputSchema }),
+  outputSchema: z.object({ extracted: z.record(z.string()) }),
+  execute: async (input, ctx) => {
+    const { fields } = input.input;
+    const extracted: Record<string, string> = {};
+    for (const field of fields) {
+      extracted[field] = `<${field} from source>`;
+    }
+    ctx.emit.status(`Extracted ${fields.length} fields`);
+    return { extracted };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Action block
+// ---------------------------------------------------------------------------
+
+const board = taskBoard({
+  name: "task-queue-demo",
+  collection: { collectionId: COLLECTION_ID },
+  workers: {
+    SEARCH: handleSearch,
+    ANALYZE: handleAnalyze,
+    EXTRACT: handleExtract,
+  },
+  concurrency: 1,
+  claimOrder: "fifo",
+  onIdle: "complete",
+  initialTasks: [
+    {
+      goal: "search initial query",
+      assignee: "SEARCH",
+      input: { query: "flow-state patterns" },
+    },
+  ],
+  maxIterations: 20,
+});
+
+export const taskQueueDemo = board.drain;

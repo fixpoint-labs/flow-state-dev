@@ -17,7 +17,7 @@ import {
 import {
   createInMemoryStores
 } from "../../../src/host";
-import { recentTimes } from "./recent-times";
+import { pinClock, recentTimes } from "./recent-times";
 
 const SECRET = "scheduler-secret";
 const runs: string[] = [];
@@ -80,6 +80,7 @@ async function withHosts<T>(count: number, body: (routers: ReturnType<typeof hos
 }
 
 
+pinClock();
 // The latest monthly time already due, and the one before it: neither is stale.
 const { latest: LATEST, previous: PREVIOUS } = recentTimes(MONTHLY);
 const second = (iso: string, by: number) => new Date(Date.parse(iso) + by * 1_000).toISOString();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { estimateCostUsd } from "../src/benchmark/pricing";
+import { findModelEntry, modelPricingEstimator } from "@flow-state-dev/core";
+import { estimateCostUsd, sumCostFromItems } from "../src/eval/cost";
 
 describe("estimateCostUsd", () => {
   it("prices a known cheap-paid model from token usage", () => {
@@ -39,6 +40,14 @@ describe("estimateCostUsd", () => {
     expect(estimateCostUsd("openai/gpt-6-luna", usage)).toBeCloseTo(0.1 + 0.5, 6);
   });
 
+  it("prices every model core's table prices, at core's rates", () => {
+    // One price table: a model core prices for a run's cost is priced for a benchmark budget too.
+    const usage = { promptTokens: 1_000_000, completionTokens: 1_000_000, totalTokens: 2_000_000 };
+    const pricing = findModelEntry("google/gemini-3.1-pro")?.pricing;
+    expect(pricing).toBeDefined();
+    expect(estimateCostUsd("google/gemini-3.1-pro", usage)).toBeCloseTo(pricing!.promptPer1M + pricing!.completionPer1M, 6);
+  });
+
   it("returns 0 for an unknown model without throwing", () => {
     expect(
       estimateCostUsd("some/unknown-model", {
@@ -47,6 +56,49 @@ describe("estimateCostUsd", () => {
         totalTokens: 2000
       })
     ).toBe(0);
+  });
+
+  it("prices cached prompt tokens at cache rates, as core's estimator does", () => {
+    // A cache-heavy turn: 800k of the 1M prompt tokens are cache reads. Billing
+    // them at the full prompt rate overstates the run's cost about fourfold,
+    // which would trip a maxCostUsd budget on spend that never happened.
+    const usage = {
+      promptTokens: 1_000_000,
+      completionTokens: 0,
+      totalTokens: 1_000_000,
+      cacheReadInputTokens: 800_000,
+      cacheCreationInputTokens: 100_000,
+    };
+    const expected = modelPricingEstimator().estimate(
+      { prompt: 1_000_000, completion: 0, total: 1_000_000, cacheReadTokens: 800_000, cacheCreationTokens: 100_000 },
+      "anthropic/claude-opus-5-5"
+    );
+    const cost = estimateCostUsd("anthropic/claude-opus-5-5", usage);
+    expect(cost).toBeCloseTo(expected, 9);
+    // The old flat formula priced every prompt token at $4/1M.
+    expect(cost).not.toBeCloseTo(4.0, 6);
+  });
+
+  it("sums block_trace cache tokens at cache rates", () => {
+    const items = [
+      {
+        type: "block_trace",
+        modelUsage: {
+          model: "anthropic/claude-opus-5-5",
+          promptTokens: 1_000_000,
+          completionTokens: 0,
+          totalTokens: 1_000_000,
+          cacheReadTokens: 800_000,
+          cacheCreationTokens: 100_000,
+        },
+      },
+    ];
+    const expected = modelPricingEstimator().estimate(
+      { prompt: 1_000_000, completion: 0, total: 1_000_000, cacheReadTokens: 800_000, cacheCreationTokens: 100_000 },
+      "anthropic/claude-opus-5-5"
+    );
+    expect(sumCostFromItems(items)).toBeCloseTo(expected, 9);
+    expect(sumCostFromItems(items)).not.toBeCloseTo(4.0, 6);
   });
 
   it("returns 0 when usage is absent", () => {

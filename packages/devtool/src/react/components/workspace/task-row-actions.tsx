@@ -29,6 +29,7 @@ import {
   type RequestOutcomeSource,
   type TaskActionOutcome,
 } from "../../lib/task-actions";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * What the panel dispatched: the request it started, or why it could not.
@@ -37,7 +38,7 @@ import {
 export type RowDispatch = { requestId: string } | { error: string } | undefined;
 
 /** Where to read how to give a flow task actions. */
-export const TASK_ACTIONS_DOCS_URL =
+const TASK_ACTIONS_DOCS_URL =
   "https://flow-state.dev/docs/orchestration/task-board#changing-tasks-from-outside-a-run";
 
 type Props = {
@@ -102,7 +103,7 @@ export function TaskRowActions({ taskId, actions, schemas, run, requests }: Prop
     try {
       sent = await run(action, input);
     } catch (err) {
-      sent = { error: err instanceof Error ? err.message : String(err) };
+      sent = { error: errorText(err) };
     }
     const settled = sent;
     setSubmissions((prev) =>

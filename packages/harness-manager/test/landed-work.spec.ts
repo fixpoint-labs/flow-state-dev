@@ -31,4 +31,9 @@ describe("landedOf", () => {
     expect(landedOf({ ...OPENED, state: "merged", remote: "origin" })).toEqual({ ...OPENED, state: "merged" });
     expect(landedOf(OPENED)).toEqual(OPENED);
   });
+
+  // FIX-3022: the run's commits reached the base while its review waited, and the review settled on that.
+  it("reads work found already on its base, with only its base and commit", () => {
+    expect(landedOf({ kind: "in-base", base: "main", commit: "c1", extra: true })).toEqual({ kind: "in-base", base: "main", commit: "c1" });
+  });
 });

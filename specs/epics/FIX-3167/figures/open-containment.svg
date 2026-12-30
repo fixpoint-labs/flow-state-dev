@@ -1,0 +1,116 @@
+<svg viewBox="0 0 940 418" role="img" aria-label="Open fork: what does safely mean for plugin code? Recommended: reviewed and reversible. Instead of: containing only the plugin&#x27;s tool bodies in a child process with Node&#x27;s permission flags, or containing all plugin code. It comes down to what Apply grants: your full rights, less for tool calls only, or less for everything. Costs: a process call per tool use, or a process line through every hook and a kit format change. All three keep review and rollback. Locks in tools contained first when the trigger fires, designed in a follow-up epic. Flips if plugins come from people you don&#x27;t know, or Apply is pressed without reading the diff."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="418"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">OPEN · THE FORK</text>
+    <text class="t-q" x="32" y="52">What does “safely” mean for plugin code?</text>
+  </g>
+  <g id="options">
+    <rect class="rec" x="212" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-code" x="226" y="93">RECOMMENDED</text>
+    <text class="t-h c-code" x="226" y="112">Reviewed, reversible</text>
+    <rect class="lost" x="452" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="466" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="466" y="112">Contain tools only</text>
+    <rect class="lost" x="692" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="706" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="706" y="112">Contain all code</text>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">WHAT APPLY</text>
+    <text class="t-lbl" x="32" y="169">GRANTS</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark minus" x="216" y="162">−</text>
+    <text class="t-b" x="234" y="161">Your full rights</text>
+    <text class="t-s" x="234" y="179">a skimmed diff can read keys</text>
+    <text class="mark tie" x="456" y="162">=</text>
+    <text class="t-b" x="474" y="161">Less, for tool calls</text>
+    <text class="t-s" x="474" y="179">hooks still have full rights</text>
+    <text class="mark plus" x="696" y="162">+</text>
+    <text class="t-b" x="714" y="161">Less than your rights</text>
+    <text class="t-s" x="714" y="179">its folder, and what it is given</text>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="220">COST</text>
+    <text class="mark plus" x="216" y="226">+</text>
+    <text class="t-b" x="234" y="225">Ships with this epic</text>
+    <text class="t-s" x="234" y="243">no change to the kit format</text>
+    <text class="mark minus" x="456" y="226">−</text>
+    <text class="t-b" x="474" y="225">A process call per tool</text>
+    <text class="t-s" x="474" y="243">a channel for tool bodies</text>
+    <text class="mark minus" x="696" y="226">−</text>
+    <text class="t-b" x="714" y="225">A process line everywhere</text>
+    <text class="t-s" x="714" y="243">kit format changes; an epic</text>
+    <line class="row" x1="16" y1="254" x2="924" y2="254"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="278">BACKSTOP</text>
+    <text class="mark plus" x="216" y="284">+</text>
+    <text class="t-b" x="234" y="283">Only Apply, and a way back</text>
+    <text class="t-s" x="234" y="301">a failed start puts itself back</text>
+    <text class="mark tie" x="456" y="284">=</text>
+    <text class="t-b" x="474" y="283">The same, as well</text>
+    <text class="t-s" x="474" y="301">review and rollback apply</text>
+    <text class="mark tie" x="696" y="284">=</text>
+    <text class="t-b" x="714" y="283">The same, as well</text>
+    <text class="t-s" x="714" y="301">review and rollback apply</text>
+    <line class="row" x1="16" y1="312" x2="924" y2="312"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="349">LOCKS IN</text>
+    <text class="t-b" x="32" y="369">Tools contained first, when it fires</text>
+    <text class="t-s" x="32" y="387">the design goes in a follow-up epic</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="328" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="349">FLIPS IF</text>
+    <text class="t-b" x="494" y="369">Plugins from people you don&#x27;t know</text>
+    <text class="t-s" x="494" y="387">or Apply pressed without reading the diff</text>
+  </g>
+</svg>

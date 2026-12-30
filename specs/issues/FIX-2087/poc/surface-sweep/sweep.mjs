@@ -7,7 +7,7 @@
 // source mechanically, with every site classified and none skipped?
 //
 // Three rules, each total over what it scans:
-//   tools    every task tool the task-tools capability names is one of the four, answerTask
+//   tools    every task tool the task-tools mixin names is one of the four, answerTask
 //            (until FIX-2058), or a name migration.md removes. An unknown name fails.
 //   removed  no name in migration.md's "Removed" column is live in packages/*/src.
 //   endings  every call of a task collection's complete() or fail() sits in an allowed
@@ -29,7 +29,7 @@ const ALLOWED = ["answerTask"]; // FIX-2056 D2: a fifth tool until FIX-2058
 const REMOVED_TOOLS = ["addTask", "dispatchTask", "readTask", "assignTask", "cancelTask", "completeTask", "failTask", "blockTask"];
 const REMOVED_NAMES = ["settleSplitTask", "DELEGATED_POST_ENTRY", "onDelegatedPost"];
 const REMOVED_METHODS = ["block", "unblock", "reopen"]; // TaskCollection members, migration.md
-const TOOLS_FILE = "packages/orchestration/src/skills/task-tools-capability.ts";
+const TOOLS_FILE = "packages/orchestration/src/skills/task-tools-mixin.ts";
 const COLLECTION_TYPES = "packages/orchestration/src/tasks/collection/types.ts";
 // The recorders allowed to write an ending, each with its reason. Rule 18: the claim gate for
 // a dispatched row, the drain for an inline one. Patterns keep their own boards' recorders

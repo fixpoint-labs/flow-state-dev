@@ -13,6 +13,16 @@ its amendment on the no-pick filing; and the epic's modes amendment, [#5612](htt
 > *Decided, not asked* gains the mode rules and replaces "`harnessFeature` is refused" with a
 > legacy read by the old phase. D2 is unchanged.
 
+> **Amendment, 2026-12-02 (FIX-3066): stored `harnessFeature` tasks are abandoned.** The legacy
+> read by the old phase, the kit's `formerName` and the stored-type coercion are deleted. A stored
+> task carrying the marker is refused at claim by name; a write that sends it is still refused.
+> Merging FIX-3066 is the owner's decision to abandon those tasks.
+
+> **Amendment, 2026-12-02: to what shipped.** The plan mark is `Harness.access === "read-only"`
+> (FIX-2900's `HarnessAccess`). The postcheck shipped slim on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025), per the owner's
+> [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460), and the vendor's read-only limit is the boundary ([the decision](#slim-postcheck)).
+> The goal check on [#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077) skips the `server-assignee` control.
+
 ## The tree
 
 ```mermaid
@@ -70,7 +80,7 @@ It comes down to one source for two harnesses: matching by source resumes a plan
 | **Instead of** | Refusing only at claim, which the epic requires and allows to be the only check (ER-11) |
 | **Because** | At filing the refusal reaches the filer while the person is still in the conversation, and nothing is filed. At claim it arrives as a failed task, later and elsewhere. The filler already runs on every coding filing and knows the assignee, so the check is one read of that worker's file. The claim check stays for tasks filed before the lock was set |
 | **Accepted** | **A filing that inherits its parent run's settings and meets a lock with other fixed values is refused.** It is never widened and never silently swapped to the worker's values (ER-10: an inherited pick is kept, never widened). So a worker locked to the plan harness takes only filings already on it: from a run on it, or a no-pick filing when the plan harness is the kit default. The refusal returned to the filer names the conflict and says to file to an unlocked worker or tell the person, so the filing model can recover |
-| **Locks in** | The public name `lock:` on a worker's file: fixed values for any server-owned run setting (`harness`, `plan`, `model`) and for `mode`, compared with deep equality, so a Cursor model with other params differs. A mode is the filer's to pick, and a lock is how a worker bounds that pick: `lock: { mode: answer }` refuses an implement filing at filing, from the assignee worker's config, with `TaskWriteRefusedError("mode_locked", 'worker "<id>" always runs with mode <pinned>; this task asked for <name>. Nothing was filed.')` (epic ER-11's refusal, applied to the mode; the claim re-check stays), and an old `harnessFeature` row too, since the legacy read turns it into implement before the lock compares. The refusal reads the same in both places, naming the field, the worker's value and the one asked for |
+| **Locks in** | The public name `lock:` on a worker's file: fixed values for any server-owned run setting (`harness`, `plan`, `model`) and for `mode`, compared with deep equality, so a Cursor model with other params differs. A mode is the filer's to pick, and a lock is how a worker bounds that pick: `lock: { mode: answer }` refuses an implement filing at filing, from the assignee worker's config, with `TaskWriteRefusedError("mode_locked", 'worker "<id>" always runs with mode <pinned>; this task asked for <name>. Nothing was filed.')` (epic ER-11's refusal, applied to the mode; the claim re-check stays). The refusal reads the same in both places, naming the field, the worker's value and the one asked for |
 
 **What would change my mind:** FIX-2894's filler not being handed the assignee. Then the lock
 is checked at claim only, as the epic allows, and this card goes.
@@ -78,6 +88,42 @@ is checked at claim only, as the epic allows, and this card goes.
 ![D3: refuse at filing and at claim, chosen, beside claim only. Decides it: the person hears the refusal while still in the conversation. Price: one worker-file read per coding filing, and one refusal in two places. Locks in: lock is public. Flips if the filler can't see the assignee](figures/d3-refuse-early.svg)
 
 It comes down to who hears it: claim-only turns a refusal into a failed task later.
+
+<a name="slim-postcheck"></a>
+## Amendment, 2026-12-02 · The vendor's read-only limit is the boundary; the postcheck is slim
+
+The owner's [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460) on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025).
+
+| | |
+|---|---|
+| **Instead of** | A postcheck that also digests the common git dir's settings and hooks, inventories ignored files against a baseline, guards a harness that is no longer read-only mid-run, and checks talk turns for writes |
+| **Because** | Claude Code's plan harness is `access: "read-only"`, which holds it to `Read`, `Grep` and `Glob`, with no shell and no write tools. Reading the shared `config`, `hooks/` and `info/` broke "never reads the common git dir" and invited false positives from other tasks. The claim already refuses `plan: true` on a harness that isn't read-only, at every attempt |
+| **Scope** | After each plan-harness turn, errored ones included, the run's own worktree files against the recorded cut (committed, uncommitted and untracked), then HEAD, the run's own branch and the index. Nothing else: no common-git-dir or settings digest, no ignored-file inventory, no baseline, no read-only guard mid-run, no check on talk turns |
+| **Costs** | A write that changes none of those (an ignored file, the shared config, a bare branch elsewhere) is beyond the check; the vendor limit is what stops it. FIX-3050 tracks a structural alternative |
+
+<a name="follow-up-chain"></a>
+## Amendment, 2026-11-29 · A follow-up runs on its chain's frozen settings
+
+The EM's call while merging FIX-2274 into this PR ([#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)).
+
+| | |
+|---|---|
+| **Instead of** | A follow-up freezing its own settings at its first claim, like any other task |
+| **Because** | FIX-2274 makes a follow-up (`followUpOf`) continue the same run as the task it follows up: the same run record, checkout, branch and coding session. D1 freezes a run's settings at that run's first claim, so the settings its chain froze are this run's settings. Nothing new is decided, and switching harness mid-session can't work anyway, since a session only resumes on the harness that made it (D2) |
+| **Scope** | Only under the follow-up's own mode. A follow-up in another mode gets its own run, as before. Chain membership is stored, never read off which task rows are still on the board: a follow-up's chain is the root it was filed with (`followUpOf`), and every run record names the root of the task that opened it (`chainRoot`; a root's own id for a root). A follow-up takes a record another task wrote only when the record names the same root, so a deleted chain task never changes which record it takes. A root deleted and filed again under a caller-chosen id is the same chain: its follow-ups take what the new one froze (accepted, FIX-3057). A record the task itself wrote is held to the task's own incarnation, as before. A record stored before chains were written is taken by no other task: the follow-up starts fresh, and a line into a finished run whose record froze nothing for its task is refused as `before-run-settings` (D2) |
+| **Costs** | For a continuing run, a follow-up's own fill is ignored: the harness, model and plan its filing resolved to |
+
+<a name="hire-lock"></a>
+## Amendment, 2026-11-30 · A coder hired on a harness locks to it
+
+The owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802), under "What's asked of you".
+
+| | |
+|---|---|
+| **Instead of** | Running a hired coder's tasks on the default harness, untold, until a person can pick one; or keeping the hired worker's `harness:` as the task's harness, which lets text a model reads route a coding task to a harness by naming the worker |
+| **Because** | Under D1 and D2 a task's harness is the server's to fill, so a task for a coder hired on Cursor carries the default. A hire on a named harness also writes `lock: { harness: <name> }` on the worker, through D3's lock, so a filing that would run elsewhere is refused at filing, naming the harness, and nobody gets a task run on another vendor without being told. A filing filled with the hired harness runs on it |
+| **Scope** | A hire on the coding flow that names a harness. The lock follows the harness on an edit of a worker of the user's own; a worker from a file and a standard worker's copy are unchanged. The flow says what a save writes (`settingsOnSave` on its worker-flow entry), and the lock is D3's, checked at filing and at claim as before. A coder hired before hires wrote the lock (a row with `harness` and no `lock.harness`) is unlocked until its next edit, like any other worker with no lock (FIX-3057) |
+| **Costs** | Until FIX-2879, a task for a hired coder runs only when it is filled with that coder's harness: from a coding run on it, or where it is the default. FIX-2879's *Code with* pick restores "runs on <harness>" for these coders |
 
 ## Decided, not asked
 
@@ -98,8 +144,8 @@ It comes down to who hears it: claim-only turns a refusal into a failed task lat
   issue that introduces the choice" and hand the id down "only when the source matches" go too.
 - **A row written before this change** reads as today until its first claim (BP-030); see
   [D2](#d2) for its session.
-- **Plan, until FIX-2599.** A harness with the read-only mark is a plan run whatever `plan`
-  says; `plan: true` on one without it fails the claim by name. `plan` never loosens the id.
+- **Plan, until FIX-2599.** A harness whose `access` is `"read-only"` is a plan run whatever
+  `plan` says; `plan: true` on any other fails the claim by name. `plan` never loosens the id.
 - **The model is checked once, at the first claim:** `models()` must answer `status: "models"`
   and list the whole selection, Cursor's params included. Otherwise the run uses the harness
   default, and the refusal is written on the run row and shown on the coding board row.
@@ -139,8 +185,7 @@ It comes down to who hears it: claim-only turns a refusal into a failed task lat
 - **The default mode is resolved at filing** (coordinator decision). A filing with no `mode`
   gets the app's `defaultMode` written in by the server before the `requires` check, so a
   change to `defaultMode` reaches only tasks not yet filed. The first claim re-checks the stored
-  mode against the registered set and its `requires`, refusing by name: that covers a legacy
-  row read at claim, an app whose modes or `requires` changed between filing and claim, and a
+  mode against the registered set and its `requires`, refusing by name: that covers an app whose modes or `requires` changed between filing and claim, and a
   row stored before this change with no mode, which is the one case that takes `defaultMode`
   at claim.
 - **The mode is frozen at the first claim**, with the rest of the frozen settings ([D1](#d1)),
@@ -153,47 +198,36 @@ It comes down to who hears it: claim-only turns a refusal into a failed task lat
   what a run may do: a done check that always passes, a workspace outside the mode's. A filer's
   are dropped at filing, like a filer's `harness`, and the run uses its mode's. Per-task wording
   is allowed: the task's own text is appended to the mode's instructions.
-- **`harnessFeature` is read on stored rows only, and never accepted on a write** (BP-030
-  dual-read; coordinator decision after the security review). Its published names go with no
-  alias.
+- **`harnessFeature` is never read, and never accepted on a write.** Its published names go with
+  no alias. (Amended by FIX-3066: this spec first read a stored marker as the mode its old phase
+  maps to; that read is gone.)
   - **On `createTask` and `updateTask`,** a caller-sent `harnessFeature` is refused by name, not
     dropped and not translated: `TaskWriteRefusedError("legacy_marker", 'harnessFeature is no
     longer accepted; file mode: "implement" with issue instead. Nothing was filed.')`. A silent
-    drop would quietly turn an implement filing into the default mode. `updateTask` replaces
-    `input` whole, so updating a legacy row means sending the new shape; a stored marker does
-    not survive an update.
-  - **On a stored row,** at claim and in any reader of stored input, the marker maps by
-    FIX-2877's old-to-new table (coordinator decision, after the epic's security review found
-    the kit's own old phase is `code`). On `main`, `harnessFeatureSchema` is `{ issue, phase? }`.
-    The marker's `phase`, or the manager's own phase when it is absent (`implement` for Shift
-    Manager's implement manager, `code` for the kit), becomes the registered mode whose old
-    phase value it is: `implement` becomes `implement`, `code` becomes `default`. It is compared
-    with `sameSegment`, as `assertFeatureRowIdentity` does today. The first claim freezes that
-    mode, on the marker's issue. A phase that matches no registered mode's old value is refused
-    by name (`legacy task names phase "review", which no registered mode keeps.`), no run starts
-    and no checkout opens; it is never converted into another mode. A marker with no valid
-    `issue` is refused by name, never run as an answer.
-  - **`harnessFeature` never overrides an explicit `mode`:** a stored row carrying both is
-    refused at claim.
-  - **Cleanup:** [FIX-2903](https://linear.app/fixpoint-labs/issue/FIX-2903) removes this read
-    and the pre-rename run-key read once a one-off query finds no stored `harnessFeature` row and
-    no unfinished run record under a pre-rename key.
-- **One order for every check** (coordinator decision): the legacy read (stored rows only), then
-  the default mode, then the registered set and `requires`, then the lock ([D3](#d3)). `requires`
+    drop would quietly turn an implement filing into the default mode.
+  - **On a stored task,** the marker is refused at claim by name
+    (`legacy_marker: harnessFeature is no longer read; file this task again with mode and issue.
+    Nothing ran.`): no run starts and no checkout opens. The task is abandoned, not translated,
+    as FIX-2946's D2 abandoned the tasks it partitioned: a coding task stored before this spec no
+    longer runs, and is filed again in the new shape.
+  - **The kit's pre-rename run key goes too.** `ModeSpec.formerName` is removed: a run record
+    stored under the kit's old `code` segment is not read, and a task in flight on one starts a
+    fresh run under `default`.
+- **One order for every check** (coordinator decision): the default mode, then the registered set and `requires`, then the lock ([D3](#d3)). `requires`
   and the lock compare the resolved mode, never the raw `input.mode`: with no `mode` and an app
   default of `implement`, a filing with no `issue` is refused, and one to a worker locked to
-  `answer` is refused with `mode_locked`. A worker locked to `answer` refuses a stored legacy
-  implement row by name at claim; it never runs it as an answer.
+  `answer` is refused with `mode_locked`.
 - **`updateTask` may change the mode before the first claim,** re-checked exactly as at filing
   (registered set, `requires`, lock). After the first claim the mode is frozen.
 - **Fixed boards stay.** Their rows keep `harnessTaskInputSchema` at the top of `input` and don't
   run the coder flow; folding them into `codingTaskInput` would change rows this epic doesn't own.
-- **Read-only is a mark on the `Harness` value,** set by Claude Code's plan harness, never an id
-  string. FIX-2599 maps its plan setting onto the same check.
-- **The postcheck sees only its own run,** deterministically: it snapshots the run's own
-  worktree status and the refs at the start, and after the run fails it if that worktree is
-  dirty or a ref the run's worktree created or moved appears. It never reads the common git dir,
-  so a concurrent task's branch, a `fetch` or a `gc` never fails it.
+- **The plan mark is `Harness.access === "read-only"`,** FIX-2900's `HarnessAccess`, not a
+  separate read-only flag. Claude Code's plan harness sets it; it is never an id string. FIX-2599
+  maps its plan setting onto the same check.
+- **The postcheck sees only its own run,** deterministically: after each plan-harness turn it
+  compares the run's own worktree files with the recorded cut, then checks HEAD, the run's own
+  branch and the index, and fails the attempt naming which moved. It never reads the common git
+  dir, so a concurrent task's branch, a `fetch` or a `gc` never fails it ([slim](#slim-postcheck)).
 - **Merge order: FIX-2894 and FIX-2877 ([#5606](https://github.com/fixpoint-labs/flow-state-dev/pull/5606)) first.** FIX-2877 registers the modes
   this issue validates against (`modes`, `defaultMode`, `ModeSpec` and its `requires`). Shift Manager's `coder.mts` imports
   `harnessFeatureOf`, which this issue removes without editing that file, and FIX-2877's
@@ -229,7 +263,7 @@ Two items moved here from FIX-2877. Each is a must-do of its own.
 
 **Filled once per call, and safe to replay (BP-030).** A call's filled settings are decided once and recorded with the call, so a replay stores the settings the first attempt filled. A call recorded before the change is read as it was stored. Its unmarked settings count as absent, as *Decided, not asked* says.
 
-**The check that proves it.** A model that names a non-default coder, or reads text naming one, still runs on the filled default harness. That is the **No-pick** signal. Its `server-assignee` control is redefined: the control adds back a server rewrite of the no-pick filing's worker, so the filing no longer lands on the worker the model named, and No-pick fails. FIX-2883's closure also checks No-pick with a control of its own, the filler skipped: the filing then runs on the worker's own harness, and No-pick fails.
+**The check that proves it.** A model that names a non-default coder, or reads text naming one, still runs on the filled default harness. That is the **No-pick** signal. Its `server-assignee` control is skipped ([#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077)): the shipped code never rewrites a no-pick worker, so there is no rewrite to add back. `no-lock` covers No-pick's lock half, and the straight run grades the landing. FIX-2883's closure also checks No-pick with a control of its own, the filler skipped: the filing then runs on the worker's own harness, and No-pick fails.
 
 ### The mode a task runs
 
@@ -243,8 +277,7 @@ Two items moved here from FIX-2877. Each is a must-do of its own.
   (the work entry, a steer, the door). **Must-do:** flip FIX-2877's pinning test in
   `packages/harness-manager/test/coder-modes.spec.ts`, so that a task whose `harnessFeature` is
   only on `input`, with no server-written mode, runs the app's `defaultMode`, not `implement`.
-  A stored row's marker still runs as implement only through the legacy read above, which
-  writes the frozen mode at its first claim.
+  A stored task's marker is refused at claim (FIX-3066).
 
 ## Considered and dropped
 
@@ -261,8 +294,9 @@ Two items moved here from FIX-2877. Each is a must-do of its own.
 | A server-owned mode, like the run settings | Lead legitimately picks answer or implement. The registered set and a lock bound the pick instead (owner's modes design, registered by FIX-2877 on [#5606](https://github.com/fixpoint-labs/flow-state-dev/pull/5606)) |
 | A child filing inheriting its parent's mode | A mode is the kind of work, like a role; an implement run's follow-up is often a question, and inheriting would run it as implement with no issue |
 | A filer's `doneWhen` or `workspace` on the task | It would widen what a run may do (BP-031) |
-| Refusing a stored `harnessFeature` row at claim (this spec as merged on #5604) | Those rows are real feature work in flight; reading them as implement keeps them running and costs one legacy read (BP-030) |
+| Reading a stored `harnessFeature` task as the mode its old phase maps to (this spec as amended on 2026-11-23) | Overturned by FIX-3066: the owner abandons those tasks, as FIX-2946's D2 did, rather than keep a dual read for them (BP-043). A stored task is refused at claim by name |
 | Checking plan mode by the id `claude-code-plan` | Puts one vendor's id string in harness-manager |
+| A postcheck over the common git dir's settings, ignored files and a baseline | [The slim postcheck](#slim-postcheck): the vendor limit is the boundary |
 
 ## Notes from review
 
@@ -332,3 +366,13 @@ facts:* four `byHarness` routes and the `harness` action, by `grep` on `coder-fl
 - **Legacy table fold** — a stored marker maps by FIX-2877's old-to-new phase table (the kit's
   `code` becomes `default`, Shift Manager's `implement` stays `implement`), with a kit case in the
   Legacy feature signal; the unknown-mode check is an own-key lookup.
+- **Amendment: follow-up chains** (2026-11-29, the EM's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a follow-up
+  continues its chain's run under FIX-2274, so it runs on the settings that run froze, under its
+  own mode only ([the amendment](#follow-up-chain)).
+- **Amendment: lock on hire** (2026-11-30, the owner's call on [#5802](https://github.com/fixpoint-labs/flow-state-dev/pull/5802)) — a coder hired on a
+  harness is locked to it, so a task that would run elsewhere is refused by name; FIX-2879's
+  *Code with* pick restores "runs on <harness>" for these coders ([the amendment](#hire-lock)).
+- **Amendment: to what shipped** (2026-12-02) — the plan mark restated as `Harness.access`
+  (FIX-2900); the postcheck slim per the owner's [architect review](https://github.com/fixpoint-labs/flow-state-dev/pull/6025#issuecomment-7332736460) on [#6025](https://github.com/fixpoint-labs/flow-state-dev/pull/6025)
+  ([the amendment](#slim-postcheck)); the goal's scope on [#6077](https://github.com/fixpoint-labs/flow-state-dev/pull/6077): Freeze graded on the door talk
+  and retries, `server-assignee` skipped.

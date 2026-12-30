@@ -28,7 +28,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 |---|---|
 | **Instead of** | Keeping the empty default and having `recordWork` add one line telling the agent to use its to-do tools · or changing nothing and documenting the finding, so each host adds the line itself |
 | **Because** | The premise of a harness block is the same agent under our orchestration (tenet 1, the epic's goal). The CLI and the SDK run the same binary; the measured difference is that the CLI starts from Claude Code's prompt and our block starts from nothing ([POC](#settled)). A plan line fixes one surface the blank prompt loses and leaves the rest. A recorder that injects its own instruction would record a plan we asked for, then call it the agent's own. Documenting it leaves the gap in the package, which [ER-11](../../epics/FIX-1907/BUSINESS-RULES.md#what-no-child-may-do) forbids patching downstream |
-| **Locks in** | Every host that omits the prompt changes behaviour on upgrade: Kitchen Sink, the coding-skill lab, the conductor lab, the workspace capability, and any app built on the block. Each run carries a larger prompt and follows Claude Code's own conventions. Our default now moves when Anthropic changes Claude Code's prompt |
+| **Locks in** | Every host that omits the prompt changes behaviour on upgrade: Kitchen Sink, the coding-skill lab, the conductor lab, the workspace mixin, and any app built on the block. Each run carries a larger prompt and follows Claude Code's own conventions. Our default now moves when Anthropic changes Claude Code's prompt |
 
 ![D1: what a run starts from with no prompt given. Chosen: Claude Code's own prompt, instead of an empty prompt plus a plan line when recording. Decides it: whose plan is recorded. Price: every host that omits the prompt changes. Locks in a default that moves with Claude Code's prompt](figures/d1-default-prompt.svg)
 
@@ -70,7 +70,7 @@ text meant to sit on top. Then replacement protects nobody and the addition is t
   No FSD spelling of `preset`.
 - **No warning when a string replaces the prompt with recording on.** A caller may want a plain
   run; the docs say what it gives up, and the plan record's own emptiness is the signal.
-- **The capability takes the same option.** It forwards the agent's options today.
+- **The mixin takes the same option.** It forwards the agent's options today.
 
 ## Considered and dropped
 

@@ -147,11 +147,11 @@ The Teammates starter passes `models: { default, intents: { utility: ["openai/gp
 
 | Where | Accepts | Notes |
 | --- | --- | --- |
-| Generator `model` | A string, a `string[]`, a `GeneratorModel` instance, or `(input, ctx) =>` any of those, or a `selectModel` result | Required unless a capability supplies one. |
+| Generator `model` | A string, a `string[]`, a `GeneratorModel` instance, or `(input, ctx) =>` any of those, or a `selectModel` result | Required unless a mixin supplies one. |
 | Evaluator `model` | A model string or an evaluation model | One model. Required. |
-| Capability preset | `model`, `providerOptions`, `caching` | Generators only. |
+| Mixin preset | `model`, `providerOptions`, `caching` | Generators only. |
 
-**Generator.** A string goes through the app's resolver, so an intent, a plain string and a named route all work. An array becomes a fallback group in array order, retried with a fixed `{ maxAttemptsPerModel: 2, baseDelayMs: 1000, maxDelayMs: 10000 }`. The resolver's `retryPolicy` does not apply to an array. An instance is used as it is, with no resolver and no fallback. An empty array throws `Generator "<name>" model array cannot be empty`. A generator with no model of its own and none from a capability throws when built: ``Generator "<name>" requires a model. Set one on the block or via a capability that contributes `model`.``
+**Generator.** A string goes through the app's resolver, so an intent, a plain string and a named route all work. An array becomes a fallback group in array order, retried with a fixed `{ maxAttemptsPerModel: 2, baseDelayMs: 1000, maxDelayMs: 10000 }`. The resolver's `retryPolicy` does not apply to an array. An instance is used as it is, with no resolver and no fallback. An empty array throws `Generator "<name>" model array cannot be empty`. A generator with no model of its own and none from a mixin throws when built: ``Generator "<name>" requires a model. Set one on the block or via a mixin that contributes `model`.``
 
 **An array does not skip unusable models.** Each string is resolved up front, in order. One string whose provider has no key, no package and no gateway throws before any model is called, even if an earlier entry would have answered. An intent's list skips such a string.
 
@@ -191,11 +191,11 @@ export const reply = generator({
 
 A string that does not parse throws the parser's `Invalid model format` at build.
 
-**Capabilities.** A capability that declares `model`, `providerOptions` or `caching` throws when a block that is not a generator uses it: `Capability "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` Among several capabilities the last wins, and the block's own setting wins over any of them.
+**Mixins.** A mixin that declares `model`, `providerOptions` or `caching` throws when a block that is not a generator uses it: `Mixin "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` Among several mixins the last wins, and the block's own setting wins over any of them.
 
 ## Fallback and retry
 
-A **group** is an intent with at least one resolved candidate, or a generator's model array. A single string or an instance is not a group and gets no framework retry or fallback.
+A **group** is an intent with at least one resolved candidate, or a generator's model array. A single string or an instance is not a group and gets no fallback. Its streamed steps can [start again once](./generators.md#a-model-call-that-fails-partway) after a failure partway.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -209,11 +209,13 @@ Set them as `retryPolicy` on `models` or on `createModelResolver`. They apply to
 
 **Generate.** Each model gets up to `maxAttemptsPerModel` attempts. After a retryable failure that is not the last attempt, the group waits and tries the same model again. A non-retryable error, or a provider-load error (a provider or gateway package that is installed but failed to load), ends that model's attempts at once and moves on.
 
-**Stream.** Each model is tried once, with no retry and no wait.
+**Stream.** The group tries each model once, with no group retry or wait. Within one model, the AI SDK retries a retryable error that comes before any output, and a step that fails partway [starts again once](./generators.md#a-model-call-that-fails-partway) before the group moves on.
 
 | A model fails with | Result |
 | --- | --- |
-| A retryable error, before or after it yielded chunks | The next model is tried. Chunks already sent stay sent, so a caller that renders chunks as they arrive sees the next model's text after the first's. |
+| A retryable error before the first chunk | The next model is tried. |
+| A retryable error after chunks, in the one-step-at-a-time call a generator makes (`streamStep`) | The next model is tried, and its text replaces the half answer. If something already ran inside the failed call, or no model is left, the error is thrown. |
+| A retryable error after chunks, in `stream` | Thrown to the caller. |
 | A non-retryable error, before or after chunks | Thrown to the caller at once. |
 | A provider-load error or a message-prepare failure before the first chunk | The next model is tried. |
 
@@ -228,7 +230,7 @@ Set them as `retryPolicy` on `models` or on `createModelResolver`. They apply to
 
 Anything else, and any value that is not an `Error`, is not retryable. `isRetryableError` is exported.
 
-**When every model fails**, the call throws one `Error`. Its message is `All models in group "<group>" failed:` and then one line per failed attempt, `  <modelId>: <message>`. A model attempted twice appears twice. A streamed call says `All streaming models in group ...`. If every candidate failed only because its messages could not be prepared for its provider, such as an attached file the provider cannot take, the first such error is thrown instead. `createFallbackModel` called with an empty list throws `Model group "<name>" has no available models. Configure API keys ...`. An intent never reaches that: with no candidate left it falls to `defaultModel`, or throws `UnresolvedIntentError` when there is none.
+**When every model fails**, the call throws one `AggregateError`, whose `errors` holds each failure. Its message is `All models in group "<group>" failed:` and then one line per failed attempt, `  <modelId>: <message>`. A model attempted twice appears twice. A streamed call says `All streaming models in group ...`. When every failure was a context overflow, a generator throws [`ContextLengthError`](./errors.md#context-overflow). If every candidate failed only because its messages could not be prepared for its provider, such as an attached file the provider cannot take, the first such error is thrown instead. `createFallbackModel` called with an empty list throws `Model group "<name>" has no available models. Configure API keys ...`. An intent never reaches that: with no candidate left it falls to `defaultModel`, or throws `UnresolvedIntentError` when there is none.
 
 The generator's own `retry` policy and tool retry are on [Errors](./errors.md).
 
@@ -239,10 +241,10 @@ The generator's own `retry` policy and tool retry are on [Errors](./errors.md).
 | `anthropic` | `ANTHROPIC_API_KEY` | `@ai-sdk/anthropic` |
 | `openai` | `OPENAI_API_KEY` | `@ai-sdk/openai` |
 | `google` | `GOOGLE_GENERATIVE_AI_API_KEY` | `@ai-sdk/google` |
-| Vercel gateway, route `vercel` | `AI_GATEWAY_API_KEY` | `@ai-sdk/gateway` |
-| OpenRouter gateway, route `openrouter` | `OPENROUTER_API_KEY` | `@openrouter/ai-sdk-provider` |
+| Vercel gateway, route `vercel` | `AI_GATEWAY_API_KEY` | `@ai-sdk/gateway`, installed with core |
+| OpenRouter gateway, route `openrouter` | `OPENROUTER_API_KEY` | `@openrouter/ai-sdk-provider`, installed with core |
 
-The packages are not dependencies of `@flow-state-dev/core`. Install the ones you use. The `keys` option (`{ openai: "...", anthropic: "..." }`) is read before the environment variable, for the three built-in providers.
+The two gateway packages are dependencies of `@flow-state-dev/core`, so setting a gateway key is enough to route models through it. The three provider packages are not: install the ones you use. A bundled server build, such as Next.js with webpack or Turbopack, needs a gateway instance under `gateways`, below. The `keys` option (`{ openai: "...", anthropic: "..." }`) is read before the environment variable, for the three built-in providers.
 
 **Which providers are available.** In this order: direct keys, then gateways in `gateways` in key order, then gateways whose variable is set. A provider keeps the first source that made it available, so a direct key beats a gateway, and a configured gateway beats one found in the environment. Any gateway makes `anthropic`, `openai` and `google` available through it.
 
@@ -267,7 +269,7 @@ The error is thrown when the string is resolved, not at app start. With a gatewa
 | Option | Shape | Notes |
 | --- | --- | --- |
 | `providers` | `Record<string, provider>` | The key is the name used in `name/model` and `name:model`. A value is `(modelId) => languageModel` or an object with `languageModel(modelId)`. A registered provider wins over the installed package and the environment key for that name. Other providers load as usual. |
-| `gateways` | `Record<string, { type: "vercel" \| "openrouter", apiKey? } \| instance>` | The key is the route name for `name:model`. Two entries of one `type` with different keys are two accounts. Pass an instance, such as `createGateway({ apiKey })`, where a bundler cannot find the gateway package. |
+| `gateways` | `Record<string, { type: "vercel" \| "openrouter", apiKey? } \| instance>` | The key is the route name for `name:model`. Two entries of one `type` with different keys are two accounts. Pass an instance, such as `createGateway({ apiKey })` from `@ai-sdk/gateway`, in a bundled server build (Next.js with webpack or Turbopack), where the bundler cannot find the gateway package. |
 
 ## Per-environment overrides
 
@@ -319,7 +321,7 @@ Every generator caches by default. `caching` takes `{ enabled?, breakpoints?, tt
 | `auto` through a Vercel `gateway` instance | `providerOptions.gateway.caching = "auto"` on the request, and the gateway places the breakpoints. No size check. |
 | `auto` on OpenAI, Google and the rest | Nothing is added. Those providers cache on their own. |
 
-Caching never overwrites a `cacheControl` already on that message or a `gateway.caching` already set. `ttl` applies to the Anthropic marker only. A capability preset can set `caching`.
+Caching never overwrites a `cacheControl` already on that message or a `gateway.caching` already set. `ttl` applies to the Anthropic marker only. A mixin preset can set `caching`.
 
 When the provider reports them, a generator's usage carries `cacheCreationInputTokens` (written to the cache) and `cacheReadInputTokens` (read from it). On the trace row they are `modelUsage.cacheCreationTokens` and `cacheReadTokens`.
 
@@ -408,7 +410,6 @@ What `requested` holds:
 | Place | Detail |
 | --- | --- |
 | Generator items | The `message`, `reasoning`, `source` and `tool_output` items a generator emits, and its transient `tool_call_progress` items. A message a handler emits with `ctx.emit.message` carries none. See [Items](./items.md). |
-| `onCompleted` | A generator's `onCompleted(output, ctx, meta)` receives `meta.model`, a `ModelIdentity`, on success. |
 | `block_trace` row | For a generator and an evaluator, a top-level `model`, filled even when the generator emits no items and absent when it failed before any model call returned. Beside it, `generator.model`, the string the block asked for, which is the first entry for an array, and `modelUsage` with `model`, `promptTokens`, `completionTokens`, `totalTokens` and the cache counters above. An evaluator also has `evaluator { model, questions }`. |
 
 The identity is on the items and the trace row only. The trace row reaches a client only on a stream opened with `?include=trace`; it is for the DevTool. The resolver keeps no record of past calls.

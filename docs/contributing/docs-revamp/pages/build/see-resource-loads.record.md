@@ -46,6 +46,8 @@ Written by `docs-writer` (sonnet), 707 words. Scenario: Support desk: ticketNote
 
 - After the loop (review): the seven open findings are closed: the banned word removed, the request-loads bullet now says a request loads the flow's resources and its action's, the top-block bullet covers flow- and action-declared collections, step 3 says how lazy reads and `list()`/`count()` appear, and a closing paragraph says who can see load records (a client gets the trace only when it asks with `includeTrace`; a record holds a key and timing, never data; reading one doesn't change the run). 797 words. Page sha256 079a03db498a.
 
+- After the release docs pass for 2026-12-07, page sha256 c663cbc154d3: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 cbb3d5093057, and the 8 Reference row(s) pass 6 moved.
@@ -55,6 +57,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 cbb
 - Reference row 6: Row 6: blocks beneath the top block record cache hits for the same resource. Untrue: True only for collections. Reads of a single resource record nothing, so beneath the top block only collection reads produce cache-hit rows. The source on those rows is the wave that loaded the collection's prefix, so it reads Flow eager, Action eager or Block eager rather than Lazy. (packages/engine/src/context/resource-registry.ts:1532-1548; packages/engine/src/context/createExecutionContext.ts:1372-1378, 3953-3960) The row is recorded corrected.
 
 - Re-run after the review edit: checked against `packages/engine/test/prefetch-waves.test.ts:94-141`, `packages/engine/test/resource-load-trace.test.ts:206-283`, `packages/engine/src/context/createExecutionContext.ts:1301-1309,2199-2279`, `packages/engine/src/context/resource-registry.ts:2015-2058`, `packages/contracts/src/items/resolve-visibility.ts:10-41`, `packages/engine/src/routes/stream-routes.ts:106`, `packages/client/src/client.ts:1095-1102` and `packages/contracts/src/items/types.ts:184-209`. The cold-read key's "never delivered to a client" was too strong and was not used. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-07 (page sha256 c663cbc154d3): every line the pass added or changed was checked against packages/ by a read-only code reader, about 2 claims. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

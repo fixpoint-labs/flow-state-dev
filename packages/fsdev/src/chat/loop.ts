@@ -22,6 +22,7 @@ import { executeTurn, type RunningTurn } from "./turn";
 import type { ChatRenderer } from "./render";
 import { EXIT_SUCCESS, EXIT_EXECUTION_ERROR } from "../exit-codes";
 import { checkSessionOwner, type CliPrincipal } from "../principal";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Validates that an existing session is safe to bind to `target` (§4.4 guard). */
 export type SessionGuard = (
@@ -167,7 +168,7 @@ export async function runChatLoop(params: ChatLoopParams): Promise<number> {
         try {
           principal = await principalFor(target, dispatch.text);
         } catch (err) {
-          renderer.onSystem(err instanceof Error ? err.message : String(err));
+          renderer.onSystem(errorText(err));
           failed = true;
           return false;
         }

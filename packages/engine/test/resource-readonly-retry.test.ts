@@ -27,7 +27,7 @@ import { NetworkError } from "../src/errors/flow-error";
 import { runAction } from "../src";
 import { createInMemoryStores } from "../src/host";
 import { retryWithPolicy } from "../src/execution/retry";
-import { isRetryableError } from "../src/execution/retry";
+import { isRetryableUnderPolicy } from "@flow-state-dev/core/helpers";
 import { createScopeResourceRegistry } from "../src/context/resource-registry";
 
 const RETRY_POLICY = {
@@ -79,6 +79,8 @@ function makeWritableRegistry(options: {
       (async (key, value) => {
         content[key] = value;
       }),
+    persistResourceFileKey: async () => {},
+    readResourceFileKey: async () => undefined,
     deleteResourceContentKey: async (key) => {
       delete content[key];
     }
@@ -107,7 +109,7 @@ describe("writable:false refusals are not retried (FIX-1265)", () => {
     expect(thrown).toBeInstanceOf(FlowError);
     expect((thrown as FlowError).code).toBe("resource_read_only");
     expect((thrown as FlowError).retryable).toBe(false);
-    expect(isRetryableError(thrown as Error, RETRY_POLICY)).toBe(false);
+    expect(isRetryableUnderPolicy(thrown as Error, RETRY_POLICY)).toBe(false);
   });
 
   it("still retries a transient persist failure on the state-write path", async () => {
@@ -151,7 +153,7 @@ describe("writable:false refusals are not retried (FIX-1265)", () => {
     expect(thrown).toBeInstanceOf(FlowError);
     expect((thrown as FlowError).code).toBe("resource_read_only");
     expect((thrown as FlowError).retryable).toBe(false);
-    expect(isRetryableError(thrown as Error, RETRY_POLICY)).toBe(false);
+    expect(isRetryableUnderPolicy(thrown as Error, RETRY_POLICY)).toBe(false);
   });
 
   it("still retries a transient persist failure on the content-write path", async () => {

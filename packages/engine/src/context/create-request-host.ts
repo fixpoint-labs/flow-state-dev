@@ -6,7 +6,7 @@
  * Constructed **once** per request in `createExecutionContext`; nested scopes
  * inherit the same object references, exactly as `stores` already does. Every
  * operation closes over the running request's server-derived identity, so a
- * capability supplies the *target* of an operation and never the *authority*
+ * mixin supplies the *target* of an operation and never the *authority*
  * for it.
  *
  * ## The dispatch seam
@@ -91,11 +91,9 @@ import {
   MAX_LINEAGE_DEPTH,
   matchesOrgFilter,
   resolveLineageId,
-  resolveSessionStorageKey,
-  sessionIncarnation
+  resolveSessionStorageKey
 } from "../stores/scope-keys";
-import type { Principal, PrincipalKind } from "./principal";
-import { resolveSessionKind } from "./session-kind";
+import type { Principal } from "./principal";
 import { deriveDispatchRunSessionId, evaluateAdoption, readonlyStateMismatch } from "./dispatch-run";
 import { ownsRecord } from "./record-owner";
 import { isWriteSessionId } from "../resources/write-session-id";
@@ -131,7 +129,7 @@ export type RequestHostInputs = {
   // `resourceState` is here for the birth of a newly created child: the
   // tombstone reclamation it owes itself and its flow's create check — see the
   // `birthSession` call below.
-  stores: Pick<StoreRegistry, "session" | "activeRequests" | "resourceState" | "request"> & Partial<Pick<StoreRegistry, "suspensions">>;
+  stores: Pick<StoreRegistry, "session" | "activeRequests" | "resourceState" | "content" | "request"> & Partial<Pick<StoreRegistry, "suspensions">>;
   flow: FlowInstance;
   /** Server-derived identity of the running request. Never caller-supplied. */
   identity: {
@@ -162,9 +160,8 @@ export type RequestHostInputs = {
   serviceRoute?: ServiceRouteOperation;
   // FIX-2942.
   /**
-   * The running request's principal, as its door set it. A session the
-   * request dispatches into is born with its kind, or a machine's when the
-   * running request's own session is a machine's.
+   * The running request's principal, as its door set it. Every request this
+   * one dispatches carries its `resolvedBy` unchanged.
    */
   principal?: Principal;
   // FIX-2942 D1.
@@ -414,16 +411,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
     sessionId: string,
     targetFlow: FlowInstance,
     state: Readonly<Record<string, unknown>> | undefined,
-    build: (ts: number, parent: SessionRecord | undefined) => SessionRecordSeed
+    build: (ts: number) => SessionRecordSeed
   ): Promise<{ outcome: SessionBirthOutcome } | { refused: Refused }> => {
     const ts = nowMs();
-    // FIX-2942: the sending session, read once: its kind joins the run's in
-    // the child's, and a child records its incarnation.
-    const parent = await stores.session.get(resolveSessionStorageKey(identity.sessionId, identity.tenantId));
-    const principalKind: PrincipalKind =
-      inputs.principal?.kind === "person" && parent !== undefined && (await resolveSessionKind(stores, parent, { queuedGraceMs: inputs.effectiveRuntimeConfig?.queuedGraceMs })) === "person"
-        ? "person"
-        : "machine";
     try {
       return {
         outcome: await birthSession(
@@ -439,10 +429,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
             },
             ...(state !== undefined ? { state: { ...state } } : {}),
             fromCaller: false,
-            via: "dispatch",
-            principalKind
+            via: "dispatch"
           },
-          () => build(ts, parent)
+          () => build(ts)
         )
       };
     } catch (error) {
@@ -512,11 +501,9 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
     };
 
     // A child's id is derived, so a retry reuses it and create-if-absent is that race.
-    const attempt = await birthDispatchSession(storageKey, childId, targetFlow, initialState, (ts, parent) => ({
+    const attempt = await birthDispatchSession(storageKey, childId, targetFlow, initialState, (ts) => ({
       ...dispatchSeed(storageKey, targetFlow, ts),
       parentSessionId: identity.sessionId,
-      // FIX-2942: bound to this incarnation of the parent, not its reusable id.
-      ...(parent !== undefined ? { parentIncarnation: sessionIncarnation(parent) } : {}),
       // Inherited verbatim for a same-flow child. Not a hash, not a
       // re-derivation — the same value, so parent and child address one bucket
       // by construction (FIX-1068). A cross-flow child roots its own; see above.
@@ -621,12 +608,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
       }
       const sender = await resolveExistingSession(stamp.from.sessionId, targetFlow);
       if (!sender.ok) return sender;
-      // Present only on stamps written after this field shipped. A legacy
-      // record without it keeps the `{ id }` guards alone (BP-030).
-      if (
-        stamp.from.lineageId !== undefined &&
-        sender.recipientLineageId !== stamp.from.lineageId
-      ) {
+      if (sender.recipientLineageId !== stamp.from.lineageId) {
         return refuse(
           "session-not-addressable",
           `session "${stamp.from.sessionId}" is not the incarnation that dispatched this request`
@@ -765,7 +747,6 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
       ...(identity.tenantId !== undefined ? { tenantId: identity.tenantId } : {}),
       orgId: session.orgId,
       // FIX-2942: the sending request's principal, carried unchanged.
-      ...(inputs.principal !== undefined ? { principalKind: inputs.principal.kind } : {}),
       ...(inputs.principal?.resolvedBy !== undefined ? { resolvedBy: inputs.principal.resolvedBy } : {}),
       // Server-assembled provenance for the request record: the address, the
       // sending block and session, the key (when a child was derived), the
@@ -788,8 +769,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
           // The instance the entry was resolved on, stamped only when the
           // dispatch actually crossed an instance boundary — so a reader can
           // tell a cross-instance arrival from an ordinary one without
-          // inferring it, and an old record with neither field still reads as
-          // same-flow (BP-030). `flowId` here is the same value the request
+          // inferring it; a stamp with neither field is same-flow. `flowId` here is the same value the request
           // record's own top-level `flowId` carries, by construction: both come
           // off the one instance this seam resolved.
           ...(crossInstance(targetFlow)
@@ -914,7 +894,8 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
         userId: identity.userId,
         tenantId: identity.tenantId,
         orgId: identity.orgId,
-        sessionId: identity.sessionId
+        sessionId: identity.sessionId,
+        ...(inputs.principal?.resolvedBy !== undefined ? { resolvedBy: inputs.principal.resolvedBy } : {})
       },
       flowId: flow.id,
       fenceMs: inputs.wakes.fenceMs,
@@ -1107,8 +1088,8 @@ async function isDispatchRunOfCaller(
   );
   if (record === undefined) return false;
   // `== null` rather than a truthiness check: a store that nulls absent keys
-  // hands back `null` where an older record reads `undefined`, and both mean
-  // a session nobody dispatched (BP-030).
+  // hands back `null` where another reads `undefined`, and both mean a session
+  // nobody dispatched.
   if (record.parentSessionId == null) return false;
   if (record.userId !== identity.userId) return false;
   if ((record.tenantId ?? undefined) !== identity.tenantId) return false;

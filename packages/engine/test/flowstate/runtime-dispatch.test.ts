@@ -38,6 +38,7 @@ import type { DispatchOutcome, ModelResolver } from "@flow-state-dev/core/types"
 import { createFlowState, inMemoryStores, runAction } from "../../src";
 import type { FlowStateRuntime, JobQueueAdapter } from "../../src/flowstate/types";
 import type { StoreAdapter } from "../../src/stores/store-adapter";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const USER_ID = "u_dispatch";
 
@@ -93,7 +94,7 @@ function detachingFlow(
           await new Promise((resolve) => setTimeout(resolve, options.launcherDelayMs));
         }
       } catch (err) {
-        observed.error = err instanceof Error ? err.message : String(err);
+        observed.error = errorText(err);
       }
       return {};
     }

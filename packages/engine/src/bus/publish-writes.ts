@@ -32,6 +32,7 @@
  * | any other session write | the same, and `run` on its owner's user topic (not for a write session) |
  * | a session born (`set` over `"absent"`) or deleted | also `state` on the session |
  * | a session deleted, a write session's too | also `suspension` on its owner's user topic |
+ * | a session deleted (not a write session's) | also one owner notice for the whole session, on its owner's change topic for its flow instance |
  * | a suspension that waits on a person written (`set`) | `suspension` on the request owner's user topic, under the request's tenant |
  * | a request's suspensions deleted (`deleteForRequest`) while the read lists one of them | the same |
  *
@@ -77,8 +78,8 @@ import { unionNoticeIds, type ChangeKind } from "@flow-state-dev/core/internal";
 import { isUserSuspension, type PendingUserSuspensionCursor, type SuspensionRecord } from "@flow-state-dev/core/types";
 import type { RequestRecord, RequestStore, SessionRecord, SessionStore, StoreRegistry, SuspensionStore } from "../stores/types";
 import { resolveSessionStorageKey, toBareSessionId } from "../stores/scope-keys";
-import { legacyComponentItemReads } from "../stores/legacy-component-items";
 import { isWriteSessionId } from "../resources/write-session-id";
+import { ownerSessionNotice } from "./owner-topic";
 
 type Wrapping = {
   /** Raw store → its one wrapper. */
@@ -135,10 +136,7 @@ export function withChangeBus<T extends StoreRegistry>(stores: T): T & { bus: Ch
   const bus = stores.bus ?? busOf(stores.request) ?? busOf(stores.session) ?? createInMemoryBus();
   const identities = new Identities(stores.session, stores.request);
   const session = wrap(stores.session, bus, () => sessionWrites(stores.session, bus, identities));
-  // Not a write: the one read migration rides on this wrapper because every
-  // entry applies it, once per store, so stored `component` items read back
-  // as data items on every path (legacy-component-items.ts).
-  const request = wrap(stores.request, bus, () => requestWrites(stores.request, bus, identities), legacyComponentItemReads);
+  const request = wrap(stores.request, bus, () => requestWrites(stores.request, bus, identities));
   // Optional only on a hand-built registry that leaves it out.
   const raw = stores.suspensions as SuspensionStore | undefined;
   const suspensions = raw === undefined ? undefined : wrap(raw, bus, () => suspensionWrites(raw, bus, identities));
@@ -273,6 +271,22 @@ function ownerHears(sessionId: string, userId: string | undefined): userId is st
   return userId !== undefined && !isWriteSessionId(sessionId);
 }
 
+/**
+ * Publishes that every entry of session `session.id` left every read across
+ * its owner's sessions: one owner notice for the whole session, naming no
+ * key, which every change topic of its flow instance hears
+ * (`owner-topic.ts`). A session's delete publishes it once its resources are
+ * gone and again with the record, so a record delete that fails still leaves
+ * the views told; an extra notice costs only a refetch.
+ */
+export function publishSessionResourcesGone(
+  bus: ChangeBus,
+  session: { id: string; userId: string | undefined; orgId: string | undefined; tenantId: string | undefined; flowId: string }
+): void {
+  if (!ownerHears(session.id, session.userId)) return;
+  publishNotices(bus, [ownerSessionNotice({ userId: session.userId, orgId: session.orgId, tenantId: session.tenantId }, session.flowId, session.id)]);
+}
+
 // FIX-2754.
 /**
  * Publishes on a session's owner's user topic the `run` a whole-record write
@@ -302,6 +316,9 @@ type SessionIdentity = {
   parentSessionId: string | undefined;
   /** The owner, whose user topic hears every change to the session but a write session's (see `ownerHears`). */
   userId: string | undefined;
+  /** The owner's organization and the session's flow instance: the owner change topic its delete publishes on. */
+  orgId: string | undefined;
+  flowId: string;
 };
 /** What a request write needs to name its topics. */
 type RequestIdentity = {
@@ -346,7 +363,9 @@ class Identities {
       id: toBareSessionId(storageKey, record.tenantId),
       tenantId: record.tenantId,
       parentSessionId: record.parentSessionId ?? undefined,
-      userId: record.userId ?? undefined
+      userId: record.userId ?? undefined,
+      orgId: record.orgId ?? undefined,
+      flowId: record.flowId ?? record.flowKind
     };
     remember(cacheOf(sessionIdentities, this.sessions), storageKey, identity);
     return identity;
@@ -359,6 +378,15 @@ class Identities {
   async session(storageKey: string): Promise<SessionIdentity | undefined> {
     const cached = cacheOf(sessionIdentities, this.sessions).get(storageKey);
     if (cached !== undefined) return cached;
+    const record = await this.sessions.get(storageKey).catch((error: unknown) => {
+      debugUnassembled(error, { store: "session", id: storageKey });
+      return undefined;
+    });
+    return record === undefined ? undefined : this.rememberSession(storageKey, record);
+  }
+
+  /** The session as stored now, read past the cache: a delete's notices name its current owner. */
+  async currentSession(storageKey: string): Promise<SessionIdentity | undefined> {
     const record = await this.sessions.get(storageKey).catch((error: unknown) => {
       debugUnassembled(error, { store: "session", id: storageKey });
       return undefined;
@@ -433,7 +461,7 @@ class Identities {
     toOwner = true
   ): Promise<ChangeNotice[]> {
     if (identity?.sessionId === undefined) return [];
-    // `items` name nothing: the session stream reads from its sequence number.
+    // `items` name nothing: the session changes read reads from its floor.
     if (kind === "items") return [notice(sessionTopic(identity.sessionId, identity.tenantId), kind)];
     // The request on its session's notice, the session on its parent's
     // (FIX-2625); nothing on its owner's user topic, which spans their orgs.
@@ -453,15 +481,13 @@ class Identities {
 
 type AnyMethod = (...args: any[]) => any;
 type Writes = Record<string, AnyMethod>;
-/** A store read, built over the store's method, whose result it passes through. */
-type Reads = Record<string, (original: AnyMethod) => AnyMethod>;
 
 /**
  * `store`'s one wrapper, publishing to `bus`: made on the first call from
  * `writes`, the methods it replaces; every other property reads through to
  * the store.
  */
-function wrap<S extends object>(store: S, bus: ChangeBus, writes: () => Writes, reads: Reads = {}): S {
+function wrap<S extends object>(store: S, bus: ChangeBus, writes: () => Writes): S {
   const known = WRAPPING.buses.has(store) ? store : (WRAPPING.wrappers.get(store) as S | undefined);
   if (known !== undefined) {
     if (WRAPPING.buses.get(known) !== bus) {
@@ -480,21 +506,11 @@ function wrap<S extends object>(store: S, bus: ChangeBus, writes: () => Writes, 
   // it would be what the wrapper's own calls, and calling that back would
   // never end.
   const assigned: Record<string, unknown> = {};
-  // A read is the store's method as it is now, its result passed through:
-  // left on the store, so a spy or a method assigned there still runs, and one
-  // that calls the read it replaced, taken earlier, does not call itself.
-  const readsOf = new WeakMap<AnyMethod, AnyMethod>();
-  const isRead = (key: string | symbol): key is string =>
-    typeof key === "string" && Object.prototype.hasOwnProperty.call(reads, key);
   const wrapper = new Proxy(store, {
     get(target, key) {
       if (isReplaced(key)) return Object.prototype.hasOwnProperty.call(assigned, key) ? assigned[key] : replaced[key];
       const value = Reflect.get(target, key, target) as unknown;
-      if (typeof value !== "function") return value;
-      if (!isRead(key)) return (value as AnyMethod).bind(target);
-      let read = readsOf.get(value as AnyMethod);
-      if (read === undefined) readsOf.set(value as AnyMethod, (read = reads[key]!((value as AnyMethod).bind(target))));
-      return read;
+      return typeof value === "function" ? (value as AnyMethod).bind(target) : value;
     },
     set(target, key, value) {
       if (!isReplaced(key)) return Reflect.set(target, key, value, target);
@@ -551,7 +567,10 @@ function sessionWrites(store: SessionStore, bus: ChangeBus, identities: Identiti
       return result;
     },
     delete: (original) => async (id: string) => {
-      const identity = await identities.session(id);
+      // The session as stored now, read past the cache: another handle may
+      // have deleted it and made it again for someone else since this one
+      // remembered it, and the notices belong to whoever owns it now.
+      const identity = await identities.currentSession(id);
       await original(id);
       identities.forgetSession(id);
       if (identity !== undefined) {
@@ -560,6 +579,8 @@ function sessionWrites(store: SessionStore, bus: ChangeBus, identities: Identiti
         publishNotices(bus, [notice(sessionTopic(identity.id, identity.tenantId), "state")]);
         // And the session's pending suspensions out of its owner's pending read (FIX-2770).
         if (identity.userId !== undefined) publishNotices(bus, [notice(userTopic(identity.userId, identity.tenantId), "suspension")]);
+        // And every entry it held out of every read across its owner's sessions.
+        publishSessionResourcesGone(bus, identity);
       }
     },
     ...Object.fromEntries(DELTA_METHODS.map((name) => [name, delta]))

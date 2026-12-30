@@ -1,10 +1,10 @@
 // FIX-2077.
 /**
- * The requests a task session runs for its task beside the `work` entry:
+ * The requests a task session runs for its task beside the `onTaskReceived` entry:
  * a notice of a piece's ending (`onTaskSettled`), the check entry
  * and the turn a late steer is owed. While the task waits, each is admitted
  * for it through orchestration's `taskRequestAdmission`, and the task is
- * checked at its end (rule 6), as at the end of `work`. A worker's message
+ * checked at its end (rule 6), as at the end of `onTaskReceived`. A worker's message
  * (`onMessageReceived`) is never one of them: it is conversation in the
  * session, never part of the task; while the task's turn runs, it is
  * answered after that turn.
@@ -21,39 +21,28 @@
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { runningTaskOf, afterTaskCheck, keepsFilerOpen } from "@flow-state-dev/orchestration/internal";
+import { attemptOpen, parkedOn, runningTaskOf, afterTaskCheck } from "@flow-state-dev/orchestration/internal";
 import { taskRequestAdmission, type TaskEndRules } from "@flow-state-dev/orchestration/task-board";
 import { filedWorkKeepsOpen, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
-import { boardAboveOf } from "./board-above";
-import { CHECK_TASK_ENTRY, PIECE_OF, STEER_TURN_ENTRY } from "./board-entries";
-import { conversationLedgerAt, conversationLedgerResources, ledgerAboveOf, ownConversationLedger } from "./ledger";
-import { anotherTurnWaitsOnItsPlan } from "./plan";
+import { boardSessionFromBirthState } from "./birth-state-board";
+import { CHECK_TASK_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
+import { conversationLedgerAt, conversationLedgerResources, ledgerFromBirthState } from "./ledger";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** The running row this session works, on the board above it (`./board-above`), or none. */
+/** The running row this session works, on the board above it (`./birth-state-board`), or none. */
 async function ownTaskRow(ctx: BlockContext): Promise<{ ref: TaskCollectionRef; row: Task } | undefined> {
-  const filing = boardAboveOf(ctx);
+  const filing = boardSessionFromBirthState(ctx);
   if (filing === undefined) return undefined;
   const ref = await conversationLedgerAt(ctx, filing);
   const sessionId = ctx.session.identity.id;
-  const row = ref?.list({ status: "in_progress" }).find((task) => task.run?.sessionId === sessionId);
+  // The attempt this session runs: running, or between its turns (queued for one, or waiting).
+  const row = ref?.list({ status: ["queued", "running", "waiting"] }).find((task) => task.run?.sessionId === sessionId && attemptOpen(task));
   return ref === undefined || row === undefined ? undefined : { ref, row };
 }
 
 /** Whether this request's task has `resultTo: "conversation"`. The row, never session state. */
 export async function worksConversationResultTask(ctx: BlockContext): Promise<boolean> {
   return (await ownTaskRow(ctx))?.row.resultTo === "conversation";
-}
-
-/**
- * Whether a piece of `taskId` on `board` still holds it: one it filed
- * (`filedByTask`), or a row the board stamped as its piece (`PIECE_OF`) with
- * no `filedByTask`, as rows stored before it carried one are.
- */
-export function piecesHold(board: TaskCollectionRef, taskId: string): boolean {
-  if (filedWorkKeepsOpen(board, taskId)) return true;
-  // No filter on metadata: the legacy rows are found by listing the board.
-  return board.list().some((row) => row.filedByTask == null && row.metadata?.[PIECE_OF] === taskId && keepsFilerOpen(row));
 }
 
 // FIX-2086 D2.
@@ -63,8 +52,8 @@ export function piecesHold(board: TaskCollectionRef, taskId: string): boolean {
  */
 export const conversationEndRules: TaskEndRules = {
   filedWorkKeepsOpen: async (ctx, task) => {
-    const own = await ownConversationLedger(ctx);
-    return own !== undefined && piecesHold(own, task.id);
+    const own = await conversationLedgerAt(ctx);
+    return own !== undefined && filedWorkKeepsOpen(own, task.id);
   },
   steerTurn: { entry: STEER_TURN_ENTRY }
 };
@@ -86,7 +75,7 @@ export function checkTaskEntry(concurrency: ConcurrencyConfig) {
     execute: async (_input, ctx) => {
       await afterTaskCheck(ctx, async () => {
         const own = await ownTaskRow(ctx);
-        if (own !== undefined && own.row.keptOpenBy == null) return;
+        if (own !== undefined && parkedOn(own.row) === undefined) return;
         const wakes = requestHostOf(ctx)?.wakes;
         const read = await wakes?.read(CHECK_TASK_ENTRY);
         if (wakes !== undefined && read !== undefined) await wakes.settle(CHECK_TASK_ENTRY, read, null);
@@ -109,16 +98,12 @@ export function checkTaskEntry(concurrency: ConcurrencyConfig) {
  * the conversation ledger (the session factory's resources).
  *
  * @param answerCounts Whether the entry's turn answer can be the task's result (a woken turn's can; the check entry, which runs no turn, can't).
- * @param options.unlessAnotherTurnWaits Admit nothing while another request in the session waits on a step of its own plan (a steer's turn).
  */
-export function admitOwnTask(name: string, answerCounts: boolean, options: { readonly unlessAnotherTurnWaits?: boolean } = {}) {
+export function admitOwnTask(name: string, answerCounts: boolean) {
   return taskRequestAdmission({
     name,
     answerCounts,
-    find: async (ctx) =>
-      // With `unlessAnotherTurnWaits`, nothing while another request here
-      // waits on a step of its own plan (FIX-2113): its turn isn't over.
-      options.unlessAnotherTurnWaits === true && (await anotherTurnWaitsOnItsPlan(ctx)) ? undefined : ownTaskRow(ctx),
+    find: (ctx) => ownTaskRow(ctx),
     endRules: conversationEndRules
   });
 }
@@ -138,7 +123,7 @@ export function markAdmittedTask(name: string) {
     inputSchema: z.unknown(),
     resources: { ...conversationLedgerResources },
     execute: async (_input, ctx) => {
-      const running = await runningTaskOf(ledgerAboveOf, ctx);
+      const running = await runningTaskOf(ledgerFromBirthState, ctx);
       if (running !== undefined) ctx._markTaskScope?.(running.row.id);
     }
   });

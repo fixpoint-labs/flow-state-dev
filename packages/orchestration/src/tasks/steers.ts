@@ -1,4 +1,3 @@
-// FIX-2086.
 /**
  * A task's steers: words sent into an open task, kept on the task.
  *
@@ -7,8 +6,8 @@
  * count.
  */
 import type { Task } from "./schema/task";
-import { externalHoldOf, hasOpenHold, openOwnHolds, steerPlacesTaken, type QuestionAnswer } from "./collection/holds";
-import { MAX_STEERS, type TaskSteer } from "./schema/steer";
+import { boardHoldOf, externalHoldOf, hasOpenHold, openOwnHolds, steerPlacesTaken, withoutBoardHolds, type QuestionAnswer } from "./collection/holds";
+import { hasSteer, MAX_JOINED_STEER_CHARS, MAX_STEERS, type TaskSteer } from "./schema/steer";
 
 /** What a sender hands the `steer` verb. */
 export interface SteerInput {
@@ -21,16 +20,21 @@ export interface SteerInput {
    * upgrade step run again) adds one. A fresh id when absent.
    */
   readonly key?: string;
+  // FIX-2994.
+  /**
+   * Words of a stream a service sends in pieces (a message per finished check): they
+   * join the task's last steer while no attempt has taken it and the same sender
+   * wrote it, and take no place of their own.
+   */
+  readonly joins?: true;
 }
 
-// FIX-2133.
 /** One steer as a worker is shown it: the words, who sent them, and the question they answer when they answer one. */
 export interface ShownSteer {
   readonly message: string;
   readonly from: TaskSteer["from"];
   /** The question or confirm this steer answers, as it was asked. Absent on an external wait's answer, which answers no question. */
   readonly question?: string;
-  // FIX-2578.
   /** A `"service"` steer's sender: its words are quoted as theirs, never the person's. */
   readonly by?: string;
 }
@@ -53,14 +57,16 @@ export function untakenSteers(task: Pick<Task, "steers" | "attempts">): TaskStee
   return (task.steers ?? []).filter((steer) => steer.takenBy !== task.attempts);
 }
 
-// FIX-2795.
 /**
- * Whether the read named `takenIn` is request `requestId`'s: one of its
- * `:`-separated segments is the id, whole. Never a substring: `req_1` is not
- * in `step:req_10`.
+ * Whether request `requestId` took `steer` on `task`'s current attempt: its
+ * recorded `takenFor`. A steer that records no request was taken by none.
  */
-export function readFor(takenIn: string | undefined, requestId: string): boolean {
-  return takenIn !== undefined && takenIn.split(":").includes(requestId);
+export function takenByRequest(
+  task: Pick<Task, "attempts">,
+  steer: Pick<TaskSteer, "takenBy" | "takenFor">,
+  requestId: string
+): boolean {
+  return steer.takenBy === task.attempts && steer.takenFor === requestId;
 }
 
 /**
@@ -70,13 +76,13 @@ export function readFor(takenIn: string | undefined, requestId: string): boolean
  */
 export function untakenBy<T extends Pick<Task, "steers" | "attempts">>(task: T, requestId: string): T {
   const steers = task.steers ?? [];
-  const took = (steer: TaskSteer) => steer.takenBy === task.attempts && readFor(steer.takenIn, requestId);
+  const took = (steer: TaskSteer) => takenByRequest(task, steer, requestId);
   if (!steers.some(took)) return task;
   return {
     ...task,
     steers: steers.map((steer) => {
       if (!took(steer)) return steer;
-      const { takenBy: _by, takenIn: _in, ...rest } = steer;
+      const { takenBy: _by, takenIn: _in, takenFor: _for, ...rest } = steer;
       return rest;
     }),
   };
@@ -87,18 +93,20 @@ export function steersTakenIn(task: Pick<Task, "steers" | "attempts">, takenIn: 
   return (task.steers ?? []).filter((steer) => steer.takenBy === task.attempts && steer.takenIn === takenIn);
 }
 
-// FIX-2133; FIX-2578.
 /**
  * What a `steer` writes on `task`, decided inside the write: the patch, or
  * `"unchanged"` for a key already kept, or `"limit"` past {@link MAX_STEERS}.
  * Each open question keeps its answer's place under the cap, so a
  * own hold is always answerable: an ordinary steer is refused once the
  * steers and the open questions reach it.
- * A task running nothing while it waits on work it filed now waits on the
- * steer instead: a turn is owed for it (D2).
- * A running task's open external wait is answered by the steer, as
+ * A task waiting on work it filed (its `children` hold) is queued for the
+ * steer instead: a turn is owed for it.
+ * A waiting task's open external wait is answered by the steer, as
  * a line answers it: the steer wakes the wait and the same attempt is owed its
  * turn, in this write. Its answer has its place kept, so the cap never refuses it.
+ * One sent to join ({@link SteerInput.joins}) adds to the task's last steer while it
+ * can: a place per check of a CI run would use up the cap, after which the task can't
+ * wait on its pull request again.
  */
 export function steerWrite(
   task: Task,
@@ -107,8 +115,16 @@ export function steerWrite(
   at: number
 ): { patch: Partial<Task> } | "unchanged" | "limit" {
   const steers = task.steers ?? [];
-  if (input.key !== undefined && steers.some((steer) => steer.id === input.key)) return "unchanged";
-  const wait = task.status === "in_progress" ? externalHoldOf(task) : undefined;
+  if (input.key !== undefined && hasSteer(steers, input.key)) return "unchanged";
+  const wait = task.status === "waiting" ? externalHoldOf(task) : undefined;
+  const children = boardHoldOf(task, "children") !== undefined;
+  const last = steers.at(-1);
+  if (wait === undefined && !children && input.joins === true && last?.from === input.from && last.by === input.by && last.takenBy === undefined) {
+    const message = `${last.message}\n\n${input.message}`;
+    if (message.length <= MAX_JOINED_STEER_CHARS) {
+      return { patch: { steers: [...steers.slice(0, -1), { ...last, message, joined: [...(last.joined ?? []), input.key ?? id] }] } };
+    }
+  }
   if (wait === undefined && steerPlacesTaken(task) >= MAX_STEERS) return "limit";
   const steer: TaskSteer = {
     id: input.key ?? id,
@@ -118,29 +134,31 @@ export function steerWrite(
     at,
     ...(wait !== undefined ? { answers: wait.id } : {}),
   };
-  return {
-    patch: {
-      steers: [...steers, steer],
-      // The turn owed for it is marked on the row (FIX-2133 D3), so the claim can take it when no wake does.
-      ...(task.status === "in_progress" && task.keptOpenBy === "filed" ? { keptOpenBy: "steer" as const, turnOwed: true as const } : {}),
-      ...(wait !== undefined ? { turnOwed: true as const } : {}),
-    },
-  };
+  const next = { ...task, steers: [...steers, steer] };
+  // The steer takes the place of what the turn was parked on: open children, or the wait it answers.
+  const holds = children ? withoutBoardHolds(task.holds, ["children"]) : task.holds;
+  if (!children && wait === undefined) return { patch: { steers: next.steers } };
+  // The turn owed for it is marked on the row, so the claim can take it when no wake does.
+  const owed = task.status === "waiting" && !hasOpenHold({ ...next, holds }) ? { status: "queued" as const, turnOwed: true as const } : {};
+  return { patch: { steers: next.steers, ...(children ? { holds } : {}), ...owed } };
 }
 
 /**
  * The steers after `takenBy` attempt took every untaken one in the read named
- * `takenIn`, or `undefined` when none was untaken. One this attempt already
- * took is left, so the same read after a crash still finds it.
+ * `takenIn`, by request `requestId` (`takenFor`), or `undefined` when none
+ * was untaken. One this attempt already took is left, so the same read after
+ * a crash still finds it.
  */
-export function takeSteersPatch(task: Task, takenIn: string): Partial<Task> | undefined {
+export function takeSteersPatch(task: Task, takenIn: string, requestId: string): Partial<Task> | undefined {
   // A held row's steers, and the answers that released it (`turnOwed`), are
-  // the next turn's (FIX-2133): the turn that asked takes none of them.
+  // the next turn's: the turn that asked takes none of them.
   if (hasOpenHold(task) || task.turnOwed === true) return undefined;
   const steers = task.steers ?? [];
   if (!steers.some((steer) => steer.takenBy !== task.attempts)) return undefined;
   return {
-    steers: steers.map((steer) => (steer.takenBy === task.attempts ? steer : { ...steer, takenBy: task.attempts, takenIn })),
+    steers: steers.map((steer) =>
+      steer.takenBy === task.attempts ? steer : { ...steer, takenBy: task.attempts, takenIn, takenFor: requestId }
+    ),
   };
 }
 
@@ -150,7 +168,7 @@ export function takeSteersPatch(task: Task, takenIn: string): Partial<Task> | un
  */
 export function steersForAttempt(steers: Task["steers"], attempt: number): Task["steers"] {
   if (steers === undefined || steers.length === 0) return steers;
-  return steers.map(({ takenIn: _read, ...steer }) => ({ ...steer, takenBy: attempt }));
+  return steers.map(({ takenIn: _read, takenFor: _for, ...steer }) => ({ ...steer, takenBy: attempt }));
 }
 
 /** Why a person's line couldn't steer its task: the limit, the task finished first, or a board that keeps no steer. */
@@ -166,7 +184,6 @@ export const LINE_STEER_REFUSALS: Readonly<Record<LineSteerRefusal, string>> = {
   "not-supported": "This task's board takes no message.",
 };
 
-// FIX-2133.
 /**
  * The board a line steers: its `steer` verb, which a board that keeps no
  * steers lacks, and its row as stored with the answer a question takes,
@@ -179,7 +196,6 @@ interface LineSteerLedger {
   readonly getCommitted?: (id: string) => Promise<Pick<Task, "status" | "holds" | "steers"> | undefined>;
 }
 
-// FIX-2578.
 /**
  * The oldest open hold on `taskId` a line answers, as stored: a question, or
  * an external wait, which any line ends. Never a confirm, which a
@@ -193,14 +209,12 @@ async function oldestOpenQuestion(ledger: LineSteerLedger, taskId: string, key: 
   return openOwnHolds(row).find((hold) => hold.ask.kind === "question" || hold.ask.kind === "external")?.id;
 }
 
-// BP-031.
 /** The request a line arrived on: its verified user and its id, never its input. */
 interface LineRequest {
   readonly user?: { readonly identity?: { readonly userId?: string } };
   readonly request: { readonly identity: { readonly id: string } };
 }
 
-// FIX-2133; FIX-2578; BP-031.
 /**
  * Write a person's line, typed in an open task's session, as a steer on
  * `taskId`: from the user the request was verified as, keyed by the request

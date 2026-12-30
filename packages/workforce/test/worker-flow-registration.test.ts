@@ -17,6 +17,7 @@ import { createTestContext } from "@flow-state-dev/testing";
 import { mintWorkers, type HireOptions } from "../src/hire";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 const message = z.object({ message: z.string() });
 const reply = handler({ name: "registration-reply", inputSchema: message, outputSchema: message, execute: (i) => i });
@@ -51,7 +52,7 @@ function refusalOf(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorText(error);
   }
   return "";
 }

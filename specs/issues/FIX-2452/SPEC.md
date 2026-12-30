@@ -130,7 +130,7 @@ asked](DECISIONS.md#decided-not-asked).
 
 - Named profiles, `defaultProfile`, `FSD_ENV`, and the `primary` and `bus` slots, unchanged.
 - `StoreAdapter`, and the five adapters. Vercel's adapter keeps its `scheduleIndex` and drops
-  `scheduler` from its `capabilities` ([D2](DECISIONS.md#d2)).
+  `scheduler` from its `mixins` ([D2](DECISIONS.md#d2)).
 - Durability's default: on wherever the stores persist (FIX-2063 D2), so off in memory.
 - Generator emission: no position-inferred `itemVisibility` default. The warning names the
   choice; it doesn't make it.

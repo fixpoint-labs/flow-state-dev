@@ -106,10 +106,10 @@ function emFlow() {
     name: "poc-em-prepare",
     inputSchema: feature,
     outputSchema: feature,
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       // The control: file before asking. Check 1 must catch it.
-      if (CONTROL === "no-gate") await addRow((ctx as any).cap[BOARD_ID], input);
+      if (CONTROL === "no-gate") await addRow((ctx as any).fns[BOARD_ID], input);
       return input;
     },
   });
@@ -135,9 +135,9 @@ function emFlow() {
   const file = handler({
     name: "poc-em-file",
     inputSchema: decision,
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
-      await addRow((ctx as any).cap[BOARD_ID], input);
+      await addRow((ctx as any).fns[BOARD_ID], input);
     },
   });
 

@@ -79,7 +79,7 @@ fire path behind the same ask ([ER-19](../../epics/FIX-1650/BUSINESS-RULES.md#wh
 
 | ID | Team | Passes when |
 |---|---|---|
-| J4 | **Builds the next Lab** | [D3](DECISIONS.md#d3)'s writer, seeing only the pages [DOCS.md](DOCS.md) lists and S5, adds CoS, the hire capability with `askBefore: ["fire"]`, the `projects` collection with its template and the project tools. A step no page covers is a failed step, reason *doc silent* (QR-14). Shift Manager over S5's config boots with no problem; the person asks CoS for a project and a seat; PROJECTS lists the project with a room the person can post in, and TEAMS lists the seat. `labs/shift-manager` is untouched |
+| J4 | **Builds the next Lab** | [D3](DECISIONS.md#d3)'s writer, seeing only the pages [DOCS.md](DOCS.md) lists and S5, adds CoS, the hire mixin with `askBefore: ["fire"]`, the `projects` collection with its template and the project tools. A step no page covers is a failed step, reason *doc silent* (QR-14). Shift Manager over S5's config boots with no problem; the person asks CoS for a project and a seat; PROJECTS lists the project with a room the person can post in, and TEAMS lists the seat. `labs/shift-manager` is untouched |
 
 The epic's other three teams are legs a, b and c.
 
@@ -171,7 +171,7 @@ No reader-facing change. [DOCS.md](DOCS.md) says what the run follows.
 - **The crash promise** (a kill between Approve and the change landing leaves it whole, the fire
   still asked) is not in `run.mts`: a kill racing the resume can't fail on demand. Run it once by
   hand as a probe and report it under observations. FIX-1621's fire contract allows one residue:
-  the roster row gone and the inventory row left ([BR-10, BR-22](../FIX-1621/BUSINESS-RULES.md)).
+  the roster row gone and the inventory row left ([BR-10, BR-22](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1621/BUSINESS-RULES.md)).
   The probe accepts it when TEAMS doesn't list the seat and a second fire removes the row; it
   fails only on a roster row with the fire applied, or the ask lost with the seat still hired.
   Its deterministic test, with a fault injected at the resume, belongs at FIX-1719's resume path

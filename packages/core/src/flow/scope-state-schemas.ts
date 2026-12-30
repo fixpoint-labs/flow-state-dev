@@ -7,15 +7,15 @@ import {
   refuseUnstoredFactoryDefaults,
   type ScopeStateDeclaration
 } from "../helpers/scope-state-merge";
-import { getBaseCapability } from "../capability/merge";
-import type { CapabilityRef } from "../capability/types";
+import { getBaseMixin } from "../mixin/merge";
+import type { MixinRef } from "../mixin/types";
 
 const STATE_SCOPES = ["session", "user", "org"] as const;
 type ScopeKind = (typeof STATE_SCOPES)[number];
 
 /**
  * Every scope-state schema the reachable blocks declare, for one scope: each
- * block's own, then each capability it uses, named by the capability so a
+ * block's own, then each mixin it uses, named by the mixin so a
  * refusal points at what the author wrote. Dynamic `uses` and presets
  * contribute none.
  */
@@ -27,15 +27,15 @@ function blockScopeStateDeclarations(
   const out: ScopeStateDeclaration[] = [];
   for (const block of reachable) {
     const config = block.config as Partial<Record<typeof key, ZodTypeAny>> & {
-      __resolvedCapabilities?: readonly CapabilityRef[];
+      __resolvedMixins?: readonly MixinRef[];
     };
     const own = config[key];
     if (own !== undefined) out.push({ schema: own, source: `block "${block.name}"` });
-    for (const ref of config.__resolvedCapabilities ?? []) {
-      const capability = getBaseCapability(ref);
-      const schema = capability[key];
+    for (const ref of config.__resolvedMixins ?? []) {
+      const mixin = getBaseMixin(ref);
+      const schema = mixin[key];
       if (schema !== undefined) {
-        out.push({ schema, source: `capability "${capability.name}" (used by block "${block.name}")` });
+        out.push({ schema, source: `mixin "${mixin.name}" (used by block "${block.name}")` });
       }
     }
   }
@@ -45,7 +45,7 @@ function blockScopeStateDeclarations(
 /**
  * The schema each scope's reads fill defaults from: the flow's own
  * `stateSchema` merged with every declaration its reachable blocks and their
- * capabilities make (`mergeScopeStateSchemas`). The flow's own schema still
+ * mixins make (`mergeScopeStateSchemas`). The flow's own schema still
  * validates writes; this one only fills defaults, so a block's declared
  * default reads on a fresh record without the flow restating it.
  *

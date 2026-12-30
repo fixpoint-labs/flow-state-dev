@@ -88,7 +88,7 @@ Run again against `origin/main` `ffe2b6e26`, unmodified:
   subject moved to FIX-1539, so the spec does not re-classify it here.
 - **C2 fails, and in the misleading direction**: it reports **zero** sites, while the tree has
   **two** — `workforce-admin`'s handler, now writing through a private roster ref, and the
-  seat-hire capability's `hire`, which registers through `registerHiredSeat` rather than
+  seat-hire mixin's `hire`, which registers through `registerHiredSeat` rather than
   `registerFromRoster`. The predicate matches neither spelling. The claim it guarded, *exactly
   one site*, is false for the opposite reason from the one the check reports.
 - **C3 passes.**

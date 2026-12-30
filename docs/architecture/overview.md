@@ -99,7 +99,6 @@ A flow ties blocks to **actions** (entry points), **scopes** (state containers),
 ```ts
 const myFlow = defineFlow({
   kind: "my-flow",
-  requireUser: true,
   actions: {
     chat: { inputSchema, block: chatPipeline, userMessage: (i) => i.message }
   },
@@ -133,7 +132,7 @@ SSE-based item/content streaming with built-in resume:
 - **Items** have types (`message`, `reasoning`, `component`, `status`, `error`, etc.) and lifecycle states (`in_progress` → `completed`)
 - **Content** streams within items via delta events — text appears token-by-token
 - **A request's stream** resumes from a sequence-number cursor after a disconnect: no data loss, no duplicates
-- **The session stream**, which follows every request in a session, resumes from a server time (`?since=`) instead. It repeats a few seconds of overlap on purpose, so a client dedupes by request and item id. See [Session Stream](./streaming.md#session-stream)
+- **Following a session**, every request in it, holds no stream: a notice on the client's push socket wakes one short read, which resumes from a server time (`?since=`) instead. It repeats a few seconds of overlap on purpose, so a client dedupes by request and item id. See [Following a session](./streaming.md#following-a-session)
 - **Item types determine audience routing** — some items go to the UI, some to the LLM context, some to devtools
 
 See [Streaming](./streaming.md) and [Items](./items.md).
@@ -148,7 +147,7 @@ See [Resources and Client Data](./resources-and-client-data.md).
 
 ### Utility blocks — pre-built building blocks
 
-Utility blocks are factory functions that wrap `generator` or `handler` blocks into specialized, high-level capabilities: context reduction, memory extraction, task decomposition, summarization, analysis, and more. Each utility returns a standard `BlockDefinition` — composable in sequencers, routers, and flows like any other block.
+Utility blocks are factory functions that wrap `generator` or `handler` blocks into specialized, high-level mixins: context reduction, memory extraction, task decomposition, summarization, analysis, and more. Each utility returns a standard `BlockDefinition` — composable in sequencers, routers, and flows like any other block.
 
 ```ts
 const summarize = utility.summarizer({ name: "brief", granularity: "brief" });
@@ -191,7 +190,7 @@ Key points:
 1. **Async by design** — POST returns `202 Accepted` immediately. Execution happens in the background.
 2. **Live streaming** — Items stream via SSE as blocks execute. The client sees results as they're produced.
 3. **Correctness path** — Client refetches the state snapshot on `request.completed` to get the authoritative final state.
-4. **Resilient resume** — Reconnect a request's stream after a disconnect using `Last-Event-ID` or the `starting_after` query param. The server replays missed events from the sequence cursor. The session stream resumes by time instead ([Session Stream](./streaming.md#session-stream)).
+4. **Resilient resume** — Reconnect a request's stream after a disconnect using `Last-Event-ID` or the `starting_after` query param. The server replays missed events from the sequence cursor. Following a session resumes by time instead ([Following a session](./streaming.md#following-a-session)).
 
 ## Locked contracts (Phase 1)
 
@@ -203,9 +202,9 @@ These decisions are canonical and cannot change without architecture review:
 - Stream model: item/content lifecycle (no part-envelope model)
 - Request-stream cursor: `${requestId}:${sequence_number}`
 - Request-stream resume: both `Last-Event-ID` and `starting_after`
-- Session-stream cursor: the event's `at`, handed back as `?since=`; no sequence number ([Streaming](./streaming.md#session-stream))
+- Session-follow floor: the changes read's `at`, handed back as `?since=`; no sequence number ([Streaming](./streaming.md#following-a-session))
 - Generator provider: Vercel AI SDK in Phase 1
-- Observational hooks: past tense (`onStarted`, `onCompleted`, `onErrored`, `onFinished`)
+- Lifecycle points: past tense (`requestStarted`, `requestFinished`, `actionErrored`, `blockCompleted`, `blockErrored`), each filled with a list of blocks ([Hooks](./hooks.md))
 
 ## Canonical authority
 

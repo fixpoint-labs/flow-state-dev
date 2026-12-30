@@ -15,9 +15,11 @@ import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { encodeUserSegment } from "@flow-state-dev/core/types";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { collectionAt } from "@flow-state-dev/core/helpers";
 import { fingerprintOf, type FingerprintParts } from "./fingerprint";
-import { appendHistory, HISTORY_MESSAGE_CHARS, historyHourSchema, historyKeysOfDay, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
+import { appendHistory, HISTORY_MESSAGE_CHARS, HISTORY_RETENTION_DAYS, historyHourSchema, historyKeysOfDay, issueSchema, statusEntryKey, type HistoryEntry, type HistoryHour } from "./history";
 import { redact } from "./redact";
+import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
 /** The accessor a flow declares the report rows under. */
 export const ERROR_REPORTS_RESOURCE = "errorReports";
@@ -40,7 +42,7 @@ const occurrenceIdsSchema = z.object({
   orgId: z.string().optional(),
   taskId: z.string().optional(),
   boardId: z.string().optional(),
-  partition: z.string().optional(),
+  session: z.string().optional(),
   attempt: z.number().optional()
 });
 export type OccurrenceIds = z.infer<typeof occurrenceIdsSchema>;
@@ -74,7 +76,7 @@ export const occurrenceSchema = z.discriminatedUnion("kind", [
     at: z.number(),
     taskId: z.string(),
     boardId: z.string(),
-    partition: z.string().optional(),
+    session: z.string().optional(),
     attempt: z.number(),
     error: z.string(),
     userId: z.string(),
@@ -108,7 +110,22 @@ const REPORT_STATUSES = ["owed", "drafting", "previewing", "filing", "filed", "d
 /** How long a run's claim on a row holds before another run may take it over. */
 export const CLAIM_LEASE_MS = 30 * 60_000;
 
-const issueSchema = z.object({ url: z.string(), identifier: z.string().optional() });
+/** What an earlier report under the same id was when a repeat after it started a new one: what its history days show. */
+const earlierReportSchema = z.object({
+  /** Its first sighting: what its history entries name as `since`. */
+  since: z.number(),
+  lastSeenAt: z.number(),
+  /** Its drafted title, or its error when it had no draft. */
+  title: z.string(),
+  error: z.string(),
+  status: z.enum(REPORT_STATUSES),
+  count: z.number(),
+  issue: issueSchema.optional()
+});
+export type EarlierReport = z.infer<typeof earlierReportSchema>;
+
+/** The earlier reports a report keeps: its history reads at most 90 days back, and so many reopenings in that time are unlikely. */
+const KEPT_EARLIER = 20;
 
 /** One entry of a storm report's list. */
 const stormEntrySchema = z.object({
@@ -120,6 +137,9 @@ const stormEntrySchema = z.object({
   lastAt: z.number(),
   occurrence: occurrenceIdsSchema
 });
+
+/** A report's draft, redacted: what the preview shows and what files. */
+export const reportDraftSchema = z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) });
 
 /** A report, as stored. */
 const reportResourceStateSchema = z.object({
@@ -150,7 +170,7 @@ const reportResourceStateSchema = z.object({
     .object({ sessionId: z.string().optional(), taskId: z.string().optional(), project: z.string().optional(), by: z.string().optional() })
     .optional(),
   /** The run's draft, redacted, once it is written: what the preview shows and what files. */
-  draft: z.object({ title: z.string(), body: z.string(), questions: z.array(z.string()) }).optional(),
+  draft: reportDraftSchema.optional(),
   /** The run that holds the row while it drafts or files, until `until`. */
   claim: z.object({ by: z.string(), until: z.number() }).optional(),
   /** The operator's answer, kept from approval until the issue is filed. */
@@ -170,6 +190,8 @@ const reportResourceStateSchema = z.object({
   issue: issueSchema.optional(),
   /** The issue an earlier report of this fingerprint filed, closed since. */
   previousIssue: issueSchema.optional(),
+  /** The earlier reports under this id, oldest first, while their history is kept. Absent on older reports. */
+  earlier: z.array(earlierReportSchema).optional(),
   /** A `Don't file` answer: repeats are counted with no new card until then. */
   dismissedUntil: z.number().optional(),
   filedAt: z.number().optional(),
@@ -235,11 +257,7 @@ export type IntakeDecision =
 
 /** The running flow's report rows, or a refusal naming the accessor. */
 export function reportsOf(ctx: BlockContext): ResourceCollectionRef {
-  const ref = ctx.resources?.[ERROR_REPORTS_RESOURCE];
-  if (typeof ref !== "object" || ref === null || !("getOrCreate" in ref)) {
-    throw new Error(`This flow doesn't declare "${ERROR_REPORTS_RESOURCE}", so it can't keep error reports.`);
-  }
-  return ref;
+  return collectionAt(ctx, ERROR_REPORTS_RESOURCE, (accessor) => `This flow doesn't declare "${accessor}", so it can't keep error reports.`, "getOrCreate");
 }
 
 /** The key of a fingerprint's report. */
@@ -267,6 +285,8 @@ export interface HistoryRead {
   readonly reports: ReportResourceState[];
   /** A task's report, by task id, for the held entries that name a task and no report. */
   readonly tasks: Record<string, string>;
+  /** That report's first sighting, by task id, where the task's mapping names it. Older mappings don't. */
+  readonly taskSince: Record<string, number>;
 }
 
 /**
@@ -285,9 +305,11 @@ export async function readHistory(reports: ResourceCollectionRef, days: readonly
   }
   const entries = hours.flatMap((hour) => hour.entries);
   const tasks: Record<string, string> = {};
+  const taskSince: Record<string, number> = {};
   for (const taskId of new Set(entries.filter((e) => e.reportId === undefined && e.taskId !== undefined).map((e) => e.taskId!))) {
-    const mapped = (await reports.getOptional(taskKey(taskId)))?.state as { reportId?: unknown } | undefined;
+    const mapped = (await reports.getOptional(taskKey(taskId)))?.state as { reportId?: unknown; since?: unknown } | undefined;
     if (typeof mapped?.reportId === "string") tasks[taskId] = mapped.reportId;
+    if (typeof mapped?.reportId === "string" && typeof mapped.since === "number") taskSince[taskId] = mapped.since;
   }
   const ids = new Set([...entries.flatMap((e) => (e.reportId === undefined ? [] : [e.reportId])), ...Object.values(tasks)]);
   const found: ReportResourceState[] = [];
@@ -295,7 +317,7 @@ export async function readHistory(reports: ResourceCollectionRef, days: readonly
     const report = await readReport(reports, id);
     if (report !== undefined) found.push(report);
   }
-  return { hours, reports: found, tasks };
+  return { hours, reports: found, tasks, taskSince };
 }
 
 /**
@@ -341,7 +363,7 @@ export function markdownLiteral(text: string): string {
 export function sourceInWords(report: Pick<ReportResourceState, "source" | "parts" | "task" | "storm">): string {
   switch (report.source) {
     case "task":
-      return `a failed task (${markdownLiteral((report.task?.title ?? report.task?.goal ?? report.parts.actionName).split("\n")[0]!.slice(0, 80))})`;
+      return `a failed task (${markdownLiteral((report.task === undefined ? undefined : taskTitle(report.task)) ?? report.parts.actionName.split("\n")[0]!.slice(0, 80))})`;
     case "request":
       return `a failed request (${markdownLiteral(report.parts.flowKind)} / ${markdownLiteral(report.parts.actionName)})`;
     case "manual":
@@ -399,6 +421,7 @@ export async function updateReport(
           kind: "status",
           key: statusEntryKey(after.id, after.firstSeenAt, after.status, after.issue?.identifier),
           reportId: after.id,
+          since: after.firstSeenAt,
           source: after.source,
           fingerprint: after.fingerprint,
           status: after.status,
@@ -421,7 +444,7 @@ function isLive(row: ReportResourceState, now: number): boolean {
 function idsOf(occurrence: Occurrence): OccurrenceIds {
   const ids: OccurrenceIds = { at: occurrence.at };
   const from = occurrence as Record<string, unknown>;
-  for (const key of ["requestId", "sessionId", "userId", "orgId", "taskId", "boardId", "partition", "attempt"] as const) {
+  for (const key of ["requestId", "sessionId", "userId", "orgId", "taskId", "boardId", "session", "attempt"] as const) {
     if (from[key] !== undefined) (ids as Record<string, unknown>)[key] = from[key];
   }
   return ids;
@@ -445,15 +468,15 @@ function occurrenceKey(occurrence: Occurrence): string | undefined {
     case "held":
       return `request:${occurrence.requestId}`;
     case "task":
-      return `task:${occurrence.boardId}:${occurrence.partition ?? ""}:${occurrence.taskId}:${occurrence.attempt}`;
+      return `task:${occurrence.boardId}:${occurrence.session ?? ""}:${occurrence.taskId}:${occurrence.attempt}`;
     case "manual":
       return undefined;
   }
 }
 
 /** An occurrence's history entry: its time, ids, source and the start of its message, with the report it went to. */
-function occurrenceEntry(occurrence: Occurrence, to: { readonly reportId?: string; readonly fingerprint?: string }): HistoryEntry {
-  const { at: _at, orgId: _orgId, partition: _partition, ...ids } = idsOf(occurrence);
+function occurrenceEntry(occurrence: Occurrence, to: { readonly reportId?: string; readonly fingerprint?: string; readonly since?: number }): HistoryEntry {
+  const { at: _at, orgId: _orgId, session: _session, ...ids } = idsOf(occurrence);
   const message = occurrence.kind === "task" ? occurrence.error : occurrence.kind === "manual" ? occurrence.description : occurrence.message;
   const key = occurrenceKey(occurrence);
   return {
@@ -461,6 +484,7 @@ function occurrenceEntry(occurrence: Occurrence, to: { readonly reportId?: strin
     kind: "occurrence",
     ...(key === undefined ? {} : { key }),
     ...(to.reportId === undefined ? {} : { reportId: to.reportId }),
+    ...(to.since === undefined ? {} : { since: to.since }),
     source: occurrence.kind,
     ...(to.fingerprint === undefined ? {} : { fingerprint: to.fingerprint }),
     ...ids,
@@ -553,21 +577,24 @@ export async function intakeOccurrence(
   const key = reportKey(fingerprint);
   const ids = idsOf(occurrence);
   const seenKey = occurrenceKey(occurrence);
+  // The first sighting of the report the occurrence went to, once decided: its history entry names it.
+  let since: number | undefined;
   const decided = await decide();
   // A task's report is where its failed requests are joined: the mapping first, then a fresh read of them.
   if (occurrence.kind === "task" && (decided.decision === "new" || decided.decision === "counted" || decided.decision === "storm")) {
-    await reports.upsert(taskKey(occurrence.taskId), { reportId: decided.reportId } as never);
+    // With the report's first sighting, so its held requests on another day go with the same report.
+    await reports.upsert(taskKey(occurrence.taskId), { reportId: decided.reportId, ...(since === undefined ? {} : { since }) } as never);
     if (decided.decision !== "storm") await joinHeld(reports, decided.reportId, await heldOf(reports, occurrence.taskId));
   }
   if (decided.decision === "new" || decided.decision === "counted" || decided.decision === "storm") {
-    await appendHistory(reports, occurrenceEntry(occurrence, { reportId: decided.reportId, fingerprint }), options.log);
+    await appendHistory(reports, occurrenceEntry(occurrence, { reportId: decided.reportId, fingerprint, since }), options.log);
   }
   return decided;
 
   async function decide(): Promise<IntakeDecision> {
     // A repeat of a live report only raises its count.
     const counted = await countOn(reports, key, ids, seenKey, now, limits);
-    if (counted !== undefined) return counted;
+    if (counted !== undefined) return countedOn(counted);
 
     const slot = await claimCapSlot(reports, fingerprint, now, limits);
     if (slot.claimed) {
@@ -595,15 +622,44 @@ export async function intakeOccurrence(
           ...(named === undefined ? {} : { named }),
           ...(task === undefined ? {} : { task }),
           // A failure back after its issue was closed links the old issue.
-          ...(existing?.status === "closed" && existing.issue !== undefined ? { previousIssue: existing.issue } : {})
+          ...(existing?.status === "closed" && existing.issue !== undefined ? { previousIssue: existing.issue } : {}),
+          ...(existing === undefined ? {} : { earlier: earlierWith(existing, now) })
         };
         return { state: row as never, result: true };
       });
-      if (made === true) return { decision: "new", reportId: key };
-      return (await countOn(reports, key, ids, seenKey, now, limits)) ?? { decision: "counted", reportId: key, commentOwed: false };
+      if (made === true) {
+        since = now;
+        return { decision: "new", reportId: key };
+      }
+      const recounted = await countOn(reports, key, ids, seenKey, now, limits);
+      return recounted === undefined ? { decision: "counted", reportId: key, commentOwed: false } : countedOn(recounted);
     }
     return listOnStorm(reports, slot.windowStart, { fingerprint, parts, ids, seenKey, now, limits });
   }
+
+  /** The decision a count made, with the report's first sighting kept for its history entry. */
+  function countedOn({ since: first, ...decision }: Counted): IntakeDecision {
+    since = first;
+    return decision;
+  }
+}
+
+/** A count's decision, and the first sighting of the report it counted on. */
+type Counted = Extract<IntakeDecision, { decision: "counted" }> & { readonly since: number };
+
+/** The earlier reports a new report under `existing`'s id keeps: `existing`'s, then `existing` itself, while their history is read. */
+function earlierWith(existing: ReportResourceState, now: number): EarlierReport[] {
+  const ended: EarlierReport = {
+    since: existing.firstSeenAt,
+    lastSeenAt: existing.lastSeenAt,
+    title: existing.draft?.title ?? existing.parts.message,
+    error: existing.parts.message,
+    status: existing.status,
+    count: existing.count,
+    ...(existing.issue === undefined ? {} : { issue: existing.issue })
+  };
+  const kept = now - HISTORY_RETENTION_DAYS * 24 * 60 * 60_000;
+  return [...(existing.earlier ?? []), ended].filter((e) => e.lastSeenAt >= kept).slice(-KEPT_EARLIER);
 }
 
 /**
@@ -732,13 +788,13 @@ async function countOn(
   seenKey: string | undefined,
   now: number,
   limits: ReportLimits
-): Promise<IntakeDecision | undefined> {
+): Promise<Counted | undefined> {
   const ref = await reports.getOptional(key);
   if (ref === undefined) return undefined;
   const result = await updateStateWith(ref as never, (current: unknown) => {
     const report = parseRow(current);
     if (report === undefined || !isLive(report, now)) return { state: current as never, result: undefined };
-    if (seenKey !== undefined && report.seen?.includes(seenKey)) return { state: current as never, result: { commentOwed: false } };
+    if (seenKey !== undefined && report.seen?.includes(seenKey)) return { state: current as never, result: { commentOwed: false, since: report.firstSeenAt } };
     const commentOwed = commentOwedOn(report, now, limits);
     const next: ReportResourceState = {
       ...report,
@@ -749,8 +805,9 @@ async function countOn(
       ...(seenKey === undefined ? {} : { seen: withSeen(report.seen, seenKey) }),
       ...(commentOwed ? { commentOwed: true } : {})
     };
-    return { state: next as never, result: { commentOwed } };
+    return { state: next as never, result: { commentOwed, since: report.firstSeenAt } };
   });
   if (result === undefined) return undefined;
-  return { decision: "counted", reportId: key, commentOwed: (result as { commentOwed: boolean }).commentOwed };
+  const { commentOwed, since } = result as { commentOwed: boolean; since: number };
+  return { decision: "counted", reportId: key, commentOwed, since };
 }

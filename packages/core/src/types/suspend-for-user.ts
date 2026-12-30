@@ -13,7 +13,8 @@
  * - `approval`: a yes or a no. At its deadline it reads as a no marked
  *   `deadline: true`.
  * - `review`: a verdict on work the user looks at.
- * - `input`: an answer.
+ * - `input`: an answer. With `optional: true` the user may skip it, and the
+ *   call returns `{ cancelled: false, skipped: true }`.
  *
  * At a review's or an input's deadline the call throws
  * `SuspensionTimeoutError`, which the block may catch to go ahead, end or
@@ -30,8 +31,8 @@
  * A question the work can go on without is not this: it holds its task.
  */
 import type { ZodTypeAny } from "zod";
-import { SuspensionRejectedError, SuspensionTimeoutError, type SuspendOptions } from "../errors/suspension-error";
-import type { SuspendForUserKind } from "./suspension";
+import { SuspensionRejectedError, SuspensionTimeoutError, type SuspendOptions, type SuspensionReleaser } from "../errors/suspension-error";
+import { SUSPENSION_SKIPPED, type SuspendForUserKind } from "./suspension";
 import { requestHostOf } from "./request-host";
 
 /** What {@link SuspendForUser} takes. */
@@ -55,8 +56,19 @@ export interface SuspendForUserOptions<K extends SuspendForUserKind = SuspendFor
   readonly resumeSchema?: ZodTypeAny | Record<string, unknown>;
   /** Context the screen shows beside the prompt. */
   readonly data?: Record<string, unknown>;
+  /** An `input` the user may skip: its card shows Skip beside the answer. Ignored on the other kinds. */
+  readonly optional?: boolean;
   /** A component a screen renders the stop with. */
   readonly render?: { component: string; props?: Record<string, unknown> };
+  // FIX-3008.
+  /**
+   * Events outside the request that end the stop unanswered, each one thing
+   * (`event`) by its `key`: a review of work on a pull request names that
+   * pull request, so its merge or close reaches the stop. Ended this way, the
+   * call returns `{ cancelled: true }` with the task still running, and the
+   * block reads what ended it.
+   */
+  readonly closedBy?: readonly SuspensionReleaser[];
 }
 
 /** The task was cancelled while the stop waited: nobody answered. */
@@ -74,9 +86,13 @@ export type ApprovalAnswer =
 /** How a review or an input came back: the answer, or cancelled. */
 export type UserAnswer<T = unknown> = SuspendForUserCancelled | { readonly cancelled: false; readonly answer: T };
 
+/** An `optional` input the user skipped: it is over, with no answer. */
+export type SuspendForUserSkipped = { readonly cancelled: false; readonly skipped: true };
+
 /** `ctx.suspendForUser`: stop the request until the user answers (see the module header). */
 export interface SuspendForUser {
   (options: SuspendForUserOptions<"approval">): Promise<ApprovalAnswer>;
+  <T = unknown>(options: SuspendForUserOptions<"input"> & { readonly optional: true }): Promise<UserAnswer<T> | SuspendForUserSkipped>;
   <T = unknown>(options: SuspendForUserOptions<"review" | "input">): Promise<UserAnswer<T>>;
 }
 
@@ -100,7 +116,8 @@ function suspendOptionsOf(options: SuspendForUserOptions, deadline: number | und
     ...(options.resumeSchema !== undefined ? { resumeSchema: options.resumeSchema } : {}),
     ...(options.render !== undefined ? { render: options.render } : {}),
     ...(deadline !== undefined ? { timeoutMs: deadline } : {}),
-    allow: approval ? ["approve", "reject"] : ["submit"]
+    ...(options.closedBy !== undefined && options.closedBy.length > 0 ? { closedBy: options.closedBy } : {}),
+    allow: approval ? ["approve", "reject"] : options.kind === "input" && options.optional === true ? ["submit", "skip"] : ["submit"]
   };
 }
 
@@ -121,11 +138,12 @@ function deadlineOf(ctx: SuspendForUserContext, options: SuspendForUserOptions):
  * @throws {SuspensionTimeoutError} At a review's or an input's deadline.
  * @throws When the host has no durable execution, as `ctx.suspend` does.
  */
-export async function suspendForUserOn(ctx: SuspendForUserContext, options: SuspendForUserOptions): Promise<ApprovalAnswer | UserAnswer> {
+export async function suspendForUserOn(ctx: SuspendForUserContext, options: SuspendForUserOptions): Promise<ApprovalAnswer | UserAnswer | SuspendForUserSkipped> {
   if (ctx.suspend === undefined) throw new Error("suspendForUser needs ctx.suspend, which only a durable host provides.");
   const suspendOptions = suspendOptionsOf(options, deadlineOf(ctx, options));
   try {
     const answer = await ctx.suspend(suspendOptions);
+    if (answer === SUSPENSION_SKIPPED) return { cancelled: false, skipped: true };
     return options.kind === "approval" ? { cancelled: false, approved: true, answer } : { cancelled: false, answer };
   } catch (error) {
     if (!(error instanceof SuspensionRejectedError)) throw error;

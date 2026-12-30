@@ -8,6 +8,7 @@
  * the item-reconstruction fallback must only fire when the *unfiltered*
  * event log is empty (not when a cursor filtered everything out).
  */
+import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { MessageItem, RequestStreamEvent } from "@flow-state-dev/core/items";
 import { describe, expect, it, vi } from "vitest";
 import { handleRequestStream } from "../src/routes/stream-routes";
@@ -43,6 +44,7 @@ function completedRecord(requestId: string, items: MessageItem[]): RequestRecord
     actionName: "run",
     source: "http",
     userId: "user_1",
+    orgId: DEFAULT_ORG_ID,
     sessionId: "sess_1",
     status: "completed",
     startedAtMs: 100,

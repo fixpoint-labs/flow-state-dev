@@ -56,8 +56,8 @@ function seedRepo(dir: string): void {
   git("config", "user.email", "steer@example.test");
   git("config", "user.name", "Steer Test");
   writeFileSync(join(dir, "tracked.txt"), "content\n");
-  // The manager refuses a checkout whose repository doesn't ignore its `.fsdev/` files.
-  writeFileSync(join(dir, ".gitignore"), "**/.fsdev/\n");
+  // The manager refuses a checkout whose repository doesn't ignore its `.flow-state/data/` files.
+  writeFileSync(join(dir, ".gitignore"), ".flow-state/data/\n");
   git("add", "tracked.txt", ".gitignore");
   git("commit", "-m", "root");
   git("remote", "add", "origin", "https://github.com/fixpoint-labs/steer-fixture.git");
@@ -124,9 +124,9 @@ function host() {
     name: "cc-steer-seed",
     inputSchema: z.object({}),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["cc-steer-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["cc-steer-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: "FIX-1", phase: "implement" }, assignee: "coder", maxAttempts: 3 });
       return {};
     },
@@ -136,7 +136,7 @@ function host() {
     name: "cc-steer-write",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (input, ctx) => {
       const tasks = await getOrCreateTaskCollection({
         ctx: ctx,
@@ -198,7 +198,7 @@ describe("a line typed into a running Claude Code task", () => {
       await h.running;
 
       expect((await h.act("steer", { message: "Use the v2 API instead." })).output).toEqual({ outcome: "recorded" });
-      const done = await h.until((t) => t.status === "completed", "the stopped run's next step to complete", 5_000 + STEER_POLL_MS);
+      const done = await h.until((t) => t.status === "done", "the stopped run's next step to complete", 5_000 + STEER_POLL_MS);
 
       expect(h.calls).toHaveLength(2);
       expect(h.calls[0]!.prompt).not.toContain("Use the v2 API instead.");

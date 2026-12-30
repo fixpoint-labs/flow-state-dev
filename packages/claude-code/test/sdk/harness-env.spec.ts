@@ -57,7 +57,7 @@ describe("the environment a Claude Code run's process inherits", () => {
     // A direct `claudeCodeAgent()` is as safe as the harness kit's: a host that
     // forgets `env` must not hand a model with a shell every secret it holds.
     vi.stubEnv(SECRET, "server-only");
-    vi.stubEnv("ANTHROPIC_API_KEY", "sk-for-the-run");
+    vi.stubEnv("CLAUDE_CODE_API_KEY", "sk-for-the-run");
 
     const seen = await envSeenByRun();
 
@@ -67,13 +67,26 @@ describe("the environment a Claude Code run's process inherits", () => {
     expect(seen.PATH).toBe(process.env.PATH);
   });
 
-  it("is the server's whole process.env when the host passes it, secrets included", async () => {
+  it("holds no key for direct model calls, so the run signs in instead", async () => {
+    // A server keeps the key for direct model calls; the harness must not bill it.
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-for-direct-calls");
+
+    const seen = await envSeenByRun();
+
+    expect("ANTHROPIC_API_KEY" in seen).toBe(false);
+    expect(seen.PATH).toBe(process.env.PATH);
+  });
+
+  it("is the server's whole process.env when the host passes it, secrets included, less the keys for direct model calls", async () => {
     // The way back to the old behaviour is explicit, never the default.
     vi.stubEnv(SECRET, "server-only");
+
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-for-direct-calls");
 
     const seen = await envSeenByRun({ ...(process.env as Record<string, string>) });
 
     expect(seen[SECRET]).toBe("server-only");
+    expect("ANTHROPIC_API_KEY" in seen).toBe(false);
   });
 
   it("holds only what harnessEnv names, so an unnamed server secret never reaches the run", async () => {

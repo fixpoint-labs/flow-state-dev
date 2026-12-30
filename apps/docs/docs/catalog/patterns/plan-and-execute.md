@@ -43,7 +43,6 @@ import { research } from "./blocks/research";
 
 export const researchFlow = defineFlow({
   kind: "research",
-  requireUser: true,
   actions: {
     research: {
       inputSchema: z.object({ goal: z.string() }),

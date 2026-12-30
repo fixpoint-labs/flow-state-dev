@@ -66,7 +66,6 @@ describe("core/internal — core's one hidden entry", () => {
       "REQUEST_SPEND_SEAM",
       "REQUEST_RESUME_SEAM",
       "BOARD_NOTICE_SEAM",
-      "getRequestSideChainPool",
       "WAIT_DEADLINE_ENTRY",
     ].filter((name) => !internal!.has(name));
     expect(missing).toEqual([]);

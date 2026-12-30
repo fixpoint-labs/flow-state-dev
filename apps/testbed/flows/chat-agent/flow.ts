@@ -1,0 +1,128 @@
+/**
+ * chat-agent flow — definition only.
+ *
+ * A multi-modal AI assistant demonstrating the core building blocks of
+ * @flow-state-dev: handlers, generators, routers, sequencers, typed state,
+ * resources, views, and tool-use. This file is the flow's public surface —
+ * the `defineFlow` action map plus session/user/resources/voice/request wiring.
+ * The implementation lives by action: `run/` (the chat turn), `shared/`
+ * (schemas, mixins reused across actions — artifacts is a mixin that
+ * also owns the `saveArtifact` action), and the single-file root actions
+ * (`approval-gate`, `task-queue-demo`, `settings`).
+ *
+ * The rail's panels read through this flow's session: the roster, the
+ * boot report and `support.help`'s board.
+ *
+ * Pipeline (see run/run.ts):
+ *   applyRequestedMode → applyFeatures → skillActivator → resolveThinkingStyle
+ *     → thinkingStyleRouter → biasCheck → perspective capture → memory capture
+ *     → autoTitle → incrementRequestCount
+ */
+import { defineFlow } from "@flow-state-dev/core";
+
+import { runSequencer } from "./run/run";
+import { backgroundWorkSettled, backgroundWorkTasks } from "./run/thinking-styles";
+import { updateArtifact } from "./shared/artifacts";
+import { setSelectedModelHandler, setThinkingEnabledHandler } from "./settings";
+import { taskQueueDemo } from "./task-queue-demo";
+import { approvalGate } from "./approval-gate";
+import { clarifyingQuestion, collectForm, chooseOption } from "./human-input";
+import { bashMixin } from "./shared/mixins/features";
+import { sessionStateSchema, userStateSchema } from "./shared/schemas";
+import { modeStatusView, preferencesView } from "./views";
+
+const chatAgentFlow = defineFlow({
+  kind: "chat-agent",
+
+  // The background-work board's task entries. The `background-work` thinking
+  // style dispatches each filed row to a child session, and this is where the
+  // `task` dispatch it sends lands — the board's claim gate around the worker.
+  task: { actions: backgroundWorkTasks },
+  // Each ending of a background row is sent to the conversation that filed it.
+  internal: { actions: { onTaskSettled: backgroundWorkSettled } },
+
+  voice: {
+    tts: {
+      voice: "alloy",
+    },
+  },
+
+  actions: {
+    run: {
+      block: runSequencer,
+      userMessage: (input) => input.message,
+      // A second `run` on the same session waits for the first instead of being
+      // dropped, as long as the first takes: `queue` would refuse it after 30
+      // seconds. The first turn holds the session key until its background
+      // `.sideChain()` tasks (memory capture, auto-title) drain, the "Tidying
+      // up…" phase. `defer` starts waiting runs one at a time but in no set
+      // order, so the page keeps one waiting on the server (`useHarnessLines`).
+      concurrency: "defer",
+    },
+    saveArtifact: {
+      block: updateArtifact,
+      // Concurrency demo (FIX-837): concurrent artifact saves on one session
+      // serialize FIFO instead of racing the same artifact write.
+      concurrency: "queue",
+    },
+    setSelectedModel: {
+      block: setSelectedModelHandler,
+    },
+    setThinkingEnabled: {
+      block: setThinkingEnabledHandler,
+    },
+    "task-queue": {
+      block: taskQueueDemo,
+    },
+    // Durable HITL action: suspends for human approval, resolvable from the
+    // DevTool Suspensions tab. `durable: true` makes ctx.suspend() available
+    // and enables checkpoint-based resume (requires `durable: true` on the
+    // FlowState runtime — see lib/flowstate.ts).
+    requestApproval: {
+      block: approvalGate,
+      durable: true,
+      userMessage: (input) => `Requesting approval: ${input.request}`,
+    },
+    // Durable non-binary HITL demos: a clarifying question, a flat optional
+    // form, and a single-choice selection. Each suspends for typed input and
+    // resumes via submit/skip; the default UI renders each shape automatically.
+    clarifyingQuestion: {
+      block: clarifyingQuestion,
+      durable: true,
+      // The user-bubble represents kicking off the demo; the question itself is
+      // asked once, on the suspension card — don't restate it here.
+      userMessage: () => "Ask me a clarifying question",
+    },
+    collectForm: {
+      block: collectForm,
+      durable: true,
+      userMessage: (input) => `Collecting feedback on: ${input.subject}`,
+    },
+    chooseOption: {
+      block: chooseOption,
+      durable: true,
+      userMessage: (input) => input.question,
+    },
+  },
+
+  session: {
+    stateSchema: sessionStateSchema,
+  },
+
+  // What the page watches: the session's controls and the user's preferences.
+  views: { modeStatus: modeStatusView, preferences: preferencesView },
+
+  // Tear down the bash sandbox at request end. Required when the bash
+  // provider is MOAT (otherwise containers accumulate across requests);
+  // a no-op for `local` / `just-bash` / `vercel`. Wired unconditionally
+  // so swapping the provider via env vars doesn't reintroduce a leak.
+  request: { hooks: { requestFinished: [bashMixin.cleanupBlock] } },
+
+  user: {
+    stateSchema: userStateSchema,
+  },
+});
+
+const flow = chatAgentFlow();
+
+export default flow;

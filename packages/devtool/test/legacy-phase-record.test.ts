@@ -2,14 +2,14 @@
  * A stored item written BEFORE the side-chain rename still reads (FIX-766).
  *
  * FIX-766 changed the persisted tier value from `phase: "work"` to
- * `phase: "sideChain"` and deliberately shipped **no** BP-030 compatibility
- * shim. That call rests on a specific, checked claim: nothing reads this value
+ * `phase: "sideChain"` and deliberately shipped **no** compatibility shim
+ * (BP-034). That call rests on a specific, checked claim: nothing reads this value
  * to make a decision. Crash recovery never looks at it — `request-recovery.ts`
  * contains zero references to `phase` — so its only consumer is this trace
  * tree, which uses it to decide whether to draw a badge.
  *
- * "No shim" therefore has to mean *degrades*, not *breaks*. This pins the
- * boundary BP-030 actually cares about (BP-035's legacy path): an old record
+ * "No shim" therefore has to mean *degrades*, not *breaks*. This pins that
+ * the old value is abandoned, not refused by a throw: an old record
  * flows through the reader without throwing, keeps every other field, and
  * simply renders unbadged because its phase is no longer a value the badge
  * recognises. If this ever throws, decision 2's premise is wrong and the shim

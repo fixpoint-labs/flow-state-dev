@@ -136,14 +136,14 @@ describe("a board that chooses each row's entry", () => {
     try {
       expect((await drain(runtime, flow)).error).toBeUndefined();
       for (const id of ["t-work", "t-post"]) {
-        await until(async () => (await row(runtime.stores, id))?.status === "completed", id);
+        await until(async () => (await row(runtime.stores, id))?.status === "done", id);
       }
       expect(Object.fromEntries(ran.map((r) => [r.taskId, r.entry]))).toEqual({ "t-work": "work", "t-post": "post" });
 
       // Refused before dispatch with the claim handed back: the row fails by
       // name instead of sitting claimed until its lease lapses.
       const admin = await row(runtime.stores, "t-admin");
-      expect(admin?.status).toBe("errored");
+      expect(admin?.status).toBe("failed");
       expect(admin?.error).toMatch(/no-entry.*"admin"/);
     } finally {
       await state.dispose();
@@ -162,7 +162,7 @@ describe("a board that chooses each row's session", () => {
       await seedSession(runtime.stores, "s_running", FLOW, USER_ID);
       expect((await drain(runtime, flow)).error).toBeUndefined();
       for (const id of ["t-into", "t-own"]) {
-        await until(async () => (await row(runtime.stores, id))?.status === "completed", id);
+        await until(async () => (await row(runtime.stores, id))?.status === "done", id);
       }
       const byTask = Object.fromEntries(ran.map((r) => [r.taskId, r.session]));
       expect(byTask["t-into"]).toBe("s_running");
@@ -191,7 +191,7 @@ describe("a board that chooses each row's session", () => {
       expect((await row(runtime.stores, "t-bob"))?.error).toMatch(/session-not-found/);
       expect((await row(runtime.stores, "t-elsewhere"))?.error).toMatch(/session-not-addressable/);
       for (const id of ["t-missing", "t-bob", "t-elsewhere"]) {
-        expect((await row(runtime.stores, id))?.status).toBe("errored");
+        expect((await row(runtime.stores, id))?.status).toBe("failed");
       }
 
       expect(ran).toEqual([]);

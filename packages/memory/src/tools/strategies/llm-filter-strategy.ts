@@ -24,6 +24,7 @@
  */
 
 import { generator, handler } from '@flow-state-dev/core'
+import type { ResourceContext } from '@flow-state-dev/core'
 import { z } from 'zod'
 import type { Episode, EpisodicMemoryState } from '../../episodic-memory'
 import type { SemanticFact, SemanticMemoryState } from '../../semantic-memory'
@@ -33,6 +34,7 @@ import { effectiveConfidence } from '../../janitor'
 import { graphExpandCandidates } from './graph-expand'
 import { extractExactPhrases } from './query-phrases'
 import { edgesOf } from '../../internal/helpers'
+import { prepareEnvelopeSchema } from '../types'
 import type {
   MemoryItem,
   PrepareEnvelope,
@@ -172,18 +174,18 @@ function readStores(ctx: any): {
   let currentTurn = 0
 
   try {
-    const semRef = ctx.resources?.semanticMemory as { state?: SemanticMemoryState } | undefined
-    if (semRef?.state) semantic = allFacts({ state: semRef.state } as any)
+    const semRef = ctx.resources?.semanticMemory as ResourceContext<SemanticMemoryState> | undefined
+    if (semRef?.state) semantic = allFacts(semRef)
   } catch { /* not installed */ }
 
   try {
-    const epRef = ctx.resources?.episodicMemory as { state?: EpisodicMemoryState } | undefined
-    if (epRef?.state) episodic = epRef.state.episodes ?? []
+    const epRef = ctx.resources?.episodicMemory as ResourceContext<EpisodicMemoryState> | undefined
+    if (epRef?.state) episodic = epRef.state.episodes
   } catch { /* not installed */ }
 
   try {
-    const wmRef = ctx.resources?.workingMemory as { state?: WorkingMemoryState } | undefined
-    if (wmRef?.state) currentTurn = wmRef.state.currentTurn ?? 0
+    const wmRef = ctx.resources?.workingMemory as ResourceContext<WorkingMemoryState> | undefined
+    if (wmRef?.state) currentTurn = wmRef.state.currentTurn
   } catch { /* not installed */ }
 
   return { semantic, episodic, currentTurn }
@@ -192,17 +194,6 @@ function readStores(ctx: any): {
 // ---------------------------------------------------------------------------
 // Stage 1: prepareBlock — intrinsic pre-rank + exact-phrase pass-through.
 // ---------------------------------------------------------------------------
-
-/** Output schema for the prepare block. */
-const prepareOutputSchema = z.object({
-  query: z.string(),
-  limit: z.number(),
-  candidates: z.array(z.any()),
-  shouldFilter: z.boolean(),
-  strategyName: z.string(),
-  sinceTurn: z.number().optional(),
-  perItemCharCap: z.number(),
-})
 
 /**
  * Build the prepare handler. Reads stores and produces the candidate set
@@ -217,18 +208,17 @@ const prepareOutputSchema = z.object({
  *     and the top-N kept (`PRE_RANK_EPISODIC_CAP`). The `sinceTurn` floor
  *     applies before scoring.
  *
- * The optional Stage 1.5 exact-phrase pass-through (`includeExactPhrase`)
- * runs over episodes that didn't make the cap — it's a safety net for
+ * The Stage 1.5 exact-phrase pass-through runs over episodes that didn't make the cap — it's a safety net for
  * "specific identifier buried in a low-score episode" queries. Semantic
  * facts skip it because they're all already in.
  *
  * `shouldFilter = candidates.length > 0`, so the recall tool's gating
  * conditional skips the LLM call when both stores are empty.
  */
-function buildPrepareBlock(includeExactPhrase: boolean) {
+function buildPrepareBlock() {
   return handler({
     name: 'memory/recall.prepare',
-    outputSchema: prepareOutputSchema,
+    outputSchema: prepareEnvelopeSchema,
     execute: async (input: PrepareInput, ctx): Promise<PrepareEnvelope> => {
       const { semantic, episodic, currentTurn } = readStores(ctx)
 
@@ -268,9 +258,7 @@ function buildPrepareBlock(includeExactPhrase: boolean) {
       // Stage 1.5: exact-phrase pass-through over episodes that didn't make
       // the cap. Semantic facts are all already included so the pass-through
       // doesn't search them.
-      const passThroughs = includeExactPhrase
-        ? exactPhraseMatches(input.query, droppedEpisodes, includedIds)
-        : []
+      const passThroughs = exactPhraseMatches(input.query, droppedEpisodes, includedIds)
 
       const candidates: MemoryItem[] = [
         ...semanticItems,
@@ -397,8 +385,6 @@ function buildFilterBlock(model: string) {
 export type LlmFilterStrategyOptions = {
   /** Model id used for the filter call. */
   model: string
-  /** Include the Stage 1.5 exact-phrase pass-through. Default: true. */
-  exactPhrasePassThrough?: boolean
 }
 
 /**
@@ -409,10 +395,9 @@ export type LlmFilterStrategyOptions = {
  * sequencer (no handler calls a block via `asRuntime`).
  */
 export function createLlmFilterStrategy(opts: LlmFilterStrategyOptions): RetrievalStrategy {
-  const includeExactPhrase = opts.exactPhrasePassThrough ?? true
   return {
     name: 'llm-filter',
-    prepareBlock: buildPrepareBlock(includeExactPhrase),
+    prepareBlock: buildPrepareBlock(),
     filterBlock: buildFilterBlock(opts.model),
   }
 }

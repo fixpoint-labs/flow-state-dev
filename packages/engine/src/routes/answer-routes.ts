@@ -33,8 +33,16 @@ import { isUserSuspension, type SuspensionRecord } from "@flow-state-dev/core/ty
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, latestGateIdOf, resumeUnderLease } from "../durability/resume-under-lease";
 import { loggedUserStop, PARKED } from "../durability/stop-suspended";
-import { callerReachesRequest, getString, jsonResponse, legacySessionlessResponse, parseJsonBody, SSE_HEADERS } from "./route-utils";
-import { isResumeAction, RESUME_ACTIONS, validateResumePayload } from "./resume-routes";
+import {
+  callerReachesRequest,
+  getString,
+  jsonResponse,
+  legacySessionlessResponse,
+  parseJsonBody,
+  SSE_HEADERS,
+  unattributedRequestResponse
+} from "./route-utils";
+import { actionRefusal, isResumeAction, RESUME_ACTIONS, validateResumePayload } from "./resume-routes";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
 type AnswerRouteContext = {
@@ -93,10 +101,12 @@ export async function handleAnswerSuspension(
     flow === undefined ||
     owner === undefined ||
     !ownsRecord(flow, owner) ||
-    !(await callerReachesRequest(ctx.stores, owner, ctx.tenantId, ctx.principal))
+    !callerReachesRequest(owner, ctx.tenantId, ctx.principal)
   ) {
     return unknownStop(suspensionId);
   }
+  const unattributed = unattributedRequestResponse(owner);
+  if (unattributed !== undefined) return unattributed;
   // A request recorded with no session is history: answered as the resume
   // route answers it, before its stop is loaded, so the stop stays pending.
   if (!namesSession(owner)) return legacySessionlessResponse("answering this request");
@@ -119,12 +129,8 @@ export async function handleAnswerSuspension(
     await expireUnderLease(provider, suspension);
     return jsonResponse(410, { error: `Suspension "${suspensionId}" expired at ${suspension.expiresAt}` });
   }
-  const allowed = suspension.allow ?? ["approve", "reject"];
-  if (!allowed.includes(action)) {
-    return jsonResponse(409, {
-      error: `Action "${action}" not permitted for this suspension (allowed: ${allowed.join(", ")})`
-    });
-  }
+  const refused = actionRefusal(suspension, suspensionId, action);
+  if (refused !== undefined) return refused;
   if (action === "submit" || (action === "approve" && data !== undefined)) {
     const validationErrors = validateResumePayload(suspension.resumeSchema, data);
     if (validationErrors !== null) {
@@ -164,7 +170,7 @@ export async function handleAnswerSuspension(
       if (accept.includes("text/event-stream") && handle.liveStream !== null) {
         return new Response(handle.liveStream.readable, {
           status: 200,
-          headers: { ...SSE_HEADERS, "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", "x-request-id": handle.requestId }
+          headers: { ...SSE_HEADERS, "x-request-id": handle.requestId }
         });
       }
       // Nobody reads the live stream past a 202 (the caller follows the

@@ -1,6 +1,6 @@
 # Design system
 
-The look of Shift Manager, the Labs' app: three themes (day, evening and night) over the tokens FSD's components
+The Flow State look for an app: three themes (day, evening and night) over the tokens FSD's components
 already read. It holds values only. There are no components here; the app gets those from
 `@flow-state-dev/react` and the `@flow-state-dev/ui` registry, unedited.
 
@@ -35,7 +35,7 @@ registry into a fresh app, loads this stylesheet and reads what a browser paints
 ## The type scale
 
 `type.css` gives Tailwind's text steps their sizes for the Labs. Each lab imports it after the
-look; `shift-manager.css` does not, so Kitchen Sink and the docs keep Tailwind's own sizes.
+look; `shift-manager.css` does not, so Testbed and the docs keep Tailwind's own sizes.
 
 ```css
 @import "@flow-state-dev/design-system/type.css";
@@ -50,7 +50,7 @@ Components keep writing the steps, and in the Labs each step is a role:
 
 A step's line height comes with it; a `leading-*` class still overrides. Change a size here and
 every lab moves. A hard-coded size (`text-[11px]`, `[font-size:…]`, `fontSize` in a style) fails
-the `fsd/no-hardcoded-text-size` lint in the labs, Shift Manager and the registry; a glyph drawn
+the `fsd/no-hardcoded-text-size` lint in the labs, Workstation and the registry; a glyph drawn
 to fit a fixed box takes a reasoned `eslint-disable-next-line` on its line. The goal check
 `goals/design-system/labs-read-one-type-scale/` reads the sizes each lab's browser computes.
 

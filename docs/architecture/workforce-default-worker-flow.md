@@ -30,7 +30,7 @@ sends `userId`; the worker's skills resolve for that user. Two people never shar
 
 Related, and deliberately not restated here:
 
-- [`docs/internal/design/kitchen-sink-agent-drift.md`](../internal/design/kitchen-sink-agent-drift.md)
+- [`docs/internal/design/testbed-agent-drift.md`](../internal/design/testbed-agent-drift.md)
   — the drift audit this contract cites for evidence. A dated characterization, explicitly
   not maintained. **Where it disagrees with C3 below, this document wins** (see C3).
 - [`packages/workforce/README.md`](../../packages/workforce/README.md) — the hire surface as
@@ -64,9 +64,9 @@ at boot:
 
 | | Keys | Whose |
 |---|---|---|
-| **The admission contract** | `instructions?`, `teamInstructions?`, `workerSkills`, `workerTools`, `workerPackages?`, `workerId`, `delegates`, `defaults?` | The framework's. Every hireable worker flow admits these, by composing `workerConfigSchema()` (`packages/workforce/src/worker-config.ts`). |
+| **The admission contract** | `instructions?`, `teamInstructions?`, `workerSkills`, `workerTools`, `workerPackages?`, `workerId`, `delegates`, `delegatesExcept?`, `defaults?` | The framework's. Every hireable worker flow admits these, by composing `workerConfigSchema()` (`packages/workforce/src/worker-config.ts`). |
 | **This flow's own** | `model`, `tools`, `skills` (the switches) | The default worker flow's alone. They sit at the top level beside the contract's, where the framework closes the set and an undeclared key refuses by name. `tools` is the one of the three that is **reserved** — see below. |
-| **The hire step's** | `flow`, `description`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
+| **The hire step's** | `flow`, `description`, `userSession`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
 
 **`resources` is taken outright, and is not a setting at all (FIX-1381).** Where `tools` is a key a
 worker flow declares and the hire step reads, `resources` is a key the hire step *consumes*: it names the
@@ -76,7 +76,7 @@ would simply stop receiving an authored value. The narrowed map it produces repl
 flow-level resource map for that worker; `packages/workforce/src/worker-resources.ts` is canonical for
 the grant shapes and the refusals.
 
-**`tools` is reserved across hireable worker flows, for one meaning: the names of tools this worker may call.** It is not a contract key — a worker flow declares it itself, or does not declare it at all — but a flow that declares it may not give it some other meaning, because the hire step reads it. A name in `tools:` is resolved against what is registered for that worker (for a team worker, its own `blocks/` folder and then its team's; for every worker, the blocks of the packages it holds; a name none of those register goes on to the worker flow's catalog). An org worker has no `blocks/` folder at either level. A package's block never shadows a catalog tool: a name that is both a held package's block and a key in the built-in `agent` worker flow's catalog is refused at the mint, naming the package and the catalog. The names that resolved to the worker's own folders or its packages are moved onto `workerTools` as live blocks. The hire step also keeps whether the file wrote a `tools:` line at all, decided before that split: the key reaches the worker flow only when a line was written, and stays present even when every name was the worker's own and the list emptied. An omitted line is never filled in as `[]`, so a worker flow can tell a written list from an omitted one; the built-in `agent` worker flow reads an unset `tools` (omitted, or a hand-built key with no value) as no line, at startup and on every turn, and grants it the tools of the capability presets the worker picked and the blocks of the packages it holds, and a written one exactly its names. A worker flow is free to decide what it checks the remaining names against, and free to declare no `tools` at all; what it may not do is use the key for unrelated string configuration, which the hire step would rewrite.
+**`tools` is reserved across hireable worker flows, for one meaning: the names of tools this worker may call.** It is not a contract key — a worker flow declares it itself, or does not declare it at all — but a flow that declares it may not give it some other meaning, because the hire step reads it. A name in `tools:` is resolved against what is registered for that worker (for a team worker, its own `blocks/` folder and then its team's; for every worker, the blocks of the packages it holds; a name none of those register goes on to the worker flow's catalog). An org worker has no `blocks/` folder at either level. A package's block never shadows a catalog tool: a name that is both a held package's block and a key in the built-in `agent` worker flow's catalog is refused at the mint, naming the package and the catalog. The names that resolved to the worker's own folders or its packages are moved onto `workerTools` as live blocks. The hire step also keeps whether the file wrote a `tools:` line at all, decided before that split: the key reaches the worker flow only when a line was written, and stays present even when every name was the worker's own and the list emptied. An omitted line is never filled in as `[]`, so a worker flow can tell a written list from an omitted one; the built-in `agent` worker flow reads an unset `tools` (omitted, or a hand-built key with no value) as no line, at startup and on every turn, and grants it the tools of the mixin presets the worker picked and the blocks of the packages it holds, and a written one exactly its names. A worker flow is free to decide what it checks the remaining names against, and free to declare no `tools` at all; what it may not do is use the key for unrelated string configuration, which the hire step would rewrite.
 
 The reservation is written down rather than enforced, and it is not new: the pentest lab's `probe` worker flow re-implemented this fence from its description alone (`goals/pentest-lab/lab/workforce/flows/workers/probe.mts`) and arrived at the same meaning, which is what a real convention looks like before anyone states it. Stating it is cheaper than the alternative — probing each worker flow to decide whether to resolve its `tools` would put the behaviour behind a guess, and this step removed flow-probing after a probe produced a false accusation (the reading is now `contractKeysRefused`, `packages/workforce/src/worker-flow-contract.ts`).
 
@@ -169,20 +169,20 @@ is a different and much larger feature.
 
 A written `tools:` line is a hard runtime fence over the app's catalog, not a hint: a worker may call
 exactly the catalog keys it names, and an empty list means no catalog tools, regardless of what the app's
-catalog carries, what a bound skill's `allowed-tools` declares (see C5), or what a capability
+catalog carries, what a bound skill's `allowed-tools` declares (see C5), or what a mixin
 attached through `uses` would otherwise contribute. A worker that writes **no** `tools:` line may
-call the tools of the capability presets its own file picked under `capabilities:` and the blocks
+call the tools of the mixin presets its own file picked under `mixins:` and the blocks
 of the packages it holds (FIX-1459);
 presets this flow switches on by default grant nothing the worker did not pick.
 
-**Capability tools are fenced by mechanism (FIX-1393).** The core resolver drops a capability's
+**Mixin tools are fenced by mechanism (FIX-1393).** The core resolver drops a mixin's
 catalog-granted tools when the consuming block declares `tools:`, so an app's `uses` can no longer
 hand a worker with `tools: []` something it never named. The union this document once described is
-gone; `docs/architecture/capabilities.md` → *The tools fence* is canonical for the rule.
+gone; `docs/architecture/mixins.md` → *The tools fence* is canonical for the rule.
 
-**The carve-out is controls, and it is deliberate.** A capability contributes through two slots:
+**The carve-out is controls, and it is deliberate.** A mixin contributes through two slots:
 `tools` (a grant from the app's catalog, fenced) and `controlTools` (a framework control, never
-fenced). A control is built inside its capability and never exported — so no `tools:` list could
+fenced). A control is built inside its mixin and never exported — so no `tools:` list could
 name it back in, and fencing it would leave the worker advertising a tool in its prompt it cannot
 call. Two ship in this worker flow. The first is held only because the worker's own configuration asked
 for it; the second is held by every worker on the flow, and a worker's configuration narrows it rather
@@ -193,9 +193,9 @@ than requesting it:
   appearing in `tools:` — by design, because the worker's own configuration is the declaration:
   its `activateTool` when it set one, else its `defaults` (on, for a worker that holds a skill;
   see C5).
-- **The discovery door (FIX-817).** `createWorkforceCapability` contributes `discover` as a
+- **The discovery door (FIX-817).** `createWorkforceMixin` contributes `discover` as a
   control, and it ships **on**. This is the one control a worker does not ask for: composing the
-  capability is itself the declaration that a worker may ask what is around it, so a second per-worker
+  mixin is itself the declaration that a worker may ask what is around it, so a second per-worker
   switch would have nothing to add, and defaulting it off would leave an upgraded app's workers
   unable to see the domains their worker flow already installed. A worker file's `discover:` key only
   **narrows** it — the key lists the domains that worker sees, an empty list sees nothing, and
@@ -203,15 +203,22 @@ than requesting it:
   installed: naming a domain the scope does not carry does not reach it, and neither does asking
   the tool for that domain directly, because the narrowing is applied to the registry rather than
   filtered in the tool. An app that wants the sources installed but the tool withheld turns off
-  the capability's `door` preset. The domains themselves, and what each entry promises, are in
+  the mixin's `door` preset. The domains themselves, and what each entry promises, are in
   [the discovery guide](../../apps/docs/docs/orchestration/discovery.md).
 
 Note what this leaves standing: the skills library registers the app's catalog through `tools`, so
-that half is fenced normally. The exemption is per-contribution, not per-capability — which is why
-one capability can be on both sides of the fence at once.
+that half is fenced normally. The exemption is per-contribution, not per-mixin — which is why
+one mixin can be on both sides of the fence at once.
+
+**One session can go without some of its worker's tools, controls included (FIX-3370).** Whoever opens
+the session names them in its readonly `disabledTools` state (`startSession(worker, { disabledTools })`,
+or `createSession({ state })`), and the answering generator, which the coordinator shares, hands that
+list to its own `disabledTools`. It only takes tools away, so a browser may set it. It isn't passed on
+to the sessions this one starts, and the app's own actions still work. An app's own worker flow stores
+the state and ignores it until it does the same.
 
 **The consumer-level opt-outs are no longer load-bearing as a fence.** FIX-1364's memory recipe
-(`mem.presets({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
+(`mem.with({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
 can still be reasonable defaults on cost or behaviour grounds, but a worker's `tools:` no longer
 depends on them for safety. Do not add a per-consumer fence: core is the one structural
 enforcement point, and a second would be another door to forget.
@@ -229,21 +236,46 @@ prompt's start. Each is on by default and turned off by the contract's `defaults
 (`defaults: false` turns both off); identity is not under `defaults`. The fixed text of every
 section stays under 1,600 characters, checked by a test (epic FIX-2490 ER-1); an app's `date`
 line and each skill's listing entry are outside it. An app adds a line to the date block by
-writing under the `date` context key from a capability it composes — the one place app text joins
+writing under the `date` context key from a mixin it composes — the one place app text joins
 the layer, and it is free text nothing checks.
 
 **The history summary is the layer's third section (FIX-2500), in the context half.** Core's
-`historySummary` with the summarizer the Teammates lab proved, on the worker's own model: its fold
-runs as a `.tapIf` before `beforeAnswer`, and its `<earlier-conversation>` section and history
-mark reach the answer as a per-turn `uses` entry, its resource declared statically. One reader of
-`defaults.historySummary` decides both halves (`defaults: false` turns it off too). An app that
-brings its own summary — a top-level static `uses` capability declaring a resource on core's
-`historySummaryStateSchema`, matched in `catalogWorkerCapabilities`' reading — replaces it, fold
-and section; a dynamic entry is not seen and doubles. Its content is outside the ceiling. Its
+`historySummary` with the summarizer the Workstation lab proved, on the worker's own model, and
+`foldAt: { tokens: 100_000 }` (FIX-2174 D1), so big turns fold by size as well as by turn count. Each
+arm of the answer `branch` (plain, with the activate tool) has a twin wrapped in the summary's
+`answering`, picked when the summary is on: the fold runs beside the answer, not before it (FIX-2174
+D2), and an overflow on the answer's first model call compacts every settled turn and answers once
+more. Around each arm rather than the branch, so the `answerCompleted` side chain and the board's
+`planned` answer-again run once, as on any turn. Its `<earlier-conversation>` section and history
+mark reach the answer as a per-turn `uses` entry, its resource declared statically. The agent and
+coordinator flows declare a `compact` action (`COMPACT_ACTION`, input `{ instructions? }`, deferred
+on the reply line with `AFTER_REPLY_CONCURRENCY`), which runs the summary's `compact`: the same write
+path as every fold, and conversation compaction, not orchestration's `flowPolicy.compact`. A
+compact's `instructions` reach the summarizer through the coordinator's own turn reader too, and the
+summarizer has an objective to follow them. One reader of `defaults.historySummary` decides all of
+it (`defaults: false` turns it off too): a worker with it off answers plain, with no fold and no
+retry, and its `compact` is refused. An app that
+brings its own summary — a top-level static `uses` mixin declaring a resource on core's
+`historySummaryStateSchema`, matched in `catalogWorkerMixins`' reading — replaces it, fold
+and section, and the flow's `compact` is refused, naming the app's own; a dynamic entry is not seen and doubles. Its content is outside the ceiling. Its
 resource is core's one definition at the default name, `historySummaryResource`, which the browser
 entry exports so a screen reads the same resource (`useResource(historySummaryResource, { sessionId })`)
 and draws the "earlier turns summarized" divider beside the session turns view's `historyStart`
 (FIX-2772 D1).
+
+**The answer points (FIX-3134, FIX-3196).** `agent-run` places core's `answerStarted`
+(`.tap(answerStarted.block)`, before the answer and the summary's fold beside it: a fill that throws fails the
+turn when it is the only fill, and with several is logged while the next runs) and
+`answerCompleted` (after the answer, alongside, with the answer text). The agent option `hooks`
+fills them, then any mixin in `uses` whose preset carries fills, in `uses` order. Each answer
+runs both, planned steps and answer-again included. `answerCompleted` keeps the after-answer
+failure split (FIX-2088 D1) whatever the number of fills: it is placed as a `.handler()` under
+`.sideChain()`, which keeps the answer when a fill fails in a task whose result goes to the
+conversation and rethrows anywhere else. The answering generators place no point, so `splitHookMixins`
+(`core/internal`) gives them each fill-carrying mixin with its hooks presets off and gives
+`agent-run` a copy with its generator presets off: memory listed once reads on the generator and
+captures on `agent-run`. A worker file naming a hook-carrying preset is refused at the mint.
+`afterAnswer` and `beforeAnswer` are refused by name.
 
 ### C1a — Settings are a default layer, not the only layer
 
@@ -361,20 +393,10 @@ catalog on turn 1.)
 
 Seeding writes a *copy* into the worker's drawer and records the name in `_meta.seededNames`
 (`seeding.ts:58,84`), so a later edit to the company copy's **body** does not reach a worker that
-already holds one. A deliberate deletion is not undone either, and that half is stronger than a
-convention: `needsResed` returns `false` when the manifest is gone, preserving the decision on
-purpose (`packages/orchestration/src/skills/seeding.ts:116-117`).
+already holds one. A deliberate deletion is not undone either: a name already in
+`seededNames` is never written again by `ensureSeeded`, whether or not its manifest is still there.
 
-**One exception, and it is not a body edit.** `ensureSeeded` re-seeds an already-seeded name when
-`needsResed` finds the persisted record stale against the FIX-918 migration shape — it still
-carries a legacy non-inline `contextMode` the source dropped, or the source's `contextMode` changed
-(`seeding.ts`, `needsResed`). Those replace a
-worker's copy without anyone refreshing it. FIX-1362 left that reseeding as it is for worker copies:
-it fires on a *schema* mismatch between the persisted record and the current parser, never on a
-body edit, so it repairs records the renderer would otherwise skip rather than propagating an
-upstream rewording. Narrowing it would leave a worker quietly holding a skill that never renders.
-
-Refreshing a running worker *otherwise* is a deliberate act, and **FIX-1362 built the mechanism**:
+Refreshing a running worker is a deliberate act, and **FIX-1362 built the mechanism**:
 `refreshSeededSkills` rewrites a named skill's folder from a source set. It replaces a touched
 folder **whole** — deleting keys the new source does not carry — so a supporting file withdrawn
 upstream cannot outlive the withdrawal; it touches only names whose manifest still exists, so a
@@ -384,7 +406,7 @@ had is the worker's own edit.
 ### This clause supersedes drift note §3a
 
 Drift §3a says *"Real per-worker isolation needs a real resource identity — a distinct collection
-key, prefix, or scope"* (`docs/internal/design/kitchen-sink-agent-drift.md:161`). **It does
+key, prefix, or scope"* (`docs/internal/design/testbed-agent-drift.md:161`). **It does
 not.** The identity already exists as `flowIsolation`, keyed on the id of the worker's flow copy.
 
 Stated against the note by name because epic theme 8 sends every later issue to the note
@@ -426,10 +448,10 @@ Three things, and they are separate:
    **not** remember out of the box. (Memory here means the memory system's stores. The worker's
    answer does read the earlier turns of its own conversation through the generator's `history`
    slot, bounded by the session's history window, which is 50 turns by default: FIX-1612. Turns
-   about to leave it are folded into the session's `historySummary` (FIX-2500): one session
+   about to leave it, or past its token budget, are folded into the session's `historySummary` (FIX-2500, FIX-2174): one session
    resource of core's, not a memory store, so the checks below are unaffected.) The default worker flow and the hire package's required graph stay
    free of memory resources and static memory imports. **"Attached" means an app composed memory
-   into its own worker flow at definition time** — spreading the capability's resource maps plus `uses`,
+   into its own worker flow at definition time** — spreading the mixin's resource maps plus `uses`,
    or an equivalent helper that is still ordinary flow composition (the seam FIX-1364 designs).
    It does **not** mean flipping a config flag on the stock built-in.
 3. **Light-vs-heavy still holds once memory is composed in** — read-side by default. The
@@ -454,11 +476,11 @@ holds a skill it can load is shown the list of those skills, the loader, and one
 to load a fitting skill before it answers, with no setting. "Cheap" still holds for a worker that
 holds no skill: it gets no loader, no list and no line, so it pays nothing. `skills.activateTool`
 has no default: unset follows `defaults.skillsIndex`; a value the worker set always wins, so a
-config written as `activateTool: false` keeps it off (BP-030). The classifier tier stays off.
+config written as `activateTool: false` keeps it off. The classifier tier stays off.
 
 ### The skills entry point is pinned: `createSkillsLibrary` + per-generator binding
 
-**Not `createSkillsCapability`.** Two overlapping entry points exist. *Which one the default is
+**Not `createSkillsMixin`** (since removed). Two overlapping entry points existed. *Which one the default is
 made of* is a contract call, because leaving it open lets FIX-1363 and FIX-1362 ship two
 different default stacks under one name — and FIX-1362 **pins that choice and draws the docs
 boundary** around it (its §11). **Deprecating the other surface is FIX-1390's**, not FIX-1362's:
@@ -466,8 +488,8 @@ retiring a published entry point is its own change with its own migration, and f
 per-worker feature would multiply the blast radius for no gain.
 
 The library wins on the same argument as C3, one level down: its activation is per binding, so
-a skill given to one generator never appears in another's context, where the capability keeps a
-session-global `activeSkills` bag. The published guide currently teaches the capability;
+a skill given to one generator never appears in another's context, where the mixin keeps a
+session-global `activeSkills` bag. The published guide currently teaches the mixin;
 correcting that is FIX-1366's, not a reason to pick it.
 
 "Whole catalog" here means the load tool's reach over the *skill* catalog (`allowed` omitted), not
@@ -499,7 +521,7 @@ check goes stale the moment the behaviour changes and belongs with the change th
 not with a later teaching pass.
 
 Each owner derives its own list with `grep -rn "worker-agent\|workerAgentFlow"`, excluding
-`node_modules`, `spec/`, and `docs/internal/design/kitchen-sink-agent-drift.md` — a dated record,
+`node_modules`, `spec/`, and `docs/internal/design/testbed-agent-drift.md` — a dated record,
 not teach surface. No list is enumerated here on purpose: the grep is the source of truth, and a
 snapshot would go stale before either issue lands. Note what a markdown-only grep misses:
 `docs/atlas/workforce.html` is a rendered page (drift note §2f).
@@ -576,10 +598,6 @@ BP-037 neither the spec nor its POC lands on `main`.
 
 ## Known gaps, flagged not built
 
-- **Two parallel skills entry points** — `createSkillsLibrary` + binding, and
-  `createSkillsCapability` — overlap heavily and cross-reference each other, and the published
-  guide teaches the one not picked. C5 pins which one the built-in uses; *deprecating* the other
-  is **FIX-1390's** (drift note §2a), correcting the guide is FIX-1366's.
 - **Per-worker cost, unmeasured** — isolated storage plus a per-worker `ensureSeeded` means one
   bucket and one cold-start seed pass per worker. At a large roster times a large catalog that is
   a real multiplier and nobody has measured it. FIX-1362 cut the obvious part — a skill-less worker

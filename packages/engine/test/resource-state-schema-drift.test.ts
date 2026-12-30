@@ -41,9 +41,8 @@ const driftingSchema = z.object({
 
 /**
  * Idempotent transform, and the reason "ban `.transform()`" is the wrong fix:
- * this is the codebase's own BP-030 legacy-tolerance idiom (see
- * `activeSkillsArraySchema` in `@flow-state-dev/orchestration`) — tolerate a
- * retired enum value on read, normalize it forward. Parsing twice yields the
+ * an app's schema may tolerate a retired enum value on read and normalize it
+ * forward. Parsing twice yields the
  * same value, so nothing drifts and these writes must keep working.
  */
 const stableTransformSchema = z.object({
@@ -398,7 +397,7 @@ describe("FIX-1260: a state schema never moves the stored value on its own", () 
   });
 
   it("converges a legacy row when a CAS conflict re-runs the mutator", async () => {
-    // The legacy shape (BP-030) and the retry path at once: the row predates the
+    // An older row of the app's schema and the retry path at once: the row predates the
     // defaulted field, so the loser's re-run seeds from a raw row that is NOT
     // yet a fixed point. Both writers' fields must land and `n` must be filled
     // exactly once, not once per attempt.
@@ -446,7 +445,7 @@ describe("FIX-1260: a state schema never moves the stored value on its own", () 
   });
 
   it("normalizes a row stored before its schema gained a defaulted field", async () => {
-    // BP-030: rows written under the old shape are already on disk. Reading one
+    // Rows written under the app's earlier schema are already on disk. Reading one
     // must fill the field the schema's output type promises is there, and a
     // subsequent write must converge the stored row rather than re-deriving it
     // forever.

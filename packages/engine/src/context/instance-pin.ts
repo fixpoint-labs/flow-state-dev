@@ -41,7 +41,7 @@ export class InstancePinMismatchError extends Error {
 }
 
 /** Which half of a pin the caller missed. Organization is compared first. */
-export type PinMismatchReason = "owning-org" | "owning-user";
+type PinMismatchReason = "owning-org" | "owning-user";
 
 /**
  * Which half of `pin` `caller` misses, or `undefined` when the caller is inside
@@ -50,7 +50,7 @@ export type PinMismatchReason = "owning-org" | "owning-user";
  * Organization is compared first, so a caller who matches the user and misses
  * the organization is not reported as a user miss.
  */
-export function pinMismatchReason(
+function pinMismatchReason(
   pin: InstanceOwnerPin | undefined,
   caller: InstancePinCaller
 ): PinMismatchReason | undefined {

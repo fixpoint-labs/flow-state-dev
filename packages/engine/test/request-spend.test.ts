@@ -25,6 +25,8 @@ import {
   onRequestEnded,
   readRequestSpend,
   readRequestTotalSpend,
+  requestSpendByAccount,
+  requestSpendSources,
   type RequestEnding
 } from "@flow-state-dev/core/internal";
 import { reportHarnessSpend } from "@flow-state-dev/core/harness";
@@ -258,7 +260,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-startup",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onStarted: sequencer({ name: "start" }).step(generator({ name: "warm", model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" })).step(boom) },
+      request: { hooks: { requestStarted: [sequencer({ name: "start" }).step(generator({ name: "warm", model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" })).step(boom)] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "spend-startup" });
 
@@ -284,7 +286,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-startup-side",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onStarted: sequencer({ name: "start" }).sideChain(warm).step(boom) },
+      request: { hooks: { requestStarted: [sequencer({ name: "start" }).sideChain(warm).step(boom)] } },
       actions: { run: { inputSchema: z.object({}), block: handler({ name: "noop", inputSchema: z.any(), execute: async () => ({}) }) } }
     })({ id: "spend-startup-side" });
 
@@ -436,7 +438,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-interrupt-observer",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: ask("notify") },
+      request: { hooks: { requestFinished: [ask("notify")] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -510,7 +512,7 @@ describe("request spend ledger", () => {
     const ask = (name: string) => generator({ name, model: "openai/gpt-6-luna", prompt: () => "p", user: () => "u" });
     const flow = defineFlow({
       kind: "spend-late-ending",
-      request: { onFinished: holdFirstObserver },
+      request: { hooks: { requestFinished: [holdFirstObserver] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -580,7 +582,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-live-observer",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: sequencer({ name: "notify-seq" }).sideChain(holdFirst).step(ask("notify")) },
+      request: { hooks: { requestFinished: [sequencer({ name: "notify-seq" }).sideChain(holdFirst).step(ask("notify"))] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -661,7 +663,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-live-harness",
       session: { [SESSION_REQUEST_END_HOOK]: () => (ending) => void endings.push(ending) },
-      request: { onFinished: holdFirst },
+      request: { hooks: { requestFinished: [holdFirst] } },
       actions: {
         run: { inputSchema: z.object({}), block: sequencer({ name: "seq", durable: true }).step(harnessStep).step(waitOnce).step(readTotal) }
       }
@@ -726,7 +728,7 @@ describe("request spend ledger", () => {
     const flow = defineFlow({
       kind: "spend-dead-ending",
       session: { [SESSION_REQUEST_END_HOOK]: () => endOrDie },
-      request: { onFinished: ask("notify") },
+      request: { hooks: { requestFinished: [ask("notify")] } },
       actions: {
         run: {
           inputSchema: z.object({}),
@@ -1064,6 +1066,32 @@ describe("request spend read mid-run", () => {
     expect(Object.keys(ledger.pending().byModel)).toEqual(["model-b", "model-a"]);
     expect(Object.keys(ledger.total().byModel)).toEqual(["model-b", "model-a"]);
     expect(ledger.total().byModel["model-a"]!.total).toBe(4);
+  });
+
+  // FIX-3430: usage per provider and key. Two keys on one provider are two accounts, and nothing counts twice.
+  it("splits one model's calls by the account that paid, and keeps those that name none, without changing the sum", () => {
+    const ledger = createRequestSpendLedger({}, { m: { prompt: 7, completion: 1, total: 8, cacheReadTokens: 0, cacheCreationTokens: 0 } });
+    const call = (promptTokens: number, account?: { provider: string; key: string | null }) =>
+      ledger.addModelResult({ model: "m", usage: { promptTokens, completionTokens: 1, totalTokens: promptTokens + 1 }, account });
+    call(10, { provider: "anthropic", key: "aaaa" });
+    call(20, { provider: "anthropic", key: "bbbb" });
+    call(30, { provider: "anthropic", key: "aaaa" });
+    call(40);
+    ledger.addModelResult({ model: "m", usage: { promptTokens: 99, completionTokens: 9, totalTokens: 108 }, account: { provider: "anthropic", key: "aaaa" }, countsIn: "trace" });
+
+    const spend = ledger.takeSinceLastEnding();
+    expect(requestSpendByAccount(spend).map((s) => [s.provider, s.key, s.inputTokens, s.outputTokens, s.runs])).toEqual([
+      ["anthropic", "aaaa", 40, 2, 1],
+      ["anthropic", "bbbb", 20, 1, 0],
+      // The call that named no account, and what a dead run's log recovered.
+      [null, null, 47, 2, 0]
+    ]);
+    expect(requestSpendSources(spend).map((s) => [s.inputTokens, s.outputTokens, s.runs])).toEqual([[107, 5, 1]]);
+
+    // Handed on once: the next ending gets only what came after.
+    call(5, { provider: "vercel", key: null });
+    expect(ledger.takeSinceLastEnding().byAccount).toEqual([{ model: "m", provider: "vercel", key: null, prompt: 5, completion: 1 }]);
+    expect(ledger.takeSinceLastEnding().byAccount).toBeUndefined();
   });
 
   // A resumed request's record carries the runs an earlier ending handed on:

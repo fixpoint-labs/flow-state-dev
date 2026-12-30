@@ -61,12 +61,12 @@ lives only in writer's conversation, so nothing but a read of it can produce it.
 Read the bottom row: the read and the generator both run inside lead's turn, and nothing crosses
 into writer's side of the line.
 
-**The app installs the capability on its worker flow, and says what "cheaper" is, once:**
+**The app installs the mixin on its worker flow, and says what "cheaper" is, once:**
 
 ```diff
   flows = {
 -   agent: defineAgentWorkerFlow({ installation, model }),
-+   agent: defineAgentWorkerFlow({ installation, model, uses: [consultSessionsCapability(installation)] }),
++   agent: defineAgentWorkerFlow({ installation, model, uses: [consultSessionsMixin(installation)] }),
   };
   export default createFlowState({
     flows,
@@ -82,7 +82,7 @@ into writer's side of the line.
   name: lead
   description: Plans the launch with you, and asks the other workers when it needs a fact or a draft.
   delegates: [teammates.coder]
-+ capabilities:
++ mixins:
 +   consultSessions: [consult]
   ---
 ```
@@ -114,7 +114,7 @@ way `sendMessage`'s `to` does: a worker's id, `{ task: id }` or `{ session: id }
 conversation instead of messaging it* section before *Message or delegate?*, which becomes
 *Message, consult or delegate?*; add the tool to `apps/docs/docs/patterns/utility-blocks/core.md`
 beside the other core blocks; add `sessions.history` and the tool to `packages/core/README.md`,
-the capability to `packages/workforce/README.md`; and each lab's README (*What the screen reads*,
+the mixin to `packages/workforce/README.md`; and each lab's README (*What the screen reads*,
 the inventory). No new page.
 
 ## How a consult reaches the history
@@ -156,16 +156,16 @@ sees is exactly what the other session's model would read next. The owner rule i
 | `MessageLimit` and `selectRequestsByLimit`: whole turns from the end under `{ tokens }` | **Builds on** for `history`'s `limit`, which packs as a window does and is never called a budget. The budget is only the tool's: a hard cap on the history tokens its generator receives, cut where the newest turn alone is over it ([D2](DECISIONS.md#d2)) |
 | `intent/utility`, core's cheap-model intent (the repair pass, `memoryExtractor`) | **Builds on.** It is the default model |
 | `checkTaskTarget`, `checkTargetSession` and the by-name lookup in `send-message.ts` | **Builds on** for `of`. The refusals that exist because a message runs the target (a coding task still open, a task session addressed as a conversation) don't apply to a read |
-| Per-worker preset selection (FIX-1459): a worker picks presets of capabilities in the app's `uses` | **Builds on.** The consult is its own capability the app puts in `uses`, because the board's `workerMessages` is added inside the flow and can't be picked from a file |
+| Per-worker preset selection (FIX-1459): a worker picks presets of mixins in the app's `uses` | **Builds on.** The consult is its own mixin the app puts in `uses`, because the board's `workerMessages` is added inside the flow and can't be picked from a file |
 | #4085's `HistoryTurn`, `turnScope` and `historyStart` (FIX-1613, merged) | **Builds on.** `history` returns `HistoryTurn`s and the same `startRequestId` mark a window carries; no parallel shape |
 | The coordinator's routed brief (`coordinator/routed-brief.ts`), which copies another conversation's recent lines into a turn | **Kept.** It is the copying shape this drops for a read ([Considered and dropped](DECISIONS.md#considered-and-dropped)) |
-| FIX-1613's `historySummary` capability (#4085, merged) | **Kept apart.** A consult doesn't read the other session's summary yet ([D2](DECISIONS.md#d2)) |
+| FIX-1613's `historySummary` mixin (#4085, merged) | **Kept apart.** A consult doesn't read the other session's summary yet ([D2](DECISIONS.md#d2)) |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how this is composed |
 |---|---|---|
 | `requestHost.sessions.history` | `sessions.read`; a block's own `ctx.session.items.history()` | `read` is flow and readonly state by design; `items.history()` is the running session's. Composed from the window's own read and `sessions.read`'s owner rule |
-| `consultSessionHistoryTool` in core | `summarizer`, `memoryExtractor` | Both summarise the running session. Composed: a read step and one tool-less generator. Its one caller today is the Workforce capability; no app calls it directly yet |
-| `consultSessionsCapability` (preset `consult`) and its tool in Workforce | `sendMessage` and the board's `workerMessages` | Composed from core's tool and `sendMessage`'s target lookup. Its own capability so a worker can pick it from its file |
+| `consultSessionHistoryTool` in core | `summarizer`, `memoryExtractor` | Both summarise the running session. Composed: a read step and one tool-less generator. Its one caller today is the Workforce mixin; no app calls it directly yet |
+| `consultSessionsMixin` (preset `consult`) and its tool in Workforce | `sendMessage` and the board's `workerMessages` | Composed from core's tool and `sendMessage`'s target lookup. Its own mixin so a worker can pick it from its file |
 
 | The debt | |
 |---|---|
@@ -173,7 +173,7 @@ sees is exactly what the other session's model would read next. The owner rule i
 | **Adds** | A fifth way to ask another conversation a question. Permanent by design: it is the only one that runs nothing on the other side, and its output says it is a reading ([D3](DECISIONS.md#d3)). One more member on `sessions`, which its header already allows |
 | **Leaves** | Fork (FIX-2173's first ask), filed as its own issue on this read when this spec merges. The consulted session's history summary, filed then as a follow-up ([D2](DECISIONS.md#d2)) |
 
-**Net: up**, by one engine read, one core tool and one Workforce capability. The window load gets
+**Net: up**, by one engine read, one core tool and one Workforce mixin. The window load gets
 simpler: it calls the shared read.
 
 ## Sign off
@@ -183,7 +183,7 @@ of your conversations, in the asker's turn, on a cheaper model, with nothing wri
 moves to its own issue. If wrong: we ship a read that no worker reaches, or a second way to wake
 a worker.
 
-**[The debt](#whats-already-here-and-the-debt), net up:** one read, one tool, one capability, all
+**[The debt](#whats-already-here-and-the-debt), net up:** one read, one tool, one mixin, all
 composed from what exists; the window load shares the read. If wrong: a fifth way to talk to a
 worker that models confuse with the other four.
 

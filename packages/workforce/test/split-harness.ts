@@ -20,7 +20,8 @@
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { defineSessionBoard, workerConfigSchema, type WorkerManifest } from "../src";
+import { workerConfigSchema, type WorkerManifest } from "../src";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import type { ChainRecord } from "../src/conversation-board/chain";
@@ -40,7 +41,7 @@ export type Piece = {
 };
 
 /** What the splitter's turns do, by worker id: the test sets and changes these. */
-export type SplitControls = {
+type SplitControls = {
   plans: Record<string, Piece[]>;
   failNoticeTurn: Set<string>;
   onErrored: Record<string, Piece>;
@@ -73,7 +74,7 @@ export type SplitControls = {
 const doorInput = z.object({ message: z.string() });
 
 function splitterFlow(installation: WorkerInstallation, controls: SplitControls) {
-  const board = defineSessionBoard({ installation, flowKind: "splitter" });
+  const board = defineWorkerTaskBoard({ installation, flowKind: "splitter" });
   const turn = handler({
     name: "splitter-turn",
     inputSchema: doorInput,
@@ -146,20 +147,20 @@ function splitterFlow(installation: WorkerInstallation, controls: SplitControls)
     configSchema: workerConfigSchema(),
     session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
     resources: { ...installation.resources, ...board.resources },
-    request: { onStarted: resolveWorker },
+    request: { hooks: { requestStarted: [resolveWorker] } },
     actions: {
       respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (input: { message: string }) => input.message },
       ...board.actions
     },
-    internal: { actions: board.entries(turn) },
-    task: { actions: { work: workerTaskEntry({ name: "splitter-task", turn }) } }
+    internal: { actions: board.entries({ onMessageReceived: turn, onTaskSettled: turn, steerTurn: turn }) },
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "splitter-task", turn }) } }
   } as never);
 }
 
 const worker = (id: string, declared: Record<string, unknown>): WorkerManifest => ({ id, declared, body: "", skills: [] });
 
 /** The splitter workers: `planner` files tops for `s1`, which splits for `s2` and the taskers, and a chain `d1` to `d5`. */
-export function splitWorkers(): WorkerManifest[] {
+function splitWorkers(): WorkerManifest[] {
   return [
     ...boardWorkers(),
     worker("planner", { flow: "splitter", delegates: ["s1"] }),

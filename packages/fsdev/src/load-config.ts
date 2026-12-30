@@ -18,6 +18,7 @@ import { type FlowState } from "@flow-state-dev/engine";
 import { CliError } from "./resolve-block";
 import { EXIT_CONFIG_ERROR } from "./exit-codes";
 import { importConfigModule } from "./import-config-module";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Conventional config filenames, in precedence order (TS-first). */
 export const CONFIG_FILENAMES = [
@@ -105,7 +106,7 @@ export async function loadFsdevConfig(
   } catch (err) {
     throw new CliError(
       `Failed to load fsdev config ${displayPath(absPath, options.cwd)}: ` +
-        `${err instanceof Error ? err.message : String(err)}`,
+        `${errorText(err)}`,
       EXIT_CONFIG_ERROR,
     );
   }

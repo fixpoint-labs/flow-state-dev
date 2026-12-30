@@ -1,13 +1,7 @@
-// FIX-2080.
 /**
- * What a filing may say, decided once for both backings: the
- * filing settings a board honours, and the dependencies it takes.
- *
- * The convergence point for both rules (tenet 5). Every add path, on both
- * backings (`createTask`, `createTasks`, a seeded board, a replan, the Workforce
- * add), and the one patch that edits dependencies (`patchSettings`), check a
- * filing here. A refusal throws {@link TaskFilingRefusedError}, naming the
- * rule, and files nothing.
+ * What a filing may say, decided once for both backings: the filing settings a board honours, and
+ * the dependencies it takes (tenet 5). Every add path and `patchSettings` check here; a refusal
+ * throws {@link TaskFilingRefusedError} naming the rule, and files nothing.
  */
 import type { Task } from "../schema/task";
 import type { TaskInit, TaskResultSetting, TaskSessionSetting } from "../schema/task-init";
@@ -16,9 +10,10 @@ import { askProblem } from "./holds";
 
 /** Why a filing (or an edit of one) was refused. The code leads the error's message. */
 export type TaskFilingRule =
-  // FIX-2133.
   /** The questions a task is filed on can't be kept: none, empty, too long, or too many. */
   | "questions_not_kept"
+  /** The filing names `questions`, the former name of its `askUser` field. */
+  | "questions_renamed"
   /** A dependency names no task on this board (another board's id, or a typo). */
   | "dependency_not_on_board"
   /** A dependency already failed or was cancelled, so the task could never start. */
@@ -29,7 +24,7 @@ export type TaskFilingRule =
   | "setting_not_supported"
   /** A follow-up runs in its root's session, so it takes no `session`. */
   | "follow_up_takes_no_session"
-  /** A follow-up runs where its root ran, so it takes no workstream `target`. */
+  /** A follow-up runs where its root ran, so it takes no workgroup `target`. */
   | "follow_up_takes_no_target"
   /** A follow-up's result goes where its root's went, so it takes no `resultTo`. */
   | "follow_up_takes_no_result_to"
@@ -41,11 +36,9 @@ export type TaskFilingRule =
   | "duplicate_task_id"
   /** A follow-up names a task that never ran with a worker: there is no session to follow up in. */
   | "follow_up_of_unrun"
-  // FIX-2129.
   /** The task filing it was cancelled: work it files now would outlive it. */
   | "parent_cancelled";
 
-// FIX-2080.
 /**
  * A filing, or an edit of one, refused at the board. Nothing was
  * written. Thrown, not declined: a filing that can never run as asked is a
@@ -84,7 +77,6 @@ export interface TaskFilingCallerContext {
   readonly fromTaskSession: boolean;
 }
 
-// FIX-2080.
 /**
  * Refuse a setting the filing's caller may not ask for: a task's
  * session files pieces of its task, heard by that task, so it asks neither
@@ -116,7 +108,15 @@ const DEFAULT_RESULTS: readonly TaskResultSetting[] = ["filer"];
  */
 export function assertFilingSettings(init: TaskInit, support: TaskSettingsSupport | undefined, collectionId: string): void {
   const taskId = init.id;
-  const asked = init.questions === undefined ? undefined : askProblem(init.questions);
+  // BP-034: the field's former name is refused by name, never dropped.
+  if (Object.hasOwn(init, "questions")) {
+    throw new TaskFilingRefusedError({
+      rule: "questions_renamed",
+      taskId,
+      detail: "a filing's questions for the user are its askUser field now; `questions` is no longer read. Nothing was filed.",
+    });
+  }
+  const asked = init.askUser === undefined ? undefined : askProblem(init.askUser);
   if (asked !== undefined) {
     throw new TaskFilingRefusedError({
       rule: "questions_not_kept",
@@ -135,7 +135,7 @@ export function assertFilingSettings(init: TaskInit, support: TaskSettingsSuppor
     throw new TaskFilingRefusedError({
       rule: "follow_up_takes_no_target",
       taskId,
-      detail: `a follow-up runs where the task it follows ran, its workstream included, so it takes no target. Leave target unset.`,
+      detail: `a follow-up runs where the task it follows ran, its workgroup included, so it takes no target. Leave target unset.`,
     });
   }
   if (init.followUpOf !== undefined && init.resultTo !== undefined) {
@@ -193,7 +193,34 @@ function reaches(from: readonly string[], target: string, depsOf: DepsOf): boole
   return false;
 }
 
-// FIX-2080.
+/**
+ * Read, on a durable board, every row a filing's checks look up by id: the ids it names, its
+ * dependencies, its parent, the task it follows up and that one's root. A board that holds every
+ * row (in memory) has no `load`, and this does nothing. A wrapped board runs it before the checks
+ * it re-runs ({@link assertIdsFree}, {@link assertFollowUpHasRun}), which read the board synchronously.
+ */
+export async function loadFilingTasks(
+  board: { load?(ids: readonly string[]): Promise<void>; get(id: string): Pick<Task, "followUpOf"> | undefined },
+  inits: readonly TaskInit[]
+): Promise<void> {
+  if (board.load === undefined) return;
+  await board.load([
+    ...new Set(
+      inits.flatMap((init) => [
+        ...(init.id !== undefined ? [init.id] : []),
+        ...(init.deps ?? []),
+        ...(init.parent !== undefined ? [init.parent] : []),
+        ...(init.followUpOf !== undefined ? [init.followUpOf] : []),
+      ])
+    ),
+  ]);
+  const roots = inits.flatMap((init) => {
+    const root = init.followUpOf === undefined ? undefined : board.get(init.followUpOf)?.followUpOf;
+    return root !== undefined ? [root] : [];
+  });
+  if (roots.length > 0) await board.load([...new Set(roots)]);
+}
+
 /**
  * Refuse a follow-up whose root task never ran with a worker. A
  * follow-up runs in the session its root ran in, with that worker; a root
@@ -221,19 +248,10 @@ export function assertFollowUpHasRun(
   });
 }
 
-// FIX-2111; FIX-2122.
 /**
- * A follow-up as it is written: in the session its root task ran in,
- * with its result going where the root's went. A
- * follow-up takes no placement or result setting of its own
- * (`follow_up_takes_no_session`, `follow_up_takes_no_target`,
- * `follow_up_takes_no_result_to`), so the root's `session`, `target`,
- * `targetSessionId` and `resultTo` are copied onto it, server-side. Every
- * reader of the row (the start test, the dispatch, the hold on a workstream's
- * session, the ending's delivery) then treats it as its root. A follow-up whose
- * result goes to the conversation has one attempt, as every such task does: a
- * `maxAttempts` given with it becomes 1.
- * A root filed with none leaves the follow-up with none.
+ * A follow-up as it is written: the root's `session`, `target`, `targetSessionId` and `resultTo`
+ * are copied onto it server-side (it takes none of its own), so every reader treats it as its
+ * root. A conversation-result follow-up gets one attempt.
  *
  * @param lookup The board's committed row by id.
  */
@@ -331,7 +349,6 @@ export function assertDepsFileable(
   }
 }
 
-// FIX-2129.
 /**
  * Refuse a filing made by a task that is already cancelled: the
  * filed-work cascade cancels only what the task filed up to its cancel, so a
@@ -344,13 +361,13 @@ export function assertDepsFileable(
  * @throws {TaskFilingRefusedError}
  */
 export function assertParentsOpen(
-  batch: readonly Pick<Task, "id" | "filedByTask">[],
+  batch: readonly Pick<Task, "id" | "parent">[],
   lookup: (id: string) => Pick<Task, "id" | "status"> | undefined
 ): void {
   for (const row of batch) {
-    if (row.filedByTask === undefined) continue;
-    const parent = lookup(row.filedByTask);
-    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.filedByTask);
+    if (row.parent === undefined) continue;
+    const parent = lookup(row.parent);
+    if (parent?.status === "cancelled") throw parentCancelledRefusal(row.parent);
   }
 }
 
@@ -386,7 +403,7 @@ export function assertDepsEditable(
 
 /** A dependency that can never complete: it failed for good, or was cancelled. */
 function endedForGood(dep: Pick<Task, "status">): boolean {
-  return isTerminalStatus(dep.status) && dep.status !== "completed";
+  return isTerminalStatus(dep.status) && dep.status !== "done";
 }
 
 function notOnBoard(taskId: string, depId: string): TaskFilingRefusedError {

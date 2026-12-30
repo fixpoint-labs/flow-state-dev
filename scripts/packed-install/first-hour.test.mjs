@@ -10,10 +10,11 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { handle, STUB_ANSWER } from "./fixtures/stub-model.mjs";
 import {
@@ -24,12 +25,15 @@ import {
   installedOutsideTarballs,
   mapInstallLines,
   pnpmfile,
+  QUICKSTART_PAGE,
   quickstartPlan,
   readerEnv,
   readmeRuns,
   rewriteExampleManifest,
   runQuickstart,
 } from "./first-hour.mjs";
+
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 const page = [
   "# Quick Start",
@@ -52,6 +56,23 @@ const page = [
   "fsdev run hello-chat chat -i '{}'",
   "```",
 ].join("\n");
+
+test("the first-hour page is the current Start page, so the goal cell can read it", () => {
+  const path = join(REPO, QUICKSTART_PAGE);
+  assert.equal(existsSync(path), true, `${QUICKSTART_PAGE} is missing`);
+  const markdown = readFileSync(path, "utf8");
+  const dir = mkdtempSync(join(tmpdir(), "fsd-first-hour-page-"));
+  try {
+    const failures = runQuickstart({ markdown, dir, repoRoot: REPO, tarballs: new Map() });
+    // The current Start page has no `fsdev run` block, so the cell is an
+    // expected fail. A missing page used to throw ENOENT, which is an error
+    // and turns the goal job red.
+    assert.ok(failures.length > 0);
+    assert.match(failures[0], /no `fsdev run` block/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("titled blocks become files and shell blocks run, in page order; untitled snippets, comment-only blocks and pnpm dev do not", () => {
   const steps = quickstartPlan(page);
@@ -135,7 +156,7 @@ test("an example README's fsdev run blocks are its runs; its other blocks are no
   assert.deepEqual(readmeRuns(readme), ["# seed\nnpx fsdev run a b -i '{}'"]);
 });
 
-test("every folder under examples/ with a package.json is an example, guides included, each with the steps it has", () => {
+test("every folder under examples/ with a package.json is an example, guides included and plugins not, each with the steps it has", () => {
   const root = mkdtempSync(join(tmpdir(), "fsd-first-hour-walk-"));
   try {
     const write = (dir, pkg, readme) => {
@@ -146,6 +167,7 @@ test("every folder under examples/ with a package.json is an example, guides inc
     write("app", { scripts: { build: "next build" } });
     write("guides/keyless", {}, "```bash\nnpx fsdev run k a -i '{}'\n```\n");
     mkdirSync(join(root, "guides", "no-package"));
+    write("plugins/a-plugin", { flowState: {} });
     assert.deepEqual(
       exampleCells(root, new Set(["keyless"])).map(({ name, dir, step }) => `${name} ${dir} ${step}`),
       [

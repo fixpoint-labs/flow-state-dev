@@ -20,10 +20,10 @@ pnpm add @ai-sdk/mcp
 
 ## Use it
 
-Describe each server once, in a capability. A capability is a bundle of tools and prompt text that a block attaches with `uses`.
+Describe each server once, in a mixin. A mixin is a bundle of tools and prompt text that a block attaches with `uses`.
 
 ```typescript title="src/lib/mcp.ts"
-import { createMcpCapability } from "@flow-state-dev/tools/mcp";
+import { createMcpMixin } from "@flow-state-dev/tools/mcp";
 
 export const linear = {
   name: "linear",
@@ -40,22 +40,22 @@ export const linear = {
   },
 };
 
-export const mcpCap = createMcpCapability({ servers: [linear] });
+export const mcpMixin = createMcpMixin({ servers: [linear] });
 ```
 
 `transport.type` is `"http"` (Streamable HTTP) or `"sse"`. Use `"http"` unless your provider only offers SSE, and check the provider's docs for its endpoint. A server's own key goes in `transport.headers`.
 
-Then attach the capability to a generator:
+Then attach the mixin to a generator:
 
 ```typescript title="src/flows/support/blocks/triage.ts"
 import { generator } from "@flow-state-dev/core";
-import { mcpCap } from "../../../lib/mcp";
+import { mcpMixin } from "../../../lib/mcp";
 
 export const triage = generator({
   name: "triage",
   model: "openai/gpt-6-luna",
   prompt: "Help the user find and sort their project work.",
-  uses: [mcpCap],
+  uses: [mcpMixin],
 });
 ```
 
@@ -63,11 +63,11 @@ Each tool a server publishes becomes a tool named `mcp__<server>__<tool>`, such 
 
 Nothing connects when you build the flow. The first request that needs the tools connects every server, in parallel.
 
-A generator that declares its own `tools` list gets only the tools on that list. The capability's tools are dropped, though its system-prompt section arrives. Leave `tools` off the generator, as above.
+A generator that declares its own `tools` list gets only the tools on that list. The mixin's tools are dropped, though its system-prompt section arrives. Leave `tools` off the generator, as above.
 
 ## What the model is told
 
-The capability adds a section to the generator's system prompt listing each connected server and when to use it. `description`, `whenToUse`, `examples` and `category` fill it in, and all four are optional. An example is shown to the model word for word, so write it as a real call with realistic arguments. The [Tools reference](../../reference/tools.md) lists how each field renders and what the section says when a server has none.
+The mixin adds a section to the generator's system prompt listing each connected server and when to use it. `description`, `whenToUse`, `examples` and `category` fill it in, and all four are optional. An example is shown to the model word for word, so write it as a real call with realistic arguments. The [Tools reference](../../reference/tools.md) lists how each field renders and what the section says when a server has none.
 
 ## When a server is down
 
@@ -87,10 +87,10 @@ A request's state can carry `mcp.disabledServers`, a list of server names, and `
 To turn tools off for a whole session, pass `filterTools`. It receives the block's context and the tool list and returns the list to use. Call `defaultMcpFilterTools` first to keep the request-state behaviour above. A filter that does not call it ignores `disabledServers` and `disabledTools`.
 
 ```typescript title="src/lib/mcp-session-filter.ts"
-import { createMcpCapability, defaultMcpFilterTools } from "@flow-state-dev/tools/mcp";
+import { createMcpMixin, defaultMcpFilterTools } from "@flow-state-dev/tools/mcp";
 import { linear } from "./mcp";
 
-export const sessionMcpCap = createMcpCapability({
+export const sessionMcpMixin = createMcpMixin({
   servers: [linear],
   filterTools: async (ctx, tools) => {
     const sessionDisabled: string[] = ctx.session.state.mcpDisabledTools ?? [];
@@ -104,14 +104,14 @@ export const sessionMcpCap = createMcpCapability({
 
 ## Show which servers are connected
 
-Build the manager yourself when a screen needs to list the connected servers, and hand it to the capability:
+Build the manager yourself when a screen needs to list the connected servers, and hand it to the mixin:
 
 ```typescript title="src/lib/mcp-manager.ts"
-import { createMcpCapability, createMcpManager } from "@flow-state-dev/tools/mcp";
+import { createMcpMixin, createMcpManager } from "@flow-state-dev/tools/mcp";
 import { linear } from "./mcp";
 
 export const manager = createMcpManager({ servers: [linear] });
-export const managedMcpCap = createMcpCapability({ manager });
+export const managedMcpMixin = createMcpMixin({ manager });
 ```
 
 `manager.getCatalog()` returns each server's name, status (`pending`, `connected` or `errored`), error and tools, as plain data you can send to the client. It does not connect, so call `await manager.getTools()` first. The Tools reference has the manager's other methods.
@@ -120,13 +120,13 @@ Workforce coding runs take their MCP tools from a manager too. See [Workforce pr
 
 ## Change it
 
-`with` returns a copy of the capability with parts switched off. Pass the copy to `uses`.
+`with` returns a copy of the mixin with parts switched off. Pass the copy to `uses`.
 
 ```typescript title="src/lib/mcp-tools-only.ts"
-import { mcpCap } from "./mcp";
+import { mcpMixin } from "./mcp";
 
-export const toolsOnly = mcpCap.with({ guidance: false });
-export const guidanceOnly = mcpCap.with({ tools: false });
+export const toolsOnly = mcpMixin.with({ guidance: false });
+export const guidanceOnly = mcpMixin.with({ tools: false });
 ```
 
 `guidance: false` drops the system-prompt section and keeps the tools. `tools: false` keeps only the section, which is mostly useful for debugging a prompt.

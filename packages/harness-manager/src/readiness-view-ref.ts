@@ -1,4 +1,3 @@
-// FIX-2624.
 /**
  * The client's handle on the readiness view: the host's flow and the view's
  * name, typed by the view through a type import. Holds no block, so it is

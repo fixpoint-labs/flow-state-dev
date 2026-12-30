@@ -78,13 +78,13 @@ Nothing runs yet. Step 3 shows these two working.
 ## 2 A board with four tasks
 
 ```ts title="src/flows/research/board.ts"
-import { taskBoard, type TaskAssigneeRegistry } from "@flow-state-dev/orchestration/task-board";
+import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { analyst } from "./blocks/analyst";
 import { writer } from "./blocks/writer";
 
 export const board = taskBoard({
   name: "research",
-  workers: { analyst, writer } as TaskAssigneeRegistry,
+  workers: { analyst, writer },
   initialTasks: [
     { id: "acme", goal: "Research Acme", assignee: "analyst" },
     { id: "globex", goal: "Research Globex", assignee: "analyst" },
@@ -99,9 +99,9 @@ export const board = taskBoard({
 });
 ```
 
-`workers` maps each task's `assignee` to the block that does it. The cast to `TaskAssigneeRegistry` is there because, under TypeScript's `strict` mode, a block with a typed `outputSchema` does not fit the board's type for `workers`. `deps` on `compare` lists the three tasks it waits on, so it starts only after all three have finished. The board's loop, the drain, starts ready tasks together. [The task board reference](../reference/task-board.md) has the readiness rule and how many tasks run at once.
+`workers` maps each task's `assignee` to the block that does it. `deps` on `compare` lists the three tasks it waits on, so it starts only after all three have finished. The board's loop, the drain, starts ready tasks together. [The task board reference](../reference/task-board.md) has the readiness rule and how many tasks run at once.
 
-<Figure svg={BoardMoments} caption="The board at three moments" description={"Three boxes side by side, each listing the tasks acme, globex, initech and compare with their status. In the first, before the drain, all four are pending. In the second, while it runs, acme, globex and initech are in_progress and compare is pending; that row is highlighted as the one that cannot start yet. In the third, when the drain ends, all four are completed. Two notes below say that the drain starts the ready tasks together, so the three research tasks run at once, and that compare waits until all three are completed, then runs once."} />
+<Figure svg={BoardMoments} caption="The board at three moments" description={"Three boxes side by side, each listing the tasks acme, globex, initech and compare with their status. In the first, before the drain, all four are queued. In the second, while it runs, acme, globex and initech are running and compare is queued; that row is highlighted as the one that cannot start yet. In the third, when the drain ends, all four are done. Two notes below say that the drain starts the ready tasks together, so the three research tasks run at once, and that compare waits until all three are done, then runs once."} />
 
 ## 3 Run it and read the result
 
@@ -120,20 +120,20 @@ export const readBrief = handler({
     brief: z.string().nullable(),
     failed: z.array(z.object({ id: z.string(), error: z.string().nullable() })),
   }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (_input, ctx) => {
-    const compare = await ctx.cap.research.getTask("compare");
-    const errored = await ctx.cap.research.listTasks({ status: "errored" });
+    const compare = await ctx.fns.research.getTask("compare");
+    const failed = await ctx.fns.research.listTasks({ status: "failed" });
     return {
       status: compare?.status ?? "missing",
       brief: (compare?.output as { brief?: string } | undefined)?.brief ?? null,
-      failed: errored.map((task) => ({ id: task.id, error: task.error ?? null })),
+      failed: failed.map((task) => ({ id: task.id, error: task.error ?? null })),
     };
   },
 });
 ```
 
-A capability is a bundle a block opts into with `uses`. `uses: [board.capability]` puts the board's tasks on `ctx.cap.research`, under the board's name. `getTask` reads one task and `listTasks` filters them. A task's `output` is what its block returned.
+A mixin is a bundle a block opts into with `uses`. `uses: [board.mixin]` puts the board's tasks on `ctx.fns.research`, under the board's name. `getTask` reads one task and `listTasks` filters them. A task's `output` is what its block returned.
 
 ```ts title="src/flows/research/flow.ts"
 import { defineFlow, sequencer } from "@flow-state-dev/core";
@@ -147,7 +147,6 @@ const researchRun = sequencer({ name: "research-run", inputSchema: z.object({}) 
 
 export default defineFlow({
   kind: "research",
-  requireUser: true,
   actions: { run: researchRun },
 })();
 ```
@@ -161,7 +160,7 @@ fsdev run research run -i '{}' --quiet
 `fsdev run` prints one JSON line for each event. The last is `flow_complete`, and its `output` is what `readBrief` returned:
 
 ```text
-{"type":"flow_complete","output":{"status":"completed","brief":"...","failed":[]},...}
+{"type":"flow_complete","output":{"status":"done","brief":"...","failed":[]},...}
 ```
 
 The drain also reports on the board as it goes. To see how it stopped, filter for the last report:
@@ -201,10 +200,10 @@ import { board } from "../board";
 export const fileTasks = handler({
   name: "file-tasks",
   inputSchema: z.object({ competitors: z.array(z.string()) }),
-  uses: [board.capability],
+  uses: [board.mixin],
   execute: async (input, ctx) => {
     const ids = input.competitors.map((_, i) => `analyst-${i}`);
-    await ctx.cap.research.createTasks([
+    await ctx.fns.research.createTasks([
       ...input.competitors.map((name, i) => ({
         id: `analyst-${i}`,
         goal: `Research ${name}`,
@@ -237,7 +236,6 @@ const researchRun = sequencer({
 
 export default defineFlow({
   kind: "research",
-  requireUser: true,
   actions: { run: researchRun },
 })();
 ```
@@ -252,7 +250,7 @@ If the planner returns Jira, Asana and Trello, the board holds `analyst-0` to `a
 
 So the only thing that changed is where the tasks come from: a list in the flow, or a block's output filed before the drain. The workers, `deps` and failure behaviour are the same.
 
-Three things to know before you run this for real users:
+Before you run this for real users:
 
 - **Each request has its own board.** This board's tasks live on the request, so two users sending requests at the same moment never see each other's tasks, and the tasks are gone when the request ends. Running the same request again starts from an empty board, whether the app runs in memory or on a persistent store. [Tasks and boards](../concepts/tasks-and-boards.md) covers keeping a list across requests.
 - **Ids must be unique.** `analyst-${i}` gives each task its own id, because `i` differs per competitor. If a planner-built batch repeated an id, `createTasks` would refuse the whole batch and file nothing.
@@ -260,7 +258,7 @@ Three things to know before you run this for real users:
 
 ## 5 When one analyst fails
 
-Say `analyst-1` throws, because a model request times out. The board marks that task `errored` and keeps running whatever else is ready, so the other two analysts finish. `compare` depends on the one that failed, so it is cancelled and never runs. The run does not fail. A failed task is not retried unless it sets `maxAttempts`; [the reference](../reference/task-board.md) covers statuses and retries.
+Say `analyst-1` throws, because a model request times out. The board marks that task `failed` and keeps running whatever else is ready, so the other two analysts finish. `compare` depends on the one that failed, so it is cancelled and never runs. The run does not fail. A failed task is not retried unless it sets `maxAttempts`; [the reference](../reference/task-board.md) covers statuses and retries.
 
 `readBrief` returns what is left:
 

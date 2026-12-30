@@ -120,17 +120,6 @@ export type CreateSQLiteRequestStoreOptions = {
   subscribePollIntervalMs?: number;
 };
 
-// FIX-438.
-/**
- * Backfill `source` on records persisted before the field existed.
- * Records written by the new code path always carry it.
- */
-function withSourceDefault(record: RequestRecord | undefined): RequestRecord | undefined {
-  if (record === undefined) return undefined;
-  if (typeof record.source === "string") return record;
-  return { ...record, source: "http" };
-}
-
 /** Create a SQLite-backed RequestStore using the provided database handle. */
 export function createSQLiteRequestStore(
   db: Database.Database,
@@ -442,19 +431,16 @@ export function createSQLiteRequestStore(
   const readWithItems = db.transaction((id: string): RequestRecord | undefined => {
     const base_ = base.getSync(id);
     if (base_ === undefined) return undefined;
-    const record = withSourceDefault(base_) as RequestRecord;
-    return { ...record, items: queryItems(id) };
+    return { ...base_, items: queryItems(id) };
   });
 
   // FIX-1619.
   /** `list({ withItems: true })`'s rows and their items, in one transaction. */
   const listWithItems = db.transaction((options: RequestListOptions): RequestRecord[] => {
-    const withSource = base
-      .listSync(options)
-      .map((r) => withSourceDefault(r) as RequestRecord);
-    if (withSource.length === 0) return withSource;
+    const records = base.listSync(options);
+    if (records.length === 0) return records;
 
-    const requestIds = withSource.map((r) => r.id);
+    const requestIds = records.map((r) => r.id);
     const byRequestId = new Map<string, RuntimeItem[]>();
     for (let i = 0; i < requestIds.length; i += SQLITE_MAX_VARIABLE_NUMBER) {
       const chunk = requestIds.slice(i, i + SQLITE_MAX_VARIABLE_NUMBER);
@@ -473,7 +459,7 @@ export function createSQLiteRequestStore(
       }
     }
 
-    return withSource.map((r) => ({
+    return records.map((r) => ({
       ...r,
       items: byRequestId.get(r.id) ?? []
     }));
@@ -645,8 +631,7 @@ export function createSQLiteRequestStore(
 
       // Default: do NOT query request_items, so list payloads stay lean
       // (callers opt in with `withItems: true`).
-      const records = await base.list(options);
-      return records.map((r) => withSourceDefault(r) as RequestRecord);
+      return base.list(options);
     },
 
     persistItems(requestId: string, items: RuntimeItem[]): void {

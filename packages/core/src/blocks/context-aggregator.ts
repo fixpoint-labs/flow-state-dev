@@ -16,7 +16,7 @@
  * aggregator and are returned in the order they were authored, ready to be
  * emitted as their own system messages.
  */
-import { normalizeTagName } from "../helpers/string-case";
+import { normalizeTagName } from "@flow-state-dev/contracts/helpers/string-case";
 import { validateTagName } from "../prompt/reserved-tags";
 import type { TagAccumulator, TagAccumulatorValue } from "../prompt/xml";
 import type { BlockContext } from "../types/block";
@@ -60,8 +60,26 @@ export type ContextValueLeaf<TInput = unknown, TCtx = BlockContext> =
   | undefined;
 
 /**
- * Object-form context: keys become XML tag names. Recursive — values can be
- * nested `ContextObject`s for nested tags.
+ * Object-form context: keys become XML tag names. Values may be strings,
+ * nested `ContextObject`s (recursive), functions resolved at render time,
+ * heterogeneous arrays of those (strings, functions, nested objects mixed),
+ * or `null`/`undefined` placeholders that reserve insertion order but emit
+ * nothing if no contributor fills them.
+ *
+ * Authored keys may be `camelCase`, `snake_case`, or `kebab-case` — all
+ * normalize to kebab-case before aggregation, so contributions to the same
+ * key from different sources collapse into a single tag.
+ *
+ * @example
+ * generator({
+ *   prompt: "You are a research assistant.",
+ *   context: {
+ *     documents: [docA, docB],
+ *     userPreferences: () => loadPrefs(),
+ *     memory: { shortTerm: items, longTerm: () => loadLongTerm() },
+ *     skills: [catalogContext, activeContext],
+ *   },
+ * })
  */
 export type ContextObject<TInput = unknown, TCtx = BlockContext> = {
   [tagName: string]: ContextValue<TInput, TCtx>;
@@ -139,8 +157,8 @@ function describeBadRole(value: unknown): string {
  *                 values are resolved here.
  * @param input    Block input, threaded into nested function resolution.
  * @param ctx      Block context, threaded into nested function resolution.
- * @param source   Optional human-readable source label for tag-name validation
- *                 errors (currently unused; reserved for richer error reporting).
+ * @param source   Optional human-readable source label, shown in tag-name and
+ *                 `role`-key error messages. No production caller passes it yet.
  */
 export async function aggregateContextEntries<TInput, TCtx extends BlockContext>(
   entries: unknown[],

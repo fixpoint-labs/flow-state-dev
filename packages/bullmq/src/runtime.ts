@@ -80,7 +80,6 @@ export function createBullmqRuntime(
       connection: options.connection,
       prefix: options.prefix,
       queueName,
-      retry: defaultRetry,
       deps,
     });
 

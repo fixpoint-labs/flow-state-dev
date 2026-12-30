@@ -16,19 +16,28 @@
 // LAB-152.
 /** The harness contract: the run's input, envelope and handle, and the hooks a host wires. */
 export {
+  HARNESS_ACCESS_LEVELS,
   harnessFailureKind,
+  harnessModelId,
+  harnessModelLabel,
+  harnessModelSchema,
   harnessRunEnvelopeSchema,
   harnessRunHandleSchema,
   harnessRunInputSchema,
   harnessSchema,
   harnessUsageWindowSchema,
+  estimateHarnessCost,
+  narrowestAccess,
+  ownLevelAccess,
   reportHarnessSpend,
 } from "../types/harness";
 export type {
   ClassifiedHarnessError,
   HarnessActivity,
+  HarnessAccess,
   HarnessActivityHook,
   HarnessBilling,
+  HarnessCredential,
   HarnessEventHook,
   Harness,
   HarnessBlock,
@@ -36,6 +45,7 @@ export type {
   HarnessCostBasis,
   HarnessFailureKind,
   HarnessFeeds,
+  HarnessModel,
   HarnessModelInfo,
   HarnessModelList,
   HarnessReadiness,
@@ -90,12 +100,15 @@ export {
   observedPlanItemStateSchema,
   observedPlanListCollection,
   observedPlanListStateSchema,
+  openHarnessPlanWriter,
   planKeySegment,
+  planRecordResources,
   planResourcesPrefix,
   readPlanTarget,
   replacePlanList,
 } from "../types/harness-plan";
 export type {
+  HarnessPlanWriter,
   ObservedOutcome,
   ObservedPlanListStatus,
   PlanListCollection,
@@ -113,6 +126,7 @@ export type {
 export {
   DEFAULT_PULL_REQUEST_RULES,
   OBSERVED_PULL_REQUESTS,
+  PULL_REQUEST_EVENT,
   githubPullRequestRule,
   observedPullRequestStateSchema,
   observedPullRequestsCollection,
@@ -145,8 +159,8 @@ export {
 export type { PullRequestRecorderContext, RecordPullRequestsOptions } from "../helpers/pull-request-recorder";
 
 /** The allowlisted environment for a harness's child process, and the base every harness's list starts from. */
-export { HARNESS_BASE_PASS, harnessEnv } from "../helpers/harness-env";
-export type { HarnessEnvOptions } from "../helpers/harness-env";
+export { appendGitConfigEnv, DIRECT_API_KEY_NAMES, GH_TOKEN_CREDENTIAL_HELPER, gitHubAccountEnv, gitHubAccountFrom, HARNESS_BASE_PASS, harnessEnv, parseHarnessPass, PROXY_ENV_NAMES, withoutDirectApiKeys } from "../helpers/harness-env";
+export type { GitHubAccount, HarnessEnvOptions, HarnessPassNames } from "../helpers/harness-env";
 /** One flow's live steering: the hook its harness is handed, and the action that hands a line in. */
 export { harnessSteering } from "../helpers/harness-steering";
 export type { HarnessSteerActionOptions, HarnessSteerAnswer, HarnessSteering } from "../helpers/harness-steering";
@@ -154,3 +168,24 @@ export type { HarnessSteerActionOptions, HarnessSteerAnswer, HarnessSteering } f
 export { harnessActivityOf, reportHarnessActivity, reportHarnessEvent } from "../helpers/harness-activity";
 /** A run's duration, formatted the way every harness reports it. */
 export { formatRunDuration } from "../helpers/run-duration";
+/** A harness run's stop: the `AbortError` at the root of its stop errors, and the race against its signal. */
+export { harnessAbortRace, harnessStopCause } from "../helpers/harness-abort";
+/** The mixin a harness package exports beside its agent block. */
+export { harnessAgentMixin } from "../helpers/harness-mixin";
+/** The item scaffolding every harness emitter shares: provenance, base fields, text items, tool items and the error item. */
+export {
+  appendHarnessText,
+  closeHarnessTextItem,
+  closeHarnessToolItems,
+  emitHarnessError,
+  HARNESS_ITEM_VISIBILITY,
+  harnessItemBase,
+  harnessItemFields,
+  harnessItemProvenance,
+  harnessToolErrorText,
+  mintHarnessItemId,
+  openHarnessTextItem,
+  openHarnessToolItem,
+  settleHarnessToolItem,
+} from "../helpers/harness-items";
+export type { HarnessOpenText, HarnessOpenTool } from "../helpers/harness-items";

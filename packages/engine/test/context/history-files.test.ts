@@ -322,7 +322,7 @@ describe("a user line's documents, by what the model reads", () => {
   });
 });
 
-// FIX-2636 D2: with the attachments capability, the history read asks for
+// FIX-2636 D2: with the attachments mixin, the history read asks for
 // earlier documents by name. Each goes in full only on the turn it was sent;
 // later calls name it with the id the model reads it by, so a long chat no
 // longer pays for five documents on every call.

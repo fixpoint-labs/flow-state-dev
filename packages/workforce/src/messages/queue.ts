@@ -30,10 +30,12 @@
 import { requestHostOf, canHoldWait, MAX_WAIT_DEPTH, parkOnWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { WaitGateBinding } from "@flow-state-dev/core/internal";
-import { findTaskPartitions, hasOpenHold, tasksInSession } from "@flow-state-dev/orchestration/internal";
-import { externalHoldOf } from "@flow-state-dev/orchestration/tasks";
-import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../conversation-board/ledger";
-import { TASK_ID_STATE_KEY } from "../workers/keys";
+import { hasOpenHold, hasSteer, releaseUserStop, tasksInSession } from "@flow-state-dev/orchestration/internal";
+import { externalHoldOf, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import { sessionTaskOf } from "../conversation-board/birth-state-board";
+import { ledgerFromBirthState } from "../conversation-board/ledger";
+import { sessionOpenTask } from "../conversation-board/steer";
+import { startOwedEventTurn } from "../conversation-board/steer-turn-start";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
 
 /** How often a message queued behind a task's question looks again, at most. */
@@ -43,16 +45,24 @@ export const QUESTION_RECHECK_MS = 30_000;
 async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
   const stop = await requestHostOf(ctx)?.waits?.userStop?.();
   if (stop !== undefined) return { requestId: stop.requestId };
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return null;
-  const sessionId = ctx.session.identity.id;
-  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
-    const ledger = await conversationLedgerAt(ctx, partition);
-    if (ledger === undefined) continue;
-    const held = tasksInSession(ledger, sessionId).find(hasOpenHold);
-    if (held !== undefined) return { board: ledger.collectionId, taskId: held.id };
-  }
-  return null;
+  if (sessionTaskOf(ctx) === undefined) return null;
+  const ledger = await ledgerFromBirthState(ctx);
+  const held = ledger === undefined ? undefined : (await tasksInSession(ledger, ctx.session.identity.id)).find(hasOpenHold);
+  return held === undefined ? null : { board: ledger!.collectionId, taskId: held.id };
+}
+
+/** The key a message's words are kept on a task under, so a copy sent again adds nothing. */
+const steerKeyOf = (messageId: string): string => `message:${messageId}`;
+
+// FIX-3352.
+/**
+ * Start the turn a write here left task `id` owed, once the events beside it are in. The board's own
+ * writes start it; this session holds the ledger bare, and no pass of the filing
+ * session's board need come: with nothing started, the task stays queued.
+ */
+async function startIfOwed(ctx: BlockContext, ledger: TaskCollectionRef, id: string): Promise<void> {
+  const task = ledger.get(id);
+  if (task?.turnOwed === true) await startOwedEventTurn(ctx, task);
 }
 
 // FIX-2578.
@@ -61,12 +71,13 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
  * message `row`: its words, as `"service"`, by its sender's
  * handle, so the run reads them quoted as the sender's, never as the user's.
  * The answer owes the task one more turn on the same attempt, which reads
- * them. Keyed by the message, so a copy sent again answers once.
+ * them, and starts it. Keyed by the message, so a copy sent again answers once.
  *
  * A message whose steer is on the task already (an earlier take answered the
  * wait, then died before it marked the message delivered) counts as taken
- * whether or not a wait is open now: the retry finishes its delivery, and
- * never runs it as an ordinary turn, nor answers a wait opened since.
+ * whether or not a wait is open now: the retry finishes its delivery and starts
+ * the turn if it is still owed. It never runs as an ordinary turn, nor answers a
+ * wait opened since.
  *
  * @returns `true` once the hold took it, now or on an earlier take; `false`
  *   when the session runs no task, the task holds no open external wait, or
@@ -74,22 +85,88 @@ async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
  *   as any other.
  */
 export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
-  const taskId = ctx.session.state?.[TASK_ID_STATE_KEY];
-  if (typeof taskId !== "string" || taskId.length === 0) return false;
-  const sessionId = ctx.session.identity.id;
-  const key = `message:${row.id}`;
-  for (const partition of await findTaskPartitions(ctx, CONVERSATION_LEDGER_ID, taskId)) {
-    const ledger = await conversationLedgerAt(ctx, partition);
-    if (ledger?.answer === undefined) continue;
-    for (const task of tasksInSession(ledger, sessionId)) {
-      if ((task.steers ?? []).some((steer) => steer.id === key)) return true;
-      const hold = externalHoldOf(task);
-      if (hold === undefined) continue;
-      const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
-      return outcome.outcome === "recorded";
+  if (sessionTaskOf(ctx) === undefined) return false;
+  const key = steerKeyOf(row.id);
+  const ledger = await ledgerFromBirthState(ctx);
+  if (ledger?.answer === undefined) return false;
+  for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
+    if (hasSteer(task.steers, key)) {
+      await startIfOwed(ctx, ledger, task.id);
+      return true;
     }
+    const hold = externalHoldOf(task);
+    if (hold === undefined) continue;
+    const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
+    if (outcome.outcome === "recorded") await startIfOwed(ctx, ledger, task.id);
+    return outcome.outcome === "recorded";
   }
   return false;
+}
+
+// FIX-2994.
+/**
+ * Steer the running task session's open task with `message`, for a flow
+ * whose coding session hears nothing else while its task is open
+ * (`steersOpenTask`): its words, as `"service"`, by its sender's handle, keyed
+ * by the message. The task's next turn reads them: the one an earlier message
+ * of the same delivery woke, or its next attempt.
+ *
+ * @returns `"steered"` once the words are on the task; `"none"` when the
+ *   session has no open task, and the message goes on as any other; `"refused"`
+ *   when the task takes no more steers, so the message isn't delivered.
+ */
+export async function steerOpenTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
+  const open = await sessionOpenTask(ctx);
+  if (open?.ledger.steer === undefined) return "none";
+  const outcome = await open.ledger.steer(open.row.id, { message: message.text, from: "service", by: message.from, key: steerKeyOf(message.id), joins: true });
+  if (outcome.outcome !== "declined") {
+    // Woken by this write; a turn owed before it was started by the write that owed it.
+    if (open.row.turnOwed !== true) await startIfOwed(ctx, open.ledger, open.row.id);
+    return "steered";
+  }
+  return outcome.reason === "steer-limit" ? "refused" : "none";
+}
+
+// FIX-3008.
+/**
+ * End the stop the running task session's task is parked on for the user
+ * when `message` is the close that stop names (`message.closes`, a followed
+ * pull request's merge or close; the stop's `source.closedBy`, a review of
+ * work on that pull request). The task goes on: its run reads the stop ended
+ * and reads the pull request. A close of anything else, or a message that
+ * closes nothing, leaves every stop alone.
+ *
+ * @returns `true` once the stop ended, now or by an earlier copy of the close;
+ *   `false` when nothing waits for it, and the message goes on as any other.
+ */
+export async function releaseStopOnClose(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
+  const closes = message.closes;
+  if (closes === undefined) return false;
+  if (sessionTaskOf(ctx) === undefined) return false;
+  const ledger = await ledgerFromBirthState(ctx);
+  if (ledger === undefined) return false;
+  for (const task of await tasksInSession(ledger, ctx.session.identity.id)) {
+    if ((await releaseUserStop(ctx, task, closes)) === "released") return true;
+  }
+  return false;
+}
+
+// FIX-2990.
+/**
+ * Whether `message` is a close (`message.closes`) sent to a task session whose
+ * latest task (a follow-up chain's newest) failed or was cancelled. Such a task's pull-request follow hears only its close, so
+ * the session's record learns what became of the pull request; the close
+ * lands as its item and runs no turn, which would wake a task that ended. A
+ * completed task's follow isn't narrowed, and its close runs a turn as before.
+ */
+export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "closes">): Promise<boolean> {
+  if (message.closes === undefined) return false;
+  if (sessionTaskOf(ctx) === undefined) return false;
+  const ledger = await ledgerFromBirthState(ctx);
+  if (ledger === undefined) return false;
+  // A chain's earlier tasks don't count: a completed root under a failed follow-up still wakes nothing.
+  const latest = (await tasksInSession(ledger, ctx.session.identity.id)).reduce<Task | undefined>((newest, task) => (newest === undefined || task.createdAt > newest.createdAt ? task : newest), undefined);
+  return latest?.status === "failed" || latest?.status === "cancelled";
 }
 
 /**

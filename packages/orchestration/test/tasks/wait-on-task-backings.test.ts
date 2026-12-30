@@ -42,7 +42,7 @@ const BACKINGS: Record<string, () => Promise<TaskCollectionRef>> = {
       collection: store as ResourceCollectionRef<JsonObject>
     });
   },
-  // A board kept in state stamps no filer: the wait reads its ledger's own filer rule.
+  // A board kept in state stamps no filer: each task it reads names this session here.
   state: async () => {
     const board = await getOrCreateTaskCollection({
       ctx: boardCtx(),
@@ -50,7 +50,12 @@ const BACKINGS: Record<string, () => Promise<TaskCollectionRef>> = {
       state: createFakeSequencerState<Record<string, unknown>>({ tasks: {} }),
       collectionId: "waits"
     });
-    return Object.assign(Object.create(Object.getPrototypeOf(board)), board, { filerOf: () => SESSION }) as TaskCollectionRef;
+    return Object.assign(Object.create(Object.getPrototypeOf(board)), board, {
+      get: (id: string) => {
+        const task = board.get(id);
+        return task && { ...task, filer: { sessionId: SESSION } };
+      }
+    }) as TaskCollectionRef;
   }
 };
 
@@ -113,8 +118,8 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
       const board = await build();
       const id = await filed(board);
       const result = await waitOnTask(turnCtx(new Map(), { deadline: true }), board, id, wait);
-      expect(result).toMatchObject({ ok: true, ended: false, task: { id, status: "pending" } });
-      expect(board.get(id)).toMatchObject({ status: "pending", wait: { lapsed: true, requestId: "req_1" } });
+      expect(result).toMatchObject({ ok: true, ended: false, task: { id, status: "queued" } });
+      expect(board.get(id)).toMatchObject({ status: "queued", wait: { lapsed: true, requestId: "req_1" } });
     });
 
     it("at a deadline the ending already won, returns the ending and lapses nothing", async () => {
@@ -129,7 +134,7 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
         }
       }) as TaskCollectionRef;
       const result = await waitOnTask(turnCtx(new Map(), { deadline: true }), racing, id, wait);
-      expect(result).toMatchObject({ ok: true, ended: true, task: { id, status: "completed", output: "just in time" } });
+      expect(result).toMatchObject({ ok: true, ended: true, task: { id, status: "done", output: "just in time" } });
       // Its resume was the request's, which has it: nothing else is owed.
       expect(board.get(id)?.resumeOwed).toBeUndefined();
       expect(board.get(id)?.wait?.lapsed).toBeUndefined();
@@ -173,7 +178,7 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
         const result = await waitOnTask(turnCtx(new Map(), { stopped: true }), blip, id, wait);
         expect(result).toMatchObject({ ok: false, error: "wait_ended_the_request" });
         // Nobody waits on the row now, and its worker would keep at it: the cancel is owed, on the row.
-        expect(board.get(id)).toMatchObject({ status: "pending", cancelOwed: true });
+        expect(board.get(id)).toMatchObject({ status: "queued", cancelOwed: true });
 
         const touched = await payOwedResumes(turnCtx(new Map(), "park"), blip);
         const row = board.get(id);
@@ -191,7 +196,7 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
         await board.claim("researcher-worker");
         await board.complete(id, "done anyway");
         const row = board.get(id);
-        expect(row).toMatchObject({ status: "completed" });
+        expect(row).toMatchObject({ status: "done" });
         expect(row?.cancelOwed).toBeUndefined();
         expect(row?.resumeOwed).toBeUndefined();
       });
@@ -201,7 +206,7 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
         const id = await filed(board);
         await expect(waitOnTask(turnCtx(new Map(), "park"), board, id, wait)).rejects.toThrow("parked");
         await payOwedResumes(turnCtx(new Map(), "park"), board);
-        expect(board.get(id)).toMatchObject({ status: "pending" });
+        expect(board.get(id)).toMatchObject({ status: "queued" });
         expect(board.get(id)?.cancelOwed).toBeUndefined();
       });
 
@@ -213,7 +218,7 @@ for (const [backing, build] of Object.entries(BACKINGS)) {
           list: () => board.list()
         }) as TaskCollectionRef;
         await payOwedResumes(turnCtx(new Map(), "park"), unfiltered);
-        expect(board.get(id)).toMatchObject({ status: "pending" });
+        expect(board.get(id)).toMatchObject({ status: "queued" });
       });
     });
   });
@@ -242,9 +247,9 @@ describe("waitOnTask on a conversation-result task (FIX-2080)", () => {
   });
 });
 
-describe("a row filed before FIX-2078 names no filer (BP-030)", () => {
+describe("a row whose ledger stamps no filer", () => {
   it("is refused wait_not_filer, read as filer unknown, never as a match", async () => {
-    // A ledger that delivers nothing stamps no filer, as no row before FIX-2078 carried one.
+    // A ledger that delivers nothing stamps no filer.
     const store = Object.assign(createFakeResourceCollection<JsonObject>("waits/**"), {
       config: defineTaskCollection({ id: "waits", scope: "user" })
     });

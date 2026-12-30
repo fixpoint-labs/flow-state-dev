@@ -16,7 +16,7 @@
 import { describe, expect, it } from "vitest";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
-import { consultSessionsCapability } from "../src/messages/consult";
+import { consultSessionsMixin } from "../src/messages/consult";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
 import { criteriaState, deriveWorkerSessionId } from "../src/workers/derive-session-id";
 import { boardWorkers, bootBoardHost, type BoardHost } from "./conversation-board-harness";
@@ -53,10 +53,10 @@ const consultModel = () =>
 
 function workers(consults: boolean): WorkerManifest[] {
   return [
-    ...boardWorkers(consults ? { otto: { capabilities: { consultSessions: ["consult"] } } } : {}),
+    ...boardWorkers(consults ? { otto: { mixins: { consultSessions: ["consult"] } } } : {}),
     {
       id: "wren",
-      declared: { description: "Plans events.", ...(consults ? { capabilities: { consultSessions: ["consult"] } } : {}) },
+      declared: { description: "Plans events.", ...(consults ? { mixins: { consultSessions: ["consult"] } } : {}) },
       body: "You plan events.",
       skills: []
     }
@@ -67,7 +67,7 @@ function boot(options: { consults?: boolean; script: MockGeneratorScriptEntry[];
   const consult = consultModel();
   const h = bootBoardHost({
     standard: workers(options.consults ?? true),
-    agentUses: (installation) => [consultSessionsCapability(installation)],
+    agentUses: (installation) => [consultSessionsMixin(installation)],
     agentAnswer: mockGenerator({ script: [...options.script, fallback] }),
     judgment: mockGenerator({ script: [fallback] }),
     generators: { "consultSessionHistory-answer": consult },

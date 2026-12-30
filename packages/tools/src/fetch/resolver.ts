@@ -57,14 +57,8 @@ export function resolveProvider(config: FetchConfig): {
 }
 
 function resolveKey(
-  name: FetchProviderName,
+  name: keyof NonNullable<FetchConfig["keys"]>,
   config: FetchConfig
 ): string | undefined {
-  const configKey =
-    name === "firecrawl"
-      ? config.keys?.firecrawl
-      : name === "jina"
-        ? config.keys?.jina
-        : undefined;
-  return configKey ?? (ENV_VAR_MAP[name] ? detectApiKey(ENV_VAR_MAP[name]!) : undefined);
+  return config.keys?.[name] ?? detectApiKey(ENV_VAR_MAP[name]!);
 }

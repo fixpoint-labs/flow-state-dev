@@ -1,0 +1,113 @@
+<svg viewBox="0 0 940 420" role="img" aria-label="D2, what two panes share when they show one session with different item filters. Chosen: one live follow for the session, with a history read per filter. Instead of: a feed per call, as today, or one unfiltered feed that each pane filters itself. It comes down to the first row, a card that wants only review stops in a long session: the chosen option and a feed per call both find its newest stop, because each filter reads its own history; one unfiltered feed shows the card nothing when the newest 200 items hold no stop. The price is the third row: a public retry on the feed, the one way to restart a shared feed for every pane. Second row: held streams for one session before the socket carries feeds, one for the chosen option, one per pane for a feed per call. Locks in: retry on the feed and the hook result, and panes on one session share its runs and connection state. Flips if: panes on one session never filter differently."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:10.5px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="420"/>
+
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Two panes show one session with different filters: what do they share?</text>
+  </g>
+
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-code" x="226" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="226" y="112">One follow, history per filter</text>
+    <rect class="lost" x="452" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="466" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="466" y="112">A feed per call (today)</text>
+    <rect class="lost" x="692" y="76" width="224" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="706" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="706" y="112">One unfiltered feed</text>
+  </g>
+
+  <g id="row-decides">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">A REVIEW-STOP CARD</text>
+    <text class="t-lbl" x="32" y="169">IN A LONG SESSION</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="226" y="162">+</text>
+    <text class="t-b" x="244" y="161">Finds its newest stop</text>
+    <text class="t-s" x="244" y="179">its filter reads its own history</text>
+    <text class="mark plus" x="466" y="162">+</text>
+    <text class="t-b" x="484" y="161">Finds its newest stop</text>
+    <text class="t-s" x="484" y="179">the same</text>
+    <text class="mark minus" x="706" y="162">−</text>
+    <text class="t-b" x="724" y="161">Shows nothing</text>
+    <text class="t-s" x="724" y="179">newest 200 items hold no stop</text>
+  </g>
+
+  <g id="row-streams">
+    <text class="t-lbl" x="32" y="216">HELD FOR ONE SESSION</text>
+    <text class="t-lbl" x="32" y="229">(BEFORE THE SOCKET)</text>
+    <text class="mark plus" x="226" y="224">+</text>
+    <text class="t-b" x="244" y="223">One</text>
+    <text class="t-s" x="244" y="241">however many panes</text>
+    <text class="mark minus" x="466" y="224">−</text>
+    <text class="t-b" x="484" y="223">One per pane</text>
+    <text class="t-s" x="484" y="241">so apps write registries</text>
+    <text class="mark plus" x="706" y="224">+</text>
+    <text class="t-b" x="724" y="223">One</text>
+    <text class="t-s" x="724" y="241">the same</text>
+    <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  </g>
+
+  <g id="row-surface">
+    <text class="t-lbl" x="32" y="280">PUBLIC SURFACE</text>
+    <text class="mark minus" x="226" y="282">−</text>
+    <text class="t-b" x="244" y="281">Adds retry()</text>
+    <text class="t-s" x="244" y="299">restarts the feed for every pane</text>
+    <text class="mark plus" x="466" y="282">+</text>
+    <text class="t-b" x="484" y="281">Nothing new</text>
+    <text class="t-s" x="484" y="299">close and reopen your own</text>
+    <text class="mark minus" x="706" y="282">−</text>
+    <text class="t-b" x="724" y="281">Adds retry()</text>
+    <text class="t-s" x="724" y="299">the same</text>
+    <line class="row" x1="16" y1="314" x2="924" y2="314"/>
+  </g>
+
+  <g id="locks-in">
+    <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="351">LOCKS IN</text>
+    <text class="t-b" x="32" y="371">A public retry() on every session feed</text>
+    <text class="t-s" x="32" y="389">and panes on one session share its runs and state</text>
+  </g>
+
+  <g id="flips-if">
+    <rect class="foot" x="478" y="330" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="351">FLIPS IF</text>
+    <text class="t-b" x="494" y="371">Panes on one session never filter differently</text>
+    <text class="t-s" x="494" y="389">then a feed per session and filter would do</text>
+  </g>
+</svg>

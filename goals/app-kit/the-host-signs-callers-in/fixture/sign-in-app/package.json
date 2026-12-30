@@ -1,0 +1,8 @@
+{
+  "name": "goal-sign-in-app",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs"
+  }
+}

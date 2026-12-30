@@ -32,7 +32,7 @@ Update policy:
 
 - A practice is established by **user review** (see the `distill-lessons`
   skill). Add it in the same change set as the code/docs adopting it.
-- Number sequentially after the last existing BP (currently BP-041). Append;
+- Number sequentially after the last existing BP (currently BP-043). Append;
   never overwrite or renumber.
 - A new **universal** BP goes in this file's Universal section *and* the
   `CLAUDE.md` mirror. A new **situational** BP goes in the matching
@@ -67,7 +67,7 @@ Update policy:
   - A claim the change *rests* on carries the same burden — how many sites are in scope, whether one form is equivalent to another, what a path does at runtime. Settle it by executing or parsing; a careful reading and a reviewer's assertion are both guesses.
   - **A report is a claim.** "I fixed it", a status line, a completion note, a summary of someone else's work: verifying each of its inputs is not verifying it. Re-derive it from the artifact — the diff, the tree, the tracker — not from the list you worked off.
   - The command itself is subject to **tenet 7** (`docs/philosophy.md` — *a check that cannot fire is not a check*). Three shapes:
-    - a green result from a command aimed at a **neighbour** of the claim, which passes for a reason unrelated to it;
+    - a green result from a command aimed at a **neighbour** of the claim, which passes for a reason unrelated to it — including a test whose setup builds its precondition through a store or internal call: it proves the state it built, so show that the real operation produces that state, or build it through that operation;
     - a command that **never ran the check** — a missing toolchain taking a fallback path, a skipped suite, a piped exit code measuring the tail, a per-item reporter silent about an item it was never given. Read what the command reports it *did*, not only its exit status;
     - a check whose **stated scope is wider than its real one**. Where a check claims a class — *every call site*, *wherever that sentence appears* — derive the scope (scan and exclude) rather than list it, and write down what it cannot see.
   - **If you cannot say what would make this check fail, you have not verified anything.** Where a red state exists, produce it — revert the fix, feed it the value it must reject, run it where the thing it needs is absent. Where one does not (parity work holding pre-existing tests green, per `issue-implement` → *Exceptions*), the burden is unchanged but the demonstration differs: show the check reaches the code it claims to cover. Vacuous shapes are recognisable on sight — e.g. a substring comparison passing on a prefix, or an edit that matched nothing.
@@ -79,11 +79,10 @@ Update policy:
 - Date: 2026-02-16
 - Scope: Universal — any implementation file.
 - Rule:
-  - Add a concise file header comment explaining the file's role in the runtime.
-  - Document 100% of exported methods/functions/classes with concise doc comments focused on contract and behavior.
-  - Document important internal helpers carrying non-obvious control flow, state transitions, or error semantics.
-  - Keep comments high-signal and short; avoid restating obvious syntax.
-- Why: Lets the next reader (human or agent) grasp a file's role and an API's contract without reverse-engineering it.
+  - Add a short file header comment explaining the file's role.
+  - Document every **published** export — what a package exports from its public entry points and subpaths, the surface an adopter calls — with a concise doc comment on its contract and behavior.
+  - Internal exports and helpers get a comment only when the *why* is non-obvious (control flow, state transitions, error semantics). Never restate what the code says.
+- Why: Lets the next reader (human or agent) grasp a file's role and an API's contract without reverse-engineering it. A comment on every internal export mostly restates the code, and the restatement goes stale.
 
 ### BP-022: Release notes via Changesets
 
@@ -91,8 +90,8 @@ Update policy:
 - Date: 2026-05-19 (rule inverted 2026-09-01)
 - Scope: Universal — every PR decides, and for most the answer is no.
 - Rule:
-  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a capability, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
-  - **Private packages never get one** — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `goals`. They do not publish, so they have no downstream consumer. `.changeset/config.json` sets `privatePackages: { version: false }`, which keeps them out of the picker and out of `pnpm version-packages`; hand-writing a fragment that names one fails the whole release run.
+  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a mixin, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
+  - **Private packages never get one** — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `integrations/*/*`, `goals`. They do not publish, so they have no downstream consumer. `.changeset/config.json` sets `privatePackages: { version: false }`, which keeps them out of the picker and out of `pnpm version-packages`; hand-writing a fragment that names one fails the whole release run.
   - **Skipping needs no ceremony.** State "no changeset needed" in the PR description if a reviewer might wonder. `pnpm changeset --empty` is a convenience for `changeset-bot`, not an obligation, and CI does not gate on the bot.
   - **Every non-empty fragment names its Linear issue** (e.g. `FIX-123`) in the body. The issue links to retained design history where a spec exists (BP-037), so release notes remain traceable without embedding design rationale. Enforced by `scripts/validate-changeset-refs.mjs`: an added fragment must cite the PR's own issue (from its branch or title); an edited one must cite some issue.
   - Pre-1.0: `patch` for a change no consumer's existing code can trip over (bug fixes, additive API), `minor` for anything that can break them. Never `major` (it bumps a `0.x` package to `1.0.0`); raise it in the PR if you believe it's warranted. [`release-notes-workflow.md`](release-notes-workflow.md#pre-10-discipline-current-state) is the authoritative wording.
@@ -126,15 +125,8 @@ Update policy:
 
 ### BP-030: Tolerate the old shape when you change a persisted or in-flight field
 
-- Status: Active
+- Status: Superseded (2026-12-02) by BP-034 (old shapes) and BP-043 (answering findings). Its tolerance rule is retired: no dual-read, no alias, no nullable-for-compat field. Before 1.0 an old stored shape is abandoned or refused by name; after 1.0 it gets a migration path (BP-034).
 - Date: 2026-06-27
-- Scope: Universal — any change to a persisted or in-flight data shape (resource state, request `metadata`, stored records, client-store buffers).
-- Rule:
-  - Dual-read the old shape for the rollout window: `metadata.schedule?.scheduleId ?? metadata.scheduleId` (optional-chain the new path so a legacy record falls back instead of throwing). Never assume every record on disk or in flight already has the new shape.
-  - Renaming or removing a key from a public config object: reject the dead key with an error pointing at the replacement (`"reactTo.updated was renamed to reactTo.stateUpdated"`). Never accept-then-silently-ignore an unknown key.
-  - Adding a nullable field for back-compat: every downstream reader (formatter / renderer / prompt-context builder) must `== null`-guard it.
-  - Pair any transitional dual-read with a cleanup pointer (`TODO(FIX-NNN)` or changeset note) so it doesn't outlive the rollout.
-- Why: A schema change is a contract change for data that already exists; the rollout window — old records, in-flight requests, dead keys — is where these bugs live.
 
 ### BP-031: Never make authorization or control-flow decisions from caller-controllable input
 
@@ -143,7 +135,7 @@ Update policy:
 - Scope: Universal — any auth, routing, or trust decision.
 - Rule:
   - Decide *who may do what* and *what kind of request this is* from a source the caller cannot forge — a server-set identity, a verified token, the framework's trusted transport `source` — never from `body`, `metadata`, query params, headers, or any caller-supplied field.
-  - When a branch must read a caller-supplied coordinate, gate it on the trusted value first. (FSD: the inbound seam classifies events vs public actions off the trusted transport `source`, mirroring `resolveActionCore`, not off `body.metadata`.)
+  - When a branch must read a caller-supplied coordinate, gate it on the trusted value first. (FSD: the inbound seam classifies events vs public actions off the trusted transport `source`, mirroring the engine's `resolveEntry`, not off `body.metadata`.)
   - Scope dedup / uniqueness / attribution keys to the authenticated identity and the full tenant tuple, never to a bare name an unrelated caller could collide with.
 - Why: Anything the caller can set, the caller can forge — trust must come from the transport, not the payload.
 
@@ -155,6 +147,7 @@ Update policy:
 - Rule:
   - A move that compiles isn't done. Update what the move invalidated: file-header comments naming the old home, architecture/dependency diagrams, and doc examples / cross-link anchors.
   - Re-export moved public types from every documented import path, including subpath barrels (`@flow-state-dev/core/types`), not just the package root. A moved *published* export breaks: the old path goes with no alias, and the changeset names the new home.
+  - Changing a stored or config shape: no dual-read and no alias. Before 1.0 an old record carries no weight: it is abandoned, or refused by name where a refusal already exists, with no migration and no tolerance code; a dead config key is refused by name, never silently ignored. After 1.0, a changed stored shape ships with a migration path.
 - Why: The compiler verifies the code, not the prose, diagrams, or subpath barrels — those are the move's blind spots.
 
 ### BP-035: Walk the second-path checklist before declaring a change done
@@ -163,8 +156,7 @@ Update policy:
 - Date: 2026-06-27
 - Scope: Universal — review discipline for any change.
 - Rule:
-  - For the changed surface, handle (or explicitly scope out) each path the change *touches but didn't add code for*:
-    - Legacy / persisted records (BP-030).
+  - For the changed surface, handle each path the change *touches but didn't add code for* and a test can fail on with today's inputs. A path the spec rules out is scoped out in one line, not guarded:
     - Null / empty / boundary inputs; `NaN`/`Infinity` through `z.number()` (use `.finite()`); guard-clause order (expiry before validation).
     - Concurrent / duplicate calls (409 windows) — guard re-entrancy in the handler, not only via a disabled button.
     - Cancel / error paths — `ctx.signal` threaded; cleanup on synchronous throw; a record exists before any id is returned.
@@ -187,13 +179,24 @@ Update policy:
   - Same instinct at two altitudes: the spec-time necessity gate (`issue-spec` Step 3.5) and the architecture-deepening pass (`improve-codebase-architecture`) — reach for them.
 - Why: An already-large framework stays maintainable only if new surface earns its keep and superseded surface is removed, not accumulated.
 
+### BP-043: Answer a review finding by subtracting first
+
+- Status: Active
+- Date: 2026-12-02
+- Scope: Universal — every answer to a review finding, and every review.
+- Rule:
+  - Derives from tenet 3. Before adding code, name the existing helper or guard by path.
+  - Answer a finding in this order: (a) delete or narrow code; (b) point at the guard that already holds, or reply that the case is out of scope (the spec's, or the repro's); (c) only then add code, for a failure a test reproduces on current inputs.
+  - Reviewers do not ask for a guard for a case the spec rules out, or for a second layer behind a guard that holds.
+- Why: Findings answered with code grow every PR past its goal; deletion is the cheaper answer whenever it is a correct one.
+
 ---
 
 ## Situational Practices — Index
 
 Full text lives in the category files. Open the file when working in that area.
 
-> **Withdrawn:** BP-032 (a secondary model/tool call inherits its sibling's runtime contract) was cut during review as too framework-internal — app code never hand-calls the model SDK, and the runtime-contract paths it named now live in BP-035. Numbers are not reused; the next new BP is BP-043.
+> **Withdrawn:** BP-032 (a secondary model/tool call inherits its sibling's runtime contract) was cut during review as too framework-internal — app code never hand-calls the model SDK, and the runtime-contract paths it named now live in BP-035. Numbers are not reused; the next new BP is BP-044.
 
 ### [Process & Docs](best-practices/process.md)
 

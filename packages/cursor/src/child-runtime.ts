@@ -25,10 +25,14 @@
  * run's commands with the environment the host chose not to hand them.
  *
  * The protocol: the parent sends `{ id, op }` requests (`open`, `send`, `wait`,
- * `steer`, `cancel`) and the child answers `{ id, value }` or `{ id, error }`. After
- * `send`, the child streams `{ event: "message" }` for each run message, then
- * `{ event: "end" }` or `{ event: "stream-error" }`. The parent closing the
- * channel tells the child to close the agent and exit.
+ * `steer`, `cancel`, `release`) and the child answers `{ id, value }` or
+ * `{ id, error }`. After `send`, the child streams `{ event: "message" }` for
+ * each run message, then `{ event: "end" }` or `{ event: "stream-error" }`.
+ * `release` cancels the runs the agent's local store still records as running
+ * (see `CursorAgentLike.releaseActiveRun`). The parent closing the channel
+ * tells the child to close the agent and exit; a run still going then is
+ * cancelled first, so a server that dies mid-run leaves no run recorded as
+ * running behind it.
  *
  * Off Windows the child leads its own process group, so the commands the
  * agent started are in it too. Closing a run that was cancelled (a stop) also
@@ -43,6 +47,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
+import { signalProcessGroup } from "@flow-state-dev/workspace/internal";
 import type {
   CursorAgentLike,
   CursorCreateOptions,
@@ -72,7 +78,7 @@ const STDERR_TAIL_BYTES = 2_000;
 
 /** Options for {@link createChildProcessResolveCursorClient}. */
 export interface ChildRuntimeOptions {
-  /** The child's whole environment. Nothing else is inherited. */
+  /** The child's whole environment, less any key for direct model calls. Nothing else is inherited. */
   env: Record<string, string>;
   /** The module the child loads the SDK from. Default `@cursor/sdk`. A test seam. */
   sdkModule?: string;
@@ -84,15 +90,6 @@ function rebuildError(data: { name?: string; message?: string; code?: string }):
   if (typeof data.name === "string") err.name = data.name;
   if (typeof data.code === "string") err.code = data.code;
   return err;
-}
-
-/** Send `signal` to process group `pid`. Quiet when the group has already gone. */
-function signalGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // Group already gone.
-  }
 }
 
 /** A live child process and the requests waiting on it. */
@@ -116,7 +113,8 @@ class ChildRuntime {
     // Turbopack) fails the build on a script path it can't resolve statically.
     this.child = spawn(process.execPath, [CHILD_SCRIPT, options.sdkModule ?? "@cursor/sdk"], {
       // A copy, so nothing a caller adds to its object later reaches the child.
-      env: { ...options.env },
+      // Cursor runs on its own sign-in or key: no key for direct model calls gets past here.
+      env: withoutDirectApiKeys(options.env),
       stdio: ["ignore", "ignore", "pipe", "ipc"],
       serialization: "advanced",
       detached: OWN_GROUP,
@@ -178,13 +176,13 @@ class ChildRuntime {
     const pid = this.child.pid;
     if (OWN_GROUP && this.stopping && pid !== undefined) {
       // Not cleared on the child's exit: what the agent started can outlive it.
-      signalGroup(pid, "SIGTERM");
-      setTimeout(() => signalGroup(pid, "SIGKILL"), CLOSE_GRACE_MS).unref();
+      signalProcessGroup(pid, "SIGTERM");
+      setTimeout(() => signalProcessGroup(pid, "SIGKILL"), CLOSE_GRACE_MS).unref();
       return;
     }
     if (this.child.exitCode === null && this.child.signalCode === null) {
       const timer = setTimeout(() => {
-        if (OWN_GROUP && pid !== undefined) signalGroup(pid, "SIGKILL");
+        if (OWN_GROUP && pid !== undefined) signalProcessGroup(pid, "SIGKILL");
         else this.child.kill("SIGKILL");
       }, CLOSE_GRACE_MS);
       timer.unref();
@@ -250,11 +248,14 @@ async function openInChild(
     async send(prompt: string | CursorUserMessage, sendOptions?: CursorSendOptions): Promise<CursorRunLike> {
       if (sent) throw new Error("This Cursor agent's runtime process serves one run.");
       sent = true;
-      const started = (await runtime.request("send", { prompt, options: sendOptions })) as {
-        runId: string;
-        supportsWait: boolean;
-        supportsSteer?: boolean;
-      };
+      let started: { runId: string; supportsWait: boolean; supportsSteer?: boolean };
+      try {
+        started = (await runtime.request("send", { prompt, options: sendOptions })) as typeof started;
+      } catch (err) {
+        // A send Cursor refused started no run, so the process can still serve one.
+        sent = false;
+        throw err;
+      }
       return {
         id: started.runId,
         stream: () => runtime.messages(),
@@ -270,6 +271,7 @@ async function openInChild(
       };
     },
     close: () => runtime.close(),
+    releaseActiveRun: () => runtime.request("release") as Promise<number>,
   };
 }
 

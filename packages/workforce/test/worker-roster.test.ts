@@ -74,8 +74,8 @@ describe("hiring a worker", () => {
     await h.rosterAction("bob", "hire", { id: "scribe", flow: OTHER, instructions: "Bob's." });
     const alices = (await h.client("alice").roster()).filter((entry) => !entry.standard);
     const bobs = (await h.client("bob").roster()).filter((entry) => !entry.standard);
-    expect(alices).toEqual([{ id: "scribe", flow: FIXTURE, standard: false, description: null, forkedFrom: null, edited: false, name: null, teamName: null, settings: {} }]);
-    expect(bobs).toEqual([{ id: "scribe", flow: OTHER, standard: false, description: null, forkedFrom: null, edited: false, name: null, teamName: null, settings: {} }]);
+    expect(alices).toEqual([{ id: "scribe", flow: FIXTURE, standard: false, description: null, forkedFrom: null, edited: false, name: null, teamName: null, userSession: "as-needed", settings: {}, shownSettings: [] }]);
+    expect(bobs).toEqual([{ id: "scribe", flow: OTHER, standard: false, description: null, forkedFrom: null, edited: false, name: null, teamName: null, userSession: "as-needed", settings: {}, shownSettings: [] }]);
     const session = await h.client("alice").ensureWorkerSession({ worker: "scribe" });
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Alice's.", skills: [] });
   });
@@ -303,23 +303,17 @@ describe("naming a worker, and editing a standard one", () => {
     expect((await rowOf(h, "alice", "tester")).map((entry) => entry.name)).toEqual([null]);
   });
 
-  // BP-030.
-  it("a worker stored before names existed reads as having none", async () => {
-    const { parseWorkerResourceState } = await import("../src/workers/worker-row");
-    expect(parseWorkerResourceState({ flow: FIXTURE })).toMatchObject({ worker: { name: null } });
-  });
-
   it("an edit to a standard worker is the user's copy under its id: the next turn on the same session runs it, and nobody else's does", async () => {
     const h = host();
     const app = h.client("alice");
     const session = await app.ensureWorkerSession({ worker: "researcher" });
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully." });
 
-    await app.edit({ id: "researcher", name: "Ada", instructions: "Research twice." });
+    await app.edit({ id: "researcher", name: "Ada", additionalInstructions: "Research twice." });
     // The file's other settings, skills and team text came with the copy.
     expect((await h.turn("alice", session.id)).output).toMatchObject({
       worker: "researcher",
-      instructions: "Research twice.",
+      instructions: "Research carefully.\n\n## Additional instructions\n\nResearch twice.",
       teamInstructions: "We cite sources.",
       tone: "formal",
       skills: ["cite"]
@@ -378,26 +372,160 @@ describe("naming a worker, and editing a standard one", () => {
   it("a fork of an edited standard worker starts from the user's copy, without its name", async () => {
     const h = host();
     const app = h.client("alice");
-    await app.edit({ id: "researcher", name: "Ada", instructions: "Research twice." });
+    await app.edit({ id: "researcher", name: "Ada", additionalInstructions: "Research twice." });
     await app.fork("researcher", "researcher-2");
     const session = await app.ensureWorkerSession({ worker: "researcher-2" });
-    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research twice.", tone: "formal" });
+    // The fork is the user's own: it takes the file's core and the additions as they stand, and both are now editable.
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully.\n\n## Additional instructions\n\nResearch twice.", teamInstructions: "We cite sources.", tone: "formal" });
+    expect(await app.instructions("researcher-2")).toEqual({ instructions: "Research carefully.", additionalInstructions: "Research twice.", fixed: false });
     expect(await rowOf(h, "alice", "researcher-2")).toMatchObject([{ name: null, forkedFrom: "researcher", standard: false }]);
   });
 
-  it("a later edit of the copy takes any field, like any row of the user's own", async () => {
+  it("a later edit of the copy takes any field but the core instructions, and keeps the additions", async () => {
     const h = host();
     const app = h.client("alice");
-    await app.edit({ id: "researcher", instructions: "Research twice." });
+    await app.edit({ id: "researcher", additionalInstructions: "Research twice." });
     await app.edit({ id: "researcher", skills: [], settings: { tone: "plain" } });
     const session = await app.ensureWorkerSession({ worker: "researcher" });
-    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research twice.", tone: "plain", skills: [] });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully.\n\n## Additional instructions\n\nResearch twice.", tone: "plain", skills: [] });
+  });
+
+  // The live miss: an app's edited lead worker never got a mixin its file gained after the edit.
+  it("a mixin the file gains after the edit reaches the copy; a fork keeps what it copied", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", settingsPatch: { tone: "plain" } });
+    await app.fork("researcher", "my-researcher");
+
+    const grown = bootHost(h.stores, { standard: standardWorkers({ researcherMixins: { routines: ["tools"], hireWorkers: ["tools"] } }) });
+    const copy = await grown.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await grown.turn("alice", copy.id)).output).toMatchObject({ tone: "plain", mixins: { routines: ["tools"], hireWorkers: ["tools"] } });
+    const fork = await grown.client("alice").ensureWorkerSession({ worker: "my-researcher" });
+    expect((await grown.turn("alice", fork.id)).output?.mixins).toEqual({ routines: ["tools"] });
+  });
+
+  it("a tool the file's `tools:` line gains after the edit reaches the copy", async () => {
+    const h = host();
+    await h.client("alice").edit({ id: "planner", name: "Pat" });
+    const grown = bootHost(h.stores, { standard: standardWorkers({ plannerTools: ["search", "hire"] }) });
+    const session = await grown.client("alice").ensureWorkerSession({ worker: "planner" });
+    expect((await grown.turn("alice", session.id, "hello", OTHER)).output?.tools).toEqual(["search", "hire"]);
+  });
+
+  // A grant the file drops is revoked: a copy can't keep what its file no longer allows.
+  it("a mixin or tool the file drops leaves the copy", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", name: "Ada" });
+    await app.edit({ id: "planner", name: "Pat" });
+    const shrunk = bootHost(h.stores, { standard: standardWorkers({ researcherMixins: {}, plannerTools: [] }) });
+    const researcher = await shrunk.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await shrunk.turn("alice", researcher.id)).output?.mixins).toEqual({});
+    const planner = await shrunk.client("alice").ensureWorkerSession({ worker: "planner" });
+    expect((await shrunk.turn("alice", planner.id, "hello", OTHER)).output?.tools).toEqual([]);
+  });
+
+  // A copy's stored grants are not read: it runs on the file's as they stand now.
+  it("a copy stored with the file's old mixins and tools runs on the file's current ones, gained and dropped", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: null, description: "Finds things out.", instructions: null, teamInstructions: "We cite sources.", skills: ["cite"], settings: { tone: "plain", mixins: { routines: ["tools"], consult: ["read"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/planner",
+      { flow: OTHER, name: "Pat", description: "Plans.", instructions: null, skills: [], settings: { tools: ["search", "fetch"] }, forkedFrom: "planner" },
+      "any"
+    );
+    const grown = bootHost(h.stores, { standard: standardWorkers({ researcherMixins: { hireWorkers: ["tools"] }, plannerTools: ["search", "hire"] }) });
+    const session = await grown.client("alice").ensureWorkerSession({ worker: "researcher" });
+    const { tone, mixins } = (await grown.turn("alice", session.id)).output ?? {};
+    expect({ tone, mixins }).toEqual({ tone: "plain", mixins: { hireWorkers: ["tools"] } });
+    const planner = await grown.client("alice").ensureWorkerSession({ worker: "planner" });
+    expect((await grown.turn("alice", planner.id, "hello", OTHER)).output?.tools).toEqual(["search", "hire"]);
+  });
+
+  it("refuses an edit that names a standard worker's mixins or tools, writing nothing; a hired worker's are its own", async () => {
+    const h = host();
+    const app = h.client("alice");
+    for (const input of [
+      { id: "researcher", name: "Ada", settingsPatch: { mixins: { consult: ["read"] } } },
+      { id: "planner", name: "Pat", settings: { tools: ["search", "fetch"] } }
+    ]) {
+      const refused = await h.rosterAction("alice", "edit", input);
+      expect(messageOf(refused.error)).toMatch(/is a standard worker: its (mixins|tools) come from its file\. Fork it.*Nothing was written\.$/);
+    }
+    expect((await app.roster()).filter((entry) => entry.standard)).toMatchObject([{ edited: false }, { edited: false }]);
+
+    await app.hire({ id: "tester", flow: FIXTURE });
+    await app.edit({ id: "tester", settingsPatch: { mixins: { consult: ["read"] } } });
+    const session = await app.ensureWorkerSession({ worker: "tester" });
+    expect((await h.turn("alice", session.id)).output?.mixins).toEqual({ consult: ["read"] });
+  });
+
+  // A client that edits by sending back the whole `settings` it read carries the file's grants unchanged.
+  it("takes a whole-settings edit that carries the file's grants unchanged, and refuses one that changes them", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", settings: { tone: "plain", mixins: { routines: ["tools"] } } });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ tone: "plain", mixins: { routines: ["tools"] } });
+    const changed = await h.rosterAction("alice", "edit", { id: "researcher", settings: { tone: "terse", mixins: { routines: ["tools"], consult: ["read"] } } });
+    expect(messageOf(changed.error)).toMatch(/its mixins come from its file/);
+  });
+
+  it("the roster shows an edited standard worker's grants as its file has them now", async () => {
+    const h = host({ showSettings: ["tone", "mixins"] });
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: "Ada", description: "Finds things out.", instructions: null, skills: ["cite"], settings: { tone: "plain", mixins: { consult: ["read"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    expect(await rowOf(h, "alice", "researcher")).toMatchObject([{ edited: true, name: "Ada", settings: { tone: "plain", mixins: { routines: ["tools"] } } }]);
+  });
+
+  // A worker of the user's own that an app's later standard worker happens to share an id with is not a copy.
+  it("an edit leaves the grants of a worker of the user's own under a standard worker's id", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: null, description: "Mine.", instructions: "Mine.", skills: [], settings: { mixins: { consult: ["read"] } }, forkedFrom: null },
+      "any"
+    );
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", name: "Mine" });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output?.mixins).toEqual({ consult: ["read"] });
+  });
+
+  // With no file to read, the copy runs on what it stored: it still runs, on its grants as last saved.
+  it("a copy whose standard worker is gone runs on the grants it stored", async () => {
+    const h = host();
+    await h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: "Ada", description: "Finds things out.", instructions: null, skills: [], settings: { mixins: { consult: ["read"] } }, forkedFrom: "researcher" },
+      "any"
+    );
+    const gone = bootHost(h.stores, { standard: standardWorkers().filter((worker) => worker.id !== "researcher") });
+    const session = await gone.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await gone.turn("alice", session.id)).output?.mixins).toEqual({ consult: ["read"] });
   });
 
   it("reset deletes the copy, so the next turn reads the file again; it refuses when there is nothing to reset", async () => {
     const h = host();
     const app = h.client("alice");
-    await app.edit({ id: "researcher", name: "Ada", instructions: "Research twice." });
+    await app.edit({ id: "researcher", name: "Ada", additionalInstructions: "Research twice." });
     await app.reset("researcher");
     const session = await app.ensureWorkerSession({ worker: "researcher" });
     expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully.", tone: "formal" });
@@ -410,7 +538,7 @@ describe("naming a worker, and editing a standard one", () => {
 
   it("a standard worker on a flow kept for standard workers can't be edited, and nothing is written", async () => {
     const h = host({ standardOnly: true });
-    const refused = await h.rosterAction("alice", "edit", { id: "researcher", instructions: "x" });
+    const refused = await h.rosterAction("alice", "edit", { id: "researcher", additionalInstructions: "x" });
     expect(messageOf(refused.error)).toContain("keeps for declared workers");
     // Naming another flow doesn't get around it: the file's worker is checked before the edit.
     const moved = await h.rosterAction("alice", "edit", { id: "researcher", flow: OTHER, name: "Changed" });
@@ -426,5 +554,84 @@ describe("naming a worker, and editing a standard one", () => {
     // Naming its own flow is no change, and the rest of the edit lands.
     await h.rosterAction("alice", "edit", { id: "researcher", flow: FIXTURE, name: "Changed" });
     expect(await rowOf(h, "alice", "researcher")).toMatchObject([{ edited: true, name: "Changed" }]);
+  });
+});
+
+describe("a standard worker's core instructions, and the user's additional instructions", () => {
+  const ADDED = (core: string, added: string) => `${core}\n\n## Additional instructions\n\n${added}`;
+  const copyStoredWith = async (h: ReturnType<typeof host>, instructions: string) =>
+    h.stores.resourceState.set(
+      "user",
+      "alice:~org:acme",
+      "workforce/workers/researcher",
+      { flow: FIXTURE, name: null, description: "Finds things out.", instructions, teamInstructions: "We cite sources.", skills: ["cite"], settings: { tone: "formal" }, forkedFrom: "researcher" },
+      "any"
+    );
+
+  it("refuses to replace a standard worker's own instructions, through the client or the roster action, and writes nothing", async () => {
+    const h = host();
+    await expect(h.client("alice").edit({ id: "researcher", instructions: "Research twice." })).rejects.toThrow(/core instructions can't be replaced.*additionalInstructions/);
+    const refused = await h.rosterAction("alice", "edit", { id: "researcher", name: "Ada", instructions: "Research twice." });
+    expect(messageOf(refused.error)).toMatch(/Nothing was written\.$/);
+    expect((await h.client("alice").roster()).filter((entry) => entry.id === "researcher")).toMatchObject([{ edited: false, name: null }]);
+    const session = await h.client("alice").ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully." });
+  });
+
+  it("appends additional instructions after the core ones under their own heading, and the core still follows the file", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", additionalInstructions: "Answer in French." });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({
+      instructions: ADDED("Research carefully.", "Answer in French."),
+      teamInstructions: "We cite sources."
+    });
+    // A later change to the file's text reaches the user's copy: only the additions are theirs.
+    const edited = bootHost(h.stores, { standard: standardWorkers({ researcherBody: "Research quickly." }) });
+    expect((await edited.turn("alice", session.id)).output).toMatchObject({ instructions: ADDED("Research quickly.", "Answer in French.") });
+  });
+
+  it("clearing the additional instructions puts the core prompt back as it was", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.edit({ id: "researcher", additionalInstructions: "Answer in French." });
+    await app.edit({ id: "researcher", additionalInstructions: "   " });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully." });
+    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: null, fixed: true });
+  });
+
+  it("a worker the user hired keeps instructions they can replace, and takes additions too", async () => {
+    const h = host();
+    const app = h.client("alice");
+    await app.hire({ id: "tester", flow: FIXTURE, instructions: "Test things." });
+    expect(await app.instructions("tester")).toEqual({ instructions: "Test things.", additionalInstructions: null, fixed: false });
+    await app.edit({ id: "tester", instructions: "Test everything.", additionalInstructions: "Be brief." });
+    const session = await app.ensureWorkerSession({ worker: "tester" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: ADDED("Test everything.", "Be brief.") });
+    expect(await app.instructions("tester")).toEqual({ instructions: "Test everything.", additionalInstructions: "Be brief.", fixed: false });
+  });
+
+  it("reads a standard worker's core and the user's additions, for that user only, and refuses a worker not on the roster", async () => {
+    const h = host();
+    const app = h.client("alice");
+    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: null, fixed: true });
+    await app.edit({ id: "researcher", additionalInstructions: "Answer in French." });
+    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: "Answer in French.", fixed: true });
+    expect(await h.client("bob").instructions("researcher")).toMatchObject({ additionalInstructions: null });
+    await expect(app.instructions("nobody")).rejects.toThrow();
+  });
+
+  it("a copy stored with instructions of its own reads the file's core and only its additions: the stored text is not read", async () => {
+    const h = host();
+    await copyStoredWith(h, "Research twice.");
+    const app = h.client("alice");
+    expect(await app.instructions("researcher")).toEqual({ instructions: "Research carefully.", additionalInstructions: null, fixed: true });
+    const session = await app.ensureWorkerSession({ worker: "researcher" });
+    expect((await h.turn("alice", session.id)).output).toMatchObject({ instructions: "Research carefully." });
+    // An edit doesn't carry the stored text into the additions either.
+    await app.edit({ id: "researcher", name: "Ada" });
+    expect(await app.instructions("researcher")).toMatchObject({ additionalInstructions: null });
   });
 });

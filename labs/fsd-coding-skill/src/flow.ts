@@ -3,14 +3,14 @@
  */
 import { realpathSync } from "node:fs";
 import { defineFlow, sequencer } from "@flow-state-dev/core";
-import type { harnessRunInputSchema } from "@flow-state-dev/core/harness";
+import { harnessEnv, type harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import { withOutcome } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import type { HarnessCallbackContext, HarnessRunHandle } from "@flow-state-dev/core/harness";
 import type { z } from "zod";
-import { claudeCodeAgent, claudeCodeContainmentSandbox, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
+import { claudeCodeAgent, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
 import { codexAgent, type CodexAgentOptions } from "@flow-state-dev/codex";
-import { cursorAgent, type CursorAgentOptions } from "@flow-state-dev/cursor";
+import { CURSOR_PASS, cursorAgent, type CursorAgentOptions } from "@flow-state-dev/cursor";
 import {
   DOOR_PREFIX,
   FLOW_KIND,
@@ -147,6 +147,8 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
       }
       const configuredAgent = options.cursor?.agent ?? { model: { id: "composer-2.5" } };
       agent = cursorAgent({
+        // In a process of its own, so it gets none of the host's keys for direct model calls. A test's client can't run in one.
+        ...(options.cursor?.resolveCursorClient === undefined ? { env: harnessEnv({ pass: CURSOR_PASS }) } : {}),
         ...options.cursor,
         ...resolvers,
         name: "cursor-agent",
@@ -172,7 +174,8 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
       agent = claudeCodeAgent({
         // Coding doors do their own work instead of spawning unbounded subagents.
         disallowedTools: ["Agent", "Task"],
-        sandbox: () => ({ ...claudeCodeContainmentSandbox(cwd), failIfUnavailable: true }),
+        // FIX-2997: contained, mapped by the Claude Code package: writes only in cwd, its sandbox required.
+        access: () => "contained",
         ...options.claude,
         ...resolvers,
         permissionMode,
@@ -189,7 +192,6 @@ export function createFsdCodingFlow(options: FsdCodingHostOptions) {
 
   const definition = defineFlow({
     kind: FLOW_KIND,
-    requireUser: true,
     actions: {
       implement: { block: wrapDoor("implement", taskInputSchema, taskPrompt("implement"), agent) },
       fix: { block: wrapDoor("fix", taskInputSchema, taskPrompt("fix"), agent) },

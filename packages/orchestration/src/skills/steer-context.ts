@@ -1,9 +1,9 @@
-// FIX-2086.
 /**
  * How a running request takes a steer: a context entry re-read
  * before every model call. Nothing is stopped, no attempt is used, and
  * nothing settles.
  */
+import { runningSessionOf } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { currentWorkerClaim } from "../task-board/flow-policy-wiring";
 import { isTaskTurn } from "../task-board/task-turn";
@@ -15,6 +15,7 @@ import {
 } from "../tasks";
 import { readCommittedTask } from "../tasks/collection/read-committed";
 import { shownSteer, steersTakenIn, untakenSteers, type ShownSteer } from "../tasks/steers";
+import { steerLineLead, steerLineMetadata } from "./steer-line";
 
 export type { ShownSteer };
 
@@ -25,11 +26,10 @@ function senderOf(from: ShownSteer["from"]): string {
   return from === "user" ? "the user" : "whoever assigned you the task";
 }
 
-// FIX-2133.
 /** One steer's line: who sent it, and the question it answers when it answers one. */
 function steerLine(steer: ShownSteer): string {
   const words = steer.message.split("\n").join("\n  ");
-  // Outside words (FIX-2578): quoted, with their sender's handle, never as the user's own.
+  // Outside words: quoted, with their sender's handle, never as the user's own.
   if (steer.from === "service") return `- From ${steer.by ?? "a sender"} (${senderOf(steer.from)}), quoted: "${words}"`;
   if (steer.question === undefined) return `- From ${senderOf(steer.from)}: ${words}`;
   const question = steer.question.split("\n").join(" ");
@@ -49,12 +49,12 @@ export function renderSteers(steers: readonly ShownSteer[], lead: string): strin
   return [lead, ...steers.map(steerLine)].join("\n");
 }
 
-// FIX-2086; FIX-2574.
 /**
  * Show steers a request just took as lines in its session, each from its
  * sender. A person's (sent from a screen, or a review's request for
  * changes) is a `user` line with their words alone, as if typed there;
- * the filer's or the board's says who sent it. A line typed in the
+ * the filer's or the board's says who sent it, and carries the steer-line
+ * marker (`steerLineMetadata`) a screen draws it under that sender by. A line typed in the
  * session (`line:` keyed) is there already, as the person's own, and so is a
  * delivered message's (`"service"`), as its sender's. Call it once
  * per take, with only the steers that take newly took.
@@ -70,7 +70,7 @@ export async function showTakenSteers(
 ): Promise<void> {
   for (const steer of steers) {
     if (steer.id.startsWith("line:")) continue;
-    // A delivered message (FIX-2578) landed in the session as itself when it was delivered.
+    // A delivered message landed in the session as itself when it was delivered.
     if (steer.from === "service") continue;
     if (steer.from === "user") {
       const agentName = steer.by ?? "user";
@@ -80,8 +80,7 @@ export async function showTakenSteers(
       else ctx.emit.message(steer.message, { agentName });
       continue;
     }
-    const sender = steer.from === "filer" ? "the task's filer" : "the board";
-    ctx.emit.message(`Message from ${sender}: ${steer.message}`, { agentName: steer.from });
+    ctx.emit.message(`${steerLineLead(steer.from)}${steer.message}`, { agentName: steer.from, metadata: steerLineMetadata({ from: steer.from, words: steer.message }) });
   }
 }
 
@@ -112,22 +111,23 @@ export async function runningTaskOf(
   const ledger = await resolve(ctx);
   if (ledger === undefined) return undefined;
   const stamped = currentWorkerClaim(ctx);
-  if (stamped !== undefined && stamped.collectionId === ledger.collectionId && stamped.partition === ledger.partition) {
+  if (stamped !== undefined && stamped.collectionId === ledger.collectionId && stamped.session === ledger.session) {
     const row = ledger.get(stamped.taskId);
     return row === undefined ? undefined : { claim: stamped, ledger, row };
   }
-  const sessionId = ctx.session?.identity?.id;
-  const requestId = ctx.request?.identity?.id;
-  if (sessionId === undefined || requestId === undefined) return undefined;
+  const sessionId = runningSessionOf(ctx)?.id;
+  const requestId = ctx.request.identity.id;
+  if (sessionId === undefined) return undefined;
   const row = ledger
-    .list({ status: "in_progress" })
+    .list({ status: "running" })
     .find((task) => task.run?.sessionId === sessionId && task.run.requestId === requestId && task.run.attempt === task.attempts);
-  return row === undefined ? undefined : { claim: ticketForClaim(ledger.collectionId, row, ledger.partition), ledger, row };
+  return row === undefined ? undefined : { claim: ticketForClaim(ledger.collectionId, row, ledger.session), ledger, row };
 }
 
 /**
  * Take the steers no request of `running`'s attempt has taken, in the read
- * named `takenIn`, and answer every steer this attempt took in that read
+ * named `takenIn`, by request `requestId` (the one a stop of it gives them
+ * back for), and answer every steer this attempt took in that read
  * (a re-run of the read after a crash reads them again). The claim's steers
  * are already in the brief, and a late steer's turn carries its own. Empty
  * when the board takes no steers or its claim moved on. With `show`, the
@@ -136,16 +136,17 @@ export async function runningTaskOf(
 export async function takeRunningSteers(
   running: RunningTask,
   takenIn: string,
+  requestId: string,
   show?: Pick<BlockContext, "emit" | "_emitMessageAwaited">
 ): Promise<ShownSteer[]> {
   const { ledger, claim, row } = running;
-  if (ledger.takeSteers === undefined || row.status !== "in_progress") return [];
+  if (ledger.takeSteers === undefined || row.status !== "running") return [];
   // Nothing new as stored (a steer is another request's write, so the row
   // this request first read can't say): a read, no write. A steer that lands
   // after it is taken before the next model call, or by the gate's check.
   const stored = (await readCommittedTask(ledger, row.id)) ?? row;
   if (untakenSteers(stored).length === 0) return steersTakenIn(stored, takenIn).map((steer) => shownSteer(stored, steer));
-  const outcome = await ledger.takeSteers(row.id, { claim, takenIn });
+  const outcome = await ledger.takeSteers(row.id, { claim, takenIn, requestId });
   if (outcome.outcome === "declined") return [];
   const now = ledger.get(row.id);
   if (now === undefined) return [];
@@ -157,7 +158,6 @@ export async function takeRunningSteers(
 
 /** {@link createSteerContext}'s options: where it reads the row the request holds. */
 export interface SteerContextOptions {
-  // BP-031.
   /**
    * The ledger the running request's task is on, read from server-set state
    * (the session's birth fields, say), never from input.
@@ -173,9 +173,9 @@ export interface SteerContextOptions {
 export function createSteerContext(options: SteerContextOptions) {
   return async (_input: unknown, ctx: BlockContext): Promise<string | null> => {
     const running = await runningTaskOf(options.resolve, ctx);
-    const requestId = ctx.request?.identity?.id;
-    if (running === undefined || requestId === undefined) return null;
-    const steers = await takeRunningSteers(running, `step:${requestId}`, ctx);
+    const requestId = ctx.request.identity.id;
+    if (running === undefined) return null;
+    const steers = await takeRunningSteers(running, `step:${requestId}`, requestId, ctx);
     return steers.length === 0 ? null : renderSteers(steers, STEERED_WHILE_RUNNING);
   };
 }

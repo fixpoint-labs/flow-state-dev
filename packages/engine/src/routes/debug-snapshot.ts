@@ -23,110 +23,37 @@ import type {
   ResourceCollectionConfig,
   ResourceConfig
 } from "@flow-state-dev/core/types";
-import { getPatternPrefix, matchesPattern } from "@flow-state-dev/core/types";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
 import {
   hasClientProjection,
   omitSecretFields,
-  resolveClientData
+  resolveClientData,
+  errorText
 } from "@flow-state-dev/core/helpers";
+import type {
+  DebugClientView,
+  DebugCollectionResource,
+  DebugCollectionResourcesResponse,
+  DebugResourceClientConfig,
+  DebugResourceEntry,
+  DebugResourcesResponse
+} from "@flow-state-dev/contracts/types/debug-resources";
 import {
   getPersistedData,
   isCollectionConfig,
-  isProjectedResourceCollection,
+  type PersistedScope,
   type ResolvedResourceScope,
   type ResourceFlowLike,
   type ResourceOwnerFlow,
   type ResourcePersistenceContext
 } from "../resources/internal";
+import { describeContentFile, type splitStoredContent } from "../resources/resource-content";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import type { SessionRecord } from "../stores/types";
 import { resolveRecordOwner } from "../context/record-owner";
 import { ownerKeyAdmits } from "../resources/owner-private";
 import { isJsonObject } from "../utils/json-helpers";
-import { extractBareTopic, isResourceConfig, loadCheckedSession } from "./route-utils";
-
-/**
- * Per-entry projection result. `null` means "not applicable" (e.g. no state
- * persisted yet, or a content-only resource with no projection function).
- */
-export type ClientView =
-  | { ok: true; value: unknown }
-  | {
-      ok: false;
-      reason: "no_client_data" | "state_read_false" | "threw";
-      error?: string;
-    }
-  | null;
-
-/** A snapshot of the `client.*` config the panel renders next to each entry. */
-export interface DebugResourceClientConfig {
-  hasClient: boolean;
-  data: boolean;
-  stateRead: boolean;
-  contentRead: boolean;
-  prefetchWindow: number | null;
-}
-
-/**
- * One row in the debug tree. Dual-registered aliases collapse into one
- * entry; `aliases` carries every accessor name pointing at the same config.
- */
-export interface DebugResourceEntry {
-  definitionId: string;
-  aliases: string[];
-  primaryName: string;
-  scope: ResolvedResourceScope;
-  isCollection: boolean;
-  // Single resource fields:
-  state?: JsonObject | null;
-  clientView?: ClientView;
-  hasContent?: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient?: boolean;
-  // Collection fields:
-  collectionPattern?: string;
-  itemCount?: number;
-  itemCountTruncated?: boolean;
-  storagePrefix?: string;
-  clientConfig: DebugResourceClientConfig;
-  // BP-030.
-  /**
-   * Whether the store will accept a write to this resource's state or content.
-   * **Omitted when nothing makes it unwritable**, which is the common case.
-   *
-   * Usually this is `config.writable` as the author declared it. The one place
-   * it is not is a projected collection, which has no `writable` field to
-   * declare and is refused every mutator structurally — reported as `false`
-   * because it is, not because anybody said so.
-   *
-   * Absent means writable — the framework's default. Never coerce it to
-   * `false` on the way out: a reader that mistakes an absent setting for a
-   * closed door reports a resource anybody can edit as read-only.
-   *
-   * **`false` is narrower than "immutable".** It refuses state and content
-   * writes *through this definition*. A collection still permits `create`,
-   * `getOrCreate` and `delete`, which consult nothing; and the flag lives on
-   * the config, not the storage cell, so another flow holding its own unsealed
-   * definition of a shared org or user resource can still write the same key.
-   */
-  writable?: boolean;
-  /**
-   * `config.llmWritable` as the author declared it, omitted when they declared
-   * nothing. A different question from {@link writable} — whether a model is
-   * offered a write tool, not whether the write is possible at all — and
-   * **opt-in**, so most mutable resources leave it unset. Reported beside
-   * `writable`, never in place of it.
-   */
-  llmWritable?: boolean;
-}
-
-export interface DebugResourcesResponse {
-  sessionId: string;
-  flowKind: string;
-  generatedAt: string;
-  resources: DebugResourceEntry[];
-}
+import { isResourceConfig, loadCheckedSession } from "./route-utils";
 
 /**
  * Compute the client-view projection for a single resource state, through the
@@ -137,7 +64,7 @@ export interface DebugResourcesResponse {
 export function computeClientView(
   config: ResourceConfig | ResourceCollectionConfig,
   state: JsonObject | null | undefined
-): ClientView {
+): DebugClientView {
   if (state === undefined || state === null) return null;
   if (!config.client) return { ok: false, reason: "no_client_data" };
   // Collections gate state visibility through `client.state.read`. Single
@@ -163,7 +90,7 @@ export function computeClientView(
     return {
       ok: false,
       reason: "threw",
-      error: e instanceof Error ? e.message : String(e)
+      error: errorText(e)
     };
   }
 }
@@ -216,7 +143,7 @@ function describeClientConfig(
  * model-write door to describe, so the key stays absent rather than inventing
  * an answer.
  */
-function describePermissions(
+export function describePermissions(
   config: ResourceConfig | ResourceCollectionConfig
 ): { writable?: boolean; llmWritable?: boolean } {
   if (isProjectedResourceCollection(config)) {
@@ -230,7 +157,7 @@ function describePermissions(
   };
 }
 
-interface ResourceGroup {
+export interface ResourceGroup {
   config: ResourceConfig | ResourceCollectionConfig;
   aliases: string[];
   scope: ResolvedResourceScope;
@@ -245,7 +172,7 @@ interface ResourceGroup {
  * aliases preserves declaration order so `aliases[0]` is the first-encountered
  * name (the panel's primary label).
  */
-function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
+export function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
   const resources = flow.resources;
   if (
     resources === undefined ||
@@ -289,7 +216,7 @@ function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
  * it. A run in the same session sees exactly these keys through the resource
  * handle.
  */
-function collectionKeyVisible(
+export function collectionKeyVisible(
   config: ResourceCollectionConfig,
   storageKey: string,
   userId: string
@@ -376,7 +303,7 @@ export async function buildDebugResourceTree(opts: {
   const distinctScopes = Array.from(new Set(groups.map((g) => g.scope)));
   const persistedCache = new Map<
     ResolvedResourceScope,
-    { resources: Record<string, JsonObject>; content: Record<string, string> } | null
+    PersistedScope | null
   >();
   await Promise.all(
     distinctScopes.map(async (scope) => {
@@ -447,8 +374,6 @@ export async function buildDebugResourceTree(opts: {
     const rawState = persisted ? persisted.resources[group.storageKey] : undefined;
     const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
     const state = raw === null ? null : omitSecretFields(group.config, raw);
-    const rawContent = persisted ? persisted.content[group.storageKey] : undefined;
-    const hasContent = typeof rawContent === "string";
     entries.push({
       definitionId,
       aliases: group.aliases,
@@ -457,11 +382,7 @@ export async function buildDebugResourceTree(opts: {
       isCollection: false,
       state,
       clientView: computeClientView(group.config, raw),
-      hasContent,
-      contentByteLength: hasContent
-        ? Buffer.byteLength(rawContent!, "utf-8")
-        : undefined,
-      contentType: hasContent ? deriveContentType(group.config) : undefined,
+      ...contentSummary(persisted, group.storageKey, group.config),
       contentVisibleToClient: clientConfig.contentRead,
       clientConfig,
       ...permissions
@@ -474,26 +395,6 @@ export async function buildDebugResourceTree(opts: {
     generatedAt: new Date().toISOString(),
     resources: entries
   };
-}
-
-/**
- * One resource in a collection's paginated debug listing.
- */
-export interface DebugCollectionResource {
-  topic: string;
-  storageKey: string;
-  state: JsonObject | null;
-  clientView: ClientView;
-  hasContent: boolean;
-  contentByteLength?: number;
-  contentType?: string;
-  contentVisibleToClient: boolean;
-}
-
-/** One page of a collection's debug listing: its resources (under `items`, the wire field) and the next cursor. */
-export interface DebugCollectionResourcesResponse {
-  items: DebugCollectionResource[];
-  nextCursor: string | null;
 }
 
 /** Outcome of `buildDebugCollectionResources` — distinguishes 404 vs 400. */
@@ -509,9 +410,8 @@ const MAX_PAGE_LIMIT = 500;
 const DEFAULT_PAGE_LIMIT = 50;
 
 /**
- * Build a paginated debug listing of a collection's items. Topic filter is a
- * case-sensitive substring match on the bare topic. Pagination uses an opaque
- * base64 cursor encoding the last-yielded storage key in sorted order.
+ * Build a paginated debug listing of a collection's items, a page at a time
+ * ({@link pageDebugKeys}).
  */
 export async function buildDebugCollectionResources(opts: {
   sessionId: string;
@@ -556,7 +456,6 @@ export async function buildDebugCollectionResources(opts: {
     return { ok: false, kind: "not_collection" };
   }
   const config = group.config;
-  const pattern = config.pattern;
 
   const persisted = await getPersistedData(
     ctx,
@@ -573,45 +472,66 @@ export async function buildDebugCollectionResources(opts: {
     };
   }
 
-  const allKeys = Object.keys(persisted.resources)
-    .filter((k) => collectionKeyVisible(config, k, session.userId))
-    .sort();
-  const startIdx =
-    after === null ? 0 : findCursorIndex(allKeys, after);
-  const filter = opts.topicFilter ?? "";
-  const items: DebugCollectionResource[] = [];
-  let scanned = startIdx;
-  for (; scanned < allKeys.length && items.length < limit; scanned++) {
-    const storageKey = allKeys[scanned]!;
-    const topic = extractBareTopic(pattern, storageKey);
-    if (filter.length > 0 && !topic.includes(filter)) continue;
-    const rawState = persisted.resources[storageKey];
-    const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
-    const state = raw === null ? null : omitSecretFields(config, raw);
-    const rawContent = persisted.content[storageKey];
-    const hasContent = typeof rawContent === "string";
-    items.push({
-      topic,
-      storageKey,
-      state,
-      clientView: computeClientView(config, raw),
-      hasContent,
-      contentByteLength: hasContent
-        ? Buffer.byteLength(rawContent!, "utf-8")
-        : undefined,
-      contentType: hasContent ? deriveContentType(config) : undefined,
-      contentVisibleToClient: config.client?.content?.read === true
-    });
-  }
-
-  const nextCursor =
-    scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null;
+  const { page, nextCursor } = pageDebugKeys({
+    keys: Object.keys(persisted.resources).filter((k) => collectionKeyVisible(config, k, session.userId)),
+    topicOf: (storageKey) => extractBareTopic(config.pattern, storageKey),
+    topicFilter: opts.topicFilter,
+    limit,
+    after
+  });
+  const items = page.map((one) =>
+    describeDebugRecord(config, one, persisted.resources[one.storageKey], persisted)
+  );
   return { ok: true, data: { items, nextCursor } };
 }
 
-function clampLimit(raw: number | null): number | null {
+/**
+ * One page of `keys` in key order, each with its topic, for either debug
+ * listing. `topicFilter` keeps the topics that contain it, in any case. The
+ * cursor is opaque: the last key looked at, in base64url.
+ */
+export function pageDebugKeys(opts: {
+  keys: string[];
+  topicOf: (storageKey: string) => string;
+  topicFilter: string | null;
+  limit: number;
+  after: string | null;
+}): { page: Array<{ topic: string; storageKey: string }>; nextCursor: string | null } {
+  const { limit, after } = opts;
+  const wanted = (opts.topicFilter ?? "").toLowerCase();
+  const allKeys = [...opts.keys].sort();
+  const page: Array<{ topic: string; storageKey: string }> = [];
+  let scanned = after === null ? 0 : findCursorIndex(allKeys, after);
+  for (; scanned < allKeys.length && page.length < limit; scanned++) {
+    const storageKey = allKeys[scanned]!;
+    const topic = opts.topicOf(storageKey);
+    if (topic.toLowerCase().includes(wanted)) page.push({ topic, storageKey });
+  }
+  return { page, nextCursor: scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null };
+}
+
+/** One stored record as the debug reads send it: `secret` fields left out, content by size only. */
+export function describeDebugRecord(
+  config: ResourceConfig | ResourceCollectionConfig,
+  { topic, storageKey }: { topic: string; storageKey: string },
+  rawState: JsonObject | undefined,
+  stored: StoredContent
+): DebugCollectionResource {
+  const raw: JsonObject | null = isJsonObject(rawState) ? rawState : null;
+  return {
+    topic,
+    storageKey,
+    state: raw === null ? null : omitSecretFields(config, raw),
+    clientView: computeClientView(config, raw),
+    ...contentSummary(stored, storageKey, config),
+    contentVisibleToClient: config.client?.content?.read === true
+  };
+}
+
+/** A page size within the debug listings' bounds, the default when absent, `null` when out of them. */
+export function clampLimit(raw: number | null): number | null {
   if (raw === null) return DEFAULT_PAGE_LIMIT;
-  if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_PAGE_LIMIT) return null;
+  if (!Number.isFinite(raw) || raw < 1 || raw > MAX_PAGE_LIMIT) return null;
   return Math.floor(raw);
 }
 
@@ -630,7 +550,7 @@ const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
  * ignores invalid characters rather than throwing, so try/catch is not enough
  * to enforce a well-formed cursor.
  */
-function decodeCursor(raw: string | null): string | null | undefined {
+export function decodeCursor(raw: string | null): string | null | undefined {
   if (raw === null) return null;
   if (raw.length === 0 || !BASE64URL_RE.test(raw)) return undefined;
   return Buffer.from(raw, "base64url").toString("utf-8");
@@ -718,15 +638,38 @@ export async function lookupDebugContent(opts: {
     if (!collectionKeyVisible(config, storageKey, session.userId)) {
       return { ok: false, kind: "content_not_found" };
     }
-    const body = persisted.content[storageKey];
-    if (typeof body !== "string") return { ok: false, kind: "content_not_found" };
-    return { ok: true, body, contentType: deriveContentType(group.config) };
+    return contentBody(persisted, storageKey, group.config);
   }
-  const body = persisted.content[group.storageKey];
-  if (typeof body === "string") {
-    return { ok: true, body, contentType: deriveContentType(group.config) };
-  }
-  return { ok: false, kind: "content_not_found" };
+  return contentBody(persisted, group.storageKey, group.config);
+}
+
+/** Content rows after {@link splitStoredContent}: the text each holds, or the file each names. */
+type StoredContent = ReturnType<typeof splitStoredContent>;
+
+/** A key's content as the panels list it: whether there is any, its size and its type. A file's are its own. */
+function contentSummary(
+  persisted: StoredContent | null,
+  storageKey: string,
+  config: Parameters<typeof deriveContentType>[0]
+): { hasContent: boolean; contentByteLength: number | undefined; contentType: string | undefined } {
+  const file = persisted?.files[storageKey];
+  if (file !== undefined) return { hasContent: true, contentByteLength: file.size, contentType: file.mediaType };
+  const text = persisted?.content[storageKey];
+  if (text === undefined) return { hasContent: false, contentByteLength: undefined, contentType: undefined };
+  return { hasContent: true, contentByteLength: Buffer.byteLength(text, "utf-8"), contentType: deriveContentType(config) };
+}
+
+/** A key's content as the panels show it: its text, or one line naming the file it is. */
+export function contentBody(
+  persisted: StoredContent,
+  storageKey: string,
+  config: Parameters<typeof deriveContentType>[0]
+): DebugContentResult {
+  const file = persisted.files[storageKey];
+  if (file !== undefined) return { ok: true, body: describeContentFile(file), contentType: "text/plain" };
+  const body = persisted.content[storageKey];
+  if (body === undefined) return { ok: false, kind: "content_not_found" };
+  return { ok: true, body, contentType: deriveContentType(config) };
 }
 
 /** Compose a full collection storage key from pattern prefix + bare topic. */

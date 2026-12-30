@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { utility } from "@flow-state-dev/core";
+import { warningField } from "../outside-text";
 
 // --- Provider enum ---
 
@@ -8,6 +10,7 @@ export type FetchProviderName = (typeof fetchProviders)[number];
 // --- Normalized output ---
 
 export const fetchResultSchema = z.object({
+  ...warningField,
   url: z.string(),
   title: z.string(),
   markdown: z.string(),
@@ -46,11 +49,24 @@ export interface FetchConfig {
    * public host; an empty list allows none.
    */
   allowedHosts?: string[];
+  /**
+   * How long one fetch may take, in milliseconds, on every provider: the request,
+   * any redirects and reading the page. Default 30s; `false` for no limit. A fetch
+   * past it is aborted and fails as a retryable `fetch_transport_error` with
+   * `errorType: "timeout"`.
+   */
+  timeoutMs?: number | false;
   /** Explicit API keys. If omitted, auto-detect from env vars. */
   keys?: {
     firecrawl?: string;
     jina?: string;
   };
+  /**
+   * Checks each page for attempts to misuse the model that reads it
+   * (`utility.outsideTextCheck`). A flagged one comes with a `warning`, and so
+   * does one that couldn't be checked; the user sees a line for each. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // --- Provider adapter interface ---
@@ -62,7 +78,7 @@ export interface FetchProviderAdapter {
     options: {
       waitForJS: boolean;
       apiKey?: string;
-      /** The run's signal; aborting it aborts the request. */
+      /** The run's signal joined with the tool's limit; aborting it aborts the request. */
       signal?: AbortSignal;
       /** See {@link FetchConfig.allowedHosts}. */
       allowedHosts?: string[];

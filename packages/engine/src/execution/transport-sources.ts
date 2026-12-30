@@ -64,7 +64,7 @@ export function isFrameworkStampedSource(source: string | undefined): boolean {
  * (`http`, `mcp`, `voice`, a custom adapter's own source) delivers `public`
  * dispatches; the four framework-stamped sources each deliver their own type.
  */
-export function dispatchTypeOf(source: string | undefined): DispatchType | undefined {
+export function dispatchTypeOf(source: string | undefined): DispatchType {
   switch (source) {
     case WEBHOOK_SOURCE:
       return "webhook";

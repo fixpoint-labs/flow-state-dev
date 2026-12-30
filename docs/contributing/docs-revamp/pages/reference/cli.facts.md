@@ -74,7 +74,7 @@ Notes on shared flags:
 
 - `-i` and `-f` together exit 2: `Cannot specify both --input and --input-file`. Invalid inline JSON exits 2: `Invalid JSON in --input flag`. An unreadable input file exits 2: `Cannot read input file: <path>`. Invalid JSON in the file exits 2. `parse-input.ts:31-75`, `[doc]` `rdoc:20`.
 - With neither `-i` nor `-f`, the action receives `{}` (`run:539`, `parse-input.ts:75` returns `undefined`, `run:360`).
-- `--model` with a config: on `run` and `chat`, the id is routed through the config's own resolver, so its gateways and providers still apply (`run:482-488`, `chat:234-242`, `model-override.ts:91-104`). On `dev`, `--model` with a config exits 2: `--model can't be combined with fsdev.config.*` (`dev:325-331`, `dct:37-49`). `--model` does not override evaluator model strings (`model-override.ts:84-90,96-102`).
+- `--model` with a config: on `run` and `chat`, the id is routed through the config's own resolver, so its gateways and providers still apply (`run:482-488`, `chat:234-242`, `force-model-resolver.ts`). On `dev`, `--model` with a config exits 2: `--model can't be combined with fsdev.config.*` (`dev:325-331`, `dct:37-49`). `--model` does not override evaluator model strings (`force-model-resolver.ts`).
 - `--model` reaches only generators that run in the command's own process. Background work a config hands to a queue runs elsewhere under that process's model configuration. `[doc]` `ov:56-70`. A line on stderr says so at each dispatch that loses the override; `--quiet` silences it. `ov:63-70`.
 - `--dotenv` is `--dotenv`, not `--env-file`, because Node and tsx consume `--env-file` before the CLI sees it (`le:317-326`, `[doc]` `cf:73`).
 
@@ -237,7 +237,7 @@ Registered at `gen:357-364`. Flags: `--root <dir>`, `--check`.
 - **A symlink at the generated file's path is refused** (exit 3), for write and for `--check`. `gen:339-342,377-379`, `[doc]` `rd`.
 - **Exit codes:** 0 written, unchanged, or `--check` current. 1 when `--check` finds it stale, or when the generator refuses the tree (an error carrying a `problems` array). 3 for any other failure. `gen:312-315,377-379,400,415`, `[doc]` `rd` fsdev gen "Exit codes".
 - **CI.** Run `--check` as its own step; inside a build script that already ran `fsdev gen` it would always pass. `gen:184-186`, `[doc]` `apps/docs/docs/workforce/code-on-disk.md:129-139`.
-- **Writing a generator**: export `generator` (`FsdevGenerator`: `defaultRoot: string`, `generate(root): Promise<GeneratedModule>`) from the package's `./fsdev-gen` subpath. `generate` must not write. `GeneratedModule` has `file`, `content`, `searched`, `entries`, `paths`, `summary`. `gen:200-228`, `idx:26-27`.
+- **Writing a generator**: export `generator` (`FsdevGenerator`: `defaultRoot: string`, `generate(root): Promise<GeneratedModule>`) from the package's `./fsdev-gen` subpath. `generate` must not write. `GeneratedModule` has `file`, `content`, `searched`, `entries`, `paths`, `summary`. `gen:200-228`, `idx:18`.
 
 ### `fsdev ui add <components...>` and `fsdev ui list`
 
@@ -295,7 +295,7 @@ Used by `run`, `chat`, `dev` when no config loads (none present, or `--no-config
 - **`--flow-dir <path>`** (repeatable) replaces that search with only the folders given (absolute, or relative to the working directory). `rf:90-95`, `[doc]` `rdoc:340-350`. With a config it exits 2: `--flow-dir bypasses fsdev.config.*; pass --no-config to use directory discovery.` `rt:370-377`.
 - **Duplicates.** Flows are de-duplicated by instance id, first found wins. `rf:72-86`.
 - **A module that throws on import** is reported on stderr as `Warning: failed to import flow module: <path>` plus the indented message, and the scan continues. A "not found" error then lists the modules that failed. `rf:41-48,175-203,255-263`, `rt:352-354`, `[test]` `discovery-import-failures.test.ts`, `[doc]` `rdoc:352-363`.
-- **Programmatic exports** (`@flow-state-dev/fsdev`, `idx:5-48`): `program`, `resolveBlock`, `isBlockDefinition`, `resolveFlow`, `discoverFlows`, `getSearchedDirs`, `isFlowInstance`, `loadFsdevConfig`, `locateConfig`, `declaredDevtoolConfig`, `parseInputArg`, `formatOutput`, the `EXIT_*` constants, `executeDevCommand`, `registerDevCommand`, `DEVTOOL_URL_META`, `executeGenCommand`, `resolveGenerator`, `GENERATOR_SUBPATH`, `registerGenCommand`, `executeServeCommand`, `registerServeCommand`, `executeChatCommand`, `registerChatCommand`, `registerUiCommand`, `executeWorktreesCommand`, `registerWorktreesCommand`, `CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`; types `FlowRunResult`, `FlowEvent`, `BlockExecResult`, `DiscoverFlowsOptions`, `FlowImportFailure`, `LoadConfigOptions`, `LoadedConfig`, `DevCommandOptions`, `DevServer`, `GenCommandOptions`, `GenResult`, `FsdevGenerator`, `GeneratedModule`, `ChatCommandOptions`, `ParsedInput`, `FlowActionTarget`, `ChatRenderer`, `WorktreesCommandOptions`. `discoverFlows(cwdOrOptions)` takes a string (cwd) or `{ cwd, flowDirs, onImportFailed }`; each `FlowImportFailure` carries `filePath`, `message`, `cause`. `resolveFlow(specifier)` and `resolveBlock(specifier)` take a file path. `rf:50-61,75`, `[doc]` `rdoc:367-434`. The page may keep this as a short "From a script" table or leave it to the API reference; the plan names tables for commands, config and output formats only.
+- **Programmatic exports** (`@flow-state-dev/fsdev`, `idx:5-29`): `loadFsdevConfig`, `locateConfig`, the `EXIT_*` constants, `executeDevCommand`, `CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`; types `LoadConfigOptions`, `LoadedConfig`, `DevCommandOptions`, `DevServer`, `FsdevGenerator`, `GeneratedModule`. The page may keep this as a short "From a script" table or leave it to the API reference; the plan names tables for commands, config and output formats only.
 
 ## 5. The config file
 
@@ -380,7 +380,7 @@ One JSON object per line, each with a `type`, in the order things happen. `run:5
 
 ### Exit codes
 
-Constants exported from `@flow-state-dev/fsdev` (`idx:14-22`, `ex:56-62`, `[test]` `ect:13-20`):
+Constants exported from `@flow-state-dev/fsdev` (`idx:7-15`, `ex:56-62`, `[test]` `ect:13-20`):
 
 | Code | Name | Where the commands use it |
 |---|---|---|
@@ -488,7 +488,7 @@ Dropped: none in full. Three sub-claims dropped or corrected, named above: "loop
 - The statement that `fsdev gen` loads no app code "because the published CLI is compiled JavaScript on plain Node" (`gen:7-12`). The reader fact is "the generator is the only code it loads"; the reason is mechanism.
 - How `--watch` is built (`node --watch` child, preload, boot id). Reader-visible parts only: restart triggers, same port, page reload, in-memory stores reset, loopback only.
 - The `[flow-state]` log message strings other than the ones named above.
-- `fsdev next-steps` helpers (`CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`): exported (`idx:42`) for shippers who embed the block; not a command. Leave to the starter pages.
+- `fsdev next-steps` helpers (`CANONICAL_NEXT_STEPS`, `renderNextSteps`, `assertCanonicalNextSteps`): exported (`idx:23`) for shippers who embed the block; not a command. Leave to the starter pages.
 - Background work in depth (`ov:78-129`): the page keeps the one rule about the wait and links to the guide on background work.
 - Anything about the DevTool's inner screens, beyond the address, `?session=<id>`, the identity and the reload.
 

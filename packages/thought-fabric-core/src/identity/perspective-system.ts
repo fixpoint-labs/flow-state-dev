@@ -3,7 +3,7 @@
  *
  * `system(instance, options?)` returns a `PerspectiveSystem`: pre-configured
  * blocks (apply, analyze, auditor, observe, position, challenge, snapshot,
- * advance), a `capture` sequencer (analyze → observe), the capability ref,
+ * advance), a `capture` sequencer (analyze → observe), the mixin ref,
  * and helper utilities. Mirrors the shape of `memory.system()` from the
  * memory domain.
  *
@@ -43,8 +43,8 @@ import {
   perspectiveAdvance,
 } from './perspective-blocks'
 import type { PositionScope } from './perspective-blocks'
-import { createPerspectiveCapability } from './perspective-capability'
-import type { PerspectiveCapability } from './perspective-capability'
+import { createPerspectiveMixin } from './perspective-mixin'
+import type { PerspectiveMixin } from './perspective-mixin'
 
 // ---------------------------------------------------------------------------
 // Config
@@ -100,8 +100,8 @@ export interface PerspectiveSystem {
    */
   capture: ReturnType<typeof sequencer>
 
-  // -- Capability for declarative use via `uses: [cap]` --
-  capability: PerspectiveCapability
+  // -- Mixin for declarative use via `uses: [cap]` --
+  mixin: PerspectiveMixin
 
   // -- Original frozen instance --
   instance: PerspectiveInstance
@@ -135,8 +135,8 @@ export interface PerspectiveSystem {
  * const securityEngineer = perspective({ ... })
  * const sec = system(securityEngineer, { positionScope: 'user', model: 'gpt-6.1-sol' })
  *
- * // Use the capability to wire resources + context into your generator
- * const chat = generator({ uses: [sec.capability], ... })
+ * // Use the mixin to wire resources + context into your generator
+ * const chat = generator({ uses: [sec.mixin], ... })
  *
  * // Or use the bundled capture sequencer to analyze + record observations
  * const pipeline = sequencer({ name: 'review' })
@@ -156,7 +156,7 @@ export function system(
   const namePrefix = config?.name ?? instance.name
 
   // Create a single positions resource at the configured scope and share it
-  // across the bundled blocks and capability so they all reference the same
+  // across the bundled blocks and mixin so they all reference the same
   // `defineResource()` instance — required for FIX-435's same-reference rule
   // and for tests that compare resource identity across the bundle.
   const resources = buildPerspectiveResources(positionScope)
@@ -234,12 +234,12 @@ export function system(
   })
     .stepIf((input) => input.content.length > 0, captureCore)
 
-  const capability = createPerspectiveCapability(instance, { positionScope, positionsResource })
+  const mixin = createPerspectiveMixin(instance, { positionScope, positionsResource })
 
   // Recall helper — reads accumulated state from a runtime ctx
   function recall(ctx: any): PerspectiveAccumulated {
-    const obsRef = ctx.resources?.perspectiveObservations ?? ctx.resources?.get?.('perspectiveObservations')
-    const posRef = ctx.resources?.perspectivePositions ?? ctx.resources?.get?.('perspectivePositions')
+    const obsRef = ctx.resources?.perspectiveObservations
+    const posRef = ctx.resources?.perspectivePositions
     return {
       observations: obsRef ? perspectiveObservations(obsRef) : [],
       positions: posRef ? perspectivePositions(posRef) : [],
@@ -247,10 +247,10 @@ export function system(
     }
   }
 
-  // Context formatter — equivalent to the capability's `accumulated` preset
+  // Context formatter — equivalent to the mixin's `accumulated` preset
   function contextFormatter(_input: any, ctx: any): string {
-    const obsRef = ctx.resources?.perspectiveObservations ?? ctx.resources?.get?.('perspectiveObservations')
-    const posRef = ctx.resources?.perspectivePositions ?? ctx.resources?.get?.('perspectivePositions')
+    const obsRef = ctx.resources?.perspectiveObservations
+    const posRef = ctx.resources?.perspectivePositions
     return formatPerspectiveAccumulated(obsRef, posRef)
   }
 
@@ -264,7 +264,7 @@ export function system(
     snapshot,
     advance,
     capture,
-    capability,
+    mixin,
     instance,
     resources,
     recall,

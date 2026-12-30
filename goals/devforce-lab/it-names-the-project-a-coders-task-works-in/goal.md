@@ -35,7 +35,7 @@ tool's own output item, the filing on the stored row's `input.project`, and leg 
 names the second project, which appears only in the person's project list. The stranger's project
 has a repository, so a list that leaked it would make leg one ambiguous.
 
-**Controls:** `GOAL_CONTROL=list` prints them.
+**Controls:** `--list` prints them.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
@@ -43,7 +43,7 @@ has a repository, so a list that leaked it would make leg one ambiguous.
 
 **Model:** `openai/gpt-5.4-mini` for every turn, through the AI Gateway. Each leg is one turn,
 graded once: nothing is retried. Reports `blocked` when no key serves it. The coder's harness is the lab's stub, and what a filed task does
-next is not graded (the coder runs with no judge).
+next is not graded.
 
 **Run:** `pnpm tsx goals/devforce-lab/it-names-the-project-a-coders-task-works-in/run.mts`
 (`GOAL_LEGS=one` for one leg). Needs `git`, a writable temp directory and `AI_GATEWAY_API_KEY`.
@@ -61,3 +61,4 @@ of. It does **not** establish what happens to the task after the filing; that is
 | 2026-10-11 | branch `claude/fix-1869-list-projects-6y4pfh` (on FIX-1866 P3) | `openai/gpt-5.4-mini` | PASS | Control first: `no-project-list` FAILs `one:read-the-projects` ("never called listProjects") and `one:files-naming-storefront` in 3 of 3 conversations; on one it filed for a project id it made up (`repo`). Then PASS 6 of 6 runs: leg one filed for storefront on the first conversation 5 times, the second once; leg two asked naming Billing and Storefront, though in about one conversation of three the model picked Billing and filed, so it was retried. |
 | 2026-10-11 | branch `claude/fix-1869-list-projects-6y4pfh` (on FIX-1866 P3) | `openai/gpt-5.4-mini` | PASS | The retries above are gone: each leg is one turn, graded once. With the rule only in prose, single-shot runs passed 1 of 6, then 3 of 6 (the model offered instead of filing, or picked Billing of two), so the chief of staff's `listProjects` now adds `forCoding`, what to do next worked out from the projects with a repository. Then PASS 6 of 6 single-shot runs. Control `no-project-list` FAILs `one:read-the-projects`, `one:files-naming-storefront` and `two:asks-naming-both`. |
 | 2026-10-11 | `7af86476` (DevTeam off mailboxes, merged with FIX-1866 P3 `f4978593`) | `openai/gpt-5.4-mini` | PASS; `no-project-list` FAIL (expected) | On the DevTeam with no mailboxes (the goal's `mailboxes:` option and `eng.feature` workstream dropped in the merge). The EM-free chief-of-staff path is unchanged: one turn read the three projects and filed for eng.coder naming storefront. `no-project-list` fails at `one:read-the-projects`, `one:files-naming-storefront` and `two:asks-naming-both`. |
+| 2026-12-07 | `1838ae22` (FIX-2883 closure run 2) | `openai/gpt-5.4-mini` | FAIL | Board read updated to the session boards (each conversation keeps its own since 2026-11-28). Still red, not on the read: the Shift Coordinator's routing hands the ask straight to `eng.coder`, whose filing is refused by name at filing ("works in a project's files, and this conversation has no project for it to work in. Nothing was filed"), and no turn follows, so `listProjects` is never called. The refusal is the filing check working; the routing that skips the coordinator's turn is the goal's older red |

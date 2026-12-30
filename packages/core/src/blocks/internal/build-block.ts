@@ -9,19 +9,24 @@ import type {
   BlockRuntime,
   ConnectorFn,
   DeclaredResources,
+  HookPlacementInfo,
   RescueHandlerSpec
 } from "../../types/block";
-import type { GeneratorCompletedMeta } from "../generator";
 import { asRuntime } from "../../types/block";
 import type { DefinedResource } from "../../types/resource";
 import type { DefinedResourceCollection } from "../../types/resource-collection";
 import type { JsonObject } from "../../schema/common";
-import type { CapabilityRef } from "../../capability/types";
+import type { MixinRef } from "../../mixin/types";
 import type { DispatchAddress } from "../../types/dispatch";
-import { getBaseCapability } from "../../capability/merge";
+import { mixinHookFills, getBaseMixin } from "../../mixin/merge";
 import { matchesRescueHandler, toError } from "./utils";
 import { emitToolOutputAround } from "./emit-tool-output";
 import { SuspensionError } from "../../errors/suspension-error";
+import { fillBlocksOf, type HookDeclaration } from "../../hooks/define-hook";
+import { blockPathHook } from "../../hooks/raise";
+import { BLOCK_COMPLETED, BLOCK_ERRORED, refuseRetiredBlockFields } from "../../hooks/lifecycle";
+import { filledPointsOf } from "../../hooks/resolve";
+import { extendBlockPath, ROOT_BLOCK_PATH } from "./block-instance-id";
 
 // FIX-435.
 /**
@@ -54,7 +59,7 @@ export function extractDeclaredResources(config: {
  * **Never writes to either argument, and never returns one — the result is
  * always a fresh object.** Builders hand this function sets a block has already
  * published, and some pass ONE reference as both a block's own set and its
- * bubble-up accumulator (a sequencer's capability resources, a leaf's
+ * bubble-up accumulator (a sequencer's mixin resources, a leaf's
  * `resources`). Merging in place therefore rewrote the published
  * `ownDeclaredResources` that the block-dispatch prefetch hook reads. Copying is what lets callers keep sharing that reference.
  */
@@ -110,15 +115,15 @@ export type BuildBlockOptions<
   // FIX-688.
   /**
    * This block's OWN declared resources — its own `resources` config plus its
-   * own capability-injected resources, EXCLUDING resources that bubble up from
+   * own mixin-injected resources, EXCLUDING resources that bubble up from
    * descendant/child blocks. For leaf blocks (handler/generator) this equals
    * `declaredResources`. For composites (sequencer/router) it is the strict
    * subset the block itself contributes. Used by the block-dispatch prefetch
    * hook to load just this block's declarations.
    */
   ownDeclaredResources?: DeclaredResources;
-  /** Resolved capabilities from `uses`, stored for ctx.cap construction at runtime. */
-  resolvedCapabilities?: CapabilityRef[];
+  /** Resolved mixins from `uses`, stored for ctx.fns construction at runtime. */
+  resolvedMixins?: MixinRef[];
   /**
    * Every block this block statically composes — a sequencer's step children
    * and chain-level rescue handlers, a router's routes, the block `asTool`
@@ -129,6 +134,21 @@ export type BuildBlockOptions<
    * time — `defineFlow` walks it to find every dispatcher the flow can reach.
    */
   childBlocks?: readonly BlockDefinition<any, any>[];
+  /** The hook this block places, when it is a hook block. See `BlockDefinition.hookPlacement`. */
+  hookPlacement?: HookPlacementInfo;
+  /** The block whose fills this one raises with. See `BlockDefinition.hookOwner`. */
+  hookOwner?: BlockDefinition<any, any>;
+  /**
+   * `execute` raises `blockCompleted` itself, on the authored output, so the
+   * run does not raise it again on the mapped one (`.connectOutput()`).
+   */
+  completedRaisedByExecute?: boolean;
+  /**
+   * A transparent wrapper (`.asTool()`): it forwards its inner block's
+   * mixins and resources, but installs none of their fills. The inner
+   * block raises its own points with them.
+   */
+  transparent?: boolean;
   /**
    * A generator's authored static `tools` array. See
    * `BlockDefinition.staticTools`.
@@ -185,6 +205,28 @@ export function stampInformationalOutputSchema(block: BlockDefinition<any, any>,
   (block as { config: BlockConfig }).config = { ...block.config, outputSchema: schema };
 }
 
+/**
+ * Raise one of a block's own lifecycle points, as `definition`, with its fills
+ * as children at `<block path>/hook[<point>][0]`. Raised only when a source the
+ * fill resolver reads fills the point (the block's own config, or a mixin
+ * its `uses` lists): a block with none raises nothing, so a block no build walk
+ * saw (a tool a function returns at run time) runs as it did, and one with
+ * fills the walk never reached is refused by the runner. A context with no
+ * runner (a unit harness) resolved no fills, so nothing runs.
+ */
+async function raiseBlockPoint(
+  ctx: BlockContext,
+  definition: BlockDefinition<any, any>,
+  declaration: HookDeclaration,
+  value: unknown
+): Promise<void> {
+  if (ctx._runHook === undefined) return;
+  if (!definition.filledPoints?.has(declaration.hook.name)) return;
+  const base = ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH;
+  const path = extendBlockPath(base, blockPathHook(declaration.hook.name, 0));
+  await ctx._runHook(definition, declaration, value, path);
+}
+
 export function buildBlock<
   TInputSchema extends ZodTypeAny = ZodTypeAny,
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -206,6 +248,9 @@ export function buildBlock<
   if (internalExecute === undefined) {
     throw new Error(`Cannot build "${config.name}" (${kind}) without an execute function`);
   }
+  // The old lifecycle callbacks, refused by name: a block's lifecycle points
+  // are hooks now, filled from `hooks` with blocks.
+  refuseRetiredBlockFields(config.name, config);
 
   const resolvedInputSchema = (config.inputSchema ?? z.any()) as TInputSchema;
   const resolvedOutputSchema = (config.outputSchema ?? z.any()) as TOutputSchema;
@@ -216,9 +261,9 @@ export function buildBlock<
     outputSchema: resolvedOutputSchema
   };
 
-  // Store resolved capabilities for ctx.cap construction at runtime.
-  if (options.resolvedCapabilities && options.resolvedCapabilities.length > 0) {
-    (runtimeConfig as any).__resolvedCapabilities = options.resolvedCapabilities;
+  // Store resolved mixins for ctx.fns construction at runtime.
+  if (options.resolvedMixins && options.resolvedMixins.length > 0) {
+    (runtimeConfig as any).__resolvedMixins = options.resolvedMixins;
   }
 
   const transient = config.transient === true;
@@ -230,9 +275,20 @@ export function buildBlock<
   // `.rescue([a]).rescue([b])` correct: the rebuild hands over the same
   // non-rescue children and the new config, and `a` simply is not among the
   // handlers any more, so nothing has to remember to remove it.
+  //
+  // Hook fills are folded in the same way, from `config.hooks`: a fill runs as
+  // a real block in the request, so the flow walks it like any child and its
+  // resources install.
+  // A mixin's preset fills are children too, read once here from the
+  // block's resolved mixins; the fill resolver reads the same list.
+  const mixinHooks = options.transparent === true ? [] : mixinHookFills(options.resolvedMixins ?? []);
+  // The points a source fills, read on every block completion and error.
+  const filledPoints = filledPointsOf(config.hooks, mixinHooks);
   const childBlocks: readonly BlockDefinition<any, any>[] = [
     ...(options.childBlocks ?? []),
-    ...(config.rescue ?? []).map((handler) => handler.block)
+    ...(config.rescue ?? []).map((handler) => handler.block),
+    ...fillBlocksOf(config.hooks),
+    ...mixinHooks.flatMap((entry) => fillBlocksOf(entry.hooks))
   ];
 
   /**
@@ -255,8 +311,13 @@ export function buildBlock<
       execute: internalExecute,
       declaredResources: definition.declaredResources,
       ownDeclaredResources: definition.ownDeclaredResources,
-      resolvedCapabilities: options.resolvedCapabilities,
+      resolvedMixins: options.resolvedMixins,
       childBlocks: options.childBlocks,
+      hookPlacement: options.hookPlacement,
+      // An adapted copy raises with its original's fills.
+      hookOwner: definition.hookOwner ?? definition,
+      completedRaisedByExecute: options.completedRaisedByExecute,
+      transparent: options.transparent,
       staticTools: options.staticTools,
       dispatch: definition.dispatch,
       modelOutputMapper: options.modelOutputMapper,
@@ -274,6 +335,10 @@ export function buildBlock<
     declaredResources: options.declaredResources,
     ownDeclaredResources: options.ownDeclaredResources,
     childBlocks,
+    ...(options.hookPlacement !== undefined ? { hookPlacement: options.hookPlacement } : {}),
+    ...(mixinHooks.length > 0 ? { mixinHooks } : {}),
+    ...(filledPoints.size > 0 ? { filledPoints } : {}),
+    ...(options.hookOwner !== undefined ? { hookOwner: options.hookOwner } : {}),
     ...(options.staticTools !== undefined ? { staticTools: options.staticTools } : {}),
     ...(options.dispatch !== undefined ? { dispatch: options.dispatch } : {}),
     _modelOutputMapper: options.modelOutputMapper,
@@ -290,23 +355,23 @@ export function buildBlock<
           });
         }
 
-        // Build `ctx.cap.<name>` accessors for the capabilities THIS block
+        // Build `ctx.fns.<name>` accessors for the mixins THIS block
         // declares, so a block that lists `uses: [cap]` reaches its own
-        // capability accessors regardless of nesting depth. Additive and
+        // mixin accessors regardless of nesting depth. Additive and
         // skip-by-name: accessors provided by an ancestor are inherited
         // untouched (the server's executeBlock builds the root block's set,
         // and parents pass their ctx down), and a block only constructs the
         // caps it adds. Without this, nested blocks — which run only through
         // this core path, never the server's executeBlock — would see an
-        // empty ctx.cap even though they declared the capability.
-        const blockCaps = options.resolvedCapabilities;
-        if (blockCaps !== undefined && blockCaps.length > 0) {
-          const capCtx = ctx as { cap?: Record<string, unknown> };
-          const capObj = capCtx.cap ?? (capCtx.cap = {});
-          for (const capRef of blockCaps) {
-            const base = getBaseCapability(capRef);
-            if (base.fns !== undefined && !(base.name in capObj)) {
-              capObj[base.name] = base.fns(ctx);
+        // empty ctx.fns even though they declared the mixin.
+        const blockMixins = options.resolvedMixins;
+        if (blockMixins !== undefined && blockMixins.length > 0) {
+          const mixinCtx = ctx as { fns?: Record<string, unknown> };
+          const mixinObj = mixinCtx.fns ?? (mixinCtx.fns = {});
+          for (const mixinRef of blockMixins) {
+            const base = getBaseMixin(mixinRef);
+            if (base.fns !== undefined && !(base.name in mixinObj)) {
+              mixinObj[base.name] = base.fns(ctx);
             }
           }
         }
@@ -314,7 +379,7 @@ export function buildBlock<
         // Fire the `added` phase trace hook before running connectInput. The
         // server constructs the in_progress block_trace item from this and
         // emits item.added — establishes the row that subsequent phases patch.
-        const inputHint = (ctx as { _blockInputHint?: import("../../items/types").BlockValueInternal<unknown> })._blockInputHint;
+        const inputHint = ctx._blockInputHint;
         ctx._runtimeHooks?.onBlockTraceCapture?.(
           {
             phase: "added",
@@ -365,25 +430,20 @@ export function buildBlock<
           runtimeConfig.name
         );
 
-        if (runtimeConfig.onCompleted !== undefined) {
-          const meta: GeneratorCompletedMeta | undefined =
-            ctx._currentModelIdentity !== undefined ? { model: ctx._currentModelIdentity } : undefined;
-          await (runtimeConfig.onCompleted as (
-            output: TOutput,
-            ctx: BlockContext,
-            meta?: GeneratorCompletedMeta
-          ) => Promise<void> | void)(validatedOutput, ctx, meta);
+        // `blockCompleted`: a fill that throws fails this block, and
+        // `blockErrored` then runs, as for any other throw from it.
+        if (options.completedRaisedByExecute !== true) {
+          await raiseBlockPoint(ctx, definition, BLOCK_COMPLETED, validatedOutput);
         }
 
         return validatedOutput;
       } catch (error) {
         const normalizedError = toError(error);
-        if (runtimeConfig.onErrored !== undefined) {
-          try {
-            await runtimeConfig.onErrored(normalizedError, ctx);
-          } catch {
-            // Preserve the original block failure and do not mask it with hook errors.
-          }
+        // `blockErrored`, never for a suspension (as `.rescue()` skips one).
+        // Its declaration reports a fill that throws, so the block's own
+        // error stands.
+        if (!(normalizedError instanceof SuspensionError)) {
+          await raiseBlockPoint(ctx, definition, BLOCK_ERRORED, normalizedError);
         }
 
         // FIX-742: block-level rescue for the scope-less path — a block run
@@ -405,7 +465,7 @@ export function buildBlock<
               continue;
             }
             const recovered = (await asRuntime(handler.block).run(normalizedError, ctx)) as TOutput;
-            (ctx as { _didRescue?: boolean })._didRescue = true;
+            ctx._didRescue = true;
             return recovered;
           }
         }
@@ -452,7 +512,9 @@ export function buildBlock<
           ...runtimeConfig,
           name: asOptions.name ?? runtimeConfig.name,
           description: asOptions.description ?? runtimeConfig.description
-        }
+        },
+        // A copy under a new name is a block of its own: the walk sees it.
+        hookOwner: undefined
       });
       // A sequencer stamps its tracked output schema on the built block after
       // `buildBlock`, outside `runtimeConfig`; carry that stamp to the copy.
@@ -517,7 +579,7 @@ export function buildBlock<
         outputSchema: runtimeConfig.outputSchema,
       };
 
-      // declaredResources / resolvedCapabilities are forwarded so the inner
+      // declaredResources / resolvedMixins are forwarded so the inner
       // block's declarations still bubble up to the flow when the wrapper is the
       // surface added to a sequencer chain. The wrapper genuinely composes the
       // inner block — it runs it — so the inner block is its child, and the
@@ -528,7 +590,9 @@ export function buildBlock<
         execute: wrappedExecute,
         declaredResources: definition.declaredResources,
         ownDeclaredResources: definition.ownDeclaredResources,
-        resolvedCapabilities: options.resolvedCapabilities,
+        resolvedMixins: options.resolvedMixins,
+        // The inner block raises its own points with its mixins' fills.
+        transparent: true,
         childBlocks: [definition],
       });
     },
@@ -537,6 +601,11 @@ export function buildBlock<
     ): BlockDefinition<TInputSchema, ZodTypeAny> {
       const mappedExecute: ExecuteFn<TInputSchema, ZodTypeAny, TInput, TTo> = async (input, ctx, self) => {
         const output = await internalExecute(input, ctx, self);
+        // `blockCompleted` fills take the authored output, so they run here,
+        // before the mapper, raised as the running copy (whose fills are its
+        // original's); the copy's run does not raise them again. A copy of a
+        // copy leaves it to the inner one, which holds the authored output.
+        if (options.completedRaisedByExecute !== true) await raiseBlockPoint(ctx, self, BLOCK_COMPLETED, output);
         return mapper(output as TOutput, ctx);
       };
 
@@ -546,8 +615,9 @@ export function buildBlock<
       // Re-install via `.mapModelOutput(...)` after `.connectOutput(...)` if
       // a model-visible representation is still wanted on the rebuilt block.
       return rebuild({
-        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny, onCompleted: undefined },
+        config: { ...runtimeConfig, outputSchema: z.any() as ZodTypeAny },
         execute: mappedExecute,
+        completedRaisedByExecute: true,
         modelOutputMapper: undefined
       }) as BlockDefinition<TInputSchema, ZodTypeAny>;
     }

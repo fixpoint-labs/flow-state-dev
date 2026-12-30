@@ -63,7 +63,7 @@ describe("a settled piece's notice in its task's session", () => {
 
       // The notice's turn answered for the task: its reply is the task's output.
       const row = (await h.row("alice", filing, taskId)) as Task;
-      expect(row).toMatchObject({ status: "completed", output: REPLY });
+      expect(row).toMatchObject({ status: "done", output: REPLY });
 
       // What a reload reads: the task session's stored requests, nothing the app remembered.
       const requests = await h.requestsOf(row.run!.sessionId);

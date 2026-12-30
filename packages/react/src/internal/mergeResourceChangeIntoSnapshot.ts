@@ -25,14 +25,7 @@ import type {
   SessionStateSnapshotResponse,
 } from "@flow-state-dev/client";
 import type { OutputItem, ResourceChangeItem } from "@flow-state-dev/core/items";
-
-type ReducibleScope = "session" | "user" | "org";
-
-const REDUCIBLE_SCOPES: ReadonlySet<string> = new Set<ReducibleScope>([
-  "session",
-  "user",
-  "org",
-]);
+import { REDUCIBLE_SCOPES, type ReducibleScope } from "./mergeStateChangeIntoSnapshot";
 
 /**
  * True when `item` is a `resource_change` carrying an inline `delta` in a

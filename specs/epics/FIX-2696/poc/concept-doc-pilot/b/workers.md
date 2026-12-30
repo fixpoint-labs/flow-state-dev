@@ -96,7 +96,7 @@ A flow can also declare **roles**, which say what else it does beside taking a m
 
 So "coordinator" names two things that go together: a flow that holds the coordinator role, and a worker on that flow. `launch` is the second.
 
-Memory is not a worker setting. A flow gets memory by composing a memory capability into its own `uses`, so every worker on that flow has it.
+Memory is not a worker setting. A flow gets memory by composing a memory mixin into its own `uses`, so every worker on that flow has it.
 
 ### The worker contract
 
@@ -212,7 +212,7 @@ An app gets, from that line: the standard workers read from `workforce/`, one re
 | Slot | Takes | Used for |
 | -- | -- | -- |
 | worker flows | Flows by key | An app's own worker flow, named from a `WORKER.md` |
-| `uses` | A list of capabilities | Memory, tools or context for the built-in `agent` flow |
+| `uses` | A list of mixins | Memory, tools or context for the built-in `agent` flow |
 
 The harnesses kit has one slot, which takes harness values (Codex, Cursor, Claude Code). It contributes the one shared `coder` flow, which routes a task to the harness the worker's `harness:` line names. A worker file for it looks like any other:
 
@@ -303,7 +303,7 @@ One term, one thing. Retired: seat, mailbox (say coordinator), hired worker (say
 | User scope | A user's private data, kept separately for each org they are in | Private |
 | Turn | One run of a worker on one message | |
 | Board | A list of task rows that belongs to a session. A task settles by updating its row | Private |
-| Capability | A bundle of context and tools that a flow composes in through `uses` | Installation-level |
+| Mixin | A bundle of context and tools that a flow composes in through `uses` | Installation-level |
 | Skill, package | A skill is a `SKILL.md` a worker can see. A package is a `PACKAGE.md` folder of instructions and tools a worker holds | Installation-level |
 | Readiness view | Says which harnesses are ready to run | Installation-level |
 | Flow | The code that runs a session; registered once | Installation-level |
@@ -355,7 +355,7 @@ Counts are files that mention the term, searched in this session. Seat and mailb
 | One kit entry, `workforce({ directory, agent })`, in `kits` | No Workforce kit exists. `defineKit` and the engine's kit install exist | `packages/core/src/kit/define-kit.ts`, `packages/engine/src/flowstate/kits.ts`; no `defineKit` in `packages/workforce` |
 | The kit builds the installation and registers flows | An app calls `readDeclaredRoster`, `createWorkerInstallation`, then `hireWorkforce`, and registers the result | `packages/workforce/README.md` Quick Start, `workers/register.ts` |
 | Worker flows enter through a keyed slot | `workerFlows` option on `createWorkerInstallation`, as a map, entries optionally with `standardOnly`, `roles`, `showSettings`, `needsProject` | `packages/workforce/src/hire.ts` (`HireOptions`, `WorkerFlowEntry`) |
-| `uses` slot adds capabilities to `agent` | `defineAgentWorkerFlow({ uses })`, then pass the flow in `workerFlows` | `src/agent-worker-flow.ts`; `README.md` |
+| `uses` slot adds mixins to `agent` | `defineAgentWorkerFlow({ uses })`, then pass the flow in `workerFlows` | `src/agent-worker-flow.ts`; `README.md` |
 | Every file in `workforce/` used or refused | The loader returns `errors` and the caller decides; it doesn't claim every file | `src/loader/read-workforce.ts`, `README.md` ("collected rather than thrown") |
 | The workers collection names a flow that writes it | Hire, fork, edit and fire are blocks the roster flow runs. `runBy` does not exist in core or engine | `src/workers/hire-blocks.ts`, `src/workers/roster-flow.ts`; no `runBy` under `packages/core/src` or `packages/engine/src` |
 | Roster view installed by the kit | The roster view exists, installed in the roster flow by `hireWorkforce` | `src/workers/roster-view.ts` |

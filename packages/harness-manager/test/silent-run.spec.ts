@@ -76,9 +76,9 @@ function host(options: { harness: (feeds: HarnessFeeds) => HarnessBlock; idleTim
     name: "silent-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["silent-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["silent-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 1 });
       return { id: TASK_ID };
     },
@@ -123,7 +123,7 @@ function host(options: { harness: (feeds: HarnessFeeds) => HarnessBlock; idleTim
   return { act, until, taskNow, dispose: () => state.dispose() };
 }
 
-const settled = (task: Task) => task.status === "completed" || task.status === "errored" || task.status === "cancelled";
+const settled = (task: Task) => task.status === "done" || task.status === "failed" || task.status === "cancelled";
 
 describe("a coding run that keeps working is never stopped for how long it has run", () => {
   it("runs a harness still sending events, well past its silence window, to its end", async () => {
@@ -135,7 +135,7 @@ describe("a coding run that keeps working is never stopped for how long it has r
       void h.act("drain");
       const ended = await h.until(settled, "the run to end");
       expect(ended.error).toBeUndefined();
-      expect(ended).toMatchObject({ status: "completed" });
+      expect(ended).toMatchObject({ status: "done" });
     } finally {
       await h.dispose();
     }
@@ -149,7 +149,7 @@ describe("a coding run that keeps working is never stopped for how long it has r
       void h.act("drain");
       const ended = await h.until(settled, "the run to end");
       // In the cap's own words, not the harness's aborted error, which reads as a person's stop.
-      expect(ended).toMatchObject({ status: "errored", error: "The stub harness ran for 1 second, its cap on run time; stopped." });
+      expect(ended).toMatchObject({ status: "failed", error: "The stub harness ran for 1 second, its cap on run time; stopped." });
       expect(isAbortLike(new Error(ended.error))).toBe(false);
     } finally {
       await h.dispose();
@@ -197,7 +197,7 @@ describe("a coding run's default cap on run time", () => {
 
   it("stops a run still working at 4 hours when the host sets no cap, so a looping run can't spend forever", async () => {
     const { ended, ranFor } = await fiveHourRun();
-    expect(ended).toMatchObject({ status: "errored", error: "The stub harness ran for 4 hrs, its cap on run time; stopped." });
+    expect(ended).toMatchObject({ status: "failed", error: "The stub harness ran for 4 hrs, its cap on run time; stopped." });
     expect(ranFor).toBeGreaterThanOrEqual(4 * 60 * 60_000 - 2 * 60_000);
     expect(ranFor).toBeLessThanOrEqual(4 * 60 * 60_000);
   }, 60_000);
@@ -205,7 +205,7 @@ describe("a coding run's default cap on run time", () => {
   it("lets a run go past 4 hours to its end when the host turns the cap off with runTimeoutMs: 0", async () => {
     const { ended, ranFor } = await fiveHourRun(0);
     expect(ended.error).toBeUndefined();
-    expect(ended).toMatchObject({ status: "completed" });
+    expect(ended).toMatchObject({ status: "done" });
     expect(ranFor).toBeGreaterThanOrEqual(5 * 60 * 60_000 - 60_000);
   }, 60_000);
 });
@@ -220,7 +220,7 @@ describe("a coding run whose harness goes silent", () => {
       void h.act("drain");
       const ended = await h.until(settled, "the run to end");
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1_000);
-      expect(ended).toMatchObject({ status: "errored", error: "No output from the stub harness for 1 second; stopped." });
+      expect(ended).toMatchObject({ status: "failed", error: "No output from the stub harness for 1 second; stopped." });
       // The ending a report reads: an error, not the abort a person's stop is.
       expect(isAbortLike(new Error(ended.error))).toBe(false);
     } finally {
@@ -261,7 +261,7 @@ describe("a coding run's checkout lock while its harness works", () => {
     try {
       await h.act("seed");
       void h.act("drain");
-      expect(await h.until(settled, "the run to end")).toMatchObject({ status: "completed" });
+      expect(await h.until(settled, "the run to end")).toMatchObject({ status: "done" });
       expect(lockAgeAfterEvent).toBeDefined();
       expect(lockAgeAfterEvent!).toBeLessThan(5_000);
     } finally {

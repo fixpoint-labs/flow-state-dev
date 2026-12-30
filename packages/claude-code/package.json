@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/claude-code",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "Claude Code integration for flow-state-dev: run a Claude Code agent in-process as a block.",
   "keywords": [
     "ai",
@@ -27,6 +27,10 @@
     ".": {
       "types": "./dist/sdk/index.d.ts",
       "default": "./src/sdk/index.ts"
+    },
+    "./browser": {
+      "types": "./dist/sdk/browser.d.ts",
+      "default": "./src/sdk/browser.ts"
     }
   },
   "license": "MIT",
@@ -40,6 +44,10 @@
       ".": {
         "types": "./dist/sdk/index.d.ts",
         "default": "./dist/sdk/index.js"
+      },
+      "./browser": {
+        "types": "./dist/sdk/browser.d.ts",
+        "default": "./dist/sdk/browser.js"
       }
     }
   },

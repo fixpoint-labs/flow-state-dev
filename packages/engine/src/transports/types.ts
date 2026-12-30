@@ -119,12 +119,11 @@ export interface InboundRequestEnvelope {
    * before dispatch, and carried unchanged. The runtime treats this as
    * authoritative.
    *
-   * `kind` and `resolvedBy` are the door's (`Principal`). A principal
-   * assembled without them (a direct `host.dispatch` from server code) runs
-   * as its session's kind when the session exists, and as a machine's when
-   * the run creates it.
+   * `resolvedBy` is the door's (`Principal`). A principal assembled without
+   * it (a direct `host.dispatch` from server code) names no resolver, and
+   * reaches no session whose flow has a resolver of its own.
    */
-  principal: ResolvedPrincipal & Partial<Pick<Principal, "kind" | "resolvedBy">>;
+  principal: ResolvedPrincipal & Partial<Pick<Principal, "resolvedBy">>;
 
   /** Adapter-specific provenance (webhook headers, MCP session ids, etc.). */
   metadata?: Record<string, unknown>;
@@ -166,7 +165,7 @@ export interface InboundRequestEnvelope {
    * has no static coordinate to recover from — today, the dynamic schedule
    * whose handler block is produced at dispatch time by a resolver. When
    * present, the runtime runs this core directly instead of resolving from
-   * `flow` via `resolveActionCore`. Like `source`, it is set internally and
+   * `flow` via `resolveEntry`. Like `source`, it is set internally and
    * never read from a request body, so it adds no attack surface on the
    * caller-addressed path. Not serializable and not persisted: on recovery the
    * field is absent, which is why durable dynamic schedules do not recover
@@ -312,6 +311,13 @@ export interface InboundTransportHost {
   readonly resolvers?: {
     model?: ModelResolver;
     /**
+     * The host-level principal resolver, the one `resolvePrincipal` falls back
+     * to where a flow configures none (`pickPrincipalResolver`). For an
+     * adapter that must know which resolver will read a request before it
+     * hands one over, as `resolveFlowCaller` does.
+     */
+    principal?: PrincipalResolver;
+    /**
      * Router-level voice provider, set once at host construction. Per-action
      * dispatch uses `flow?.voice?.provider ?? voice`; this bag is for adapter
      * introspection only and is not consulted during the per-action merge.
@@ -391,10 +397,11 @@ export interface InboundTransportHost {
 
   // FIX-23.
   /**
-   * Resolve the principal for a request. Phase 1 delegates to the body-
-   * userId stub. A configurable hook on
-   * `createFlowApiRouter` replaces the stub later. Adapter code does not change between phases —
-   * adapters always call this method.
+   * Resolve the principal for a request. The default is
+   * `defaultBodyUserIdPrincipalResolver`, which trusts the body's `userId`. A
+   * configured `resolvePrincipal` (for example
+   * `createBearerSecretPrincipalResolver`) replaces it. Adapters always call
+   * this method.
    */
   resolvePrincipal(
     context: PrincipalResolutionContext

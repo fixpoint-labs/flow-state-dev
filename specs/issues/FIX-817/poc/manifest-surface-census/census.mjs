@@ -113,7 +113,7 @@ const CLASSIFICATION = {
   // Was the second ungated enumerator: its own header said a null pattern
   // listed everything with "no `llmReadable` gate", and `execute` called
   // `collectAllResources`. Unlike `listResources` it HAS a caller
-  // (`examples/knowledge-base/src/capability.ts`), so S3 gated it rather than
+  // (`examples/knowledge-base/src/mixin.ts`), so S3 gated it rather than
   // removing it — it now enumerates `collectReadableResources`.
   globResources: "gated",
   grepResourceContent: "content",
@@ -136,7 +136,7 @@ const CLASSIFICATION = {
   blockTask: "work",
   cancelTask: "work",
   listTasks: "work",
-  // --- capability / preset names, not tools ---------------------------------
+  // --- mixin / preset names, not tools ---------------------------------
   skills: "control",
   workforce: "control",
   todos: "control",
@@ -224,7 +224,7 @@ console.log("\n## Claims 2 & 3 · classify every model-facing tool in the scanne
 /**
  * Both construction forms this repo uses for a model-facing tool name. The
  * literal form was the only one the scan knew, which silently hid the twelve
- * `name: named("…")` tools in `task-tools-capability.ts` — `listTasks`, a real
+ * `name: named("…")` tools in `task-tools-mixin.ts` — `listTasks`, a real
  * enumerator, among them. A scan that cannot see a construction form cannot
  * report the tool that breaks the claim.
  */

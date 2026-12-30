@@ -132,7 +132,7 @@ needs rerunning for the amendment: both measure the shape of the fence, not wher
   is why BR-21 reads only the first `~` segment.
 - `[tenant]/**` listed nothing in the POC harness where `[a]/[b]/[c]/[d]` leaked; #2196 found why.
   Carry its answer over.
-- Resources reaching a flow through `uses` capabilities: confirm they are on `flow.resources` at
+- Resources reaching a flow through `uses` mixins: confirm they are on `flow.resources` at
   `register`.
 - `apps/kitchen-sink/flows/workforce-admin/flow.ts` builds `~${encodeUserSegment(userId)}` by
   hand; switching it to `ownerSegment` is optional.

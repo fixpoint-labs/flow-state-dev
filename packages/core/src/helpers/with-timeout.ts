@@ -7,9 +7,12 @@
  * hold the event loop open past a shutdown that is otherwise finished. Every
  * settle path here clears the timer, which is why this is one helper rather
  * than an inline race per call site.
+ *
+ * `withTimeout` only stops waiting. `withDeadline` also tells the work to stop:
+ * it joins the caller's signal with the deadline and aborts it when the time is up.
  */
 
-import { toError } from "./to-error";
+import { toError } from "@flow-state-dev/contracts/helpers/to-error";
 
 /** Default rejection: `"<label> timed out after <ms>ms"`. */
 function defaultTimeoutError(label: string, timeoutMs: number): Error {
@@ -71,5 +74,99 @@ export function withTimeout<TValue>(
         clearTimeout(timeout);
         reject(error);
       });
+  });
+}
+
+/** Options for {@link withDeadline}. */
+export interface WithDeadlineOptions {
+  /** A person's stop (the run's signal). Joined with the deadline; when it aborts first, it wins. */
+  signal?: AbortSignal;
+  /**
+   * The limit in milliseconds. `false`, `undefined`, `Infinity` or `<= 0` means none: `run`
+   * gets `signal` as it is and no timer is armed.
+   */
+  timeoutMs?: number | false;
+  /** Names the bounded work in the timeout's message, such as `tool "search"`. */
+  label: string;
+  /**
+   * Builds the timeout error from its message (`<label> timed out after <n>`), for a
+   * caller whose failures carry their own type or retry flag. Default: an `Error`
+   * named `TimeoutError`.
+   */
+  onTimeout?: (message: string) => Error;
+}
+
+/** A limit's length as the timeout message says it: `1s`, `1.5s`, `60s`, `5m`. */
+function formatDeadline(timeoutMs: number): string {
+  if (timeoutMs > 60_000 && timeoutMs % 60_000 === 0) return `${timeoutMs / 60_000}m`;
+  return `${timeoutMs / 1000}s`;
+}
+
+function defaultDeadlineError(message: string): Error {
+  const error = new Error(message);
+  error.name = "TimeoutError";
+  return error;
+}
+
+/**
+ * Run `run` with the person's stop joined to a deadline: the one way FSD bounds a
+ * call that can hang (a tool attempt, an MCP request, a hosted fetch or search).
+ *
+ * At the deadline the signal handed to `run` aborts with the timeout error and the
+ * returned promise rejects with it, so work that reads its signal stops, and work
+ * that ignores it no longer holds the caller. The error says
+ * `<label> timed out after <n>` and is never abort-like (`isAbortLike`). A person's
+ * stop wins: the promise rejects at once with the stop's own reason, which keeps
+ * reading as a cancel, and with a limit set, a stop that came first means `run` is
+ * not called. With no limit, `run` is called as is with the given signal. Every
+ * settle path disarms the timer and the stop listener.
+ *
+ * @param run The work, given the joined signal (`undefined` only with no limit and no stop).
+ * @param options The stop, the limit, the label and an optional error factory.
+ * @returns What `run` resolved to, if it settled first.
+ */
+export function withDeadline<TValue>(
+  run: (signal: AbortSignal | undefined) => Promise<TValue>,
+  options: WithDeadlineOptions,
+): Promise<TValue> {
+  const { signal: given, timeoutMs, label, onTimeout = defaultDeadlineError } = options;
+  // `Infinity` for the same reason as `withTimeout`: Node turns it into 1ms.
+  if (timeoutMs === undefined || timeoutMs === false || timeoutMs === Infinity || timeoutMs <= 0) {
+    return run(given);
+  }
+  if (given?.aborted === true) return Promise.reject(given.reason);
+
+  const deadline = new AbortController();
+  const joined = given === undefined ? deadline.signal : AbortSignal.any([given, deadline.signal]);
+  return new Promise<TValue>((resolve, reject) => {
+    const settle = (finish: () => void) => {
+      clearTimeout(timer);
+      given?.removeEventListener("abort", onStop);
+      finish();
+    };
+    const onStop = () => settle(() => reject(given!.reason));
+    const timer = setTimeout(() => {
+      const message = `${label} timed out after ${formatDeadline(timeoutMs)}`;
+      let error: Error;
+      try {
+        error = onTimeout(message);
+      } catch (factoryError) {
+        error = toError(factoryError, `${message}, and its error factory threw`);
+      }
+      deadline.abort(error);
+      settle(() => reject(error));
+    }, timeoutMs);
+    given?.addEventListener("abort", onStop, { once: true });
+    let work: Promise<TValue>;
+    try {
+      work = run(joined);
+    } catch (error) {
+      settle(() => reject(error));
+      return;
+    }
+    work.then(
+      (value) => settle(() => resolve(value)),
+      (error: unknown) => settle(() => reject(error)),
+    );
   });
 }

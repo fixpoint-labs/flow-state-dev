@@ -508,7 +508,7 @@ rest.
 | `changeWorkstreamDelegate` | A project coordinator's internal entry, adding or removing a workstream's lead, its one delegate per open workstream, as the workstream opens, is marked done, or reopens |
 | `onWorkstreamOpened` | A lead's internal entry, which opening a workstream calls to create the lead's session; only a flow with it, such as the agent flow, can lead |
 | Entry, public, internal, role | A flow action that starts a request; called by a user: `respond`, the one public entry, and the task actions, which aren't entries; any other entry; contributor, manager or coordinator |
-| Factory, capability | A function returning the tools, actions, entries and session state a flow's author spreads into its definition; a bundle of tools, context and resources a block uses |
+| Factory, mixin | A function returning the tools, actions, entries and session state a flow's author spreads into its definition; a bundle of tools, context and resources a block uses |
 
 ## Decisions
 
@@ -546,7 +546,7 @@ waits (rule 9); and twenty-three newly decided:
   phase 5.
 - [x] **Whether a worker filer hears of its task's suspensions:** yes, its questions, pushed and
   pulled → rule 11.
-- [x] **Capabilities that contribute entries:** no, capabilities stay block-level. A flow one would
+- [x] **Mixins that contribute entries:** no, mixins stay block-level. A flow one would
   have to add flow entries and give tools to a block; factories such as `defineSessionBoard` and
   `workerTaskEntry` already do both.
 

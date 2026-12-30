@@ -17,8 +17,8 @@
  *
  * Lifecycle: a single long-lived `moat run -d` per scope (started lazily by
  * `resolveMoatSandbox`), one `moat exec` per command. Tear down via
- * `sandbox.stop()` — typically wired through the bash capability's
- * `cleanupBlock` into `defineFlow({ request: { onFinished } })`. A
+ * `sandbox.stop()` — typically wired through the bash mixin's
+ * `cleanupBlock` into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })`. A
  * persisting run survives `stop()`; the bash blocks stop it with
  * `stopMoatRun` once it has gone idle. A command that times out or
  * overruns its output cap is stopped inside the container as well.
@@ -70,7 +70,7 @@ export class MoatGrantsError extends MoatError {
   }
 }
 
-export class MoatRunStartError extends MoatError {
+class MoatRunStartError extends MoatError {
   constructor(stderr: string) {
     super(`Failed to start MOAT run:\n${stderr}`);
     this.name = "MoatRunStartError";
@@ -128,7 +128,7 @@ export class MoatPathEscapeError extends MoatError {
 // ---------------------------------------------------------------------------
 
 /** Lower bound enforced for `moat exec` support. */
-export const MOAT_SUPPORTED_RANGE = ">=0.4.0";
+const MOAT_SUPPORTED_RANGE = ">=0.4.0";
 
 export interface BuildRunArgsInput {
   runName: string;
@@ -698,7 +698,7 @@ export function resolveMountSource(
   }
   // Match list entries like:
   //   mounts:
-  //     - ./.fsdev/moat:/workspace
+  //     - ./moat:/workspace
   //     - "/host/path:/data:ro"
   // The `target === mountTarget` check below makes false positives
   // impossible — no other yaml field uses `src:dst` shape.
@@ -1226,7 +1226,7 @@ export interface ResolveMoatOptions {
   persist?: boolean;
   /**
    * When true, the caller asserts the workspace path is framework-derived
-   * (e.g. an auto-generated `.fsdev/workspaces/session/<sessionId>` dir)
+   * (e.g. an auto-generated `<data root>/workspaces/session/<sessionId>` dir)
    * and nothing inside it is user-authored. The resolver skips both
    * marker checks and always overwrites the workspace `moat.yaml` from
    * the source `configPath` (or the generated template).
@@ -1254,7 +1254,7 @@ const DEFAULT_EXEC_TIMEOUT_MS = 60_000;
 // First-run image builds on the apple runtime do apt-get installs and can
 // take 30–60+ seconds; subsequent runs come up in seconds against the cached
 // image. The default has to cover the cold path or every user's first
-// kitchen-sink turn fails with `MoatRunTimeoutError`. Callers can override
+// testbed turn fails with `MoatRunTimeoutError`. Callers can override
 // via `readiness.timeoutMs` once the image is warm.
 const DEFAULT_READY_TIMEOUT_MS = 60_000;
 const DEFAULT_READY_INTERVAL_MS = 500;

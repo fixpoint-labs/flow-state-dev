@@ -157,7 +157,7 @@ the first that is a session record or live.
 | `observed-pull-requests` collection | The plan record | Different rows (one per pull request, keyed by repository and number, kept for the session, not a list per conversation). Same declaration and reader path |
 | `recordPullRequests` recorder | `onToolCompleted` flow hook; each adapter's own recorder (Claude Code's work recorder, Cursor's plan writer) | The flow hook misses harness tool calls. Three adapter recorders would be three parsers. One subscription sees all four sources; its lifetime is `onRequestEnded`'s |
 | `findOpenedPullRequests` and `githubPullRequestRule` | None (searches above) | New, and pure, so each harness's shape is a fixture |
-| `pullRequestRecorder()` block | A `recordPullRequests` option on `generator`; the bash capability's own tool recording what it ran ([D3](DECISIONS.md#d3)) | A generator option bakes one opinion into the universal block; the bash route misses a create-PR tool. A step composes with any flow and sees every item |
+| `pullRequestRecorder()` block | A `recordPullRequests` option on `generator`; the bash mixin's own tool recording what it ran ([D3](DECISIONS.md#d3)) | A generator option bakes one opinion into the universal block; the bash route misses a create-PR tool. A step composes with any flow and sees every item |
 | `recordBranchPullRequests` in `workspace` | The conductor's retired check; harness-manager's comment-only "completion probe" (`manager.ts:974`, no code); `workspace/src/exec.ts`'s `run` | Extends `run`, whose header names this use. One helper, so Kitchen Sink and the harness manager don't each glue a lookup to a write |
 
 | The debt | |

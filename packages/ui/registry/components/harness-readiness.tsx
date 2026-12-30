@@ -22,6 +22,10 @@ export type HarnessReadinessChipRow = {
   reason: string | null;
   remedy: string | null;
   unanswered: boolean;
+  /** What a run signs in with, when the view reports it. These chips don't show it. */
+  credential?: "login" | "api-key" | null;
+  /** Who a login is signed in as, when the view reports it. These chips don't show it. */
+  account?: string | null;
 };
 
 export interface HarnessReadinessProps {

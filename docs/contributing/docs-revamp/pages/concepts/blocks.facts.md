@@ -36,7 +36,7 @@ Handler
 
 Generator
 
-- `generator({ name, model, prompt, inputSchema, user, itemVisibility, tools })`. `prompt` is required; `model` is required unless a capability supplies one. `core/blocks/generator.ts:599` (`model`), `:608-614` (`prompt`, `user`, `tools`), `:585` (`itemVisibility`)
+- `generator({ name, model, prompt, inputSchema, user, itemVisibility, tools })`. `prompt` is required; `model` is required unless a mixin supplies one. `core/blocks/generator.ts:599` (`model`), `:608-614` (`prompt`, `user`, `tools`), `:585` (`itemVisibility`)
 - `user` is a function of the input (or a static string); it becomes the user message. `core/blocks/generator.ts:612`; `hc:42-52`
 - With `outputSchema` omitted the generator returns a string (`z.string()`), and the reply streams token by token. `core/blocks/generator.ts:2865`; `hc:35-38`
 - A generator asks a model to write: text, tool calls, or a typed object. `old:7`
@@ -146,7 +146,7 @@ Reference homes: the first two limits are R-01 rows ("how a block is invoked" an
 
 - A block cannot be called as a function from user code (`BlockDefinition` omits `run`). `core/types/block.ts:1195-1204`
 - A handler's `execute` cannot call another block; a handler that needs another block's output goes after that block in a sequencer. Enforced by the type above. `core/types/block.ts:1195-1204`
-- Generator `model` missing on both the block and its capabilities is a runtime error at construction. `core/blocks/generator.ts:595-597`
+- Generator `model` missing on both the block and its mixins is a runtime error at construction. `core/blocks/generator.ts:595-597`
 - `name` must be non-empty; `execute` is required (handler, router). `core/blocks/internal/build-block.ts:204-209`
 - A router's chosen block must be one of `routes`. `core/blocks/router.ts:137-141` (`validateRoute` hook), `:132`
 - A refused input or output throws and fails the block. `core/blocks/internal/build-block.ts:152-170`

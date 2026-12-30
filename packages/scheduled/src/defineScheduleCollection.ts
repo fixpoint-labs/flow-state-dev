@@ -38,7 +38,7 @@ import type { ScheduleIndex, ScheduleIndexEntry } from "./scheduleIndex";
  * the persisted record shape.
  */
 const SCHEDULE_RESOURCE_SCHEMA = z.object({
-  // FIX-1442; BP-030.
+  // FIX-1442.
   /**
    * The organization this schedule fires into.
    *
@@ -49,9 +49,7 @@ const SCHEDULE_RESOURCE_SCHEMA = z.object({
    * (`stampOrgId`). A row whose organization still disagrees with the
    * execution writing it (a legacy row, or one written from another
    * organization) is refused from the index below and therefore never fires.
-   * Optional on the schema
-   * because callers omit it and because a pre-attribution row has to stay
-   * readable to be diagnosed.
+   * Optional on the schema because callers omit it.
    */
   orgId: z.string().optional(),
   cron: z.string(),
@@ -61,11 +59,11 @@ const SCHEDULE_RESOURCE_SCHEMA = z.object({
   onOverlap: z.enum(["skip", "allow"]).optional(),
   description: z.string().optional(),
   enabled: z.boolean().default(true),
-  // FIX-2614; BP-030.
+  // FIX-2614.
   /**
    * The writer's own fields, kept with the schedule and never read here: the
-   * resolver, the index and dispatch ignore them. Optional, so a schedule from
-   * before it reads as it always did.
+   * resolver, the index and dispatch ignore them. Optional: a writer may keep
+   * none.
    */
   metadata: z.record(z.string(), z.unknown()).optional()
 });
@@ -182,6 +180,47 @@ export function defineScheduleCollection(
   });
 }
 
+/** What {@link reassertSchedules} rebuilds the index from: one cell's stored schedules. */
+export interface ReassertSchedulesOptions {
+  /** The index to put the rows back into. */
+  index: ScheduleIndex;
+  /** The collection's pattern, as given to {@link defineScheduleCollection}. */
+  pattern: string;
+  /** The storage cell the schedules are kept in. */
+  cell: string;
+  /** Who they run as. */
+  userId: string;
+  /** The organization the cell belongs to: a row naming another is left out, as on a write. */
+  orgId: string;
+  /** The cell's stored schedules, by full storage key (`resourceState.getByPrefix`'s answer). */
+  schedules: Record<string, { state: unknown }>;
+}
+
+/**
+ * Put every enabled schedule of one cell back into the index, for an index
+ * that lost rows the collection still holds (a deleted or reset index file):
+ * the collection is the source of truth and the index is mirrored only on
+ * write. A row the index still has is left alone (`ensure`), so its next fire,
+ * a missed one included, doesn't move; one row per `(cell, key)`, so nothing
+ * duplicates. Rows are read, never written. Resolves to how many it asserted.
+ */
+export async function reassertSchedules(options: ReassertSchedulesOptions): Promise<number> {
+  const { index } = options;
+  let asserted = 0;
+  for (const [storageKey, { state }] of Object.entries(options.schedules)) {
+    const parsed = SCHEDULE_RESOURCE_SCHEMA.safeParse(state);
+    if (!parsed.success || parsed.data.enabled === false) continue;
+    const key = stripPrefix(storageKey, options.pattern);
+    const orgId = indexOrgFor(parsed.data, options.orgId, options.userId, key);
+    if (orgId === null) continue;
+    const entry = rowFromState(options.cell, options.userId, orgId, key, parsed.data);
+    if (entry === null) continue;
+    await index.ensure(entry);
+    asserted += 1;
+  }
+  return asserted;
+}
+
 /**
  * Strip the collection's literal prefix (everything before `*`) from a
  * full storage key, yielding the collection-relative key the
@@ -194,26 +233,6 @@ function stripPrefix(storageKey: string, pattern: string): string {
   return storageKey.startsWith(prefix) ? storageKey.slice(prefix.length) : storageKey;
 }
 
-/**
- * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
- * Returns `null` and logs a warning if the cron expression fails to
- * parse — the write succeeds (the resource is durable), but no index
- * row is mirrored, so a broken row never fires.
- */
-/**
- * Whether the row's stored organization is the one the writing execution was
- * admitted under.
- *
- * The hook observes a write rather than transforming it, so the binding is
- * enforced by refusing to index a row that disagrees — an unindexed schedule
- * never fires. That is the same outcome as rejecting the write for FIRING
- * only: the durable row is still overwritten by the disagreeing execution,
- * because a post-write observer has nothing left to reject.
- *
- * The check is a bare equality, and a legacy row with no organization at all
- * falls out of it rather than being named: `undefined` is never an execution's
- * org, so such a row is refused by construction and needs no clause of its own.
- */
 // BR-19.
 /**
  * The organization to index this row under, or `null` to refuse it.
@@ -256,6 +275,12 @@ function indexOrgFor(
   return null;
 }
 
+/**
+ * Compute a `ScheduleIndexEntry` from a freshly persisted schedule state.
+ * Returns `null` and logs a warning if the cron expression fails to
+ * parse — the write succeeds (the resource is durable), but no index
+ * row is mirrored, so a broken row never fires.
+ */
 function rowFromState(
   cell: string,
   userId: string,

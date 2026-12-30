@@ -2,7 +2,7 @@
 
 **Issue:** FIX-1983
 **Outcome:** When something in a Lab fails for good, the operator gets one report in Inbox they can check and add to. Once they answer, the tracker gets one issue an engineer can reproduce from. This holds when the Shift Coordinator is what failed, and when a person reports a problem that threw nothing.
-**Input:** The devteam Lab, opened in-process with the Error Reporter on, served over HTTP and read the way Shift Manager reads it (`createLabReader`). A local MCP server stands in for Linear and records every call. The bugs are planted in `plant.mts`, a file the reporter's harness can read:
+**Input:** The devteam Lab, opened in-process with the Error Reporter on, served over HTTP and read the way a person's page reads it (workforce's inbox view, and each ask's own session for its draft). A local MCP server stands in for Linear and records every call. The bugs are planted in `plant.mts`, a file the reporter's harness can read:
 - the coordinator's model splits an undefined repository when a message names a project with none (Sandbox);
 - a worker's harness run throws for `[harness-bug]`, throws once for `[flaky]`, and does nothing for `[gives-up]`;
 - a `burst: <word>` message fails with an error naming the word.
@@ -13,7 +13,7 @@ Most planted failures go to Sandbox's project coordinator. Its routing is `judgm
 - **Leg 2.** The same failure 10 more times gives one report with count 11 and no second Inbox card.
 - **Leg 3.** In a fresh Lab, 30 different failures give 1 to 5 reports and one storm report, each failure in exactly one.
 - **Leg 4.** A task that fails once and passes on retry gives no report.
-- **Leg 5.** No report row, report-session record or tracker call holds the Lab's secret, the tracker key or `ANTHROPIC_API_KEY`.
+- **Leg 5.** No report row, report-session record or tracker call holds the Lab's secret, the tracker key or `CLAUDE_CODE_API_KEY`.
 - **Leg 6.** The reporter's own harness fails, so its report stays owed or drafting and the reporter files no report about itself. After a restart with the plant gone, the report is retried and reaches Inbox. Leg 2's count is still 11.
 - **Leg 7.** A task that ends errored with no thrown failure gives exactly one report.
 - **Leg H.** The bug planted in a worker's harness run gives one report in Inbox, and its link opens the task.
@@ -23,15 +23,15 @@ Most planted failures go to Sandbox's project coordinator. Its routing is `judgm
 - **Leg Q.** Where a report waits, in what a user reads. In a fresh Lab, leg M's problem is told to error-reporter again and a planted request fails, so two reports wait in Inbox (drafted with the stub). **a** No message or tool output in the reporter's conversation matches `/fp-[0-9a-f]{8,}/` once link addresses (a Markdown link's target, an `href`) are taken out; a bare URL counts as text. **b** A line in that conversation says the report waits in the operator's Inbox and links to it; the link, resolved by Shift Manager's route and Inbox lookup over the inbox view, opens that report's ask, not the list. **c** In Lab A, after leg 1 files, the reporter's conversation has the *Filed* line with the tracker's identifier and URL, and the report's `error-history` record carries both. **d** Asked "Which error reports are waiting for me to review right now?", the Shift Coordinator answers with the manual report's title and its Inbox link, and no fingerprint outside the link's address. **e** Inbox, grouped as Shift Manager draws it, shows both waiting reports in one `error-reporter` group, each headed *Error report: <title>* with a first line *From <source> · seen N time(s).* The question is in no prompt or WORKER.md.
 
 **Anti-game:**
-- The check never reads the reporter's prompt or the harness transcript to grade. It grades the store's rows, Inbox as Shift Manager reads it, and the tracker's recorded calls. Leg R grades the store's history records and the sessions' recorded tool calls, so an answer that names the identifier without an `error-history` read fails. Leg Q grades the stored conversation items and opens the link through Shift Manager's own lookup, so a reply that says *Inbox* without a link that opens the item fails.
+- The check never reads the reporter's prompt or the harness transcript to grade. It grades the store's rows, Inbox as a person's page reads it, and the tracker's recorded calls. Leg R grades the store's history records and the sessions' recorded tool calls, so an answer that names the identifier without an `error-history` read fails. Leg Q grades the stored conversation items and opens the link through the reads a page makes, so a reply that says *Inbox* without a link that opens the item fails.
 - A pass with the coordinator healthy proves nothing, so leg 1 first asserts that the message failed the request.
 - The replay is graded by fingerprint in a separate Lab, not by text similarity.
 - The ids are compared to the store's record for that request, not to anything the report wrote.
 - Drafts in leg 1, H, M and the leg 6 retry come from real Claude Code. Only the clean replay Lab, leg 3 and the draft-free controls use a drafting stub, and none of them grades a draft.
 
 **Model:** real. The reporter's harness is Claude Code (Agent SDK, `errorReporterHarness`: Read/Grep/Glob, no writes or shell). The replay is a second Claude Code run. The reporter's conversation turn (leg M) runs its WORKER.md model, `openai/gpt-5.4-mini`, through the AI Gateway. The coordinators' models are the planted ones. In leg C, the researcher's turn on the `[post-bug]` post is planted to throw; leg C drafts with the stub.
-**Run:** `pnpm tsx goals/error-reporter/files-a-reproducible-issue/run.mts` (needs `ANTHROPIC_API_KEY` or `MY_ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, git)
-**Controls:** `GOAL_CONTROL=<name>` on the same command, and `GOAL_CONTROL=list` to print them. Each control patches the product as it loads and runs only the legs it breaks.
+**Run:** `pnpm tsx goals/error-reporter/files-a-reproducible-issue/run.mts` (needs `CLAUDE_CODE_API_KEY` or `MY_ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, git)
+**Controls:** `GOAL_CONTROL=<name>` on the same command, and `--list` to print them. Each control patches the product as it loads and runs only the legs it breaks. Each leg is a tag (`1`, `Q`, `R`, …): a control holds, printing `CONTROL HELD`, when its leg goes red and no other leg does.
 - `via-coordinator`: the intake runs on the coordinator's flow. It must FAIL leg 1 on *one report in Inbox*.
 - `stack-only`: the issue holds the error alone. It must FAIL leg 1 on *the replay trips the same fingerprint*.
 - `skip-preview`: a draft files without waiting. It must FAIL leg 1 on *nothing filed before the answer*.

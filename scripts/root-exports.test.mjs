@@ -32,7 +32,6 @@ const overlay = (files) => overlayReader(real, files);
 const CORE = "packages/core/src/index.ts";
 const ENGINE = "packages/engine/src/index.ts";
 const CORE_README = "packages/core/README.md";
-const SHIFT = "packages/shift-manager/cli/index.ts";
 
 const plants = {
   [CORE]: real(CORE) + `
@@ -68,24 +67,22 @@ export interface ZzBodyOnly { b: number }
 export function zzSigned(options: ZzOptions): void { const x: ZzBodyOnly = { b: options.a }; void x; }
 `,
   [ENGINE]: real(ENGINE) + "\nexport const zzSiblingOnly = 1;\n",
-  // shift-manager's root is `./cli/index.ts`, outside any `src/`: still a published root.
-  [SHIFT]: real(SHIFT) + "\nexport const zzShiftRoot = 1;\n",
   "packages/testing/src/zz-plant.ts": `import { zzSiblingOnly } from "@flow-state-dev/engine";\nvoid zzSiblingOnly;\n`,
   "goals/zz-plant/check.mts": `import { zzGoalOnly } from "@flow-state-dev/core";\nimport type { X } from "@flow-state-dev/core/internal";\n`,
-  "apps/kitchen-sink/zz-plant.ts": `import { zzAppUsed, zzSigned } from "@flow-state-dev/core";\nimport type { Seam } from "@flow-state-dev/core/internal";\n`,
+  "apps/testbed/zz-plant.ts": `import { zzAppUsed, zzSigned } from "@flow-state-dev/core";\nimport type { Seam } from "@flow-state-dev/core/internal";\n`,
   // A commented-out import is not a use, and a comment inside a brace list doesn't hide the name after it.
-  "apps/kitchen-sink/zz-comments.ts": `// import { zzCommentedOut } from "@flow-state-dev/core";\n/* import { zzBlockCommented } from "@flow-state-dev/core"; */\nimport {\n  // a note\n  zzAfterComment,\n} from "@flow-state-dev/core";\nconst url = "https://example.com"; // import { zzInString } from "@flow-state-dev/core"\n`,
+  "apps/testbed/zz-comments.ts": `// import { zzCommentedOut } from "@flow-state-dev/core";\n/* import { zzBlockCommented } from "@flow-state-dev/core"; */\nimport {\n  // a note\n  zzAfterComment,\n} from "@flow-state-dev/core";\nconst url = "https://example.com"; // import { zzInString } from "@flow-state-dev/core"\n`,
   // Comments are found in parser context: a template's tail or a regex literal is not a comment,
   // so a `/*` or `//` inside one must not blank the code after it, and a comment after a
   // template is still a comment. Text inside a string literal is never an import.
   "labs/zz-plant/template.ts": "const glob = `${dir}/*.ts`;\nconst o = require(\"@flow-state-dev/core/internal\");\n",
   "examples/zz-plant/regex.js": `const re = /https?:\\/\\//; const s = require("@flow-state-dev/react/internal");\nconst re2 = /^\\/*$/;\nimport { zzAfterRegex } from "@flow-state-dev/core";\n`,
-  "apps/kitchen-sink/zz-template.ts":
+  "apps/testbed/zz-template.ts":
     "const u = `${base}//x`; import { zzAfterTemplate } from \"@flow-state-dev/core\";\n" +
     "const m = `hi ${name}`;\n// import { zzTemplateTail } from \"@flow-state-dev/core\";\n" +
     "const said = \"import { zzInStringLiteral } from '@flow-state-dev/core'\";\n",
   // The two reviewer repros, verbatim.
-  "apps/kitchen-sink/zz-probe.ts":
+  "apps/testbed/zz-probe.ts":
     "const m = `hi ${name}`;\n// import { zzUnused } from \"@flow-state-dev/probe\";\n" +
     "const message = \"import { zzUnused } from '@flow-state-dev/probe'\";\n",
   // Aliased re-exports: the adopter imports `used`, and `impl`'s signature names impl.ts's
@@ -97,11 +94,11 @@ export function zzSigned(options: ZzOptions): void { const x: ZzBodyOnly = { b: 
   // the mention resolves through the import to its declaration.
   "packages/core/src/zz-plant/types.ts": "export interface ZzImportedOpts { a: number }\n",
   "packages/core/src/zz-plant/uses-import.ts": `import type { ZzImportedOpts } from "./types";\nexport function zzViaImport(o: ZzImportedOpts): void { void o; }\n`,
-  "apps/kitchen-sink/zz-via-import.ts": `import { zzViaImport } from "@flow-state-dev/core";\nzzViaImport({ a: 1 });\n`,
-  "apps/kitchen-sink/zz-alias.ts": `import { used } from "@flow-state-dev/core";\nused({ a: 1 });\n`,
+  "apps/testbed/zz-via-import.ts": `import { zzViaImport } from "@flow-state-dev/core";\nzzViaImport({ a: 1 });\n`,
+  "apps/testbed/zz-alias.ts": `import { used } from "@flow-state-dev/core";\nused({ a: 1 });\n`,
   // Names taken through import() and require(): destructured, read off the module, or via .then.
   // A computed read (`m[k]`) names nothing the census can know, so zzComputed stays failing.
-  "apps/kitchen-sink/zz-dynamic.ts":
+  "apps/testbed/zz-dynamic.ts":
     `const { zzUsed } = await import("@flow-state-dev/probe");\n` +
     `const { zzDestructured } = await import("@flow-state-dev/core");\n` +
     `const { zzRequired } = require("@flow-state-dev/core");\n` +
@@ -152,7 +149,6 @@ describe("the export check", () => {
       "@flow-state-dev/core zzTemplateTail", // a comment after a template literal is still a comment
       "@flow-state-dev/core zzWasUsed",
       "@flow-state-dev/engine zzSiblingOnly", // a sibling package's import is not a use
-      "@flow-state-dev/shift-manager zzShiftRoot", // a root outside src/ is read too
     ]);
     assert.equal(render(result).ok, false);
   });
@@ -186,14 +182,14 @@ describe("the export check", () => {
   });
 
   it("fails a name whose last app import is removed", () => {
-    const used = rootReport(overlay({ ...plants, "apps/kitchen-sink/zz-was.ts": `import { zzWasUsed } from "@flow-state-dev/core";\n` }));
+    const used = rootReport(overlay({ ...plants, "apps/testbed/zz-was.ts": `import { zzWasUsed } from "@flow-state-dev/core";\n` }));
     assert.equal(used.roots.get("@flow-state-dev/core").get("zzWasUsed").why, "adopter");
     assert.deepEqual(compare(used, planted).newFailing.map((f) => f.name), ["zzWasUsed"]);
   });
 
   it("names every new adopter import of an /internal path, in each form, and not a goal's", () => {
     assert.deepEqual(result.newInternal.map((i) => `${i.file} ${i.form} ${i.spec}`).sort(), [
-      "apps/kitchen-sink/zz-plant.ts import type @flow-state-dev/core/internal",
+      "apps/testbed/zz-plant.ts import type @flow-state-dev/core/internal",
       "examples/zz-plant/regex.js require() @flow-state-dev/react/internal",
       "examples/zz-plant/require.js require() @flow-state-dev/orchestration/internal",
       "labs/zz-plant/dynamic.ts import() @flow-state-dev/engine/internal",

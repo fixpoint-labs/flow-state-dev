@@ -42,7 +42,7 @@ The target names one of three review objects. Resolve it first — the object an
 | `<name>` (feature/area) | the current code implementing it | the issue/PR/wave it came from | current LOC of the isolated surface |
 
 - **`FIX-XXX`** → use Linear for the issue outcome and spec links. Read `specs/issues/<ISSUE-ID>/` from the approved review head before merge, or `main` and merged amendments afterward. Read `SPEC.md` and `DECISIONS.md` (a set retained in the older shape may also carry `BUSINESS-RULES.md`, `PLAN.md`, `DOCS.md` or `EVOLUTION.md`; read those too), including *what's already here*, its predecessor anchors, and the debt table, whose *Adds* rows are surface the spec must justify. Compare prior intent with current code/docs. Historical PR/Linear provenance is valid when no retained file exists, not a reason to invent a path. Recommend cuts against the current direction, not a superseded predecessor; post-merge changes would need a new amendment PR.
-- **`<name>`** → use the `Explore` agent to **isolate the surface first** (which blocks/patterns/capabilities/files implement it), then review what's there. Pull the wave plan + journal under `docs/internal/waves/` or the originating PR for intent.
+- **`<name>`** → use the `Explore` agent to **isolate the surface first** (which blocks/patterns/mixins/files implement it), then review what's there. Pull the wave plan + journal under `docs/internal/waves/` or the originating PR for intent.
 
 For diff and feature targets, pull the **real line counts** before estimating. Every Δlines number is anchored to that real size (or, for a spec, a stated forward estimate) — report the size in the verdict.
 
@@ -61,7 +61,7 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 |------|----------------------|
 | **Premise** | Was a smaller or different approach enough for the *actual* requirement? |
 | **Requirement origin** | Which requirement/decision drove the size — and was that driver real, or assumed/speculative? Challenge the requirement, not just the code. |
-| **YAGNI / speculative generality** | What abstraction, option, param, extension seam, scope, or schema field has **no present consumer**? |
+| **YAGNI / speculative generality** | What abstraction, option, param, extension seam, scope, or schema field has **no present consumer**? A test is not a consumer: surface only tests use is unused. |
 | **80/20** | What's the version that delivers most of the value at a fraction of the surface? |
 | **Hindsight** | What did building this reveal that opens a now-obvious simpler path? |
 
@@ -69,8 +69,8 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 
 | Pattern | Smell | Leaner shape |
 |---------|-------|--------------|
-| Pattern/capability config option with no caller | Configurability nobody asked for | Drop the option; keep the one real path |
-| Capability wrapping a single block | Indirection with no leverage | Inline the block; delete the capability |
+| Pattern/mixin config option with no caller | Configurability nobody asked for | Drop the option; keep the one real path |
+| Mixin wrapping a single block | Indirection with no leverage | Inline the block; delete the mixin |
 | Sequencer steps for a requirement that didn't land | Dead branches in the pipeline | Remove the steps |
 | Generator `outputSchema` fields never read downstream | Schema surface > consumed surface | Trim to consumed fields |
 | One-adapter "seam" | Hypothetical seam (one adapter = hypothetical; two = real, per `improve-codebase-architecture/LANGUAGE.md`) | Collapse the indirection until a 2nd adapter is real |
@@ -83,16 +83,16 @@ For diff and feature targets, pull the **real line counts** before estimating. E
 A candidate becomes a **finding** only if it passes **all five**:
 
 1. **Concrete leaner alternative** — you can describe the smaller shape specifically, not "this could be simpler."
-2. **Net removal worth the row** — the alternative removes meaningfully more than it adds. Quantify it. A net of a handful of lines is not a finding.
+2. **Net removal worth the row** — the alternative removes meaningfully more than it adds. Quantify it. A net of a handful of lines is not a finding — except surface no non-test code uses, and comments the PR adds: those are findings at any size.
 3. **Articulable loss** — you can state what is given up, and argue it isn't needed now. If you can't name the loss, you don't understand it well enough to recommend it.
 4. **Bloat, not taste** — removable surface, not "I'd structure it differently." Taste is dropped.
-5. **Not a documented contract** — `docs/architecture/*` or a BP doesn't deliberately require it.
+5. **Not a documented contract** — `docs/architecture/*` or an active BP doesn't deliberately require it. A retired BP is not a contract.
 
 **"Appropriately scoped" is a valid, common verdict.** Returning zero or two findings beats inventing weak ones. This skill is grounded, not reflexively critical — do not pad to look thorough.
 
 ### Red flags — you're nitpicking, stop
 
-- A recommendation with no Δlines number, or a tiny one → drop it.
+- A recommendation with no Δlines number, or a tiny one → drop it, unless it is one of gate 2's any-size cases (test-only surface, PR-added comments).
 - "Could be more flexible / generic / configurable" → that is the *opposite* of this skill → drop it.
 - A line-level or correctness nit → out of scope (`/code-review`, `/simplify`).
 - Flagging something a doc or BP deliberately requires → re-read the doc → drop it.

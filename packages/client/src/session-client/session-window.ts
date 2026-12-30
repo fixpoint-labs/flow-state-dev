@@ -28,8 +28,8 @@ export type SessionItemsSource = Pick<SessionsApi, "state">;
 
 /**
  * A run of one session's items, from `start` to the session's end as it
- * stood when read. Hand it back to {@link readSessionEarlier} or
- * {@link refreshSessionWindow}; it carries what they need to read on.
+ * stood when read. Hand it back to {@link readSessionEarlier}; it carries
+ * what it needs to read on.
  */
 export type SessionItemsWindow = {
   readonly sessionId: string;
@@ -45,11 +45,11 @@ export type SessionItemsWindow = {
   readonly hasEarlier: boolean;
   /**
    * The server time the last read began, to follow the session from with
-   * the session stream's `since`. An older server omits it.
+   * the changes read's `since`. An older server omits it.
    */
   readonly at?: number;
   /**
-   * When the session read was created, for the session stream's
+   * When the session read was created, for the changes read's
    * `sessionCreatedAt`. A later read that finds another session under the id
    * starts the window over. An older server omits it.
    */
@@ -114,15 +114,6 @@ export async function readSessionEarlier(
   if (window.start === 0) return window;
   const limit = options.limit ?? SESSION_WINDOW_PAGE;
   return reread(source, window, Math.max(0, window.start - limit));
-}
-
-/**
- * The window read again from its start to the session's end: new items, and
- * any item stored since among the ones it already held. For a view with no
- * live feed; one that follows the session takes new items from the stream.
- */
-export async function refreshSessionWindow(source: SessionItemsSource, window: SessionItemsWindow): Promise<SessionItemsWindow> {
-  return reread(source, window, window.start);
 }
 
 /**

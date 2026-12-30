@@ -47,7 +47,7 @@ describe("probeCodexAccount", () => {
     codexAnswers(null, "Logged in using ChatGPT\n");
     const env = { PATH: "/usr/bin", HOME: "/home/me", CODEX_HOME: "/codex" };
 
-    expect(await probeCodexAccount({ env })).toEqual({ status: "account", source: "login" });
+    expect(await probeCodexAccount({ env })).toEqual({ status: "account", source: "login", credential: "login" });
 
     expect(findCodexProgram).toHaveBeenCalledWith(env);
     const [file, args, options] = execFile.mock.calls[0]!;
@@ -56,6 +56,13 @@ describe("probeCodexAccount", () => {
     // Only the run's env, with the SDK's own directories put first on PATH.
     expect(options.env).toEqual({ PATH: "/sdk/bin:/usr/bin", HOME: "/home/me", CODEX_HOME: "/codex" });
     expect(options.timeout).toBe(10_000);
+  });
+
+  // The check must see the account a run gets, and a run gets no key for direct model calls.
+  it("starts Codex without a key for direct model calls", async () => {
+    codexAnswers(null, "Logged in using ChatGPT\n");
+    await probeCodexAccount({ env: { PATH: "/usr/bin", OPENAI_API_KEY: "direct" } });
+    expect(execFile.mock.calls[0]![2].env).toEqual({ PATH: "/sdk/bin:/usr/bin" });
   });
 
   it("counts a CODEX_API_KEY as an account without starting Codex, though no login is saved", async () => {
@@ -129,7 +136,7 @@ describe("probeCodexAccount", () => {
 
 describe("checkCodexReadiness", () => {
   it("is ready on a key, without starting Codex", async () => {
-    expect(await checkCodexReadiness({ env: { CODEX_API_KEY: "k" } })).toEqual({ ready: true });
+    expect(await checkCodexReadiness({ env: { CODEX_API_KEY: "k" } })).toEqual({ ready: true, credential: "api-key" });
     expect(execFile).not.toHaveBeenCalled();
   });
 
@@ -142,8 +149,25 @@ describe("checkCodexReadiness", () => {
     });
   });
 
-  it("is ready on a login `codex login status` accepts", async () => {
-    codexAnswers(null, "Logged in using ChatGPT\n");
+  it("is ready on a login when Codex says it is signed in with ChatGPT (on stderr, as the CLI writes it)", async () => {
+    codexAnswers(null, "", "Logged in using ChatGPT\n");
+    expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true, credential: "login" });
+  });
+
+  it("is ready on an API key when the saved login is a key, and keeps no part of the key", async () => {
+    codexAnswers(null, "", "API key configured - sk-proj-***abcd\nAuthentication is checked when you send a request.\n");
+    const answer = await checkCodexReadiness({ env: {} });
+    expect(answer).toEqual({ ready: true, credential: "api-key" });
+    expect(JSON.stringify(answer)).not.toContain("sk-");
+  });
+
+  it("reads the kind from Codex's status line alone, not from a warning that mentions an API key", async () => {
+    codexAnswers(null, "", "WARNING: OPENAI_API_KEY is set but the API key is ignored here\nLogged in using ChatGPT\n");
+    expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true, credential: "login" });
+  });
+
+  it("names no credential when Codex is signed in some way it doesn't call a key or ChatGPT", async () => {
+    codexAnswers(null, "", "Logged in using workload identity\n");
     expect(await checkCodexReadiness({ env: {} })).toEqual({ ready: true });
   });
 

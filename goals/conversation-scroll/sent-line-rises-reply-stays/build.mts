@@ -9,14 +9,11 @@
  * were installed into (`goals/lib/registry-host.mts`), which has no Vite config
  * of its own: it builds the way a Vite app on the registry does, with React,
  * Tailwind and the `@/` alias. The build is the app's own Vite config (or that
- * one) plus one plugin that:
- *
- * - swaps each `src/lib/<name>.ts(x)` that has a `src/goal/shift-manager/fakes/<name>.ts`
- *   for it, except where the fake itself imports the real module;
- * - under a control, serves `useJumpToLatest` patched (see `run.mts` → CONTROLS).
+ * one) plus one plugin that, under a
+ * control, serves `useJumpToLatest` patched (see `run.mts` → CONTROLS).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -48,11 +45,11 @@ function patchedHook(): string | undefined {
     if (!source.includes(from)) throw new Error(`no-reserve: the hook has no "${from}"`);
     return source.replace(from, "return;");
   }
-  if (control === "key-reset") {
+  if (control === "no-follow") {
     const source = readFileSync(HOOK, "utf8");
-    const from = "if (was == null && sentHere.current) return;";
-    if (!source.includes(from)) throw new Error(`key-reset: the hook has no "${from}"`);
-    return source.replace(from, "");
+    const from = "const follow = options.follow ?? false;";
+    if (!source.includes(from)) throw new Error(`no-follow: the hook has no "${from}"`);
+    return source.replace(from, "const follow = false;");
   }
   if (control === "mount-history") {
     const source = readFileSync(HOOK, "utf8");
@@ -65,16 +62,6 @@ function patchedHook(): string | undefined {
 }
 
 const hook = patchedHook();
-const fakes = join(root, "src", "goal", "shift-manager", "fakes");
-const swaps = new Map<string, string>();
-if (existsSync(fakes)) {
-  for (const name of readdirSync(fakes)) {
-    const stem = name.replace(/\.tsx?$/, "");
-    const real = [".ts", ".tsx"].map((ext) => join(root, "src", "lib", stem + ext)).find((path) => existsSync(path));
-    if (real === undefined) throw new Error(`fake ${name} has no src/lib/${stem}.ts(x) to stand in for`);
-    swaps.set(real, join(fakes, name));
-  }
-}
 let served = false;
 
 const load = async (name: string) => (await import(pathToFileURL(createRequire(join(root, "package.json")).resolve(name)).href)) as Record<string, any>;
@@ -90,14 +77,8 @@ await vite.build({
   plugins: [
     ...hostPlugins,
     {
-      name: "goal-swaps",
+      name: "goal-control",
       enforce: "pre",
-      async resolveId(this: { resolve: (s: string, i: string, o: object) => Promise<{ id: string } | null> }, source: string, importer: string | undefined, options: object) {
-        if (importer === undefined || swaps.size === 0) return null;
-        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-        const swap = resolved === null ? undefined : swaps.get(resolved.id);
-        return swap !== undefined && importer !== swap ? swap : null;
-      },
       load(id: string) {
         if (hook === undefined || id !== HOOK) return null;
         served = true;

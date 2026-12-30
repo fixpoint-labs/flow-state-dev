@@ -2,9 +2,9 @@
 /**
  * What ONE worker's own file narrows the discovery door to.
  *
- * The same contract `worker-capabilities.ts` establishes for `capabilities:`,
+ * The same contract `worker-mixins.ts` establishes for `mixins:`,
  * applied to a second surface — with the arrow reversed, because the two keys
- * answer opposite questions. `capabilities:` names presets a worker wants ON, so
+ * answer opposite questions. `mixins:` names presets a worker wants ON, so
  * it ADDS. `discover:` names the domains a worker wants to SEE, so it SUBTRACTS:
  * the list is what crosses, and everything else the scope carries is withheld.
  *
@@ -20,7 +20,7 @@
  * one bug away from reaching it. A narrowed registry has nothing
  * wider behind it.
  *
- * **This is not a second install door.** Which capability and resource modules
+ * **This is not a second install door.** Which mixin and resource modules
  * an app *has* is settled at author and boot time through `uses` and presets;
  * this key only picks from what an already-installed door answers for.
  */
@@ -48,7 +48,7 @@ export const WORKER_DISCOVER_KEY = "discover";
  * naming an empty list has asked to see none.
  *
  * Read defensively off an erased config bag — this runs on a block whose
- * settings shape the capability cannot see, and a flow that declares no such
+ * settings shape the mixin cannot see, and a flow that declares no such
  * setting is the common case rather than an error. The bag is the turn's
  * ({@link turnConfigOf}): the worker the turn resolved, so a worker on a flow
  * shared by many workers, such as `coordinator`, is narrowed by its own file,

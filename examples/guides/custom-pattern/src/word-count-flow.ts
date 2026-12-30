@@ -53,7 +53,6 @@ const wordCountBlock = planMapReduce<{ total: number }>({
 
 export const wordCountFlow = defineFlow({
   kind: "word-count",
-  requireUser: true,
   actions: {
     count: { block: wordCountBlock },
   },

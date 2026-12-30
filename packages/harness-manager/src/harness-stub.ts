@@ -1,32 +1,34 @@
 /**
  * A scripted harness for the slot: no model, no network, no vendor SDK.
  *
- * It records the two things a check grades — the prompt it was handed and the
- * directory it was told to work in — optionally does some real work in that
- * directory, and returns a handle that parses against core's neutral contract.
- * A host's model-free checks put it where a coding agent would go, so a
- * change that hard-codes a harness inside a coding flow breaks the check, not
- * just a test.
+ * It records the prompt and the directory it was handed, optionally does real
+ * work there, and returns a handle that parses against core's neutral
+ * contract. A host's model-free checks put it where a coding agent would go.
  *
  * Its slot takes the manager's {@link HarnessFeeds}, plus an optional
- * `mcpTools` feed a host relays MCP servers through. The stub takes no relayed
- * tools: handed one, it says in the run's session which servers it runs
- * without. Given `toolCalls`, it makes them as a coding run does, asking
- * through `onToolApproval` when the manager hands it (`approveTools`).
+ * `mcpTools` feed; handed relayed tools, it says in the run's session which
+ * servers it runs without. Given `toolCalls`, it asks through
+ * `onToolApproval` when the manager hands it. It lists every level in
+ * `enforcesAccess`, and a `read-only` run does nothing in its checkout. It
+ * fences nothing itself: under `contained` its `duringRun` is the check's.
  */
 
 import { handler } from "@flow-state-dev/core";
+import { sleep } from "@flow-state-dev/core/helpers";
 import {
+  HARNESS_ACCESS_LEVELS,
   harnessRunHandleSchema,
   harnessRunInputSchema,
   reportHarnessEvent,
   reportHarnessSpend,
 } from "@flow-state-dev/core/harness";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import type { MixinRef } from "@flow-state-dev/core";
 import type {
+  HarnessAccess,
   HarnessBlock,
   HarnessCallbackContext,
   HarnessFeeds,
+  HarnessModel,
   HarnessRunOutcome,
   HarnessRunStatus,
 } from "@flow-state-dev/core/harness";
@@ -45,6 +47,10 @@ export interface StubRun {
    * stub makes; optional so a host's own `StubRun` (a fixture) needs none.
    */
   session?: string;
+  /** What the runner's `access` feed answered, or `undefined` when it handed none. */
+  access?: HarnessAccess;
+  /** What the runner's `model` feed answered, or `undefined` when it handed none or it named none. */
+  model?: HarnessModel;
 }
 
 /**
@@ -76,12 +82,8 @@ export interface StubToolCallRecord {
 
 export interface HarnessStubOptions {
   /**
-   * What the run "did" in its checkout, if anything.
-   *
-   * A check's point is often that the directory is real: the honest way to
-   * show a run was given its own checkout is to have it write there and then
-   * read the result out of git. Absent means a run that produced nothing —
-   * which is what a check's red half needs.
+   * What the run "did" in its checkout, if anything: a check writes there and
+   * reads the result out of git. Absent is a run that produced nothing.
    */
   duringRun?: (run: StubRun) => void | Promise<void>;
   /**
@@ -90,11 +92,8 @@ export interface HarnessStubOptions {
    */
   status?: HarnessRunStatus;
   /**
-   * The handle's `outcome` word.
-   *
-   * Note what this does **not** do on its own: the manager reads `status` for
-   * success and then asks the mode's done check, so the outcome word is
-   * recorded rather than decisive.
+   * The handle's `outcome` word. Recorded rather than decisive: the manager
+   * reads `status` and then the mode's done check.
    */
   outcome?: HarnessRunOutcome | null;
   /**
@@ -122,11 +121,11 @@ export interface HarnessStubOptions {
    */
   stepEveryMs?: number;
   /**
-   * The capabilities `mcpTools.named` reads through, held only when the slot
-   * is handed `mcpTools`: workforce's `projectWorkspaceCapability`, for its
-   * `projectMcpTools`.
+   * The mixins `mcpTools.named` reads through, held only when the slot
+   * is handed `mcpTools`: `projectWorkspaceMixin(lookup)` from
+   * `@flow-state-dev/projects`, for its `projectMcpTools`.
    */
-  mcpUses?: readonly CapabilityRef[];
+  mcpUses?: readonly MixinRef[];
   /**
    * Tool calls the run makes after its `steps` and before `duringRun` (see
    * {@link StubToolCall}). Given, the stub declares `stopsOnAbort`: a held
@@ -139,6 +138,13 @@ export interface HarnessStubOptions {
    * Absent, the run reports nothing.
    */
   spend?: { inputTokens: number; outputTokens: number; costUsd: number | null };
+  /**
+   * The levels the stub lists in `enforcesAccess`. Default all three. A run
+   * fed `read-only`, listed, makes none of its `toolCalls` and skips
+   * `duringRun`, so it changes nothing in its checkout. A list without a
+   * level is a harness that can't hold it: a host runs no stub under it.
+   */
+  enforcesAccess?: readonly HarnessAccess[];
 }
 
 /** The part of a host's MCP relay the stub asks: which servers a run's project names. */
@@ -147,21 +153,8 @@ export interface HarnessStubMcpTools {
 }
 
 /** Wait `ms`, or reject as soon as `signal` aborts. */
-function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason ?? new Error("aborted"));
-    };
-    // Removed when the timer wins, so a paced run leaves no listener per step.
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
+  sleep(ms, signal, { onAbort: (reason) => reason ?? new Error("aborted") });
 
 /** The slot, plus the log of what each run was handed. */
 export interface HarnessStub {
@@ -182,6 +175,7 @@ export interface HarnessStub {
 export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
   const runs: StubRun[] = [];
   const toolCalls: StubToolCallRecord[] = [];
+  const enforcesAccess: readonly HarnessAccess[] = options.enforcesAccess ?? HARNESS_ACCESS_LEVELS;
   let sessions = 0;
   // Where each coding session is in the script, by session id: a held call is
   // made again by the run that resumes that session; a cold run starts over.
@@ -191,7 +185,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
   return {
     runs,
     toolCalls,
-    slot: ({ cwd, resume, onSession, mcpTools, onToolApproval, onEvent }) => {
+    slot: ({ cwd, resume, onSession, mcpTools, onToolApproval, onEvent, access, model }) => {
       const block = handler({
         name: "harness-stub",
         inputSchema: harnessRunInputSchema,
@@ -201,20 +195,23 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
         execute: async (input, ctx) => {
           sessions += 1;
           const session = `sess_stub_${sessions}`;
+          const runAccess = await access?.(ctx);
+          const runModel = await model?.(ctx);
           const run: StubRun = {
             prompt: input.prompt,
             cwd: await cwd(ctx),
             resume: await resume(ctx),
             session,
+            ...(runAccess !== undefined ? { access: runAccess } : {}),
+            ...(runModel !== undefined ? { model: runModel } : {}),
           };
+          // A read-only run changes nothing: no scripted call, no work in the checkout.
+          const readOnly = runAccess === "read-only" && enforcesAccess.includes("read-only");
           runs.push(run);
           try {
 
-            // A conforming harness names its session the moment it has one, so
-            // the manager can resume it after a kill. The stub does the same
-            // rather than skipping it: `onSession` is the write side of the
-            // resume feed, and a stub that never called it would leave that half
-            // of the contract unexercised in the one check that runs model-free.
+            // Named at once, as a conforming harness does, so the resume feed's
+            // write side is exercised model-free.
             await onSession(session, ctx);
 
             // The scripted run takes no relayed tools: a project that names MCP
@@ -239,7 +236,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
             // Told the call it stopped on was not allowed, the run goes on without it, as a model does.
             if (progress.heldLast && input.prompt.includes(TOOL_NOT_ALLOWED)) progress.nextCall += 1;
             progress.heldLast = false;
-            for (; progress.nextCall < (options.toolCalls ?? []).length; progress.nextCall += 1) {
+            for (; !readOnly && progress.nextCall < (options.toolCalls ?? []).length; progress.nextCall += 1) {
               const call = options.toolCalls![progress.nextCall]!;
               const record = (decision: StubToolCallRecord["decision"]) =>
                 toolCalls.push({ run: runs.length - 1, toolName: call.toolName, input: call.input, decision, at: Date.now() });
@@ -258,7 +255,7 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
                 await pause(2 ** 31 - 1, ctx.signal);
               }
             }
-            await options.duringRun?.(run);
+            if (!readOnly) await options.duringRun?.(run);
 
             return {
               source: "harness-manager/stub",
@@ -284,8 +281,12 @@ export function harnessStub(options: HarnessStubOptions = {}): HarnessStub {
           }
         },
       });
-      // A held call waits for the stop, and the run ends with it: the stop waits for nothing more.
-      return options.toolCalls === undefined ? block : Object.assign(block, { stopsOnAbort: true });
+      return Object.assign(
+        block,
+        // A held call waits for the stop, and the run ends with it: the stop waits for nothing more.
+        options.toolCalls === undefined ? {} : { stopsOnAbort: true },
+        enforcesAccess.length === 0 ? {} : { enforcesAccess },
+      );
     },
   };
 }

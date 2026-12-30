@@ -1,4 +1,3 @@
-// FIX-2623.
 /**
  * What a board's task list answers, in one place: the `listTasks` tool and
  * action build their output from it, and the board's task-list view
@@ -10,12 +9,13 @@ import { taskHoldSchema, taskSchema, taskSpendViewSchema } from "../tasks";
 
 /** A task's waiting state, as `getTask` and `listTasks` both answer it. */
 export const waitingShape = {
-  keptOpenBy: z.enum(["suspended", "filed", "steer"]).optional(),
-  /** What the task waits on now, oldest first; absent when nothing does. Answer a question with `updateTask({ id, answers, message })`. */
+  /**
+   * What the task waits on now, oldest first; absent when nothing does. A `waiting` task always
+   * has one. Answer a question with `updateTask({ id, answers, message })`.
+   */
   holds: z.array(taskHoldSchema).optional(),
 };
 
-// FIX-2623.
 /**
  * One task as `listTasks` lists it: its status note, never its output. The
  * board's task-list view answers a list of these, keyed by `id`.
@@ -31,11 +31,10 @@ export const listedTaskSchema = z.object({
   /** Its worker's last one-line progress note, when it reported one. */
   statusNote: z.string().optional(),
   /** The task whose request filed it, when a task did. */
-  filedByTask: z.string().optional(),
+  parent: z.string().optional(),
   // The run working the task, or the one that last worked it: a
-  // reader opens it from here (FIX-1668). Absent until a run starts.
+  // reader opens it from here. Absent until a run starts.
   run: taskSchema.shape.run,
-  // FIX-2288.
   /**
    * What the task's runs spent: the harness and model
    * running it and its tokens, `null` when it never ran in a request
@@ -66,18 +65,17 @@ export const listedTaskSchema = z.object({
    * board's action only, like `spend`.
    */
   leaseUntil: z.number().optional(),
-  // FIX-2776.
   /** A failed row's error, the rows it waits on, and its brief's files. On the board's action only, like `spend`. */
   error: taskSchema.shape.error,
   deps: taskSchema.shape.deps,
   attachments: taskSchema.shape.attachments,
   ...waitingShape,
-  // FIX-2086.
   /** The latest completed follow-up in its chain, by id; read its output with getTask. */
   current: z.object({ id: z.string() }).optional(),
 });
 /** What `listTasks` answers: the rows, or the board's refusal. */
 export const listTasksOutputSchema = z.union([
-  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema) }),
+  // `next`: the cursor for older finished tasks, while more may remain.
+  z.object({ ok: z.literal(true), tasks: z.array(listedTaskSchema), next: z.string().optional() }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

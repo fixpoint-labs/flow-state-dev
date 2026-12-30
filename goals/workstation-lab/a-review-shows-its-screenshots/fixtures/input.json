@@ -1,0 +1,9 @@
+{
+  "filer": { "id": "teammates.chief-of-staff", "name": "Chief of Staff" },
+  "coder": "teammates.cursor",
+  "task": {
+    "title": "Mark the page done",
+    "goal": "Write SCRIPTED-RUN.md in the checkout, which marks the page done, and commit it."
+  },
+  "colours": { "before": [221, 0, 0], "after": [0, 170, 0] }
+}

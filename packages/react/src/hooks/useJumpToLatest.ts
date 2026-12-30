@@ -17,7 +17,10 @@
  *   landing, a line from someone else: none of it scrolls the feed, even while
  *   the reader is at the end. `atEnd` turns `false` instead, so the app can
  *   show a jump-to-latest button that calls {@link JumpToLatest.jump}. Both
- *   look at content only: the kept space is not "more below".
+ *   look at content only: the kept space is not "more below". An app that wants
+ *   the view to keep up instead passes `follow`: while the reader is at the end
+ *   the feed stays there as content grows, and a reader who has scrolled up, or
+ *   has just opened something in the feed, is left where they are.
  * - **Any scroll by the person is theirs**, in any direction: wheel, touch,
  *   scroll keys, or a press on the scrollbar. A move the hook makes itself is
  *   not.
@@ -31,7 +34,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 const AT_END_SLACK = 32;
 
 /** The gap, in pixels, a risen line keeps between its top and the feed's top edge. */
-const GAP_ABOVE_LINE = 16;
+const DEFAULT_GAP_ABOVE_LINE = 16;
 
 /** The attribute {@link JumpToLatest.mine} puts on the person's lines. */
 const MINE = "data-sent-line";
@@ -56,6 +59,19 @@ export type JumpToLatestOptions = {
    * rises, or keeps its rise.
    */
   resetKey?: string | null;
+  /**
+   * How far below the feed's top edge a risen user line rests, in pixels.
+   * Larger when a header floats over the feed, such as Workstation's
+   * conversation notch.
+   */
+  gapAboveLine?: number;
+  /**
+   * Keep a reader who is at the end there as new content arrives. Off by
+   * default: new content stays below, behind the jump-to-latest button. A line
+   * the person sends still rises first; the view follows once the reply under
+   * it reaches the bottom edge.
+   */
+  follow?: boolean;
 };
 
 /** What {@link JumpToLatest.mine} returns: spread it on the element that is the person's line. */
@@ -82,6 +98,8 @@ export type JumpToLatest = {
    * `<div {...feed.mine(line.id)}>`.
    */
   mine: (key: string) => SentLineMark;
+  /** Bring the line marked `key` near the top, smoothly, as the reader's own scroll: nothing follows until they are back at the end. */
+  show: (key: string) => void;
 };
 
 /** Move `el` to `top`. `scrollTo` where there is one, so `behavior` holds over a CSS `scroll-behavior`. */
@@ -93,7 +111,7 @@ function scrollToTop(el: HTMLElement, top: number, behavior: "instant" | "smooth
 const mine = (key: string): SentLineMark => ({ [MINE]: key });
 
 /** What the scrolling element's hook does, for the calls that come from outside its effect. */
-type Feed = { claim: () => void; jump: () => void; reset: (toEnd: boolean) => void };
+type Feed = { claim: () => void; jump: () => void; show: (key: string) => void; reset: (toEnd: boolean) => void };
 
 /**
  * Keep the scrolling element `ref` is attached to where the reader put it,
@@ -103,6 +121,8 @@ type Feed = { claim: () => void; jump: () => void; reset: (toEnd: boolean) => vo
 export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest {
   const [node, setNode] = useState<HTMLElement | null>(null);
   const startAtEnd = options.startAtEnd ?? true;
+  const gapAboveLine = options.gapAboveLine ?? DEFAULT_GAP_ABOVE_LINE;
+  const follow = options.follow ?? false;
   const [atEnd, setAtEnd] = useState(true);
   // Until the feed first has something to scroll, and for the frame after, it is still opening:
   // what it reads lands at the end instantly. Only a feed that opens at the end opens.
@@ -134,6 +154,10 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     // Where the view last was, and whether the person has scrolled since their line rose.
     let lastTop = node.scrollTop;
     let held = false;
+    // For `follow`: whether the reader is at the end, so new content keeps them there, and the frame that ends
+    // the wait after a press in the feed, whose own growth (a fold opening) is not new content.
+    let pinned = startAtEnd;
+    let pressed: number | undefined;
 
     const marked = () => Array.from(node.querySelectorAll<HTMLElement>(`[${MINE}]`));
     const showAll = () => {
@@ -153,6 +177,22 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       return Math.min(height, end + below);
     };
     const near = () => contentHeight() - node.scrollTop - node.clientHeight <= AT_END_SLACK;
+
+    /**
+     * Read what a scroll says of whether the reader is at the end. Up means away, however little, unless content
+     * that shrank left the view at the very end; only a move down to the end comes back to it.
+     */
+    const readPinned = () => {
+      const top = node.scrollTop;
+      if (top < lastTop - 0.5) pinned &&= node.scrollHeight - top - node.clientHeight <= 1;
+      else if (top > lastTop + 0.5) pinned ||= near();
+    };
+    /** Keep a reader at the end there: down to where the content now ends, never up. */
+    const keepUp = () => {
+      if (!follow || !pinned || pressed !== undefined || gliding !== undefined || waiting.current) return;
+      const end = contentHeight() - node.clientHeight;
+      if (end > node.scrollTop + 0.5) scrollToTop(node, end, "instant");
+    };
 
     /** End the opening a frame after the feed overflows; a feed emptied before then, such as one switching conversations, keeps opening. */
     const closeOpening = () => {
@@ -184,7 +224,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       if (anchor === undefined) return;
       const line = marked().find((el) => el.getAttribute(MINE) === anchor);
       if (line === undefined) return;
-      const needed = Math.max(0, topOf(line) - GAP_ABOVE_LINE + node.clientHeight - contentHeight());
+      const needed = Math.max(0, topOf(line) - gapAboveLine + node.clientHeight - contentHeight());
       if (Math.abs(needed - space) < 0.5) return;
       if (padding === undefined) {
         padding = { inline: node.style.paddingBottom, px: Number.parseFloat(getComputedStyle(node).paddingBottom) || 0 };
@@ -215,10 +255,11 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       opening.current = false;
       waiting.current = false;
       held = false;
+      pinned = true;
       anchor = line.getAttribute(MINE)!;
       showAll();
       fitSpace();
-      glide(topOf(line) - GAP_ABOVE_LINE, "smooth");
+      glide(topOf(line) - gapAboveLine, "smooth");
       setAtEnd(near());
     };
 
@@ -235,6 +276,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
         showAll();
         scrollToTop(node, node.scrollHeight, "instant");
         lastTop = node.scrollTop;
+        pinned = true;
         closeOpening();
         setAtEnd(true);
         return;
@@ -244,8 +286,11 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       // where the view is, and the browser moves the view to it before the space grows back. Until the
       // person scrolls, the view goes back where it was, before anyone sees a frame of it.
       const was = lastTop;
+      // A scroll up whose event has not come yet still counts.
+      if (held && gliding === undefined) readPinned();
       fitSpace();
       if (anchor !== undefined && !held && gliding === undefined && node.scrollTop < was - 0.5) scrollToTop(node, was, "instant");
+      keepUp();
       lastTop = node.scrollTop;
       if (gliding === undefined) setAtEnd(near());
     };
@@ -255,16 +300,24 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     if (!waiting.current) showAll();
     onChange();
 
+    /** The hook's own move is over: catch up with what arrived on the way. */
+    const arrive = () => {
+      gliding = undefined;
+      pinned ||= near();
+      keepUp();
+      lastTop = node.scrollTop;
+    };
     const onScroll = () => {
+      if (gliding === undefined) readPinned();
       lastTop = node.scrollTop;
       if (gliding !== undefined) {
         if (Math.abs(node.scrollTop - gliding) > 1) return;
-        gliding = undefined;
+        arrive();
       }
       setAtEnd(near());
     };
     const onScrollEnd = () => {
-      gliding = undefined;
+      if (gliding !== undefined) arrive();
       setAtEnd(near());
     };
     // The person scrolls: what the hook was about to do, or doing, stops for this response.
@@ -272,6 +325,24 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       waiting.current = false;
       gliding = undefined;
       held = true;
+    };
+    // The wheel turned up is away from the end at once: a browser that eases its scrolling moves only frames later.
+    const onWheel = (event: WheelEvent) => {
+      theirs();
+      if (event.deltaY < 0 && node.scrollTop > 0) pinned = false;
+    };
+    // What a press in the feed opens grows under the reader's eyes: it is not new content to follow. Read again two
+    // frames on, so something opened past the bottom edge leaves the view on it.
+    const onPress = () => {
+      if (!follow) return;
+      if (pressed !== undefined) cancelAnimationFrame(pressed);
+      pressed = requestAnimationFrame(() => {
+        pressed = requestAnimationFrame(() => {
+          pressed = undefined;
+          if (gliding === undefined) pinned &&= near();
+          setAtEnd(near());
+        });
+      });
     };
     // Not a key typed into a text field the feed holds, such as a composer that scrolls with it.
     const onKey = (event: KeyboardEvent) => {
@@ -285,7 +356,8 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     };
     node.addEventListener("scroll", onScroll, { passive: true });
     node.addEventListener("scrollend", onScrollEnd, { passive: true });
-    node.addEventListener("wheel", theirs, { passive: true });
+    node.addEventListener("wheel", onWheel, { passive: true });
+    node.addEventListener("click", onPress);
     node.addEventListener("touchstart", theirs, { passive: true });
     node.addEventListener("keydown", onKey);
     node.addEventListener("pointerdown", onPointer);
@@ -310,12 +382,22 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       jump: () => {
         waiting.current = false;
         held = true;
+        pinned = true;
         setAtEnd(true);
         glide(contentHeight() - node.clientHeight, "smooth");
+      },
+      show: (key) => {
+        const line = marked().find((el) => el.getAttribute(MINE) === key);
+        if (line === undefined) return;
+        opening.current = false;
+        theirs();
+        pinned = false;
+        glide(topOf(line) - gapAboveLine, "smooth");
       },
       reset: (toEnd) => {
         gliding = undefined;
         dropSpace();
+        pinned = toEnd;
         if (toEnd) scrollToTop(node, node.scrollHeight, "instant");
         else setAtEnd(near());
       },
@@ -325,17 +407,19 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       if (frame.current !== undefined) cancelAnimationFrame(frame.current);
       frame.current = undefined;
       if (settling !== undefined) cancelAnimationFrame(settling);
+      if (pressed !== undefined) cancelAnimationFrame(pressed);
       dropSpace();
       node.removeEventListener("scroll", onScroll);
       node.removeEventListener("scrollend", onScrollEnd);
-      node.removeEventListener("wheel", theirs);
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("click", onPress);
       node.removeEventListener("touchstart", theirs);
       node.removeEventListener("keydown", onKey);
       node.removeEventListener("pointerdown", onPointer);
       mutations.disconnect();
       sizes?.disconnect();
     };
-  }, [node]);
+  }, [node, gapAboveLine, follow, startAtEnd]);
 
   // A different thing shown opens at the end again; the same thing in a new element leaves the reader be.
   const shownKey = useRef(options.resetKey);
@@ -370,5 +454,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     feed.current?.claim();
   }, []);
 
-  return { ref: setNode, atEnd, jump, sent, mine };
+  const show = useCallback((key: string) => feed.current?.show(key), []);
+
+  return { ref: setNode, atEnd, jump, sent, mine, show };
 }

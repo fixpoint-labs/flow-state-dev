@@ -10,7 +10,6 @@
  */
 import { describe, expect, it } from "vitest";
 import type { OutputItem, RequestStreamEvent } from "@flow-state-dev/core/items";
-import { StoreSubscriptionError } from "../../errors/store-subscription-error";
 import type { RequestRecord, RequestStore } from "../types";
 
 const DEFAULT_POLL_INTERVAL_MS = 100;
@@ -84,7 +83,7 @@ export function makeRequestCompletedEvent(
 }
 
 /** Build a `request.suspended` event (a stream terminal unless followed through). */
-export function makeRequestSuspendedEvent(
+function makeRequestSuspendedEvent(
   requestId: string,
   sequenceNumber: number
 ): RequestStreamEvent {
@@ -1241,7 +1240,7 @@ export function createRequestStoreConformanceTests(
       });
 
       // A record written before incarnations were stamped answers to the one
-      // derived from its `createdAt` (BP-030).
+      // derived from its `createdAt`.
       it("fences a record with no stored incarnation on legacy_<createdAt>", async () => {
         await withStore(async (store) => {
           const requestId = "req_cond_incarnation_legacy";
@@ -1413,10 +1412,6 @@ export function createRequestStoreConformanceTests(
       });
     });
   });
-
-  // Reference for downstream tests that want to assert overflow behavior
-  // directly on the BoundedQueue rather than through the iterator.
-  void StoreSubscriptionError;
 }
 
 /** Build a minimal `message` `OutputItem` for the persistence conformance cases. */

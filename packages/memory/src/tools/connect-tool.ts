@@ -6,7 +6,7 @@
  * tool walks the semantic resource's typed-edge graph (relations tier). The
  * agent installs it on a generator via `tools: [mem.tool.connect()]` like any
  * other framework tool. It is only installed when the relations tier is enabled
- * (see the `connect` preset in the composed memory capability).
+ * (see the `connect` preset in the composed memory mixin).
  *
  * Two modes, selected by whether the agent supplies `to`:
  *   - `from` + `to` → `shortestPath`: the chain of edges connecting the two
@@ -26,6 +26,10 @@ import type { Edge } from '@flow-state-dev/core/graph'
 import { edgeToMemoryItem } from './types'
 import type { RecallResultItem, RecallToolResult } from './types'
 import { canonicalizeSubject, edgesOf } from '../internal/helpers'
+import { errorText } from "@flow-state-dev/core/helpers";
+
+/** Default traversal depth when the agent omits `depth`. */
+export const DEFAULT_CONNECT_DEPTH = 2
 
 /** Zod schema for the connect tool's input parameters. */
 export const connectToolInputSchema = z.object({
@@ -41,18 +45,15 @@ export const connectToolInputSchema = z.object({
     .int()
     .min(1)
     .max(6)
-    .optional()
-    .describe('Max hops (default 2).'),
+    .default(DEFAULT_CONNECT_DEPTH)
+    .describe(`Max hops (default ${DEFAULT_CONNECT_DEPTH}).`),
 })
 
 /** Inferred input shape from `connectToolInputSchema`. */
-export type ConnectToolInput = z.infer<typeof connectToolInputSchema>
+export type ConnectToolInput = z.input<typeof connectToolInputSchema>
 
 /** Strategy identifier surfaced on the connect tool's result envelope. */
 export const CONNECT_STRATEGY = 'graph'
-
-/** Default traversal depth when the agent omits `depth`. */
-export const DEFAULT_CONNECT_DEPTH = 2
 
 /**
  * Description shown to the LLM when the connect tool is installed. Exported so
@@ -111,7 +112,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
     name: 'memory/connect',
     description: connectToolDescription,
     inputSchema: connectToolInputSchema,
-    execute: async (input: ConnectToolInput, ctx): Promise<RecallToolResult> => {
+    execute: async (input, ctx): Promise<RecallToolResult> => {
       // Echo a sensible query string on every envelope (success or error).
       const query = input.to ? `${input.from} -> ${input.to}` : input.from
 
@@ -127,7 +128,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
         }
 
         const from = canonicalizeSubject(input.from)
-        const depth = input.depth ?? DEFAULT_CONNECT_DEPTH
+        const { depth } = input
 
         if (input.to) {
           const to = canonicalizeSubject(input.to)
@@ -141,7 +142,7 @@ export function createConnectTool(opts: CreateConnectToolOptions = {}) {
       } catch (err) {
         // All failures are non-fatal — the agent sees a recoverable envelope.
         return {
-          error: err instanceof Error ? err.message : String(err),
+          error: errorText(err),
           query,
           strategy: strategyName,
         }

@@ -11,6 +11,7 @@
 
 import OpenAI from "openai";
 import { VoiceError } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
  * Maps any thrown value from an OpenAI SDK call to a `VoiceError`. Already
@@ -101,7 +102,7 @@ export function translateError(err: unknown): VoiceError {
   return new VoiceError({
     kind: "unknown",
     provider: "openai",
-    message: err instanceof Error ? err.message : String(err),
+    message: errorText(err),
     cause: err,
   });
 }
@@ -113,24 +114,11 @@ export function translateError(err: unknown): VoiceError {
  * before falling back to `invalid_input`.
  */
 function looksLikeFormatError(err: InstanceType<typeof OpenAI.APIError>): boolean {
-  const anyErr = err as unknown as {
-    code?: unknown;
-    param?: unknown;
-    message?: unknown;
-    error?: { type?: unknown; code?: unknown; param?: unknown };
-  };
-
-  if (anyErr.code === "unsupported_format") return true;
-  if (anyErr.code === "invalid_value" && anyErr.param === "response_format") return true;
-  if (anyErr.param === "response_format") return true;
-  if (
-    anyErr.param === "file" &&
-    typeof anyErr.message === "string" &&
-    anyErr.message.toLowerCase().includes("format")
-  ) {
-    return true;
-  }
-  const inner = anyErr.error;
+  if (err.code === "unsupported_format") return true;
+  if (err.param === "response_format") return true;
+  if (err.param === "file" && err.message.toLowerCase().includes("format")) return true;
+  // The SDK types the response body as a bare `Object`.
+  const inner = err.error as { type?: unknown; code?: unknown; param?: unknown } | undefined;
   if (
     inner !== undefined &&
     inner.type === "invalid_request_error" &&

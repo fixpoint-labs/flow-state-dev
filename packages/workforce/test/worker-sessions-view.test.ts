@@ -3,9 +3,9 @@
  * client's `listWorkerSessions` onto the roster flow's view) and the session
  * turns view. Real engine; the caller is a verified user. Reads the view and
  * where a request ran, never a stored key, and seeds nothing by hand.
- * Project-coordinator sessions are in `project-coordinator.test.ts`, the host that names one.
  */
 import { describe, expect, it, vi } from "vitest";
+import { pairBoardId } from "../src/messages/message-board";
 import { mockGenerator, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
@@ -34,7 +34,7 @@ function tellsOtto(): MockGeneratorScriptEntry[] {
         sent = true;
         return true;
       },
-      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "sendMessage", args: { to: "otto", text: "Hello otto." } }] }
+      then: { toolCalls: [{ toolCallId: "tell-otto", toolName: "tell", args: { to: "otto", text: "Hello otto." } }] }
     },
     fallback
   ];
@@ -152,7 +152,8 @@ describe("a user's conversations with one worker", () => {
     }
   }, 60_000);
 
-  it("message-in-default · a message another worker addresses to the worker starts in the default, though the others were used since", async () => {
+  // FIX-3318: by name, a message goes on the pair's message board, in the worker's own session there.
+  it("message-on-board · a message another worker addresses to the worker lands in its session on their board, which the list leaves out", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: tellsOtto() }) });
     try {
       const alice = h.client("alice");
@@ -167,9 +168,11 @@ describe("a user's conversations with one worker", () => {
       const received = (await (await h.state.getRuntime()).stores.request.list({})).filter(
         (request) => request.actionName === MESSAGE_RECEIVED_ENTRY
       );
-      expect(received.map((request) => request.sessionId)).toEqual([main.id]);
-      const [top] = await h.workerSessions("alice", "otto");
-      expect([top?.id, top?.isDefault]).toEqual([main.id, true]);
+      const onBoard = (await alice.findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-a") }))!;
+      expect(received.map((request) => request.sessionId)).toEqual([onBoard.id]);
+      const listed = await h.workerSessions("alice", "otto");
+      expect([listed[0]?.id, listed[0]?.isDefault]).toEqual([main.id, true]);
+      expect(listed.map((entry) => entry.id), "the board session is not one of the user's conversations").not.toContain(onBoard.id);
     } finally {
       await h.dispose();
     }
@@ -184,42 +187,78 @@ describe("a user's conversations with one worker", () => {
     }
   });
 
-  it("waiting · names each failed task of a session's board by id and attempt, and none of a running one", async () => {
+  it("closed · a session the user closed stays listed, marked closed, after its words and until they write in it again", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
     try {
-      // A coordinator conversation: its board files to its delegate.
-      const lead = await h.conversation("alice", "lead");
-      // A held task waits on nothing of the user's; a failed one does.
-      const held = await h.act("alice", lead, "createTask_tasks", { goal: "Later", assignee: "eng.tasker", held: true });
-      expect(held.error, messageOf(held.error)).toBeUndefined();
-      expect((await h.workerSessions("alice", "lead")).map((entry) => [entry.id, entry.waiting])).toEqual([[lead, []]]);
-      const heldId = (held.output as { taskId: string }).taskId;
-      const [stored] = (await h.rows("alice")).filter((task) => task.id === heldId);
-      expect(stored, "the task is on the session's board").toBeDefined();
-      const { partition: _partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "errored", attempts: 2 } as never);
-      const [listed] = await h.workerSessions("alice", "lead");
-      expect(listed?.waiting).toEqual([{ taskId: heldId, attempt: 2 }]);
+      const alice = h.client("alice");
+      const main = await alice.ensureWorkerSession({ worker: "otto" });
+      const { id } = await alice.startSession("otto");
+      await alice.send(id, "Hi.");
+      await h.settled();
+      const marks = async () => Object.fromEntries((await h.workerSessions("alice", "otto")).map((entry) => [entry.id, entry.closed]));
+      expect(await marks()).toEqual({ [main.id]: false, [id]: false });
+      await alice.closeSession(id);
+      expect(await marks()).toEqual({ [main.id]: false, [id]: true });
+      expect(await h.messages(id), "its words are still there").not.toHaveLength(0);
+      await alice.send(id, "One more thing.");
+      await h.settled();
+      expect(await marks()).toEqual({ [main.id]: false, [id]: false });
     } finally {
       await h.dispose();
     }
   });
-});
 
-describe("an empty board read for a named conversation", () => {
-  it("empty-board · is heard on the conversation's board notices, so a first task filed reaches the list", async () => {
+  it("closed-title · closing and opening a session again leaves its title and an app's own metadata", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const alice = h.client("alice");
+      const { id } = await alice.startSession("otto");
+      await h.fsd("alice").sessions.updateMetadata(id, { title: "Pricing page", metadata: { colour: "blue" } });
+      await alice.closeSession(id);
+      await alice.send(id, "Hi.");
+      await h.settled();
+      expect((await h.workerSessions("alice", "otto")).map((entry) => entry.title)).toEqual(["Pricing page"]);
+      expect((await h.fsd("alice").sessions.get(id)).metadata).toMatchObject({ colour: "blue" });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("main-never-closed · the default conversation is listed open whatever its metadata says, so messages sent to it have somewhere to show", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const alice = h.client("alice");
+      const main = await alice.ensureWorkerSession({ worker: "otto" });
+      await alice.closeSession(main.id);
+      expect((await h.workerSessions("alice", "otto")).map((entry) => [entry.id, entry.closed])).toEqual([[main.id, false]]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("close-own-only · another user can't close the session", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const { id } = await h.client("alice").startSession("otto");
+      await expect(h.client("bob").closeSession(id)).rejects.toThrow();
+      expect((await h.workerSessions("alice", "otto")).map((entry) => entry.closed)).toEqual([false]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("hears · the list hears the user's sessions and each one's turns, and no board or streamed item", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
     try {
       const lead = await h.conversation("alice", "lead");
-      // A user view runs in no session: its board read names the conversation it read for.
       const answer = await h.fsd("alice").view(workerSessionsViewRef(), { worker: "lead" });
-      expect(answer.value.map((entry) => [entry.id, entry.waiting])).toEqual([[lead, []]]);
-      expect(answer.hears).toContainEqual({ topic: { scope: "session", id: lead, resource: "tasks" }, kinds: ["board"] });
-      // The list, on the user topic's `run` (beside the roster's own resource reads).
+      expect(answer.value.map((entry) => entry.id)).toEqual([lead]);
+      // A close, a title and a new session are written whole, which the user topic's `run` tells.
       expect(answer.hears.find((hearing) => hearing.topic.scope === "user" && hearing.topic.resource === undefined)?.kinds).toContain("run");
-      // Its turns are heard on its request notices; nothing hears its streamed items.
       expect(answer.hears).toContainEqual({ topic: { scope: "session", id: lead }, kinds: ["request", "state"] });
       expect(answer.hears.flatMap((hearing) => hearing.kinds)).not.toContain("items");
+      // Boards are the inbox view's: one read per listed session would cost a hundred.
+      expect(answer.hears.some((hearing) => hearing.topic.resource?.includes("/tasks/") === true)).toBe(false);
     } finally {
       await h.dispose();
     }
@@ -303,10 +342,11 @@ describe("a session's turns", () => {
       await h.post("alice", helper, "respond", { message: "Tell otto hello" }, "agent");
       await h.settled();
       const { value } = await h.fsd("alice").view(sessionTurnsViewRef(), { sessionId: main.id });
-      expect(value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([
-        [RESPOND_ACTION, "http", true],
-        [MESSAGE_RECEIVED_ENTRY, "internal", false]
-      ]);
+      expect(value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([[RESPOND_ACTION, "http", true]]);
+      // The message's turn ran in otto's session on the board it shares with helper-a (FIX-3318).
+      const onBoard = (await h.client("alice").findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-a") }))!;
+      const board = await h.fsd("alice").view(sessionTurnsViewRef(), { sessionId: onBoard.id });
+      expect(board.value.map((turn) => [turn.action, turn.source, turn.retryable])).toEqual([[MESSAGE_RECEIVED_ENTRY, "internal", false]]);
     } finally {
       await h.dispose();
     }

@@ -7,8 +7,6 @@ import {
   hasInjectedUserId,
   readSessionHint,
   writeSessionHint,
-  readLegacySingletonSessionHint,
-  clearLegacySingletonSessionHint,
   readLastAction,
   writeLastAction,
   readDebugMode,
@@ -82,14 +80,6 @@ describe("config — localStorage helpers", () => {
     it("does not let a crafted id collide with another scope", () => {
       writeSessionHint({ baseUrl: undefined, userId: "u1", flowId: "a" }, "sess-a");
       expect(readSessionHint({ baseUrl: undefined, userId: "u1|a", flowId: "" })).toBeNull();
-    });
-
-    it("reads and clears a legacy kind-keyed hint", () => {
-      localStorage.setItem("fsd.devtool.activeSession.reports", "sess-legacy");
-      expect(readLegacySingletonSessionHint("reports")).toBe("sess-legacy");
-
-      clearLegacySingletonSessionHint("reports");
-      expect(readLegacySingletonSessionHint("reports")).toBeNull();
     });
   });
 
@@ -177,7 +167,7 @@ describe("readBasePath — the sub-route a proxy serves the page under", () => {
   });
 
   it("is the prefix, without its trailing slash, when a proxy rewrote the <base>", () => {
-    base("/teammates/");
-    expect(readBasePath()).toBe("/teammates");
+    base("/workstation/");
+    expect(readBasePath()).toBe("/workstation");
   });
 });

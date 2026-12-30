@@ -8,10 +8,11 @@
  * `progress-note.spec.ts`; here a burst lands inside the first window.
  */
 import type { HarnessFeeds } from "@flow-state-dev/core/harness";
-import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
+import { acquireLock, localRepoWorkspaceHost, releaseLock, worktreeLockPath, type LockLease } from "@flow-state-dev/workspace";
+import { spawnSync } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { heard } from "./heard";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -76,7 +77,7 @@ function stubHarness(script: Script, started: () => void, reported: () => void) 
     }) as unknown as HarnessBlock;
 }
 
-function host(script: Script) {
+function host(script: Script, options: { instructions?: (run: { workspacePath: string }) => Promise<void> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-progress-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -92,7 +93,14 @@ function host(script: Script) {
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}.`, doneWhen: { check: async () => true } },
+    mode: {
+      name: PHASE,
+      instructions: async (run) => {
+        await options.instructions?.(run);
+        return `Work on ${run.issue}.`;
+      },
+      doneWhen: { check: async () => true },
+    },
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
     ownership: { pollMs: 25 },
@@ -111,9 +119,9 @@ function host(script: Script) {
     name: "progress-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["progress-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["progress-board"];
       await tasks.createTask({ id: TASK_ID, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 1 });
       return { id: TASK_ID };
     },
@@ -183,15 +191,16 @@ describe("a running coding task says how it's doing", () => {
       void h.act("drain");
       await h.activityReported;
       // `moves`: the note is on the row while the run is still working.
-      const running = await h.until((t) => t.statusNote !== undefined, "the first note");
-      expect(running).toMatchObject({ status: "in_progress", statusNote: "Edit: src/a.ts" });
+      const running = await h.until((t) => t.statusNote === "Editing src/a.ts", "the first note");
+      expect(running).toMatchObject({ status: "running", statusNote: "Editing src/a.ts" });
       // `bounded`: none of the 50 calls after it was written in this window.
       await settle();
-      expect((await h.row()).statusNote).toBe("Edit: src/a.ts");
+      expect((await h.row()).statusNote).toBe("Editing src/a.ts");
 
       finish.open();
-      // The run's ending speaks now: the note stays as the last thing it did, beside its status.
-      await h.until((t) => t.status === "completed", "the run to complete");
+      // The run ended: its note said what the run was doing, so it goes with it, and no screen shows "Checking the work…" on a finished task.
+      const done = await h.until((t) => t.status === "done", "the run to complete");
+      expect(done.statusNote).toBeUndefined();
     } finally {
       // A failed check must not leave the run waiting, or the flow state never closes.
       finish.open();
@@ -206,28 +215,85 @@ describe("a running coding task says how it's doing", () => {
       await h.act("seed");
       void h.act("drain");
       await h.stepStarted;
+      // While it held the row, it said it was preparing its worktree.
+      expect((await h.row()).statusNote).toBe("Preparing worktree…");
       // `stale`: the row is claimed again while this attempt's step still runs.
       await h.claimedAgain();
       claimed.open();
       await h.activityReported;
       await settle();
-      expect((await h.row()).statusNote).toBeUndefined();
+      // Its edit never lands on the row the next attempt holds.
+      expect((await h.row()).statusNote).toBe("Preparing worktree…");
     } finally {
       claimed.open();
       await h.dispose();
     }
   }, 60_000);
 
-  it("leaves no note when the harness reports no activity", async () => {
+  it("says only the phases it went through when the harness reports no activity", async () => {
     const h = host({ activity: [] });
     try {
       await h.act("seed");
       await h.act("drain");
-      const done = await h.until((t) => t.status === "completed", "the run to complete");
-      // `quiet`: nothing made up in its place.
+      // `quiet`: nothing made up for the run, only the manager's own phases.
+      await h.until((t) => t.statusNote === "Checking the work…", "the completion check's phase note");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
+      // Ended: the phase note goes with the run.
       expect(done.statusNote).toBeUndefined();
     } finally {
       await h.dispose();
     }
   }, 60_000);
+});
+
+// FIX-2995.
+describe("a run whose worktree another holder's lock still names", () => {
+  it("takes over at once a lock whose process has exited, as a stopped server leaves one", async () => {
+    // The lock is fresh, so only knowing its process is gone frees it: the
+    // stale window here is minutes, past this test's own timeout.
+    const h = host(
+      { activity: [] },
+      {
+        instructions: async (run) => {
+          const left = await acquireLock(worktreeLockPath(run.workspacePath), undefined, { owner: "FIX-1--implement#1" });
+          const record = JSON.parse(readFileSync(left.path, "utf8")) as Record<string, unknown>;
+          releaseLock(left);
+          writeFileSync(left.path, JSON.stringify({ ...record, pid: spawnSync(process.execPath, ["-e", ""]).pid }));
+        },
+      },
+    );
+    try {
+      await h.act("seed");
+      await h.act("drain");
+      const done = await h.until((t) => t.status === "done", "the run to complete");
+      expect(done.status).toBe("done");
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  it("says whose lock it waits on while a live holder has the worktree, then goes on once it is free", async () => {
+    let holder: LockLease | undefined;
+    const h = host(
+      { activity: [] },
+      {
+        instructions: async (run) => {
+          holder = await acquireLock(worktreeLockPath(run.workspacePath), undefined, { owner: "FIX-1--implement#1" });
+          if (holder.timer !== undefined) clearInterval(holder.timer);
+        },
+      },
+    );
+    try {
+      await h.act("seed");
+      void h.act("drain");
+      const waiting = await h.until((t) => t.statusNote?.startsWith("Waiting for the worktree") === true, "the wait note");
+      expect(waiting).toMatchObject({ status: "running", statusNote: "Waiting for the worktree, held by FIX-1--implement#1" });
+      releaseLock(holder!);
+      const done = await h.until((t) => t.status === "done", "the run to complete");
+      expect(done.statusNote).toBeUndefined();
+    } finally {
+      if (holder !== undefined) releaseLock(holder);
+      await h.dispose();
+    }
+  }, 30_000);
 });

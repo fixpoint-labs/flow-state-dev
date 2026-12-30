@@ -8,7 +8,7 @@
 |---|---|---|
 | **asks any worker "what's today's date?"** | Gets a guess. 0 of 3 runs right in all four apps on the [cut run](https://linear.app/fixpoint-labs/issue/FIX-2541#comment-725b3c1d) | Gets today's date, and the time zone it was read in |
 | **asks a worker that holds a fitting skill, with no slash** | Sees no list of its skills unless the app turned one on. With it on, Teammates and Shift Manager still miss 1 run in 3 | The list is on, and the worker is told to load a skill that fits even partly before it answers |
-| **builds a workforce app** | Writes its own date line, as Kitchen Sink's chat assistant does | Gets the date with no code, and adds a date fact only it knows, such as the user's time zone, through a capability it already composes |
+| **builds a workforce app** | Writes its own date line, as Kitchen Sink's chat assistant does | Gets the date with no code, and adds a date fact only it knows, such as the user's time zone, through a mixin it already composes |
 | **wants the old prompt back** | n/a | Turns off one section, or both, with `defaults` in the worker config |
 
 ## The goal, and how we'll know it's met
@@ -69,7 +69,7 @@ after it ([D1](DECISIONS.md#d1)).
   const agentFlow = defineAgentWorkerFlow({
     installation,
     ...agentTurn,
-+   uses: [defineCapability({
++   uses: [defineMixin({
 +     name: "user-time-zone",
 +     presets: { defaults: { context: () => ({ date: "The user's time zone: Europe/Berlin" }) } }
 +   })],
@@ -99,7 +99,7 @@ no longer "off by default"), the workforce README (the skill loader, the `defaul
 flowchart LR
   L["workerDefaultLayer · order, opt-outs, ceiling"] --> P["prompt · identity, unchanged"]
   L --> X["context · skills line, date"]
-  A["an app's capability"] -->|"context date"| X
+  A["an app's mixin"] -->|"context date"| X
   P --> M["one system message · prompt first, tagged context after"]
   X --> M
 ```
@@ -119,7 +119,7 @@ One module owns both sections; each renders after the worker's text, and an app 
 |---|---|
 | **Whatever tells a model the date**: Kitchen Sink's `todaysDate`, the only one (searched `todaysDate`, `today is`, `current date`, `toLocaleDateString` in `packages/`, `labs/`, `apps/kitchen-sink`) | **Replaced.** Still one way; Kitchen Sink composes the block (ER-3) |
 | **Whatever lets a worker find a skill** (mechanism `skills`): the load tool and listing, slash matching, `skills.active`, the classifier | **Builds on.** The listing is on by default; nothing new loads a skill |
-| Generator context keys that merge across contributors (mechanism `capability`) | **Builds on.** The block is the `date` key; an app's capability adds to it |
+| Generator context keys that merge across contributors (mechanism `mixin`) | **Builds on.** The block is the `date` key; an app's mixin adds to it |
 | `skills.activateTool`, default off (contract C5) | **Amended.** Unset follows `defaults`; a set value wins. No skills, no cost |
 | Epic [D4](../../epics/FIX-2490/DECISIONS.md#d4): the layer is "the prompt array's single default entry" | **Amended in part** by [D1](DECISIONS.md#d1): one module still, but its new sections render as tagged context after the worker's text |
 | Epic [ER-1](../../epics/FIX-2490/DECISIONS.md#who-owns-what): sections, a `defaults` key, a 400-token ceiling, no app-supplied text | **Amended in part** by [D1](DECISIONS.md#d1): an app may add free-text lines to the date block. The rest is kept: two sections, `date` and `skillsIndex` |
@@ -128,8 +128,8 @@ One module owns both sections; each renders after the worker's text, and an app 
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| `workerDefaultLayer`, with the `defaults` key | `capability`; the prompt array; `workerConfigSchema` | New, as ER-1 locks: order, opt-outs, the ceiling |
-| The date block, exported | `capability` context keys; `todaysDate` | Composed: a function under the `date` key, the shape `todaysDate` already has |
+| `workerDefaultLayer`, with the `defaults` key | `mixin`; the prompt array; `workerConfigSchema` | New, as ER-1 locks: order, opt-outs, the ceiling |
+| The date block, exported | `mixin` context keys; `todaysDate` | Composed: a function under the `date` key, the shape `todaysDate` already has |
 | The skills line | `skills` (`buildLoadCatalogContext`) | Composed: one line under the same `skills` key, only when the list prints |
 
 | The debt | |

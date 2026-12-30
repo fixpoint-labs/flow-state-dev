@@ -11,7 +11,10 @@
  * A standard worker's file is never written. Hire, fork and fire refuse a
  * standard worker's id. Edit on one makes the caller's own copy of it under
  * the same id, the copy a fork makes, which the turn and the
- * roster then read before the file; reset deletes that copy.
+ * roster then read before the file; reset deletes that copy. The copy never
+ * replaces the file's core instructions: an edit naming `instructions` on a
+ * standard worker is refused, and the caller adds `additionalInstructions`,
+ * read after the core ones.
  *
  * A hire or an edit is also refused when anything it writes looks like an API
  * key (core's `containsSecret`), and, when the app lists the models a worker
@@ -19,14 +22,17 @@
  * has no key or gateway in this server's environment.
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { describeModelRoute, modelKey, type ModelRouteOptions } from "@flow-state-dev/core/models";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AGENT_FLOW } from "../agent-worker-flow";
 import type { WorkerManifest } from "../manifest";
 import { problemsClause, type WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
+import { withoutRetired, type RetiredSetting } from "./worker-flow";
 import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
+import { appendOnlyNamed, changedLocked, isCopyOf, settingsOfCopy, withoutLocked } from "./copy-settings";
+import { instructionsOf, textOrNull } from "./worker-instructions";
 import { parseWorkerResourceState, workerResourceStateSchema, type WorkerResourceState } from "./worker-row";
 
 const workerId = z.string().min(1).regex(/^[^/~][^/]*$/, "a worker id is one path segment and can't start with ~");
@@ -38,7 +44,7 @@ const hireInput = z
     /** The name a user reads it by. Not an address: the id stays its address. */
     name: z.string().optional(),
     /** The worker flow it runs on. Omitted, `agent`. */
-    flow: z.string().min(1).optional(),
+    flow: z.string().min(1).default(AGENT_FLOW),
     description: z.string().optional(),
     instructions: z.string().optional(),
     /** Skills by name, resolved against the installation's skills. */
@@ -65,7 +71,10 @@ const editInput = z
     /** A new flow. A standard worker keeps its file's: naming another is refused. */
     flow: z.string().min(1).optional(),
     description: z.string().nullable().optional(),
+    /** Replaces the core instructions of a worker of the caller's own. A standard worker's are its file's: naming them is refused. */
     instructions: z.string().nullable().optional(),
+    /** What the caller adds after the core instructions; `null` or blank clears it. */
+    additionalInstructions: z.string().nullable().optional(),
     skills: z.array(z.string().min(1)).optional(),
     /** Replaces the stored settings whole. */
     settings: z.record(z.unknown()).optional(),
@@ -107,13 +116,20 @@ export interface HireChecks {
    * The models a worker may name in `settings.model`, as model strings
    * (`openai/gpt-6-luna`, `openrouter:nvidia/…`). Each must also have a key or
    * gateway in the server's environment (`describeModelRoute`): a key handed
-   * to a model resolver in code isn't seen. Omitted: any model the flow takes.
+   * to a model resolver in code isn't seen. Either spelling of a version
+   * matches; a named account (`openrouter:…`) must be listed with it. A
+   * function is asked at each check, for a list that changes while the server
+   * runs. Omitted: any model the flow takes.
    */
-  models?: readonly string[];
+  models?: readonly string[] | (() => readonly string[]);
+  /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
+  routeOrder?: ModelRouteOptions["routeOrder"];
+  /** The `routeFirst` the app gives its models. */
+  routeFirst?: ModelRouteOptions["routeFirst"];
 }
 
-/** The hire input, as the roster's `hire` action and the `hire` tool take it. */
-export type HireInput = z.infer<typeof hireInput>;
+/** The hire input after the action or tool applies schema defaults. */
+export type HireInput = z.output<typeof hireInput>;
 
 /**
  * Why `model` can't be written under `checks`, or `undefined` when it can.
@@ -122,10 +138,13 @@ export type HireInput = z.infer<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
-  if (!checks.models.includes(model)) {
-    return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
+  const models = typeof checks.models === "function" ? checks.models() : checks.models;
+  // One that names its account is sent as written, so only the listed spelling reaches a model there.
+  const listed = models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
+  if (!listed) {
+    return `runs on "${model}", which isn't a model this app runs workers on (${models.join(", ") || "none"})`;
   }
-  const route = describeModelRoute(model, { ...process.env });
+  const route = describeModelRoute(model, { ...process.env }, checks);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;
 }
 
@@ -142,7 +161,8 @@ function refuseUnsafe(id: string, fields: unknown, model: unknown, checks: HireC
 
 /** Refuse a write that names a setting `flow` retired. */
 function refuseRetired(installation: WorkerInstallation, id: string, flow: string, settings: Record<string, unknown> | undefined): void {
-  const named = Object.keys(settings ?? {}).filter((key) => retiredOn(installation, flow).includes(key));
+  const kept = withoutRetired(settings ?? {}, retiredOn(installation, flow));
+  const named = Object.keys(settings ?? {}).filter((key) => !Object.hasOwn(kept, key));
   if (named.length > 0) {
     throw new Error(
       `Worker "${id}" sets ${named.map((key) => `"${key}"`).join(", ")}, which flow "${flow}" no longer takes. Leave it out. Nothing was written.`
@@ -150,9 +170,9 @@ function refuseRetired(installation: WorkerInstallation, id: string, flow: strin
   }
 }
 
-// BP-030.
+// BP-034.
 /** The settings `flow` retired: a stored row reads without them, and a write naming one is refused. */
-function retiredOn(installation: WorkerInstallation, flow: string): readonly string[] {
+function retiredOn(installation: WorkerInstallation, flow: string): readonly RetiredSetting[] {
   return installation.workerFlows()[flow]?.retiredSettings ?? [];
 }
 
@@ -176,8 +196,9 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
     throw new Error(`"${input.id}" is a standard worker, which nobody can hire over. Fork it to get a worker of your own.`);
   }
   refuseUnsafe(input.id, input, input.settings?.model, checks);
+  const { flow } = input;
   const worker = workerResourceStateSchema.parse({
-    flow: input.flow ?? AGENT_FLOW,
+    flow,
     name: textOrNull(input.name),
     description: input.description,
     instructions: textOrNull(input.instructions),
@@ -189,17 +210,13 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
   return worker;
 }
 
-/** Whitespace is not instructions. */
-function textOrNull(value: string | null | undefined): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
-}
-
 /**
  * A standard worker's configuration as a row of the caller's own, copied (D3).
  * Its file's `name:` becomes the row's name only for the copy under the same
- * id (`keepName`); a fork under a new id starts with none.
+ * id (`asCopy`); a fork under a new id starts with none. The edit drops what a
+ * copy never stores (`COPY_FIELDS`) before it writes.
  */
-function rowFromStandard(manifest: WorkerManifest, keepName = false): WorkerResourceState {
+function rowFromStandard(manifest: WorkerManifest, asCopy = false): WorkerResourceState {
   const settings: Record<string, unknown> = { ...manifest.declared };
   delete settings.flow;
   delete settings.description;
@@ -207,7 +224,7 @@ function rowFromStandard(manifest: WorkerManifest, keepName = false): WorkerReso
   const description = manifest.declared.description;
   return workerResourceStateSchema.parse({
     flow: standardWorkerFlow(manifest, AGENT_FLOW),
-    name: keepName ? workerDisplayName(manifest) : null,
+    name: asCopy ? workerDisplayName(manifest) : null,
     description: typeof description === "string" ? description : null,
     instructions: textOrNull(manifest.body),
     teamInstructions: textOrNull(manifest.teamInstructions),
@@ -232,10 +249,6 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       );
     }
   };
-
-  /** `settings` without the ones `flow` retired. */
-  const withoutRetired = (flow: string, settings: Record<string, unknown>): Record<string, unknown> =>
-    Object.fromEntries(Object.entries(settings).filter(([key]) => !retiredOn(installation, flow).includes(key)));
 
   const check = (id: string, row: WorkerResourceState): void => refuseProblems(installation, id, row);
 
@@ -284,7 +297,15 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       const row =
         file !== undefined && own === undefined
           ? rowFromStandard(file)
-          : { ...(await readOwn(workers, input.from)), forkedFrom: input.from, name: null };
+          : await (async () => {
+              const stored = await readOwn(workers, input.from);
+              // An edited standard worker's copy holds only the additions: the fork takes the file's core and team text too.
+              const { instructions, additionalInstructions } = instructionsOf(stored, file);
+              const teamInstructions = file === undefined ? stored.teamInstructions : textOrNull(file.teamInstructions);
+              // Its grants too, as the file has them now: the copy holds none of its own.
+              const settings = settingsOfCopy(stored, isCopyOf(input.from, stored) ? file : undefined);
+              return { ...stored, instructions, additionalInstructions, teamInstructions, settings, forkedFrom: input.from, name: null };
+            })();
       check(input.id, row);
       await write(workers, input.id, row);
       return { id: input.id, flow: row.flow };
@@ -302,7 +323,21 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       const file = installation.standardWorker(input.id);
       const stored = file === undefined ? undefined : await workers.getOptional(input.id);
       const copying = file !== undefined && stored === undefined;
+      if (file !== undefined && appendOnlyNamed(input).length > 0) {
+        throw new Error(
+          `"${input.id}" is a standard worker: its core instructions can't be replaced. Add to them with additionalInstructions instead. Nothing was written.`
+        );
+      }
       const current = copying ? { ...rowFromStandard(file, true), forkedFrom: input.id } : await readOwn(workers, input.id);
+      // A copy reads what it may call from its file on each turn (`COPY_FIELDS`): an edit can't change it.
+      // A worker of the user's own that a later standard worker shares an id with isn't a copy, and keeps its own.
+      const copy = file !== undefined && isCopyOf(input.id, current);
+      const changed = copy ? [...new Set([...changedLocked(input.settings, file), ...changedLocked(input.settingsPatch, file)])] : [];
+      if (changed.length > 0) {
+        throw new Error(
+          `"${input.id}" is a standard worker: its ${changed.join(" and ")} come from its file. Fork it to change what it may call. Nothing was written.`
+        );
+      }
       // The file's worker as it stands, before the edit: a flow kept for standard
       // workers stays read-only even when the edit names another flow.
       if (copying) check(input.id, current);
@@ -317,14 +352,19 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
         ...(input.flow !== undefined ? { flow: input.flow } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.instructions !== undefined ? { instructions: textOrNull(input.instructions) } : {}),
+        ...(input.additionalInstructions !== undefined ? { additionalInstructions: textOrNull(input.additionalInstructions) } : {}),
+        // A standard worker's copy keeps only the additions: its core is read from the file on each turn.
+        ...(file !== undefined ? { instructions: null } : {}),
         ...(input.skills !== undefined ? { skills: input.skills } : {}),
         ...(input.settings !== undefined ? { settings: input.settings } : {}),
         ...(input.settingsPatch !== undefined ? { settings: { ...current.settings, ...input.settingsPatch } } : {})
       };
-      refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
-      // A setting stored before its flow retired it goes with this write.
-      const next: WorkerResourceState = { ...edited, settings: withoutRetired(edited.flow, edited.settings) };
+      refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
+      // A setting stored before its flow retired it goes with this write. A standard worker's copy
+      // stores no grants: its file's stand.
+      const kept = withoutRetired(edited.settings, retiredOn(installation, edited.flow));
+      const next: WorkerResourceState = { ...edited, settings: copy ? withoutLocked(kept) : kept };
       check(input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {
         replace: true

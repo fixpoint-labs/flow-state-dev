@@ -194,7 +194,7 @@ F5. Dashed outline on the run: the tool call and the emit happen within one run 
 - Key scope: keys dedupe within one request only; the same `id`/`url` in another request is a
   separate card; keyless items are always shown. `packages/react/src/components/ItemRenderer*`
   / `ItemsRenderer.ts:103-105`; `contracts/src/items/types.ts:498-508`. Page now says so.
-- The page keeps "a tool can be a sequencer" and "a side chain re-emits the same key" as capability
+- The page keeps "a tool can be a sequencer" and "a side chain re-emits the same key" as mixin
   statements; fact 26 covers the re-emit replacing data. Sequencer and `.sideChain()` use inside a
   tool is not exercised by a `packages/ui` test (still unverified there).
 - The page's generator example uses `model`, `itemVisibility`, `prompt`, `tools`, the same fields

@@ -41,7 +41,7 @@ import {
   routeOnAfterClose
 } from "../src/coordinator/coordinator-rounds";
 import type { RoundTask, RoundTasks } from "../src/coordinator/coordinator-rounds";
-import type { OpenRound } from "../src/coordinator/coordinator-state";
+import { coordinatorSessionStateSchema, type OpenRound } from "../src/coordinator/coordinator-state";
 import { bootHost, messageOf, quiet, standardWorkers } from "./coordinator-harness";
 
 type Host = ReturnType<typeof bootHost>;
@@ -278,6 +278,18 @@ describe("a round, on its own (V5)", () => {
     expect(again.rounds[0]!.answers).toEqual([{ worker: "eng.em", body: "on time" }]);
     expect(routeOnAfterAnswer(posted, "on time", again.kept, "best-fit", 1)).toBeUndefined();
   });
+
+  // An older version saved a round with no `begun` (and with `ended`). Those rounds are abandoned, not read as
+  // `begun: 0`: the schema gives `begun` no default. This pins the schema only; the scope read path leaves a
+  // field that fails its schema as stored, so a stored old round still reaches the flow's code unrefused.
+  it("fails the session state schema for a round saved without begun, and parses one saved with it", () => {
+    const current = { messageRequestId: "p1", round: 0, opening: 0, answers: [], begun: 1 };
+    const { begun: _begun, ...older } = current;
+    expect(coordinatorSessionStateSchema.safeParse({ openRounds: [{ ...older, ended: true }] }).success).toBe(false);
+    expect(coordinatorSessionStateSchema.safeParse({ openRounds: [older] }).success).toBe(false);
+    const parsed = coordinatorSessionStateSchema.parse({ openRounds: [current] });
+    expect(parsed.openRounds).toEqual([current]);
+  });
 });
 
 describe("rounds (V5)", () => {
@@ -453,7 +465,7 @@ describe("rounds (V5)", () => {
       { worker: "eng.em", outcome: "skipped", reason: "no other delegate answered in round 0" }
     ]);
     const failed = (await host.routedRows("alice")).find((row) => row.sealed.round === 0 && row.assignee === "eng.coder");
-    expect(failed).toMatchObject({ status: "errored", error: expect.stringMatching(/eng\.coder could not answer/) });
+    expect(failed).toMatchObject({ status: "failed", error: expect.stringMatching(/eng\.coder could not answer/) });
   });
 
   it("closes a round without a delegate whose answer was empty, at once, and sends the other's answer on (BR-24b)", async () => {
@@ -506,7 +518,7 @@ describe("rounds (V5)", () => {
     // The EM's answer, the coder's late one, then the coder's to round 1: each once.
     expect((await answers(host, id)).map((line) => line.agentName)).toEqual(["eng.em", "eng.coder", "eng.coder"]);
     const late = (await host.routedRows("alice")).find((row) => row.sealed.round === 0 && row.assignee === "eng.coder");
-    expect(late).toMatchObject({ status: "completed" });
+    expect(late).toMatchObject({ status: "done" });
   });
 
   it("goes back out once for an ending sent twice (BR-21, BR-22)", async () => {
@@ -518,7 +530,7 @@ describe("rounds (V5)", () => {
 
     const notice = { boardId: "tasks", taskId: first.id, attempt: first.attempts, ending: "completed", output: "again" };
     expect((await host.act("alice", id, "onTaskSettled", notice, "coordinator", "internal")).error).toBeUndefined();
-    expect((await host.routedRows("alice")).find((row) => row.id === first.id)).toMatchObject({ status: "completed" });
+    expect((await host.routedRows("alice")).find((row) => row.id === first.id)).toMatchObject({ status: "done" });
     // A post's cancel report has no entry left to forge (FIX-2083).
     await expect(host.act("alice", id, "postCancelled", { taskId: first.id }, "coordinator", "internal")).rejects.toThrow( // retired-name-refusal: refusal test
       /does not define action "postCancelled"/ // retired-name-refusal: refusal test
@@ -644,7 +656,7 @@ describe("a delegate that never answers (V5, BR-24b)", () => {
           : { boardId: "tasks", taskId: answered.id, attempt: answered.attempts, ending: "completed", output: "again" };
       expect((await host.act("alice", id, wake, input, "coordinator", "internal")).error).toBeUndefined();
       await quiet(host);
-      expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "pending" })]);
+      expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "queued" })]);
       expect((await host.sessionState(id)).openRounds).toEqual([]);
     });
   }
@@ -668,7 +680,7 @@ describe("a delegate that never answers (V5, BR-24b)", () => {
     expect((await host.sessionState(id)).openRounds).toEqual([]);
     expect(closedBy - open!.deadlineAt!).toBeLessThan(2_000);
     await quiet(host);
-    expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "queued" })]);
     // Settled once every round is closed: cleared, or, before the fence its writer's lease
     // set, moved to that fence (FIX-2078), never left due at the deadline it paid.
     const left = await wakes.get({ sessionId: id, entry: "roundDeadline" });
@@ -723,7 +735,7 @@ describe("a delegate that never answers (V5, BR-24b)", () => {
     // Nothing reported, so round 0 waits: nothing has gone on.
     expect(passedToCoder(host, "status?")).toHaveLength(0);
     const silent = (await host.routedRows("alice")).find((row) => row.sealed.round === 0 && row.assignee === "eng.coder");
-    expect(silent).toMatchObject({ status: "in_progress" });
+    expect(silent).toMatchObject({ status: "running" });
 
     // Past the deadline, the user posts again.
     await untilOverdue(host, id);
@@ -731,7 +743,7 @@ describe("a delegate that never answers (V5, BR-24b)", () => {
     await quiet(host);
 
     // The overdue round closed once, and its one delivery went on: the coder got the EM's answer.
-    expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(await routedOnToCoder(host)).toEqual([expect.objectContaining({ status: "queued" })]);
     const stale = await recordsOf(host, id, first.messageRequestId);
     expect(stale.map((record: any) => [record.round, record.by])).toEqual([
       [0, "everyone"],
@@ -749,7 +761,7 @@ describe("a delegate that never answers (V5, BR-24b)", () => {
     const freshCoder = (await host.routedRows("alice")).filter(
       (row) => row.sealed.messageRequestId !== first.messageRequestId && row.sealed.round === 0 && row.assignee === "eng.coder"
     );
-    expect(freshCoder).toEqual([expect.objectContaining({ status: "pending" })]);
+    expect(freshCoder).toEqual([expect.objectContaining({ status: "queued" })]);
     expect((await host.sessionState(id)).openRounds.map((open: OpenRound) => open.messageRequestId)).not.toContain(first.messageRequestId);
   });
 
