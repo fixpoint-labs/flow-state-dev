@@ -279,14 +279,28 @@ export async function workingChanges(cwd: string, start: string): Promise<Workin
  * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}.
  */
 export async function workingTreeChanged(cwd: string): Promise<boolean> {
+  for await (const _path of uncommitted(cwd)) return true;
+  return false;
+}
+
+/**
+ * The files {@link workingTreeChanged} counts, by path.
+ *
+ * @throws WorkingTreeOverBudget past {@link WORKING_TREE_MS}.
+ */
+export async function uncommittedFiles(cwd: string): Promise<string[]> {
+  const paths: string[] = [];
+  for await (const path of uncommitted(cwd)) paths.push(path);
+  return paths;
+}
+
+async function* uncommitted(cwd: string): AsyncGenerator<string> {
   const at = await snapshot(cwd);
-  if (at.untracked.length > 0) return true;
+  yield* at.untracked;
   for (const path of new Set([...at.head.keys(), ...at.index.keys()])) {
     const head = at.head.get(path) ?? null;
-    if ((at.index.get(path)?.id ?? null) !== (head?.id ?? null)) return true;
-    if (await at.tree.differs(path, head)) return true;
+    if ((at.index.get(path)?.id ?? null) !== (head?.id ?? null) || (await at.tree.differs(path, head))) yield path;
   }
-  return false;
 }
 
 /**

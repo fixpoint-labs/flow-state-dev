@@ -55,12 +55,12 @@ import {
   type Lab,
   type OpenLabOptions,
   type WorkerSkill,
-} from "../../../packages/shift-manager/teams/devteam/host.mts";
+} from "../../lib/devteam/host.mts";
 import { harnessStub, type HarnessStubOptions, type StubRun } from "@flow-state-dev/harness-manager";
-import { BASE_REF, commitAll, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { PHASE } from "../../../packages/shift-manager/teams/devteam/phase.mts";
+import { BASE_REF, commitAll, createScratchRepo } from "../../lib/devteam/scratch-repo.mts";
+import { PHASE } from "../../lib/devteam/phase.mts";
 import { sleep } from "../../lib/time.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 stripIntentOverrides();
@@ -104,7 +104,7 @@ const { wait } = fixture;
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 
-const LAB_ROOT = fileURLToPath(new URL("../../../packages/shift-manager/teams/devteam", import.meta.url));
+const LAB_ROOT = fileURLToPath(new URL("../../../goals/lib/devteam", import.meta.url));
 
 /** The packages a flow imports to run a coding harness; the em kind imports none. */
 const HARNESS_PACKAGES = [

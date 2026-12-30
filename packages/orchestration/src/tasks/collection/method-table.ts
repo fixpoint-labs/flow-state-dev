@@ -784,7 +784,8 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
               task,
               view.row,
               // The board's budget, against the committed ledger, as `fail()` reads it.
-              () => retryBudget !== undefined && sumGrantedRetries(view.rows() as Task[]) >= retryBudget
+              () => retryBudget !== undefined && sumGrantedRetries(view.rows() as Task[]) >= retryBudget,
+              now()
             )
           )
         )

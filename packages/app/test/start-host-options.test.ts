@@ -124,6 +124,24 @@ describe("start's sign-in", () => {
     }
   });
 
+  // What opens the DevTool's debug reads: behind a sign-in, a loopback server may still be one others reach through a proxy.
+  it("tells the app it is local on loopback alone, never with a sign-in or a trusted proxy", async () => {
+    const local = async (env: Record<string, string>) => {
+      launched = env;
+      let answered: boolean | undefined;
+      const start = (opened: { local: boolean }) => {
+        answered = opened.local;
+        throw new Error("read enough");
+      };
+      await createAppCli({ app: "note-app", kit, defaultFolder: box.root, start }).run(["start", box.root], io());
+      await expect(given!.runtime({ afterRestart: false, recovering: false })).rejects.toThrow("read enough");
+      return answered;
+    };
+    expect(await local({})).toBe(true);
+    expect(await local({ NOTE_APP_PASSWORD_HASH: HASH })).toBe(false);
+    expect(await local({ NOTE_APP_TRUST_PROXY: "1" })).toBe(false);
+  });
+
   it("serves loopback with no hash and no sign-in", async () => {
     expect((await run([])).code).toBe(0);
     expect(given?.signIn).toBeUndefined();

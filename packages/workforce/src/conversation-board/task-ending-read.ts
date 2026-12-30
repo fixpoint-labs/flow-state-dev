@@ -41,6 +41,14 @@ import { z } from "zod";
 /** The tool the read is shown as a call of: the filer's own task read. */
 const GET_TASK_TOOL = "getTask";
 
+/**
+ * What a read tells the model when the ending started the turn: no user message
+ * follows it, and without this the model takes the last thing the user said,
+ * already answered, for the thing to answer.
+ */
+export const STARTED_TURN_NOTE =
+  "This result started your turn: the user has sent nothing new. Answer with this result only, and don't repeat or answer again what the user said before it.";
+
 /** Request state: the endings this request's turn reads as `getTask` results, in the order they were heard. */
 const TASK_ENDING_READS_STATE = "taskEndingReads";
 
@@ -83,7 +91,7 @@ export async function noteTaskEndingRead(
     // One call per ending: the attempt and the ending tell two of one task apart.
     callId: `task-ending-${notice.taskId}-${notice.attempt}-${notice.ending}`,
     taskId: notice.taskId,
-    result: { ok: true, task: readTaskView(row, ref.list()), ...(cancelled.length > 0 ? { cancelled } : {}) },
+    result: { ok: true, task: readTaskView(row, ref.list()), ...(cancelled.length > 0 ? { cancelled } : {}), ...(standsFor !== undefined ? { note: STARTED_TURN_NOTE } : {}) },
     ...(standsFor !== undefined ? { standsFor } : {})
   };
   const kept = (ctx.request.state[TASK_ENDING_READS_STATE] ?? []).filter((seen) => seen.callId !== read.callId);

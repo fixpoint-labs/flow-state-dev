@@ -164,7 +164,7 @@ export type BoardActions = {
   steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: it goes back to queued. */
   release(id: string): Promise<void>;
-  /** Retry a failed or cancelled task as the same task: its id, history and spend kept, one more try counted. */
+  /** Retry a failed, cancelled or stuck (open, with no run on it) task as the same task: its id, history and spend kept, one more try counted. */
   retry(id: string): Promise<void>;
   /**
    * File `row`'s task again as a new one: its goal, title, context, assignee,

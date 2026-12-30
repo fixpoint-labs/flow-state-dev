@@ -6,9 +6,10 @@
  * path, a real checkout and a scripted harness.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, describe, expect, it } from "vitest";
 import { ASK_MARKER_DIR } from "../src/ask";
 import { CONVERSATIONS, claimHost, cleanUpHosts } from "./claim-host";
@@ -132,6 +133,58 @@ describe("the .flow-state/ settlement check", () => {
     const task = await settle(lab);
     expect(task.feedback).toBeUndefined();
     expect(task.status).toBe("done");
+  }, 60_000);
+
+  it("says which branch a refused run's finished work is on", async () => {
+    const lab = claimHost({
+      mode: "claim",
+      script: [{ commits: 1, during: async () => commitFile(lab.seen.at(-1)!.cwd, ".flow-state/settings.json", "{}\n", "settings") }],
+    });
+    const task = await settle(lab);
+    const cwd = lab.seen.at(-1)!.cwd;
+    expect(task.feedback).toContain(`its work is on branch ${gitIn(cwd, "branch", "--show-current").trim()}, in ${cwd}`);
+  }, 60_000);
+
+  // Either way the branch is made and the run's record never got its base, so only the branch itself says where it was cut.
+  it.each([
+    {
+      name: "the first worktree add failed after cutting the branch",
+      firstProvision: async (host: WorkspaceHost, args: Parameters<WorkspaceHost["provision"]>) => {
+        const source = args[0] as { repo: string };
+        // Git makes the branch first, then its folder for the worktree, which a file here refuses.
+        const blocker = join(source.repo, ".git", "worktrees");
+        writeFileSync(blocker, "");
+        try {
+          return await host.provision(...args);
+        } finally {
+          rmSync(blocker);
+        }
+      },
+      because: "could not make the checkout at",
+    },
+    {
+      name: "the first attempt died after its worktree was made",
+      firstProvision: async (host: WorkspaceHost, args: Parameters<WorkspaceHost["provision"]>) => {
+        await host.provision(...args);
+        throw new Error("the host went away");
+      },
+      because: "the host went away",
+    },
+  ])("settles a retry's work when $name", async ({ firstProvision, because }) => {
+    let provisions = 0;
+    const lab = claimHost({
+      mode: "claim",
+      script: [{ commits: 1 }],
+      workspace: (host) => ({ ...host, provision: (...args) => ((provisions += 1) === 1 ? firstProvision(host, args) : host.provision(...args)) }),
+    });
+    const first = await settle(lab);
+    expect(first.feedback).toContain(because);
+    expect(lab.seen).toHaveLength(0);
+
+    await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
+    const retried = (await lab.row(CONVERSATIONS, "t1", "conv-a")) as { status: string; output?: { commits?: number; baseCommit?: string | null } };
+    expect(retried.status).toBe("done");
+    expect(retried.output).toMatchObject({ commits: 1, baseCommit: gitIn(join(lab.dir, "repo"), "rev-parse", "main").trim() });
   }, 60_000);
 });
 

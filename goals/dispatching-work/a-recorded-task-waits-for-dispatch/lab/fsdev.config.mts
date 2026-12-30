@@ -1,7 +1,7 @@
 /**
  * The goal-local Lab: the FIX-1817 Lab's shape (a coordinator conversation's
  * board handing tasks to `agent` workers on a real model, on the real engine
- * and a SQLite store, served by Shift Manager's own command over HTTP), with
+ * and a SQLite store, served by `fsdev dev` over HTTP), with
  * two delegates, so the delegate a task is for is picked at run time.
  *
  * - `desk.lead`, the coordinator, files nothing itself: the check records and
