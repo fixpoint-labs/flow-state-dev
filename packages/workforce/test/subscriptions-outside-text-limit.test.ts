@@ -7,12 +7,13 @@
  * list of tools a model was offered or what it said.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { defineFlow, defineMixin, handler } from "@flow-state-dev/core";
+import { defineFlow, defineMixin, generator, handler } from "@flow-state-dev/core";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import type { WorkerManifest } from "../src/manifest";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
+import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { MESSAGE_RECEIVED_ENTRY } from "../src/messages/keys";
 import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
@@ -312,5 +313,20 @@ describe("which flows hold a marked turn to the short list", () => {
     expect(limitsOutsideText(turn("agent"))).toBe(true);
     expect(limitsOutsideText(turn("tasker"))).toBe(false);
     expect(limitsOutsideText(undefined)).toBe(false);
+  });
+
+  it("is not limited when the app replaced the limit, or when a tool that stays on runs a model with tools of its own", () => {
+    boot({});
+    const { turnTools } = defineWorkerTaskBoard({ installation: host.installation as WorkerInstallation, flowKind: "agent", description: "d" });
+    const model = (name: string, uses: unknown[], tools?: unknown[]) =>
+      generator({ name, model: "openai/gpt-6-luna", inputSchema: z.object({}), prompt: "p", uses: uses as never, ...(tools === undefined ? {} : { tools: tools as never }) });
+    const other = handler({ name: "postNote", description: "Post.", inputSchema: z.object({}), outputSchema: z.any(), execute: () => null });
+
+    expect(limitsOutsideText(model("turn", [turnTools], [other]))).toBe(true);
+    expect(limitsOutsideText(model("turn", [turnTools.with({ outsideText: () => ({ disabledTools: () => [] }) })]))).toBe(false);
+    expect(limitsOutsideText(model("turn", [turnTools.with({ outsideText: false })]))).toBe(false);
+    expect(limitsOutsideText(model("turn", [turnTools], [model("readSource", [], [other])]))).toBe(false);
+    // Off the list, it never runs on such a turn.
+    expect(limitsOutsideText(model("turn", [turnTools], [model("research", [], [other])]))).toBe(true);
   });
 });

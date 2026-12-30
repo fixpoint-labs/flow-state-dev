@@ -91,11 +91,11 @@ export function messageFromOutside(message: Pick<WorkerMessageResourceState, "fr
   return message.outside ?? message.from.startsWith("service:");
 }
 
-/** The mark on the mixin that carries the limit, so {@link limitsOutsideText} finds it. A registered symbol, so two installed copies of this package read each other's. */
-export const LIMITS_OUTSIDE_TEXT_MARK = Symbol.for("@flow-state-dev/workforce/limits-outside-text");
-
-/** The preset of that mixin which turns the other tools off. */
-export const OUTSIDE_TEXT_PRESET = "outsideText";
+/**
+ * The key a mixin that carries the limit holds its limiting function under, so {@link limitsOutsideText} finds
+ * it, and finds it replaced. A registered symbol, so two installed copies of this package read each other's.
+ */
+export const LIMITS_OUTSIDE_TEXT = Symbol.for("@flow-state-dev/workforce/limits-outside-text");
 
 type WalkedBlock = BlockDefinition<any, any> & {
   readonly config?: {
@@ -107,13 +107,12 @@ type WalkedBlock = BlockDefinition<any, any> & {
   readonly enforcesAccess?: unknown;
 };
 
-/** Whether generator `block` carries the limit, its preset on. */
+/** Whether generator `block` carries the limit, as the mixin declares it: its preset on, and the function in it not replaced (`.with`). */
 function carriesLimit(block: WalkedBlock): boolean {
-  return flattenMixins([...(block.config?.__resolvedMixins ?? [])]).some(
-    (ref) =>
-      (getBaseMixin(ref) as unknown as Record<symbol, unknown>)[LIMITS_OUTSIDE_TEXT_MARK] === true &&
-      resolveActivePresets(ref).some(({ name }) => name === OUTSIDE_TEXT_PRESET)
-  );
+  return flattenMixins([...(block.config?.__resolvedMixins ?? [])]).some((ref) => {
+    const limit = (getBaseMixin(ref) as unknown as Record<symbol, unknown>)[LIMITS_OUTSIDE_TEXT];
+    return limit !== undefined && resolveActivePresets(ref).some(({ preset }) => preset.disabledTools === limit);
+  });
 }
 
 const limited = new WeakMap<object, boolean>();
@@ -139,8 +138,11 @@ export function limitsOutsideText(block: BlockDefinition<any, any> | undefined):
     seen.add(next);
     if (next.kind === "generator") {
       const { tools, providerTools, search } = next.config ?? {};
-      if (carriesLimit(next)) carries = true;
-      else if (tools !== undefined || providerTools !== undefined || (search !== undefined && search !== false)) open = true;
+      if (carriesLimit(next)) {
+        carries = true;
+        // A tool that stays on may run a model of its own, which the limit on this one doesn't reach.
+        queue.push(...((next.staticTools ?? []) as readonly WalkedBlock[]).filter((tool) => OUTSIDE_TEXT_TOOLS.includes(tool.name)));
+      } else if (tools !== undefined || providerTools !== undefined || (search !== undefined && search !== false)) open = true;
     }
     // A coding harness's block says how it enforces access: it runs an agent with tools of its own.
     if (next.enforcesAccess !== undefined) open = true;

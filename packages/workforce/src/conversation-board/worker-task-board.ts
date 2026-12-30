@@ -41,10 +41,9 @@ import { MESSAGE_RECEIVED_ENTRY } from "../messages/keys";
 import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery";
 import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-received-entry";
 import {
-  LIMITS_OUTSIDE_TEXT_MARK,
+  LIMITS_OUTSIDE_TEXT,
   limitsOutsideText,
   OUTSIDE_TEXT_NOTE,
-  OUTSIDE_TEXT_PRESET,
   OUTSIDE_TEXT_TOOLS,
   turnFromOutside
 } from "../messages/outside-text";
@@ -270,20 +269,21 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   const managerActions = { ...board.actions, ...delegates.actions };
   for (const action of Object.values(managerActions)) markRolePiece(action, "manager");
 
+  // FIX-2686 D1. Over every tool the generator offers, a plugin's included, not only these.
+  const limit = (ctx: BlockContext) => (turnFromOutside(ctx) ? { except: OUTSIDE_TEXT_TOOLS } : []);
   // One entry for a worker turn's `uses`: every tool a worker's turn is offered over this board.
   const turnTools = defineMixin({
     name: "workerTurnTools",
     uses: [board.tools, userWaits, defineQuestionWithdrawal(() => options.flowKind), taskProgress, taskSteers, delegates.toolsMixin, messages],
-    // FIX-2686 D1. Over every tool the generator offers, a plugin's included, not only these.
     presets: {
-      [OUTSIDE_TEXT_PRESET]: {
-        disabledTools: (ctx) => (turnFromOutside(ctx) ? { except: OUTSIDE_TEXT_TOOLS } : []),
+      outsideText: {
+        disabledTools: limit,
         context: (_input, ctx) => (turnFromOutside(ctx) ? OUTSIDE_TEXT_NOTE : undefined)
       },
-      default: [OUTSIDE_TEXT_PRESET]
+      default: ["outsideText"]
     }
   });
-  (turnTools as unknown as Record<symbol, true>)[LIMITS_OUTSIDE_TEXT_MARK] = true;
+  (turnTools as unknown as Record<symbol, unknown>)[LIMITS_OUTSIDE_TEXT] = limit;
 
   return {
     /** The session's delegates: the one check, the list a task sees, the four actions and tools. */
