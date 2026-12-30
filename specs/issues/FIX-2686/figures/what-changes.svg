@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 440" role="img" aria-label="Today a comment wakes a turn with nearly every tool, and what it passes on has every tool too. After, the turn has a short list: read, file, tell, ask. A teammate’s task has the same short list. A coding task waits for your yes. Your own reply starts a turn with every tool."
+<svg viewBox="0 0 940 440" role="img" aria-label="Today a comment wakes a turn with nearly every tool, and what it passes on has every tool too. After, the turn has a short list: read, file, tell, ask. A teammate’s task has the same short list. A coding task waits for your yes. Your own message, or a trusted reviewer’s comment, starts a turn with every tool."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -58,7 +58,7 @@
     <text class="t-lbl" x="24" y="144">AFTER</text>
     <rect class="src" x="24" y="222" width="210" height="48" rx="5"/>
     <text class="t-b" x="38" y="243">A comment</text>
-    <text class="t-s" x="38" y="260">from anyone the app hears</text>
+    <text class="t-s" x="38" y="260">from anyone not on your list</text>
     <path class="ln" d="M234 246 L296 246 m-7 -4 l7 4 l-7 4"/>
     <rect class="new" x="302" y="158" width="270" height="176" rx="5"/>
     <text class="t-b" x="316" y="180">The turn it wakes: a short list</text>
@@ -85,7 +85,7 @@
   <g id="you">
     <rect class="box" x="24" y="370" width="210" height="48" rx="5"/>
     <text class="t-b" x="38" y="391">Your own message</text>
-    <text class="t-s" x="38" y="408">a reply, or anything else</text>
+    <text class="t-s" x="38" y="408">or a trusted reviewer’s comment</text>
     <path class="ln" d="M234 394 L296 394 m-7 -4 l7 4 l-7 4"/>
     <rect class="new" x="302" y="370" width="270" height="48" rx="5"/>
     <text class="t-b" x="316" y="391">An ordinary turn</text>

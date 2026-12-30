@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 414" role="img" aria-label="D4, what the lead can do when a coding task you asked for ends after a trusted review. Chosen: every tool, as today. Instead of: the short list. Decides it: the coding agent read the same review with a shell, so limiting the lead adds little. Price: a stranger's words that a reviewer pasted can reach the lead through the result. Locks in: only work that outside text started is limited. Flips if: reviewers often paste strangers' text."
+<svg viewBox="0 0 940 414" role="img" aria-label="D4, what a turn a trusted reviewer wakes can do. Chosen: every tool, and dangerous ones still ask you. Instead of: the short list, as for anyone else. Decides it: you already chose who to trust. Price: a stranger’s words that a reviewer pasted are not limited. Locks in: the trusted reviewers list decides who is limited. Flips if: reviewers often paste strangers’ text."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,56 +35,56 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D4 · THE CALL</text>
-    <text class="t-q" x="32" y="52">Your coding task ends after a trusted review. What can the lead do?</text>
+    <text class="t-q" x="32" y="52">What can a turn a trusted reviewer wakes do?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Use every tool, as today</text>
+    <text class="t-h c-code" x="228" y="112">Everything; dangerous tools still ask</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Use only the short list</text>
+    <text class="t-h c-lost" x="592" y="112">The short list, as for a stranger</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">WHAT IT</text>
-    <text class="t-lbl" x="32" y="169">PROTECTS</text>
+    <text class="t-lbl" x="32" y="156">WHO YOU</text>
+    <text class="t-lbl" x="32" y="169">TRUST</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
-    <text class="mark tie" x="228" y="162">=</text>
-    <text class="t-b" x="248" y="161">The coding agent already read that review</text>
-    <text class="t-s" x="248" y="179">it has files, a shell and the web</text>
-    <text class="mark plus" x="592" y="162">+</text>
-    <text class="t-b" x="612" y="161">The lead, one step later</text>
-    <text class="t-s" x="612" y="179">little more: the agent had greater reach</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">You decided, once, on your list</text>
+    <text class="t-s" x="248" y="179">the person must also be able to push</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Your list counts for nothing here</text>
+    <text class="t-s" x="612" y="179">a reviewer is treated as a stranger</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="218">YOUR LEAD’S</text>
+    <text class="t-lbl" x="32" y="218">YOUR TEAM’S</text>
     <text class="t-lbl" x="32" y="231">NEXT STEP</text>
     <text class="mark plus" x="228" y="224">+</text>
-    <text class="t-b" x="248" y="223">Goes on with the work you asked for</text>
-    <text class="t-s" x="248" y="241">files the next task, looks things up</text>
+    <text class="t-b" x="248" y="223">Does what the review asks</text>
+    <text class="t-s" x="248" y="241">hiring or a new repository still needs you</text>
     <text class="mark minus" x="592" y="224">−</text>
-    <text class="t-b" x="612" y="223">Stops after each reviewed pull request</text>
-    <text class="t-s" x="612" y="241">the next coding task waits for your yes</text>
+    <text class="t-b" x="612" y="223">Stops after each review</text>
+    <text class="t-s" x="612" y="241">a coding task waits for your yes</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
     <text class="t-lbl" x="32" y="276">A PASTED</text>
     <text class="t-lbl" x="32" y="289">ATTACK</text>
     <text class="mark minus" x="228" y="282">−</text>
-    <text class="t-b" x="248" y="281">Can reach the lead in the result</text>
-    <text class="t-s" x="248" y="299">if a reviewer you trust passed it on</text>
+    <text class="t-b" x="248" y="281">Is not limited</text>
+    <text class="t-s" x="248" y="299">FIX-3452’s warning still comes with it</text>
     <text class="mark plus" x="592" y="282">+</text>
-    <text class="t-b" x="612" y="281">Meets a lead that can only report</text>
+    <text class="t-b" x="612" y="281">Meets a turn that can only report</text>
     <text class="t-s" x="612" y="299">until you reply</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="345">LOCKS IN</text>
-    <text class="t-b" x="32" y="365">Only work that outside text</text>
-    <text class="t-b" x="32" y="384">started is limited</text>
+    <text class="t-b" x="32" y="365">Your trusted reviewers list</text>
+    <text class="t-b" x="32" y="384">decides who is limited</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>

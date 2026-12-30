@@ -12,11 +12,11 @@ flowchart TD
   D2 -.->|"a comment reaches a shell"| X2["start it, as other tasks do"]
   I --> D3["D3 · your reply opens the rest"]
   D3 -.->|"a stranger fills your Inbox"| X3["approve each call"]
-  I --> D4["D4 · your own coding task still reports to a full turn"]
-  D4 -.->|"your lead stops after every review"| X4["limit that turn too"]
+  I --> D4["D4 · someone you trust isn't limited"]
+  D4 -.->|"your list counts for nothing"| X4["limit every delivery"]
 ```
 
-Solid edges are what you're signing. Dashed edges lost, and the label says why.
+*Outside text* below means text from anyone not on your trusted reviewers list. Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 <a name="d1"></a>
 ## D1 · A short list stays on, and everything else is off
@@ -59,7 +59,7 @@ It comes down to what a coding agent can do: started at once, a comment reaches 
 
 The card does quote a goal a stranger may have shaped. It is one card for one task, and it shows the whole goal.
 
-This doesn't touch a coding task that follows its own pull request. A trusted review there still starts the fix.
+A trusted reviewer's comment starts a coding task at once ([D4](#d4)), and still gets its fix on a task's own pull request.
 
 **What would change my mind:** [FIX-1930](https://linear.app/fixpoint-labs/issue/FIX-1930), which puts a real wall around a coding run.
 
@@ -79,20 +79,20 @@ It comes down to who words the request: an Approve card shows a stranger's input
 **What would change my mind:** people often reply only to say "yes, do that".
 
 <a name="d4"></a>
-## D4 · A coding task you asked for still reports to a turn with every tool
+## D4 · A turn a trusted reviewer wakes isn't limited
 
 | | |
 |---|---|
-| **Instead of** | Limiting that turn once a trusted review has reached the task |
-| **Because** | The coding agent read the same review with files, a shell and the web. Limiting the lead one step later protects little, and your lead would stop after every reviewed pull request |
-| **Locks in** | Only work that outside text started is limited. A review doesn't mark a coding task you asked for |
+| **Instead of** | Limiting every turn a service wakes, whoever wrote the text |
+| **Because** | The owner's rule, on this pull request on 2026-12-30: a turn woken from a trusted source doesn't ask or block, unless the action is dangerous |
+| **Locks in** | *Trusted* is the list you already keep for coding tasks: listed, and able to push to the repository, or a listed bot. *Dangerous* is what already needs you today: hiring, firing, and giving a project a repository. Everyone else gets D1 to D3 |
 
-![What the lead can do when a coding task you asked for ends after a trusted review: every tool, as today, chosen, beside the short list. Decides it: the coding agent already read the review with a shell. Price: a pasted attack can reach the lead](figures/d4-reviewed-task.svg)
+![What a turn a trusted reviewer wakes can do: everything, with dangerous tools still asking, chosen, beside the short list. Decides it: you already chose who to trust. Price: a stranger's words that a reviewer pasted aren't limited](figures/d4-trusted.svg)
 
-It comes down to who read the review first: an agent that can already do more than the lead.
+It comes down to who you trust: you decided that once, on your list.
 
-The risk is real, and a security review rated it high: a reviewer you trust can paste a stranger's words, and the result
-carries them to a lead that can fetch from the web. FIX-3452's check covers the review, not the result.
+The price is real, and a security review rated it high: a reviewer you trust can paste a stranger's words. FIX-3452's
+warning still comes with them, and the dangerous tools still need you.
 
 **What would change my mind:** your reviewers, bots included, often paste strangers' text.
 
@@ -102,16 +102,20 @@ carries them to a lead that can fetch from the web. FIX-3452's check covers the 
   landing, a task claimed, steered or answered, and a filed task's ending. The mark is read from the server's own
   record, never from the text or a caller (BP-031).
 - **The mark on a task never clears.** A comment's task must not gain tools because you answered its question. A yes on a
-  held task starts it, still marked. Outside words written on an open task mark it too, except on a coding task
-  ([D4](#d4)).
+  held task starts it, still marked. Outside words written on an open task mark it too. A coding task on its
+  own pull request hears only trusted reviewers, so they never mark it.
 - **The limit rides on the tools mixin every Workforce flow shares** (`workerTurnTools`), so DevTeam's lead has it as
   well as Workstation's agent. A flow without that mixin gets a marked message as a line, and runs no turn on it. Coding
   flows and the pull request workstream keep their own rule, the trusted reviewers list.
 - **A marked turn feeds no memory.** Memory's capture runs after the answer and isn't a tool, so the list can't reach it.
   Every mixin's after-answer step is skipped on such a turn, not only memory's, for D1's reason: nobody has decided about
   a plugin's yet. An app's own `answerCompleted` steps still run.
-- **Every service delivery is marked,** by webhook or poll, whoever wrote it. A trusted reviewer can quote a stranger,
-  and a bot relays text. Events your own team publishes aren't outside text, and a marked turn can't publish one.
+- **Every service delivery is marked unless a trusted reviewer wrote it,** by webhook or poll. The server decides when it
+  arrives, with the check the coding tasks' screen already makes (`githubTrustedReviewersScreen`). If GitHub can't be
+  asked, or the service has no such list, it is marked. So is a failed check: its name can be a stranger's, and nobody on
+  your list wrote it. Being a member of the project isn't enough: the list is the one place you say who you trust.
+- **Your own GitHub account isn't trusted by itself,** because your workers can post with it. Add it to the list if you want it.
+- **Events your own team publishes aren't outside text,** and a marked turn can't publish one.
 - **A marked turn reaches no other conversation,** from a poll as from a webhook. The engine's fence (`fenceNamedReach`)
   reads the delivery origin, which only a webhook sets today. A run started from a marked message or task sets it too, as
   [FIX-2942 D1](../FIX-2942/DECISIONS.md) left to this issue.
@@ -129,7 +133,6 @@ carries them to a lead that can fetch from the web. FIX-3452's check covers the 
 |---|---|
 | A mark each tool's author sets (`reads: true`) | Every tool in every package and plugin would need a decision now. A list covers the same tools in one place |
 | Limit only text that FIX-3452's check flags | The check misses some. A limit that a clean score lifts is one the attacker aims at |
-| Limit only people who aren't trusted reviewers | A trusted reviewer can paste a stranger's text, and a listed bot often does |
 | Mark the whole conversation until you say it's safe | Your next turn would lose its tools too |
 | Hold every task, not only coding tasks | The short list already goes with a teammate's task, so there is little left to ask about |
 | Wait for a trust setting on every request ([FIX-1645](https://linear.app/fixpoint-labs/issue/FIX-1645)) | Not designed yet. This mark can become its first reader |
@@ -154,7 +157,7 @@ carries them to a lead that can fetch from the web. FIX-3452's check covers the 
 5. **Necessity** — earns its place, `{ except }` included.
 6. **Ergonomics** — `disabledTools: { except }` is a double negative. Acceptable beside a second setting.
 7. **Concerns** — three, all *folded*: answering a marked task's question opened every tool, memory kept a stranger's words, and a
-   coding task you asked for ends unmarked, which is now [D4](#d4).
+   coding task you asked for ends unmarked, which led to [D4](#d4).
 
 A second reader saw only the goal. It added the second host, every route out, and three controls.
 
@@ -176,4 +179,7 @@ A second reader saw only the goal. It added the second host, every route out, an
 - **Review, round 1** — the fence on other conversations now covers polls and filed tasks, D1 names
   every tool that stays on, an old message with no mark is limited, and the reviewed coding task became D4.
 
-**Open: [D4](DECISIONS.md#d4),** for the owner. The recommendation is written in as if chosen.
+- **The owner's comment** — a trusted reviewer's turn isn't limited. D4 became that rule, for every such turn and not only a
+  reviewed coding task. The first draft limited every delivery.
+
+**Open: none.**
