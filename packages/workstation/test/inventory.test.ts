@@ -10,7 +10,7 @@
  * configuration, while over its cap) past its merge-base length.
  *
  * The rules' own controls run on a fixed fixture app
- * (`labs/claude-code-style/test/inventory-module.test.ts`). The ones here
+ * (`inventory-module.test.ts`). The ones here
  * check only the lab's settings, and only add (new files, or lines past a
  * cap), so deleting the lab's debt never means rewriting them.
  */

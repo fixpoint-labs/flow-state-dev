@@ -1,6 +1,6 @@
 /**
  * Legs a, c and d against the goal-local Lab (`lab/fsdev.config.mts`), served
- * by Shift Manager's command: two people, each signed in with their own
+ * by `fsdev dev`: two people, each signed in with their own
  * verified bearer, acting over HTTP through the shipped clients loaded from
  * the checkout under test. It only acts, and returns what each action
  * answered; `run.mts` grades, reading the store file the Lab writes.

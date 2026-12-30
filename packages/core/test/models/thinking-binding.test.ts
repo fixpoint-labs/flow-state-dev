@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { MockLanguageModelV3 } from "ai/test";
-import { createAiSdkModelResolver } from "../../src/models";
+import { createAiSdkModelResolver, MODEL_LIST } from "../../src/models";
 
 describe("createAiSdkModelResolver — Anthropic thinking block binding", () => {
   async function sentProviderOptions(
@@ -41,6 +41,16 @@ describe("createAiSdkModelResolver — Anthropic thinking block binding", () => 
       expect((await sentProviderOptions("anthropic.messages", id))?.anthropic?.thinking).toEqual(dropBlock);
     }
     expect((await sentProviderOptions("gateway", "anthropic/claude-opus-5.5"))?.anthropic?.thinking).toEqual(dropBlock);
+  });
+
+  // A model added to the shipped list without the binding fails a turn whose prompt changes between tool-loop steps.
+  it("covers every Claude model the framework ships, but the ones named here as not binding their thinking", async () => {
+    const unbound = ["claude-haiku-5-5"];
+    const shipped = MODEL_LIST.map(({ id }) => id).filter((id) => id.startsWith("anthropic/")).map((id) => id.slice("anthropic/".length));
+    expect(shipped).toEqual(expect.arrayContaining(["claude-opus-5-6", "claude-sonnet-5-6", ...unbound]));
+    for (const id of shipped) {
+      expect((await sentProviderOptions("anthropic.messages", id))?.anthropic?.thinking, id).toEqual(unbound.includes(id) ? undefined : dropBlock);
+    }
   });
 
   it("keeps the app's adaptive thinking settings and other Anthropic options beside the binding", async () => {

@@ -2,28 +2,27 @@
  * The final run's legs (PLAN → Checks): a1 to a5, b1, b4, b6 and b7 on one store
  * across their restarts, and c1 to c6 on its own store.
  *
- * Every change goes through the app (D2): the screen where Shift Manager
- * draws one, else a coordinator turn, else the app's own action as that user,
- * with that user's own bearer. Each step says which it used. Every grade reads
+ * Every change goes through the app (D2): a coordinator turn, else the
+ * app's own action as that user, with that user's own bearer. Each step says which it used. Every grade reads
  * the store through the install's routes as that user, by id, or, for what
  * the routes don't send a client (a coordinator conversation's delegates and
  * delivery ledger, task rows, which user owns a session row), the store file
- * itself, read-only (`store.mts`). Never Shift Manager's own state.
+ * itself, read-only (`store.mts`).
  *
  * Model turns are graded once (QR-10); a provider error re-runs that one turn
  * and is reported (`talk`). Names, words and asks are picked at run time.
  */
 import { randomBytes, randomInt } from "node:crypto";
-import type { Browser } from "playwright";
 import type { Install } from "./install.mts";
 import { rowsOf, sessionOn } from "./milestone.mts";
 import { act, everythingIn, refusal, talk, textOf, type Connected, type Person, type RosterEntry, type SessionSummary } from "./people.mts";
 import { messageOf, type RunRecord, type Turn } from "./record.mts";
-import { delegatesPanel, projectGroups, rosterRows, type ProjectAt } from "./screens.mts";
-import type { StoredItem } from "../../lib/shift-manager.mts";
+import type { StoredItem } from "../../lib/lab-server.mts";
 import { anythingRunning, conversationRecord, sessionRows, taskRows, workerRow, type Delivery, type StoredSession } from "./store.mts";
 import { sleep } from "../../lib/time.mts";
 
+/** A project's address. */
+type ProjectAt = { visibility: "shared" | "private"; id: string };
 const hex = (n = 2) => randomBytes(n).toString("hex");
 const WORDS = ["amber", "basalt", "cobalt", "delta", "ember", "fjord", "garnet", "harbor", "indigo", "juniper", "kestrel", "lagoon", "marble", "nimbus", "orchid", "pewter", "quill", "russet", "saffron", "tundra"];
 const pick = <T,>(xs: readonly T[]): T => xs[randomInt(xs.length)]!;
@@ -59,7 +58,6 @@ export type LegControl = null | "unpartitioned" | "no-follow-up" | "no-delegate-
 
 export interface LegOptions {
   install: Install;
-  browser: Browser;
   record: RunRecord;
   store: string;
   people: { alice: Person; bob: Person; alice2: Person };
@@ -141,7 +139,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
   await o.install.boot("legs a-b boot 1", o.configs.first, o.env);
   let alice = o.install.as(A);
   let bob = o.install.as(B);
-  const origin = () => o.install.origin;
   const standard = (await alice.workforce.roster()).filter((e) => e.standard);
   const standardIds = standard.map((e) => e.id).sort();
   const snapshot: Record<string, unknown> = {};
@@ -149,28 +146,16 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
   // ---- a1 · roster ----
   if (runs("a1")) {
     o.say("a1: each roster lists the standard workers and nothing of the other's");
-    r.via("a1", "screen");
+    r.via("a1", "HTTP");
     const storeStandard = (await rowsOf(alice, await sessionOn(alice, ROSTER), STANDARD_WORKERS)).rows.map((x) => x.topic.slice(x.topic.lastIndexOf("/") + 1)).sort();
     if (!sameSet(storeStandard, standardIds)) r.fail("a1", `Alice's roster's standard workers ${show(standardIds)} differ from the store's standard-worker rows ${show(storeStandard)}`);
-    for (const [who, person, owner] of [[alice, A, true], [bob, B, false]] as const) {
+    for (const [who, person] of [[alice, A], [bob, B]] as const) {
       const listed = await who.workforce.roster();
       const std = listed.filter((e) => e.standard);
       const own = listed.filter((e) => !e.standard);
       if (!sameSet(std.map((e) => e.id), standardIds)) r.fail("a1", `${person.label}'s roster lists standard workers ${show(std.map((e) => e.id))}, not ${show(standardIds)}`);
       if (own.length > 0) r.fail("a1", `${person.label}'s fresh roster lists workers of their own: ${own.map((e) => e.id).join(", ")}`);
-      const drawn = await rosterRows(o.browser, origin(), person, owner, r, `a1-${person.label.toLowerCase()}-roster`);
-      if (drawn.value === undefined) r.fail("a1", `${person.label}'s Roster screen failed: ${drawn.errors.join(" | ")}`);
-      else {
-        const ids = drawn.value.rows.map((x) => x.id);
-        const missing = standardIds.filter((id) => !ids.includes(id));
-        const ownDrawn = drawn.value.rows.filter((x) => x.own).map((x) => x.id);
-        const flowsWrong = std.filter((e) => !(drawn.value!.rows.find((x) => x.id === e.id)?.kind ?? "").includes(e.flow)).map((e) => e.id);
-        if (missing.length > 0) r.fail("a1", `${person.label}'s Roster screen doesn't draw standard worker(s) ${missing.join(", ")}`);
-        if (ownDrawn.length > 0) r.fail("a1", `${person.label}'s Roster screen marks ${ownDrawn.join(", ")} as theirs on a fresh store`);
-        if (flowsWrong.length > 0) r.fail("a1", `${person.label}'s Roster screen doesn't name the flow of ${flowsWrong.join(", ")}`);
-        if (drawn.value.ownUnread !== undefined) r.notRun("a1", `${person.label}'s Roster screen: ${drawn.value.ownUnread}`);
-        if (missing.length + ownDrawn.length + flowsWrong.length === 0) r.saw("a1", `${person.label}'s Roster draws ${ids.length} workers, every standard worker with its flow and not marked theirs; the roster read lists ${std.length} standard, 0 own`);
-      }
+      if (sameSet(std.map((e) => e.id), standardIds) && own.length === 0) r.saw("a1", `${person.label}'s roster lists ${std.length} standard workers, 0 own`);
     }
   }
 
@@ -186,7 +171,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     else {
       facts.standard = from.id;
       const name = `${word()}-${hex()}`;
-      r.saw("a2", `held-out: forks \`${from.id}\` (flow \`${from.flow}\`) as \`${name}\`. Surface: the roster flow's \`fork\` action, since no screen draws a fork and the Shift Coordinator has no fork tool (an unpromised screen: an observation, D2)`);
+      r.saw("a2", `held-out: forks \`${from.id}\` (flow \`${from.flow}\`) as \`${name}\`. Surface: the roster flow's \`fork\` action, since the Shift Coordinator has no fork tool (D2)`);
       const rosterSession = await sessionOn(alice, ROSTER);
       const before = JSON.stringify((await rowsOf(alice, rosterSession, STANDARD_WORKERS)).rows.find((x) => named(x.topic, from.id)) ?? null);
       const bobBefore = await ownIds(bob);
@@ -212,11 +197,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
         const bobAfter = await ownIds(bob);
         if (!sameSet(bobAfter, bobBefore) || (await bob.workforce.roster()).some((e) => e.id === name)) r.fail("a2", `Bob's roster changed: ${show(bobBefore)} → ${show(bobAfter)}`);
         else r.saw("a2", "Bob's roster is unchanged and doesn't list the fork");
-        const drawn = await rosterRows(o.browser, origin(), A, true, r, "a2-alice-roster");
-        r.via("a2", "screen");
-        const row = drawn.value?.rows.find((x) => x.id === name);
-        if (row === undefined || !row.own) r.fail("a2", `Alice's Roster screen doesn't draw \`${name}\` as hers (${drawn.value?.ownUnread ?? drawn.errors.join(" | ")})`);
-        else r.saw("a2", `Alice's Roster draws \`${name}\` marked hers`);
       }
     }
   }
@@ -258,7 +238,7 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
       r.via("a3", "action");
       const second = standard.find((e) => e.id !== facts.standard && e.flow !== COORDINATOR && e.flow === "coder") ?? forkableStandard(standard).find((e) => e.id !== facts.standard);
       const want = [facts.fork, second?.id].filter((x): x is string => x !== undefined);
-      r.saw("a3", `delegates added through the app's \`addDelegate\` on her conversation \`${conv.id}\`: ${want.join(", ")} (the delegates panel is drawn only for the Shift Coordinator, FIX-1791 S10; for her own coordinator no screen exists, an observation, D2)`);
+      r.saw("a3", `delegates added through the app's \`addDelegate\` on her conversation \`${conv.id}\`: ${want.join(", ")}`);
       for (const w of want) {
         const added = await act(alice, COORDINATOR, conv.id, "addDelegate", { worker: w });
         if (added.status !== "completed") r.fail("a3", `addDelegate ${w} ended ${added.status}: ${added.error ?? show(added.output)}`);
@@ -315,7 +295,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
         r.via("a4", "action");
         if (created.some((s) => s.id === plain.id) || mine.some((d) => d.sessionId === plain.id)) r.fail("a4", `opening the fork from the roster lands in \`${plain.id}\`, a session the post created`);
         else r.saw("a4", `opening the fork from the roster (\`ensureWorkerSession({ worker })\`, what the roster's client calls) lands in its plain session \`${plain.id}\`, not the delegate session`);
-        r.saw("a4", "the fork's answer is read from the store: Shift Manager draws no conversation with a person's own coordinator (an unpromised screen, D2)");
       }
     }
   }
@@ -337,11 +316,6 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     const after = JSON.stringify(await readA());
     if (after !== before) r.fail("a5", `a1 to a4 read differently after a restart: ${before.slice(0, 600)} → ${after.slice(0, 600)}`);
     else r.saw("a5", "both rosters, the conversation's delegates and its ledger read the same on a new process over the same store");
-    if (facts.fork !== undefined) {
-      const drawn = await rosterRows(o.browser, origin(), A, true, r, "a5-alice-roster");
-      r.via("a5", "screen");
-      if (!drawn.value?.rows.some((x) => x.id === facts.fork && x.own)) r.fail("a5", `after the restart Alice's Roster doesn't draw her fork (${drawn.value?.ownUnread ?? drawn.errors.join(" | ")})`);
-    }
   }
 
   // ---- b1 · projects ----
@@ -372,23 +346,13 @@ export async function legsAB(o: LegOptions): Promise<LegFacts> {
     if (!b.shared.some((p) => p.id === P.id)) r.fail("b1", `Bob's projects don't list \`${P.id}\``);
     if ([...b.shared, ...b.private].some((p) => p.id === Q.id)) r.fail("b1", `Bob's projects list Alice's private \`${Q.id}\``);
     if (pRow !== undefined && qRow !== undefined) facts.projects = { shared: P.id, private: Q.id };
-    r.via("b1", "screen");
-    for (const [person, owner, want, wantNot] of [[A, true, [`shared:${P.id}`, `private:${Q.id}`], []], [B, false, [`shared:${P.id}`], [`private:${Q.id}`, `shared:${Q.id}`]]] as const) {
-      const drawn = await projectGroups(o.browser, origin(), person, owner, r, `b1-${person.label.toLowerCase()}-projects`);
-      const groups = drawn.value ?? [];
-      const missing = want.filter((g) => !groups.includes(g));
-      const leaked = wantNot.filter((g) => groups.includes(g));
-      if (drawn.value === undefined) r.fail("b1", `${person.label}'s PROJECTS failed to read: ${drawn.errors.join(" | ")}`);
-      else if (missing.length > 0 || leaked.length > 0) r.fail("b1", `${person.label}'s PROJECTS draws ${show(groups)}: missing ${show(missing)}, should not draw ${show(leaked)}`);
-      else r.saw("b1", `${person.label}'s PROJECTS draws ${show(groups)}`);
-    }
   }
 
   // ---- b4 · two boards ----
   if (runs("b4")) {
     o.say("b4: two of Alice's conversations with the Shift Coordinator each add a task");
     r.via("b4", "action");
-    r.saw("b4", "surface: the app's `createTask_tasks` action as Alice on each conversation; no screen adds a task, and the Shift Coordinator's view draws one conversation (an observation, D2)");
+    r.saw("b4", "surface: the app's `createTask_tasks` action as Alice on each conversation");
     const delegate = "eng.coder";
     const before = sessionIds(o.store);
     const convs: Array<{ id: string; task?: string; word: string }> = [];
@@ -607,11 +571,6 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
         for (const x of await bob.routes.sessions()) if (wordIn(await everythingIn(bob, x.id))) holding.push(x.id);
         if (holding.length > 0) r.fail("c2", `Alice's word is in Bob's session(s) ${holding.join(", ")}`);
       }
-      const drawn = await rosterRows(o.browser, o.install.origin, B, false, r, "c2-bob-roster");
-      r.via("c2", "screen");
-      if (drawn.value?.rows.some((x) => x.id === fork)) r.fail("c2", `${readsHers}: his Roster screen draws \`${fork}\``);
-      else if (drawn.value === undefined || drawn.value.ownUnread !== undefined) r.notRun("c2", `Bob's Roster screen can't show it leaves the fork out: ${drawn.value?.ownUnread ?? drawn.errors.join(" | ")}`);
-      else r.saw("c2", `Bob's Roster draws ${drawn.value.rows.length} workers, not \`${fork}\``);
     }
   }
 
@@ -633,17 +592,12 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
     }
   }
 
-  // ---- c4 · delegate (panel, app action and tool, graded apart) ----
+  // ---- c4 · delegate (app action and tool, graded apart) ----
   if (runs("c4")) {
     if (facts.fork === undefined) r.notRun("c4", "needs the setup's fork");
     else {
       const missing = `${word()}-${hex()}`;
       const shiftCoordinator = await bob.workforce.ensureWorkerSession({ worker: SHIFT_COORDINATOR });
-      r.via("c4", "screen");
-      const panel = await delegatesPanel(o.browser, o.install.origin, B, false, r, "c4-bob-delegates");
-      if (panel.value === undefined) r.fail("c4", `screen: Bob's delegates panel failed: ${panel.errors.join(" | ")}`);
-      else if (panel.value.offered.includes(fork)) r.fail("c4", `screen: Bob's delegates panel offers Alice's fork \`${fork}\``);
-      else r.saw("c4", `screen: Bob's delegates panel offers ${show(panel.value.offered)}, not \`${fork}\`; it lists ${show(panel.value.delegates)}`);
       r.via("c4", "action");
       const hers = await act(bob, COORDINATOR, shiftCoordinator.id, "addDelegate", { worker: fork });
       const nobodys = await act(bob, COORDINATOR, shiftCoordinator.id, "addDelegate", { worker: missing });
@@ -698,13 +652,7 @@ export async function legC(o: LegOptions): Promise<LegFacts> {
       if (wordIn(all) || all.includes(fork)) leaking.push(s.id);
     }
     if (leaking.length > 0) r.fail("c6", `first-org data in second-org session(s) ${leaking.join(", ")}`);
-    r.via("c6", "screen");
-    const drawn = await rosterRows(o.browser, o.install.origin, o.people.alice2, false, r, "c6-alice-second-org-roster");
-    if (drawn.value?.rows.some((x) => x.id === fork)) r.fail("c6", `her second-org Roster draws \`${fork}\``);
-    else if (drawn.value === undefined || drawn.value.ownUnread !== undefined) r.notRun("c6", `her second-org Roster can't show what it leaves out: ${drawn.value?.ownUnread ?? drawn.errors.join(" | ")}`);
-    const groups = await projectGroups(o.browser, o.install.origin, o.people.alice2, false, r, "c6-alice-second-org-projects");
-    if ((groups.value ?? []).some((g) => g.endsWith(`:${P.id}`) || g.endsWith(`:${Q.id}`))) r.fail("c6", `her second-org PROJECTS draws her first org's projects: ${show(groups.value)}`);
-    if (r.verdict("c6") === "PASS") r.saw("c6", `second org: no worker of hers, none of ${org1.length} first-org sessions listed or opened, no first-org project, no word or worker in ${s2.length} sessions, Roster and PROJECTS draw none of it`);
+    if (r.verdict("c6") === "PASS") r.saw("c6", `second org: no worker of hers, none of ${org1.length} first-org sessions listed or opened, no first-org project, no word or worker in ${s2.length} sessions`);
   }
   r.saw("c7", "retired (2026-10-07): nothing is upgraded while there are no consumers");
   await o.install.stop();

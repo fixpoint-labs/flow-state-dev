@@ -67,6 +67,9 @@ describe("the conversation's notch", () => {
   // Growing under the pointer would move Pin away from it.
   it("stays closed under a resting pointer, and Pin pins without opening it", async () => {
     await drawLead();
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /^Researcher/, hidden: true })[0]!));
+    await screen.findByLabelText("Message Researcher");
+    const toggle = () => within(notch()).getByRole("button", { name: "Details for Researcher" });
     vi.useFakeTimers();
     try {
       fireEvent.mouseEnter(notch().querySelector("[data-notch]")!);
@@ -172,7 +175,7 @@ describe("the coders in a teammate's notch", () => {
   it("says nothing of coding for a teammate with no coders until opened, then that it can't hand work to the agents here", async () => {
     await drawLead();
     await waitFor(() => expect(count()).toBeTruthy());
-    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /^Researcher/ })[0]!));
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /^Researcher/, hidden: true })[0]!));
     await screen.findByLabelText("Message Researcher");
     open("Researcher");
     expect((await group("Coding agents")).textContent).toContain("Cursor");

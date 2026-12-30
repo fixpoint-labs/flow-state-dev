@@ -1,6 +1,6 @@
 /**
- * What Alice does in the closure's walk, over HTTP against the Lab served by Shift Manager's
- * command, through the shipped clients. It only acts and waits; `run.mts` grades, from what
+ * What Alice does in the closure's walk, over HTTP against the Lab served by
+ * `fsdev dev`, through the shipped clients. It only acts and waits; `run.mts` grades, from what
  * Alice's actions answered and from the store file, read-only.
  *
  * Every wait is on the store: until a row the leg is about ends, then until nothing runs, then

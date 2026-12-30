@@ -8,7 +8,7 @@
  *   (`TESTBED_BASE_PATH`), so it serves under the prefix itself. The proxy
  *   passes the path through unchanged. Its sub-route build lives in its own
  *   `distDir`, apart from the root-served `.next`.
- * - `spa`: the labs, on the app host (`fsdev dev --app`, or `flow-state start`). Each serves at the root of its port, so
+ * - `spa`: Workstation, on the app host (`flow-state start`). It serves at the root of its port, so
  *   the proxy strips the prefix on the way in, and rewrites the page's
  *   `<base href="/">` to the prefix on the way out: the pages build with
  *   relative asset URLs and read their API's base from that `<base>`
@@ -23,7 +23,6 @@ import { resolveWorkstationFolder } from "./workstation-folder.mjs";
 export const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 const TSX = join(REPO, "node_modules/.bin/tsx");
-const FSDEV = join(REPO, "packages/fsdev/bin/fsdev.ts");
 const WORKSTATION_BIN = join(REPO, "packages/workstation/cli/bin.ts");
 /** The one folder Workstation opens, named: `SUPER_APP_WORKSTATION_FOLDER`, else this checkout, whose `.flow-state/` is committed. */
 const WORKSTATION_FOLDER = resolveWorkstationFolder() ?? REPO;
@@ -75,7 +74,7 @@ export const TESTBED_ENV = {
  * @property {"next"|"spa"} kind
  * @property {string} [devtoolUserId]  The one user the app runs as, for the DevTool to open it as. An `spa` app declares its own in the pages it serves, which the DevTool reads; a Next app's pages carry none.
  * @property {{ dev: Step[], serve: Step[] }} run  Steps in order; the last one is the long-lived server.
- * @property {PreviewBoot} [preview]  How `fsdev worktrees --preview` boots the app on a merged tree, on a free port, to check it loads. None for an app whose boot would write what its running server reads (Testbed's `next dev` build folder, Shift Manager's pages): the preview says it was not boot-checked.
+ * @property {PreviewBoot} [preview]  How `fsdev worktrees --preview` boots the app on a merged tree, on a free port, to check it loads. None for an app whose boot would write what its running server reads (Testbed's `next dev` build folder): the preview says it was not boot-checked.
  *
  * @typedef {object} PreviewBoot  `@flow-state-dev/workspace`'s `PreviewBoot`: `{port}` and `{scratch}` (an empty folder for its store) are filled in.
  * @property {string} id
@@ -116,22 +115,6 @@ export const APPS = [
     },
   },
   {
-    id: "shift-manager",
-    title: "Shift Manager",
-    blurb: "Work a Workforce Lab: the inbox, the task board, the roster.",
-    prefix: "/shift-manager",
-    port: 3120,
-    kind: "spa",
-    // The checkout's `start` script: rebuilds the pages first when they are older than their source.
-    run: (() => {
-      const cwd = join(REPO, "packages/shift-manager");
-      const step = { cmd: TSX, args: ["scripts/checkout.mts", "--port", "3120", "--no-open"], cwd };
-      // The checkout builds the pages once, when they're stale; this rebuilds them as their source changes.
-      const pages = { cmd: bin("packages/shift-manager", "vite"), args: ["build"], cwd, background: true, rebuildOnChange: join(cwd, "dist-client") };
-      return { dev: [pages, recordingServer("shift-manager", step)], serve: [step] };
-    })(),
-  },
-  {
     id: "workstation",
     title: "Workstation",
     blurb: "Teammates to talk to, and coding workers that take on their tasks.",
@@ -153,33 +136,6 @@ export const APPS = [
     preview: {
       id: "workstation",
       command: ["sh", "-c", 'git init -q "$2" && "$0" "$1" init "$2" && exec "$0" "$1" start "$2" --port "$3" --no-open', TSX, WORKSTATION_BIN, "{scratch}", "{port}"],
-      loaded: "/",
-    },
-  },
-  {
-    id: "claude-code-style",
-    title: "Claude Code Style",
-    blurb: "A Claude Code style desk: threads, projects and coding runs.",
-    prefix: "/claude-code-style",
-    port: 3140,
-    kind: "spa",
-    // Runs from the repository root, as its own `dev` script does: its data folder and default repository are read from there.
-    run: (() => {
-      const server = {
-        cmd: TSX,
-        args: [FSDEV, "dev", "--config", "labs/claude-code-style/fsdev.config.mts", "--app", "@flow-state-dev/claude-code-style", "--port", "3140", "--no-open"],
-        cwd: REPO,
-      };
-      const lab = join(REPO, "labs/claude-code-style");
-      const vite = bin("labs/claude-code-style", "vite");
-      const pages = { cmd: vite, args: ["build"], cwd: lab };
-      const watch = { cmd: vite, args: ["build"], cwd: lab, background: true, rebuildOnChange: join(lab, "dist-client") };
-      return { dev: [pages, watch, recordingServer("claude-code-style", server)], serve: [server] };
-    })(),
-    preview: {
-      id: "claude-code-style",
-      command: [TSX, FSDEV, "dev", "--config", "labs/claude-code-style/fsdev.config.mts", "--app", "@flow-state-dev/claude-code-style", "--port", "{port}", "--no-open"],
-      env: { CLAUDE_CODE_STYLE_DATA: "{scratch}" },
       loaded: "/",
     },
   },

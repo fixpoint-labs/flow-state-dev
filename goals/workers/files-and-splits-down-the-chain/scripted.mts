@@ -1,6 +1,6 @@
 /**
  * What the goal's people do, over HTTP, against the goal-local Lab
- * (`lab/fsdev.config.mts`) served by Shift Manager's command: two people,
+ * (`lab/fsdev.config.mts`) served by `fsdev dev`: two people,
  * each signed in with their own verified bearer, acting through the shipped
  * clients loaded from the checkout under test. It only acts, and returns what
  * each action answered; `run.mts` grades, reading the store file the Lab

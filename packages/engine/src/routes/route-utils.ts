@@ -15,11 +15,11 @@ import type { OutputItem, RequestStatusEvent, RequestStreamEvent } from "@flow-s
 import { isTraceObservabilityEnabled, warnOnce, type RuntimeItem } from "@flow-state-dev/core/internal";
 import { collapseToCanonicalLog, resolveItemVisibility } from "@flow-state-dev/core/items";
 import { ValidationError, FlowError } from "../errors/flow-error";
-import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore } from "../stores/types";
+import type { RequestActionResult, RequestRecord, SessionRecord, SessionStore, StoreRegistry } from "../stores/types";
 import { terminalAtMs } from "../stores/request-ended-at";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
-import { resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
+import { ownsRecord, resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
 import { principalOwns } from "../context/principal";
 import type { SessionCreateRefusedError } from "../context/session-birth";
 import type { ResolvedPrincipal } from "../transports/types";
@@ -32,6 +32,7 @@ import { resourceStorageKeys } from "../resources/storage-keys";
 import { normalizeResourceState } from "../resources/normalize-resource-state";
 import { sortItemsChronologically } from "../utils/sort";
 import { resolveRequestReplayCursor } from "../streaming/resume";
+import { isRequestPublicReentryAllowed } from "./public-reentry";
 
 export const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8"
@@ -233,7 +234,7 @@ export function callerReachesRequest(
 /**
  * The `409 migration-required` for a request record stored before
  * organizations were required, or `undefined` for one that names its
- * organization. Each request route asks it right after
+ * organization. Each request route asks it after
  * {@link callerReachesRequest}: where some flow authenticates, the route guard
  * has refused such a record already, but where nothing does the guard checks
  * nothing, and this is the refusal. Its session's organization is never read
@@ -241,6 +242,43 @@ export function callerReachesRequest(
  */
 export function unattributedRequestResponse(record: OrgAttributedRecord): Response | undefined {
   return isOrgAttributed(record) ? undefined : unattributedOrgResponse();
+}
+
+// FIX-999.
+/**
+ * The stored request that retry, continue or resume would run again, or the
+ * answer to send instead.
+ *
+ * Another caller's request, one that `ownedBy` doesn't own, and one that is
+ * not open to public re-entry all answer as a missing one does. They are
+ * refused here, before any answer that says the request is real. What is open
+ * is an allow-list (`public-reentry.ts`): these routes hand the handler input
+ * the caller chose, so a source nobody thought to name is refused. A webhook's
+ * is refused because its handler is reachable only behind signature
+ * verification.
+ */
+export async function loadReentrableRequest(
+  requestId: string,
+  from: {
+    readonly stores: Pick<StoreRegistry, "request">;
+    readonly tenantId?: string;
+    readonly principal?: ResolvedPrincipal;
+    /** The host's `publicReentrySources`. Absent: only the built-in sources are open. */
+    readonly publicReentrySources?: readonly string[];
+    /** The flow the route names, where a request of another flow's answers as a missing one. */
+    readonly ownedBy?: FlowInstance;
+  }
+): Promise<RequestRecord | Response> {
+  const record = await from.stores.request.get(requestId);
+  if (
+    record === undefined ||
+    (from.ownedBy !== undefined && !ownsRecord(from.ownedBy, record)) ||
+    !callerReachesRequest(record, from.tenantId, from.principal) ||
+    !isRequestPublicReentryAllowed(record, from.publicReentrySources)
+  ) {
+    return unknownRequestResponse(requestId);
+  }
+  return unattributedRequestResponse(record) ?? record;
 }
 
 /** The `409 migration-required` body for a record with no organization. */

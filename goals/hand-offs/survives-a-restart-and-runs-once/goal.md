@@ -8,7 +8,7 @@
 
 **Input:** one clean checkout. The runner composes checks it does not own, each run unchanged as its own process, plus one journey of its own:
 
-- **P1.a**, leg a: `goals/hand-offs/ask-survives-a-restart/` (Shift Manager's DevTeam install, SQLite, SIGKILL while the asker waits).
+- **P1.a**, leg a: `goals/hand-offs/ask-survives-a-restart/` (the DevTeam install, SQLite, SIGKILL while the asker waits).
 - **P1.b**, leg b: `goals/coordinators/task-session-stays-open/` (its goal-local Lab, SQLite, a task held on a question, answered, asked again, followed up).
 - **P1.c**: `goals/coordinators/files-tasks-down-the-owners-chain/`. **P1.d**: `goals/coordinators/hands-each-post-to-its-delegates/` and `goals/coordinators/routes-a-follow-up-by-its-conversation/`. The neighbouring checks on the same board.
 - **J4** (`legs/parked.mts`): leg b's Lab and brief, read from leg b's own files, on a fresh SQLite store. Alice files the brief for `desk.ops`; while the task is held on its question, the server and every process under it get SIGKILL; a new process starts on the same store. Held out, picked at run time: the region (one of leg b's six) and the ticket, which `drawTicket` draws.
