@@ -40,7 +40,7 @@ export default function ReportSheet({ item, openPage, openTask, openTeammate }: 
 
   if (about === undefined) return <div className="tkm-root">{<Problem>That reply can’t be found.</Problem>}</div>;
   const [worker, session, replyId] = about;
-  const reply: Event | undefined = timeline?.events.find((event) => event.id === replyId) ?? timeline?.events.findLast((event) => event.kind === "reply");
+  const reply: Event | undefined = timeline?.events.find((event) => event.id === replyId) ?? timeline?.events.filter((event) => event.kind === "reply").at(-1);
   const task = timeline?.events.find((event) => event.turn === reply?.turn && event.turn !== "" && event.taskId !== undefined)?.taskId ?? "";
   const found = value?.cases.find((one) => one.id === id);
   const send = async (area: Parameters<typeof investigate>[0]["area"], note: string) => {

@@ -49,6 +49,7 @@ var parsed = (text) => {
     return {};
   }
 };
+var last = (list, fits) => [...list].reverse().find(fits);
 var line = (text, most) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > most ? `${flat.slice(0, most - 1).trimEnd()}\u2026` : flat;
@@ -173,7 +174,7 @@ function observe(timeline, meta, now) {
   const replies = events.filter((event) => event.kind === "reply");
   const own = tasks.filter((task) => task.turn !== null);
   for (const [at, task] of own.entries()) {
-    const twin = own.slice(0, at).findLast((one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
+    const twin = last(own.slice(0, at), (one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
     if (twin !== void 0 && twin.turn !== task.turn) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
     if (task.status === "cancelled" && task.endedAt !== null && task.endedAt - task.filedAt <= SOON) say("dropped", "unneeded", task.id, task.endedAt, { taskId: task.id, turn: task.turn, title: task.title, detail: `Cancelled ${lasted(task.endedAt - task.filedAt)} after it was filed.` });
     if (task.status === "failed" && task.endedAt !== null) {
@@ -203,7 +204,8 @@ function observe(timeline, meta, now) {
     const work = tasks.filter((task) => about.some((event) => event.taskId === task.id));
     const own2 = bag([...about.map((event) => event.text), ...work.flatMap((task) => [task.title, task.goal])].join(" "));
     const filing = new Set(tasks.map((task) => task.turn));
-    const before = replies.filter((one) => one.at < reply.at && !woken.has(one.turn) && !filing.has(one.turn)).slice(-3).findLast((one) => {
+    const recent = replies.filter((one) => one.at < reply.at && !woken.has(one.turn) && !filing.has(one.turn)).slice(-3);
+    const before = last(recent, (one) => {
       if (plain(one.text).length >= 5 && plain(reply.text).startsWith(plain(one.text).slice(0, 160))) return true;
       const telling = [...bag(one.text)].filter((word) => word.length >= 4 && !own2.has(word) && !SMALL_TALK.has(word));
       const again = bag(reply.text);
@@ -219,15 +221,15 @@ function observe(timeline, meta, now) {
     const area2 = pushbackOf(user.text);
     if (area2 === void 0) continue;
     if (area2 === "closing") {
-      const reply = replies.findLast((one) => one.turn === user.turn);
+      const reply = last(replies, (one) => one.turn === user.turn);
       const open = (at) => tasks.filter((task) => task.filedAt < user.at && (task.endedAt === null || task.endedAt > at || task.status === "failed")).length + events.filter((event) => event.kind === "question" && event.at < user.at && !events.some((one) => one.kind === "answer" && one.what === event.what && one.at <= at)).length;
       if (reply === void 0 || open(reply.at) === 0 || open(reply.at) < open(user.at)) continue;
     }
     if (events.some((event) => event.at < user.at && (event.kind === "filed" || event.kind === "question"))) say("pushback", area2, user.id, user.at, { turn: user.turn, title: user.text, detail: "Your words, picked out by how they read." });
   }
   const filed = own.map((task) => {
-    const last = users.findLast((user) => user.turn === task.turn);
-    return { taskId: task.id, ...meta, at: task.filedAt, title: line(task.title, 100), goal: line(task.goal, 240), after: line(last?.text ?? "", 240), said: line(replies.find((reply) => reply.turn === task.turn)?.text ?? "", 160), status: task.status };
+    const words2 = last(users, (user) => user.turn === task.turn);
+    return { taskId: task.id, ...meta, at: task.filedAt, title: line(task.title, 100), goal: line(task.goal, 240), after: line(words2?.text ?? "", 240), said: line(replies.find((reply) => reply.turn === task.turn)?.text ?? "", 160), status: task.status };
   });
   return { signals, filed };
 }

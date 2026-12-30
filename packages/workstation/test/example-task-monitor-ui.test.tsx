@@ -10,7 +10,7 @@ import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say,
 
 const SLUG = "task-monitor";
 const { createWorkforceClient } = workforceBrowser;
-const COS = "teammates.chief-of-staff";
+const CHIEF = "teammates.chief-of-staff";
 beforeAll(() => provideHostLibraries({ "@flow-state-dev/workforce/browser": workforceBrowser }));
 afterEach(async () => {
   cleanup();
@@ -36,7 +36,7 @@ const show = (app: OpenedPlugin, Part: React.ComponentType<Record<string, unknow
   );
 async function converse(app: OpenedPlugin) {
   const workforce = createWorkforceClient(app.client());
-  const session = await workforce.ensureWorkerSession({ worker: COS });
+  const session = await workforce.ensureWorkerSession({ worker: CHIEF });
   const { requestId } = await workforce.send(session.id, "What do you think of a changelog?");
   await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
   return session.id;
@@ -64,7 +64,7 @@ describe("task-monitor screens", () => {
     expect(within(task).getByText(/What do you think of a changelog\?/)).toBeTruthy();
     fireEvent.click(within(task).getByRole("button", { name: "Find out why" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }, slow));
-    const rules = async () => (await createWorkforceClient(app.client()).standingRules(COS, { op: "read" })).rules.map((rule) => rule.text);
+    const rules = async () => (await createWorkforceClient(app.client()).standingRules(CHIEF, { op: "read" })).rules.map((rule) => rule.text);
     await waitFor(async () => expect(await rules()).toEqual(["Answer opinions yourself."]), slow);
     expect(await screen.findByText("Rules you added, and whether they help", {}, slow)).toBeTruthy();
     fireEvent.click((await screen.findAllByRole("button", { name: "Remove rule" }, slow))[0]!);
@@ -77,7 +77,7 @@ describe("task-monitor screens", () => {
     const state = await app.client().sessions.state(sessionId, { includeItems: true, itemTypes: ["message"] });
     const reply = (state.items as { id: string; role?: string }[]).find((item) => item.role === "assistant")!;
     const openSheet = vi.fn();
-    const under = show(app, Under, { workerId: COS, sessionId, replyId: reply.id, openSheet, ReplyButton: (props: object) => <button {...props} /> });
+    const under = show(app, Under, { workerId: CHIEF, sessionId, replyId: reply.id, openSheet, ReplyButton: (props: object) => <button {...props} /> });
     fireEvent.click(screen.getByRole("button", { name: "Look into this" }));
     const [key, item] = openSheet.mock.calls[0]!;
     expect(key).toBe("task-monitor/report");

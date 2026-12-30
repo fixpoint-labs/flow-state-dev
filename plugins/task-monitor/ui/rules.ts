@@ -94,6 +94,8 @@ const parsed = (text: unknown): Raw => {
     return {};
   }
 };
+/** The last of `list` that `fits`. */
+const last = <T>(list: readonly T[], fits: (one: T) => boolean): T | undefined => [...list].reverse().find(fits);
 /** One line, cut to `most` characters. */
 export const line = (text: string, most: number): string => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -278,7 +280,7 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
   const own = tasks.filter((task) => task.turn !== null);
 
   for (const [at, task] of own.entries()) {
-    const twin = own.slice(0, at).findLast((one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
+    const twin = last(own.slice(0, at), (one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
     // Four drafts asked for at once read alike and are four pieces of work.
     if (twin !== undefined && twin.turn !== task.turn) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn!, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
     if (task.status === "cancelled" && task.endedAt !== null && task.endedAt - task.filedAt <= SOON) say("dropped", "unneeded", task.id, task.endedAt, { taskId: task.id, turn: task.turn!, title: task.title, detail: `Cancelled ${lasted(task.endedAt - task.filedAt)} after it was filed.` });
@@ -313,10 +315,8 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
     // Words the ended task brings itself prove nothing.
     const own = bag([...about.map((event) => event.text), ...work.flatMap((task) => [task.title, task.goal])].join(" "));
     const filing = new Set(tasks.map((task) => task.turn));
-    const before = replies
-      .filter((one) => one.at < reply.at && !woken.has(one.turn) && !filing.has(one.turn))
-      .slice(-3)
-      .findLast((one) => {
+    const recent = replies.filter((one) => one.at < reply.at && !woken.has(one.turn) && !filing.has(one.turn)).slice(-3);
+    const before = last(recent, (one) => {
         // The same opening, or an answer's telling words again in other words ("Lima." and "The capital of Peru is Lima.").
         if (plain(one.text).length >= 5 && plain(reply.text).startsWith(plain(one.text).slice(0, 160))) return true;
         const telling = [...bag(one.text)].filter((word) => word.length >= 4 && !own.has(word) && !SMALL_TALK.has(word));
@@ -336,7 +336,7 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
     if (area === undefined) continue;
     // "Close that" is a plain request. It is a problem only when something was open and stayed open.
     if (area === "closing") {
-      const reply = replies.findLast((one) => one.turn === user.turn);
+      const reply = last(replies, (one) => one.turn === user.turn);
       const open = (at: number) =>
         tasks.filter((task) => task.filedAt < user.at && (task.endedAt === null || task.endedAt > at || task.status === "failed")).length +
         events.filter((event) => event.kind === "question" && event.at < user.at && !events.some((one) => one.kind === "answer" && one.what === event.what && one.at <= at)).length;
@@ -347,8 +347,8 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
   }
 
   const filed = own.map((task): Filed => {
-    const last = users.findLast((user) => user.turn === task.turn);
-    return { taskId: task.id, ...meta, at: task.filedAt, title: line(task.title, 100), goal: line(task.goal, 240), after: line(last?.text ?? "", 240), said: line(replies.find((reply) => reply.turn === task.turn)?.text ?? "", 160), status: task.status };
+    const words = last(users, (user) => user.turn === task.turn);
+    return { taskId: task.id, ...meta, at: task.filedAt, title: line(task.title, 100), goal: line(task.goal, 240), after: line(words?.text ?? "", 240), said: line(replies.find((reply) => reply.turn === task.turn)?.text ?? "", 160), status: task.status };
   });
   return { signals, filed };
 }

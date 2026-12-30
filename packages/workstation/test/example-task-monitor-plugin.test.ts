@@ -7,7 +7,7 @@ import { add, DAY, effect, EMPTY, evidenceOf, observe, pushbackOf, type State, t
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "task-monitor";
-const COS = "teammates.chief-of-staff";
+const CHIEF = "teammates.chief-of-staff";
 const T0 = Date.UTC(2026, 0, 5, 9);
 const MINUTE = 60_000;
 
@@ -30,10 +30,10 @@ function talk() {
     },
     end: (at: number, id: string, status = "done", error?: string) => (change(at, "board", id, { ...made[id], status, completedAt: T0 + at, ...(error ? { error } : {}) }), self),
     heard: (at: number, turn: string, id: string) => (put(at, turn, { type: "data", dataType: "workforce:result", value: { taskId: id, text: "Result", ending: "completed" } }), self),
-    ask: (at: number, turn: string, id: string, message: string) => (put(at, turn, { type: "suspension", suspensionId: id, message }), self),
+    question: (at: number, turn: string, id: string, message: string) => (put(at, turn, { type: "suspension", suspensionId: id, message }), self),
     answer: (at: number, turn: string, id: string) => (put(at, turn, { type: "suspension_resume", suspensionId: id }), self),
     tool: (at: number, turn: string, name: string, input: unknown, output: unknown) => (put(at, turn, { type: "tool_output", toolCall: { name, arguments: JSON.stringify(input) }, output }), self),
-    seen: (at: number) => observe(timelineOf(items), { sessionId: "s", worker: COS }, T0 + at),
+    seen: (at: number) => observe(timelineOf(items), { sessionId: "s", worker: CHIEF }, T0 + at),
     rules: (at: number) => self.seen(at).signals.map((signal) => signal.rule).sort(),
   };
   return self;
@@ -70,7 +70,7 @@ describe("what counts as a problem", () => {
   });
 
   it("finds a question left waiting, which listing tasks doesn't show, until it is answered", () => {
-    const left = talk().user(0, "a", "Change the README").ask(1_000, "a", "q", "Which coding agent?").user(20_000, "b", "Never mind, please close that task.").tool(21_000, "b", "listTasks", {}, { ok: true, tasks: [] }).reply(22_000, "b", "There are no tasks.");
+    const left = talk().user(0, "a", "Change the README").question(1_000, "a", "q", "Which coding agent?").user(20_000, "b", "Never mind, please close that task.").tool(21_000, "b", "listTasks", {}, { ok: true, tasks: [] }).reply(22_000, "b", "There are no tasks.");
     expect(left.rules(MINUTE)).toEqual(["pushback", "question"]);
     left.answer(30_000, "a", "q");
     expect(left.rules(MINUTE)).not.toContain("question");
@@ -108,18 +108,18 @@ describe("what counts as a problem", () => {
     };
     const one = talk().user(0, "a", "Draft a tagline").file(1_000, "a", "t", "Tagline").reply(2_000, "a", "Lima.").end(5_000, "t").user(6_000, "c", "And?").heard(7_000, "d", "t").reply(8_000, "d", "Lima. Done.");
     const line = { id: "l", type: "data", ts: T0 + 1_000, requestId: "a", status: "completed", payload: { type: "data", dataType: "workforce:task", value: { taskId: "t" } } };
-    const server = observe(timelineOf([...one.items.map(wrap), line]), { sessionId: "s", worker: COS }, T0 + MINUTE);
+    const server = observe(timelineOf([...one.items.map(wrap), line]), { sessionId: "s", worker: CHIEF }, T0 + MINUTE);
     expect(server.signals.map((signal) => signal.key).sort()).toEqual(one.seen(MINUTE).signals.map((signal) => signal.key).sort());
     expect(server.filed).toEqual(one.seen(MINUTE).filed);
   });
 
   it("keeps an older problem when only a conversation's newest part was read", () => {
-    const state = add(EMPTY, "s", { signals: [{ key: "old", rule: "question", area: "closing", at: T0, sessionId: "s", worker: COS, turn: "", taskId: "", title: "", detail: "" }], filed: [] });
+    const state = add(EMPTY, "s", { signals: [{ key: "old", rule: "question", area: "closing", at: T0, sessionId: "s", worker: CHIEF, turn: "", taskId: "", title: "", detail: "" }], filed: [] });
     expect(add(state, "s", { signals: [], filed: [] }, T0 + MINUTE).signals).toHaveLength(1);
     expect(add(state, "s", { signals: [], filed: [] }).signals).toHaveLength(0);
   });
 
-  it("gives the investigator the whole thread of the task, however far apart, with the talk around it", () => {
+  it("gives the investigator the whole story of the task, however far apart, with the talk around it", () => {
     const long = talk().user(0, "a", "Draft a post").file(1_000, "a", "t", "Post").reply(2_000, "a", "Started.");
     for (let n = 0; n < 200; n += 1) long.user((n + 1) * MINUTE, `m${n}`, `Message ${n}`);
     long.end(201 * MINUTE, "t").heard(202 * MINUTE, "z", "t").reply(203 * MINUTE, "z", "The post is done.");
@@ -130,9 +130,9 @@ describe("what counts as a problem", () => {
   });
 
   it("compares a rule's effect over windows of the same length, for that teammate alone", () => {
-    const at = (days: number, worker = COS) => ({ key: `${days}${worker}`, rule: "repeat" as const, area: "repeats" as const, at: T0 + days * DAY, sessionId: "s", worker, turn: "", taskId: "", title: "", detail: "" });
+    const at = (days: number, worker = CHIEF) => ({ key: `${days}${worker}`, rule: "repeat" as const, area: "repeats" as const, at: T0 + days * DAY, sessionId: "s", worker, turn: "", taskId: "", title: "", detail: "" });
     const state: State = { ...EMPTY, signals: [at(-5), at(-1), at(-0.5), at(1), at(1.5, "other")] };
-    expect(effect(state, { id: "f", at: T0, caseId: "", area: "repeats", worker: COS, text: "" }, T0 + 2 * DAY)).toMatchObject({ days: 2, before: 2, since: 1 });
+    expect(effect(state, { id: "f", at: T0, caseId: "", area: "repeats", worker: CHIEF, text: "" }, T0 + 2 * DAY)).toMatchObject({ days: 2, before: 2, since: 1 });
   });
 });
 
@@ -172,7 +172,7 @@ const evidence = [
   { ref: "E1", at: 1, who: "You", text: "What do you think?" },
   { ref: "E2", at: 2, who: "Tool createTask", text: "Research it" },
 ];
-const LOOK = { id: "look-1", area: "unneeded", note: "I only wanted your view.", sessionId: "s", worker: COS, turn: "a", taskId: "t", title: "Research it", evidence, instructions: "Every fact is a task." };
+const LOOK = { id: "look-1", area: "unneeded", note: "I only wanted your view.", sessionId: "s", worker: CHIEF, turn: "a", taskId: "t", title: "Research it", evidence, instructions: "Every fact is a task." };
 
 describe("task-monitor plugin", () => {
   const open = async (options?: Parameters<typeof openPlugin>[1]) => {
@@ -197,10 +197,10 @@ describe("task-monitor plugin", () => {
     const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Blurb", goal: "Draft it", assignee: "teammates.writer" }), say("Started."), say("A blurb."), say("Here it is.")]);
     const it = await open({ model: resolver });
     const workforce = createWorkforceClient(it.app().client());
-    const session = await workforce.ensureWorkerSession({ worker: COS });
+    const session = await workforce.ensureWorkerSession({ worker: CHIEF });
     const { requestId } = await workforce.send(session.id, "Draft a blurb for us");
     await it.app().client().flow(session.flowId ?? session.flowKind).request(requestId).result();
-    await expect.poll(async () => (await it.shown()).filed, { timeout: 8_000 }).toMatchObject([{ title: "Blurb", after: "Draft a blurb for us", worker: COS }]);
+    await expect.poll(async () => (await it.shown()).filed, { timeout: 8_000 }).toMatchObject([{ title: "Blurb", after: "Draft a blurb for us", worker: CHIEF }]);
     await expect.poll(async () => (await it.shown()).filed[0]!.status, { timeout: 8_000 }).toBe("done");
     expect((await it.shown("bob")).filed).toEqual([]);
     expect(calls.flatMap((call) => call.tools).filter((tool) => /monitor/i.test(tool))).toEqual([]);
@@ -237,7 +237,7 @@ describe("task-monitor plugin", () => {
   it("checks which tasks were needed once each, and lists those that weren't as a problem", async () => {
     const { resolver, prompts } = answering([], () => ({ tasks: [{ number: 1, needed: "no", why: "It was an opinion." }, { number: 2, needed: "yes", why: "Asked for." }, { number: 9, needed: "no", why: "Not there." }] }));
     const it = await open({ model: resolver });
-    const filed = (n: number) => ({ taskId: `t${n}`, sessionId: "s", worker: COS, at: 100 - n, title: `Task ${n}`, goal: "", after: "Hm", said: "", status: "done" });
+    const filed = (n: number) => ({ taskId: `t${n}`, sessionId: "s", worker: CHIEF, at: 100 - n, title: `Task ${n}`, goal: "", after: "Hm", said: "", status: "done" });
     await it.run("record", { seen: [{ sessionId: "s", signals: [], filed: [filed(1), filed(2)] }], done: true });
     expect((await it.run("reviewTasks")).output).toEqual({ judged: 2, unneeded: 1 });
     expect((await it.shown()).signals).toMatchObject([{ rule: "reviewed", taskId: "t1", detail: "It was an opinion." }]);
@@ -270,5 +270,5 @@ describe("task-monitor plugin", () => {
 });
 
 it("counts nothing as waiting until the past was read once", () => {
-  expect(waiting({ ...EMPTY, signals: [{ key: "k", rule: "repeat", area: "repeats", at: 5, sessionId: "s", worker: COS, turn: "", taskId: "", title: "", detail: "" }] })).toBe(0);
+  expect(waiting({ ...EMPTY, signals: [{ key: "k", rule: "repeat", area: "repeats", at: 5, sessionId: "s", worker: CHIEF, turn: "", taskId: "", title: "", detail: "" }] })).toBe(0);
 });
