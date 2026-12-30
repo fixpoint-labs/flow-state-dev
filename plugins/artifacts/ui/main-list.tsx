@@ -1,10 +1,10 @@
 /** The list beside the page (`workstation.sidebars`): everything kept, by kind, newest change first. What it opens is on the page. */
 import { useState } from "react";
+import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useMatches, useList, useTemplates, useWorking } from "./api";
 import { exactly, Sign, when } from "./bits";
 import { useKinds } from "./kinds";
 import type { Listed } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 import type { Template } from "./templates";
 import "./artifacts.css";
 
@@ -19,7 +19,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const [search, setSearch] = useState("");
   const item = page?.key === "artifacts" ? page.item : undefined;
   return (
-    <div className="af-root af-side">
+    <Screen accent="teal" className="af-root af-side">
       <Button onClick={() => openPage("artifacts", "new")}>New</Button>
       {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
       {artifacts === undefined ? (
@@ -28,12 +28,12 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
         <p className="af-quiet">Nothing kept yet.</p>
       ) : (
         <>
-          {artifacts.length < MANY ? null : <input type="search" className="af-field" aria-label="Search artifacts" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />}
+          {artifacts.length < MANY ? null : <input type="search" className="wsp-field" aria-label="Search artifacts" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />}
           <Groups artifacts={artifacts} search={search} item={item} onOpen={(id) => openPage("artifacts", id)} />
           <Templates templates={templates.filter((one) => `${one.name} ${one.use}`.toLowerCase().includes(search.trim().toLowerCase()))} item={item} onOpen={(id) => openPage("artifacts", id)} />
         </>
       )}
-    </div>
+    </Screen>
   );
 }
 

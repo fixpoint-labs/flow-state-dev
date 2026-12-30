@@ -52,20 +52,20 @@
   flex: 1 1 160px;
   width: auto;
 }
-.af-line .af-field {
+.af-line .wsp-field {
   flex: 1 1 160px;
   width: auto;
   min-width: 0;
 }
-.af-btn[aria-pressed="true"] {
+.af-root .wsp-btn[aria-pressed="true"] {
   border-color: var(--line3);
   background: var(--wash2);
 }
-.af-btn.af-back {
+.wsp-btn.af-back {
   align-self: flex-start;
   margin-left: calc(-1 * var(--s3));
 }
-.af-btn.af-copy {
+.wsp-btn.af-copy {
   align-self: flex-start;
 }
 .af-select {
@@ -142,7 +142,7 @@
   border-radius: var(--radius-lg);
   background: var(--card);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
-  animation: af-appear var(--quick) both;
+  animation: wsp-appear var(--quick) both;
 }
 .af-menu [role="menuitem"] {
   padding: 7px 10px;
@@ -334,10 +334,7 @@
   flex: 1;
   min-width: 0;
 }
-.af-work li > button:first-child:disabled {
-  cursor: default;
-}
-.af-list.af-work .af-btn {
+.af-list.af-work .wsp-btn {
   flex: none;
   width: auto;
   min-height: 0;
@@ -383,7 +380,7 @@
   border-radius: var(--radius-lg);
   background: var(--wash);
 }
-a.af-btn {
+.af-root a.wsp-btn {
   text-decoration: none;
 }
 .af-address {
@@ -439,7 +436,7 @@ section:has(> .af-work) > h3 {
   font-size: 13px;
   line-height: 1.55;
 }
-.af-note[data-working] strong {
+.af-root .wsp-note[data-working] strong {
   background: linear-gradient(90deg, var(--ink) 35%, var(--ink4) 50%, var(--ink) 65%) 0 0 / 300% 100%;
   background-clip: text;
   color: transparent;
@@ -508,7 +505,7 @@ section:has(> .af-work) > h3 {
   z-index: 4;
   border-radius: var(--radius-md);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
-  animation: af-appear var(--quick) both;
+  animation: wsp-appear var(--quick) both;
 }
 .af-wide .af-body > .af-passage {
   flex: none;
@@ -526,10 +523,10 @@ section:has(> .af-work) > h3 {
   resize: vertical;
   tab-size: 2;
 }
-.af-window-body {
+.af-root .wsp-window-body {
   gap: var(--s3);
 }
-.af-window .af-head h2 {
+.wsp-window .af-head h2 {
   display: none;
 }
 .af-wide .af-body {
@@ -609,7 +606,7 @@ section:has(> .af-work) > h3 {
   flex: 1;
   width: 100%;
 }
-.af-window-body {
+.af-root .wsp-window-body {
   container: af-page / inline-size;
 }
 .af-wide {
@@ -891,7 +888,7 @@ section:has(> .af-work) > h3 {
   flex-direction: column;
   gap: var(--s2);
 }
-.af-app .af-btn {
+.af-app .wsp-btn {
   margin-left: auto;
 }
 .af-stage {
@@ -1183,13 +1180,13 @@ section:has(> .af-work) > h3 {
 .af-root.af-side {
   gap: var(--s3);
 }
-.af-side > .af-btn {
+.af-side > .wsp-btn {
   margin: 0 8px;
 }
 .af-side > .af-quiet {
   padding: 0 8px;
 }
-.af-side > .af-field {
+.af-side > .wsp-field {
   width: auto;
   margin: 0 8px;
 }

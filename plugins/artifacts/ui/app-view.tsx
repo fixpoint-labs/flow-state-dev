@@ -1,8 +1,8 @@
 /** An app: its page, running in its box, at the width it will be used at. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { boxed, forgive, heard, SANDBOX, stoppedThePage, watch } from "./frame";
 import type { BuiltInProps } from "./kinds";
-import { Button } from "./shared/parts";
 
 const WIDTHS = [
   { id: "fit", title: "Fit", width: undefined },

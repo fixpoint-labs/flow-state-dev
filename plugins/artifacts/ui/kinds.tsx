@@ -1,13 +1,12 @@
 /** Every kind of artifact and how each is drawn: the built-in ones, and those other plugins add through the `artifacts.kinds` slot. */
 import { Component, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { useFlowContext } from "@flow-state-dev/react";
+import { Loading, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { AppView } from "./app-view";
 import { DesignView } from "./design-view";
 import { DocumentView } from "./document-view";
 import { DrawingView } from "./drawing-view";
 import { BUILT_IN, type KindFacts } from "./rules";
-import { useLive } from "./shared/page";
-import { Loading } from "./shared/parts";
 
 /** What a kind's component is drawn with. */
 export interface KindProps {

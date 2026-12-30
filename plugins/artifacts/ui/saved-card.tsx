@@ -1,9 +1,9 @@
 /** The card Maker leaves in a conversation when it saves something (`data:artifacts:saved`). */
 import { useState } from "react";
+import { Button, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useOne } from "./api";
 import { Sign } from "./bits";
 import { useKinds } from "./kinds";
-import { Button } from "./shared/parts";
 import { Viewer } from "./viewer";
 import "./artifacts.css";
 
@@ -14,7 +14,7 @@ export default function SavedCard({ item }: { item: { value: { id: string; versi
   const [open, setOpen] = useState(false);
   const saved = artifact?.versions.find((one) => one.n === version);
   return (
-    <section className="af-root af-card" aria-label="Saved to Artifacts">
+    <Screen accent="teal" role="region" className="af-root af-card" aria-label="Saved to Artifacts">
       <Sign kind={artifact?.kind ?? "document"} />
       <span className="af-title">
         <span>{artifact === undefined ? "Saved to Artifacts" : artifact === null ? "Deleted from Artifacts" : artifact.title}</span>
@@ -27,6 +27,6 @@ export default function SavedCard({ item }: { item: { value: { id: string; versi
       </span>
       {artifact ? <Button onClick={() => setOpen(true)}>Open</Button> : null}
       {open ? <Viewer id={id} version={version} onClose={() => setOpen(false)} /> : null}
-    </section>
+    </Screen>
   );
 }

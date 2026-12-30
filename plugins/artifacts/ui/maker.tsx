@@ -1,11 +1,10 @@
 /** Asking Maker, and how it is going. */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { forget, useHidden, useWork, type Order, type Standing, type Work } from "./api";
 import { exactly, when } from "./bits";
 import { Markdown, Words } from "./document-view";
 import { gist } from "./markdown";
-import { errorText, type Links } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 export interface MakerFormProps {
   readonly label: string;
@@ -60,7 +59,7 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
       <textarea
         ref={box}
         id={id}
-        className="af-field"
+        className="wsp-field"
         rows={2}
         value={text}
         placeholder={hint}
@@ -95,7 +94,7 @@ export function Progress({ order, standing, saved, name = "Maker", onStop, onAga
   const look = (label: string) => (onOpen === undefined ? null : <Button onClick={onOpen}>{label}</Button>);
   if (state === "failed")
     return (
-      <div role="alert" className="af-note" data-tone="problem">
+      <div role="alert" className="wsp-note" data-tone="problem">
         <span>Maker didn’t finish. {said}</span>
         {look("See what happened")}
         <Button
@@ -110,7 +109,7 @@ export function Progress({ order, standing, saved, name = "Maker", onStop, onAga
     );
   if (state !== "done")
     return (
-      <div className="af-note" role="status" data-working={state === "working" || undefined}>
+      <div className="wsp-note" role="status" data-working={state === "working" || undefined}>
         <span>
           <strong>{state === "waiting" ? "Maker needs your answer." : "Maker is working on it."}</strong> “{clip(state === "waiting" ? said : order.text)}”
         </span>
@@ -128,7 +127,7 @@ export function Progress({ order, standing, saved, name = "Maker", onStop, onAga
       </div>
     );
   return (
-    <div className="af-note" role="status">
+    <div className="wsp-note" role="status">
       <span>
         {open ? <strong>Maker’s reply</strong> : <><strong>{name}:</strong> {more ? line : line !== "" ? <Words>{said}</Words> : saved ? "Done." : "It ended without saving anything or saying why. Its reply may have been cut off."}</>}
       </span>
@@ -157,7 +156,7 @@ const says = (one: Work) =>
   one.state === "failed" ? `Failed. ${one.said}` : one.state === "waiting" ? `Needs your answer. ${one.said}` : one.state === "queued" ? "Waiting to start" : "Working";
 
 /** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Workstation does: what Maker did, its question, and a way to try again. */
-export function Tasks({ openTask }: { openTask: Links["openTask"] }) {
+export function Tasks({ openTask }: { openTask: WorkstationLinks["openTask"] }) {
   const [hidden, hide] = useHidden();
   const work = useWork().filter((one) => !hidden.has(one.taskId));
   const id = useId();
@@ -168,7 +167,7 @@ export function Tasks({ openTask }: { openTask: Links["openTask"] }) {
       <ul className="af-list af-work">
         {work.map((one) => (
           <li key={one.sessionId + one.taskId} data-state={one.state}>
-            <button type="button" disabled={openTask === undefined} onClick={() => openTask?.({ sessionId: one.sessionId, taskId: one.taskId })}>
+            <button type="button" onClick={() => openTask({ sessionId: one.sessionId, taskId: one.taskId })}>
               <i aria-hidden />
               <span className="af-title">
                 <span title={one.title}>{one.title}</span>

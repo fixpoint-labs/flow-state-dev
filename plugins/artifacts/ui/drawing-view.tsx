@@ -1,7 +1,7 @@
 /** A drawing: its SVG as a picture, so nothing in it runs or loads. */
 import { useMemo, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { BuiltInProps } from "./kinds";
-import { Button } from "./shared/parts";
 
 /** The SVG as a file of its own. Outside a page it needs the namespace, which models leave out. */
 export function svgFile(svg: string): string {

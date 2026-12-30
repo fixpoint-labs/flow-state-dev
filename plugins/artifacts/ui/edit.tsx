@@ -1,9 +1,8 @@
 /** Changing an artifact's source by hand. What is typed outlives the screen until it is saved or dropped. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { useEscape } from "./bits";
 import { LIMITS } from "./rules";
-import { newId } from "./shared/page";
-import { Button } from "./shared/parts";
 
 export interface Draft {
   /** The version it started from. */
@@ -90,7 +89,7 @@ export function Edit({ id, draft, content, newest, preview, onSave, onClose }: {
       }}
     >
       {newest === draft.from ? null : (
-        <div className="af-note" role="status">
+        <div className="wsp-note" role="status">
           <span>
             You are editing version {draft.from}, and version {newest} is the newest. Saving puts yours on top, and version {newest} stays in the history.
           </span>
@@ -105,9 +104,9 @@ export function Edit({ id, draft, content, newest, preview, onSave, onClose }: {
         </button>
       </div>
       {looking ? preview(text) : null}
-      <textarea className="af-field" hidden={looking} aria-label={`Source of version ${draft.from}`} value={text} readOnly={saving} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
+      <textarea className="wsp-field" hidden={looking} aria-label={`Source of version ${draft.from}`} value={text} readOnly={saving} spellCheck={false} autoFocus onChange={(event) => setText(event.target.value)} />
       {sure ? (
-        <div className="af-note" role="group" aria-label="Discard">
+        <div className="wsp-note" role="group" aria-label="Discard">
           <span>Discard your changes?</span>
           <Button look="danger" onClick={drop}>
             Discard
@@ -118,7 +117,7 @@ export function Edit({ id, draft, content, newest, preview, onSave, onClose }: {
         </div>
       ) : (
         <div className="af-line">
-          <input className="af-field" aria-label="What changed" placeholder="What changed (optional)" value={note} readOnly={saving} maxLength={LIMITS.note} onChange={(event) => setNote(event.target.value)} />
+          <input className="wsp-field" aria-label="What changed" placeholder="What changed (optional)" value={note} readOnly={saving} maxLength={LIMITS.note} onChange={(event) => setNote(event.target.value)} />
           <Button type="submit" look="primary" disabled={saving || !changed}>
             {saving ? "Saving" : "Save as a new version"}
           </Button>

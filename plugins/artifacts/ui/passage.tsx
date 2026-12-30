@@ -1,7 +1,7 @@
 /** Select part of a document, and ask for a change to just that. */
 import { useEffect, useState, type RefObject } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { partCalled, whichOf, type Place } from "./rules";
-import { Button } from "./shared/parts";
 
 /** Where `range` stands in the document, when its words alone could mean another place. */
 function placeOf(range: Range, document: Element): Place | undefined {

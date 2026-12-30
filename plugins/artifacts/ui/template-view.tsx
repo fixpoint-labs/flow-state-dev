@@ -1,11 +1,10 @@
 /** Templates on screen: saving an artifact as one, and the page of one that is kept. */
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useContent, useDraft, useModels, useTemplates } from "./api";
 import { Sign, useEscape } from "./bits";
 import { Drawn, useKinds } from "./kinds";
 import type { Artifact, Version } from "./rules";
-import { errorText } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import { isSameModel, shortModel, type Template, TEMPLATE_LIMITS, type TemplateWords } from "./templates";
 
 /** The words of a template, and its model. */
@@ -17,11 +16,11 @@ function Fields({ words, onWords, disabled }: { words: TemplateWords; onWords: (
   return (
     <>
       <label htmlFor={`${id}-name`}>Name</label>
-      <input id={`${id}-name`} className="af-field" value={words.name} disabled={disabled} maxLength={TEMPLATE_LIMITS.name} placeholder="Interactive diagram" onChange={(event) => set({ name: event.target.value })} />
+      <input id={`${id}-name`} className="wsp-field" value={words.name} disabled={disabled} maxLength={TEMPLATE_LIMITS.name} placeholder="Interactive diagram" onChange={(event) => set({ name: event.target.value })} />
       <label htmlFor={`${id}-use`}>When to use it</label>
-      <textarea id={`${id}-use`} className="af-field" rows={2} value={words.use} disabled={disabled} maxLength={TEMPLATE_LIMITS.use} placeholder="Explaining how the parts of a system fit together" onChange={(event) => set({ use: event.target.value })} />
+      <textarea id={`${id}-use`} className="wsp-field" rows={2} value={words.use} disabled={disabled} maxLength={TEMPLATE_LIMITS.use} placeholder="Explaining how the parts of a system fit together" onChange={(event) => set({ use: event.target.value })} />
       <label htmlFor={`${id}-guide`}>What to keep</label>
-      <textarea id={`${id}-guide`} className="af-field" rows={9} value={words.guide} disabled={disabled} maxLength={TEMPLATE_LIMITS.guide} placeholder="Look, layout, how it works and what it needs to be given" onChange={(event) => set({ guide: event.target.value })} />
+      <textarea id={`${id}-guide`} className="wsp-field" rows={9} value={words.guide} disabled={disabled} maxLength={TEMPLATE_LIMITS.guide} placeholder="Look, layout, how it works and what it needs to be given" onChange={(event) => set({ guide: event.target.value })} />
       <label htmlFor={`${id}-model`}>Made with</label>
       <select id={`${id}-model`} className="af-select" value={listed?.id ?? words.model} disabled={disabled} onChange={(event) => set({ model: event.target.value })}>
         <option value="">Whatever Maker runs on</option>
@@ -181,7 +180,7 @@ function Opened({ template, onUse, onGone, onChanged }: { template: Template; on
           {deleting ? null : <Button onClick={() => setDeleting(true)}>Delete</Button>}
         </div>
         {!deleting ? null : (
-          <div className="af-note" role="group" aria-label="Delete">
+          <div className="wsp-note" role="group" aria-label="Delete">
             <span>Delete the template “{name}”? What was made from it stays.</span>
             <Button look="danger" disabled={busy} onClick={() => void run(() => act("removeTemplate", { id: template.id }), onGone)}>
               Delete

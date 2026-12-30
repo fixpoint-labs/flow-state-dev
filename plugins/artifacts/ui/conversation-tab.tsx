@@ -1,10 +1,9 @@
 /** What came out of the open conversation, in the panel beside it (`workstation.panelTabs`). */
 import { useMemo } from "react";
+import { Loading, Problem, Screen, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { useList } from "./api";
 import { Sign, when } from "./bits";
 import { useKinds } from "./kinds";
-import { useLive } from "./shared/page";
-import { Loading, Problem } from "./shared/parts";
 import "./artifacts.css";
 
 interface TabProps {
@@ -20,7 +19,7 @@ export default function ConversationTab({ sessionId, openPage }: TabProps) {
   const from = useMemo(() => new Set([sessionId, ...(tasks ?? []).flatMap((task) => task.run?.sessionId ?? [])]), [sessionId, tasks]);
   const here = artifacts?.filter((one) => one.sessions.some((session) => from.has(session)));
   return (
-    <div className="af-root af-tab">
+    <Screen accent="teal" className="af-root af-tab">
       {failed === undefined ? null : <Problem onRetry={refresh}>{here === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
       {here === undefined ? (
         failed === undefined ? <Loading /> : null
@@ -44,6 +43,6 @@ export default function ConversationTab({ sessionId, openPage }: TabProps) {
           );
         })
       )}
-    </div>
+    </Screen>
   );
 }
