@@ -375,8 +375,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
     }
 
     let terminalPublished = false;
-    // Whether this attempt called a tool, read off the `tool_output` item that
-    // is emitted before the tool starts.
+    // Whether this attempt ran a tool, read off the items it emitted.
     let calledTool = false;
     try {
       // Inside the `try`, like the organization check below: a turn check
@@ -427,7 +426,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
         startSequenceNumber,
         ...(hold !== undefined ? { signal: lost.signal } : {}),
         onItem: (item: OutputItem, kind: "added" | "updated" | "done") => {
-          if (item.type === "tool_output") calledTool = true;
+          if (saysAToolRan(item)) calledTool = true;
           onItem?.(job.id ?? "unknown", item, kind);
           if (publisher) {
             publisher
@@ -532,6 +531,20 @@ export function createJobProcessor(options: CreateJobProcessorOptions): Worker {
     concurrency: concurrency ?? DEFAULT_CONCURRENCY,
     lockDuration: lockDuration ?? DEFAULT_LOCK_DURATION,
   });
+}
+
+/**
+ * Whether an item says a tool ran. `tool_output` is emitted before a block runs
+ * as a tool. The other two are for tools FSD doesn't run itself: `generator_step`
+ * follows an answer that called tools, the AI SDK having run its own by then,
+ * and a completed `tool_call_progress` names one the provider ran.
+ */
+function saysAToolRan(item: { type: string; status?: string }): boolean {
+  return (
+    item.type === "tool_output" ||
+    item.type === "generator_step" ||
+    (item.type === "tool_call_progress" && item.status === "completed")
+  );
 }
 
 function isNonRetryable(error: { retryable?: boolean }): boolean {

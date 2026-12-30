@@ -117,7 +117,7 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
-**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. Work a step does outside a tool does run again; `ctx.runOnce` guards it.
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. That holds for a tool the AI SDK or the provider runs too, read off the items the run emitted. Two things do run again: a tool the provider ran in a generator that shows no items, which leaves nothing to read, and work a step does outside a tool. `ctx.runOnce` guards the second.
 
 ### Moving to the next account or model
 

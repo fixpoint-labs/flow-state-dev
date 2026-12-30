@@ -8,7 +8,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineFlow, generator, handler } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, providerTool } from "@flow-state-dev/core";
 import { wrapAiSdkModel } from "@flow-state-dev/core/models";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { bullmqJobQueue } from "../src/flowstate-adapter";
@@ -34,6 +34,13 @@ const callsTheTool = [
 /** The provider stops the answer partway. The adapter asks once more, then fails the step. */
 const cutOff = [{ type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Half an" }, finish("interrupted")];
 
+/** The provider runs a tool of its own, then stops the answer partway. */
+const cutOffAfterItsOwnTool = [
+  { type: "tool-call", toolCallId: "p1", toolName: "web_search", input: "{}", providerExecuted: true },
+  { type: "tool-result", toolCallId: "p1", toolName: "web_search", result: { hits: 1 }, providerExecuted: true },
+  finish("interrupted")
+];
+
 /** The provider is overloaded. The SDK asks three times, then gives up; `retry-after-ms` keeps its waits short. */
 const overloaded = Object.assign(new Error("Overloaded"), {
   name: "AI_APICallError",
@@ -46,11 +53,14 @@ const overloaded = Object.assign(new Error("Overloaded"), {
 
 type Answer = unknown[] | Error;
 
-/** One queued turn whose provider answers a step by whether the tool's result is in what it was sent. */
-async function queuedTurn(answers: { first: Answer; afterTheTool: Answer }) {
+/**
+ * One queued turn whose provider answers a step by whether the tool's result is
+ * in what it was sent. The tool is a block FSD runs, or, with `sdkRuns`, a
+ * `providerTools` entry the AI SDK runs inside the model call.
+ */
+async function queuedTurn(answers: { first: Answer; afterTheTool: Answer; sdkRuns?: boolean; hidden?: boolean }) {
   let mailsSent = 0;
-  const sendMail = handler({
-    name: "send-mail",
+  const tool = {
     description: "Send the mail.",
     inputSchema: z.object({}),
     outputSchema: z.object({ sent: z.boolean() }),
@@ -58,7 +68,7 @@ async function queuedTurn(answers: { first: Answer; afterTheTool: Answer }) {
       mailsSent++;
       return { sent: true };
     }
-  });
+  };
   const model = wrapAiSdkModel({
     specificationVersion: "v3",
     provider: "scripted",
@@ -83,8 +93,8 @@ async function queuedTurn(answers: { first: Answer; afterTheTool: Answer }) {
     inputSchema: z.string(),
     model,
     prompt: "Answer.",
-    tools: [sendMail],
-    itemVisibility: { client: true, history: true }
+    ...(answers.sdkRuns ? { providerTools: [providerTool("send-mail", tool)] } : { tools: [handler({ name: "send-mail", ...tool })] }),
+    ...(answers.hidden ? {} : { itemVisibility: { client: true, history: true } })
   });
   const prefix = isolatedPrefix();
   const kind = `flow-${prefix}`;
@@ -128,6 +138,24 @@ describeWithRedis("a queued turn whose provider fails", () => {
       mailsSent: 1,
       attempts: 1,
       error: { code: "provider_unavailable_error", message }
+    });
+  });
+
+  it.each([
+    ["shows its items", false],
+    ["shows none", true]
+  ])("doesn't run again once a tool the AI SDK runs has, in a generator that %s", async (_name, hidden) => {
+    expect(await queuedTurn({ first: callsTheTool, afterTheTool: cutOff, sdkRuns: true, hidden })).toMatchObject({
+      mailsSent: 1,
+      attempts: 1,
+      error: { code: "provider_unavailable_error" }
+    });
+  });
+
+  it("doesn't run again once a tool the provider runs has", async () => {
+    expect(await queuedTurn({ first: cutOffAfterItsOwnTool, afterTheTool: cutOff })).toMatchObject({
+      attempts: 1,
+      error: { code: "provider_unavailable_error" }
     });
   });
 
