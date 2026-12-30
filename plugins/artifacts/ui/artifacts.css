@@ -1,4 +1,4 @@
-/* Artifacts' own look. Colour comes from Teammates' variables, so Paper and Night both work. */
+/* Artifacts' own look. Colour comes from Workstation's variables, so Paper and Night both work. */
 .af-root .af-quiet {
   color: var(--ink3);
   font-size: 13px;
@@ -206,6 +206,115 @@
   width: 84px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* The gallery: what each looks like. The button lies over its picture too, which takes no presses. */
+.af-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--s5) var(--s4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-gallery > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.af-gallery button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--s2);
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-gallery button::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+  content: "";
+}
+.af-gallery button:focus-visible {
+  outline: none;
+}
+.af-gallery button:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: 4px;
+}
+.af-gallery button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-gallery button > :first-child {
+  grid-column: 1 / -1;
+  font-weight: 500;
+}
+.af-shot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--quick);
+}
+.af-gallery > li:hover .af-shot {
+  border-color: var(--line3);
+}
+.af-shot > :is(iframe, .af-shrunk) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border: 0;
+  transform-origin: 0 0;
+}
+.af-shot > iframe {
+  background: #fff;
+}
+.af-shot[data-kind="drawing"] {
+  background: #fff;
+}
+.af-shrunk {
+  padding: 36px 44px;
+}
+.af-shot > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--s2);
+  object-fit: contain;
+}
+.af-shot-screens {
+  position: absolute;
+  inset: 0;
+}
+.af-shot-screens[data-phone] {
+  display: flex;
+  justify-content: center;
+  gap: 4%;
+  padding-top: 6%;
+}
+.af-shot-screens .af-screen {
+  flex: none;
+}
+/* The list beside the page has a search. Where the window folds that list, the page has its own. */
+@media (min-width: 1024px) {
+  .af-search:not([data-held]) {
+    display: none;
+  }
 }
 
 /* Maker's work */
@@ -1070,7 +1179,7 @@ section:has(> .af-work) > h3 {
 .af-root.af-tab {
   gap: var(--s2);
 }
-/* The list beside the page: as wide as Teammates' own, and its rows look like those. */
+/* The list beside the page: as wide as Workstation's own, and its rows look like those. */
 .af-root.af-side {
   gap: var(--s3);
 }

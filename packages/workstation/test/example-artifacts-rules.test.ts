@@ -10,7 +10,7 @@ import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled,
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
 const APP = "<!doctype html><title>Tip splitter</title><button>Split</button><script>1</script>";
 
-describe("files that work without Teammates", () => {
+describe("files that work without Workstation", () => {
   it("adds what an app leaves out to open from a folder, and nothing it has", () => {
     expect(standalone("<title>Café</title><p>é</p>", "Other")).toBe('<!doctype html>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Café</title><p>é</p>');
     expect(standalone('<!DOCTYPE html><html lang="fr"><head><title>A</title><meta name="viewport" content="x"></head></html>', "B")).toBe('<!doctype html>\n<html lang="fr"><head>\n<meta charset="utf-8">\n<title>A</title><meta name="viewport" content="x"></head></html>');

@@ -1,4 +1,4 @@
-/** What came out of the open conversation, in the panel beside it (`teammates.panelTabs`). */
+/** What came out of the open conversation, in the panel beside it (`workstation.panelTabs`). */
 import { useMemo } from "react";
 import { useList } from "./api";
 import { Sign, when } from "./bits";

@@ -15,7 +15,7 @@ export function AppView(props: BuiltInProps) {
   if (!paused) return <Running {...props} />;
   return (
     <div className="af-paused">
-      <p>Paused. Teammates stopped answering while this app was running, so it may do that again.</p>
+      <p>Paused. Workstation stopped answering while this app was running, so it may do that again.</p>
       <Button
         onClick={() => {
           forgive(props.id);

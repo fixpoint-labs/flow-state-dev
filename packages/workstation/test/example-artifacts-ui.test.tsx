@@ -1,6 +1,6 @@
 /** The `artifacts` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
@@ -25,7 +25,7 @@ const over = (app: OpenedPlugin, children: ReactNode) => (
     {children}
   </FlowProvider>
 );
-/** The page as Teammates draws it: which artifact is open is held outside it. */
+/** The page as Workstation draws it: which artifact is open is held outside it. */
 const loadPage = async () => {
   const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
   return function Opened({ item: first }: { item?: string }) {
@@ -120,6 +120,42 @@ describe("artifacts screens", () => {
       expect(document.querySelector("iframe")).toBe(frame);
       unmount();
     }
+  });
+
+  it("shows what each looks like in a gallery, which nobody can press into, and reads only what is in sight", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const made = { "Two teas": ["document", "# Two teas\n\nGreen and black."], "Tip splitter": ["app", "<p>Split</p>"], Cart: ["design", '<section data-screen="Cart" data-size="390x844">Cart</section>'], Teapot: ["drawing", "<svg></svg>"] } as const;
+    for (const [title, [kind, content]] of Object.entries(made)) await saved(app, { title, kind, content });
+    // What the browser says is in sight.
+    const looking = new Map<Element, (seen: { isIntersecting: boolean }[]) => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly tell: (seen: { isIntersecting: boolean }[]) => void) {}
+        observe(node: Element) {
+          looking.set(node, this.tell);
+        }
+        disconnect() {}
+      },
+    );
+    render(over(app, <Page />));
+    const picture = async (title: string) => (await screen.findByRole("button", { name: new RegExp(title) })).closest("li")!.querySelector(".af-shot")!;
+    const sight = (node: Element, isIntersecting: boolean) => act(() => looking.get(node)!([{ isIntersecting }]));
+    for (const title of Object.keys(made)) {
+      const shot = await picture(title);
+      expect(shot.childElementCount).toBe(0);
+      expect(shot.hasAttribute("inert")).toBe(true);
+      sight(shot, true);
+    }
+    await waitFor(async () => expect((await picture("Two teas")).textContent).toContain("Green and black."));
+    const app1 = await picture("Tip splitter");
+    await waitFor(() => expect(app1.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts allow-forms"));
+    await waitFor(async () => expect((await picture("Cart")).querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-same-origin"));
+    await waitFor(async () => expect((await picture("Teapot")).querySelector("img")!.src).toMatch(/^data:image\/svg/));
+    // An app out of sight stops.
+    sight(app1, false);
+    expect(app1.querySelector("iframe")).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("lists everything by kind beside the page, marks the open one, and starts a new one", async () => {

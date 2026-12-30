@@ -34,7 +34,7 @@ export const readContent = async (ctx: BlockContext, key: string): Promise<strin
 /** Change the list by `next`, in one step. What no version holds any more is deleted after. */
 export async function change(ctx: BlockContext, next: (now: Library) => Library): Promise<Library> {
   let before: Library = EMPTY;
-  // Teammates and the user can save at once, and the write alone gives up after three tries.
+  // Workstation and the user can save at once, and the write alone gives up after three tries.
   const after = (await retryOnConflict(() =>
     updateStateWith(refOf(ctx) as never, (now: unknown) => {
       before = now as Library;

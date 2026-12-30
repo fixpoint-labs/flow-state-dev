@@ -1,9 +1,10 @@
-/** Everything kept, newest change first, and the ways to add to it. */
+/** Everything kept as a gallery, newest change first, and the ways to add to it. The names alone are in the list beside the page. */
 import { useEffect, useId, useRef, useState } from "react";
 import { forget, useAct, useMatches, useModels, useNames, useOrders, useSend, useStanding, useTemplates, useWords, type Order } from "./api";
 import { MakerForm, Progress, Tasks } from "./maker";
-import { exactly, settleOn, Sign, useEscape, when } from "./bits";
+import { exactly, settleOn, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
+import { Preview } from "./preview";
 import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
 import { errorText, type Links } from "./shared/page";
 import { isSameModel, shortModel, type Template } from "./templates";
@@ -164,14 +165,14 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
     templates.length === 0 ? null : (
       <section aria-labelledby="af-templates">
         <h3 id="af-templates">Templates</h3>
-        <ul className="af-list">
+        <ul className="af-gallery">
           {templates.map((one) => (
             <li key={one.id}>
+              <Preview kind={one.kind} version={one.key} />
               <button type="button" onClick={() => onOpen(one.id)}>
-                <Sign kind={one.kind} />
-                <span className="af-title">
-                  <span title={one.name}>{one.name}</span>
-                  <span className="af-quiet">{one.use}</span>
+                <span title={one.name}>{one.name}</span>
+                <span className="af-quiet" title={one.use}>
+                  {one.use}
                 </span>
               </button>
             </li>
@@ -210,7 +211,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
     <>
       {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
       <div className="af-bar">
-        {artifacts.length < MANY ? null : <input type="search" className="af-field af-search" aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
+        {artifacts.length < MANY ? null : <input type="search" className="af-field af-search" data-held={search !== "" || undefined} aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
         {there.length < 2 ? null : (
           <div className="af-choice" role="group" aria-label="Kind">
             {[{ id: "", plural: "All" }, ...there].map((kind) => (
@@ -230,18 +231,16 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
       {shown.length === 0 ? (
         <p className="af-quiet" role="status">{searching ? "Searching" : "Nothing here matches."}</p>
       ) : (
-        <ul ref={list} className="af-list">
+        <ul ref={list} className="af-gallery">
           {shown.map((one) => (
             <li key={one.id}>
+              <Preview kind={one.kind} version={one.key} />
               <button type="button" data-id={one.id} onClick={() => open(one.id)}>
-                <Sign kind={one.kind} />
-                <span className="af-title">
-                  <span title={one.title}>{one.title}</span>
-                  <span className="af-quiet">
-                    {around(one) ?? `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
-                  </span>
+                <span title={one.title}>{one.title}</span>
+                <span className="af-quiet">
+                  {around(one) ?? `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
+                  {one.n === 1 ? "" : `, version ${one.n}`}
                 </span>
-                <span className="af-quiet af-n">{one.n === 1 ? "" : `Version ${one.n}`}</span>
                 <time className="af-quiet" dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>
                   {when(one.at)}
                 </time>

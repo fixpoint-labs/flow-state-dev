@@ -1,4 +1,4 @@
-/** The `artifacts` plugin in the real Teammates host: what is packed, its data, Maker's tools, and what another plugin adds to it. Its screens: `example-artifacts-ui.test.tsx`; its rules: `example-artifacts-rules.test.ts`. */
+/** The `artifacts` plugin in the real Workstation host: what is packed, its data, Maker's tools, and what another plugin adds to it. Its screens: `example-artifacts-ui.test.tsx`; its rules: `example-artifacts-rules.test.ts`. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Artifact, Listed } from "../../../plugins/artifacts/ui/rules";
 import { modelBehind, type Template } from "../../../plugins/artifacts/ui/templates";
-import { openTeammates } from "../host.mts";
+import { openWorkstation } from "../host.mts";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
 const SLUG = "artifacts";
@@ -302,7 +302,7 @@ describe("artifacts plugin", () => {
       contributes: () => ({ "artifacts.kinds": { table: { title: "Table", extension: "csv", mime: "text/csv", about: "Comma-separated values, one record a line.", entry } }, "artifacts.beside": { sums: { title: "Sums", kind: "table", entry } } }),
       install: () => ({ flows: [reports as never] }),
     });
-    const app = await openTeammates({ store: join(root, "teammates.sqlite"), model: "openai/gpt-6-luna", userId: "alice", workdir: root, runsRoot: join(root, "runs"), modelResolver: scriptedModel([]).resolver, kits: [artifacts({}), table({})] });
+    const app = await openWorkstation({ store: join(root, "workstation.sqlite"), model: "openai/gpt-6-luna", userId: "alice", workdir: root, runsRoot: join(root, "runs"), modelResolver: scriptedModel([]).resolver, kits: [artifacts({}), table({})] });
     try {
       const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
       const client = createClient({ userId: "alice", baseUrl: "", fetcher });

@@ -1,4 +1,4 @@
-/** The buttons under a reply (`teammates.replyButtons`): keep what is in it, or open what was kept. */
+/** The buttons under a reply (`workstation.replyButtons`): keep what is in it, or open what was kept. */
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { useAct, useList } from "./api";
 import { useKinds } from "./kinds";
