@@ -60,12 +60,13 @@ step has it too. Underneath, a generator's `disabledTools` ([FIX-3370](../FIX-33
 
 ```diff
   generator({
--   disabledTools: (_input, ctx) => ["createTask"],
-+   disabledTools: (_input, ctx) => (fromOutside(ctx) ? { except: ["listTasks", "getTask"] } : []),
+-   disabledTools: (_input, ctx) => (fromOutside(ctx) ? ["search", "fetch"] : []),
++   disabledTools: (_input, ctx) => (fromOutside(ctx) ? { except: ["lookUpOrder"] } : []),
   })
 ```
 
-`fromOutside` stands for a flow's own test. The worker is told in one line that this turn has fewer tools, and that
+That is an app's own generator with its own tool, `lookUpOrder`; `fromOutside` stands for the app's own test. Workforce's
+list is [D1's table](DECISIONS.md#d1). The worker is told in one line that this turn has fewer tools, and that
 you can reply to have the rest done.
 
 **Docs:** at release, the *Outside text* page that FIX-3452 adds gains a section on what a woken turn can do; the
@@ -102,7 +103,7 @@ The mark is on the record of the work, so a restart or a timer can't lose it. On
 | The mark on work nobody asked for, which already travels from a message to its turn, the task filed and that task's ending (`messages/hop.ts`) | **Extends** the same records. It can't be the mark itself: a comment on a pull request you follow isn't unasked-for work |
 | The board's hold on a filing until you answer ([FIX-2538 D2](../FIX-2538/DECISIONS.md)) | **Builds on** it for coding tasks. **Amends** FIX-2538: under `inferredWork: auto`, a coding task from outside text now waits too |
 | The user's-turn mark (`isUserTurn`), which guards hire, fire and the standing rules | **Leaves alone.** It is off for a task you filed too, so it can't mean "outside" |
-| The engine's delivery origin, which stops a webhook's run from reaching your other sessions ([FIX-2942](../FIX-2942/SPEC.md)) | **Extends** to timers, where it is lost today. It follows runs, not filed work, and a poll has none |
+| The engine's delivery origin, which stops a webhook's run from reaching your other sessions ([FIX-2942](../FIX-2942/SPEC.md)) | **Extends** to timers, where it is lost today, and to every run started from the mark, so its fence (`fenceNamedReach`) covers polls and filed tasks. FIX-2942 left that to this issue |
 | The November draft of this spec, on the Linear issue | **Superseded** ([D3](DECISIONS.md#d3)) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
@@ -110,12 +111,15 @@ The mark is on the record of the work, so a restart or a timer can't lose it. On
 | `{ except }` on `disabledTools` | The list of names it takes now | A list to turn off can't name a tool that doesn't exist yet |
 | A mark on a message, a task and a turn | The unasked-for mark; the delivery origin | A second field beside the first, written and read by the same code |
 | An origin on a stored timer | The delivery origin | The same value, kept through a timer |
+| `disabledTools` on a mixin | The generator's own `disabledTools` | The same filter, carried by `workerTurnTools` so every flow that uses it has the limit |
+| A flow without that mixin runs no turn on a marked message | `landsOnly`, which already lands a message as a line | Reused as it is |
+| Mixins' after-answer steps are skipped | The `answerCompleted` step the agent flow already wraps | One condition in that wrapper |
 
 | The debt | |
 |---|---|
 | **Removes** | Nothing |
 | **Adds** | A fixed list of tool names in Workforce, permanent by design. A tool renamed and not updated there turns off, the safe way to fail |
-| **Leaves** | The comment stays in the conversation, and your next turn reads it with every tool; FIX-3452's warning is what helps there · a coding task *you* asked for reports back to a turn with every tool, even after a trusted review · a coding agent's own reach ([FIX-1930](https://linear.app/fixpoint-labs/issue/FIX-1930)) |
+| **Leaves** | The comment stays in the conversation, and your next turn reads it with every tool; FIX-3452's warning is what helps there · a coding task *you* asked for reports back to a turn with every tool, even after a trusted review ([D4](DECISIONS.md#d4)) · a coding agent's own reach ([FIX-1930](https://linear.app/fixpoint-labs/issue/FIX-1930)) |
 
 **Net: up, a little.** One rule, in places that already carry a mark like it.
 
@@ -124,8 +128,8 @@ The mark is on the record of the work, so a restart or a timer can't lose it. On
 **[The goal](#the-goal-and-how-well-know-its-met), at that size.** If wrong: following a pull request becomes less
 useful, or stays unsafe.
 
-**[The debt](#whats-already-here-and-the-debt), up a little:** one mark, one list. If wrong: a tool name to keep
-in step.
+**[The debt](#whats-already-here-and-the-debt), up a little:** one mark carried in more places, one list. If wrong: a
+tool name to keep in step.
 
 1. **[D1](DECISIONS.md#d1) · A short list stays on, and everything else is off, web lookups included.** The one to
    weigh. If wrong: a worker following a pull request keeps coming back to you for lookups.
@@ -133,6 +137,8 @@ in step.
    fix you wanted.
 3. **[D3](DECISIONS.md#d3) · You open the rest by replying, not by approving each call.** If wrong: you retype what
    one press could have allowed.
+4. **[D4](DECISIONS.md#d4) · A coding task you asked for still reports to a turn with every tool,** even after a trusted
+   review. If wrong: a stranger's words that a reviewer pasted reach your lead.
 
 **Open: none.**
 
