@@ -29,6 +29,8 @@ test("a mention that closes nothing doesn't count", () => {
 
 test("takes the paths from the Goal check row only", () => {
   assert.deepEqual(goalPaths(spec("`goals/a/one/` (leg a) and `goals/b/two/run.mts` · no model")), ["goals/a/one", "goals/b/two"]);
+  assert.deepEqual(goalPaths(spec("`goals/suite/`, one check per part, like the rest of `goals/`")), ["goals/suite"]);
+  assert.deepEqual(goalPaths(spec("`goals/suite/screen.mts`")), ["goals/suite"], "a file sits in its folder");
   assert.deepEqual(goalPaths(`Builds on \`goals/a/one/\`.\n${spec("none: a package test")}`), []);
   assert.deepEqual(goalPaths("**No goal check applies:** a refactor."), []);
 });

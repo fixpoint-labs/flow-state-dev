@@ -47,11 +47,11 @@ export function closedIssues(body) {
   return [...ids];
 }
 
-/** The `goals/…` directories in a spec's Goal check row. */
+/** The `goals/…` directories in a spec's Goal check row: a suite, or one check in it. A file counts as its directory. */
 export function goalPaths(spec) {
   const row = spec.split("\n").find((line) => /^\|\s*\*{0,2}Goal check\*{0,2}\s*\|/i.test(line));
   if (!row) return [];
-  const paths = [...row.matchAll(/`(goals\/[\w-]+\/[\w-]+)/g)].map(([, path]) => path);
+  const paths = [...row.matchAll(/`(goals(?:\/[\w-]+){1,2})(?=[\/\s`])/g)].map(([, path]) => path);
   return [...new Set(paths)];
 }
 
