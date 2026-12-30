@@ -42,6 +42,25 @@ export function workDestinationOf(
   return { workIn, landOn: workIn === "current-branch" ? null : (input.landOn ?? defaults.landOn) };
 }
 
+// FIX-3458 ER-1.
+/**
+ * The place `input` asks for when it is wider than the app's own: the user's
+ * current branch, or a pull request, where a task that says nothing goes to
+ * neither. `undefined` for the default place, for a local branch, which only
+ * this machine sees, and in an app that sets no default.
+ */
+export function widerPlace(
+  input: Parameters<typeof workDestinationOf>[0],
+  defaults: WorkDestination | undefined,
+): "current-branch" | "pull-request" | undefined {
+  const placeOf = (asked: typeof input) => {
+    const { workIn, landOn } = workDestinationOf(asked, defaults);
+    return workIn === "current-branch" ? workIn : landOn;
+  };
+  const place = placeOf(input);
+  return place === null || place === "local-branch" || place === placeOf({}) ? undefined : place;
+}
+
 /** Why `input` can't say where its work goes, or `undefined` when it can. */
 export function workDestinationProblem(
   input: { readonly workIn?: WorkIn; readonly landOn?: LandOn; readonly pullRequest?: number },

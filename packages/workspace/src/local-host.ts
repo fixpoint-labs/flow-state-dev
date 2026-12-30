@@ -115,7 +115,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { readPullRequest } from "./branch-pull-requests";
+import { gitHubLogin, readPullRequest } from "./branch-pull-requests";
 import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
@@ -804,6 +804,12 @@ export interface WorkspaceHost {
    * `pull-request-unreadable` when GitHub can't say.
    */
   pullRequestStart?(repo: string, number: number, options?: { readonly gh?: string }): Promise<PullRequestStart>;
+  /**
+   * Whether the account this host pushes as opened pull request `number` of
+   * `repo`. Rejects when GitHub can't say, and for a repository
+   * `pullRequestStart` refuses as `pull-request-unsupported`.
+   */
+  openedPullRequest?(repo: string, number: number, options?: { readonly gh?: string }): Promise<boolean>;
 }
 
 /** An open pull request a run starts on: {@link WorkspaceHost.pullRequestStart}. */
@@ -2676,8 +2682,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
-  /** `WorkspaceHost.pullRequestStart`. */
-  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+  /** The listed repository `asked` names, its one GitHub remote, and how `gh` reads it: as the account it is pushed as, which may be the only one here that can see it. */
+  function gitHubRepositoryOf(asked: string, number: number, gh: string | undefined) {
     const unsupported = (why: string) => new WorkspaceRefusedError("pull-request-unsupported", `A run can't start on pull request #${number}: ${why}.`);
     const repo = localRepository(asked);
     if (repo === undefined) throw unsupported(`${redactRemote(asked)} isn't a repository listed on this machine`);
@@ -2686,10 +2692,21 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const named = remoteName === undefined ? undefined : (options.pullRequestRepo ?? repoOf)(pins!.remotes.get(remoteName)!);
     if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
     const [forge, owner, name] = named.split("/") as [string, string, string];
-    const repository = `${owner}/${name}`;
-    // Read as the account it is pushed as, which may be the only one here that can see it.
     const { GH_TOKEN: token } = ghTokenOf(options, named);
-    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) });
+    return { unsupported, remoteName, forge, repository: `${owner}/${name}`, as: { cwd: repo, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) } };
+  }
+
+  /** `WorkspaceHost.openedPullRequest`. */
+  async function openedPullRequest(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<boolean> {
+    const { repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const [{ author }, login] = await Promise.all([readPullRequest({ ...as, number, repository }), gitHubLogin(as)]);
+    return author?.toLowerCase() === login.toLowerCase();
+  }
+
+  /** `WorkspaceHost.pullRequestStart`. */
+  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+    const { unsupported, remoteName, forge, repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const read = await readPullRequest({ ...as, number, repository });
     if (read.merged || read.state !== "open") {
       throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
     }
@@ -2932,6 +2949,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     pullRequestRepository: repositoryFor,
     baseTip,
     pullRequestStart,
+    openedPullRequest,
     async checkpoint(place, recorded) {
       const holding = place.holding;
       if (heldWork === undefined || holding === undefined || place.kind !== "repo") return null;

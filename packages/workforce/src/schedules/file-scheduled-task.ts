@@ -18,6 +18,7 @@
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { ActionConfig, BlockContext, InternalEntry } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import { FILED_BY_WORKER_STATE } from "./keys";
 
 /**
  * The internal entry over `filing`, the board's `createTask_tasks` action.
@@ -25,10 +26,13 @@ import { z } from "zod";
  * @param filing The action a screen files a task through on this board.
  * @param soleDelegate The running session's one task-taking delegate, which
  *   a task naming no assignee goes to; `undefined` with none or several.
+ * @param byWorker Whether a worker made the routine: the filing is then
+ *   checked as that worker's own.
  */
 export function fileScheduledTaskEntry(
   filing: ActionConfig,
-  soleDelegate: (ctx: BlockContext) => Promise<string | undefined>
+  soleDelegate: (ctx: BlockContext) => Promise<string | undefined>,
+  byWorker: boolean
 ): InternalEntry {
   const file = filing.block;
   const inputSchema = (filing.inputSchema ?? file.inputSchema ?? z.unknown()) as z.ZodTypeAny;
@@ -36,7 +40,9 @@ export function fileScheduledTaskEntry(
     name: "scheduled-task-has-an-owner",
     inputSchema: z.unknown(),
     outputSchema: z.void(),
+    requestStateSchema: z.object({ [FILED_BY_WORKER_STATE]: z.boolean().optional() }),
     execute: async (input, ctx) => {
+      if (byWorker) await ctx.request.patchState({ [FILED_BY_WORKER_STATE]: true });
       const assignee = (input as { assignee?: unknown } | undefined)?.assignee;
       if (typeof assignee === "string") return;
       if ((await soleDelegate(ctx)) !== undefined) return;
