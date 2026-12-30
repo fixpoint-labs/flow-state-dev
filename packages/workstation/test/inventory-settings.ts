@@ -75,6 +75,11 @@ export const workstation: AppInventory = {
       },
     ],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],
+    "src/lib/task-button.ts": [
+      { name: "TaskPress", reason: "What pressing a task's one button sends, worked out from the task and the words typed; no server read." },
+      { name: "TaskButton", reason: "The button's words and its press, for the sheet to draw." },
+      { name: "TaskFootState", reason: "The foot `taskButton` works out: its box, its button and the one choice beside it." },
+    ],
     "src/lib/task-presentation.ts": ["TaskPresentation"],
     "src/lib/theme.ts": ["Theme"],
   },

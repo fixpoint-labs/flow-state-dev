@@ -218,9 +218,11 @@ describe("a filed task's popup, opened by its address", () => {
     expect(result.className).toContain("text-destructive");
   });
 
+  const done: CodingBoardTask = { ...failed, status: "done", error: null };
+
   it("prefills the filer's conversation, not the one that was open, and keeps what was typed there", async () => {
     window.localStorage.setItem(`workstation:draft:conversation:${LEAD}`, "Also check the dates.");
-    const popup = await open(failed, "teammates.researcher");
+    const popup = await open(done, "teammates.researcher");
     fireEvent.click(within(popup).getByRole("button", { name: "Ask Lead to follow up" }));
     const box = (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement;
     await waitFor(() => expect(box.value).toBe(`Also check the dates.\n\nFollow up on "Draft the PM role": `));
@@ -228,7 +230,7 @@ describe("a filed task's popup, opened by its address", () => {
   });
 
   it("adds the follow-up once: switching away and back doesn't add it again", async () => {
-    const popup = await open(failed);
+    const popup = await open(done);
     fireEvent.click(within(popup).getByRole("button", { name: "Ask Lead to follow up" }));
     const ask = `Follow up on "Draft the PM role": `;
     await waitFor(async () => expect(((await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement).value).toBe(ask));
