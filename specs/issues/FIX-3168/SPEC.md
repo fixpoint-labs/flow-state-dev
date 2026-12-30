@@ -12,6 +12,7 @@
 | **is done with a job** | Can't put it away | Closes it. It leaves the list, stays findable, and opens again when they write in it |
 | **has a session waiting on them that isn't open** | Can't happen: there is one | Sees *you* on that session and its teammate, and picks it to answer |
 | **talks to a direct report all day** | One conversation | The same one conversation. Nothing new on screen |
+| **closes or renames a thread** ([#6803](https://github.com/fixpoint-labs/flow-state-dev/pull/6803)) | — | Does it in the Threads tab or here, and both show it |
 | **follows a link to a task** | Opens it over the teammate's one conversation | Opens it over the session it was filed in, closed or not |
 
 ## The goal, and how we'll know it's met
@@ -41,7 +42,7 @@ and both jobs must then land in it.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstation-lab/keeps-several-sessions-with-a-teammate/` · `run.mts` · a scripted model · headless Chromium · run by the implementer at completion · verdict in the build PR |
-| **Signal** | `a:apart` two sessions started with one teammate each draw only their own lines. After a reload, the model's input for each holds its own earlier words and none of the other's or of *Main*'s, except inside the memory block, which one memory made in the first session must reach · `a:switched` the composer's menu starts a session, moves between two, and the line sent next lands in the one it names · `a:named` a session takes its first line as its name; a new name holds after two more lines and a reload · `a:found` with 12 open sessions the oldest opens from the list and from ⌘K. A closed one leaves the list, still after a reload, opens from ⌘K with its lines there, and is back in the list after the next line · `a:waits` a task that waits on the user, in a session that isn't open and then in a closed one, marks that session and its teammate and no other; picking it shows the task, and answering clears the mark · `a:linked` a task's address, opened in a new window, opens the session that filed it, open or closed · `a:direct` a direct report draws no list and no menu, and one moved there with *Edit* still opens the sessions it had |
+| **Signal** | `a:apart` two sessions started with one teammate each draw only their own lines. After a reload, the model's input for each holds its own earlier words and none of the other's or of *Main*'s, except inside the memory block, which one memory made in the first session must reach · `a:switched` the composer's menu starts a session, moves between two, and the line sent next lands in the one it names · `a:named` a session takes its first line as its name; a new name holds after two more lines and a reload · `a:found` with 12 open sessions the oldest opens from the list and from ⌘K. A closed one leaves the list, still after a reload, opens from ⌘K with its lines there, and is back in the list after the next line · `a:waits` a task that waits on the user, in a session that isn't open and then in a closed one, marks that session and its teammate and no other; picking it shows the task, and answering clears the mark · `a:linked` a task's address, opened in a new window, opens the session that filed it, open or closed · `a:direct` a direct report draws no list and no menu, and one moved there with *Edit* still opens the sessions it had. Starting a thread from a direct report's reply gives it the menu, and closing that thread in the Threads tab closes it there too |
 | **Input** | A folder with an `as-needed` worker (*Sessions*) and an `ongoing` one (*Direct Reports*), and words that are different on each run. The scripted model files the waiting task with the teammate's own task tool. A plugin's `as-needed` teammate must pass `a:apart`, `a:named` and `a:found` too |
 | **Anti-game** | Goes through the page for each step and never calls the client. "Apart" is read from the model's input, not from which lines are drawn |
 | **Controls that must fail** | `GOAL_CONTROL=one-conversation` must fail `a:apart` and `a:switched` · `name-from-latest-line` must fail `a:named` · `latest-few` and `close-deletes` must each fail `a:found` · `watch-only-main` must fail `a:waits` · `link-opens-main` must fail `a:linked` · `sessions-for-everyone` must fail `a:direct` |
@@ -80,7 +81,8 @@ worker's sessions, and the epic's release issue covers Workstation.
 - The main session: a teammate's messages to `main:` and its routines land there.
 - Tasks belong to the session that filed them. The right panel lists the open session's.
 - A direct report's screen, unless it already has other sessions.
-- Artifacts and the Threads plugin. Artifacts' teammate, Maker, gets its list with no change there.
+- What Threads looks like: its button, sheet and tab.
+- Artifacts. Its teammate, Maker, gets its list with no change there.
 
 ## What's already here, and the debt
 
@@ -95,7 +97,7 @@ worker's sessions, and the epic's release issue covers Workstation.
 | `sessions: Record<worker, session>` in `App.tsx`, which finds a task's teammate by its one session | **Replaces** |
 | The prompt line "Each teammate has one main session, its conversation with the user" | **Amends.** It has a main session, and may have others |
 | FIX-3460: a list row is a teammate, "never a list of sessions" | **Amends.** Under *Sessions*, a row can hold its sessions |
-| [FIX-3371](../FIX-3371/DECISIONS.md): a thread is a second session the plugin opens, with a name and a closed state in the plugin's own list | **Keeps.** It is listed like any other. The plugin isn't on `main` yet, so its build can use the session's title and mark instead of its own |
+| [FIX-3371](../FIX-3371/DECISIONS.md): a thread is a second session the plugin opens. Its open build, [#6803](https://github.com/fixpoint-labs/flow-state-dev/pull/6803), keeps a name and a closed mark in the plugin's own list | **Keeps** the thread, listed like any other, and **replaces** that name and mark with the session's |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it's composed |
 |---|---|---|
@@ -106,11 +108,27 @@ worker's sessions, and the epic's release issue covers Workstation.
 
 | The debt | |
 |---|---|
-| **Removes** | The app's rule that a teammate is one conversation |
-| **Adds** | Until the Threads plugin uses them, a thread has two names and two closed marks. The build of [FIX-3371](https://linear.app/fixpoint-labs/issue/FIX-3371) pays that |
+| **Removes** | The app's rule that a teammate is one conversation · the Threads plugin's own `title` and `closedAt`, before they reach `main` |
+| **Adds** | None |
 | **Leaves** | The view answers a teammate's 100 latest sessions, closed ones included, so the 101st can't be found · a plugin can open a teammate but can't name the session |
 
-**Net: level.** One assumption goes; two calls and one field on two reads come.
+**Net: less.** One assumption and a second name and mark go; two calls and one field on two reads come.
+
+## Sequence
+
+A session owns its name and its closed mark, so Threads waits for them.
+
+```mermaid
+flowchart LR
+  A["1 · Workforce part · closed, closeSession, reopenSession, send reopens"] --> T["#6803 · Threads uses them, drops its own"]
+  A --> W["2 · Workstation part · the screens"]
+  S["the sidebar · #7041"] --> W
+```
+
+1. **The Workforce part** is its own pull request: `metadata` on the listing, `closed`, the two calls, and `send`.
+2. **[#6803](https://github.com/fixpoint-labs/flow-state-dev/pull/6803) is blocked on it.** It then drops `title` and
+   `closedAt` from its store, writes through these calls, and its *Closed* list becomes a filter on the view.
+3. **The Workstation part** doesn't wait for #6803. The thread step of `a:direct` lands with whichever of the two merges second.
 
 ## Sign off
 
@@ -118,8 +136,10 @@ worker's sessions, and the epic's release issue covers Workstation.
 history, and a teammate's memory stays shared. *If wrong:* someone expects a new session to know
 nothing about the others, and it does.
 
-**[The debt](#whats-already-here-and-the-debt), net level.** *If wrong:* someone with more than 100
-sessions with one teammate, closed ones included, loses the oldest from view, though not from the server.
+**[The debt](#whats-already-here-and-the-debt), net less,** because Threads (#6803) waits for this
+build's first part, so a thread has one name and one closed mark. *If wrong:* Threads ships later than it
+could have. Someone with more than 100 sessions with one teammate, closed ones included, also loses the
+oldest from view, though not from the server.
 
 1. **[D1](DECISIONS.md#d1) · A teammate's list decides whether it offers sessions.** Under *Sessions*
    it does, and a direct report stays one conversation. *If wrong:* someone wants a one-off session
@@ -131,5 +151,5 @@ sessions with one teammate, closed ones included, loses the oldest from view, th
 
 **Open: none.** Number 1 is the one to weigh.
 
-Feature · `workstation`, `workforce`, `core` and `engine` (one field) · medium · after the sidebar
+Feature · `workstation`, `workforce`, `core` and `engine` (one field) · medium · two pull requests, the second after the sidebar
 ([FIX-3460](https://linear.app/fixpoint-labs/issue/FIX-3460)) · epic [FIX-3458](https://linear.app/fixpoint-labs/issue/FIX-3458)

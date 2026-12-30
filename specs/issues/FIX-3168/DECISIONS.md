@@ -23,7 +23,7 @@ and that this issue owns a session's name, start and close
 |---|---|
 | **Instead of** | *New session* on every teammate, or a switch for the whole app or for each person |
 | **Because** | `userSession` already says it. `ongoing` is one long-lived session and `as-needed` is a session for each piece of work. The person sets it with the **List** field. A second switch would answer the same question twice, and the two could disagree |
-| **Locks in** | Under *Sessions*, a teammate offers *New session*. Under *Direct Reports* it doesn't. A direct report that already has other sessions (you moved it, or a plugin opened one) shows the composer's menu, so none is lost. It is still only what the screen offers: the server opens any session ([FIX-3349 D1](../FIX-3349/DECISIONS.md#d1)) |
+| **Locks in** | Under *Sessions*, a teammate offers *New session*. Under *Direct Reports* it doesn't. A direct report that already has other sessions shows the composer's menu, so none is lost: you moved it, or you started a thread from one of its replies. One thread with Chief of Staff is enough. It is still only what the screen offers: the server opens any session ([FIX-3349 D1](../FIX-3349/DECISIONS.md#d1)) |
 
 **What would change my mind:** people move Chief of Staff to *Sessions* only to get a side session.
 
@@ -53,7 +53,7 @@ It comes down to a task filed in the session: its question and its answer both n
 | **Who owns the mark?** | The person whose session it is |
 | **Where is it kept?** | On the session, on the server, so each window and app agrees |
 | **Who can change it?** | That person, through the call that renames a session today. No teammate can |
-| **Which apps read it?** | Any app that reads the worker sessions view |
+| **Which apps read it?** | Any app or plugin that reads the worker sessions view. Threads keeps no name or mark of its own ([Sequence](SPEC.md#sequence)) |
 | **What happens to today's values?** | A session with no mark is open |
 
 <a name="d3"></a>
@@ -96,6 +96,7 @@ It comes down to a message that arrives on its own: it needs one known place tha
 
 | Alternative | Why it lost |
 |---|---|
+| Threads merges first with its own mark, and this build moves it over | A thread closed in one place would show open in the other until then, and saved threads would need the move |
 | A record of sessions in Workstation | The epic: no second list. The view already answers it |
 | The closed mark as a workforce session field | Those are written once and by an action each worker flow must have. An app's own flow has none |
 | The closed mark kept in the browser | Another window would still show it, and FIX-3286 shows how such choices get lost |
@@ -125,8 +126,16 @@ For the implementer, from the analysis:
 - The metadata call merges, so reopening writes a value. Leaving the key out changes nothing.
 - Alt+↑ and Alt+↓ still step by teammate.
 
+From review, for #6803:
+
+- Its sheet sends with the plain client, which doesn't reopen. It needs Workforce's `send`, which a plugin's
+  screen can import from `@flow-state-dev/workforce/browser`.
+- Its tab would then list from the teammate's 100 latest sessions, not from its whole store.
+
 ## How it got here
 
+- **Review, 2026-12-30** — the draft let Threads keep its own name and mark and called the gap debt. Now the
+  session owns both, and #6803 waits for the Workforce part.
 - **Draft** — one conversation per teammate is an assumption in the app, not on the server. The
   sessions, their titles and a live view of them exist; this makes the open session one value, adds a
   closed mark, and lets the teammate's list decide who offers it.
