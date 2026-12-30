@@ -1,0 +1,13 @@
+{
+  "folder": [
+    { "id": "keeper", "name": "Odile", "says": "ongoing", "delegates": false },
+    { "id": "reader", "name": "Bram", "says": "as-needed", "delegates": true },
+    { "id": "indexer", "name": "Sorrel", "says": "none", "delegates": false },
+    { "id": "runner", "name": "Tomas", "delegates": true }
+  ],
+  "plugin": [
+    { "id": "skipper", "name": "Marlow", "says": "ongoing", "delegates": false },
+    { "id": "rigger", "name": "Ines", "says": "as-needed", "delegates": true },
+    { "id": "winch", "name": "Petra", "says": "none", "delegates": false }
+  ]
+}

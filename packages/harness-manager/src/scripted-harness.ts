@@ -3,8 +3,8 @@
  * {@link harnessStub} that narrates five steps, writes `SCRIPTED-RUN.md` where
  * it works, commits it when that is a checkout, and ends with a one-line answer.
  *
- * One definition, so every host that offers a scripted coder (Shift Manager's
- * DevTeam, the Workstation lab) runs the same one.
+ * One definition, so every host that offers a scripted coder (the goals'
+ * DevTeam, Workstation) runs the same one.
  */
 
 import { existsSync, writeFileSync } from "node:fs";

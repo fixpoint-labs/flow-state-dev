@@ -50,17 +50,18 @@ describe("keys", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Teammate name")));
   });
 
-  it("Alt+↓ and Alt+↑ step through the teammates, from the composer too", async () => {
+  it("Alt+↓ and Alt+↑ step through the open list, from the composer too", async () => {
     await openApp();
-    fireEvent.click(within(workers()).getByRole("button", { name: /Lead/ }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
-    press("ArrowDown", { altKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    fireEvent.click(within(workers()).getByRole("button", { name: /Researcher/ }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
+    press("ArrowDown", { altKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Writer")));
     press("ArrowUp", { altKey: true });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
-    // The ends hold.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
+    // The ends hold: the lead is in the other list.
     press("ArrowUp", { altKey: true });
-    expect(screen.getByLabelText("Message Lead")).toBeTruthy();
+    expect(screen.getByLabelText("Message Researcher")).toBeTruthy();
   });
 
   it("/ puts the cursor in the composer, and / ? [ typed there stay text", async () => {

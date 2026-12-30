@@ -15,7 +15,7 @@ import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { DEFAULT_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
+import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
@@ -23,9 +23,8 @@ import { readAddress, writeAddress, type Address, type AddressWrite } from "../l
 import type { OpenPage, WorkstationLinks, WorkstationSidebarProps } from "./fill-props";
 import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
-import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { displayName, isTeammate, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, takesTasks, teammateLists, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { UiFillArea } from "@flow-state-dev/app/react";
@@ -53,14 +52,12 @@ import { useLineRenderers } from "./lines";
  * loses the server draws `connection-banner` over it and greys the status
  * lines drawn from that feed.
  *
- * The left side is a list panel (`WorkersList`) showing one sidebar: Team, or
- * one a plugin adds. A rail beside it holds the tabs (a sidebar, or a page a
- * plugin adds) and the
- * teammates you pinned from a conversation's header, once there is more than
- * the default sidebar to show (a plugin's tab, or a pin), or the panel is
- * folded or the window narrow. Settings (the address's `screen`) and a
+ * The left side is a list panel (`WorkersList`) showing one sidebar: *Direct
+ * Reports*, *Sessions*, or one a plugin adds. A rail beside it holds the lead and the
+ * teammates you pinned from a conversation's header, and the tabs (a sidebar, or a page a
+ * plugin adds), each in the order you put them in. Settings (the address's `screen`) and a
  * plugin's page (`page` and `item`) open in the conversation's place. The right panel has its own rail of tabs; clicking the
- * open one folds the panel. Pins, the open sidebar and both folds are kept in
+ * open one folds the panel. Pins, the rail's order, the open sidebar and both folds are kept in
  * this browser (`lib/rail`).
  *
  * Below a wide window the panel gives up its column, so a tablet or a phone
@@ -69,7 +66,7 @@ import { useLineRenderers } from "./lines";
  * picked there folds it again for the task's sheet.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
- * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the rail's tabs, `/` puts the cursor in the composer, `?` lists
+ * steps through the open list's teammates, ⌥0 opens the first pin and ⌥1–⌥9 the rail's tabs, `/` puts the cursor in the composer, `?` lists
  * the keys. Opening a teammate, however it is opened, puts the cursor in its
  * composer.
  */
@@ -81,9 +78,10 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 /** What `?` lists: every key the lab has. */
 const KEYS = [
   ["⌘K / Ctrl+K", "Switch to any teammate, or hire one"],
-  ["Alt+↑ / Alt+↓", "The previous or next teammate"],
+  ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
   ["Alt+0", "The first teammate pinned to the rail"],
   ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
+  ["Alt+Shift+↑ / Alt+Shift+↓", "Move the pin or tab the cursor is on along the rail"],
   ["/", "Put the cursor in the composer"],
   ["?", "This list"],
   ["Enter", "Send, in the composer"],
@@ -217,7 +215,9 @@ export function App() {
   const hire = async (teammate: HireWorkerInput) => {
     const hired = await workforce.hire(teammate);
     pickWhenLanded((talking) => {
-      if (!talking.some((w) => w.id === hired.id)) return false;
+      const landed = talking.find((w) => w.id === hired.id);
+      if (landed === undefined) return false;
+      setOpenSidebar(listOf(landed));
       selectWorker(hired.id);
       return true;
     });
@@ -242,7 +242,7 @@ export function App() {
     return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
   }, [workers]);
   const teammates = workers.filter(isTeammate);
-  const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
+  const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
   const selectWorker = useCallback((id: string) => {
@@ -375,11 +375,9 @@ export function App() {
   const sidebar = useSidebar();
   const rail = useRailPins();
   const [openSidebar, setOpenSidebar] = useOpenSidebar();
-  const tabs = useRailTabs();
-  // The rail shows once it has more than the default sidebar to offer, or as the way back into a folded or narrow panel.
-  const railShown = tabs.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
+  const { tabs, move: moveTab } = useRailTabs();
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
-  const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : railShown ? SIDEBAR_WIDTH.open : SIDEBAR_WIDTH.panel;
+  const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
   const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
   // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width.
   const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
@@ -418,7 +416,7 @@ export function App() {
   // A page and the sidebar that opens it are one place: however the page came to be open (Back, a link, a button under
   // a reply), its list is beside it. Another sidebar picked while it stays open is the user's.
   const listOfPage = page === undefined ? undefined : tabs.find((tab) => tab.opens === page.key)?.key;
-  // A page with no list of its own never has another page's beside it: the team's is.
+  // A page with no list of its own never has another page's beside it: the default list is.
   const strayList = page !== undefined && listOfPage === undefined && tabs.some((tab) => tab.key === openSidebar && tab.opens !== undefined);
   useEffect(() => {
     if (listOfPage !== undefined) setOpenSidebar(listOfPage);
@@ -438,8 +436,8 @@ export function App() {
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
-      // The teammates in the order the sidebar draws them: the team list, then Experts, then each plugin's. The ends hold.
-      const drawn = [...groups.team, ...groups.delegates, ...groups.plugins.flatMap((each) => each.workers)];
+      // The open list's teammates in the order it draws them; a plugin's sidebar has none, so Direct Reports'. The ends hold.
+      const drawn = lists[openSidebar === SESSIONS_SIDEBAR ? "sessions" : "direct-reports"].all;
       const at = drawn.findIndex((w) => w.id === selected);
       const next = drawn[at === -1 ? (by === 1 ? 0 : drawn.length - 1) : at + by];
       if (next !== undefined) selectWorker(next.id);
@@ -492,7 +490,7 @@ export function App() {
             onHire={hire}
             hiring={hiring}
             onHiring={setHiring}
-            groups={groups}
+            lists={lists}
             choices={{ models: context?.models }}
             defaults={{ model: context?.model }}
             collapsed={sidebar.collapsed}
@@ -502,8 +500,8 @@ export function App() {
             settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
             pins={rail.pins}
-            rail={railShown}
-            openSidebar={{ tabs, open: openSidebar, onPick: pickTab }}
+            onMovePin={rail.move}
+            openSidebar={{ tabs, open: openSidebar, onPick: pickTab, onMove: moveTab }}
             navigation={navigation}
           />
           <MainArea>
@@ -539,7 +537,8 @@ export function App() {
                 context={context}
                 harnesses={harnesses}
                 onRecheck={recheck}
-                pin={{ pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
+                // The lead is always pinned, so it has nothing to toggle.
+                pin={worker.id === LEAD_WORKER ? undefined : { pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
                 // The panel beside the conversation lists its tasks: View opens the panel (over the conversation on a narrow window) and brings that list into sight.
                 onViewTasks={() => {
                   setPanelFolded(false);

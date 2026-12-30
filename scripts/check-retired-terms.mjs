@@ -34,11 +34,11 @@
  *
  * A term marked `ground: "workforce"` has live meanings elsewhere (the engine's
  * flow kind, a project's members, a chat thread), so it is scanned on
- * Workforce's ground only: Workforce's and
- * Shift Manager's packages and pages, any path that names Workforce (the
+ * Workforce's ground only: Workforce's
+ * package and pages, Shift Manager's pages, any path that names Workforce (the
  * testbed app's `workforce/` tree, the React panels, the architecture
  * notes), the glossary's Workforce and Shift Manager sections, and any file
- * that imports Workforce or Shift Manager, wherever it sits.
+ * that imports Workforce, wherever it sits.
  *
  * ## The glossary
  *
@@ -125,8 +125,8 @@ export const areaOf = (path) => AREAS.find((a) => a.re.test(path));
  * names Workforce (testbed's `workforce/` tree, `lib/workforce-shell.ts`,
  * the architecture notes) is its surface wherever it sits.
  */
-const WORKFORCE_PATHS = /^packages\/(workforce|shift-manager)\/|^apps\/docs\/docs\/(workforce|shift-manager)\/|^apps\/docs\/docs\/glossary\/(workforce|shift-manager)\.svg$|workforce/i;
-const WORKFORCE_IMPORT = /["']@flow-state-dev\/(?:workforce|shift-manager)(?:\/[^"']*)?["']/;
+const WORKFORCE_PATHS = /^packages\/workforce\/|^apps\/docs\/docs\/(workforce|shift-manager)\/|^apps\/docs\/docs\/glossary\/(workforce|shift-manager)\.svg$|workforce/i;
+const WORKFORCE_IMPORT = /["']@flow-state-dev\/workforce(?:\/[^"']*)?["']/;
 const GLOSSARY = "apps/docs/docs/reference/glossary.md";
 /** The glossary is Workforce's ground from its Workforce section on. */
 const GLOSSARY_WORKFORCE_HEADING = /^## Workforce\b/;

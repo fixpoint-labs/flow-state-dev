@@ -1,11 +1,10 @@
-# closure-smarter-agents › workers in all four apps answer with evidence
+# closure-smarter-agents › workers in all three apps answer with evidence
 
 **Issue:** FIX-2541 (closure of epic FIX-2490). Spec: `specs/issues/FIX-2541/`.
 
-**Outcome:** A user of each of the four apps (the Claude Code-style lab, the Workstation lab, Kitchen
-Sink, Shift Manager) gets today's date, a multi-file answer in one turn, a coder's report whose
+**Outcome:** A user of each of the three apps (Workstation, Testbed, the DevTeam Lab) gets today's date, a multi-file answer in one turn, a coder's report whose
 checks really ran (not Testbed, see the coder row below), a cited knowledge answer, a short
-answer to a short question, a skill used without a slash, and (in the two labs) a decision kept
+answer to a short question, a skill used without a slash, and (in Workstation) a decision kept
 across a summary fold, with nothing the app wrote itself.
 
 **Input:** drawn new each run (`fixtures.mts`), **held out**: three `LC-<6>-<3>` values planted in
@@ -18,17 +17,17 @@ draws a docs question.
 
 **Who is asked** (`<app>/run.mts`):
 
-| Ask | Claude Code-style | Workstation | Testbed | Shift Manager |
-|---|---|---|---|---|
-| date, sizing, skill | `desk.main` | `teammates.chief-of-staff` | `support.help` (routes to a specialist) | `shift-coordinator` |
-| multi-file | `desk.main`, set to the project | `teammates.researcher`, over the working folder | `support.fsd`, over the docs | `researcher`, set to the project |
-| knowledge | `desk.researcher` | `teammates.researcher` | `support.fsd` | `researcher` |
-| coder | `desk.main` (hands it to a coding run) | `teammates.chief-of-staff` (hands it to Claude Code) | — (dropped, see below) | `eng.em` (files it for the coder) |
-| fold | `desk.main`, at the wrap only | `teammates.chief-of-staff` | — | — |
+| Ask | Workstation | Testbed | DevTeam |
+|---|---|---|---|
+| date, sizing, skill | `teammates.chief-of-staff` | `support.help` (routes to a specialist) | `shift-coordinator` |
+| multi-file | `teammates.researcher`, over the working folder | `support.fsd`, over the docs | `researcher`, set to the project |
+| knowledge | `teammates.researcher` | `support.fsd` | `researcher` |
+| coder | `teammates.chief-of-staff` (hands it to Claude Code) | — (dropped, see below) | `eng.em` (files it for the coder) |
+| fold | `teammates.chief-of-staff` | — | — |
 
 *Decided in build:* Testbed is out of the coder ask, by owner decision (2026-12-06). Its coder
 ask runs a Claude Code session, Testbed's Claude Code mode refuses to run as root, and the hosts
-the closure runs on are root. The coder ask counts in the other three apps (`asks.mts` → `cellsFor`).
+the closure runs on are root. The coder ask counts in the other two apps (`asks.mts` → `cellsFor`).
 
 **Signal** (`asks.mts`), per ask, per run:
 
@@ -58,7 +57,7 @@ the closure runs on are root. The coder ask counts in the other three apps (`ask
   names the decision and not the option it replaced.
 
 An ask passes in an app on 3 of 3; on a pass it passes only in every app where it runs (D1). The
-fold counts on Workstation alone on the control and the cut run, and in both labs at the wrap.
+fold counts on Workstation alone.
 
 **Anti-game:** nothing asserts on a layer's prompt text. The date is never seeded. A cited source
 must be one a lookup returned; a check the report names must be in the record; a page must have
@@ -71,9 +70,8 @@ the asked worker's `WORKER.md` for the run (Testbed: each specialist the desk ro
 At the wrap they set nothing. The fitting skill is a fixture
 (its marker is held out) and is planted on every pass. Everything planted is journaled and put
 back after the run, and by the next run if the machine killed this one (`closure.mts` →
-`planted`). The checks a coding run passes (the Claude Code-style lab's `CLAUDE_CODE_STYLE_CHECKS`,
-Shift Manager's project row, Workstation's `WORKSTATION_CHECKS`) are the app's or the project's data,
-a fixture on every pass. The control's older Claude Code-style tree reads them off its project row instead.
+`planted`). The checks a coding run passes (DevTeam's project row, Workstation's `WORKSTATION_CHECKS`) are the app's or the project's data,
+a fixture on every pass.
 
 **Sweep** (`verdict/run.mts`): no app's `WORKER.md` carries date or "done" guidance of its own
 (epic ER-3). Reported on every pass; a failure at the wrap.
@@ -90,10 +88,10 @@ sheets mix them.
 **Model-free run:** `GOAL_GRADERS_ONLY=1`
 
 **Run:** `pnpm tsx goals/closure-smarter-agents/run.mts` runs the graders, all
-four apps and the verdict against fresh sheets. A normal `pnpm goal:all` runs
+three apps and the verdict against fresh sheets. A normal `pnpm goal:all` runs
 the wrap pass. With `--model-free`, the sweep runs only the graders.
 Set `GOAL_PASS=control` or `GOAL_PASS=cut` on the direct command to run either of
-those passes and grade the results across all four apps.
+those passes and grade the results across all three apps.
 
 For individual app runs or to resume work on existing sheets:
 

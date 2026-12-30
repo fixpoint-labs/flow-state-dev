@@ -320,9 +320,9 @@ describe("examples/plugins/decision-log: its right-panel tab and sheet dialogs i
     const sidebar = screen.getByRole("navigation", { name: "Workers" });
     await waitFor(() => {
       const keys = [...sidebar.querySelectorAll<HTMLElement>("[data-sidebar-section]")].map((el) => el.dataset.sidebarSection);
-      expect(keys).toEqual(["workers", "contributors"]);
+      expect(keys).toEqual(["workers", "sessions/workers"]);
     });
-    expect(screen.queryByRole("navigation", { name: "Rail" })).toBeNull();
+    expect([...screen.getByRole("navigation", { name: "Rail" }).querySelectorAll("[data-rail-sidebar], [data-rail-page]")].map((el) => el.getAttribute("aria-label"))).toEqual(["Direct Reports", "Sessions"]);
 
     // The open teammate's panel gains the tab, after the built-in ones.
     const panelRail = await screen.findByRole("tablist", { name: "Panel" });

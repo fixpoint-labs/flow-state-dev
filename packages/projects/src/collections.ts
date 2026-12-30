@@ -29,7 +29,7 @@
  * `readProjectFiles`, which checks `members` first, so the collection has no
  * browser read.
  *
- * These keys are a public surface: Shift Manager and the Shift Coordinator read
+ * These keys are a public surface: an app and the Shift Coordinator read
  * them, and moving a prefix breaks every store that already holds a project.
  */
 
@@ -61,7 +61,7 @@ function refuseAbandonedFields(stored: unknown, ctx: z.RefinementCtx): unknown {
   return z.NEVER;
 }
 
-/** The resource-map ref of the projects collection. Pinned: Shift Manager reads it by this name. */
+/** The resource-map ref of the projects collection. Pinned: an app reads it by this name. */
 export const PROJECTS_RESOURCE = "projects";
 /** The resource-map ref of the project files. */
 export const PROJECT_FILES_RESOURCE = "project-files";
@@ -71,7 +71,7 @@ export const PRIVATE_PROJECTS_RESOURCE = "privateProjects";
 export const PRIVATE_PROJECT_FILES_RESOURCE = "privateProjectFiles";
 
 /**
- * A project id no project can take: Shift Manager's route for work no
+ * A project id no project can take: an app's route for work no
  * project lists.
  */
 export const NO_PROJECT_ID = "unassigned";
@@ -190,7 +190,7 @@ const SHARED_ACROSS_FLOWS = false;
  *
  * Install it wherever projects are read or written. Org-scoped, shared across
  * flows, and readable by a browser through `expose`. Takes no options: the
- * prefix, the scope and the sharing are what Shift Manager joins against. The
+ * prefix, the scope and the sharing are what an app joins against. The
  * declaration returned is the same one every call returns.
  *
  * **Write a row with `create()`, never `upsert()`.** `create()` refuses a key

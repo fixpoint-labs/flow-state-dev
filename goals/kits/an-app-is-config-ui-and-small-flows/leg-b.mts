@@ -4,7 +4,7 @@
  * browser goals run in the plan's row 3).
  *
  * - `b:installs`: the host lists the workforce and harnesses kits, keeps no
- *   wiring a kit replaces (the lab inventory's host rule), serves the
+ *   wiring a kit replaces (the shared inventory's host rule), serves the
  *   harness kit's `coder` flow and no coding flow of its own, and
  *   `goals/workstation-lab/a-coding-task-waits-for-your-review/` passes on it.
  * - `b:folder`: a file no reader claims, planted in its `workforce/` tree,
@@ -34,8 +34,8 @@ const WORKSTATION = join(REPO_ROOT, "packages/workstation");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 /** What a person might leave in the tree: a file no reader of workforce's folder claims. */
 const STRAY = join(WORKSTATION, "workforce/teams/teammates/notes.json");
-/** The apps whose kit folders are graded, and the folder of their own flows. */
-const APPS = ["packages/workstation", "labs/claude-code-style"];
+/** The apps whose kit folder is graded, and the folder of their own flows. */
+const APPS = ["packages/workstation"];
 
 type Served = { child: ChildProcess; origin: string; log: () => string; exited?: number };
 
@@ -65,7 +65,7 @@ export async function legB(failures: string[], notes: string[], tell: Tell, env:
         const own = flows.filter((f) => /coder|harness-readiness/.test(f) && f !== "coder");
         if (own.length > 0) failures.push(`b:installs: workstation serves a coding or readiness flow of its own: ${own.join(", ")}`);
         notes.push(`b:installs: flows ${flows.join(", ")}`);
-        // w:recorded on workstation: the writes its screen makes to the user's own workers, each graded as leg a's are.
+        // w:recorded on workstation: the writes its screen makes to the user's own workers, each graded as leg w's are.
         const store = storeAt(workstationStore(join(tmp, "installs", "workdir")));
         const watch = watchVersions(store);
         const from = Date.now();
