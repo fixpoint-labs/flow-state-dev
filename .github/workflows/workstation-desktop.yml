@@ -8,42 +8,41 @@ name: Workstation desktop
 #
 # The DMG is ad-hoc signed. Signing with a Developer ID and notarizing are not wired yet.
 #
-# Where each leg runs. Linux on a GitHub runner, every time. Apple silicon on the team's own Mac
-# (a self-hosted runner, labelled `self-hosted`, `macOS` and `ARM64`: the Intel build of the runner
-# also installs on Apple silicon, and there pnpm's setup fails), on PRs and main: a hosted Mac took
-# hours to come. Intel only on main and by dispatch, on a hosted runner, since no Intel Mac of ours
-# runs jobs. The matrix below leaves the Mac out of a fork's PR, but that only saves the run: this
-# repository is public, a pull request runs its own copy of the workflows, and a fork can edit the
-# condition away or add a workflow that asks for the Mac. What keeps outside code off it is the
-# repository's Actions setting that holds every external contributor's run for approval. Nothing
-# waits on this workflow (main has no required checks and the merge queue runs no workflow), so an
-# asleep Mac only delays its result.
+# When it runs: only for a change that could work on the web and still break in the desktop app. That
+# is the app itself, the command it starts and talks to over the launcher channel (start, init, trust,
+# the restart parent), the start secret its main process adds to the page's requests, the page's side
+# of the desktop bridge (opened packs), and what gets packaged (the package.json files). Workstation's other pages, flows and settings are the web app's to test.
+# A lockfile-only change doesn't run it: a native dependency's new build shows at the next run.
 #
-# A PR runs it only when the app, its goal, what it carries (packages/app, packages/workstation) or
-# this workflow changes; a lockfile-only change waits for main.
+# A pull request runs Linux only, which has the same Electron and the same goal. The Mac legs run on
+# main, where nothing waits for them: a hosted Mac can take hours to come. For a change to the Mac
+# app itself, run this workflow by hand on the branch (Actions, "Workstation desktop", Run workflow).
 on:
   pull_request:
-    paths:
+    paths: &desktop_paths
       - "apps/workstation-desktop/**"
       - "goals/workstation-desktop/**"
-      - "packages/app/**"
-      - "packages/workstation/**"
+      - "packages/app/package.json"
+      - "packages/app/src/host/cli/**"
+      - "packages/app/src/host/server/restart-parent.ts"
+      - "packages/app/src/host/server/serve-host.ts"
+      - "packages/app/src/admin/contract.ts"
+      - "packages/app/src/admin/start-secret.ts"
+      - "packages/app/src/react/start-secret.ts"
+      - "packages/workstation/bin/**"
+      - "packages/workstation/cli/**"
+      - "packages/workstation/package.json"
+      - "packages/workstation/src/components/DesktopPacks.tsx"
+      - "packages/workstation/src/lib/desktop-packs.ts"
       - ".github/workflows/workstation-desktop.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/workstation-desktop/**"
-      - "goals/workstation-desktop/**"
-      - "packages/app/**"
-      - "packages/workstation/**"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/workstation-desktop.yml"
+    paths: *desktop_paths
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A run on main finishes: the Intel leg's hosted Mac takes hours to come, and the next merge would
-  # cancel it first.
+  # A run on main finishes: a Mac runner takes hours to come, and the next merge would cancel it first.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -51,14 +50,11 @@ jobs:
     name: Self-check (${{ matrix.name }})
     strategy:
       fail-fast: false
-      # Picked by event (see the header): a fork's PR gets Linux only, any other PR adds Apple silicon,
-      # main and a dispatch add Intel.
       matrix:
         include: >-
-          ${{ fromJSON(
-          github.event_name != 'pull_request' && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS","ARM64"]},{"name":"macos-x64","runner":"macos-15-intel"}]'
-          || github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS","ARM64"]}]'
-          || '[{"name":"linux-x64","runner":"ubuntu-latest"}]') }}
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name":"linux-x64","runner":"ubuntu-latest"}]'
+          || '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":"macos-latest"},{"name":"macos-x64","runner":"macos-15-intel"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -67,11 +63,7 @@ jobs:
       CSC_FOR_PULL_REQUEST: "true"
     steps:
       - uses: actions/checkout@v4
-      # Installed into the job's own temp folder: the default, ~/setup-pnpm, is in a person's home
-      # on the self-hosted Mac.
       - uses: pnpm/action-setup@v4
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
       # Node 24: the packaged app carries Node 24, and Workstation's native SQLite is built for the Node that installs it.
       - uses: actions/setup-node@v4
         with:
@@ -106,11 +98,9 @@ jobs:
           echo "WORKSTATION_DESKTOP_APP=$RUNNER_TEMP/workstation/workstation" >> "$GITHUB_ENV"
       # The app adds Homebrew's folders to the server's PATH on macOS; a system Node there could
       # stand in for the bundled one, so none is left there. The runner's own Node (setup-node's)
-      # runs the goal and isn't in them. Not on the self-hosted Mac, whose Node is a person's own:
-      # there the goal's `a:bundled-node`, which reads each Node process's executable, still fails
-      # a server that runs Homebrew's Node.
+      # runs the goal and isn't in them.
       - name: No system Node where the app looks for tools (macOS)
-        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+        if: runner.os == 'macOS'
         run: |
           for dir in /opt/homebrew/bin /usr/local/bin; do
             if [ -e "$dir/node" ]; then sudo mv "$dir/node" "$dir/node.moved-by-the-goal"; fi
