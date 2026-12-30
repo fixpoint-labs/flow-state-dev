@@ -7,7 +7,7 @@ name: PR checks
 # them, and CI's bare `pull_request:` trigger fires on neither. Putting `edited`
 # on CI instead would re-run every CI job for a sub-minute check.
 #
-# One job on one runner: each guard runs in seconds with no install, and every
+# One job on one runner: each guard runs in seconds with no `pnpm install`, and every
 # extra job waits in the same runner queue as the test shards. Each step runs
 # even when one before it is red, so a run reports every guard.
 on:

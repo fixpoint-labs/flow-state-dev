@@ -15,7 +15,7 @@ are planned, written and reviewed together.
 | `docs/architecture/`, `docs/contributing/`, `docs/internal/`, `AGENTS.md`, `CLAUDE.md` | Any PR, in the same change (these are for contributors and agents, and track `main`) |
 | `apps/docs/src/`, config, scripts | Any PR (site code, not prose) |
 
-`scripts/validate-user-docs-scope.mjs` (workflow **User docs scope**) fails a PR that edits a user-doc
+`scripts/validate-user-docs-scope.mjs` (workflow **PR checks**) fails a PR that edits a user-doc
 path, unless its branch starts with `release-docs/` or it has the `docs-fix` label. That script holds
 the path list; change this table with it.
 
