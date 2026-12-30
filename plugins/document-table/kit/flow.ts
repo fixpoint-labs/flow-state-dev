@@ -1,12 +1,12 @@
 /** The flow behind the screens: three views they read, and what the user can do. A refusal comes back in words. */
 import { defineFlow, defineView, handler, sequencer } from "@flow-state-dev/core";
 import { readHarnessAttachments } from "@flow-state-dev/core/harness";
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, ResourceFile } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { askedOf, type Cell, count, type Document, LONGEST, MOST, oneLine, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
+import { askedOf, type Cell, count, type Document, LONGEST, MOST, oneLine, PDF, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
-import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
+import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, keepOriginal, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
 import { whyFailed } from "./why-failed";
 
 const id = z.string().min(1).max(80);
@@ -56,8 +56,8 @@ const openSample = action("openSample", z.object({}), { table: z.string() }, asy
 
 // --- Documents ----------------------------------------------------------------------------------
 
-/** The words of the file sent with this request, and its reference. */
-async function fileSent(ctx: BlockContext): Promise<{ text: string; file: string; pages: number | null; scans: number }> {
+/** The words of the file sent with this request, and the file itself when it is a PDF. The upload is only how it gets here: the page deletes it. */
+async function fileSent(ctx: BlockContext): Promise<{ text: string; original?: ResourceFile; from: Pick<Document, "file" | "pages" | "scans"> }> {
   const [sent] = ctx.request.attachments ?? [];
   if (sent === undefined) throw new Refused("No file came with that.");
   const [file] = await readHarnessAttachments(ctx, [sent]);
@@ -69,30 +69,32 @@ async function fileSent(ctx: BlockContext): Promise<{ text: string; file: string
     if ((error as { code?: string }).code !== "pdf_text_too_large" && (error as { code?: string }).code !== "text_too_large") throw error;
     throw new Refused("It holds more than 200 KB of words. Split it, or add only the part that matters.");
   }
-  const pages = file!.mediaType === "application/pdf" ? [...text.matchAll(/^\[page \d+[\]:]/gm)].length : null;
+  const isPdf = file!.mediaType === PDF;
+  const pages = isPdf ? [...text.matchAll(/^\[page \d+[\]:]/gm)].length : null;
   const scans = pages === null ? 0 : scansIn(text);
   if (pages !== null && pages === scans) throw new Refused("It's a scan: its pages are pictures, with no words to read.");
   if (text.replace(/^\[page \d+\]$/gm, "").trim() === "") throw new Refused("There are no words in it.");
-  return { text, file: sent.data, pages, scans };
+  return { text, from: { file: file!.mediaType, pages, scans }, ...(isPdf ? { original: { bytes: file!.bytes, mediaType: PDF, ...(file!.filename === undefined ? {} : { filename: file!.filename }) } } : {}) };
 }
 
 const add = action("add", z.object({ table: id, name: z.string().min(1).max(LONGEST.file) }), { document: z.string(), was: z.enum(["added", "replaced", "same"]) }, async (input, ctx) => {
   await tableOf(ctx, input.table);
-  const { text, ...from } = await fileSent(ctx);
+  const { text, original, from } = await fileSent(ctx);
   const documents = await documentsOf(ctx, input.table);
   const there = documents.find((one) => one.name.toLowerCase() === input.name.toLowerCase());
   if (there !== undefined) {
     if (there.version === versionOf(text)) {
       // The words are the same, so the answers stand. The file may still differ, as a signed copy does.
+      await keepOriginal(ctx, there.id, original);
       await changeDocument(ctx, there.id, (now) => ({ ...now, ...from }));
       return { document: there.id, was: "same" };
     }
-    await replaceDocument(ctx, there.id, text, from);
+    await replaceDocument(ctx, there.id, text, from, original);
     return { document: there.id, was: "replaced" };
   }
   if (documents.length >= MOST.documents) throw new Refused(`A table holds ${MOST.documents} documents at most.`);
   const document = newId("d");
-  await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text);
+  await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text, original);
   // The table may have been deleted while the file came in. Nobody could reach the document then.
   if (!(await allTables(ctx)).some((table) => table.id === input.table)) {
     await removeDocument(ctx, document);

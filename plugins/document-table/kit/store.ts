@@ -1,12 +1,12 @@
 /**
  * Where the tables live, per user: a record per table, one per document with its answers, and one
- * per document's text. Apart, so documents read side by side don't fight over one record, and the
- * table can be drawn without loading every text.
+ * per document's text, whose content is the PDF it came from. Apart, so documents read side by side
+ * don't fight over one record, and the table can be drawn without loading every text.
  */
 import { createHash } from "node:crypto";
 import { defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, ResourceFile } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Cell, type Document, KINDS, NO_CELL, type Question, Refused, type Table } from "../ui/rules";
 
@@ -48,10 +48,10 @@ const shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as 
 export const resources = {
   documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: tableSchema }),
   documentTableDocuments: defineResourceCollection({ ...shared, pattern: "document-table/documents/*", stateSchema: documentSchema, indexes: { table: (_key: string, state: { table?: unknown }) => String(state.table ?? "") } }),
-  documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema }),
+  documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema, client: { content: { read: true } } }),
 } as const;
 
-type Ref<T> = { readonly state: T };
+type Ref<T> = { readonly state: T; writeFile?: (file: ResourceFile) => Promise<void> };
 type Rows<T> = {
   getOptional: (key: string) => Promise<Ref<T> | undefined>;
   create: (key: string, initial: T, options?: { replace?: boolean }) => Promise<Ref<T>>;
@@ -93,14 +93,29 @@ export const changeCells = (ctx: BlockContext, id: string, questions: readonly s
   changeDocument(ctx, id, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
 
 export const addTable = async (ctx: BlockContext, table: Table): Promise<void> => void (await rows(ctx).documentTables.create(table.id, table));
-export async function addDocument(ctx: BlockContext, document: Document, text: string): Promise<void> {
-  // The text first: a document in the table can always be opened.
+/** Keep `original` with the document's text, in place of the one there. It goes when the document does. */
+export async function keepOriginal(ctx: BlockContext, id: string, original: ResourceFile | undefined): Promise<void> {
+  const ref = original === undefined ? undefined : await rows(ctx).documentTableTexts.getOptional(id);
+  if (ref === undefined) return;
+  if (ref.writeFile === undefined) throw new Refused("This Teammates is too old to keep a PDF. Update it, then add the file again.");
+  await ref.writeFile(original!);
+}
+export async function addDocument(ctx: BlockContext, document: Document, text: string, original?: ResourceFile): Promise<void> {
+  // The text and its PDF first: a document in the table can always be opened.
   await rows(ctx).documentTableTexts.create(document.id, { text, version: document.version }, { replace: true });
+  try {
+    await keepOriginal(ctx, document.id, original);
+  } catch (error) {
+    await rows(ctx).documentTableTexts.delete(document.id);
+    throw error;
+  }
   await rows(ctx).documentTableDocuments.create(document.id, document);
 }
 /** Put a new text and file in a document's place. Its answers stay, and show as out of date. */
-export async function replaceDocument(ctx: BlockContext, id: string, text: string, from: Pick<Document, "pages" | "scans" | "file">): Promise<void> {
+export async function replaceDocument(ctx: BlockContext, id: string, text: string, from: Pick<Document, "pages" | "scans" | "file">, original?: ResourceFile): Promise<void> {
   const version = versionOf(text);
+  // The PDF first: if it can't be kept, the document stays as it was.
+  await keepOriginal(ctx, id, original);
   await rows(ctx).documentTableTexts.create(id, { text, version }, { replace: true });
   await changeDocument(ctx, id, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, mark: null, trouble: null }])) }));
 }

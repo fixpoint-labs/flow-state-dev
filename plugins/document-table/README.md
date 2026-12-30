@@ -6,10 +6,10 @@ Ask every document the same questions. You get a table with one line per documen
 
 ## Try it in two minutes
 
-It needs a Teammates that runs a plugin's own calls on the team's model, which is on `main` since 28 December 2026. On an older one the sample works, but reading your own files doesn't, and the table says to update.
+It needs a Teammates whose plugins can keep files, which is on `main` since 30 December 2026. On an older one the sample works, but adding a PDF doesn't, and the table says to update.
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/document-table --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/document-table-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/document-table-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Document Table** on the left rail and press **Open a sample**. It needs no model key.
 4. Press **Check 5 marked**. The first of them opens beside its document, at the words it came from. Press Enter if it's right, and the next one comes.
 5. With a key for your team's model: press **New table**, drop in your own files, and ask the questions it suggests or your own.
@@ -34,4 +34,4 @@ The words in your documents go to your team's model, which the screen names wher
 
 **Settings → Plugins → Remove**. Your tables stay in Teammates' database until you delete them, so delete them first if you want them gone.
 
-Deleting a table deletes its answers, its documents and the files you added. One thing stays: Teammates keeps a record of every model call in its own database, and that record holds the words that were sent.
+Teammates keeps each PDF you add, so you can open it at the page an answer came from. Of a Word or text file it keeps the words. Deleting a document or its table deletes them too. One thing stays: Teammates keeps a record of every model call in its own database, and that record holds the words that were sent.

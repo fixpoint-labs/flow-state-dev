@@ -3,6 +3,7 @@ import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -84,7 +85,7 @@ describe("document-table screens", () => {
     const { view } = await open();
     view();
     fireEvent.click(await screen.findByRole("button", { name: "Open a sample" }));
-    expect(await screen.findByTitle("Made-up agreements to try this with")).toBeTruthy();
+    expect(await screen.findByTitle("Made-up agreements to try this with", {}, SLOW)).toBeTruthy();
     press("Check 5 marked");
     // The first is one that needs a look: its reason, and its words marked in the document.
     const panel = await screen.findByRole("complementary");
@@ -115,7 +116,7 @@ describe("document-table screens", () => {
     const { view } = await open();
     view();
     fireEvent.click(await screen.findByRole("button", { name: "Open a sample" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Check 5 marked" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check 5 marked" }, SLOW));
     for (let left = 5; left > 0; left -= 1) press("Skip");
     fireEvent.click(await screen.findByRole("button", { name: "Check the other 25" }));
     for (let left = 25; left > 0; left -= 1) press("Looks right");
@@ -137,7 +138,7 @@ describe("document-table screens", () => {
   });
 
   it("takes in text and Word files, suggests a question, fills the table, and keeps a corrected answer", async () => {
-    const { view } = await open();
+    const { app, view } = await open();
     const { unmount } = view();
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
@@ -154,6 +155,9 @@ describe("document-table screens", () => {
 
     // Leaving asks first only while files are on their way in.
     expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    // The hidden conversation they were uploaded in is gone, and the uploads with it.
+    const table = ((await app.client().view(viewRef(SLUG, "tables"), {} as never)).value as { tables: { id: string }[] }).tables[0]!.id;
+    await waitFor(() => expect(app.client().sessions.get(`document-table-files-${table}`)).rejects.toMatchObject({ status: 404 }), SLOW);
     // The Word file reads as it stands, with its tracked change taken in.
     expect(await screen.findByRole("button", { name: /^700 GBP ?, not checked$/ }, SLOW)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /^500 GBP ?, not checked$/ }, SLOW));

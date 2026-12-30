@@ -1,6 +1,6 @@
 /** The tables as the screens read and change them, and the way a file gets in and its original out. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFlowContext } from "@flow-state-dev/react";
+import type { Client } from "@flow-state-dev/client";
 import { wordsOf } from "./files";
 import { askedOf, type Check, type Document, type Kind, NO_CELL, type Question, Refused, type Table, typed } from "./rules";
 import { errorText, newId, useLive, usePageClient } from "./shared/page";
@@ -16,8 +16,13 @@ export function useReader(): { readonly model: string; readonly available: boole
   return value === undefined ? undefined : { model: value.model, available: value.models.some((one) => one.id === value.model && one.available) };
 }
 
-/** Each table's files belong to a conversation of its own, never shown, and go when it does. */
+/** The conversation a table's files are uploaded in, never shown. It goes as soon as they are in, and with the table, in case the window closed before that. */
 const filesIn = (table: string) => `document-table-files-${table}`;
+const dropUploads = (client: Client, table: string): Promise<void> =>
+  client.sessions.delete(filesIn(table)).catch((error) => {
+    // A table that never had a file has no such conversation.
+    if ((error as { status?: number }).status !== 404) throw error;
+  });
 
 type File_ = Awaited<ReturnType<ReturnType<typeof usePageClient>["upload"]>>;
 /** Run an action. A refusal is thrown, as {@link Refused}. */
@@ -41,28 +46,31 @@ export function useDeleteTable() {
   const send = useSend();
   return useCallback(
     async (table: string) => {
-      // The uploaded files first: if that fails, the table is still there to delete again.
-      await client.sessions.delete(filesIn(table)).catch((error) => {
-        // A table that never had a file has no such conversation.
-        if ((error as { status?: number }).status !== 404) throw error;
-      });
+      // The uploads first: if that fails, the table is still there to delete again.
+      await dropUploads(client, table);
       await send("deleteTable", { table });
     },
     [client, send],
   );
 }
 
-/** Open a document's own file in a new tab, at `page`. */
+/** Open a document's own PDF in a new tab, at `page`. */
 export function useOriginal() {
-  const { baseUrl, fetcher } = useFlowContext();
+  const client = usePageClient();
   return useCallback(
-    async (file: string, page: number | null) => {
+    async (document: string, page: number | null) => {
       // Opened at once, while the press still counts as the user's: a browser blocks a later one.
       const tab = window.open("", "_blank");
       try {
-        const answer = await (fetcher ?? fetch)(`${baseUrl ?? ""}/api/flows/blobs/${encodeURIComponent(file.replace(/^fsd-blob:/, ""))}`);
-        if (!answer.ok) throw new Error("The original file isn't there any more.");
-        const url = URL.createObjectURL(new Blob([await answer.arrayBuffer()], { type: "application/pdf" }));
+        // A page reads a resource through a conversation, so it gets one for as long as that takes.
+        const { id } = await client.flow(FLOW).createSession();
+        const file = await client.resources
+          .getCollectionResourceFile(id, "documentTableTexts", document)
+          .catch((error) => {
+            throw (error as { status?: number }).status === 404 ? new Error("The PDF isn't there any more. Add it again to open it.") : error;
+          })
+          .finally(() => client.sessions.delete(id).catch(() => undefined));
+        const url = URL.createObjectURL(file);
         setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
         if (tab === null) throw new Error("Your browser blocked the new tab. Allow it for this page and try again.");
         tab.location.href = `${url}${page === null ? "" : `#page=${page}`}`;
@@ -71,7 +79,7 @@ export function useOriginal() {
         throw error;
       }
     },
-    [baseUrl, fetcher],
+    [client],
   );
 }
 
@@ -85,6 +93,8 @@ export interface Adding {
 const NOTHING: Adding = { left: 0, of: 0, said: [] };
 
 let coming = 0;
+/** The files on their way into each table, which may be added to again meanwhile. */
+const into = new Map<string, number>();
 const ask = (event: BeforeUnloadEvent) => event.preventDefault();
 /** `more` files on their way in, or fewer. This window alone holds them, whatever table it shows, so leaving it would drop them: it asks first. */
 const expecting = (more: number): void => {
@@ -201,6 +211,7 @@ export function useTable(id: string) {
       setProblem(undefined);
       setAdding((now) => ({ left: now.left + files.length, of: (now.left === 0 ? 0 : now.of) + files.length, said: now.left === 0 ? [] : now.said }));
       expecting(files.length);
+      into.set(id, (into.get(id) ?? 0) + files.length);
       const waiting = [...files];
       const names = new Set<string>();
       const one = async (file: File) => {
@@ -217,6 +228,7 @@ export function useTable(id: string) {
           why = `wasn't added. ${refusalOf(error)}`;
         }
         expecting(-1);
+        into.set(id, into.get(id)! - 1);
         setAdding((now) => ({ ...now, left: now.left - 1, said: why === undefined ? now.said : [...now.said, { name: file.name, why }] }));
         refresh();
       };
@@ -225,6 +237,8 @@ export function useTable(id: string) {
           for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) await one(next);
         }),
       );
+      // What is kept is with the table by now. If this fails, the next file's or the table's own deletion takes them.
+      if (into.get(id) === 0) void dropUploads(client, id).catch(() => undefined);
       if (asksNow.current) void readAll();
     },
     [client, id, readAll, refresh, send],

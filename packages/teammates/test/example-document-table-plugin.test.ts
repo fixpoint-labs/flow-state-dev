@@ -117,6 +117,41 @@ describe("document-table plugin", () => {
     expect((await user(app.client()).first(id)).cell.reading!.answer).toBe("500 GBP");
   });
 
+  it("keeps a PDF as it was added, for its owner to open, until its document or table is deleted", async () => {
+    const app = await openPlugin(SLUG);
+    const client = app.client();
+    const alice = user(client);
+    const id = await alice.start();
+    const [first, signed] = [pdf("The fee is GBP 500 a year."), Buffer.concat([pdf("The fee is GBP 500 a year."), Buffer.from("\n% signed")])];
+    const { document } = await alice.add(id, "a.pdf", first, "application/pdf");
+    // How it got here is gone, as the page leaves it: what opens is the table's own copy.
+    await client.sessions.delete(`document-table-files-${id}`);
+    const opened = async (as: Client, which = document) => {
+      const { id: session } = await as.flow(SLUG).createSession();
+      const file = await as.resources.getCollectionResourceFile(session, "documentTableTexts", which);
+      return Buffer.from(await file.arrayBuffer());
+    };
+    expect(await opened(client)).toEqual(first);
+    await expect(opened(app.client("bob"))).rejects.toMatchObject({ status: 404 });
+
+    // The same words in another file, as a signed copy has: the newer one opens.
+    expect((await alice.add(id, "a.pdf", signed, "application/pdf")).was).toBe("same");
+    expect(await opened(client)).toEqual(signed);
+    const changed = pdf("The fee is GBP 600 a year.");
+    expect((await alice.add(id, "a.pdf", changed, "application/pdf")).was).toBe("replaced");
+    expect(await opened(client)).toEqual(changed);
+
+    // A text file's words are all there is to keep.
+    const { document: words } = await alice.add(id, "b.txt", "The fee is GBP 700 a year.");
+    await expect(opened(client, words)).rejects.toMatchObject({ status: 404 });
+
+    const { document: other } = await alice.add(id, "c.pdf", first, "application/pdf");
+    await alice.send("removeDocument", { document });
+    await expect(opened(client)).rejects.toMatchObject({ status: 404 });
+    await alice.send("deleteTable", { table: id });
+    await expect(opened(client, other)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("marks an answer whose words aren't in the document", async () => {
     const { resolver } = readingModel(() => ({ stated: true, quote: "The fee is GBP 900 a year.", answer: "900 GBP" }));
     const alice = user((await openPlugin(SLUG, { model: resolver })).client());
@@ -158,10 +193,8 @@ describe("document-table plugin", () => {
     expect((await alice.first(id)).state).toEqual({ kind: "checked", changed: true });
     expect((await alice.send("check", { ...before, answer: "lots" })).refused).toMatch(/amount like/);
 
-    // The same words in another file: the answers stand, and the newer file is the one that opens.
-    const { file } = (await alice.first(id)).document;
+    // The same words in another file: the answers stand.
     expect((await alice.add(id, "A.txt", "The fee is GBP 500 a year.")).was).toBe("same");
-    expect((await alice.first(id)).document.file).not.toBe(file);
     expect((await alice.first(id)).state.kind).toBe("checked");
     expect((await alice.add(id, "a.txt", "The fee is GBP 600 a year.")).was).toBe("replaced");
     // A window still showing the old text can't check the new one.

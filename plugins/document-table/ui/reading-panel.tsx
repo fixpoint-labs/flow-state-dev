@@ -1,7 +1,7 @@
 /** An answer beside the document it came from, open at its words, and what the user makes of it. */
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useOriginal, useText } from "./api";
-import { answerOf, type Document, findAll, isCurrent, KIND_NAME, type Kind, NO_CELL, type Question, Refused, shown, stateOf } from "./rules";
+import { answerOf, type Document, findAll, isCurrent, KIND_NAME, type Kind, NO_CELL, PDF, type Question, Refused, shown, stateOf } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 import { errorText } from "./shared/page";
 
@@ -255,12 +255,12 @@ function Source({ document, at, missing, spot }: { document: Document; at: { sta
             }}
           />
         </form>
-        {document.file !== null && document.pages !== null ? (
+        {document.file === PDF ? (
           <Button
             look="quiet"
             onClick={() => {
               setProblem(undefined);
-              openOriginal(document.file!, place?.page ?? null).catch((error) => setProblem(errorText(error)));
+              openOriginal(document.id, place?.page ?? null).catch((error) => setProblem(errorText(error)));
             }}
           >
             Open the PDF{place?.page == null ? "" : ` at page ${place.page}`}

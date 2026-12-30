@@ -63,10 +63,11 @@ export interface Document {
   readonly pages: number | null;
   /** Pages that are pictures, with no words to read. */
   readonly scans: number;
-  /** The uploaded file, for opening the original. */
+  /** The type of the file the user added, `null` for a made-up one. A PDF ({@link PDF}) is kept, to open. */
   readonly file: string | null;
   readonly cells: Readonly<Record<string, Cell>>;
 }
+export const PDF = "application/pdf";
 export const NO_CELL: Cell = { reading: null, check: null, mark: null, trouble: null };
 
 /** What a table is called until the user names it. */

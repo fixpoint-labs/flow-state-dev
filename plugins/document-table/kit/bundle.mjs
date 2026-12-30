@@ -12,6 +12,7 @@ import { z as z3 } from "zod";
 var KINDS = ["text", "date", "amount", "yesno"];
 var MOST = { tables: 50, documents: 50, questions: 20 };
 var LONGEST = { name: 80, question: 200, answer: 400, file: 200 };
+var PDF = "application/pdf";
 var NO_CELL = { reading: null, check: null, mark: null, trouble: null };
 var Refused = class extends Error {
 };
@@ -310,7 +311,7 @@ var shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" };
 var resources = {
   documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: tableSchema }),
   documentTableDocuments: defineResourceCollection({ ...shared, pattern: "document-table/documents/*", stateSchema: documentSchema, indexes: { table: (_key, state) => String(state.table ?? "") } }),
-  documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema })
+  documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema, client: { content: { read: true } } })
 };
 var rows = (ctx) => ctx.resources;
 var newId = (prefix) => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -338,12 +339,25 @@ var changeTable = (ctx, id2, next) => change(rows(ctx).documentTables, id2, next
 var changeDocument = (ctx, id2, next) => change(rows(ctx).documentTableDocuments, id2, next);
 var changeCells = (ctx, id2, questions, next) => changeDocument(ctx, id2, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
 var addTable = async (ctx, table) => void await rows(ctx).documentTables.create(table.id, table);
-async function addDocument(ctx, document, text) {
+async function keepOriginal(ctx, id2, original) {
+  const ref = original === void 0 ? void 0 : await rows(ctx).documentTableTexts.getOptional(id2);
+  if (ref === void 0) return;
+  if (ref.writeFile === void 0) throw new Refused("This Teammates is too old to keep a PDF. Update it, then add the file again.");
+  await ref.writeFile(original);
+}
+async function addDocument(ctx, document, text, original) {
   await rows(ctx).documentTableTexts.create(document.id, { text, version: document.version }, { replace: true });
+  try {
+    await keepOriginal(ctx, document.id, original);
+  } catch (error) {
+    await rows(ctx).documentTableTexts.delete(document.id);
+    throw error;
+  }
   await rows(ctx).documentTableDocuments.create(document.id, document);
 }
-async function replaceDocument(ctx, id2, text, from) {
+async function replaceDocument(ctx, id2, text, from, original) {
   const version = versionOf(text);
+  await keepOriginal(ctx, id2, original);
   await rows(ctx).documentTableTexts.create(id2, { text, version }, { replace: true });
   await changeDocument(ctx, id2, (now) => ({ ...now, ...from, version, cells: Object.fromEntries(Object.entries(now.cells).map(([question, cell]) => [question, { ...cell, mark: null, trouble: null }])) }));
 }
@@ -1054,28 +1068,30 @@ async function fileSent(ctx) {
     if (error.code !== "pdf_text_too_large" && error.code !== "text_too_large") throw error;
     throw new Refused("It holds more than 200 KB of words. Split it, or add only the part that matters.");
   }
-  const pages = file.mediaType === "application/pdf" ? [...text.matchAll(/^\[page \d+[\]:]/gm)].length : null;
+  const isPdf = file.mediaType === PDF;
+  const pages = isPdf ? [...text.matchAll(/^\[page \d+[\]:]/gm)].length : null;
   const scans = pages === null ? 0 : scansIn(text);
   if (pages !== null && pages === scans) throw new Refused("It's a scan: its pages are pictures, with no words to read.");
   if (text.replace(/^\[page \d+\]$/gm, "").trim() === "") throw new Refused("There are no words in it.");
-  return { text, file: sent.data, pages, scans };
+  return { text, from: { file: file.mediaType, pages, scans }, ...isPdf ? { original: { bytes: file.bytes, mediaType: PDF, ...file.filename === void 0 ? {} : { filename: file.filename } } } : {} };
 }
 var add = action("add", z3.object({ table: id, name: z3.string().min(1).max(LONGEST.file) }), { document: z3.string(), was: z3.enum(["added", "replaced", "same"]) }, async (input, ctx) => {
   await tableOf(ctx, input.table);
-  const { text, ...from } = await fileSent(ctx);
+  const { text, original, from } = await fileSent(ctx);
   const documents = await documentsOf(ctx, input.table);
   const there = documents.find((one) => one.name.toLowerCase() === input.name.toLowerCase());
   if (there !== void 0) {
     if (there.version === versionOf(text)) {
+      await keepOriginal(ctx, there.id, original);
       await changeDocument(ctx, there.id, (now) => ({ ...now, ...from }));
       return { document: there.id, was: "same" };
     }
-    await replaceDocument(ctx, there.id, text, from);
+    await replaceDocument(ctx, there.id, text, from, original);
     return { document: there.id, was: "replaced" };
   }
   if (documents.length >= MOST.documents) throw new Refused(`A table holds ${MOST.documents} documents at most.`);
   const document = newId("d");
-  await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text);
+  await addDocument(ctx, { id: document, table: input.table, name: input.name, addedAt: Date.now(), version: versionOf(text), ...from, cells: {} }, text, original);
   if (!(await allTables(ctx)).some((table) => table.id === input.table)) {
     await removeDocument(ctx, document);
     throw new Refused("That table was deleted.");
