@@ -1,9 +1,8 @@
 /** Writing a question: a first set to pick from, a new one, or a change to one the table already asks. */
 import { useEffect, useRef, useState } from "react";
+import { Button, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { KIND_NAME, type Kind, KINDS, LONGEST, type Question } from "./rules";
-import { Button, Problem } from "./shared/parts";
-import { errorText } from "./shared/page";
 
 type Asked = { readonly text: string; readonly kind: Kind };
 
@@ -130,7 +129,7 @@ export function QuestionPanel({
           <label className="dt-own-label">
             {question !== undefined ? "Question" : suggested !== undefined ? "Or write your own" : "Question"}
             <textarea
-              className="dt-field"
+              className="wsp-field"
               rows={2}
               autoFocus={!first}
               maxLength={LONGEST.question}
@@ -148,7 +147,7 @@ export function QuestionPanel({
             <legend>Answer as</legend>
             {KINDS.map((one) => (
               <label key={one} data-on={kind === one || undefined}>
-                <input type="radio" name="kind" className="dt-hidden" checked={kind === one} onChange={() => setKind(one)} />
+                <input type="radio" name="kind" className="wsp-hidden" checked={kind === one} onChange={() => setKind(one)} />
                 {KIND_NAME[one]}
               </label>
             ))}

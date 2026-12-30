@@ -1,9 +1,8 @@
 /** An answer beside the document it came from, open at its words, and what the user makes of it. */
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { useOriginal, useText } from "./api";
 import { answerOf, type Document, findAll, isCurrent, KIND_NAME, type Kind, NO_CELL, PDF, type Question, Refused, shown, stateOf } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
-import { errorText } from "./shared/page";
 
 const HINT: Record<Kind, string> = { text: "Leave it empty for not stated.", date: "Such as 1 Mar 2027. Empty for not stated.", amount: "Such as 12500 USD or 4.5%. Empty for not stated.", yesno: "Yes or no. Empty for not stated." };
 
@@ -111,7 +110,7 @@ export function ReadingPanel({
               save();
             }}
           >
-            <input className="dt-field" autoFocus aria-label={`${KIND_NAME[question.kind]} answer`} aria-describedby={`${label}h`} value={editing.text} onChange={(event) => setTyping({ ...editing, text: event.target.value })} />
+            <input className="wsp-field" autoFocus aria-label={`${KIND_NAME[question.kind]} answer`} aria-describedby={`${label}h`} value={editing.text} onChange={(event) => setTyping({ ...editing, text: event.target.value })} />
             <span id={`${label}h`} className="dt-hint">
               {refusal ?? HINT[question.kind]}
             </span>
@@ -238,7 +237,7 @@ function Source({ document, at, missing, spot }: { document: Document; at: { sta
           {searching ? <span role="status">{found.length === 0 ? "Not found" : `${(turn % found.length) + 1} of ${found.length}`}</span> : null}
           <input
             type="search"
-            className="dt-field"
+            className="wsp-field"
             placeholder="Find in document"
             aria-label="Find in document"
             value={words}

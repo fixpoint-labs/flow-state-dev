@@ -1,7 +1,7 @@
 /** The table itself, and the same answers as a list for a narrow window. */
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { answerOf, type Document, NO_CELL, type Question, shown, type Spot, type State, stateOf } from "./rules";
-import { Button } from "./shared/parts";
 import type { Beside, Order } from "./table-view";
 
 const STATE_NAME: Record<State["kind"], string> = { open: "not answered yet", reading: "being read", failed: "not answered", unchecked: "not checked", look: "needs a look", checked: "checked" };
@@ -37,7 +37,7 @@ function Answer({ document, question, state }: { document: Document; question: Q
       ) : state.kind === "look" ? (
         <i className="dt-dot" aria-hidden="true" />
       ) : null}
-      <span className="dt-hidden">, {STATE_NAME[state.kind]}</span>
+      <span className="wsp-hidden">, {STATE_NAME[state.kind]}</span>
     </span>
   );
 }

@@ -146,7 +146,7 @@ describe("document-table screens", () => {
     expect(await screen.findByText(/are sent to your team's model, openai\/gpt-6-luna/)).toBeTruthy();
     const word = docx(`<w:tbl><w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p>${run("The fee is GBP 650 a year.")}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
     const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["%PDF-1.4 broken"], "locked.pdf"), new File(["The fee is GBP 1 a year."], "One.txt")];
-    fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
+    fireEvent.change(document.querySelector(".dt-view input[type=file]")!, { target: { files } });
     await waitFor(() => expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false));
     expect(await screen.findByText(/Only PDF, Word/, {}, SLOW)).toBeTruthy();
     expect(await screen.findByText(/has the same name/, {}, SLOW)).toBeTruthy();
@@ -185,7 +185,7 @@ describe("document-table screens", () => {
 
     // A correction begun before the document was replaced isn't stored against the new one unseen.
     press("Change");
-    fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files: [new File(["The fee is GBP 900 a year."], "one.txt")] } });
+    fireEvent.change(document.querySelector(".dt-view input[type=file]")!, { target: { files: [new File(["The fee is GBP 900 a year."], "one.txt")] } });
     await screen.findByText(/now says something else|document changed since/, {}, SLOW);
     press("Save answer");
     expect(screen.getByText(/and now says: 900 GBP. Save again/)).toBeTruthy();

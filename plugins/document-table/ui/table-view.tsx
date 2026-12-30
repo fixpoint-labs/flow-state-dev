@@ -1,13 +1,12 @@
 /** One table, filling the page: documents down the side, questions along the top, and what is open beside them. */
 import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, Screen, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { saveAs, useDeleteTable, useReader, useTable } from "./api";
 import { ACCEPT } from "./files";
 import { Grid, Stack, Tick } from "./grid";
 import { count, type Document, evidenceCsv, MOST, NEW, type Question, queue, type Spot, sorted, stateOf, tableCsv } from "./rules";
 import { QuestionPanel } from "./question-panel";
 import { ReadingPanel } from "./reading-panel";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
-import { errorText } from "./shared/page";
 
 /** What is open beside the table. */
 export type Beside = { readonly kind: "answer"; readonly spot: Spot } | { readonly kind: "question"; readonly id: string | null } | { readonly kind: "done"; /** What was gone through. */ readonly of: "marked" | "rest" } | null;
@@ -48,10 +47,10 @@ function useNow(running: boolean): number {
 /** The page's own frame: a bar, and the table under it. */
 function Page({ title, bar, children }: { title: string; bar: ReactNode; children: ReactNode }) {
   return (
-    <section className="dt-root dt-window" aria-label={title}>
-      <div className="dt-window-bar">{bar}</div>
-      <div className="dt-window-body">{children}</div>
-    </section>
+    <Screen accent="teal" role="region" className="dt-root dt-view" aria-label={title}>
+      <div className="dt-view-bar">{bar}</div>
+      <div className="dt-view-body">{children}</div>
+    </Screen>
   );
 }
 
@@ -214,7 +213,7 @@ export function TableView({ id, onClose }: { id: string; /** Back to the list of
       }
     >
       <div
-        className="dt-window-inner"
+        className="dt-view-inner"
         ref={setBody}
         data-space={space}
         {...drop}
@@ -225,7 +224,7 @@ export function TableView({ id, onClose }: { id: string; /** Back to the list of
           type="file"
           multiple
           accept={ACCEPT}
-          className="dt-hidden"
+          className="wsp-hidden"
           tabIndex={-1}
           aria-hidden="true"
           onChange={(event) => {
@@ -235,7 +234,7 @@ export function TableView({ id, onClose }: { id: string; /** Back to the list of
         />
         <div className="dt-notes">
           {held.lost.length === 0 ? null : (
-            <div className="dt-note" data-tone="problem" role="alert">
+            <div className="wsp-note" data-tone="problem" role="alert">
               <span>
                 {held.lost.map((one, at) => (
                   <span key={at} className="dt-said">
@@ -249,14 +248,14 @@ export function TableView({ id, onClose }: { id: string; /** Back to the list of
           {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
           {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{table === undefined ? "This table didn't load." : "This may be out of date."}</Problem>}
           {adding.left > 0 ? (
-            <div className="dt-note" role="status">
+            <div className="wsp-note" role="status">
               <span>
                 Adding {adding.of - adding.left + 1} of {adding.of}
               </span>
             </div>
           ) : null}
           {adding.said.length === 0 ? null : (
-            <div className="dt-note" role="status">
+            <div className="wsp-note" role="status">
               <span>
                 {adding.said.map((one, at) => (
                   <span key={at} className="dt-said">
@@ -270,7 +269,7 @@ export function TableView({ id, onClose }: { id: string; /** Back to the list of
             </div>
           )}
           {unread > 0 && reading === 0 && adding.left === 0 ? (
-            <div className="dt-note">
+            <div className="wsp-note">
               <span>
                 {unread === 1 ? "1 question has no answer yet." : `${unread} questions have no answer yet.`}
                 {counts.failed === 0 ? "" : counts.failed === 1 ? " Reading it didn't work." : ` Reading didn't work for ${counts.failed} of them.`}

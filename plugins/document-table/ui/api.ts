@@ -1,9 +1,10 @@
 /** The tables as the screens read and change them, and the way a file gets in and its original out. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
+import { errorText, newId, useLive } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { wordsOf } from "./files";
 import { askedOf, type Check, type Document, type Kind, NO_CELL, type Question, Refused, type Table, typed } from "./rules";
-import { errorText, newId, useLive, usePageClient } from "./shared/page";
 
 const FLOW = "document-table";
 export type ListedTable = Table & { readonly documents: readonly Document[] };
@@ -24,10 +25,10 @@ const dropUploads = (client: Client, table: string): Promise<void> =>
     if ((error as { status?: number }).status !== 404) throw error;
   });
 
-type File_ = Awaited<ReturnType<ReturnType<typeof usePageClient>["upload"]>>;
+type File_ = Awaited<ReturnType<ReturnType<typeof useClient>["upload"]>>;
 /** Run an action. A refusal is thrown, as {@link Refused}. */
 export function useSend() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async <T = Record<string, unknown>>(action: string, input: Record<string, unknown> = {}, with_?: { sessionId: string; file: File_ }): Promise<T> => {
       const sent = await client.flow(FLOW).send(action, input, { sessionId: with_?.sessionId ?? newId(FLOW), ...(with_ === undefined ? {} : { attachments: [with_.file] }) });
@@ -42,7 +43,7 @@ export function useSend() {
 }
 
 export function useDeleteTable() {
-  const client = usePageClient();
+  const client = useClient();
   const send = useSend();
   return useCallback(
     async (table: string) => {
@@ -56,7 +57,7 @@ export function useDeleteTable() {
 
 /** Open a document's own PDF in a new tab, at `page`. */
 export function useOriginal() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async (document: string, page: number | null) => {
       // Opened at once, while the press still counts as the user's: a browser blocks a later one.
@@ -114,7 +115,7 @@ const refusalOf = (error: unknown): string => {
 /** One table, live, with the user's checks drawn before they are stored. */
 export function useTable(id: string) {
   const { value, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[] }>(FLOW, "table", { table: id });
-  const client = usePageClient();
+  const client = useClient();
   const send = useSend();
   const [problem, setProblem] = useState<string>();
   const [adding, setAdding] = useState(NOTHING);

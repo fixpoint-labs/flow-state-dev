@@ -6,10 +6,10 @@ Ask every document the same questions. You get a table with one line per documen
 
 ## Try it in two minutes
 
-It needs Workstation, which is on `main` since 30 December 2026.
+It needs a Workstation that has the shared screen parts (`@flow-state-dev/workstation/plugin-ui`).
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/document-table --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/document-table-1.3.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/document-table-1.4.0.fsd-plugin`, approve it and restart.
 3. Open **Document Table** on the left rail and press **Open a sample**. It needs no model key.
 4. Press **Check 5 marked**. The first of them opens beside its document, at the words it came from. Press Enter if it's right, and the next one comes.
 5. With a key for your team's model: press **New table**, drop in your own files, and ask the questions it suggests or your own.

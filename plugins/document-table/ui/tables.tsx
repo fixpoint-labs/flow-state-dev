@@ -1,9 +1,9 @@
 /** The user's tables, and the way into one. */
 import { type ReactNode, useState } from "react";
+import { Button, Loading, Problem, Welcome, errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { type ListedTable, useDeleteTable, useSend, useTables } from "./api";
 import { count, type Counts, NEW } from "./rules";
-import { errorText } from "./shared/page";
-import { Button, Loading, Problem, Welcome } from "./shared/parts";
 import "./document-table.css";
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -46,7 +46,7 @@ export function Tables({ onOpen }: { onOpen: (table: string) => void }): ReactNo
       {value === undefined ? (
         failed === undefined ? <Loading label="Loading your tables" /> : null
       ) : value.tables.length === 0 ? (
-        <Welcome title="Ask every document the same questions" actions={actions(true)}>
+        <Welcome icon={<PluginIcon size={64} />} title="Ask every document the same questions" actions={actions(true)}>
           Add contracts, invoices or reports and write your questions once. You get a table, with the exact words behind every answer.
         </Welcome>
       ) : (
