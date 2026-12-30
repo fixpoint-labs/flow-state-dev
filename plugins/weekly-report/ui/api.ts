@@ -1,19 +1,16 @@
 /** What the page reads and asks of the plugin's flow. */
 import { useEffect, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
-import { useView } from "@flow-state-dev/react";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import type { Report, Shelf } from "./rules";
-import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
 const FLOW = "weekly-report";
 export const useShelf = () => useLive<Shelf>(FLOW, "shelf");
 export const useReport = (repository: string, week: string) => useLive<Report | null>(FLOW, "report", { repository, week });
 
 /** The same for the list, which stays drawn while another one is shown: then it asks twice a minute. */
-export function useShelfBeside(seen: boolean): { value: Shelf | undefined; failed: boolean } {
-  const { value, stale } = useView(viewRef(FLOW, "shelf"), {} as never, { client: usePageClient(), pollIntervalMs: seen ? 2_000 : 30_000 });
-  return { value: value as Shelf | undefined, failed: stale };
-}
+export const useShelfBeside = (seen: boolean) => useLive<Shelf>(FLOW, "shelf", {}, { every: seen ? 2_000 : 30_000 });
 /** The time, moving on for a screen left open. */
 export function useNow(): number {
   const [now, setNow] = useState(Date.now);
@@ -48,7 +45,7 @@ export function useAsk() {
 
 /** Whether the Artifacts plugin is there to keep a report too, and whether it still has one. */
 export function useArtifacts() {
-  const client = usePageClient();
+  const client = useClient();
   const [hasArtifacts, setHas] = useState(false);
   useEffect(() => {
     let gone = false;
@@ -65,7 +62,7 @@ export function useArtifacts() {
 
 /** The repository of the folder Workstation works in: undefined while it is looked for, null when it has none. */
 export function useOwnRepository(): string | null | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const [found, setFound] = useState<string | null>();
   useEffect(() => {

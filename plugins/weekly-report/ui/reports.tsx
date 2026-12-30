@@ -1,6 +1,7 @@
 /** The report: one week at a time, a sample and one question when there is nothing yet. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
+import { Button, Loading, Problem, SampleNote, Screen, Welcome } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { useAsk, useArtifacts, useNow, useOwnRepository, useReport, useShelf } from "./api";
 import { Document } from "./document";
 import { dueWeek, isMaking, openWeeks, type Shelf, shift, shownWeek, weekOf } from "./rules";
@@ -20,19 +21,20 @@ export function Reports({ week: asked, onArtifact }: { week: string | undefined;
 
   if (sample) {
     return (
-      <div className="wk-root">
+      <Screen accent="slate" className="wk-root">
         <SampleNote onRemove={() => setSample(false)}>A made-up project’s week. In your own report, every number opens its pull request.</SampleNote>
         <Document report={sampleReport(shift(current, -1))} />
-      </div>
+      </Screen>
     );
   }
   return (
-    <div className="wk-root">
+    <Screen accent="slate" className="wk-root">
       {shelf.failed === undefined ? null : <Problem onRetry={shelf.refresh}>{value === undefined ? "Your reports didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {value === undefined ? (
         shelf.failed === undefined ? <Loading label="Loading your reports" /> : null
       ) : value.repository === null ? (
         <Welcome
+          icon={<PluginIcon size={64} />}
           title="What did last week’s pull requests change?"
           body={<Choose label="Write last week’s report" onDone={shelf.refresh} />}
           actions={
@@ -70,7 +72,7 @@ export function Reports({ week: asked, onArtifact }: { week: string | undefined;
           )}
         </>
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -88,7 +90,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
     <form className="wk-choose" onSubmit={send}>
       <label>
         GitHub repository
-        <input className="wk-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
+        <input className="wsp-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
       </label>
       <p className="wk-meta">Read with the GitHub sign-in this Workstation already has. Nothing is written to GitHub.</p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}

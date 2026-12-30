@@ -1,7 +1,7 @@
 /** The list beside the page (`workstation.sidebars`): this week, last week and every report made, then the weeks without one. */
+import { Loading, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useNow, useShelfBeside } from "./api";
 import { isMaking, openWeeks, type Shelf, shift, shownWeek, weekOf } from "./rules";
-import { Loading } from "./shared/parts";
 import { pulls, shortDates, weekName } from "./words";
 import "./weekly-report.css";
 
@@ -14,7 +14,7 @@ export default function MainList({ page, openPage }: Props) {
   const { value, failed } = useShelfBeside(page?.key === PAGE);
   const current = weekOf(useNow());
   return (
-    <div className="wk-root wk-side">
+    <Screen accent="slate" className="wk-root wk-side">
       {value === undefined ? (
         failed ? <p className="wk-meta">Your reports didn’t load.</p> : <Loading label="Loading your reports" />
       ) : value.repository === null ? (
@@ -22,7 +22,7 @@ export default function MainList({ page, openPage }: Props) {
       ) : (
         <Weeks shelf={value} current={current} open={page?.key === PAGE ? shownWeek(page.item, value, current) : undefined} onOpen={(week) => openPage(PAGE, week)} />
       )}
-    </div>
+    </Screen>
   );
 }
 

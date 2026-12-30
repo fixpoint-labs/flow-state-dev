@@ -1,6 +1,6 @@
 /** One week's report: read it, follow a line to its pull requests, copy it. */
 import { createElement, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { drawBody, followPointer } from "./drawing";
 import { LOOK } from "./look";
 import { isPartWeek, type Report } from "./rules";
