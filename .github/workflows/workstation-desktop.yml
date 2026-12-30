@@ -9,7 +9,8 @@ name: Workstation desktop
 # The DMG is ad-hoc signed. Signing with a Developer ID and notarizing are not wired yet.
 #
 # Where each leg runs. Linux on a GitHub runner, every time. Apple silicon on the team's own Mac
-# (a self-hosted runner, labelled `self-hosted` and `macOS`), on PRs and main: a hosted Mac took
+# (a self-hosted runner, labelled `self-hosted`, `macOS` and `ARM64`: the Intel build of the runner
+# also installs on Apple silicon, and there pnpm's setup fails), on PRs and main: a hosted Mac took
 # hours to come. Intel only on main and by dispatch, on a hosted runner, since no Intel Mac of ours
 # runs jobs. The matrix below leaves the Mac out of a fork's PR, but that only saves the run: this
 # repository is public, a pull request runs its own copy of the workflows, and a fork can edit the
@@ -55,8 +56,8 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(
-          github.event_name != 'pull_request' && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS"]},{"name":"macos-x64","runner":"macos-15-intel"}]'
-          || github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS"]}]'
+          github.event_name != 'pull_request' && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS","ARM64"]},{"name":"macos-x64","runner":"macos-15-intel"}]'
+          || github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS","ARM64"]}]'
           || '[{"name":"linux-x64","runner":"ubuntu-latest"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
