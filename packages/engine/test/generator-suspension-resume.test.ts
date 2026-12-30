@@ -1060,6 +1060,7 @@ describe("generator turn-boundary suspension + resume (FIX-814 PR3)", () => {
 
   // 9b. mapModelOutput persisted + read back on resume (Gap B) ---------------
   it("mapModelOutput: persisted modelOutput round-trips through the store and is used verbatim on resume", async () => {
+    let runs = 0;
     const gate = handler({
       name: "gate",
       inputSchema: z.object({}),
@@ -1068,7 +1069,7 @@ describe("generator turn-boundary suspension + resume (FIX-814 PR3)", () => {
         await ctx.suspend!({ reason: "approval", message: "gate?" });
         return { secret: "s3cr3t", summary: "the gist" };
       },
-    }).mapModelOutput((output) => `summary: ${output.summary}`);
+    }).mapModelOutput((output) => `summary: ${output.summary} (run ${++runs})`);
 
     const { model, seen } = stepModel([
       () => ({ toolCalls: [{ toolCallId: "c1", toolName: "gate", args: {} }], finishReason: "tool-calls" }),
@@ -1101,11 +1102,11 @@ describe("generator turn-boundary suspension + resume (FIX-814 PR3)", () => {
     const completed = completedToolOutputs(record!.items ?? []);
     expect(completed.length).toBe(1);
     expect(completed[0]!.output).toMatchObject({ secret: "s3cr3t", summary: "the gist" });
-    expect(completed[0]!.modelOutput).toBe("summary: the gist");
+    expect(completed[0]!.modelOutput).toBe("summary: the gist (run 1)");
 
-    // The model saw the mapped string on step 1, never the raw secret.
+    // The model saw that same string on step 1, never the raw secret.
     const step1 = toolResultParts(seen[1]!.messages);
-    expect(JSON.stringify(step1[0]!.output)).toContain("the gist");
+    expect(JSON.stringify(step1[0]!.output)).toContain("summary: the gist (run 1)");
     expect(JSON.stringify(seen[1]!.messages)).not.toContain("s3cr3t");
   });
   // A resumed turn's answer starts at the step it resumed on. Steps recorded
