@@ -277,6 +277,25 @@ describe("a user or org view runs with no session", () => {
     expect((await (await view(router, "pins", "bob")).json()).output).toEqual([{ id: "z", label: "bob z" }]);
   });
 
+  it("answers while the user's and org's first records are being stored", async () => {
+    const base = createInMemoryStores();
+    // Another run stores each record just after this one found it missing.
+    const storedMeanwhile = <T extends { get(id: string): Promise<unknown>; set(...args: never[]): Promise<unknown> }>(store: T, ids: object): T =>
+      new Proxy(store, {
+        get(target, prop) {
+          if (prop !== "get") return (Reflect.get(target, prop) as (...a: unknown[]) => unknown).bind(target);
+          return async (id: string) => {
+            const found = await target.get(id);
+            if (found === undefined) await (target.set as (...a: unknown[]) => Promise<unknown>)(id, { id, ...ids, state: {}, resources: {}, version: 0, createdAt: 1, updatedAt: 1 }, "any");
+            return found;
+          };
+        }
+      });
+    const stores = { ...base, user: storedMeanwhile(base.user, { userId: "alice" }), org: storedMeanwhile(base.org, { orgId: "org-1", userId: "alice" }) };
+    const answer = await runView({ flow: desk(), viewName: "pins", input: {}, userId: "alice", orgId: "org-1", stores });
+    expect(answer.output).toEqual([]);
+  });
+
   it("refuses a block that reaches for the session, by name", async () => {
     const { router } = build();
     const res = await view(router, "touchesSession");
