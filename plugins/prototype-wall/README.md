@@ -7,7 +7,7 @@ Settle how a screen should work before anyone builds it. Write a short brief: th
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/prototype-wall --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/prototype-wall-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/prototype-wall-1.3.0.fsd-plugin`, approve it and restart.
 3. Press the **Prototype Wall** tab on the left rail. The sample works: press **Compare 1, 2, 3**, then a name to see one alone. **Full window** shows it at its own size.
 4. Write your own brief and press **Build three versions**. In our runs all three landed in about a minute.
 5. Mark what each version does, press **Choose this one**, say why, and hand it over.

@@ -1,9 +1,9 @@
 /** One screen's wall: its versions, each running in place, with lines from the ones they were made from. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Announce, Button } from "@flow-state-dev/workstation/plugin-ui";
 import { fixFor, type Held, takeDown, type Trouble, troubleIn, useTick, worse } from "./api";
 import { Score } from "./decision";
 import { builderOf, called, type Idea, isLate, MOST, place, type Spot, type Version } from "./rules";
-import { Announce, Button } from "./shared/parts";
 import { Blank, Stage } from "./stage";
 
 export interface WallProps {
@@ -247,7 +247,7 @@ function Lines({ grid, spots }: { grid: { readonly current: HTMLOListElement | n
 
 /** A quiet line of words with one thing to do. */
 export const Notice = ({ children, act }: { children: ReactNode; act?: ReactNode }) => (
-  <div className="pw-note">
+  <div className="wsp-note">
     <span>{children}</span>
     {act}
   </div>

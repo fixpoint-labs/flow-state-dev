@@ -235,7 +235,7 @@ describe("prototype-wall screens", () => {
     // Down for good, it can still be put back once the page has forgotten.
     fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
     fireEvent.click(await screen.findByRole("button", { name: "Take down" }));
-    await waitFor(() => expect(screen.getByText("Took down 1, By Essential.", { selector: ".pw-note span" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Took down 1, By Essential.", { selector: ".wsp-note span" })).toBeTruthy());
     await waitFor(async () => expect(JSON.stringify(await wall(app))).toContain('"down":true'), SLOW);
     cleanup();
     render(page);

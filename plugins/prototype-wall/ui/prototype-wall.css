@@ -33,7 +33,7 @@
 .pw-new .pw-wide {
   grid-column: 1 / -1;
 }
-.pw-new .pw-field {
+.pw-new .wsp-field {
   font-weight: 400;
 }
 .pw-new textarea {
@@ -60,7 +60,7 @@
   margin: 0;
   accent-color: var(--blue);
 }
-.pw-new .pw-btn {
+.pw-new .wsp-btn {
   justify-self: end;
   min-height: 36px;
 }
@@ -126,7 +126,7 @@
   flex-wrap: wrap;
   margin: -8px 0 -8px calc(var(--s3) * -1);
 }
-.pw-crumbs .pw-btn + .pw-btn::before {
+.pw-crumbs .wsp-btn + .wsp-btn::before {
   color: var(--ink4);
   content: "/";
 }
@@ -204,7 +204,7 @@
   gap: var(--s2);
 }
 .pw-decision-acts > .pw-quiet,
-.pw-decision-acts > .pw-note {
+.pw-decision-acts > .wsp-note {
   flex: 1 1 100%;
 }
 
@@ -268,7 +268,7 @@
 }
 
 /* Screens */
-.pw-btn[aria-pressed="true"] {
+.pw-root .wsp-btn[aria-pressed="true"] {
   border-color: var(--ink);
   color: var(--ink);
 }
@@ -411,7 +411,7 @@
   font-size: 13px;
   text-align: center;
 }
-.pw-blank .pw-loading {
+.pw-blank .wsp-loading {
   align-self: stretch;
 }
 .pw-clock {
@@ -556,7 +556,7 @@
 
 /* Large, and side by side */
 /* The window draws its own padding inside the space it measures. */
-.pw-window {
+.pw-root.wsp-window {
   --pad: 32px;
 }
 .pw-viewer {
@@ -800,7 +800,7 @@
     height: 20px;
   }
   /* Smaller, and an iPhone zooms in on focus. */
-  .pw-root .pw-field {
+  .pw-root .wsp-field {
     font-size: 16px;
   }
 }
@@ -820,7 +820,7 @@
   .pw-all.pw-all {
     display: none;
   }
-  .pw-flip .pw-btn[data-front] {
+  .pw-flip .wsp-btn[data-front] {
     border-color: var(--ink);
   }
   .pw-large:not([data-front]) {

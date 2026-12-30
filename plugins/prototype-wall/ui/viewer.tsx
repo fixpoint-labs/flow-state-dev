@@ -1,9 +1,11 @@
 /** One version large, or two or three side by side, over the whole window: use them, check them against the brief, choose one, change one, mix two. */
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Button, FullWindow, Problem } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { fixFor, type Held, takeDown, type Trouble, troubleIn, useCode, useCopy, worse } from "./api";
 import { ByHand, Checks, Decision } from "./decision";
 import { type BuilderId, BUILDERS, builderOf, called, type Idea, lineage, LONGEST, missing, type Version, versionsOf } from "./rules";
-import { Button, FullWindow, Problem, TooLong } from "./shared/parts";
+import { TooLong } from "./too-long";
 import { Stage } from "./stage";
 import { By, Notice } from "./wall";
 
@@ -53,7 +55,7 @@ export function Viewer(props: ViewerProps) {
   }, [idea, onOpen]);
   if (idea === undefined) return null;
   return (
-    <FullWindow title={idea.text} onClose={() => onOpen([])}>
+    <FullWindow icon={<PluginIcon size={24} />} className="pw-root" title={idea.text} onClose={() => onOpen([])}>
       <Large {...props} idea={idea} />
     </FullWindow>
   );
@@ -211,7 +213,7 @@ function Change({ held, idea, from, error, drafts, onBuilt }: { held: Held; idea
   return (
     <form className="pw-change" onSubmit={submit}>
       <label htmlFor={field}>{mix ? "What should the mix take from each?" : "What should change?"}</label>
-      <textarea ref={words} id={field} className="pw-field" rows={3} value={draft} onChange={(event) => drafts.set(ids, event.target.value)} placeholder={mix ? `The layout of ${from[0]!.number} with the filters of ${from[1]!.number}` : "Show the total for the whole team at the top"} />
+      <textarea ref={words} id={field} className="wsp-field" rows={3} value={draft} onChange={(event) => drafts.set(ids, event.target.value)} placeholder={mix ? `The layout of ${from[0]!.number} with the filters of ${from[1]!.number}` : "Show the total for the whole team at the top"} />
       <TooLong text={draft} most={LONGEST.ask} />
       {lacks.length === 0 || draft.includes("Add what is missing") ? null : (
         <button type="button" className="pw-link" onClick={add}>

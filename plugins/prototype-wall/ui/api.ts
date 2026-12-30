@@ -1,8 +1,10 @@
 /** The wall as the screens hold it: the stored one with changes not yet answered on top, or the sample, which only the page has. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText, messageTeammate, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { forgive } from "./frame";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type BuilderId, builderOf, called, type Edit, type Idea, NO_WALL, Refused, type Version, type Wall } from "./rules";
 
 export interface Undo {
@@ -63,7 +65,7 @@ export function useSampleWall(first: Wall): Held {
 
 /** The user's stored wall. Edits are sent one after the other, in the order they were made. */
 export function useStoredWall(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const { value, failed, refresh } = useLive<{ wall: Wall; now: number }>("prototype-wall", "show");
   const run = useRun("prototype-wall");
   const [answered, setAnswered] = useState<Wall>();
@@ -219,8 +221,8 @@ const leftOver = (): readonly Job[] =>
 
 /** Give a builder one version to build, in a conversation of its own, so the code stays out of the one the user has with it. */
 async function putToWork(client: Client, worker: string, sessionId: string, title: string, message: string): Promise<void> {
-  const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
-  const found = roster.find((one) => one.id === worker);
+  const workforce = createWorkforceClient(client);
+  const found = (await workforce.roster()).find((one) => one.id === worker);
   if (found === undefined) throw new Error("It isn’t on your team any more.");
   await client
     .flow(found.flow)
@@ -228,7 +230,15 @@ async function putToWork(client: Client, worker: string, sessionId: string, titl
     .catch((error: { status?: number }) => {
       if (error.status !== 409) throw error; // 409: a page that was reloaded got this far.
     });
-  await client.flow(found.flow).send("respond", { message }, { sessionId });
+  await workforce.send(sessionId, message);
+}
+
+/** Put `message` to a teammate in the user's conversation with it. Throws when its turn fails at once, so "Sent" is never said of one that can't answer. */
+export async function handTo(client: Client, worker: string, message: string): Promise<void> {
+  const { flow, requestId } = await messageTeammate(client, worker, message);
+  // A teammate that can't answer at all fails within moments. Later, its conversation says so.
+  const early = await Promise.race([client.flow(flow).request(requestId).result({ pollMs: 200 }), new Promise<undefined>((done) => setTimeout(done, 1_500))]);
+  if (early?.status === "failed") throw new Error(early.error?.message ?? "It couldn’t start.");
 }
 
 /** Opens a teammate's conversation. */
@@ -246,7 +256,7 @@ export interface CodeRead {
 export function useCode(id: string, take: number): CodeRead {
   const key = `${id}/${take}`;
   const known = useContext(KnownCode)[id] ?? fetched.get(key);
-  const client = usePageClient();
+  const client = useClient();
   const [html, setHtml] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);

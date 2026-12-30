@@ -3,6 +3,7 @@ name: Guided
 description: Builds the version that goes one step at a time. One of three builders on the Prototype Wall.
 icon: bolt
 color: orchid
+userSession: as-needed
 tools: [readPrototypeWall, startPrototypes, readPrototype, pinPrototype]
 mixins:
   prototypeWall: [how]

@@ -1,9 +1,9 @@
 /** One prototype, running in its box and scaled to the space it is given. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button, Loading } from "@flow-state-dev/workstation/plugin-ui";
 import { type CodeRead, type Held, type Trouble, useCode } from "./api";
 import { boxed, forgive, heard, mark, SANDBOX, stoppedThePage, unmark } from "./frame";
 import { type Size, STAGES, STUCK, type Version } from "./rules";
-import { Button, Loading } from "./shared/parts";
 
 /** How much larger than the stage the canvas may get. */
 const ROOM = [1, 1.12, 1.25, 1.4];

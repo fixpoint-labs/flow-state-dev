@@ -3,6 +3,7 @@ name: Detailed
 description: Builds the version with everything on one screen. One of three builders on the Prototype Wall.
 icon: sprocket
 color: teal
+userSession: as-needed
 tools: [readPrototypeWall, startPrototypes, readPrototype, pinPrototype]
 mixins:
   prototypeWall: [how]

@@ -3,6 +3,7 @@ name: Essential
 description: Builds the version with the shortest way to done. One of three builders on the Prototype Wall.
 icon: dot
 color: slate
+userSession: as-needed
 tools: [readPrototypeWall, startPrototypes, readPrototype, pinPrototype]
 mixins:
   prototypeWall: [how]

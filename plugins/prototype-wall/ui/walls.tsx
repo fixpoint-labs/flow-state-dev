@@ -1,10 +1,10 @@
 /** The parts of the page: the form for a brief, the first screen with its sample, and one screen's wall. */
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { Announce, Button, Problem, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useKept } from "./api";
 import { Decision } from "./decision";
 import { BUILDERS, builderOf, type Idea, LONGEST, MOST, needsFrom, place, type Size, standing, versionsOf } from "./rules";
-import { newId } from "./shared/page";
-import { Announce, Button, Problem, TooLong } from "./shared/parts";
+import { TooLong } from "./too-long";
 import type { Drafts } from "./viewer";
 import { Notice, TakenDown, Ticked, WallGrid } from "./wall";
 import "./prototype-wall.css";
@@ -64,20 +64,20 @@ export function NewIdea({ held, onStarted }: { held: Held; onStarted: (id: strin
     <form className="pw-new" onSubmit={start}>
       <label className="pw-wide">
         What screen do you need?
-        <input ref={field} className="pw-field" autoComplete="off" placeholder="A page where a manager approves expenses" value={text} onChange={(event) => setText(event.target.value)} />
+        <input ref={field} className="wsp-field" autoComplete="off" placeholder="A page where a manager approves expenses" value={text} onChange={(event) => setText(event.target.value)} />
       </label>
       <label>
         What must it do?
-        <textarea className="pw-field" rows={4} placeholder={`One per line, up to ${MOST.needs}. You check every version against these.`} value={needs} onChange={(event) => setNeeds(event.target.value)} />
+        <textarea className="wsp-field" rows={4} placeholder={`One per line, up to ${MOST.needs}. You check every version against these.`} value={needs} onChange={(event) => setNeeds(event.target.value)} />
       </label>
       <label>
         Anything else?
-        <textarea className="pw-field" rows={4} placeholder="Who uses it, the look to match, your real field names" value={details} onChange={(event) => setDetails(event.target.value)} />
+        <textarea className="wsp-field" rows={4} placeholder="Who uses it, the look to match, your real field names" value={details} onChange={(event) => setDetails(event.target.value)} />
       </label>
       <TooLong what="The screen" text={text} most={LONGEST.idea} />
       <TooLong what="Anything else" text={details} most={LONGEST.details} />
       <fieldset>
-        <legend className="pw-hidden">What is it used on?</legend>
+        <legend className="wsp-hidden">What is it used on?</legend>
         {(["desktop", "phone"] as const).map((one) => (
           <label key={one}>
             <input type="radio" name="pw-size" checked={size === one} onChange={() => setSize(one)} />

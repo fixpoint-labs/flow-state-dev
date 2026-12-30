@@ -1,9 +1,9 @@
 /** The Prototype Wall as a page (`workstation.pages`). Its address names what is open: a screen, or the versions of one side by side. */
 import { useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, KnownCode, OpenTeammate, useSampleWall, useStoredWall } from "./api";
 import { headline, type Idea, PAGE, standing, together, versionsOf } from "./rules";
 import { SAMPLE, SAMPLE_CODE } from "./sample";
-import { Button, Loading, Problem } from "./shared/parts";
 import { Trials } from "./stage";
 import { Large, useDrafts, Viewer } from "./viewer";
 import { Notice } from "./wall";
@@ -56,7 +56,7 @@ export default function WallPage({ item, openPage, openTeammate }: Props) {
   return (
     <OpenTeammate.Provider value={openTeammate}>
     <div ref={root} tabIndex={-1} className="pw-page">
-      <div className="pw-root">
+      <Screen className="pw-root">
         <Trials held={stored} versions={stored.wall.versions} />
         {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.loaded ? "This may be out of date. Workstation isn’t answering." : "The wall didn’t load."}</Problem>}
         {!stored.loaded ? (
@@ -94,7 +94,7 @@ export default function WallPage({ item, openPage, openTeammate }: Props) {
             )}
           </KnownCode.Provider>
         )}
-      </div>
+      </Screen>
     </div>
     </OpenTeammate.Provider>
   );

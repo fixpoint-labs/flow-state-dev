@@ -1,9 +1,10 @@
 /** What turns looking into deciding: checking a version against the brief, and the choice with its reason, to copy or hand over. */
 import { useContext, useEffect, useId, useState } from "react";
-import { type Held, OpenTeammate, useCopy } from "./api";
+import { Button, Problem, errorText, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { handTo, type Held, OpenTeammate, useCopy } from "./api";
 import { BUILDERS, builderOf, called, decision, handOver, type Idea, LONGEST, type Mark, met, type Version, writersOf } from "./rules";
-import { errorText, messageTeammate, usePageClient, useTeam } from "./shared/page";
-import { Button, Problem, TooLong } from "./shared/parts";
+import { TooLong } from "./too-long";
 
 /** How a version does against the brief, in a few words. Only what the user marked counts. */
 export function Score({ version }: { version: Version }) {
@@ -70,7 +71,7 @@ export function Decision({ held, idea, version }: { held: Held; idea: Idea; vers
       </h3>
       <Score version={version} />
       <label htmlFor={field}>Why this one?</label>
-      <textarea id={field} className="pw-field" rows={2} placeholder="What decided it, for whoever reads this later" value={why ?? version.reason} onChange={(event) => setWhy(event.target.value)} onBlur={save} />
+      <textarea id={field} className="wsp-field" rows={2} placeholder="What decided it, for whoever reads this later" value={why ?? version.reason} onChange={(event) => setWhy(event.target.value)} onBlur={save} />
       <TooLong text={why ?? ""} most={LONGEST.reason} />
       <div className="pw-decision-acts">
         <Button onClick={() => void copy()}>{said === "yes" ? "Decision copied" : "Copy decision"}</Button>
@@ -86,7 +87,7 @@ const CODER_FLOW = "coder";
 
 /** Give the decision to a teammate, as a message the user reads, may change, and sends. */
 function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Version }) {
-  const client = usePageClient();
+  const client = useClient();
   const team = (useTeam() ?? []).filter((one, at, all) => all.findIndex((other) => other.id === one.id) === at && !BUILDERS.some((builder) => builder.worker === one.id) && one.flow !== CODER_FLOW);
   const [to, setTo] = useState("");
   const [words, setWords] = useState<string>();
@@ -104,7 +105,7 @@ function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Versio
     setBusy(true);
     setProblem(undefined);
     try {
-      await messageTeammate(client, to, message);
+      await handTo(client, to, message);
       await held.edit([{ do: "hand", id: version.id, to: nameOf(one!).slice(0, 80) }]);
       setTo("");
       setWords(undefined);
@@ -116,7 +117,7 @@ function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Versio
   if (team.length === 0) return null;
   return (
     <>
-      <select className="pw-field" aria-label="Hand over to" value={to} disabled={busy} onChange={(event) => setTo(event.target.value)}>
+      <select className="wsp-field" aria-label="Hand over to" value={to} disabled={busy} onChange={(event) => setTo(event.target.value)}>
         <option value="">Hand over to…</option>
         {team.map((other) => (
           <option key={other.id} value={other.id}>
@@ -127,7 +128,7 @@ function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Versio
       {one === undefined ? null : (
         <div className="pw-hand">
           <label htmlFor={field}>Your message to {nameOf(one)}</label>
-          <textarea id={field} className="pw-field" rows={14} disabled={busy} value={message} onChange={(event) => setWords(event.target.value)} />
+          <textarea id={field} className="wsp-field" rows={14} disabled={busy} value={message} onChange={(event) => setWords(event.target.value)} />
           {writers.length === 0 ? null : (
             <label className="pw-confirm">
               <input type="checkbox" checked={read} disabled={busy} onChange={(event) => setRead(event.target.checked)} />
@@ -158,6 +159,6 @@ function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Versio
 export const ByHand = ({ text, what }: { text: string; what: string }) => (
   <label className="pw-code">
     This browser didn’t allow copying. Select the {what} here:
-    <textarea className="pw-field" readOnly rows={4} value={text} onFocus={(event) => event.target.select()} />
+    <textarea className="wsp-field" readOnly rows={4} value={text} onFocus={(event) => event.target.select()} />
   </label>
 );

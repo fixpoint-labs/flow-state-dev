@@ -1,8 +1,8 @@
 /** The card a builder puts in the conversation when it opens a round: the versions, live as they land. */
 import { useState } from "react";
+import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useStoredWall } from "./api";
 import { PAGE, together } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 import { useDrafts } from "./viewer";
 import { Notice, Ticked, WallGrid } from "./wall";
 import { Trials } from "./stage";
@@ -23,7 +23,7 @@ export default function VersionsCard({ item, openPage }: Props) {
   const idea = held.wall.ideas.find((one) => one.id === versions[0]?.idea);
   const now = ticked.filter((id) => versions.some((one) => one.id === id && one.state === "ready"));
   return (
-    <section className="pw-root pw-chat" aria-label="Prototypes">
+    <Screen role="region" className="pw-root pw-chat" aria-label="Prototypes">
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the prototypes" /> : <Problem onRetry={held.refresh}>The prototypes didn’t load.</Problem>
       ) : versions.length === 0 ? (
@@ -49,6 +49,6 @@ export default function VersionsCard({ item, openPage }: Props) {
           </div>
         </>
       )}
-    </section>
+    </Screen>
   );
 }
