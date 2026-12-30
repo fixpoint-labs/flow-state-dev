@@ -13,7 +13,7 @@ flowchart TD
   I --> D2["D2 · Accept never merges a local branch"]
   D2 -.->|"rejected"| X2["keep Merge locally<br/>one press writes to the branch you have open"]
   I --> D3["D3 · the same result for every place"]
-  D3 -.->|"rejected"| X3["words and files, the rest on GitHub<br/>GitHub never has the screenshots"]
+  D3 -.->|"rejected"| X3["changed files, the rest on GitHub<br/>GitHub never has the screenshots"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
@@ -24,7 +24,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | *Accept* on every finished task, as the epic's ER-2 says |
-| **Because** | By default a finished task opens its pull request and waits for GitHub. Nothing on our side is waiting for a yes, so *Accept* would only leave a note, and the task would still say *PR open*. Holding the task for a yes as well would stop GitHub comments reaching the coder |
+| **Because** | Once its pull request is open, a task waits for GitHub and for nothing here. *Accept* would only leave a note, and the task would still say *PR open*. A task that does wait for you, because the place refused it, gets its own button instead. Holding the task for a yes as well would stop GitHub comments reaching the coder |
 | **Locks in** | For a pull request, accepting is merging it. The release's ten asks are counted that way. ER-2's line in the epic changes to match, in the epic's own PR |
 
 ![What the button says on an open pull request: View PR, chosen, beside an Accept noted only in Workstation. Decides it: what pressing it changes. Price: you finish on GitHub](figures/d1-accept.svg)
@@ -54,20 +54,29 @@ It comes down to what one press can touch: merging reaches the branch you're wor
 
 | | |
 |---|---|
-| **Instead of** | Words and changed files, with the rest on GitHub, as today |
-| **Because** | A run's checks and screenshots are drawn only while it waits for a review, and the default path never does. The screenshots are deleted and exist nowhere else |
-| **Locks in** | A run's evidence lasts as long as its task is open. When the task ends, its words, checks and file names stay; screenshots and diffs go, as today |
+| **Instead of** | Changed files, with the rest on GitHub, as today |
+| **Because** | The words, checks and screenshots are drawn only for a waiting review or an ended task. The default path is neither for as long as its pull request is open. The screenshots are deleted and exist nowhere else |
+| **Locks in** | The latest run's evidence is kept with its task, not with a review. Screenshots go when the task ends, however it ends: merged, closed, accepted or stopped. Words and checks stay. Files stay readable while the run's checkout is there, as today |
 
-![What a finished task shows when its work is a pull request: the same result, chosen, beside words and files with the rest on GitHub. Decides it: what you can judge here. Price: screenshots kept until the task ends](figures/d3-same-result.svg)
+![What a finished task shows when its work is a pull request: the same result, chosen, beside changed files with the rest on GitHub. Decides it: what you can judge here. Price: screenshots kept until the task ends](figures/d3-same-result.svg)
 
 It comes down to what you can judge here: GitHub never has the screenshots.
 
-**What would change my mind:** runs putting their screenshots on the pull request themselves.
+**What would change my mind:** runs putting their screenshots on the pull request themselves. If the
+work grows, words, checks and files ship first and screenshots follow; the goal isn't met until they do.
 
 ## Decided, not asked
 
-- **A failed run's typed words go with *Try again*.** ER-2 has no case for words on a dead run. The
-  board already keeps words for a task's next run.
+- **A dead run's typed words go with *Try again*.** ER-2 has no case for them. The board takes words
+  for a task stopped partway before the retry, and for a failed or cancelled one only after it. If the
+  second step fails, the words stay in the box and the screen says so.
+- ***Try again* does what can work.** After a failed push it pushes again. When the pull request's
+  branch moved, pushing the same work can't succeed, so it asks the coder to bring in the new commits.
+- ***Accept* and *Keep it on its branch* always end the task.** A plain accept can leave it waiting on
+  a pull request it was filed to, so both close it.
+- **A pull request closed without merging** cancels the task, as today. The screen says so and offers
+  *Try again*.
+- **A question this screen can't answer** says where to answer it, as today, and has no button.
 - **Every button goes through one function**, given the task and the typed words. It's tested without
   the screen, and no other component on the sheet offers a way to finish.
 - **A verdict still needs the newest result on screen.** Today's refusal when a newer round has
@@ -82,7 +91,7 @@ It comes down to what you can judge here: GitHub never has the screenshots.
 - **Trying again on another coder stays**, as a quiet link on a failed task.
 - **Research and other teammate work has no button.** It ends when it's written, so there's nothing
   to accept. *Ask ‹teammate› to follow up* is there.
-- **The wait for your yes** on a teammate's wider place is built by #6993's follow-up. This screen
+- **The wait for your yes** on a teammate's wider place is built in FIX-3462. This screen
   draws the wait and its answer.
 
 ## Considered and dropped
@@ -94,9 +103,26 @@ It comes down to what you can judge here: GitHub never has the screenshots.
 | *Accept* merges the pull request | ER-2 says it never merges |
 | Let a plugin add a button | ER-5: a plugin never replaces the button |
 
+## Analysis
+
+2026-12-30 · watermark 2026-12-30 (epic drafted) · **Right approach, with changes, all folded.**
+
+1. **Reuse** — every *Adds* row extends an existing piece. The ask turned out to be on the board
+   already, so that row went; keeping the evidence and deleting it were missing, and are now listed.
+2. **Prior art** — GitHub's [Copilot sessions](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/track-copilot-sessions)
+   use one box for follow-ups and a stop, with no accept step. Supports D1.
+3. **Other shapes** — none better than the ones dropped above.
+4. **New factors** — FIX-3462 builds the wait for your yes. Named above.
+5. **Necessity** — earns its place at this size.
+6. **Ergonomics** — one slot, the same shape as its siblings.
+7. **Concerns** — four, folded: D3 needed its data path and its clean-up; tasks that refuse a place do
+   wait for you; words on a failed task need the retry first.
+
 ## How it got here
 
 - **Draft** — one screen and one button from ER-2. Reading #6993 showed its default path never stops
   for a review, which gave D1 and D3.
+- **Analysis and validation** — the button now goes by what the task waits on before its pull request.
+  D3 gained where its evidence is kept, and the debt went from down to flat.
 
 **Open: none.**

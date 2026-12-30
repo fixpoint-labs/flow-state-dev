@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 560" role="img" aria-label="Three task sheets. Today, a task whose work is a pull request shows the result in words, a row of changed files and its steps unfolded, with no ask, checks or screenshots. Today, a task on a branch shows its checks, screenshots and files, with the ask at the bottom, and a button for each way to finish. After, every task has one order: the ask, where the work went, the result with checks, screenshots and files, one plugin section, the steps folded, and one box with one button."
+<svg viewBox="0 0 940 560" role="img" aria-label="Three task sheets. Today, a task whose work is a pull request shows a row of changed files and its steps unfolded, with no ask, checks or screenshots, and no result until it merges. Today, a task on a branch shows its checks, screenshots and files, with the ask at the bottom, and a button for each way to finish. After, every task has one order: the ask, where the work went, the result with checks, screenshots and files, one plugin section, the steps folded, and one box with one button."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,7 +46,7 @@
     <rect class="lost" style="fill:none" x="16" y="58" width="292" height="486" rx="7"/>
     <rect class="n-box" x="28" y="70" width="268" height="44" rx="4"/>
     <text class="t-b" x="40" y="89" font-weight="600">Result</text>
-    <text class="t-s" x="40" y="106">in words · a row of files changed so far</text>
+    <text class="t-s" x="40" y="106">not until it merges · changed files only</text>
     <rect class="miss" x="28" y="122" width="268" height="30" rx="4"/>
     <text class="t-gone" x="40" y="141">no checks or screenshots</text>
     <rect class="n-box" x="28" y="160" width="268" height="250" rx="4"/>

@@ -6,10 +6,10 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **opens a finished task whose work is a pull request** | Reads the coder's words and a row of changed files. The run's checks and screenshots aren't there, and the steps fill the rest | Reads what they asked, where it went, and the result with its checks, screenshots, files and commits. The steps are folded |
+| **opens a finished task whose work is a pull request** | Finds a row of changed files, then the steps. There's no result until the pull request merges, and the checks and screenshots never show | Reads what they asked, where it went, and the result with its checks, screenshots, files and commits. The steps are folded |
 | **finishes a task on a branch** | Picks between *Done (keep branch)*, *Request changes* and *Merge locally* | Presses *Accept*. The task ends, and the branch stays as it is |
 | **wants something changed** | Looks for *Request changes* on one task and *Send* on another | Types. The button now says *Ask for changes* |
-| **filed work to a pull request that refuses it** | Gets the failure among the other delivery buttons | Reads why at the top. The button says *Try again*, and *Keep it on its branch* is beside it |
+| **filed work to a pull request that refuses it** | Gets the reason among the other delivery buttons | Reads why at the top. The button says *Try again*, and *Keep it on its branch* is beside it |
 | **comes back to a run that died partway** | Finds *Try again* above a separate box that says its words are only kept | Presses *Try again*. Anything typed goes with it |
 | **writes a plugin** | Can't add to a task | Adds one section under the result. It can't move or hide the ask, the result or the button |
 
@@ -26,7 +26,7 @@ went, and finish it with one button, wherever the work went.**
 | **The real need** | The epic's: "You can't accept what you can't read" ([FIX-3458](../../epics/FIX-3458/SPEC.md)) |
 | **Smaller, and rejected** | "The review screen has one button." A pull request is the default place, and that path has no review screen, so most tasks would stay as they are |
 | **Bigger, and not this issue's** | GitHub's own checks and reviews on the screen. FIX-3435's panel, in the place this leaves |
-| **Not done if** | Only a branch task shows the full result · a plugin that throws takes the button with it · a refused push offers *Accept* as if it had landed |
+| **Not done if** | Only a branch task shows the full result · a second way to finish is left on the sheet · typed words are dropped, or start two runs · a branch moves on *Accept* · a refused push offers *Accept* as if it had landed · a plugin that throws takes the ask, the result or the button with it |
 
 ```mermaid
 flowchart LR
@@ -34,19 +34,18 @@ flowchart LR
   R --> S["the task screen in a real browser"]
   S -->|"same order and result · one button that does what it says"| P["PASS · goal met"]
   C["control · the screen before this change"] -.-> S
-  S -.->|"under the control"| F["must FAIL · checks missing on the pull request task"]
+  S -.->|"under the control"| F["must FAIL · no result on the pull request task"]
 ```
 
-The check reads the page a person sees, then the task and the repository after the button is
-pressed. The dashed path is the same run on the old screen.
+The check reads the page, then the task and the repository after the button is pressed. The dashed path is the same run on the old screen.
 
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstation-lab/one-task-screen/` · no model, scripted coder · real browser · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | A new pull request, an existing one, a local branch and the current branch each show ask, place, then result, with the same checks, screenshots and files. *Accept* ends each branch task and moves no branch. *Ask for changes* starts one more run with the words. A refused push says why and lands nowhere else. A dead run tries again with the typed words |
-| **Input** | One ask that changes two files and leaves a screenshot. Another ask, or another repository, must pass too |
+| **Signal** | A new pull request, an existing one, a local branch and the current branch each show the ask, the place, then this run's own words, checks, screenshot and two files, with one button. After a reload, *Accept* has ended each branch task and every branch is where it was. *Ask for changes* gives exactly one more run, holding the typed words. A pull request whose branch moved says so, and no branch on the remote changed. A dead run's next run holds the typed words |
+| **Input** | One ask that changes two files, runs one check and leaves a screenshot. The stand-in moves the pull request's branch for the refusal; the server is stopped mid-run for the dead run. A second ask with other files must pass too |
 | **Anti-game** | Don't grade on a button's label alone, or on a rendered fixture. Both pass while the button does nothing |
-| **Control that must fail** | The screen before this change, on *checks shown on the pull request task*. Second control: a test plugin that throws, without its fence, must fail *button still there* |
+| **Control that must fail** | The screen before this change, on *result shown on the pull request task*. Second control: a test plugin that throws, drawn without its error fence, must fail *button still there* |
 
 ## What changes
 
@@ -59,16 +58,18 @@ missing the most today.
 
 | The task is… | Box empty | Something typed |
 |---|---|---|
-| running | *Send*, off | *Send* |
+| queued, running, or waiting on work it filed | *Send*, off | *Send* |
 | asking a question | *Answer*, off | *Answer* |
 | finished, on a branch | *Accept* | *Ask for changes* |
 | finished, pull request open | *View PR #N* ([D1](DECISIONS.md#d1)) | *Ask for changes* |
-| finished, and the place refused | *Try again* | *Ask for changes* |
+| finished, and the place refused it | *Try again*, with *Keep it on its branch* beside it | *Ask for changes* |
+| finished, but someone else's pull request is open from its branch | *Push to PR #N*, with *Keep it on its branch* beside it | *Ask for changes* |
 | failed, cancelled or stopped partway | *Try again* | *Try again*, with the words |
-| filed by a teammate to a wider place | *Let it start* | no box; *Stop* is the no |
+| held until you let it start, such as a teammate's wider place | *Let it start* | no box; *Stop* is the no |
 | done | none; *Ask ‹teammate› to follow up* | no box |
 
-*Stop* stays in the header until the task ends.
+The first match from what the task waits on wins, so an open pull request never hides a question or a
+refusal. *Stop* stays in the header until the task ends.
 
 **What a plugin author writes**, the same way as today's other slots:
 
@@ -80,15 +81,17 @@ missing the most today.
 ```
 
 **Docs:** at release, update the Workstation plugins page (its slot table and a short *Task
-sections* part) and the Workstation page's words on finishing a task. No new page. The release issue
-publishes the shared story.
+sections* part) and the Workstation page's words on finishing a task. No new page. The contributor
+page `workstation-from-a-checkout.md` changes with the code. The release issue publishes the shared
+story.
 
 ## What stays as it is
 
 - The sheet, its close behaviour and what *Back* does. FIX-3275 owns those.
 - Where work goes. That's chosen when the task is filed, in #6993, which merges before this is built.
 - The Inbox, and the review form other apps use, with their ways to land.
-- Following a pull request: GitHub comments still reach the run, and merging still ends the task.
+- Following a pull request: GitHub comments still reach the run, and merging still
+  ends the task. The line saying whether anything checks the pull request stays, with *It's merged*.
 
 ## What's already here, and the debt
 
@@ -96,32 +99,34 @@ publishes the shared story.
 |---|---|
 | The task sheet, `Popups.tsx` and `TaskReview.tsx` | **Extends** in place, with no second screen. What `lines.tsx`, `RunningChanges.tsx` and `WaitingCard.tsx` import from `TaskReview.tsx` moves to its own module |
 | The live files and commits of a run (`runChangesViewRef`) | **Builds on**, for the result on every place |
-| The review step and its evidence (`manager.ts`) | **Extends.** Checks are already on the run's record. Screenshots are deleted when no review is asked; they now last until the task ends |
-| The board's answers: accept, revise, steer, retry, release | **Builds on.** The button picks one. No new answer |
+| A run's checks, words and screenshots (`manager.ts`, `run-record.ts`) | **Extends.** All three exist when a run finishes, but only a waiting review shows them. The next turn clears the checks, and the screenshots are deleted |
+| The task's ask, `goal`, on every board entry | **Builds on.** Nothing reads it on this screen today |
+| The board's answers: accept, revise, steer, retry, release | **Builds on.** The button picks from these. No new answer |
 | `app-ui-slots`, and the panel's error fence | **Extends** by one slot |
 | [ER-2](../../epics/FIX-3458/DECISIONS.md): *Accept* on every finished task | **Amends**, for an open pull request ([D1](DECISIONS.md#d1)) |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | The slot `taskSections` | `app-ui-slots` · `panelTabs`, `sheets` | A panel tab sits beside the sheet and a sheet covers it. This is the same kind of slot in a new place |
-| The task's ask on the opened task's detail | `review.goal`; the board's `get` | The first exists only while a review waits. The second is a second read for one string |
-| One function: task and typed words in, button out | `reviewChoices`, `waitsFor`, `isStuck` | Composed from them. It replaces the choices spread over three footers |
+| The finished run's words, checks and screenshots, kept with the task | The run record's `checks` and `waitOutput`; the board view's `detail` | Composed: the record keeps them past the next turn, and `detail` carries them to the opened task |
+| Deleting the screenshots when the task ends | `discardScreenshots` | It runs only inside a review. A merge skips that, and *Stop* starts no run, so the same delete needs a second caller |
+| One function: task and typed words in, button out | `reviewChoices`, `waitsFor`, `isStuck` | Composed from them. It decides in their place, across three footers |
 
 | The debt | |
 |---|---|
 | **Removes** | From Workstation: *Done (keep branch)*, the delivery buttons, *Close task now*, *Merge locally*, and the separate steer, question and review footers |
-| **Adds** | Screenshots kept while a pull request is open. Bounded by the 12 per run there is today, and deleted when the task ends |
-| **Leaves** | A refused pull request can be retried or kept on its branch, but not sent to a different pull request from here. File it again for that; #6993's follow-up is the owner |
+| **Adds** | Screenshots kept while a pull request is open: the latest run's only, within today's limit of 12 screens, before and after. A second caller of the delete. Both permanent by design |
+| **Leaves** | A refused pull request can be retried or kept on its branch, but not sent to a different pull request from here. File it again for that |
 
-**Net: down.** Three footers become one, and one slot is added.
+**Net: flat.** Three footers become one. One slot, and evidence kept with the task, are added.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** the same screen for every place.
-If wrong: the default path stays the worst one to read.
+If wrong: we build for the default path when branches were the need.
 
-**[The debt](#whats-already-here-and-the-debt), net down.** If wrong: a second task screen grows
-beside this one.
+**[The debt](#whats-already-here-and-the-debt), net flat.** If wrong: screenshots pile up for tasks nobody
+cleans after.
 
 1. **[D1](DECISIONS.md#d1) · While a pull request is open, the button opens it. It doesn't say
    *Accept*.** This changes ER-2. If wrong: a finished task that never offers *Accept* feels unfinished.

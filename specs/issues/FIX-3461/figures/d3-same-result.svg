@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 428" role="img" aria-label="D3, what a finished task shows when its work went to a pull request. Chosen: the same result as any other task. Instead of: what it shows today, the words and the changed files, with the rest on GitHub. It comes down to what you can judge without leaving: the checks, screenshots and files Codex or Claude left are there, while today you go to GitHub, which never has the screenshots. The price is that screenshots are kept until the task ends. FIX-3435 adds GitHub&#x27;s own checks and reviews either way. Locks in: a run&#x27;s evidence lasts as long as its task is open. Flips if: runs put their screenshots on the pull request."
+<svg viewBox="0 0 940 428" role="img" aria-label="D3, what a finished task shows when its work went to a pull request. Chosen: the same result as any other task. Instead of: what it shows today, the changed files, with the rest on GitHub. It comes down to what you can judge without leaving: the checks, screenshots and files Codex or Claude left are there, while today you go to GitHub, which never has the screenshots. The price is that screenshots are kept until the task ends. FIX-3435 adds GitHub&#x27;s own checks and reviews either way. Locks in: a run&#x27;s evidence lasts as long as its task is open. Flips if: runs put their screenshots on the pull request."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -46,7 +46,7 @@
     <text class="t-h c-code" x="228" y="112">The same result as any other task</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Words and files; the rest on GitHub</text>
+    <text class="t-h c-lost" x="592" y="112">Changed files; the rest on GitHub</text>
   </g>
 
   <g id="row-1">
@@ -59,7 +59,7 @@
     <text class="t-b" x="248" y="161">Checks, screenshots, files, commits</text>
     <text class="t-s" x="248" y="179">the same as a task on a branch</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">What the coder said, and its files</text>
+    <text class="t-b" x="612" y="161">Changed files, no words until it merges</text>
     <text class="t-s" x="612" y="179">GitHub never has the screenshots</text>
   </g>
 
