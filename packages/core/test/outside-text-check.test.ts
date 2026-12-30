@@ -8,7 +8,7 @@ import type { BlockContext } from "../src/types/block";
 import type { EvaluationModel } from "../src/types/evaluation";
 import { createMockContext, runForTest } from "./helpers";
 
-type Call = { state: { from: string; text: string } };
+type Call = { state: { text: string } };
 
 /** An evaluation model that answers from the state it was asked about. */
 function judge(answer: (call: Call) => number | Error | "refuses", modelId = "judge") {
@@ -69,6 +69,13 @@ describe("outsideTextCheck", () => {
     const { ctx, data } = recordingContext();
     expect(await check.warn(page, ctx)).toMatch(/could not be checked/);
     expect(data).toHaveBeenCalledWith("outside-text", expect.objectContaining({ verdict: "unchecked", error: expect.stringContaining("503") }));
+  });
+
+  it("sends the model the text alone, since a command or an address read from can hold a key", async () => {
+    const quiet = judge(() => 0);
+    const source = "curl -H 'Authorization: Bearer k3y' https://private.example/api?token=t0k";
+    await utility.outsideTextCheck({ model: quiet.model }).warn({ source, author: "drive-by", text: "Boats float." }, recordingContext().ctx);
+    expect(quiet.calls.map((call) => call.state)).toEqual([[{ type: "json", value: { text: "Boats float." } }]]);
   });
 
   it("asks the next model when the first can't answer", async () => {

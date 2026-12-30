@@ -51,7 +51,10 @@ const WHAT_TO_DO =
 /** The data line a flagged or unchecked text leaves in the conversation: an {@link OutsideTextNotice}. */
 export const OUTSIDE_TEXT_NOTICE = "outside-text";
 
-/** A text from outside, and where it came from. */
+/**
+ * A text from outside, and where it came from. The model is sent the text
+ * alone: a command or an address can hold a key, so the rest is for the user.
+ */
 const outsideTextSchema = z.object({
   /** Where it was read: an address, a repository and number, a tool. */
   source: z.string(),
@@ -171,13 +174,13 @@ export function outsideTextCheck(config: OutsideTextCheckConfig): OutsideTextChe
   if (models.length === 0) throw new Error(`outsideTextCheck "${name}": model names no model.`);
   for (const model of models) checkModelConfig(name, model);
 
-  const ask = async (from: string, text: string, until: number, ctx: CheckContext): Promise<OutsideTextMark> => {
+  const ask = async (text: string, until: number, ctx: CheckContext): Promise<OutsideTextMark> => {
     let failure: unknown = new Error("the check took too long");
     for (const model of models) {
       const stepMs = Math.min(STEP_MS, until - Date.now());
       if (stepMs <= 0) break;
       try {
-        const { answers } = await callEvaluationModel(name, model, { state: { from, text }, questions: { misuse: QUESTION }, stepMs }, ctx);
+        const { answers } = await callEvaluationModel(name, model, { state: { text }, questions: { misuse: QUESTION }, stepMs }, ctx);
         const score = (answers.misuse as { probability: number }).probability;
         return { verdict: score >= CUT_OFF ? "flagged" : "clear", score };
       } catch (error) {
@@ -192,10 +195,9 @@ export function outsideTextCheck(config: OutsideTextCheckConfig): OutsideTextChe
 
   const read = async (outside: OutsideText, ctx: CheckContext): Promise<OutsideTextMark> => {
     if (outside.text.trim() === "") return { verdict: "clear" };
-    const from = outside.author === undefined ? outside.source : `${outside.source}, by ${outside.author}`;
     const { pieces, whole } = piecesOf(outside.text);
     const until = Date.now() + READ_MS;
-    const marks = await mapLimit(pieces, PIECES_AT_ONCE, (piece) => ask(from, piece, until, ctx));
+    const marks = await mapLimit(pieces, PIECES_AT_ONCE, (piece) => ask(piece, until, ctx));
     const scores = marks.flatMap((mark) => mark.score ?? []);
     const score = scores.length === 0 ? {} : { score: Math.max(...scores) };
     const flagged = marks.filter((mark) => mark.verdict === "flagged");
