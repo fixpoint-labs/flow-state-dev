@@ -521,7 +521,7 @@ function parseConfigModelString(
  */
 function spelledFor(via: string, providerName: string, modelId: string): string {
   if (providerName !== "anthropic") return modelId;
-  return via === DIRECT ? modelId.replaceAll(".", "-") : modelId.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2");
+  return via === DIRECT ? modelId.replace(/(\d)\.(\d{1,2})(?!\d)/, "$1-$2") : modelId.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2");
 }
 
 /** OpenRouter's own ids for evaluation models that go by another name in a model string. The `~` id is its newest Jev. */
@@ -1177,6 +1177,7 @@ export function createModelResolver(
       // Direct: provider/model
       const providerName = parsed.provider;
       const modelId = parsed.modelId;
+      const directId = spelledFor(DIRECT, providerName, modelId);
       const identity = { requested: identityOverrides?.requested ?? modelString };
 
       const explicit = explicitProviders?.get(providerName);
@@ -1184,7 +1185,7 @@ export function createModelResolver(
       let directError: unknown;
       if (explicit !== undefined) {
         try {
-          directLanguageModel = explicit(modelId);
+          directLanguageModel = explicit(directId);
         } catch (err) {
           // Explicit factory threw (e.g. a provider that isn't loadable in a
           // bundled runtime). Don't poison directLoadFailed — that set is for
@@ -1202,7 +1203,7 @@ export function createModelResolver(
         // (dynamic import) on first generate/stream.
         const loaded = createLazyGeneratorModel(modelString, async () => {
           const providerResolver = await loadPackageProvider(providerName);
-          return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
+          return wrapAiSdkModel(providerResolver(directId), modelString, identity);
         });
         model = paidFrom(loaded, providerAccount(providerName));
       } else {
@@ -1639,7 +1640,7 @@ export function createModelResolver(
     // author passes to the evaluator. This is the one place the evaluation
     // path's precedence departs from a generator string's.
     if (!GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName)) {
-      const fromProvider = await evaluationFromProvider(providerName, modelId, modelString);
+      const fromProvider = await evaluationFromProvider(providerName, spelledFor(DIRECT, providerName, modelId), modelString);
       if (fromProvider !== undefined) return fromProvider;
     }
     const gw = findGatewayForProvider(providerName);
