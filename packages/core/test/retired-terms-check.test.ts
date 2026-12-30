@@ -471,9 +471,9 @@ describe("the resource entry reads the whole tree: a stored thing is a resource,
     expect(resourceHits("packages/store-sqlite/src/zz.ts", "type ResourceRow = { key: string };\n")).toEqual([]);
     expect(resourceHits("packages/engine/src/stores/zz.ts", "export type ResourceStateRow = VersionedRow<JsonObject>;\n")).toEqual([]);
     expect(resourceHits("packages/workforce/src/react/components/cards.ts", "export type BoardCardRow = { id: string };\n")).toEqual([]);
-    expect(resourceHits("packages/shift-manager/src/surfaces/roster/list.tsx", "export function WorkerRow() {}\n")).toEqual([]);
+    expect(resourceHits("packages/workforce/src/surfaces/roster/list.tsx", "export function WorkerRow() {}\n")).toEqual([]);
     // The same names one folder over are a read model, not a rendered row.
-    expect(resourceHits("packages/shift-manager/src/lib/zz.ts", "export type WorkerRow = { id: string };\n")).toEqual(["1:export type WorkerRow = { id: string };"]);
+    expect(resourceHits("packages/workforce/src/lib/zz.ts", "export type WorkerRow = { id: string };\n")).toEqual(["1:export type WorkerRow = { id: string };"]);
     // The path keeps Row only: a CollectionItem name and a lifecycle State still count there.
     expect(resourceHits("packages/workforce/src/react/components/zz.ts", "export type FooCollectionItem = { id: string };\n")).toHaveLength(1);
     expect(resourceHits("packages/store-sqlite/src/zz.ts", 'export type FooState = "a" | "b";\n')).toHaveLength(1);
@@ -538,7 +538,7 @@ describe("the resource entry reads Row type parameters and the six phrases on ev
     const kept: Record<string, number> = {};
     const scan = scanTreeRules as (p: string, t: string, k: Record<string, number>) => Hit[];
     expect(scan("packages/store-sqlite/src/zz.ts", "// the schedule row's primary key\n", kept)).toEqual([]);
-    expect(scan("packages/shift-manager/src/components/zz.tsx", "// the worker's row on the roster\n", kept)).toEqual([]);
+    expect(scan("packages/workforce/src/components/zz.tsx", "// the worker's row on the roster\n", kept)).toEqual([]);
     expect(kept).toEqual({ "store-adapter-rows": 1, "ui-list-rows": 1 });
   });
 });

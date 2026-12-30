@@ -2,7 +2,7 @@
  * The bugs this check plants, in a file the reporter's harness can read.
  */
 import type { GeneratorModel } from "@flow-state-dev/core/types";
-import { commitScriptedWork } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { commitScriptedWork } from "../../lib/devteam/harness.mts";
 import type { StubRun } from "@flow-state-dev/harness-manager";
 
 /** A project as the Shift Coordinator's model sees it. */

@@ -5,16 +5,14 @@
  * A step is PASS until something fails it. NOT RUN means the commit lacks
  * what the step needs (a worker an earlier step was to make, an action the
  * app doesn't have): the run couldn't grade it, and it counts against the
- * run like a FAIL. BLOCKED is QR-6's: no model key, no browser.
+ * run like a FAIL. BLOCKED is QR-6's: no model key.
  */
-import { join } from "node:path";
-import type { Page } from "playwright";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 export type Verdict = "PASS" | "FAIL" | "NOT RUN" | "BLOCKED";
 
 /** Where a step's change or read went through (D2). */
-export type Surface = "screen" | "turn" | "action" | "HTTP";
+export type Surface = "turn" | "action" | "HTTP";
 
 /** One model turn, quoted in the report by its ids. */
 export interface Turn {
@@ -45,8 +43,7 @@ export class RunRecord {
   readonly steps = new Map<string, StepEntry>();
   readonly turns: Turn[] = [];
   readonly boots: Array<{ label: string; config: string; ms: number }> = [];
-  readonly screenshots: string[] = [];
-  constructor(readonly label: string, readonly shots: string) {}
+  constructor(readonly label: string) {}
 
   private entry(step: string): StepEntry {
     let e = this.steps.get(step);
@@ -86,11 +83,6 @@ export class RunRecord {
     return [...this.steps.entries()]
       .filter(([, e]) => e.verdict !== "PASS")
       .map(([id, e]) => ({ id, verdict: e.verdict, notes: e.notes.filter((n) => /^(FAIL|NOT RUN|BLOCKED)/.test(n)) }));
-  }
-  async shot(page: Page, name: string): Promise<void> {
-    const path = join(this.shots, `${this.label}-${name}.png`);
-    await page.screenshot({ path, fullPage: false }).catch(() => undefined);
-    this.screenshots.push(path);
   }
 }
 

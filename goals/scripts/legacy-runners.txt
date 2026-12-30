@@ -2,10 +2,9 @@
 # This list only shrinks: migrate a runner, then delete its line.
 # goals/scripts/check-goal-dsl.mjs reads it; FIX-3132 tracks emptying it.
 attachments/closure/run.mts
-closure-smarter-agents/claude-code-style/run.mts
 closure-smarter-agents/testbed/run.mts
 closure-smarter-agents/run.mts
-closure-smarter-agents/shift-manager/run.mts
+closure-smarter-agents/devteam/run.mts
 closure-smarter-agents/workstation/run.mts
 coder-selection/runs-on-the-coder-that-was-picked/run.mts
 coordinators/files-tasks-down-the-owners-chain/run.mts
@@ -18,10 +17,6 @@ testbed-talk/a-user-talks-to-a-worker-a-coordinator-and-back/run.mts
 kits/an-app-is-config-ui-and-small-flows/run.mts
 kits/workforce-and-harnesses-install-as-kits/run.mts
 realtime/a-change-reaches-every-screen/run.mts
-shift-manager/a-lab-is-worked-through-one-skinned-shell/run.mts
-shift-manager/one-person-runs-a-labs-projects-and-people/run.mts
-shift-manager/workers-message-each-other/run.mts
-shift-manager/workers-talk-together/run.mts
 workforce-coordination/runs-on-one-task/run.mts
 workforce-privacy/two-users-share-a-project-and-nothing-else/run.mts
 workspace/one-access-setting/run.mts

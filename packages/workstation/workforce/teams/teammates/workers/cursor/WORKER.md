@@ -2,6 +2,7 @@
 name: Cursor
 description: Runs coding tasks in the background, in the team's working folder, on Cursor.
 flow: coder
+userSession: none
 harness: cursor
 ---
 

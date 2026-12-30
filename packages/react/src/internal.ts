@@ -1,6 +1,6 @@
 /**
  * `@flow-state-dev/react/internal`: seams the framework's own packages share,
- * such as the DevTool's read fence, Shift Manager's suspension reduction, the
+ * such as the DevTool's read fence, the
  * renderer registry `@flow-state-dev/app/react`'s `UiRenderers` builds from
  * the renderers slot, and the words a failed read is shown in.
  * Not a public API, and no app should import it: an app reads through the
@@ -9,7 +9,6 @@
  * @internal
  */
 export { useReadFence, type ReadFence } from "./hooks/useReadFence";
-export { deriveSuspensions } from "./hooks/useSuspensions";
 export { useFencedRead, type ReadDriver } from "./internal/useFencedRead";
 // FIX-2775: the one rule for a failed read's words, so a write's refusal reads as `useView`'s and `useResource`'s `failure` does.
 export { failureOf, type ViewReadFailure } from "./internal/readFailure";

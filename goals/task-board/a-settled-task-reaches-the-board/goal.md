@@ -22,7 +22,7 @@
 
 **Controls:** each runs leg a with a scratch patch applied as the process loads (`goals/lib/module-patch.mts`).
 - `GOAL_CONTROL=whole-topic` — the Workstation views (`useView`'s shared watch, `packages/client/src/view/view.ts`) and the merged view drop the board view's `hears`, so they hear every notice under the conversation's whole topic. Must FAIL `a:0-reads`, on Workstation's card read and on its popup's `taskId` read.
-- Today's `main` (the parent of this change) has no board notice and no `client.subscribe` in the labs, so this script doesn't load there; on it the claude-code-style list reads every 2 s whatever happens, which is what `a:0-reads` would catch. The control stands in for its red state. (A `tasks-only` control dropped the plan ledger's topics; that ledger is gone, a worker's own steps are tasks on the one board, so it has nothing left to drop.)
+- Today's `main` (the parent of this change) has no board notice and no `client.subscribe` in the labs, so this script doesn't load there; on it a task list reads every 2 s whatever happens, which is what `a:0-reads` would catch. The control stands in for its red state. (A `tasks-only` control dropped the plan ledger's topics; that ledger is gone, a worker's own steps are tasks on the one board, so it has nothing left to drop.)
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

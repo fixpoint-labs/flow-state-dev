@@ -57,14 +57,16 @@ const routedTo = (worker: string): Item => ({
 /** A person connected to `session`, through fakes of the two surfaces `talk` reads. */
 function connectedTo(session: ScriptedSession): Connected {
   const flow = {
-    sendAction: async () => {
+    send: async () => {
       session.advance();
-      return { request: { id: POST } };
+      return { id: POST };
     },
-    getRequestStatus: async (id: string) => {
-      session.advance();
-      return { status: session.requests.find((r) => r.id === id)?.status ?? "in_progress" };
-    },
+    request: (id: string) => ({
+      status: async () => {
+        session.advance();
+        return { status: session.requests.find((r) => r.id === id)?.status ?? "in_progress" };
+      },
+    }),
   };
   const routes = {
     items: async (_sessionId: string, types: string) => {
@@ -109,12 +111,12 @@ const check = (name: string, ok: boolean, saw: string) => {
 };
 
 {
-  const turn: Turn = await talk(new RunRecord("check", ""), "m1", connectedTo(routed), { id: "wks_alice", flowKind: "coordinator" }, "respond", "the post");
+  const turn: Turn = await talk(new RunRecord("check"), "m1", connectedTo(routed), { id: "wks_alice", flowKind: "coordinator" }, "respond", "the post");
   check("a routed post is graded on the delegate's answer", turn.reply === "noted" && turn.answeredBy === "eng.em", `reply "${turn.reply}", answered by ${turn.answeredBy ?? "the turn itself"}`);
   check("talk returns once the session is quiet", !routed.running() && routed.items.some((i) => i.id === "dispatch_change"), `${routed.items.length} items, ${routed.running() ? "a request still running" : "nothing running"}`);
 }
 {
-  const turn: Turn = await talk(new RunRecord("check", ""), "m1", connectedTo(direct), { id: "wks_alice", flowKind: "agent" }, "respond", "the post");
+  const turn: Turn = await talk(new RunRecord("check"), "m1", connectedTo(direct), { id: "wks_alice", flowKind: "agent" }, "respond", "the post");
   check("a worker's own answer is read off its request", turn.reply === "noted" && turn.answeredBy === undefined && turn.replyItemId === `answer_${POST}`, `reply "${turn.reply}" (item ${turn.replyItemId})`);
 }
 
