@@ -400,9 +400,14 @@ button.bk-cost:hover {
   background: var(--wash);
 }
 .bk-cost.bk-provider {
-  grid-template-columns: minmax(0, 1fr) 132px 96px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 6px;
   border-radius: 0;
   cursor: default;
+}
+.bk-provider > .bk-share {
+  grid-row: 2;
+  grid-column: 1 / -1;
 }
 .bk-costs + p {
   padding: var(--s2) var(--s2) 0;
@@ -828,10 +833,7 @@ details[open] > summary > .bk-chevron {
   .bk-cost.bk-rated {
     grid-template-columns: minmax(0, 1fr) 72px 72px 12px;
   }
-  .bk-cost.bk-provider {
-    grid-template-columns: minmax(0, 1fr) 44px 92px;
-  }
-  .bk-share > i,
+  .bk-cost:not(.bk-provider) > .bk-share > i,
   .bk-wide {
     display: none;
   }
