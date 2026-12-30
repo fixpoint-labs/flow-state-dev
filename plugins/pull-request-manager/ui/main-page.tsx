@@ -1,14 +1,14 @@
 /** The plugin's page in the main area (`workstation.pages`). The address names the pull request that is open. */
 import { type FormEvent, useState } from "react";
+import { Button, Loading, Problem, SampleNote, Screen, Welcome, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { PAGE, useAct, useBoard, useFreshBoard, useNow, useOwnRepository } from "./api";
 import { Overview } from "./overview";
 import { PullPage } from "./pull-page";
 import { SAMPLE_BOARD, sampleReviewed } from "./sample";
-import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import type { Links } from "./shared/page";
 import "./pull-request-manager.css";
 
-export default function MainPage({ item, openPage }: Links & { readonly item?: string }) {
+export default function MainPage({ item, openPage }: WorkstationLinks & { readonly item?: string }) {
   const read = useBoard();
   const now = useNow();
   const [sample, setSample] = useState(false);
@@ -22,10 +22,10 @@ export default function MainPage({ item, openPage }: Links & { readonly item?: s
 
   if (sample)
     return (
-      <div className="prm-root prm-page">
+      <Screen accent="amber" className="prm-root prm-page">
         <SampleNote onRemove={() => (setSample(false), setSampleOpen(undefined))}>A made-up project. Open number 214 to see two models compared.</SampleNote>
         {sampleOpen === undefined ? <Overview board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} /> : <PullPage n={sampleOpen} board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} sample={sampleReviewed(sampleOpen)} />}
-      </div>
+      </Screen>
     );
   const chosen = () => {
     setChoosing(false);
@@ -33,12 +33,13 @@ export default function MainPage({ item, openPage }: Links & { readonly item?: s
     void act("refresh").then(read.refresh);
   };
   return (
-    <div className="prm-root prm-page">
+    <Screen accent="amber" className="prm-root prm-page">
       {read.failed === undefined ? null : <Problem onRetry={read.refresh}>{board === undefined ? `This didn’t load. ${read.failed}` : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {board === undefined ? (
         read.failed === undefined ? <Loading label="Loading pull requests" /> : null
       ) : board.repository === null ? (
         <Welcome
+          icon={<PluginIcon size={64} />}
           title="Which pull requests can you merge?"
           body={<Choose label="Show its pull requests" onDone={chosen} />}
           actions={
@@ -67,7 +68,7 @@ export default function MainPage({ item, openPage }: Links & { readonly item?: s
           {n === undefined ? <Overview key={board.repository} board={board} now={now} onOpen={open} /> : <PullPage key={`${board.repository} ${n}`} n={n} board={board} now={now} onOpen={open} />}
         </>
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -85,7 +86,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
     <form className="prm-choose" onSubmit={send}>
       <label>
         GitHub repository
-        <input className="prm-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
+        <input className="wsp-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
       </label>
       <p className="prm-quiet">Read with the GitHub sign-in this Workstation already has. Nothing is written to GitHub.</p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}

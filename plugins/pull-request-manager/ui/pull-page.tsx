@@ -1,10 +1,10 @@
 /** One pull request: what is outstanding, what to look at closely, and its reviews. */
 import { useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useLook, useReviewed } from "./api";
 import { NewReview } from "./new-review";
 import { type Board, isRunning, type Item, type Kind, KINDS, linkTo, type Reviewed, type Row, rowsOf } from "./rules";
 import { RunView } from "./run-view";
-import { Button, Loading, Problem } from "./shared/parts";
 import { ago, count, KIND_WORDS, modelNames, moment, sizeOf, STATE_ONE, whoWrote } from "./words";
 
 interface Props {
@@ -72,12 +72,12 @@ function Facts({ row: { pull, stands }, board, now, onOpen, live }: { row: Row; 
         {pull.labels.length === 0 ? "" : ` · ${pull.labels.join(", ")}`}
       </p>
       <div className="prm-buttons">
-        <a className="prm-btn" href={linkTo(repository, pull.n)} target="_blank" rel="noreferrer">
+        <a className="wsp-btn" href={linkTo(repository, pull.n)} target="_blank" rel="noreferrer">
           Open on GitHub
         </a>
         <label className="prm-inline">
           Category
-          <select className="prm-field" value={pull.kind} disabled={busy || !live} onChange={(event) => void act("setKind", { n: pull.n, kind: event.target.value as Kind })}>
+          <select className="wsp-field" value={pull.kind} disabled={busy || !live} onChange={(event) => void act("setKind", { n: pull.n, kind: event.target.value as Kind })}>
             {KINDS.map((kind) => (
               <option key={kind} value={kind}>
                 {KIND_WORDS[kind][0]}
@@ -174,8 +174,8 @@ function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: n
         <h3>Reviews</h3>
         {runs.length > 1 ? (
           <label className="prm-inline">
-            <span className="prm-hidden">Which review</span>
-            <select className="prm-field" value={run?.id} onChange={(event) => setPicked(event.target.value)}>
+            <span className="wsp-hidden">Which review</span>
+            <select className="wsp-field" value={run?.id} onChange={(event) => setPicked(event.target.value)}>
               {[...runs].reverse().map((one) => (
                 <option key={one.id} value={one.id}>
                   {moment(one.at)}, {modelNames(one.models)}

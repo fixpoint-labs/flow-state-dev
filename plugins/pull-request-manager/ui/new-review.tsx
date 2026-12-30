@@ -1,9 +1,8 @@
 /** Which models review a pull request, and what they are told, all on screen before the press that sends the change. */
 import { useId, useState } from "react";
+import { Button, Loading, Problem, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useModels } from "./api";
 import { MOST, type Pull } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
-import { newId } from "./shared/page";
 import { count, modelName, modelNames } from "./words";
 
 const KEPT = "pull-request-manager.models";
@@ -73,7 +72,7 @@ export function NewReview({ pull, onStarted }: { pull: Pull; onStarted: () => vo
       </fieldset>
       <div>
         <label htmlFor={`${field}-note`}>Special instructions, for this review only</label>
-        <textarea id={`${field}-note`} className="prm-field" rows={2} maxLength={MOST.note} value={note} disabled={starting} placeholder="Look hardest at what happens when two windows save at once." onChange={(event) => setNote(event.target.value)} />
+        <textarea id={`${field}-note`} className="wsp-field" rows={2} maxLength={MOST.note} value={note} disabled={starting} placeholder="Look hardest at what happens when two windows save at once." onChange={(event) => setNote(event.target.value)} />
       </div>
       <p className="prm-quiet">
         The title, the description and the changed files ({count(pull.files, "file")}, {count(pull.added + pull.removed, "line")}) are sent to {modelNames(chosen)}.{" "}

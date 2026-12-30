@@ -52,7 +52,7 @@
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
-.prm-root a.prm-btn {
+.prm-root a.wsp-btn {
   text-decoration: none;
 }
 .prm-link {
@@ -87,8 +87,8 @@
 .prm-inline {
   font-size: 13px;
 }
-.prm-inline .prm-field,
-.prm-filters .prm-field {
+.prm-inline .wsp-field,
+.prm-filters .wsp-field {
   width: auto;
   max-width: 100%;
   padding: 5px 8px;

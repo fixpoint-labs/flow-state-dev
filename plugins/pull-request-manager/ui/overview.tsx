@@ -1,7 +1,7 @@
 /** Every open pull request: how many stand where, filters by category and by whose, and what each still needs. */
 import { useMemo, useState } from "react";
+import { Loading } from "@flow-state-dev/workstation/plugin-ui";
 import { type Board, EVERYTHING, type Filter, KINDS, passes, type Row, rowsOf, STATES, WHOSE } from "./rules";
-import { Loading } from "./shared/parts";
 import { ago, count, KIND_WORDS, reviewWords, sizeOf, STATE_WORDS, WHOSE_WORDS, whoWrote } from "./words";
 
 const KEPT = "pull-request-manager.filter";
@@ -53,7 +53,7 @@ export function Overview({ board, now, onOpen }: { board: Board; now: number; on
         </div>
         <label>
           From
-          <select className="prm-field" value={filter.whose} onChange={(event) => choose({ whose: event.target.value as Filter["whose"] })}>
+          <select className="wsp-field" value={filter.whose} onChange={(event) => choose({ whose: event.target.value as Filter["whose"] })}>
             <option value="all">everyone ({many({ whose: "all" })})</option>
             {WHOSE.map((whose) => (
               <option key={whose} value={whose}>

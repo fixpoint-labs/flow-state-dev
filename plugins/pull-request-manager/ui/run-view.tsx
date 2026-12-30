@@ -1,8 +1,8 @@
 /** One review: how far it is, what each model found, and the findings by who found them. */
 import { useState } from "react";
+import { Announce, Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
 import { compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
-import { Announce, Button, Problem } from "./shared/parts";
 import { count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
 
 interface Props {
@@ -28,7 +28,7 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
       </p>
       <Announce>{going ? "The review is running." : run.state === "done" ? `The review is done. ${count(run.findings.length, "finding")}.` : ""}</Announce>
       {going ? (
-        <div className="prm-note">
+        <div className="wsp-note">
           <span>
             {run.state === "reading" ? `${modelNames(run.models)} ${run.models.length > 1 ? "are" : "is"} reading the change` : run.models.length > 1 ? "Checking what the others found" : "Going through its findings again"}: {run.done} of {count(run.total, "answer")} in.
           </span>
@@ -39,10 +39,10 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
         </div>
       ) : null}
       {run.state === "failed" ? <Problem>No model gave an answer, so this says nothing about the pull request.</Problem> : null}
-      {run.state === "stopped" ? <p className="prm-note">This review was stopped before its end, so what is below isn’t all.</p> : null}
-      {head !== undefined && head !== run.head && !going ? <p className="prm-note">The pull request changed since this review. Review it again to cover what is new.</p> : null}
+      {run.state === "stopped" ? <p className="wsp-note">This review was stopped before its end, so what is below isn’t all.</p> : null}
+      {head !== undefined && head !== run.head && !going ? <p className="wsp-note">The pull request changed since this review. Review it again to cover what is new.</p> : null}
       {run.trouble.map((one) => (
-        <p key={`${one.model} ${one.why}`} className="prm-note" data-tone="problem">
+        <p key={`${one.model} ${one.why}`} className="wsp-note" data-tone="problem">
           <span>
             {one.model === "" ? "" : `${modelName(one.model)} left something unanswered. `}
             {one.why}
@@ -194,7 +194,7 @@ function Copy({ label, text }: { label: string; text: () => string }) {
       {typeof state === "object" ? (
         <label className="prm-byhand">
           This browser didn’t allow copying. Copy it from here:
-          <textarea className="prm-field" readOnly rows={8} value={state.text} onFocus={(event) => event.target.select()} />
+          <textarea className="wsp-field" readOnly rows={8} value={state.text} onFocus={(event) => event.target.select()} />
         </label>
       ) : null}
     </>

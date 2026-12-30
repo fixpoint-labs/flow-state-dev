@@ -1,8 +1,8 @@
 /** The list beside the page (`workstation.sidebars`): every open pull request, by where it stands. */
 import { useMemo } from "react";
+import { Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { PAGE, useBoard } from "./api";
 import { rowsOf, STATES } from "./rules";
-import { Loading, Problem } from "./shared/parts";
 import { STATE_WORDS } from "./words";
 import "./pull-request-manager.css";
 
@@ -11,10 +11,10 @@ export default function MainList({ page, openPage }: { page?: { readonly key: st
   // Workstation keeps this mounted while another list is shown.
   const { value: board, failed, refresh } = useBoard(here ? 5_000 : 60_000);
   const rows = useMemo(() => (board === undefined ? [] : rowsOf(board)), [board]);
-  if (board === undefined) return <div className="prm-root prm-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
+  if (board === undefined) return <Screen accent="amber" className="prm-root prm-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</Screen>;
   const current = (item: string | undefined) => (here && page.item === item ? "page" : undefined);
   return (
-    <nav className="prm-root prm-side" aria-label="Pull requests">
+    <Screen accent="amber" role="navigation" className="prm-root prm-side" aria-label="Pull requests">
       {board.at === null ? (
         <p className="prm-quiet">{board.repository === null ? "Your open pull requests will be listed here." : board.trouble === null ? "Reading GitHub…" : "GitHub couldn’t be read."}</p>
       ) : (
@@ -49,6 +49,6 @@ export default function MainList({ page, openPage }: { page?: { readonly key: st
           </details>
         );
       })}
-    </nav>
+    </Screen>
   );
 }

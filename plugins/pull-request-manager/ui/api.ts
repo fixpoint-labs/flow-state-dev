@@ -1,12 +1,13 @@
 /** What the screens read and ask of the plugin's flow. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { type Board, isDue, type Reviewed } from "./rules";
-import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
 export const PAGE = "pull-request-manager";
 /** `everyMs`: how often it is read when Workstation doesn't say by itself that it changed. */
-export const useBoard = (everyMs?: number) => useLive<Board>(PAGE, "board", {}, everyMs);
+export const useBoard = (everyMs?: number) => useLive<Board>(PAGE, "board", {}, { every: everyMs });
 export const useReviewed = (n: number) => useLive<Reviewed | null>(PAGE, "pull", { n });
 
 /** The time, moving on for a screen left open. */
@@ -105,7 +106,7 @@ export function useModels(): { models: readonly Enabled[]; team: string | null }
 
 /** The repository of the folder Workstation works in: undefined while it is looked for, null when it has none. */
 export function useOwnRepository(): string | null | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(PAGE);
   const [found, setFound] = useState<string | null>();
   useEffect(() => {
