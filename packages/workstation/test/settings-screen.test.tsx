@@ -505,16 +505,28 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
   });
 
-  it("sets where a coding task works and where its work goes, on a worktree and a pull request until then", async () => {
+  it("sets where a coding task works and what happens when it finishes, on a worktree and a pull request until then", async () => {
     const { root } = await drawn(<SettingsScreen />);
     await openSection("Coding");
     const works = (await screen.findByLabelText("Where a coding task works", undefined, LOAD)) as HTMLSelectElement;
-    const goes = screen.getByLabelText("Where its work goes") as HTMLSelectElement;
-    expect([works.value, goes.value]).toEqual(["worktree", "pull-request"]);
-    fireEvent.change(works, { target: { value: "current-branch" } });
-    fireEvent.change(goes, { target: { value: "local-branch" } });
+    const finishes = screen.getByLabelText("When a task finishes") as HTMLSelectElement;
+    expect([works.value, finishes.value]).toEqual(["worktree", "pull-request"]);
+    fireEvent.change(finishes, { target: { value: "local-branch" } });
     saveAll();
-    await waitFor(() => expect(savedSettings(root)).toMatchObject({ codingWorkIn: "current-branch", codingLandOn: "local-branch" }), LOAD);
+    await waitFor(() => expect(savedSettings(root).codingLandOn).toBe("local-branch"), LOAD);
+  });
+
+  it("asks what happens when a task finishes only while tasks work in a worktree, and saves no change it hid", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Coding");
+    const works = (await screen.findByLabelText("Where a coding task works", undefined, LOAD)) as HTMLSelectElement;
+    fireEvent.change(screen.getByLabelText("When a task finishes"), { target: { value: "local-branch" } });
+    fireEvent.change(works, { target: { value: "current-branch" } });
+    expect(screen.queryByLabelText("When a task finishes")).toBeNull();
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    saveAll();
+    await waitFor(() => expect(savedSettings(root).codingWorkIn).toBe("current-branch"), LOAD);
+    expect(savedSettings(root).codingLandOn).toBeUndefined();
   });
 
   it("turns Codex's sandbox on, off until then", async () => {

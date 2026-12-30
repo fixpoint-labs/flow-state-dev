@@ -77,7 +77,7 @@ const FIELDS = {
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codexSandbox: { label: "Sandbox Codex", hint: "Codex runs can change only their own checkout, its git data and temp files. They can still read your files and use the network. Off, they can do whatever your account can, as Claude Code runs do.", read: (v: Saved) => (typeof v.codexSandbox === "boolean" ? String(v.codexSandbox) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codingWorkIn: { label: "Where a coding task works", hint: "Used when the task doesn't say. In your current branch, one task works at a time, never over uncommitted changes, and its commits land on that branch.", read: (v: Saved) => text(v.codingWorkIn), write: (input: string) => input },
-  codingLandOn: { label: "Where its work goes", hint: "For a task in its own worktree that doesn't say. A task can also work on an open pull request.", read: (v: Saved) => text(v.codingLandOn), write: (input: string) => input },
+  codingLandOn: { label: "When a task finishes", hint: "Used when the task doesn't say. A pull request opens before you review the work. Kept on your computer, the commits stay on the task's own branch and aren't pushed.", read: (v: Saved) => text(v.codingLandOn), write: (input: string) => input },
   devtool: { label: "Show the DevTool", hint: "A tab on the left for looking under the hood: every conversation's requests, traces and stored data. It can also run actions. Its Resources and Suspensions views open only on this computer, without a sign-in.", read: (v: Saved) => (typeof v.devtool === "boolean" ? String(v.devtool) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
@@ -88,7 +88,7 @@ type Draft = Record<FieldName, string>;
 /** The settings that take one of a few values, each with its words; the first is Workstation's default. */
 const CHOICES = {
   codingWorkIn: [["worktree", "Its own worktree"], ["current-branch", "Your current branch"]],
-  codingLandOn: [["pull-request", "A new pull request"], ["local-branch", "A local branch"]],
+  codingLandOn: [["pull-request", "Open a pull request"], ["local-branch", "Keep it on my computer"]],
 } as const;
 const isChoice = (name: FieldName): name is keyof typeof CHOICES => name in CHOICES;
 const SWITCHES: readonly FieldName[] = ["claudeUserSettings", "codexSandbox", "devtool"];
@@ -206,7 +206,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
   const count = unsaved.reduce((sum, each) => sum + each.rows, 0);
 
   /** A setting as it stands: what a variable pins, else the draft, else the user settings'. */
-  const standing = (name: "model" | "models" | "modelsOff" | "modelsAdded" | "backupModels") => {
+  const standing = (name: "codingWorkIn" | "model" | "models" | "modelsOff" | "modelsAdded" | "backupModels") => {
     const spec = FIELDS[name];
     const pin = pinned.get(name);
     return pin !== undefined ? spec.read({ [name]: pin.value }) : draft[name] || spec.read(inherited);
@@ -266,7 +266,9 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
     const variable = pin?.variable;
     const hint = variable === undefined ? spec.hint : `Set by ${variable} where Workstation was started; change it there.`;
     const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
-    const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
+    // The current branch hides *When a task finishes*, so an unsaved change to it goes too, not into a save nobody sees.
+    const hides = (text: string) => name === "codingWorkIn" && text === "current-branch";
+    const set = (text: string) => setDraft((before) => ({ ...before, [name]: text, ...(hides(text) ? { codingLandOn: saved.codingLandOn } : {}) }));
     const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
     const models = { label: spec.label, disabled: common.disabled, routes: context.models };
     const own = { label: spec.label, hint, changed: rowChanged(name) };
@@ -361,7 +363,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
         {accounts.others}
       </>
     ),
-    coding: () => card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING),
+    coding: () => card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING.filter((name) => name !== "codingLandOn" || standing("codingWorkIn") !== "current-branch")),
     developer: () => card("Developer", "For seeing how the team works inside. It applies on the next restart.", ["devtool"]),
   };
 
@@ -388,7 +390,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
           )}
           {saidDone ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The setup, checks, where a coding task works and lands, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with flow-state init." : "Saved."}
+              {done.needsInit ? "Saved. The setup, checks, where a coding task works, what happens when it finishes, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with flow-state init." : "Saved."}
             </span>
           ) : null}
           {count === 0 ? null : (
