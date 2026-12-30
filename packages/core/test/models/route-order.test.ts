@@ -250,7 +250,7 @@ describe("createModelResolver: routeOrder and backupModels", () => {
   });
 
   // One slow check must not send every reply to another account, or to a backup model.
-  it("an evaluator that never answers leaves its account to the other models, and a spent one doesn't", async () => {
+  it("other models keep using an account after an evaluator there never answers, and move off it once it is spent", async () => {
     const { calls, options } = accounts();
     let answer = () => new Promise<never>(() => {});
     const openrouter = {

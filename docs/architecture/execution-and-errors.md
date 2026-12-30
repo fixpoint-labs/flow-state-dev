@@ -123,7 +123,7 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 
 | The failure | What happens |
 |---|---|
-| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| Out of budget (each provider's own codes), a rejected key, no reply (except an evaluator past its `timeout`, below), a package that won't load | The next entry at once. The account rests 5 minutes |
 | The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
 | 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
 | Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
