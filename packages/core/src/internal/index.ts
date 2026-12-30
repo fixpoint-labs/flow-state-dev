@@ -99,6 +99,11 @@ export {
 } from "../types/user-attachment-seam";
 export type { NewUserFile, UserAttachmentSeam } from "../types/user-attachment-seam";
 
+// FIX-367.
+/** The resource file seam: what file a resource's content is, without its bytes. */
+export { RESOURCE_FILE_SEAM, resourceFileInfo } from "../types/resource-file-seam";
+export type { ResourceFileInfo } from "../types/resource-file-seam";
+
 /** The dispatch seam: the runtime's dispatch operation, under a symbol slot. */
 export { DISPATCH_SEAM, NoDispatchSeamError, dispatchThroughSeam } from "../types/dispatch";
 export type { DispatchSeam } from "../types/dispatch";

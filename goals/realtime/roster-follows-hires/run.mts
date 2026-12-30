@@ -1,15 +1,15 @@
 /**
  * realtime › the roster follows hires (FIX-2412).
  *
- * One `serve()` host on a bound port with Kitchen Sink's workforce tree, on
+ * One `serve()` host on a bound port with Testbed's workforce tree, on
  * the crossing double (`goals/lib/crossing-bus.mts`), and each app's own
  * roster view, with real clients (Node's `fetch` and `WebSocket`):
  *
- *   - Kitchen Sink's `TeamPanel`, rendered by react-dom over a happy-dom
+ *   - Testbed's `TeamPanel`, rendered by react-dom over a happy-dom
  *     document, read off the rows it draws;
  *   - Shift Manager's `useRoster`, under its real `LabProvider`, read off what
  *     the hook hands back;
- *   - the Teammates lab's roster watch (workforce's `watchRoster`, through
+ *   - the Workstation lab's roster watch (workforce's `watchRoster`, through
  *     `useWorkforce` under its `AppProvider`), read off the rows it reports.
  *
  * Each view has its own credential, so its reads are counted at its own
@@ -28,7 +28,7 @@
  *        changes and never show her workers.
  *   c  — the same views on a host with no push (`serve({ push: false })`):
  *        a hire shows within the fallback pace (3 s) + 1 s.
- *   d  — Kitchen Sink's rail, on the tree with a second coordinator
+ *   d  — Testbed's rail, on the tree with a second coordinator
  *        `WORKER.md`: it lists exactly the two coordinators.
  *
  * `a:within-1s` covers the Workers panel, not the rail: the rail reads the
@@ -60,15 +60,15 @@ import { createWorkforceClient, ROSTER_FLOW, rosterView, type RosterEntry, type 
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { RUN_STAMP, goalTmpDir, installWorkers, kitFlows, type ModulePatch } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { kitchenSinkWorkforce, workforceRoot } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
-import { TeamPanel } from "../../../apps/kitchen-sink/components/team-panel.tsx";
-import { railSessions } from "../../../apps/kitchen-sink/lib/rail-sessions.ts";
-import { ROUTE_MODEL } from "../../../apps/kitchen-sink/lib/models.ts";
-import * as generated from "../../../apps/kitchen-sink/workforce/workforce.gen.ts";
+import { testbedWorkforce, workforceRoot } from "../../../apps/testbed/lib/workforce-kit.ts";
+import { TeamPanel } from "../../../apps/testbed/components/team-panel.tsx";
+import { railSessions } from "../../../apps/testbed/lib/rail-sessions.ts";
+import { ROUTE_MODEL } from "../../../apps/testbed/lib/models.ts";
+import * as generated from "../../../apps/testbed/workforce/workforce.gen.ts";
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
-import { AppProvider as TeammatesProvider } from "../../../packages/teammates/src/app/index.ts";
-import { useWorkforce } from "../../../packages/teammates/src/lib/roster.ts";
+import { AppProvider as WorkstationProvider } from "../../../packages/workstation/src/app/index.ts";
+import { useWorkforce } from "../../../packages/workstation/src/lib/roster.ts";
 
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("realtime-roster-follows");
 const BOUND_MS = 1_000;
@@ -101,7 +101,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // The rail's coordinators kept by hand, as `SHELL_COORDINATORS` was.
   "hand-list": [
     {
-      module: "apps/kitchen-sink/lib/rail-sessions.ts",
+      module: "apps/testbed/lib/rail-sessions.ts",
       from: String.raw`\(await workforce\.roster\(\)\)\.filter\(\(worker\) => isCoordinatorFlow\(worker\.flow\)\)`,
       to: `[{ id: "support.help" }]`,
     },
@@ -158,7 +158,7 @@ globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
 type Host = { handle: ServeHandle; base: string; stores: StoreRegistry; roster: FlowInstance };
 
 async function host(push: boolean): Promise<Host> {
-  const copies = await kitFlows([kitchenSinkWorkforce()]);
+  const copies = await kitFlows([testbedWorkforce()]);
   const registry = createFlowRegistry();
   for (const copy of copies) registry.register(copy);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: crossingBus() };
@@ -208,7 +208,7 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
     seen.push({ at: Date.now(), value });
   };
 
-  // Kitchen Sink: the Workers panel, read off its rows.
+  // Testbed: the Workers panel, read off its rows.
   const ksContainer = happy.document.createElement("div");
   const ksRoot: Root = createRoot(ksContainer as unknown as Element);
   ksRoot.render(createElement(TeamPanel, { workforce: createWorkforceClient(clientOf(on, tokens.ks)), onTalk: async () => {} }));
@@ -232,7 +232,7 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
   const smRoot: Root = createRoot(smContainer as unknown as Element);
   smRoot.render(createElement(LabProvider, { connection: { userId: user, bearerToken: tokens.sm, baseUrl: on.base }, children: createElement(Probe) }));
 
-  // Teammates: the list's roster watch (workforce's, over the client under its provider), read off the rows it reports.
+  // Workstation: the list's roster watch (workforce's, over the client under its provider), read off the rows it reports.
   function TmProbe() {
     const workforce = useWorkforce();
     useEffect(() => workforce.watchRoster((rows: RosterEntry[]) => record(tm, new Map(rows.map((row) => [row.id, row.description || null])))), [workforce]);
@@ -241,7 +241,7 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
   const tmClient = clientOf(on, tokens.tm);
   const tmContainer = happy.document.createElement("div");
   const tmRoot: Root = createRoot(tmContainer as unknown as Element);
-  tmRoot.render(createElement(TeammatesProvider, { client: tmClient, children: createElement(TmProbe) }));
+  tmRoot.render(createElement(WorkstationProvider, { client: tmClient, children: createElement(TmProbe) }));
 
   let closed = false;
   return {
@@ -358,7 +358,7 @@ async function act(on: Host, tab: Tab, write: (workforce: WorkforceClient) => Pr
 }
 
 /**
- * The tree with a second coordinator `WORKER.md`, installed through the workforce kit as Kitchen Sink
+ * The tree with a second coordinator `WORKER.md`, installed through the workforce kit as Testbed
  * installs its own: its generated module, and `agent` and `coordinator` on its tool catalog.
  */
 async function twoCoordinatorTree(): Promise<FlowInstance[]> {
@@ -431,7 +431,7 @@ await declared.it("every view's roster follows hires and releases, and reads not
     for (const change of changes) {
       const from = Date.now();
       const doneAt = await change.run();
-      for (const [name, seen] of [["Kitchen Sink panel", alice.ks], ["Shift Manager roster", alice.sm], ["Teammates list", alice.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", alice.ks], ["Shift Manager roster", alice.sm], ["Workstation list", alice.tm]] as const) {
         const at = await firstAt(seen, change.shows, from, 3_000);
         if (at === undefined) fail("a:within-1s", `${name} never showed the ${change.what} within 3 s`);
         else {
@@ -478,7 +478,7 @@ await declared.it("every view's roster follows hires and releases, and reads not
       const from = Date.now();
       const doneAt = await act(plain, plainTab, (w) => w.hire({ id: "noter", flow: "agent", description: "Notes" }));
       const lat: Array<[string, number | undefined]> = [];
-      for (const [name, seen] of [["Kitchen Sink panel", views.ks], ["Shift Manager roster", views.sm], ["Teammates list", views.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", views.ks], ["Shift Manager roster", views.sm], ["Workstation list", views.tm]] as const) {
         const at = await firstAt(seen, (v) => v.get("noter") === "Notes", from, FALLBACK_MS + BOUND_MS + 1_000);
         lat.push([name, at === undefined ? undefined : Math.max(0, at - doneAt)]);
       }

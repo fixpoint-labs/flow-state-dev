@@ -161,7 +161,7 @@ describe("slash multi-hop model strings — removed, the colon names the route",
     expect(rules(`import x from "@vercel/sdk/dist/x";`)).toEqual([]);
   });
 
-  it.each(["specs/issues/FIX-1443/DECISIONS.md", "docs/internal/archive/changesets/kitchen-sink-kimi-k3.md"])(
+  it.each(["specs/issues/FIX-1443/DECISIONS.md", "docs/internal/archive/changesets/testbed-kimi-k3.md"])(
     "exempts retained history (%s), and only from this rule",
     (path) => {
       expect(scan(`model: "vercel/openai/x"`, path)).toEqual([]);
@@ -180,7 +180,7 @@ describe("slash multi-hop model strings — removed, the colon names the route",
  * The surface is defined by exclusion, and these cases are why.
  *
  * An inclusion list was wrong twice — it missed `.agents`, where a skill is a
- * template an agent copies from, and then `apps/kitchen-sink`, a reference app
+ * template an agent copies from, and then `apps/testbed`, a reference app
  * whose flows execute real model configuration. Neither miss failed anything;
  * the guard just quietly stopped covering them. Pinning representative paths
  * means the next omission fails here instead of reaching a reviewer.
@@ -191,7 +191,7 @@ describe("scan surface", () => {
 
   it.each([
     // Executes real model configuration — a bad string here is a runtime throw.
-    ["apps/kitchen-sink/fsdev.config.ts"],
+    ["apps/testbed/fsdev.config.ts"],
     ["apps/pattern-benchmark/src/suite.ts"],
     ["examples/hello-chat/src/flows/hello-chat/flow.ts"],
     // Templates an agent copies from, which keep writing the removed syntax.
@@ -227,8 +227,8 @@ describe("scan surface", () => {
   });
 
   it("ignores files it has no rules for, whatever the tree", () => {
-    expect(scanned("apps/kitchen-sink/package.json")).toBe(false);
-    expect(scanned("apps/kitchen-sink/styles.css")).toBe(false);
+    expect(scanned("apps/testbed/package.json")).toBe(false);
+    expect(scanned("apps/testbed/styles.css")).toBe(false);
   });
 
   it("attributes a hit to the file it came from", () => {

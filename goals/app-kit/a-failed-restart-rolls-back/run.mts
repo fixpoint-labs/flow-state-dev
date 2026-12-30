@@ -126,7 +126,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
   })
   .it("the app is built on the kit alone", ({ check }) => {
     for (const file of readdirSync(APP_DIR).filter((f) => /\.(m?ts|mjs|tsx)$/.test(f))) {
-      check("anti-game", !/@flow-state-dev\/(teammates|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Teammates or fsdev`);
+      check("anti-game", !/@flow-state-dev\/(workstation|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Workstation or fsdev`);
     }
   })
   .leg("a", "a save the start hook rejects, then the page's restart: the app answers again on a new pid with the last good settings", async ({ host, env, root, settingsFile, good, server, check, evidence, until, say }) => {

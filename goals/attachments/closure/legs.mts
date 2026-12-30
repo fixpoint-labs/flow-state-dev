@@ -79,7 +79,7 @@ export function drawWords(not: readonly string[] = []): [string, string] {
 }
 
 /** Environment that turns an app's model or harness into a scripted one. */
-const STUB_FLAGS = ["GOAL_SCRIPTED", "KITCHEN_SINK_TEST_MODE", "NEXT_PUBLIC_KITCHEN_SINK_TEST_MODE", "CLAUDE_CODE_STYLE_HARNESS", "GOAL_HARNESS"];
+const STUB_FLAGS = ["GOAL_SCRIPTED", "TESTBED_TEST_MODE", "NEXT_PUBLIC_TESTBED_TEST_MODE", "CLAUDE_CODE_STYLE_HARNESS", "GOAL_HARNESS"];
 
 /** Exit 2, before anything starts, when the run would grade a stubbed model or harness. */
 export function refuseStubs(): void {

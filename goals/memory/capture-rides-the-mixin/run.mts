@@ -1,6 +1,6 @@
 /**
- * Goal check — memory listed once reads and records, in Teammates, the devteam
- * and Kitchen Sink; and the answer options are gone.
+ * Goal check — memory listed once reads and records, in Workstation, the devteam
+ * and Testbed; and the answer options are gone.
  *
  * Real path, real model, out of CI: each app's own fsdev config, driven with
  * `fsdev run` from its folder, two sessions per app for one user. See goal.md
@@ -24,8 +24,8 @@ import { plant, type Plant } from "../../lib/plant.mts";
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
-const KITCHEN_SINK = repoPath("apps", "kitchen-sink");
-const TEAMMATES = repoPath("packages", "teammates");
+const TESTBED = repoPath("apps", "testbed");
+const WORKSTATION = repoPath("packages", "workstation");
 const DEVTEAM = repoPath("packages", "shift-manager", "teams", "devteam");
 const LAB = repoPath("labs", "claude-code-style");
 const SCRATCH = goalTmpDir("memory-capture-rides-the-mixin");
@@ -68,28 +68,28 @@ function run(app: string, flow: string, action: string, input: unknown, session:
 
 type App = { name: string; turn: (input: string, session: string) => ReturnType<typeof run> };
 
-// Teammates' folder: a git repository, its store in `.flow-state/data/teammates/`.
-const TEAMMATES_WORK = join(SCRATCH, "teammates-work");
-mkdirSync(TEAMMATES_WORK, { recursive: true });
-execFileSync("git", ["init", "-q"], { cwd: TEAMMATES_WORK });
-execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: TEAMMATES_WORK });
+// Workstation's folder: a git repository, its store in `.flow-state/data/workstation/`.
+const WORKSTATION_WORK = join(SCRATCH, "workstation-work");
+mkdirSync(WORKSTATION_WORK, { recursive: true });
+execFileSync("git", ["init", "-q"], { cwd: WORKSTATION_WORK });
+execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: WORKSTATION_WORK });
 
 const APPS: App[] = [
   {
-    name: "kitchen-sink",
+    name: "testbed",
     turn: (message, session) =>
       // Its local SQLite profile, which every run shares. Memory is the user's, so
       // a user drawn per run keeps an older run's word out: a word alone did not,
       // as two favourite words in one user's memory compete.
-      run(KITCHEN_SINK, "chat-agent", "run", { message, mode: "ask" }, session, { args: ["--user", `u_memory_goal_${WORD}`] })
+      run(TESTBED, "chat-agent", "run", { message, mode: "ask" }, session, { args: ["--user", `u_memory_goal_${WORD}`] })
   },
   {
-    name: "teammates",
+    name: "workstation",
     turn: (message, session) =>
-      // Teammates' own config over the scratch repository as its folder, as `teammates start` opens one.
-      run(TEAMMATES, "agent", "respond", { message }, session, {
-        args: ["--config", join(TEAMMATES, "fsdev.config.mts"), "--seed-session", JSON.stringify({ workerId: "teammates.chief-of-staff" })],
-        cwd: TEAMMATES_WORK
+      // Workstation's own config over the scratch repository as its folder, as `flow-state start` opens one.
+      run(WORKSTATION, "agent", "respond", { message }, session, {
+        args: ["--config", join(WORKSTATION, "fsdev.config.mts"), "--seed-session", JSON.stringify({ workerId: "teammates.chief-of-staff" })],
+        cwd: WORKSTATION_WORK
       })
   },
   {
@@ -106,16 +106,16 @@ const APPS: App[] = [
 /** Each control's change to an app's source, put back when the run ends. */
 const PLANTS: Record<string, Plant[]> = {
   "no-capture": [
-    { file: join(TEAMMATES, "host.mts"), from: "mem.mixin.with({ recall: false,", to: "mem.mixin.with({ capture: false, recall: false," },
+    { file: join(WORKSTATION, "host.mts"), from: "mem.mixin.with({ recall: false,", to: "mem.mixin.with({ capture: false, recall: false," },
     {
-      file: join(KITCHEN_SINK, "flows/chat-agent/run/run.ts"),
+      file: join(TESTBED, "flows/chat-agent/run/run.ts"),
       from: "uses: [mem.mixin.with({ digest: false, working: false, recall: false })]",
       to: "uses: [mem.mixin.with({ digest: false, working: false, recall: false, capture: false })]"
     }
   ],
   double: [
     {
-      file: join(KITCHEN_SINK, "flows/chat-agent/run/run.ts"),
+      file: join(TESTBED, "flows/chat-agent/run/run.ts"),
       from: "  .sideChain(answerCompleted.block)\n",
       to: "  .sideChain(answerCompleted.block)\n  .sideChain(mem.captureFromItems)\n"
     }
@@ -129,10 +129,10 @@ const PLANTS: Record<string, Plant[]> = {
  * `origin/main`, which holds this change once it merges.
  */
 const SOURCES = {
-  teammates: "packages/teammates/host.mts",
+  workstation: "packages/workstation/host.mts",
   devteam: "packages/shift-manager/teams/devteam/memory.mts",
-  kitchenSinkRun: "apps/kitchen-sink/flows/chat-agent/run/run.ts",
-  kitchenSinkAssistant: "apps/kitchen-sink/flows/chat-agent/run/assistant/assistant.ts",
+  testbedRun: "apps/testbed/flows/chat-agent/run/run.ts",
+  testbedAssistant: "apps/testbed/flows/chat-agent/run/assistant/assistant.ts",
   lab: "labs/claude-code-style/host.mts"
 };
 const source = (path: string): string =>
@@ -147,7 +147,7 @@ await goal("memory › it captures through the mixin", { model: "openai/gpt-6-lu
   .setup(({ control, defer }) => {
     // The control's change to the apps' source, put back when the run ends.
     defer(plant(PLANTS, control));
-    const apps = control === "double" ? APPS.filter((app) => app.name === "kitchen-sink") : APPS;
+    const apps = control === "double" ? APPS.filter((app) => app.name === "testbed") : APPS;
     // Session 1 per app, told once: leg a grades it and asks in session 2, leg b counts its observer runs.
     const told = new Map<string, ReturnType<typeof run>>();
     const tellIn = (app: App) => told.get(app.name) ?? told.set(app.name, app.turn(TELL, `${app.name}-tell-${WORD}`)).get(app.name)!;
@@ -160,7 +160,7 @@ await goal("memory › it captures through the mixin", { model: "openai/gpt-6-lu
       const hits = text.split("\n").filter((line) => retired.test(line) && !line.trim().startsWith("*") && !line.trim().startsWith("//"));
       if (hits.length > 0) fail("listed-once", `${app} (${path}) still names ${hits.map((h) => h.trim()).join(" | ")}`);
     }
-    for (const app of ["teammates", "devteam"] as const) {
+    for (const app of ["workstation", "devteam"] as const) {
       const listings = over(`${app} lines listing mem.mixin`, source(SOURCES[app]).split("\n").filter((line) => line.includes("mem.mixin")));
       check("listed-once", listings.length === 1, `${app} lists mem.mixin on ${listings.length} lines, not one`);
     }

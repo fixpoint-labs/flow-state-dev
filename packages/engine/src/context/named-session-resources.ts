@@ -28,6 +28,7 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { resolveOwnershipFlag, storageReachOf, type OwnershipBuckets, type StorageReach } from "../resources/lineage-scope";
 import { ownKeyRecord } from "../resources/own-key-record";
+import { contentTextOf } from "../resources/resource-content";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { DEFAULT_STALE_SWEEP_THRESHOLD_MS } from "../runtime-config";
 import { resolveLineageId, resolveSessionStorageKey, sessionIncarnation } from "../stores/scope-keys";
@@ -109,6 +110,8 @@ export type ResourceCell = {
   scopeIdOf(storageKey: string): string | undefined;
   /** The scope kind a resolved address stores under. */
   storageScopeOf(scopeId: string): StorageScopeType;
+  /** The session's `incarnationToken`, which a file at its own address belongs to. */
+  readonly incarnation: string | undefined;
 };
 
 /** The options `createScopeResourceRegistry` takes, which a named session's registry is built with. */
@@ -143,7 +146,7 @@ export type NamedSessionAtInputs = {
   /** The code that serves the run's own resources, handed a named session's cell. */
   readonly makeKeyPersisters: (
     cell: ResourceCell
-  ) => Pick<ScopeRegistryOptions, "mutateResourceKey" | "deleteResourceKey" | "persistResourceContentKey" | "deleteResourceContentKey">;
+  ) => Pick<ScopeRegistryOptions, "mutateResourceKey" | "deleteResourceKey" | "persistResourceContentKey" | "deleteResourceContentKey" | "persistResourceFileKey" | "readResourceFileKey">;
   readonly makeLazyLoad: (cell: ResourceCell) => ScopeLazyLoad | undefined;
   readonly makeResourceChangeHandler: (scope: "session", named: NamedSessionTarget) => ScopeRegistryOptions["onResourceChanged"];
   readonly recordResourceLoad: NonNullable<ScopeRegistryOptions["recordResourceLoad"]>;
@@ -206,7 +209,9 @@ function asyncSingleResource(
     getOrPatchState: async (key, compute) => (await single()).getOrPatchState(key, compute),
     readContent: async () => (await single()).readContent(),
     readContentRaw: async () => (await single()).readContentRaw(),
-    writeContent: async (content) => (await single()).writeContent(content)
+    writeContent: async (content) => (await single()).writeContent(content),
+    writeFile: async (file) => (await single()).writeFile(file),
+    readFile: async () => (await single()).readFile()
   };
 }
 
@@ -328,7 +333,8 @@ export function createNamedSessionAt(
       deletedState: new Set(),
       deletedContent: new Set(),
       scopeIdOf: (storageKey) => (resolveOwnershipFlag(scopeBuckets.session, storageKey) === true ? lineage : key),
-      storageScopeOf: (scopeId) => (scopeId === lineage ? "lineage" : "session")
+      storageScopeOf: (scopeId) => (scopeId === lineage ? "lineage" : "session"),
+      incarnation: record.incarnationToken
     };
     // Everything reads through the lazy loaders: nothing of this session's
     // resources was loaded when the run started. A collection loads on each
@@ -407,8 +413,7 @@ export function createNamedSessionAt(
     /** A template ref names a resource in this session first, then the run's user and org, as the run's own resolver orders its scopes. */
     const templateResolverRef = {
       current: (ref: string): string | null => {
-        const content = cell.contentRef.current[ref];
-        return typeof content === "string" ? content : resolveTemplateOutsideSession(ref);
+        return contentTextOf(cell.contentRef.current[ref]) ?? resolveTemplateOutsideSession(ref);
       }
     };
     const registry = createScopeResourceRegistry({
@@ -427,13 +432,17 @@ export function createNamedSessionAt(
       deleteResourceKey: async (storageKey) => {
         await oweTurnBeforeWrite(storageKey);
         const deleted = await persisters.deleteResourceKey(storageKey);
-        // The registry deletes the entry's content next, when it holds some.
-        if (deleted && storageKey in cell.contentRef.current) contentDeletesOwed.add(storageKey);
+        // The registry deletes the entry's content next, row or none.
+        contentDeletesOwed.add(storageKey);
         return deleted;
       },
       persistResourceContentKey: async (storageKey, content) => {
         await oweTurnBeforeWrite(storageKey);
         return persisters.persistResourceContentKey(storageKey, content);
+      },
+      persistResourceFileKey: async (storageKey, file) => {
+        await oweTurnBeforeWrite(storageKey);
+        return persisters.persistResourceFileKey(storageKey, file);
       },
       deleteResourceContentKey: async (storageKey) => {
         if (!contentDeletesOwed.delete(storageKey)) await oweTurnBeforeWrite(storageKey);

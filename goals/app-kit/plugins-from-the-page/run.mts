@@ -1,11 +1,11 @@
 /**
  * Goal check: on a trusted folder, the operator installs a plugin from a pack file, exports one, and
- * turns one off, on or away from Teammates' Plugins screen. Only the tree they saw is enabled, a
+ * turns one off, on or away from Workstation's Plugins screen. Only the tree they saw is enabled, a
  * change runs after the restart they approve, and a restart that fails comes back on the last good
  * start's plugins. See goal.md.
  *
- * Model-free. The real `teammates start` (its restart parent, start secret and supervised restart)
- * over a scratch git repository trusted with `teammates init --trust`, under a scratch home, serving
+ * Model-free. The real `flow-state start` (its restart parent, start secret and supervised restart)
+ * over a scratch git repository trusted with `flow-state init --trust`, under a scratch home, serving
  * the package's pages built from this checkout. Headless Chromium drives the Settings screen's
  * Plugins section from the address `start` prints. The page's user is read from what the page is
  * served. Signals read the served app (its roster, a plugin's flow, the settings view the page
@@ -29,8 +29,8 @@ import { launchChromium } from "../../lib/playwright.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURE = join(HERE, "fixture");
-const PACKAGE = repoPath("packages", "teammates");
-const BIN = join(PACKAGE, "bin", "teammates.mjs");
+const PACKAGE = repoPath("packages", "workstation");
+const BIN = join(PACKAGE, "bin", "flow-state.mjs");
 const TSX = repoPath("packages", "fsdev", "node_modules", ".bin", "tsx");
 const GOOD = "desk-notes";
 /** The good plugin's worker, as the roster lists it. */
@@ -42,7 +42,7 @@ const REWRITING = new Set(["rewrites-records", "writes-setup", "never-ready"]);
 /** The one failing plugin applied in the same batch as removing the good one. */
 const BATCHED = "throws-at-import";
 
-/** A server `teammates start` runs, with the address it printed and how many servers it has started. */
+/** A server `flow-state start` runs, with the address it printed and how many servers it has started. */
 interface Served {
   host: Host;
   origin: string;
@@ -128,12 +128,12 @@ async function settingsView(origin: string, user: string): Promise<{ lastFailure
 /** Whether the served app answers at all. */
 const answers = (origin: string) => fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
 
-/** `teammates start` over `workdir` on a free port, once it answers. */
+/** `flow-state start` over `workdir` on a free port, once it answers. */
 async function start(ctx: { host: (o: import("../../lib/server.mts").StartHostOptions) => Promise<Host> }, workdir: string, env: Record<string, string>): Promise<Served> {
   const port = await freePort();
-  const host = await ctx.host({ name: `teammates start ${workdir}`, command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/ });
+  const host = await ctx.host({ name: `flow-state start ${workdir}`, command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/ });
   const address = /App:\s+(\S*fsd-start-secret=\S+)/.exec(host.log())?.[1];
-  if (address === undefined) throw new Error(`setup: teammates start printed no address with a start secret:\n${host.log().slice(-1500)}`);
+  if (address === undefined) throw new Error(`setup: flow-state start printed no address with a start secret:\n${host.log().slice(-1500)}`);
   return { host, origin: host.origin, address, page: new URL(address).origin, starts: () => host.log().split("\n").filter((line) => /^\s*API:/.test(line)).length };
 }
 
@@ -235,11 +235,11 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     mkdirSync(workdir, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
     const base = intentFreeEnv(process.env, { HOME: home, NO_COLOR: "1", GOAL_CONTROL: "" });
-    for (const name of Object.keys(base)) if (/^TEAMMATES_/.test(name)) delete base[name];
+    for (const name of Object.keys(base)) if (/^WORKSTATION_/.test(name)) delete base[name];
     const init = spawnSync(process.execPath, [BIN, "init", workdir, "--trust"], { env: base, encoding: "utf8", timeout: 120_000 });
-    if (init.status !== 0) throw new Error(`setup: teammates init --trust exited ${init.status}: ${`${init.stdout}${init.stderr}`.slice(-800)}`);
+    if (init.status !== 0) throw new Error(`setup: flow-state init --trust exited ${init.status}: ${`${init.stdout}${init.stderr}`.slice(-800)}`);
     // The pages `start` serves, built from this checkout.
-    say("building Teammates' pages");
+    say("building Workstation's pages");
     const built = spawnSync(join(PACKAGE, "node_modules", ".bin", "vite"), ["build", "--logLevel", "error"], { cwd: PACKAGE, encoding: "utf8", env: { ...process.env, NODE_ENV: "production" } });
     if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
     say("packing the fixture plugins");
@@ -401,7 +401,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
       if (name === "writes-setup") {
         check("rollback", (now.folder ?? "").includes(saved!), `the setting saved after the last ready is gone: ${now.folder}`);
         check("rollback", !(now.user ?? "").includes("goal-plugins-from-the-page-setup-ran"), `the plugin's setup command survived in ${userSettings}`);
-        check("rollback", drawn.includes(`Put back teammates.setup in ${userSettings}`), `the page doesn't name the settings file it restored: ${JSON.stringify(drawn)}`);
+        check("rollback", drawn.includes(`Put back workstation.setup in ${userSettings}`), `the page doesn't name the settings file it restored: ${JSON.stringify(drawn)}`);
       }
       if (name === BATCHED) {
         check("rollback", drawn.includes(`Plugin ${GOOD} (folder) was removed, not restored`), `the page doesn't list ${GOOD} as removed, not restored: ${JSON.stringify(drawn)}`);
@@ -414,7 +414,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
   .leg("f", "a request without the start secret, a second principal, a cross-site one, and git where the field is hidden are refused; no file changes", async ({ served, user, workdir, home, packs, scratchDir, env, browser, check, evidence, host }) => {
     const watched = () => JSON.stringify({ trust: text(join(home, ".flow-state", "trust.json")), settings: text(join(workdir, ".flow-state", "settings.json")), plugins: installed(workdir), staged: existsSync(join(workdir, ".flow-state", "data", ".plugin-stage")) });
     const before = watched();
-    const secret = readFileSync(join(workdir, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+    const secret = readFileSync(join(workdir, ".flow-state", "data", "workstation", "start-secret"), "utf8").trim();
     const target = installed(workdir)[0] ?? "rewrites-records";
     const act = (action: string, input: unknown, headers: Record<string, string>, userId = user) => {
       const sessionId = oneOffSessionId();
@@ -441,12 +441,12 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     execFileSync("git", ["init", "-q", hidden]);
     const init = spawnSync(process.execPath, [BIN, "init", hidden, "--trust"], { env, encoding: "utf8", timeout: 120_000 });
     if (!check("refused", init.status === 0, `the hidden-git folder's init failed: ${init.stderr}`)) return;
-    const proxied = await start({ host }, hidden, { ...env, GOAL_PLUGINS_WORKDIR: hidden, TEAMMATES_TRUST_PROXY: "1" });
+    const proxied = await start({ host }, hidden, { ...env, GOAL_PLUGINS_WORKDIR: hidden, WORKSTATION_TRUST_PROXY: "1" });
     const page = await (await browser.newContext()).newPage();
     await page.goto(`${proxied.address}&screen=settings`);
     await page.locator("[data-plugin-install]").waitFor({ timeout: 60_000 });
     const gitField = await page.locator('[data-plugin-install] input[name="git"]').count();
-    const hiddenSecret = readFileSync(join(hidden, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+    const hiddenSecret = readFileSync(join(hidden, ".flow-state", "data", "workstation", "start-secret"), "utf8").trim();
     const hiddenBefore = existsSync(join(hidden, ".flow-state", "data", ".plugin-stage"));
     const sessionId = oneOffSessionId();
     const staged = await fetch(`${proxied.origin}/api/flows/app-admin-guarded/${sessionId}/actions/stagePlugin`, {

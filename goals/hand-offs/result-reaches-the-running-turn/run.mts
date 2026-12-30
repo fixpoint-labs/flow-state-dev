@@ -76,8 +76,8 @@ const ANSWERING_AGAIN = "finished while you answered";
 
 /** The app's model resolver, on the Vercel AI Gateway. */
 async function gatewayResolver(apiKey: string): Promise<ModelResolver> {
-  // `goals/` cannot resolve the gateway package; kitchen-sink's node_modules can.
-  const ksRequire = createRequire(new URL("../../../apps/kitchen-sink/package.json", import.meta.url));
+  // `goals/` cannot resolve the gateway package; testbed's node_modules can.
+  const ksRequire = createRequire(new URL("../../../apps/testbed/package.json", import.meta.url));
   const { createGateway } = (await import(ksRequire.resolve("@ai-sdk/gateway"))) as { createGateway: (options: { apiKey: string }) => unknown };
   const model = gatewayModel(process.env.GOAL_MODEL);
   return createModelResolver({ gateways: { vercel: createGateway({ apiKey }) as never }, defaultModel: model, intents: { chat: [model] } });

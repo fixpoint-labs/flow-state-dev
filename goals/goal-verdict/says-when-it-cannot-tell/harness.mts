@@ -1,9 +1,9 @@
 /**
  * Real-path driver for `goal-verdict › it says when it cannot tell`. Copied into
- * `apps/kitchen-sink` and run there by run.mts (via `runHarness`), so the app's
+ * `apps/testbed` and run there by run.mts (via `runHarness`), so the app's
  * `@/*` aliases and `@flow-state-dev/*` both resolve.
  *
- * Excluded from `goals/tsconfig.json`: copied into kitchen-sink, so
+ * Excluded from `goals/tsconfig.json`: copied into testbed, so
  * `./lib/flowstate` resolves there and not in goals/.
  */
 import { runAction } from "@flow-state-dev/engine";

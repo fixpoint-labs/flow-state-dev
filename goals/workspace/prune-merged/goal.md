@@ -8,7 +8,7 @@ worker is using, is never taken, and every worktree kept is named with its own r
 
 **Input:** `fixtures/input.json`: the GitHub repository's name, twelve branch names, the order the
 worktrees are made in, and three pull-request numbers. Held-out: the repository is made fresh each
-run (a person's checkout, listed as Kitchen Sink lists its own, and a bare remote it pushes to and
+run (a person's checkout, listed as Testbed lists its own, and a bare remote it pushes to and
 fetches from), and other branch names and another order pass too. GitHub is a stub `gh` that
 answers the by-branch pull-request listing and the default branch's tip (the bare remote's `main`); a second stub that fails stands for unreachable.
 

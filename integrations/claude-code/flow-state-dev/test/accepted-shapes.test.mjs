@@ -88,7 +88,7 @@ describe("the accepted-shape list, measured against configs real apps use", () =
 describe("this repository's own Next apps", () => {
   it.each([
     "examples/hello-chat/next.config.mjs",
-    "apps/kitchen-sink/next.config.mjs",
+    "apps/testbed/next.config.mjs",
   ])("accepts %s", (path) => {
     // Real configs, not fixtures — each is a `const nextConfig = {…}; export default nextConfig`
     // carrying nested objects and a function-valued key, which the region walk handles.

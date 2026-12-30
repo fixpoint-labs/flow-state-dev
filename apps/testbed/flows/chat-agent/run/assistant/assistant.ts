@@ -1,0 +1,73 @@
+/**
+ * Assistant generator — the chat-agent's primary generator, shared across all
+ * thinking styles (it's the `default` pipeline and the body every pattern wraps).
+ *
+ * The session mode selects the prompt. User preferences select the model
+ * and toggle extended thinking for Anthropic models.
+ */
+import { generator } from "@flow-state-dev/core";
+import { voiceContext } from "@flow-state-dev/engine";
+import { workerDate } from "@flow-state-dev/workforce";
+import { z } from "zod";
+import { inputSchema, userStateSchema, sessionStateSchema } from "../../shared/schemas";
+import { featuresMixin } from "../../shared/mixins/features";
+import { mem, analystPerspective } from "../cognition";
+import { loadPrompt } from "../../shared/prompts";
+import { coalesceTestbedModel } from "../../../../lib/models";
+
+const modePrompts = {
+  ask: loadPrompt("run/assistant/prompts/ask.prompt.md"),
+  build: loadPrompt("run/assistant/prompts/build.prompt.md"),
+  interview: loadPrompt("run/assistant/prompts/interview.prompt.md"),
+  debate: loadPrompt("run/assistant/prompts/debate.prompt.md"),
+} as const;
+
+export const assistantGenerator = generator({
+  name: "assistant-generator",
+  userStateSchema,
+  sessionStateSchema: sessionStateSchema.pick({ mode: true }),
+
+  // Mixins: auto-install resources, context formatters, and tools.
+  // mem.mixin defaults: `digest`, `working`, `recall` on (capture off
+  // here: `run` records each turn, see run.ts) — renders
+  // the rolling digest + working-memory entries under <memory> and installs
+  // the agent-invocable recall tool. Workers further down opt out of the
+  // two context presets via `.with({ digest: false, working: false })`.
+  // p.mixin injects perspective framing (static + accumulated presets).
+  // Perspective context appears in all modes but accumulated state only
+  // grows in ask mode (capture is gated via sideChainIf below).
+  uses: [mem.mixin.with({ capture: false }), featuresMixin, analystPerspective.mixin],
+
+  // Object-form context: each entry becomes its own XML tag in the rendered
+  // system message. Mixins (mem, perspective) contribute their own
+  // tags; same-key contributions across sources aggregate cleanly. See
+  // docs/fundamentals/generator-context.md for the full contract.
+  context: {
+    // The same date block every workforce worker gets, read on every turn.
+    date: workerDate,
+    // Keep the generator's inferred session and user state types across all slots.
+    voice: (input, ctx) => voiceContext(input, ctx)
+  },
+
+  inputSchema,
+  history: { limit: 8 },
+  user: (input) => input.message,
+  search: true,
+  maxIterations: 20,
+  outputSchema: z.string(),
+
+  prompt: (input, ctx) => modePrompts[ctx.session.state.mode].prompt(input, ctx),
+
+  itemVisibility: { client: true, history: true },
+  // Coalesce at read time so a stale/removed catalog id falls back to the
+  // catalog default rather than reaching the model resolver.
+  model: (_input, ctx) =>
+    coalesceTestbedModel(ctx.user.state.selectedModel),
+  // Anthropic-only — OpenAI and Google ignore this namespace, so the toggle
+  // is a no-op for non-Anthropic models until per-provider reasoning
+  // mappings land (FIX-517).
+  providerOptions: (_input, ctx) =>
+    ctx.user.state.thinkingEnabled
+      ? { anthropic: { thinking: { type: "enabled", budgetTokens: 10000 } } }
+      : {},
+});
