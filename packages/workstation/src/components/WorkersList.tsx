@@ -30,7 +30,7 @@ import { drawsLine } from "./lines";
 import { UnreadCount, YouPill } from "./marks";
 import { SessionsList } from "./SessionsList";
 import { WorkstationLogo } from "./WorkstationLogo";
-import { RAIL_BUTTON, RAIL_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
+import { RAIL_BUTTON, RAIL_ON, RAIL_PIN_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
 import { TeammateMenu } from "./TeammateMenu";
 
@@ -314,7 +314,7 @@ export function WorkersList({
                               onPickPin(pin);
                               if (overlay) onClose?.();
                             }}
-                            {...movablePin(id, cn(RAIL_BUTTON, "relative", id === onPin && RAIL_ON))}
+                            {...movablePin(id, cn(RAIL_BUTTON, "relative", id === onPin && RAIL_PIN_ON))}
                           >
                             <Avatar look={lookOf(w.id)} />
                             {session === undefined ? null : <SessionInitials name={sessionName(session)} />}

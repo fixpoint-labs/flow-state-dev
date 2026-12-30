@@ -13,6 +13,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { generator, handler, providerTool, SuspensionError } from "../src";
+import { createInMemoryToolCacheStore } from "../src/internal/index";
 import { createFallbackModel } from "../src/models/fallbackModel";
 import type {
   GeneratorModel,
@@ -1121,13 +1122,16 @@ describe("generator owned step loop — non-streaming", () => {
     );
   });
 
-  it("applies mapModelOutput in memory when building the model-facing tool result", async () => {
+  // A mapper's answer can change between runs (it may read the clock), so a second run could tell
+  // the model one thing now and history, which reads the record, another on the next turn.
+  it("the model reads the mapped text the tool_output records, from one run of the mapper", async () => {
+    let runs = 0;
     const richTool = handler({
       name: "rich",
       inputSchema: z.object({}),
       outputSchema: z.object({ secret: z.string(), summary: z.string() }),
       execute: () => ({ secret: "s3cr3t", summary: "the gist" }),
-    }).mapModelOutput((output) => `summary: ${output.summary}`);
+    }).mapModelOutput((output) => `summary: ${output.summary} (run ${++runs})`);
 
     const { model, seen } = stepModel([
       () => ({
@@ -1144,7 +1148,16 @@ describe("generator owned step loop — non-streaming", () => {
       tools: [richTool],
     });
 
-    await expect(runForTest(block, {}, createMockContext())).resolves.toBe("done");
+    const items: Array<Record<string, unknown>> = [];
+    const ctx = createMockContext({
+      response: {
+        emit: (event: { type: string; item?: Record<string, unknown> }) => {
+          if (event.type === "item.done") items.push(event.item!);
+        },
+        getItems: () => items,
+      } as never,
+    });
+    await expect(runForTest(block, {}, ctx)).resolves.toBe("done");
 
     // The model sees the mapped string in the v7 content envelope (matching
     // the adapter's toModelOutput bridge), never the structured value.
@@ -1153,9 +1166,48 @@ describe("generator owned step loop — non-streaming", () => {
     )[0]!;
     expect(result.output).toEqual({
       type: "content",
-      value: [{ type: "text", text: "summary: the gist" }],
+      value: [{ type: "text", text: "summary: the gist (run 1)" }],
     });
+    expect(items.find((i) => i.type === "tool_output")!.modelOutput).toBe("summary: the gist (run 1)");
     expect(JSON.stringify(seen[1]!.messages)).not.toContain("s3cr3t");
+  });
+
+  // The joining call has no record of its own, and the call it joins is another generator's.
+  it("maps the result of a cached call that joined one already running, with its own mapper", async () => {
+    let runs = 0;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const lookup = handler({
+      name: "lookup",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ secret: z.string() }),
+      cacheable: true,
+      execute: async () => {
+        runs++;
+        started();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { secret: "s3cr3t" };
+      },
+    });
+    const ctx = createMockContext();
+    const store = createInMemoryToolCacheStore();
+    // Where a task board installs its cache.
+    Object.assign(ctx.request, { __fsd_fix610_resolverBag: { resolveToolCacheStore: () => store } });
+    const ask = async (text: string) => {
+      const { model, seen } = stepModel([
+        () => ({ toolCalls: [{ toolCallId: text, toolName: "lookup", args: {} }], finishReason: "tool-calls" }),
+        () => ({ text: "done", finishReason: "stop" }),
+      ]);
+      await runForTest(generator({ name: text, model, prompt: "p", tools: [lookup.mapModelOutput(() => text)] }), {}, ctx);
+      return toolMessages(seen[1]!.messages).map((m) => (m.content as Array<Record<string, unknown>>)[0]!.output);
+    };
+    const first = ask("first");
+    await running;
+    const second = ask("second");
+    const read = (text: string) => [{ type: "content", value: [{ type: "text", text }] }];
+    expect(await first).toEqual(read("first"));
+    expect(await second).toEqual(read("second"));
+    expect(runs).toBe(1);
   });
 
   it("falls back to the legacy SDK-driven path for generate-only models", async () => {

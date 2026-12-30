@@ -12,7 +12,8 @@ export const PLUGIN_DRAFT_DATA_TYPE = "teammates:plugin-draft";
 
 /**
  * The `data` item type the change card is drawn for: what Plugin Manager's turn puts in the
- * conversation to turn a plugin off or remove it, `{ plugin, scope, change }` and nothing else.
+ * conversation to turn a plugin on or off or remove it, `{ plugin, scope, change }`, or to add one
+ * from a git address, `{ change: "add", git }`, and nothing else.
  */
 export const PLUGIN_CHANGE_DATA_TYPE = "teammates:plugin-change";
 

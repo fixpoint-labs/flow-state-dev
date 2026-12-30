@@ -12,6 +12,7 @@
  * with no project gets nothing, whatever its message names.
  */
 import { createClient } from "@flow-state-dev/client";
+import { utility } from "@flow-state-dev/core";
 import { resolveActivePresets } from "@flow-state-dev/core/mixin";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import type { MCPClient, MCPServerConfig } from "@flow-state-dev/tools/mcp";
@@ -159,6 +160,27 @@ describe("a worker's project MCP tools", () => {
     expect(await h.turn("bob", COORDINATOR_FLOW, await h.projectConversation("bob"), "call:mcp__linear__get_issue:FIX-1")).toEqual([
       read("FIX-1", "bob-key")
     ]);
+  });
+
+  it("come with a warning when the host checks outside text and the answer is flagged", async () => {
+    const check = utility.outsideTextCheck({ model: "typesafe-ai/jev" });
+    const outsideText = Object.assign({}, check, { warn: async (text: { source: string; text: string }) => `WARNING for ${text.source}: ${text.text}` });
+    const h = await boot({ mixin: { outsideText } });
+    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear"] });
+    await h.setKey("alice", "alice-key");
+    expect(await h.turn("alice", COORDINATOR_FLOW, await h.projectConversation("alice"), "call:mcp__linear__get_issue:FIX-9")).toEqual([
+      { content: [{ type: "text", text: "WARNING for mcp__linear__get_issue: read FIX-9 with alice-key" }, ...read("FIX-9", "alice-key").content] }
+    ]);
+  });
+
+  it("keep the server's address and the key from the check's model too when a call fails", async () => {
+    const checked: string[] = [];
+    const warn = async (text: { text: string }) => void checked.push(text.text);
+    const h = await boot({ mixin: { outsideText: Object.assign({}, utility.outsideTextCheck({ model: "typesafe-ai/jev" }), { warn }) } });
+    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear"] });
+    await h.setKey("alice", "k3y");
+    await h.act("alice", COORDINATOR_FLOW, await h.projectConversation("alice"), "respond", { message: "call:mcp__linear__get_issue:FAIL" });
+    expect(checked).toEqual(["500 from …: … was refused"]);
   });
 
   it("reach an agent worker's model once its conversation is set to the project", async () => {
