@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
 import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
+import { Chapters, chaptersOf } from "./Chapters";
 import { Divider } from "./Divider";
 import { EditTeammateDialog } from "./EditTeammateDialog";
 import { namesGateway } from "../../server/model-list.ts";
@@ -59,7 +60,8 @@ const sentIds = (lines: readonly ItemLine[]) =>
  * the conversation, with Keep focused, so a stray Enter keeps the teammate.
  *
  * New content settles in place: the list follows it only while you are at
- * the end, and offers *Jump to latest* when you have scrolled up. A task card
+ * the end, and offers *Jump to latest* when you have scrolled up. Each line you
+ * sent is a chapter, listed from the ticks in the top left corner (`Chapters`). A task card
  * is drawn at its full size the moment it is filed, before its row arrives,
  * and "is answering" shows only until the turn's answer text starts.
  *
@@ -163,7 +165,15 @@ export function Conversation({
   const now = useNow(1_000, step !== undefined && !step.needsYou);
   // The bubble's loader, drawn once when the turn starts and kept until it ends, however often the bubble comes and goes.
   const loader = useLoaderPerReply(running);
-  const feed = useJumpToLatest({ resetKey: sessionId, gapAboveLine: NOTCH_GAP_ABOVE_LINE });
+  const feed = useJumpToLatest({ resetKey: sessionId, gapAboveLine: NOTCH_GAP_ABOVE_LINE, follow: true });
+  const { ref: feedRef } = feed;
+  // The scrolling element, for the chapters beside it as well as the feed.
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const attach = useCallback((node: HTMLElement | null) => {
+    feedRef(node);
+    setScroller(node);
+  }, [feedRef]);
+  const chapters = useMemo(() => chaptersOf(drawn), [drawn]);
   const stopping = view?.stopping ?? false;
   // Why the server refused the last Stop, shown beside the button until the next one.
   const [stopRefused, setStopRefused] = useState<string>();
@@ -326,8 +336,9 @@ export function Conversation({
         <PullRequestStatesProvider tasks={tasks}>
         <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId}>
         <ToolCallsOf lines={lines}>
-        <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
-          <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
+        <Chapters chapters={chapters} scroller={scroller} gap={NOTCH_GAP_ABOVE_LINE} atEnd={feed.atEnd} onPick={feed.show} />
+        <div ref={attach} data-scroller className="relative flex-1 overflow-y-auto px-7 pt-16 pb-10">
+          <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3.5">
             <LoadEarlier load={view?.loadEarlier} />
             {/* Its first words name who it hands work to, so they wait for that read. */}
             {drawn.length === 0 && (listed.list !== undefined || listed.stale) ? (
@@ -362,7 +373,8 @@ export function Conversation({
                   {/* A line its renderer draws nothing for takes no room. */}
                   {review ? null : (
                     <div
-                      className={cn("empty:hidden", i < markAt && "opacity-60")}
+                      // Each line of yours starts a turn: the space around it is what separates one from the next.
+                      className={cn("empty:hidden", line.kind === "user" && "mt-7 mb-3 first:mt-0", i < markAt && "opacity-60")}
                       data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
                       {...(line.kind === "user" ? feed.mine(line.id) : {})}
                     >

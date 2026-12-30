@@ -202,6 +202,9 @@ export function stepRun(steps: readonly ToolStep[]): StepRun {
 /** A redone step's words: the tool's own name when the call said nothing of what it did ("Tried openWorkstream"). */
 const triedText = (step: ToolStep) => triedLabel(step.text === `Used ${step.tool}` ? step.tool : step.text);
 
+/** A run's label, with a tool it names in backticks drawn as code. */
+const withCode = (label: string) => label.split("`").map((part, i) => (i % 2 === 1 ? <code key={i} className="font-mono">{part}</code> : part));
+
 /** What one step did, with how it stands after it ("…", "(failed)"); a shell command is shown as the code it ran. */
 function StepText({ step }: { step: ToolStep }) {
   if (step.redone) return <>{triedText(step)}</>;
@@ -234,7 +237,9 @@ export const CompactSteps = memo(function CompactSteps({ items, line }: { items:
   }
   return (
     <details open={run.open} data-line="steps" data-step="tools" data-state={run.state} className="text-xs text-muted-foreground">
-      <summary className={cn("cursor-pointer", tone)}>{run.label}</summary>
+      <summary className={cn("cursor-pointer", tone)}>
+        <span>{withCode(run.label)}</span>
+      </summary>
       <ol className="mt-1 pl-4">
         {steps.map((step) => (
           <li key={step.id} data-state={step.state} className={step.state === "error" ? "text-destructive" : undefined}>

@@ -640,7 +640,7 @@ describe("the workstation screen", () => {
     }
   });
 
-  it("never moves while an answer streams in, even at the end, and offers Jump to latest instead; 'answering' shows only before its text starts", async () => {
+  it("follows an answer as it streams in while you are at the end, with no Jump to latest; 'answering' shows only before its text starts", async () => {
     // Slow enough to look at the answer while it is still being written. The list grows with its text.
     const feeds = layOutFeeds((feed) => 500 + (feed.textContent?.length ?? 0));
     onTestFinished(feeds.restore);
@@ -662,14 +662,12 @@ describe("the workstation screen", () => {
     );
     // While its text is being written, the text is the sign it is answering: no second line under it.
     expect(within(conversation()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull();
-    const scrolled = feeds.scrolls.length;
     const top = scroller.scrollTop;
     await within(conversation()).findByText(/That is the whole plan\./, {}, { timeout: 4000 });
-    // The text grew below the reader: nothing scrolled, and the way down is offered.
-    expect(feeds.scrolls.length).toBe(scrolled);
-    expect(scroller.scrollTop).toBe(top);
-    expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeGreaterThan(32);
-    expect(within(conversation()).getByRole("button", { name: "Jump to latest" })).toBeTruthy();
+    // The text grew past the bottom edge: the view went with it, and there is nothing to jump to.
+    await waitFor(() => expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeLessThanOrEqual(1));
+    expect(scroller.scrollTop).toBeGreaterThan(top);
+    expect(within(conversation()).queryByRole("button", { name: "Jump to latest" })).toBeNull();
     // The growing answer was one node all along.
     expect(entries("assistant").at(-1)).toBe(streaming);
   });
