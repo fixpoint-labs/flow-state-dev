@@ -93,7 +93,7 @@ const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"]
 const GROUPS: readonly Group[] = [
   {
     title: "Models by type of work",
-    description: "Plugins and helper calls can ask for a type of work instead of a model. A type whose model has no key uses the team's model.",
+    description: "Plugins and helper calls can ask for a type of work instead of a model. A type whose model is off or has no key uses the team's model.",
     fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
   },
   { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"] },

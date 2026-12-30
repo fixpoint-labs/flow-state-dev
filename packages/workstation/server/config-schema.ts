@@ -49,7 +49,7 @@ export const configSchema = z
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models to start from, in place of the ones Workstation ships, each as `maker/model`. An account in front (`openrouter:…`) is dropped: `routeOrder` and `routeFirst` choose it. Unset: the shipped ones, which each release updates."),
-    modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a helper call, a plugin or as a backup. The team's own `model` is always on. Settings writes it."),
+    modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a plugin or as a backup; a type of work set to it, helper calls included, runs on `model`. The team's own `model` is always on. Settings writes it."),
     modelsAdded: z.array(modelName).optional().describe("Models offered and allowed beside that list, each as `maker/model`. A model on neither is refused. Settings writes it."),
     routeOrder: z
       .array(z.enum(ROUTES))
