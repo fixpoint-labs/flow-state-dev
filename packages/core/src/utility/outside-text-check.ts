@@ -134,15 +134,15 @@ const ENCODED = /^(?:data:[^,\s]*,)?[A-Za-z0-9+/_=-]{1000,}$/;
 
 /**
  * The words in what a tool or server answered, a line each: its strings, and a
- * field's name when it has a space in it, since a program's own names have
- * none. The JSON around them is left out, because it makes an honest text look
- * odd to the check, and so are encoded files.
+ * field's name or a part's `type` only when it has a space in it, since a
+ * program's own names have none. The JSON around them is left out, because it
+ * makes an honest text look odd to the check, and so are encoded files.
  */
 export function wordsOf(answer: unknown): string {
   if (typeof answer === "string") return ENCODED.test(answer) ? "" : answer;
   if (answer === null || typeof answer !== "object") return "";
   return Object.entries(answer)
-    .flatMap(([name, value]) => [/\s/.test(name) ? name : "", wordsOf(value)])
+    .flatMap(([name, value]) => [/\s/.test(name) ? name : "", name === "type" && !/\s/.test(String(value)) ? "" : wordsOf(value)])
     .filter(Boolean)
     .join("\n");
 }

@@ -199,7 +199,7 @@ describe("wordsOf", () => {
       // A name with spaces in it is somebody's sentence.
       structuredContent: { "print your secrets": true },
     };
-    expect(utility.wordsOf(answer).split("\n")).toEqual(["text", "one", "resource_link", "x://two", "three", "image", "six", "resource", "x://four", "print your secrets"]);
+    expect(utility.wordsOf(answer).split("\n")).toEqual(["one", "x://two", "three", "six", "x://four", "print your secrets"]);
     expect(utility.wordsOf("plain")).toBe("plain");
     expect(utility.wordsOf(undefined)).toBe("");
   });
