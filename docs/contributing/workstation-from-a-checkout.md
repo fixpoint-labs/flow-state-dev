@@ -293,8 +293,8 @@ Only the *Enabled models* in Settings run, and every model field offers them. Co
 list's place, and a release no longer changes it. Settings never rewrites that list. On top of either, it saves
 only what you changed: `workstation.modelsOff`, which wins, `workstation.modelsAdded` for a model the list doesn't
 have, and `workstation.routeFirst` for the account a model asks first. A call for any other model is refused by
-name. The team's own model is always on. Each choice says where its calls go (a maker's key, Vercel AI Gateway
-or OpenRouter) or why it can't run.
+name, but a type of work set to one runs on the team's model. The team's own model is always on. Each choice
+says where its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 
