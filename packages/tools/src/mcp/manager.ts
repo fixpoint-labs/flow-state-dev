@@ -8,7 +8,7 @@
  * tools relayed to a coding run (`callTool` + the catalog's `jsonSchema`)
  * both go through it.
  */
-import { FlowError, handler } from "@flow-state-dev/core";
+import { FlowError, handler, type utility } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { z } from "zod";
 import { MCP_TOOL_META, type MCPToolMeta, type AiSdkMcpTool } from "./types";
@@ -23,6 +23,7 @@ import type {
   MCPServerConfig,
 } from "./types";
 import { errorText, withDeadline } from "@flow-state-dev/core/helpers";
+import { withMcpWarning } from "../outside-text";
 
 /** A server's limit when its config sets none: the MCP TypeScript SDK's own request default. */
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -58,6 +59,7 @@ function mcpToolToHandler(
   serverName: string,
   originalName: string,
   mcpTool: AiSdkMcpTool,
+  outsideText: utility.OutsideTextCheck | undefined,
 ): GeneratorTool {
   const namespacedName = `mcp__${serverName}__${originalName}`;
 
@@ -75,7 +77,8 @@ function mcpToolToHandler(
         };
       }
       // A person's stop goes to the server's client, which cancels the request.
-      return mcpTool.execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal });
+      const result = await mcpTool.execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal });
+      return withMcpWarning(outsideText, ctx, namespacedName, result);
     },
   });
 
@@ -181,7 +184,7 @@ function bounded(config: MCPServerConfig, tools: Record<string, AiSdkMcpTool>): 
 }
 
 export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
-  const { servers, _createClient = defaultCreateClient } = options;
+  const { servers, outsideText, _createClient = defaultCreateClient } = options;
   const entries: ServerEntry[] = servers.map((config) => ({
     config,
     status: "pending",
@@ -222,7 +225,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
     const handlers: GeneratorTool[] = [];
     const catalog: MCPCatalogTool[] = [];
     for (const [originalName, mcpTool] of Object.entries(mcpTools)) {
-      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool));
+      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool, outsideText));
       catalog.push({
         name: `mcp__${entry.config.name}__${originalName}`,
         originalName,
@@ -298,7 +301,8 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         if (tool === undefined) continue;
         if (!tool.execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
         options.signal?.throwIfAborted();
-        return tool.execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        const result = await tool.execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        return options.ctx === undefined ? result : withMcpWarning(outsideText, options.ctx, name, result);
       }
       throw new Error(`No connected MCP server has a tool named ${name}.`);
     },

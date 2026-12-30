@@ -139,3 +139,22 @@ export type {
   CascadeVerdict,
   CascadingRouterConfig
 } from "./cascading-router";
+
+export {
+  commandReadsOutside,
+  noteOutsideText,
+  OUTSIDE_TEXT_NOTICE,
+  outsideTextCheck,
+  outsideTextLine,
+  outsideTextMarkSchema,
+  outsideTextSchema,
+  withOutsideTextLine
+} from "./outside-text-check";
+
+export type {
+  OutsideText,
+  OutsideTextCheck,
+  OutsideTextCheckConfig,
+  OutsideTextMark,
+  OutsideTextNotice
+} from "./outside-text-check";
