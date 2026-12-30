@@ -1,11 +1,10 @@
 /** Check any text against the rules: each passage that breaks one, with what to put there, to take or leave. */
 import { type FormEvent, useEffect, useRef } from "react";
+import { Button, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { Copy, lostFocus } from "./buttons";
 import { keep } from "./kept";
 import { Change } from "./marked";
 import { applied, beside, LONGEST, MOST, type Suggestion, tooLong } from "./rules";
-import { errorText } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 /** The text under check. */
 interface Checking {
@@ -45,7 +44,7 @@ function Paste({ rules, now, run }: { rules: number; now: Checking; run: Run }) 
   return (
     <form className="vp-ask" onSubmit={(event) => void check(event)}>
       <label htmlFor="vp-check">Paste a text to check</label>
-      <textarea id="vp-check" className="vp-field vp-paste" rows={10} disabled={busy} placeholder="Anything about to go out: yours, a colleague’s or a teammate’s." value={text} onChange={(event) => set({ text: event.target.value, taken: {}, ...(now.last === undefined ? {} : { last: now.last }) })} />
+      <textarea id="vp-check" className="wsp-field vp-paste" rows={10} disabled={busy} placeholder="Anything about to go out: yours, a colleague’s or a teammate’s." value={text} onChange={(event) => set({ text: event.target.value, taken: {}, ...(now.last === undefined ? {} : { last: now.last }) })} />
       <div className="vp-acts">
         <Button type="submit" look="primary" disabled={busy || text.trim() === "" || text.length > LONGEST.check}>
           {busy ? "Checking" : `Check against ${rulesOf(rules)}`}

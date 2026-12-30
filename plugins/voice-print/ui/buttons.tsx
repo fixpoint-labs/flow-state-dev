@@ -1,6 +1,6 @@
 /** Buttons with a step of their own: one that copies, one that asks once more. */
 import { type ReactNode, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 
 export const lostFocus = () => document.activeElement === null || document.activeElement === document.body;
 

@@ -1,12 +1,11 @@
 /** Drafts: ask for one, edit it, and see what the edits taught. */
 import { type FormEvent, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Act, type Line, type Mate, useAskFor, useDraft } from "./api";
 import { compare } from "./edits";
 import { keep, unsaved } from "./kept";
 import { Marked } from "./marked";
 import { type Draft, LONGEST, MOST, PATIENCE, type Rule, said, tooLong } from "./rules";
-import { errorText } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import { Copy, lostFocus, Sure } from "./buttons";
 
 const SHOWN = 8;
@@ -90,7 +89,7 @@ export function AskFor({ act, at, writers, loaded, rules, first, quiet, onAsked 
       <textarea
         ref={field}
         id="vp-ask"
-        className="vp-field"
+        className="wsp-field"
         rows={2}
         placeholder={first ? "An email to customers: the launch moves to Thursday" : undefined}
         value={ask}
@@ -102,7 +101,7 @@ export function AskFor({ act, at, writers, loaded, rules, first, quiet, onAsked 
           {busy ? "Sending" : "Write a draft"}
         </Button>
         {writers.length < 2 ? null : (
-          <select className="vp-field" aria-label="Who writes it" value={mate?.id} onChange={(event) => setBy(event.target.value)}>
+          <select className="wsp-field" aria-label="Who writes it" value={mate?.id} onChange={(event) => setBy(event.target.value)}>
             {writers.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
@@ -199,7 +198,7 @@ function Text(props: OpenedProps & { remove: React.ReactNode; over: { current: b
   return (
     <>
       {lost === undefined ? null : (
-        <div className="vp-note">
+        <div className="wsp-note">
           <span>This draft was finished in another window, without your last changes here.</span>
           <Copy text={lost}>Copy your text</Copy>
         </div>
@@ -297,7 +296,7 @@ function Editor({ text, act, rules, onCount, onFinish, remove, over, mine: here 
   };
   return (
     <>
-      <textarea ref={box} className="vp-field vp-editor" aria-label="The draft. Edit it until it sounds like you." spellCheck value={shown} disabled={busy} onChange={(event) => {
+      <textarea ref={box} className="wsp-field vp-editor" aria-label="The draft. Edit it until it sounds like you." spellCheck value={shown} disabled={busy} onChange={(event) => {
           failures.current = 0;
           setMine(event.target.value);
           here.current = event.target.value;
@@ -335,7 +334,7 @@ function Done({ draft, act, text, rules, onLearn, remove }: OpenedProps & { text
   return (
     <>
       {waiting.length === 0 ? null : (
-        <div className="vp-note">
+        <div className="wsp-note">
           <span>{waiting.length === 1 ? "This draft taught a new rule. Your teammates follow it once you say yes." : `This draft taught ${waiting.length} new rules. Your teammates follow them once you say yes.`}</span>
           <Button look="primary" onClick={() => void act("accept", { ids: waiting.map((rule) => rule.id) })}>
             {waiting.length === 1 ? "Use it" : `Use all ${waiting.length}`}
@@ -348,7 +347,7 @@ function Done({ draft, act, text, rules, onLearn, remove }: OpenedProps & { text
         {draft.learning === "read" && (taught.length === 0 || rules.length >= MOST.rules) ? <p className="vp-hint">{rules.length >= MOST.rules ? `${MOST.rules} rules is the most it holds, so something these edits show may be left out. Delete a rule to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
       </div>
       {draft.learning === "waiting" || slow ? (
-        <div className="vp-note" data-tone={draft.problem === null && !slow ? undefined : "problem"}>
+        <div className="wsp-note" data-tone={draft.problem === null && !slow ? undefined : "problem"}>
           <span>{problem ?? draft.problem ?? (slow ? "Reading these edits stopped before it finished." : "These edits haven’t been read yet.")}</span>
           <Button onClick={again}>{draft.problem === null && !slow ? "Learn from them" : "Try again"}</Button>
         </div>

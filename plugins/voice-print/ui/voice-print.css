@@ -153,7 +153,7 @@ li[data-open] .vp-line-title {
   flex-direction: column;
   gap: var(--s3);
   padding: var(--s1) var(--s2) var(--s4);
-  animation: vp-appear var(--move) both;
+  animation: wsp-appear var(--move) both;
 }
 .vp-editor {
   min-height: 120px;
@@ -257,7 +257,7 @@ li[data-open] .vp-line-title {
   border-top: 1px solid var(--line);
 }
 .vp-rule[data-fresh] {
-  animation: vp-appear var(--settle) both;
+  animation: wsp-appear var(--settle) both;
 }
 .vp-rule-head {
   display: flex;
@@ -537,7 +537,7 @@ li[data-open] .vp-line-title {
   form.vp-rule-head {
     flex-wrap: wrap;
   }
-  form.vp-rule-head > .vp-field {
+  form.vp-rule-head > .wsp-field {
     flex-basis: 100%;
   }
 }

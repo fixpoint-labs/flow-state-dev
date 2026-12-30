@@ -1,9 +1,9 @@
 /** The button under a teammate's reply (`workstation.replyButtons`): take it as a draft, and open it. */
 import { type ComponentType, type ReactNode, useState } from "react";
+import { useClient } from "@flow-state-dev/react";
 import { nameOfMate, replyDraft, useActs, useShown } from "./api";
 import { wordsOf } from "./edits";
 import { said } from "./rules";
-import { usePageClient } from "./shared/page";
 
 interface Props {
   readonly openPage: (key: string, item?: string) => void;
@@ -19,7 +19,7 @@ export default function ReplyEntry({ workerId, replyId, text, ReplyButton, openP
   const open = (id: string) => openPage("voice-print", id);
   const { value, refresh } = useShown();
   const { act, problem } = useActs(refresh);
-  const client = usePageClient();
+  const client = useClient();
   const [busy, setBusy] = useState(false);
   const mine = value?.drafts.find((draft) => draft.id === replyDraft(replyId));
   if (mine === undefined && wordsOf(text) < DRAFT_WORDS) return null;

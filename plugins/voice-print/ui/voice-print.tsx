@@ -1,5 +1,6 @@
 /** Voice Print's screen: the rules, a check of any text against them, and drafts to edit. */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, Screen, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Line, useActs, useArrivals, useAskFor, useCheck, useLearn, useMates, useShown, useStudy } from "./api";
 import { lostFocus, Sure } from "./buttons";
 import { Check } from "./check";
@@ -9,8 +10,6 @@ import { Marked } from "./marked";
 import { inUse, MOST, type Rule, said, verdict } from "./rules";
 import { type Deleted, FromWriting, Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
-import { errorText } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
 import "./voice-print.css";
 
 /** The rules deleted in this browser tab, to undo. */
@@ -102,7 +101,7 @@ export function VoicePrint({ at, go }: VoicePrintProps) {
   const opened = drafts?.find((draft) => draft.id === open);
   const detail = (draft: Line) => <Opened key={draft.id} draft={draft} act={act} onCount={onCount} onFinish={finish} onLearn={learn} onAgain={again} rules={rules} onRemoved={() => go("drafts")} />;
   return (
-    <div className="vp-root">
+    <Screen accent="orchid" className="vp-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {drafts === undefined ? (
@@ -162,7 +161,7 @@ export function VoicePrint({ at, go }: VoicePrintProps) {
           )}
         </>
       )}
-    </div>
+    </Screen>
   );
 }
 

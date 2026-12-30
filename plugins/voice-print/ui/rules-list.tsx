@@ -1,11 +1,10 @@
 /** The rules: each with what it was learned from, to reword or delete, and who writes by them. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Button, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import type { Act, Mate } from "./api";
 import { Copy, lostFocus } from "./buttons";
 import { keep } from "./kept";
 import { asGuide, inUse, LONGEST, MOST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
-import { errorText } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 /** What is typed and not sent yet: a text to learn from, a new rule, and the rules being reworded. */
 interface Studying {
@@ -72,7 +71,7 @@ export function Rules({ rules, act, fresh, onStudy, deleted, onDeleted, children
         {gone === undefined ? null : (
           <p className="vp-undo" role="status">
             <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
-            <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", { ...gone })}>
+            <button ref={undo} type="button" className="wsp-btn" onClick={() => void act("putBack", { ...gone })}>
               Undo
             </button>
           </p>
@@ -111,7 +110,7 @@ function NewRule({ act }: { act: Act }) {
   };
   return (
     <form className="vp-rule-head" onSubmit={(event) => void add(event)}>
-      <input autoFocus className="vp-field" aria-label="A new rule" placeholder="Give the deadline in the first sentence" aria-invalid={long || undefined} value={words} onChange={(event) => setWords(event.target.value)} />
+      <input autoFocus className="wsp-field" aria-label="A new rule" placeholder="Give the deadline in the first sentence" aria-invalid={long || undefined} value={words} onChange={(event) => setWords(event.target.value)} />
       <Button type="submit" look="primary" disabled={long || words.trim() === ""}>
         Add
       </Button>
@@ -143,7 +142,7 @@ export function FromWriting({ onStudy }: { onStudy: Study }) {
   return (
     <form className="vp-ask" onSubmit={(event) => void learn(event)}>
       <label htmlFor="vp-writing">Paste something you wrote</label>
-      <textarea id="vp-writing" className="vp-field" rows={6} disabled={busy} placeholder="An email, a memo or a post you were happy with. Longer is better." value={text} onChange={(event) => writing.set({ text: event.target.value })} />
+      <textarea id="vp-writing" className="wsp-field" rows={6} disabled={busy} placeholder="An email, a memo or a post you were happy with. Longer is better." value={text} onChange={(event) => writing.set({ text: event.target.value })} />
       <div className="vp-acts">
         <Button type="submit" look="primary" disabled={busy || text.trim() === "" || long !== undefined}>
           {busy ? "Reading" : "Learn from it"}
@@ -184,7 +183,7 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
                 Use
               </Button>
             )}
-            <button ref={change} type="button" className="vp-btn" data-look="quiet" aria-label={`Change “${rule.text}”`} onClick={() => setWords(rule.text)}>
+            <button ref={change} type="button" className="wsp-btn" data-look="quiet" aria-label={`Change “${rule.text}”`} onClick={() => setWords(rule.text)}>
               Change
             </button>
             <Button look="quiet" aria-label={`Delete “${rule.text}”`} onClick={onDelete}>
@@ -196,7 +195,7 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
         <form className="vp-rule-head" onSubmit={save}>
           <input
             autoFocus
-            className="vp-field"
+            className="wsp-field"
             aria-label="The rule"
             aria-invalid={long || undefined}
             value={words}
@@ -240,7 +239,7 @@ const Quote = ({ proof: { from, before, after } }: { proof: Proof }) =>
     <li>
       {before === "" ? <span className="vp-nothing">Added</span> : <del>{before}</del>}
       <span aria-hidden="true">→</span>
-      <span className="vp-hidden">became</span>
+      <span className="wsp-hidden">became</span>
       {after === "" ? <span className="vp-nothing">cut</span> : <ins>{after}</ins>}
     </li>
   );

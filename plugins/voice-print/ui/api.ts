@@ -1,7 +1,9 @@
 /** Voice Print's data as its screens read and change it, and asking a teammate for a draft. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { viewRef } from "@flow-state-dev/client";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
+import type { Client } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import type { Draft, Suggestion, Voice } from "./rules";
 
 const FLOW = "voice-print";
@@ -100,20 +102,20 @@ export interface Mate {
 }
 /** The teammates who can write by the rules: those who converse. The coding ones work another way and never see them. */
 export function useMates(): readonly Mate[] | undefined {
-  const { value } = useLive<{ id: string; name: string | null; flow: string }[]>("workforce-roster", "roster");
-  return useMemo(() => value?.filter((one) => one.flow === "agent" || one.flow === "coordinator").map((one) => ({ id: one.id, flow: one.flow, name: one.name ?? one.id })), [value]);
+  const team = useTeam();
+  return useMemo(() => team?.filter((one) => one.flow === "agent" || one.flow === "coordinator").map((one) => ({ id: one.id, flow: one.flow, name: one.name ?? one.id })), [team]);
 }
 
 /** Ask `mate` for a draft, in a conversation of its own, so only the rules carry over from earlier drafts. */
 export function useAskFor(act: Act) {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async (mate: Mate, ask: string, rules: number): Promise<string | undefined> => {
-      const flow = client.flow(mate.flow);
-      const { id: sessionId } = await flow.createSession({ state: { workerId: mate.id } });
-      const sent = await flow.send("respond", { message: `Write this for me to send: ${ask}\n\nAnswer with the draft alone, as plain text: nothing before or after it, and only one version. Keep it under 2,000 words. Don't ask me anything. Where a fact is missing, leave a gap in [brackets].` }, { sessionId });
+      const workforce = createWorkforceClient(client);
+      const { id: sessionId } = await workforce.startSession(mate.id);
+      const { requestId } = await workforce.send(sessionId, `Write this for me to send: ${ask}\n\nAnswer with the draft alone, as plain text: nothing before or after it, and only one version. Keep it under 2,000 words. Don't ask me anything. Where a fact is missing, leave a gap in [brackets].`);
       const id = newId("draft");
-      return (await act("asked", { id, ask, by: mate.name, rules, turn: { flow: mate.flow, request: sent.id } })) === undefined ? undefined : id;
+      return (await act("asked", { id, ask, by: mate.name, rules, turn: { flow: mate.flow, request: requestId } })) === undefined ? undefined : id;
     },
     [client, act],
   );
@@ -121,7 +123,7 @@ export function useAskFor(act: Act) {
 
 /** Fetch each draft being written when it is ready, whichever window asked for it, and after a reload. */
 export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
-  const client = usePageClient();
+  const client = useClient();
   const waiting = useRef(new Set<string>());
   const gone = useRef(false);
   const latest = useRef(drafts);
@@ -167,7 +169,5 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
 
 /** Everything the reply button needs: whether this reply is a draft here already, and taking it. */
 export const replyDraft = (replyId: string): string => `reply-${replyId}`.slice(0, 80);
-export const nameOfMate = async (client: ReturnType<typeof usePageClient>, id: string): Promise<string> => {
-  const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; name: string | null }[];
-  return roster.find((one) => one.id === id)?.name ?? "A teammate";
-};
+export const nameOfMate = async (client: Client, id: string): Promise<string> =>
+  (await createWorkforceClient(client).roster()).find((one) => one.id === id)?.name ?? "A teammate";
