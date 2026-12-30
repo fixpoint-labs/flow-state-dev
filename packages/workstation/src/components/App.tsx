@@ -3,6 +3,7 @@ import { harnessReadinessViewRef, refreshPullRequests } from "@flow-state-dev/ha
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { pluginIconsView } from "../../server/plugin-adds-ref.ts";
 import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
@@ -241,6 +242,8 @@ export function App() {
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
   // Re-check reads readiness again, checked anew.
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
+  // Set at the server's start, so no timer: the restart that changes one loads the page again.
+  const pluginIcons = useView(pluginIconsView, {}, { client, pollIntervalMs: null }).value;
   // Coding off: the harness kit serves no readiness view, so nothing reads it and there are no chips.
   const codingOff = context?.coding.on === false;
   const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: !codingOff });
@@ -276,8 +279,10 @@ export function App() {
   const isCoding = useCallback((id: string) => workers.some((w) => w.id === id && takesTasks(w)), [workers]);
   const lookOf = useCallback((id: string) => {
     const found = workers.find((w) => w.id === id);
-    return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
-  }, [workers]);
+    const plugin = context?.plugins[id];
+    const logo = plugin === undefined ? undefined : pluginIcons?.[plugin];
+    return lookOfRow(found === undefined ? { id, name: id, logo } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color"), avatar: settingOf(found, "avatar"), logo });
+  }, [workers, context?.plugins, pluginIcons]);
   const teammates = workers.filter(isTeammate);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);

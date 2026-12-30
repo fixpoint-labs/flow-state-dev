@@ -29,6 +29,7 @@ import { deepEqual, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { inlinedJsonSchema, readInstalledSdkVersion, satisfiesSdkRange } from "@flow-state-dev/core/internal";
 import { TRUSTED_ONLY_MARK } from "@flow-state-dev/contracts/types/suspension";
 import { passedPlugins, type FolderSources, type PluginAnswer, type PluginRoot } from "@flow-state-dev/engine/folder";
+import { shownPluginIcon } from "./icon";
 import { PLUGIN_LIBRARIES_MARK, PLUGIN_MARK, PLUGIN_NEEDS_MARK, type HostLibraryHooksData } from "./host-library-hooks";
 
 /** A plugin's built kit, beside its source in `kit/`: what `pack` writes and the host imports. */
@@ -238,6 +239,19 @@ export async function pluginKits(sources: FolderSources): Promise<PluginKit[]> {
     kits.push({ name: root.name, scope: root.scope, kit });
   }
   return kits;
+}
+
+/**
+ * The icon of each plugin the walk's gate passes for `sources`, by plugin name, as a `data:` address a
+ * page draws in an `<img>`. A plugin that names none, or one that can't be shown, is absent.
+ */
+export async function pluginIcons(sources: FolderSources): Promise<Record<string, string>> {
+  const icons: Record<string, string> = {};
+  for (const { name, path } of await passedPlugins(sources)) {
+    const icon = shownPluginIcon(path, readPluginManifest(path, { range: false }).flowState.icon);
+    if (icon !== undefined) icons[name] = icon;
+  }
+  return icons;
 }
 
 /**

@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
@@ -773,6 +773,21 @@ describe("pluginKits", () => {
     expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
+  });
+});
+
+describe("pluginIcons", () => {
+  it("reads the icon of a plugin the gate passes, one with no kit too, and none once its files change", async () => {
+    hostLibraries();
+    await grantTrust(box.root, []);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const { file } = await packPlugin(plugin({ "icon.svg": svg }, { flowState: { icon: "icon.svg" } }), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const folder = join(box.root, ".flow-state");
+    const sources = { scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin };
+    expect(await pluginIcons(sources)).toEqual({ "release-notes": `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}` });
+    box.plant(join(folder, "plugins/release-notes"), { "icon.svg": `${svg} ` });
+    expect(await pluginIcons(sources)).toEqual({});
   });
 });
 

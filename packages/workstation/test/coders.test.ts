@@ -42,7 +42,7 @@ describe("the settings the edit form offers", () => {
     }
     const shown = Object.fromEntries(teammates.map((entry) => [entry.id, entry.shownSettings]));
     expect(shown[LEAD]).toContain("preferredCoder");
-    expect(shown["teammates.plugin-manager"]).toEqual(["icon", "color", "model"]);
+    expect(shown["teammates.plugin-manager"]).toEqual(["icon", "color", "avatar", "model"]);
     await expect(host.workforce.edit({ id: "teammates.plugin-manager", settingsPatch: { preferredCoder: "teammates.claude-code" } })).rejects.toThrow('"preferredCoder" is not a declared setting');
   });
 });
