@@ -198,7 +198,9 @@ function ownRequestOnly<T extends object>(name: string, store: T, own: T, reques
  * store doesn't hold yet lands in `scratch` and is read back from there.
  * Session creation stores neither record, and a user who never ran an action
  * has none, so a run must seed them to run at all; the seed is dropped with
- * the run. Every other write, including one to a seeded record, refuses.
+ * the run. A record this run found missing may be stored by another run before
+ * the seed: that is still the seed, not a write to the other run's record.
+ * Every other write, including one to a seeded record, refuses.
  */
 function seedingInScratch<T extends { get(id: string): Promise<unknown>; set(id: string, ...rest: never[]): Promise<unknown> }>(
   name: string,
@@ -206,16 +208,20 @@ function seedingInScratch<T extends { get(id: string): Promise<unknown>; set(id:
   scratch: T
 ): T {
   const refusing = refusingWrites(name, store);
+  const missing = new Set<string>();
   return new Proxy(refusing, {
     get(target, prop, receiver) {
       if (prop === "get") {
-        return async (id: string) => (await scratch.get(id)) ?? store.get(id);
+        return async (id: string) => {
+          const found = (await scratch.get(id)) ?? (await store.get(id));
+          if (found === undefined) missing.add(id);
+          return found;
+        };
       }
       if (prop === "set") {
         return async (id: string, ...rest: never[]) => {
-          if ((await scratch.get(id)) !== undefined || (await store.get(id)) !== undefined) {
-            throw readOnlyRefusal(`write to the ${name} store (set)`);
-          }
+          // Once: after its seed, the record is there for this run too.
+          if (!missing.delete(id)) throw readOnlyRefusal(`write to the ${name} store (set)`);
           return scratch.set(id, ...rest);
         };
       }
