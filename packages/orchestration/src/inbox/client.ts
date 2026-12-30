@@ -72,34 +72,17 @@ type BoardRoute = { flowId: string; sessionId: string; action: string };
 type BoardOutput = { ok?: boolean; error?: string } & Record<string, unknown>;
 
 /**
- * A 4xx refusal as an error carrying the route's own words (its body's
- * `error`, else its `message`), not the transport's "Request failed (409)"; any other failure as it came.
- */
-function refusalOf(error: unknown): unknown {
-  if (!(error instanceof ClientHttpError) || error.status < 400 || error.status >= 500) return error;
-  const body = error.body as { error?: unknown; message?: unknown } | null | undefined;
-  const said = [body?.error, body?.message].find((text): text is string => typeof text === "string" && text !== "");
-  // Still the route's refusal, status and body kept: only its message is the route's own words.
-  return new ClientHttpError(said ?? error.message, { status: error.status, body: error.body });
-}
-
-/**
  * Send one board action and read what it said back: the one routine every
  * board action and every row answer goes through. Resolves to the action's
  * output when the board said `ok: true`. Rejects with the board's own words
- * on `ok: false`, with the request's error when it failed, with the reason on
- * a 4xx, and when the action finished but its answer couldn't be read (an
+ * on `ok: false`, with the request's error when it failed, with the client's
+ * error when the send was refused, and when the action finished but its answer couldn't be read (an
  * answer not read is never a yes, though the board may have written).
  */
 async function sendBoardAction(client: Client, route: BoardRoute, input: Record<string, unknown>, what: string): Promise<BoardOutput> {
   const { flowId, sessionId, action } = route;
   const flow = client.flow(flowId);
-  let requestId: string;
-  try {
-    requestId = (await flow.send(action, input, { sessionId })).id;
-  } catch (error) {
-    throw refusalOf(error);
-  }
+  const { id: requestId } = await flow.send(action, input, { sessionId });
   let settled: RequestResult;
   try {
     settled = await flow.request(requestId).result({ pollMs: ANSWER_POLL_MS, timeoutMs: ANSWER_TIMEOUT_MS });
@@ -228,12 +211,7 @@ export function createInboxClient(client: Client): InboxClient {
     const { flowId, requestId, suspensionId } = hold.source;
     if (flowId === null) throw new Error(`Inbox question "${hold.id}" names no flow`);
     const resume = resumeOf(hold.ask.kind, answer);
-    // A refusal (the round already answered, say) rejects with the route's own words.
-    try {
-      await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
-    } catch (error) {
-      throw refusalOf(error);
-    }
+    await client.flow(flowId).request(requestId).answer({ suspensionId, ...resume });
   };
   return {
     answerOne,

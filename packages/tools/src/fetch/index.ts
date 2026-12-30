@@ -1,4 +1,5 @@
 import { handler } from "@flow-state-dev/core";
+import { withDeadline } from "@flow-state-dev/core/helpers";
 import {
   fetchInputSchema,
   fetchResultSchema,
@@ -6,6 +7,10 @@ import {
   type FetchResult,
 } from "./types";
 import { resolveProvider } from "./resolver";
+import { deadlineFetchError } from "./errors";
+
+/** One fetch's limit when the config sets none: what the built-in provider has always had. */
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
  * Creates a fetch tool for use in generator blocks.
@@ -13,6 +18,9 @@ import { resolveProvider } from "./resolver";
  * Always works — falls back to built-in fetch + readability.
  *
  * Provider priority: Firecrawl → Jina Reader → Built-in
+ *
+ * Every provider is bounded by `timeoutMs` (30s by default), and a person's
+ * stop reaches the request.
  */
 export function fetch(config: FetchConfig = {}) {
   return handler({
@@ -24,12 +32,21 @@ export function fetch(config: FetchConfig = {}) {
     outputSchema: fetchResultSchema,
     execute: async (input, ctx): Promise<FetchResult> => {
       const { adapter, apiKey } = resolveProvider(config);
-      return adapter.fetch(input.url, {
-        waitForJS: config.waitForJS ?? false,
-        apiKey,
-        signal: ctx.signal,
-        allowedHosts: config.allowedHosts,
-      });
+      return withDeadline(
+        (signal) =>
+          adapter.fetch(input.url, {
+            waitForJS: config.waitForJS ?? false,
+            apiKey,
+            signal,
+            allowedHosts: config.allowedHosts,
+          }),
+        {
+          signal: ctx.signal,
+          timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          label: 'tool "fetch"',
+          onTimeout: (message) => deadlineFetchError(adapter.name, input.url, message),
+        },
+      );
     },
   });
 }

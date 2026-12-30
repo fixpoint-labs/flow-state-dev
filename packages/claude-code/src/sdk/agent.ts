@@ -6,7 +6,7 @@
  * completion, pipes each streamed message through `translate` → `emit` into
  * FSD items, records the new session id and run handle, and returns the handle.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
 import {
@@ -75,7 +75,7 @@ import { defaultResolveClaudeCodeAgent, readInstalledClaudeCodeSdkVersion, TESTE
 import { CLAUDE_CODE_HARNESS, usageWindowOf } from "./usage";
 import { trackProcess } from "./process-exit";
 import { isClaudeCodeKeySource } from "./account-query";
-import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
+import { claudeCodeRunEnv } from "./run-env";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { inProcessMcpServer, type ClaudeCodeMcpToolServer, type ClaudeCodeMcpTools } from "./mcp-tools";
 import {
@@ -301,9 +301,11 @@ export interface ClaudeCodeAgentOptions {
    *
    * Setting it REPLACES the environment, as the SDK does. To pass more:
    * `env: harnessEnv({ pass: [...CLAUDE_CODE_PASS, "MY_VAR"] })`, keeping
-   * `PATH` in it. Passing `process.env` hands over the whole environment.
+   * `PATH` in it. Passing `process.env` hands over the whole environment,
+   * less the keys for direct model calls (core's `DIRECT_API_KEY_NAMES`): no
+   * value here gives a run one of those.
    *
-   * The pass list covers signing in with `ANTHROPIC_API_KEY` or
+   * The pass list covers signing in with `CLAUDE_CODE_API_KEY` or
    * `CLAUDE_CODE_OAUTH_TOKEN` only. A host that signs in any other way adds
    * the names that way reads: `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL`
    * for a gateway, `CLAUDE_CODE_USE_BEDROCK` with its `AWS_*` variables,
@@ -311,11 +313,6 @@ export interface ClaudeCodeAgentOptions {
    * variables, and `CLAUDE_CONFIG_DIR` for a sign-in stored outside `HOME`.
    */
   env?: Record<string, string | undefined>;
-  /**
-   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
-   * explicit value in the server's environment always wins. Default `api-key`.
-   */
-  defaultAuth?: ClaudeCodeAuthPreference;
   /**
    * The SDK's sandbox settings, forwarded verbatim. Default: unset, no sandbox.
    *
@@ -706,7 +703,6 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     settingSources,
     settings,
     env,
-    defaultAuth,
     sandbox,
     mcpTools,
     uses,
@@ -861,8 +857,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         // Absent means "load all", `[]` means "load none".
         ...(settingSources !== undefined ? { settingSources } : {}),
         settings: runSettings,
-        // `FSD_CLAUDE_CODE_AUTH` may hold the key back so a sign-in is used.
-        env: await applyClaudeCodeAuthPreference(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS }), defaultAuth === undefined ? {} : { defaultPreference: defaultAuth }),
+        // Its own key or sign-in: no key for direct model calls gets past here.
+        env: claudeCodeRunEnv(env ?? harnessEnv({ pass: CLAUDE_CODE_PASS })),
         ...(sandboxSettings !== undefined ? { sandbox: sandboxSettings } : {}),
         // In-session from the block's state, detached from the host's resolver;
         // construction refused both at once.
@@ -940,6 +936,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           outputTokens: spent?.outputTokens ?? null,
           costUsd,
           billing: runBilling.value,
+          key: runBilling.value === "api-key" ? keyEnding(queryOptions.env?.ANTHROPIC_API_KEY) : null,
         });
       };
 

@@ -337,6 +337,23 @@ describe("a kit's folder", () => {
 
 // A kit's start-up work (re-deriving what its stores mirror, say) has to run once the app serves, and
 // never in a process that only resolves the runtime, where nothing it heals would ever fire.
+// FIX-3430: how the workforce kit counts what every plugin's flow spends.
+describe("a kit's everyFlow", () => {
+  it("is handed each flow the app's kits install, whatever the order, and serves what it returns", async () => {
+    const marks = defineKit({
+      name: "marks",
+      install: () => ({ flows: [flowOf("own")], everyFlow: (flow) => ({ ...flow, marked: true }) as typeof flow }),
+    });
+    const after = defineKit({ name: "after", requires: [marks], install: () => ({ flows: [flowOf("later")] }) });
+    const before = defineKit({ name: "before", install: () => ({ flows: [flowOf("earlier")] }) });
+    const seen: string[] = [];
+    const reads = defineKit({ name: "reads", install: () => ({ flows: [], everyFlow: (flow) => (seen.push(`${flow.id} ${"marked" in flow}`), flow) }) });
+    const state = track(createFlowState({ kits: [before(), marks(), after(), reads()], flows: [flowOf("app")], stores }));
+    await state.getRuntime();
+    expect(seen.sort()).toEqual(["earlier true", "later true", "own true"]);
+  });
+});
+
 describe("a kit's onStarted", () => {
   it("lets start-up work finish before disposing its stores", async () => {
     const order: string[] = [];

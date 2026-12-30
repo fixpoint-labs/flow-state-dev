@@ -7,7 +7,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/labs/**",
-        "$TURBO_ROOT$/apps/kitchen-sink/**",
+        "$TURBO_ROOT$/apps/testbed/**",
         "$TURBO_ROOT$/examples/**",
         "$TURBO_ROOT$/plugins/**",
         "$TURBO_ROOT$/scripts/**",

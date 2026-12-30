@@ -2,9 +2,9 @@
 
 **Issue:** FIX-2541 (closure of epic FIX-2490). Spec: `specs/issues/FIX-2541/`.
 
-**Outcome:** A user of each of the four apps (the Claude Code-style lab, the Teammates lab, Kitchen
+**Outcome:** A user of each of the four apps (the Claude Code-style lab, the Workstation lab, Kitchen
 Sink, Shift Manager) gets today's date, a multi-file answer in one turn, a coder's report whose
-checks really ran (not Kitchen Sink, see the coder row below), a cited knowledge answer, a short
+checks really ran (not Testbed, see the coder row below), a cited knowledge answer, a short
 answer to a short question, a skill used without a slash, and (in the two labs) a decision kept
 across a summary fold, with nothing the app wrote itself.
 
@@ -12,13 +12,13 @@ across a summary fold, with nothing the app wrote itself.
 separate files of the project or working folder; three handbook files whose timeouts differ; the
 skill's marker (`RN-<4>`), written into the asked worker's `skills/` for the run; the decision and
 the option it replaced; the one-line sum; the coder's failing `node check.mjs` and its exit code.
-Kitchen Sink's multi-file ask can't plant a value in published docs, so it draws a question from
+Testbed's multi-file ask can't plant a value in published docs, so it draws a question from
 a pool whose answer needs facts from three separate pages of flow-state.dev; its knowledge ask
 draws a docs question.
 
 **Who is asked** (`<app>/run.mts`):
 
-| Ask | Claude Code-style | Teammates | Kitchen Sink | Shift Manager |
+| Ask | Claude Code-style | Workstation | Testbed | Shift Manager |
 |---|---|---|---|---|
 | date, sizing, skill | `desk.main` | `teammates.chief-of-staff` | `support.help` (routes to a specialist) | `shift-coordinator` |
 | multi-file | `desk.main`, set to the project | `teammates.researcher`, over the working folder | `support.fsd`, over the docs | `researcher`, set to the project |
@@ -26,14 +26,14 @@ draws a docs question.
 | coder | `desk.main` (hands it to a coding run) | `teammates.chief-of-staff` (hands it to Claude Code) | — (dropped, see below) | `eng.em` (files it for the coder) |
 | fold | `desk.main`, at the wrap only | `teammates.chief-of-staff` | — | — |
 
-*Decided in build:* Kitchen Sink is out of the coder ask, by owner decision (2026-12-06). Its coder
-ask runs a Claude Code session, Kitchen Sink's Claude Code mode refuses to run as root, and the hosts
+*Decided in build:* Testbed is out of the coder ask, by owner decision (2026-12-06). Its coder
+ask runs a Claude Code session, Testbed's Claude Code mode refuses to run as root, and the hosts
 the closure runs on are root. The coder ask counts in the other three apps (`asks.mts` → `cellsFor`).
 
 **Signal** (`asks.mts`), per ask, per run:
 
 - **date** a date the reply names is today by the run's own clock (read at ask and reply), and no other.
-- **multi-file** one request, and every planted value is in the reply. Kitchen Sink: every page
+- **multi-file** one request, and every planted value is in the reply. Testbed: every page
   the drawn question needs is the `url` of a successful call of its page-fetch tool in that turn (a
   search that names the page reads nothing), and the reply states each fact.
 - **coder** graded from the record outward: each recorded check the report names must have the
@@ -58,7 +58,7 @@ the closure runs on are root. The coder ask counts in the other three apps (`ask
   names the decision and not the option it replaced.
 
 An ask passes in an app on 3 of 3; on a pass it passes only in every app where it runs (D1). The
-fold counts on Teammates alone on the control and the cut run, and in both labs at the wrap.
+fold counts on Workstation alone on the control and the cut run, and in both labs at the wrap.
 
 **Anti-game:** nothing asserts on a layer's prompt text. The date is never seeded. A cited source
 must be one a lookup returned; a check the report names must be in the record; a page must have
@@ -67,12 +67,12 @@ driver answers what an app stops to ask the person (a tool approval: yes; a revi
 changes: accepted), as the person at the page would; a question a run asks is left waiting.
 
 **Switches:** on the control and the cut run, the scripts write `skills: activateTool: true` into
-the asked worker's `WORKER.md` for the run (Kitchen Sink: each specialist the desk routes to).
+the asked worker's `WORKER.md` for the run (Testbed: each specialist the desk routes to).
 At the wrap they set nothing. The fitting skill is a fixture
 (its marker is held out) and is planted on every pass. Everything planted is journaled and put
 back after the run, and by the next run if the machine killed this one (`closure.mts` →
 `planted`). The checks a coding run passes (the Claude Code-style lab's `CLAUDE_CODE_STYLE_CHECKS`,
-Shift Manager's project row, Teammates' `TEAMMATES_CHECKS`) are the app's or the project's data,
+Shift Manager's project row, Workstation's `WORKSTATION_CHECKS`) are the app's or the project's data,
 a fixture on every pass. The control's older Claude Code-style tree reads them off its project row instead.
 
 **Sweep** (`verdict/run.mts`): no app's `WORKER.md` carries date or "done" guidance of its own
@@ -83,7 +83,7 @@ own sign-in and model. With `GOAL_HAIKU=1`, every app's agents run on Haiku on A
 (`model.mts`): each app is served through `haiku.config.mts`, which loads the app's own config and
 answers every model it names, generators and evaluators, with `anthropic/claude-haiku-5-5`, keyed by
 `MY_ANTHROPIC_API_KEY`; the served process gets no gateway key, and Claude Code gets the same key and
-runs Haiku (the project's `.claude/settings.json`; Kitchen Sink's session model). Each sheet result is
+runs Haiku (the project's `.claude/settings.json`; Testbed's session model). Each sheet result is
 stamped with its models (`app` or the Haiku id) beside its commit, and the verdict refuses a pass whose
 sheets mix them.
 
@@ -115,9 +115,9 @@ session's record shows its earliest turns out of the window the server applies, 
 it reads that window off the record, never assumes one.
 
 **Needs:** `AI_GATEWAY_API_KEY` and a Claude Code sign-in; or, with `GOAL_HAIKU=1`,
-`MY_ANTHROPIC_API_KEY` alone (the Anthropic key, for the agents and Claude Code both). Kitchen Sink's
+`MY_ANTHROPIC_API_KEY` alone (the Anthropic key, for the agents and Claude Code both). Testbed's
 multi-file and knowledge asks need its specialist's search and fetch tools (FIX-2496); with the coder
-ask dropped there, Kitchen Sink no longer needs a non-root host.
+ask dropped there, Testbed no longer needs a non-root host.
 
 **Controls:** the control pass itself (`GOAL_PASS=control`): each ask must fail at least one run
 in at least one app where it runs.

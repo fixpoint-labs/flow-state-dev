@@ -47,6 +47,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
 import { signalProcessGroup } from "@flow-state-dev/workspace/internal";
 import type {
   CursorAgentLike,
@@ -77,7 +78,7 @@ const STDERR_TAIL_BYTES = 2_000;
 
 /** Options for {@link createChildProcessResolveCursorClient}. */
 export interface ChildRuntimeOptions {
-  /** The child's whole environment. Nothing else is inherited. */
+  /** The child's whole environment, less any key for direct model calls. Nothing else is inherited. */
   env: Record<string, string>;
   /** The module the child loads the SDK from. Default `@cursor/sdk`. A test seam. */
   sdkModule?: string;
@@ -112,7 +113,8 @@ class ChildRuntime {
     // Turbopack) fails the build on a script path it can't resolve statically.
     this.child = spawn(process.execPath, [CHILD_SCRIPT, options.sdkModule ?? "@cursor/sdk"], {
       // A copy, so nothing a caller adds to its object later reaches the child.
-      env: { ...options.env },
+      // Cursor runs on its own sign-in or key: no key for direct model calls gets past here.
+      env: withoutDirectApiKeys(options.env),
       stdio: ["ignore", "ignore", "pipe", "ipc"],
       serialization: "advanced",
       detached: OWN_GROUP,

@@ -58,6 +58,13 @@ describe("probeCodexAccount", () => {
     expect(options.timeout).toBe(10_000);
   });
 
+  // The check must see the account a run gets, and a run gets no key for direct model calls.
+  it("starts Codex without a key for direct model calls", async () => {
+    codexAnswers(null, "Logged in using ChatGPT\n");
+    await probeCodexAccount({ env: { PATH: "/usr/bin", OPENAI_API_KEY: "direct" } });
+    expect(execFile.mock.calls[0]![2].env).toEqual({ PATH: "/sdk/bin:/usr/bin" });
+  });
+
   it("counts a CODEX_API_KEY as an account without starting Codex, though no login is saved", async () => {
     codexAnswers(failure({ code: 1 }), "", "Not logged in\n");
     expect(await probeCodexAccount({ env: { CODEX_API_KEY: "sk-key" } })).toEqual({ status: "account", source: "api-key" });
