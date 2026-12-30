@@ -25,7 +25,7 @@ import { BUILT_IN_LISTS, type RailTab } from "./rail-tabs";
 import { useRailMove } from "./rail-move";
 import { drawsLine } from "./lines";
 import { WorkstationLogo } from "./WorkstationLogo";
-import { RAIL_BUTTON, RAIL_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
+import { RAIL_BUTTON, RAIL_ON, RAIL_PIN_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
 import { TeammateMenu } from "./TeammateMenu";
 
@@ -277,7 +277,7 @@ export function WorkersList({
                               onSelect(w.id);
                               if (overlay) onClose?.();
                             }}
-                            {...movablePin(w.id, cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_ON))}
+                            {...movablePin(w.id, cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_PIN_ON))}
                           >
                             <Avatar look={lookOf(w.id)} />
                             <RailDot waits={waitsOn(w.id)} asks={asks} />
