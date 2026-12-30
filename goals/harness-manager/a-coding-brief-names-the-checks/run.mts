@@ -1,13 +1,13 @@
 /**
- * Goal check: the prompt Testbed and Shift Manager hand a coding agent
+ * Goal check: the prompt Testbed and the DevTeam Lab hand a coding agent
  * names the check the app will run after it, by a command drawn fresh each
  * run. Model-free: each app's own wiring, with only the agent swapped for one
- * that records its prompt (`testbed.probe.mts`, `shift-manager.probe.mts`).
+ * that records its prompt (`testbed.probe.mts`, `devteam.probe.mts`).
  * One leg per app, on the goal DSL (`goals/lib/goal.mts`).
  *
  * Each probe runs inside the tree it grades, so `GOAL_COMMIT` grades another
  * commit's own code. The control, `merge-base`, grades the merge base, where
- * the brief names no check, and must fail `brief` in both apps.
+ * the brief names no check, and must fail `brief` in both.
  *
  * Run:  pnpm tsx goals/harness-manager/a-coding-brief-names-the-checks/run.mts
  *       GOAL_COMMIT=<sha> (another tree) · GOAL_LEGS=testbed (a subset)
@@ -23,7 +23,7 @@ import { goal, type LegContext } from "../../lib/goal.mts";
 import { placeProbe } from "./place-probe.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-type App = "testbed" | "shift-manager";
+type App = "testbed" | "devteam";
 
 /** This checkout, or a commit's own tree and install, kept across runs. */
 function treeFor(commit: string): { root: string; label: string } {
@@ -94,12 +94,12 @@ async function briefNamesCheck(app: App, { tree, over, fail, check, evidence }: 
 }
 
 await goal("harness-manager › a coding brief names the checks", { model: "n/a", issue: "FIX-2502" })
-  .control("merge-base", { mustFail: ["testbed:brief", "shift-manager:brief"] })
+  .control("merge-base", { mustFail: ["testbed:brief", "devteam:brief"] })
   .setup(({ control, evidence }) => {
     const tree = treeFor(control === "merge-base" ? MERGE_BASE : (process.env.GOAL_COMMIT ?? ""));
     evidence(tree.label);
     return { tree };
   })
   .leg("testbed", "Testbed's coding prompt names its check", (ctx) => briefNamesCheck("testbed", ctx))
-  .leg("shift-manager", "Shift Manager's coding prompt names its check", (ctx) => briefNamesCheck("shift-manager", ctx))
+  .leg("devteam", "the DevTeam Lab's coding prompt names its check", (ctx) => briefNamesCheck("devteam", ctx))
   .run();

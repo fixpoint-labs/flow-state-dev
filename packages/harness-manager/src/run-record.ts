@@ -48,6 +48,7 @@ import { z } from "zod";
 import { attemptOpen } from "@flow-state-dev/orchestration/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { commandCheckResultSchema } from "./command-check";
+import { landOnSchema, workInSchema } from "./work-destination";
 
 /** Accessor key and storage prefix for the run record. */
 export const RUNS = "runs" as const;
@@ -299,6 +300,9 @@ export const runRecordStateSchema = z.object({
   frozenPlan: z.boolean().nullable().default(null),
   frozenReview: z.boolean().nullable().default(null),
   frozenMode: z.string().nullable().default(null),
+  /** Where the run works and where its work goes (`FrozenRunSettings.workIn`, `landOn`), frozen with the rest: a follow-up stays where its chain is. */
+  frozenWorkIn: workInSchema.nullable().default(null),
+  frozenLandOn: landOnSchema.nullable().default(null),
   /**
    * Why the first claim refused the model the task carried (one its harness
    * doesn't list, or a list that failed), naming it: the run froze the
@@ -607,6 +611,8 @@ export async function openRunRecord(
             frozenPlan: opened.frozen.plan,
             frozenReview: opened.frozen.review,
             frozenMode: opened.frozen.mode,
+            frozenWorkIn: opened.frozen.workIn ?? null,
+            frozenLandOn: opened.frozen.landOn ?? null,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
             frozenModels: { ...opened.frozenModels, [identity.taskId]: { model: opened.frozen.model, refused: opened.frozen.modelRefused ?? null, incarnationId: identity.incarnationId ?? null } },
           }),
@@ -638,6 +644,10 @@ export const frozenRunSettingsSchema = z.object({
   mode: z.string(),
   /** Why the claim refused the task's own model, naming it, when it froze the harness's default instead. */
   modelRefused: z.string().nullable().optional(),
+  /** Where the run works. Absent or `null`: a worktree of its own. */
+  workIn: workInSchema.nullable().optional(),
+  /** Where a finished run's commits go. Absent or `null`: a review asks. */
+  landOn: landOnSchema.nullable().optional(),
 });
 
 /** What {@link frozenRunSettingsSchema} holds. */
@@ -680,6 +690,8 @@ export function frozenRunSettingsOf(
     plan: record.frozenPlan ?? null,
     review: record.frozenReview === true,
     mode: record.frozenMode,
+    workIn: record.frozenWorkIn ?? null,
+    landOn: record.frozenLandOn ?? null,
     modelRefused: kept === undefined ? (record.frozenModelRefusal ?? null) : kept.refused,
   };
 }

@@ -6,10 +6,10 @@
  * ended, once, and can file it again (FIX-1794). See goal.md.
  *
  * - Legs a, c and d (`scripted.mts`): a goal-local Lab (`lab/`) on the real
- *   engine and a SQLite store, served by Shift Manager's own command, two
+ *   engine and a SQLite store, served by `fsdev dev`, two
  *   people signed in over HTTP with their own verified bearers, scripted
  *   models.
- * - Leg e (`devteam.mts`): Shift Manager's DevTeam install, served by its own
+ * - Leg e (`devteam.mts`): The DevTeam install, served by its own
  *   command over a fresh store, its Shift Coordinator on the real model its
  *   `WORKER.md` names.
  *
@@ -29,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing, runGoal } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
-import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager } from "../../lib/shift-manager.mts";
+import { devteamDir, devteamShiftCoordinatorModel, serveLab } from "../../lib/lab-server.mts";
 import { SHIFT_COORDINATOR, legE, loadShipped, type LegE, type Person } from "./devteam.mts";
 import { loadScriptedClients, scriptedLegs } from "./scripted.mts";
 import { allTaskRows, items, requests, sessions, taskRows, textOf, toolOutput, type StoredItem, type StoredTask } from "./store.mts";
@@ -429,17 +429,13 @@ await runGoal(async () => {
 
   const results: Record<string, LegResult> = {};
   const evidence: string[] = [];
-
-  say(`building Shift Manager's pages`);
-  const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
   const serve = (label: string, config: string, labEnv: Record<string, string>) =>
-    startShiftManager({
+    serveLab({
       scratch: SCRATCH,
       label,
       config,
-      pages,
       env: { ...labEnv, ...env },
-      root: join(checkout.root, "packages", "shift-manager"),
+      root: checkout.root,
       tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
       timeoutMs: 180_000,
     });
@@ -470,7 +466,7 @@ await runGoal(async () => {
           results[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
         }
       }
-      evidence.push(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
+      evidence.push(`the goal-local Lab as ${o.people.alice.userId} and ${o.people.bob.userId}`);
     }
   }
 
@@ -480,7 +476,7 @@ await runGoal(async () => {
     if (!modelKeys.some((k) => (process.env[k] ?? "") !== "")) {
       results.e = { failures: [`blocked: no key here serves the Shift Coordinator's model, ${shiftCoordinatorModel}; none of ${modelKeys.join(", ")} is set`], notes: [] };
     } else {
-      const profile = join(checkout.root, "packages", "shift-manager", "teams", "devteam");
+      const profile = devteamDir(checkout.root);
       const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }>; LAB_ORG_ID?: string };
       const owner = host.LAB_USERS?.owner;
       if (owner === undefined || host.LAB_ORG_ID === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner or LAB_ORG_ID");

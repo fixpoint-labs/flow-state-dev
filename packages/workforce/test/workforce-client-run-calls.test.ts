@@ -64,6 +64,20 @@ describe("send", () => {
     expect((await sending).requestId).toBe(running!.id);
   });
 
+  it("opens a closed session again before it sends, so a send that fails leaves the session open", async () => {
+    const h = workerHost();
+    const alice = h.client("alice");
+    const { id } = await alice.startSession("researcher");
+    await alice.closeSession(id);
+    const mark = async () => Object.values((await h.stores.session.get(id))?.metadata ?? {});
+    expect(await mark()).toEqual([true]);
+    h.stores.request.set = async () => {
+      throw new Error("the store is down");
+    };
+    await expect(alice.send(id, "hello")).rejects.toThrow();
+    expect(await mark()).toEqual([false]);
+  });
+
   it("leaves the task out for a door that doesn't take one, so the strict door doesn't refuse the line", async () => {
     const h = workerHost();
     await h.stores.resourceState.set("org", ORG, `inventory/workers/researcher`, inventoryEntry("researcher", FIXTURE, false) as never, "any");

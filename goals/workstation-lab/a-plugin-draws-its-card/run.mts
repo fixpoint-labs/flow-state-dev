@@ -23,7 +23,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
+import { itemsOf, openTeammate, serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const TSX = join(REPO_ROOT, "node_modules/.bin/tsx");
@@ -104,8 +104,7 @@ await goal("workstation-lab › a plugin draws its card", { model: "openai/gpt-6
   .leg("a", "the plugin's fill draws the card in the conversation, Workstation's reply beside it", async ({ dir, lab, browser, check, evidence }) => {
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })).newPage();
     await page.goto(lab.origin);
-    // A sidebar row is named by the worker's name.
-    await page.locator('nav[aria-label="Workers"] button[data-worker="Stager"]').click({ timeout: 30_000 });
+    await openTeammate(page, "Stager");
     const card = page.locator("[data-stage-card]");
     const drawn = await card.first().waitFor({ timeout: 20_000 }).then(() => true, () => false);
     const text = drawn ? await card.first().innerText() : "";

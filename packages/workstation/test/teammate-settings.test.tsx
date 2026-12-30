@@ -42,7 +42,8 @@ describe("the model field", () => {
     render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openai/gpt-6-luna" }} onSave={vi.fn()} onCancel={() => {}} />);
     render(<HireForm choices={CHOICES} defaults={{ model: "openai/gpt-6-luna" }} onHire={vi.fn()} onCancel={() => {}} />);
     expect(screen.queryAllByLabelText(/coding harness/i)).toEqual([]);
-    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    // Each form's model, and the hire's list.
+    expect(screen.getAllByRole("combobox")).toHaveLength(3);
   });
 
   it("saves only the settings changed, so the ones the page can't see survive", async () => {
@@ -96,6 +97,20 @@ describe("the model field", () => {
     fireEvent.change(screen.getByLabelText("Model for the new teammate"), { target: { value: "anthropic/claude-opus-5-5" } });
     fireEvent.click(screen.getByRole("button", { name: "Hire" }));
     await waitFor(() => expect(onHire).toHaveBeenCalledWith({ id: "tester", description: "Writes tests", instructions: "", settings: { model: "anthropic/claude-opus-5-5" } }));
+  });
+
+  it("hires into the list picked, and says nothing of it when Sessions is left picked, as everywhere else a worker is made", async () => {
+    const onHire = vi.fn(async () => {});
+    render(<HireForm onHire={onHire} onCancel={() => {}} />);
+    const list = screen.getByLabelText("List for the new teammate") as HTMLSelectElement;
+    expect([list.selectedOptions[0]!.textContent, ...[...list.options].map((o) => o.textContent)]).toEqual(["Sessions", "Direct Reports", "Sessions"]);
+    fireEvent.change(screen.getByLabelText("Teammate name"), { target: { value: "Tester" } });
+    fireEvent.change(screen.getByLabelText("Teammate role"), { target: { value: "Writes tests" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hire" }));
+    await waitFor(() => expect(onHire).toHaveBeenLastCalledWith({ id: "tester", description: "Writes tests", instructions: "" }));
+    fireEvent.change(list, { target: { value: "ongoing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hire" }));
+    await waitFor(() => expect(onHire).toHaveBeenLastCalledWith({ id: "tester", description: "Writes tests", instructions: "", settings: { userSession: "ongoing" } }));
   });
 
   it("reads a model by its name alone, whatever its provider or route", () => {
