@@ -757,18 +757,18 @@ function ownQuestionsOf(questions: UserQuestions, deadline: number | undefined):
 }
 
 /**
- * An ask that ended with no answer: its question was withdrawn, or its task cancelled. It says the
+ * A stop that ended with no answer: its question was withdrawn, or its task cancelled. It says the
  * turn is over, since the model reads here only what this turn was asked, never what the user said
  * meanwhile, and would put the same question again as its reply.
  */
-const ASK_CANCELLED = {
+const QUESTION_CALLED_OFF = {
   ok: true as const,
   cancelled: true as const,
   note: "This was called off while you waited: the user doesn't need it any more and has been told. Do nothing more for it, don't ask again, and end your turn without writing a reply.",
 };
 
 /** Beside a question the user skipped: without it the model puts the same question again as its reply. */
-const ASK_SKIPPED_NOTE =
+const QUESTION_SKIPPED_NOTE =
   "The user skipped a question: they chose not to answer it. Don't ask it again, here or in your reply. Go on without the answer if you can; if you can't, say in one line what you left undone.";
 
 /** The answer to one question asked by a stop. */
@@ -789,7 +789,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   const words = (q: { prompt: string; title?: string }) => ({ prompt: q.prompt, ...(q.title !== undefined ? { title: q.title } : {}), ...wait });
   if (first.kind === "approval") {
     const answer = await ctx.suspendForUser({ kind: "approval", ...words(first) });
-    if (answer.cancelled) return ASK_CANCELLED;
+    if (answer.cancelled) return QUESTION_CALLED_OFF;
     const said = {
       ok: true as const,
       kind: "approval" as const,
@@ -806,7 +806,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   if (first.kind === "review") {
     try {
       const answer = await ctx.suspendForUser({ kind: "review", ...words(first), data: first.data });
-      if (answer.cancelled) return ASK_CANCELLED;
+      if (answer.cancelled) return QUESTION_CALLED_OFF;
       return { ok: true as const, kind: "review" as const, answered: true as const, answer: answer.answer };
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
@@ -818,7 +818,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   for (const ask of questions) {
     try {
       const answer = await ctx.suspendForUser({ kind: "input", optional: true, ...words(ask) });
-      if (answer.cancelled) return ASK_CANCELLED;
+      if (answer.cancelled) return QUESTION_CALLED_OFF;
       if ("skipped" in answer) {
         answers.push({ prompt: ask.prompt, answered: false as const, skipped: true as const });
         continue;
@@ -830,7 +830,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
     }
   }
   const skipped = answers.some((one) => "skipped" in one);
-  return { ok: true as const, kind: "question" as const, answers, ...(skipped ? { note: ASK_SKIPPED_NOTE } : {}) };
+  return { ok: true as const, kind: "question" as const, answers, ...(skipped ? { note: QUESTION_SKIPPED_NOTE } : {}) };
 }
 
 /**
