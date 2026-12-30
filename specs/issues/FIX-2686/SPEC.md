@@ -140,7 +140,7 @@ tool name to keep in step.
 4. **[D4](DECISIONS.md#d4) · A coding task you asked for still reports to a turn with every tool,** even after a trusted
    review. If wrong: a stranger's words that a reviewer pasted reach your lead.
 
-**Open: none.**
+**Open: [D4](DECISIONS.md#d4),** for the owner. The recommendation is written in as if chosen.
 
 Feature · `workforce`, one setting in `core`, one field in `engine` and the stores · medium · epic
 [FIX-3458](../../epics/FIX-3458/SPEC.md)

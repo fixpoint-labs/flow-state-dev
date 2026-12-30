@@ -176,4 +176,4 @@ A second reader saw only the goal. It added the second host, every route out, an
 - **Review, round 1** — the fence on other conversations now covers polls and filed tasks, D1 names
   every tool that stays on, an old message with no mark is limited, and the reviewed coding task became D4.
 
-**Open: none.**
+**Open: [D4](DECISIONS.md#d4),** for the owner. The recommendation is written in as if chosen.
