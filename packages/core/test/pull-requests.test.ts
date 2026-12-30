@@ -293,6 +293,14 @@ describe("pullRequestRefFromUrl", () => {
     expect(pullRequestRefFromUrl("https://github.com/acme/app/pull/new/feat")).toBeNull();
     expect(pullRequestRefFromUrl("https://github.com/acme/app/issues/3")).toBeNull();
   });
+
+  // Without its `www.`, `https://www./evil.example/…` is `https:///evil.example/…`, which a browser
+  // opens at evil.example: a card would link a site that `host` doesn't name.
+  it("is null for a broken host, so a link never opens a site that `host` doesn't name", () => {
+    for (const host of ["www.", "www.www.", ".", "git..example"]) {
+      expect(pullRequestRefFromUrl(`https://${host}/evil.example/repo/pull/7`)).toBeNull();
+    }
+  });
 });
 
 // FIX-2535 D2: a coding session follows its pull request from the write that records it.

@@ -1,6 +1,0 @@
-{
-  "spreads": [
-    { "coder": ["held"], "reviewer": ["asked"], "asker": ["ask"], "waiter": ["queued"] },
-    { "coder": ["asked", "queued"], "reviewer": ["held", "asked"], "spare": ["ask", "ask"], "waiter": ["held"], "asker": ["queued"] }
-  ]
-}

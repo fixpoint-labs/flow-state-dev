@@ -23,9 +23,9 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, serveWorkstationFolder, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, pickList, serveWorkstationFolder, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
-const MIXED: PagePatch[] = [{ file: "src/lib/first-run.ts", from: "context?.plugins ?? {}", to: "{} as Record<string, string>", why: "the sidebar doesn't know where a teammate came from" }];
+const MIXED: PagePatch[] = [{ file: "src/components/App.tsx", from: "teammateLists(teammates, context?.plugins)", to: "teammateLists(teammates)", why: "the sidebar doesn't know where a teammate came from" }];
 /** The pack-and-add driver another plugin goal already proves. */
 const DRIVER = repoPath("goals", "workstation-lab", "a-folder-worker-joins-the-team", "fixture", "driver.mts");
 
@@ -60,18 +60,19 @@ await goal("app-kit › a plugin's teammates are in one place", { model: "n/a", 
       page.locator('nav[aria-label="Workers"] [data-sidebar-section]').evaluateAll((sections) =>
         Object.fromEntries(sections.map((section) => [section.getAttribute("data-sidebar-section"), [...section.querySelectorAll<HTMLElement>("[data-worker]")].filter((row) => row.offsetParent !== null).map((row) => row.dataset.worker)])),
       ) as Promise<Record<string, string[]>>;
-    await page.locator('nav[aria-label="Workers"] button[data-worker="Surveyor"]').waitFor({ timeout: 60_000 });
+    await page.locator('nav[aria-label="Workers"] button[data-worker="Surveyor"]').waitFor({ state: "attached", timeout: 60_000 });
+    await pickList(page, "Sessions");
     await page.waitForTimeout(1_000);
     const before = await shown();
     if (process.env.GOAL_SHOTS !== undefined) await page.screenshot({ path: join(process.env.GOAL_SHOTS, "plugin-teammates.png") });
-    const heading = await page.locator("[data-plugin-teammates] h3").allTextContents();
-    const elsewhere = Object.entries(before).filter(([key]) => key !== "plugins").flatMap(([, names]) => names);
-    if (equal("grouped", [before.plugins, heading, elsewhere.includes("Gardener"), elsewhere.includes("Surveyor") || elsewhere.includes("Mapper")], [["Mapper", "Surveyor"], ["Field Crew"], true, false], "the teammates under From plugins, its headings, whether the user's own is elsewhere, and whether the plugin's are")) evidence("grouped: Mapper and Surveyor under Field Crew, Gardener outside it");
+    const heading = await page.locator("[data-sessions-sidebar] [data-plugin-teammates] h3").allTextContents();
+    const elsewhere = Object.entries(before).filter(([key]) => key !== "sessions/plugins").flatMap(([, names]) => names);
+    if (equal("grouped", [before["sessions/plugins"], heading, elsewhere.includes("Gardener"), elsewhere.includes("Surveyor") || elsewhere.includes("Mapper")], [["Mapper", "Surveyor"], ["Field Crew"], true, false], "the teammates under From plugins, its headings, whether the user's own is elsewhere, and whether the plugin's are")) evidence("grouped: Mapper and Surveyor under Field Crew, Gardener outside it");
 
     await page.getByRole("button", { name: "From plugins" }).click({ timeout: 3_000 }).catch(() => undefined);
     await page.reload();
     await page.locator('nav[aria-label="Workers"] button[data-worker="Gardener"]').waitFor({ timeout: 30_000 });
     await page.waitForTimeout(1_000);
-    if (equal("folded", await shown(), { ...before, plugins: [] }, "the names showing once the section is folded and the page reloaded")) evidence("folded: the plugin's two hidden after a reload, everyone else in place");
+    if (equal("folded", await shown(), { ...before, "sessions/plugins": [] }, "the names showing once the section is folded and the page reloaded")) evidence("folded: the plugin's two hidden after a reload, everyone else in place");
   })
   .run();

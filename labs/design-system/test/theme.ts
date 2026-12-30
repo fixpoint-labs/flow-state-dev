@@ -42,7 +42,7 @@ export function rule(css: string, selectors: string): Declarations {
 }
 
 /**
- * Every value in the stylesheet a copy of which would carry Shift Manager's look
+ * Every value in the stylesheet a copy of which would carry the app theme's look
  * into another package: colour literals (lowercased) and the quoted font
  * family names. Generic families (`ui-monospace`, `sans-serif`) are not ours
  * and not collected, and neither are the font imports' paths.
@@ -63,7 +63,7 @@ export function themeValues(css: string): string[] {
  * app people run, published as a command, that ships its own theme
  * (`src/lib/theme.css`). Shared with the goals that run the fence.
  */
-export const FENCE_EXEMPT: readonly string[] = ["devtool/", "workstation/"];
+const FENCE_EXEMPT: readonly string[] = ["devtool/", "workstation/"];
 
 /** `hits` from `findThemeValues` over `packages/`, less the exempt packages'. */
 export function fencedHits(hits: readonly string[]): string[] {

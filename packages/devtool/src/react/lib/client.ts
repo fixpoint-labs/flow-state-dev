@@ -27,8 +27,7 @@ export type DevToolConfig = {
 /**
  * A `fetch` that adds `Authorization: Bearer <token>` to every request, for a
  * client's `fetcher`. `undefined` when no token is set, so the client uses
- * the plain `fetch`. Shared with Shift Manager, which reads the Lab the same
- * way.
+ * the plain `fetch`.
  */
 export function withBearerToken(bearerToken: string | undefined): ClientFetch | undefined {
   if (bearerToken === undefined || bearerToken.length === 0) return undefined;

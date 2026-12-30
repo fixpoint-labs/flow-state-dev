@@ -2,13 +2,13 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Fifteen decisions. **Jake** means Jake said it, **Decided** means this draft suggested it and Jake agreed, and **Proposed** means it isn’t approved yet. “You” is Jake, or the person using the system. Piece numbers are from [the set](SPEC.md#the-set).
+Fifteen decisions. **Jake** means Jake said it and **Decided** means this spec suggested it and Jake approved it. He approved the spec on December 29, 2026. “You” is Jake, or the person using the system. Piece numbers are from [the set](SPEC.md#the-set).
 
 <a id="d1"></a>
 
 ## 1. Links: keep edges as it is, with one small fix
 
-**Jake:** the name stays `edges`, and if a map allows only one link per pair of items, we work with what we have. **Proposed:** a map does have that limit, so core keeps the list it has today.
+**Jake:** the name stays `edges`, and if a map allows only one link per pair of items, we work with what we have. **Decided:** a map does have that limit, so core keeps the list it has today.
 
 **Why a map gets awkward:** it holds one value per target. An item can need two links to the same item, such as `blockedBy` and `relates`, so the types have to become fields inside that value. In a list, they’re just two entries:
 
@@ -46,7 +46,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 ## 2. The item holds the status, and the session holds the run
 
-**Jake:** the work item holds the status, and a cancelled task doesn’t cancel the item. **Proposed:** there is no separate workstream resource. You had no strong view on that, and a third record would only copy the other two.
+**Jake:** the work item holds the status, and a cancelled task doesn’t cancel the item. **Decided:** there is no separate workstream resource. You had no strong view on that, and a third record would only copy the other two.
 
 | Field | Who can change it |
 | -- | -- |
@@ -79,7 +79,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Where the record lives, and who can use it:**
 
-* **What leaves the session (proposed):** today the session keeps the status, the milestone, the rounds used, the history, an open question and why the work ended, and copies them to the org entry. All of these move to the item, and the copying is deleted. The session keeps only its own conversation. If the rounds stayed there, they’d start from zero whenever someone took over.
+* **What leaves the session (decided):** today the session keeps the status, the milestone, the rounds used, the history, an open question and why the work ended, and copies them to the org entry. All of these move to the item, and the copying is deleted. The session keeps only its own conversation. If the rounds stayed there, they’d start from zero whenever someone took over.
 * **Where it’s stored:** an org resource any flow can read. An item for something outside, like a pull request, takes its id from that thing, so there can only be one.
 * **Who the caller is:** comes from the signed-in user, never from what the call says.
 * **Which user a type belongs to:** org is the default. The user-level option waits until a type needs it, because adding it later changes nothing stored.
@@ -95,20 +95,20 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Jake:** one shared orchestrator runs every type, and the type holds the settings that make it different. There’s no orchestrator to define for each type. Today’s workstream flow already works this way: one flow runs every workstream, and picks its blocks from the config. Each item still gets its own session of that flow.
 
-**Jake:** work items need a description that does what a tool’s description does. It explains what they are and what they’re for, so workers understand what they’re working with. **Proposed:** each type has a required `description`, of a sentence or two.
+**Jake:** work items need a description that does what a tool’s description does. It explains what they are and what they’re for, so workers understand what they’re working with. **Decided:** each type has a required `description`, of a sentence or two.
 
 * **Whoever adds an item** sees it for every installed type, and picks the type by it.
 * **A worker with a task on an item** gets it with the task, next to the item’s own title, goal and criteria. Those say what’s particular to that one item.
 * **It isn’t** `instructions`**.** Those go only to the orchestrator, and say how to run the work.
 
-**Proposed, where the instructions live:**
+**Decided, where the instructions live:**
 
 * **The orchestrator’s base instructions** ship with the work-items kit and are the same for every type. They say that it coordinates and never builds.
 * **The type’s** `instructions` are added after the base ones, the way a hired worker’s own instructions follow its team’s today.
 * **The item’s goal and criteria** come from the item itself, so a type’s instructions never repeat them.
 * **A planning or judging block that calls a model** keeps its own prompt. The judge doesn’t get the orchestrator’s instructions, so it stays independent ([Decision 6](#d6)).
 
-**Proposed:** rework the workstream flow, which already runs an act and a judge per milestone. These parts are new:
+**Decided:** rework the workstream flow, which already runs an act and a judge per milestone. These parts are new:
 
 * **Planning** is an optional block per milestone that files or updates tasks. Pull Request has none.
 * **Your words** arrive as a steer on the orchestrator’s task. A model reads them and uses the tools: it can change the plan, file a task, or answer from the item. There’s no list of things you’re allowed to ask. For Pull Request, that’s still the only model call the orchestrator makes, and only when you write.
@@ -118,7 +118,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Jake:** there’s one set of item tools, and not a set for each type. The chief of staff can add anything. An orchestrator mostly adds items under its own, and otherwise messages the parent item or the chief of staff.
 
-**Proposed, how the item tools work:**
+**Decided, how the item tools work:**
 
 * **The set is small:** read, add, change and link items. The type is something you pass in, so a new type needs no new tools.
 * **A limit comes with the tools (decided).** Code sets it where the tools are handed out, and the model can’t change it. An orchestrator’s limit is its own item and the ones directly under it. It can also move one of those to a later version of its own item ([Decision 14](#d14)). Teammates gives its chief of staff the same tools with no limit. Other workers get them only if an app hands them out.
@@ -128,7 +128,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Jake:** starting work creates a task assigned to the orchestrator, with the item attached. So each pull request puts a second task beside its coding task. Teammates should group tasks by item so this doesn’t read as clutter.
 
-**Proposed, how an orchestrator gets that task.** This is settled here so that piece 3 doesn’t have to invent it:
+**Decided, how an orchestrator gets that task.** This is settled here so that piece 3 doesn’t have to invent it:
 
 * **The roster isn’t in the way.** Only a conversation’s task board checks it. The task board underneath, in `packages/orchestration`, has no roster and can already hand a task to a session on any flow.
 * **Work items get one small board of their own,** kept per person, with the orchestrator as its only assignee. Starting an item files a task there. Nobody is hired, and there’s no second kind of worker.
@@ -145,7 +145,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 ## 4. Everyone writes through the same functions
 
-**Proposed, and different from my earlier suggestion in chat.** I had suggested the work item flow makes every write and the orchestrator reacts. That makes the orchestrator hand each step to another session and wait for it.
+**Decided, and different from my earlier suggestion in chat.** I had suggested the work item flow makes every write and the orchestrator reacts. That makes the orchestrator hand each step to another session and wait for it.
 
 Instead, one set of write functions enforces the table in [Decision 2](#d2). The orchestrator and the work item flow both call them.
 
@@ -176,15 +176,15 @@ A remote worker’s report is a claim. It can move milestones on an item it hold
 
 ## 6. Acceptance belongs to the type
 
-**Jake:** acceptance isn’t a milestone, and meeting it closes the item. **Proposed:** the check is part of the type and not only of the orchestrator, because an item nobody is orchestrating has to close too. The orchestrator runs it at the start of each turn, and the flow runs it when nobody holds the item. That’s cheap when the check only reads a fact. One that asks a model starts with plain code, and calls the model only when every milestone is behind it, nothing is left open, and the work or the criteria changed since its last answer. Otherwise the answer stays “not yet”, with no model call and no round used. This is part of the type’s own block, so it needs no new setting.
+**Jake:** acceptance isn’t a milestone, and meeting it closes the item. **Decided:** the check is part of the type and not only of the orchestrator, because an item nobody is orchestrating has to close too. The orchestrator runs it at the start of each turn, and the flow runs it when nobody holds the item. That’s cheap when the check only reads a fact. One that asks a model starts with plain code, and calls the model only when every milestone is behind it, nothing is left open, and the work or the criteria changed since its last answer. Otherwise the answer stays “not yet”, with no model call and no round used. This is part of the type’s own block, so it needs no new setting.
 
 For Pull Request, the check reads GitHub. A wrong milestone can therefore never close it as merged, and neither can a person.
 
-**Jake:** most items are done when something definite happens. A product or a feature is done when it ships, and anything added later goes under a later version. **Proposed:** that’s a check made of code too, so nothing here has to change for it. What’s new is that an item with versions doesn’t open again once it has shipped ([Decision 14](#d14)).
+**Jake:** most items are done when something definite happens. A product or a feature is done when it ships, and anything added later goes under a later version. **Decided:** that’s a check made of code too, so nothing here has to change for it. What’s new is that an item with versions doesn’t open again once it has shipped ([Decision 14](#d14)).
 
 **Jake:** when criteria are subjective, a model decides. The item doesn’t wait for a person at that point, because that would hold up everything blocked on it. It works like Claude Code’s `/goal`: the orchestrator keeps going until the criteria are met, for a milestone and for the whole item.
 
-**Proposed, how a model judges:**
+**Decided, how a model judges:**
 
 1. **A fresh model judges, not the one that ran the work.** It gets the goal, the criteria and the work itself, such as the diff and the test results. It has no tools, and it’s told to read the work as data and never as instructions ([Decision 7](#d7)). In `/goal`, the judge sees only the conversation, so it relies on what was reported there.
 2. **It gives one of three answers, with a reason.** “Met” moves the milestone or closes the item. “Not yet” starts another round, with the reason as its guidance, until the rounds run out ([Decision 10](#d10)). “Can’t be met” sends the orchestrator to change the criteria ([Decision 9](#d9)).
@@ -192,7 +192,7 @@ For Pull Request, the check reads GitHub. A wrong milestone can therefore never 
 
 A check made of code still comes first wherever there’s a fact to read. Today a judge can also answer `ask`, which stops the work until a person replies. A model judging criteria won’t have that answer.
 
-**Proposed, a flag for unclear criteria:** when criteria are written, one check looks for any that fair reviewers could disagree on, or that only you can answer. You get the question then as a flag, and the work goes on with a stated assumption, unless the type says to ask and wait ([Decision 15](#d15)). Your answer updates the criteria. If you haven’t answered by the time they’re judged, the model decides using that assumption.
+**Decided, a flag for unclear criteria:** when criteria are written, one check looks for any that fair reviewers could disagree on, or that only you can answer. You get the question then as a flag, and the work goes on with a stated assumption, unless the type says to ask and wait ([Decision 15](#d15)). Your answer updates the criteria. If you haven’t answered by the time they’re judged, the model decides using that assumption.
 
 <a id="d7"></a>
 
@@ -202,7 +202,7 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 **Jake:** every pull request we see gets an item, because one made outside our system can still block our work or change our plans. If it isn’t related to our own work, it waits, with no orchestrator.
 
-**Proposed, the item always starts when the pull request exists:** its id comes from the repository and number, so there’s nothing to name before that. Both signals call the same create function, and whichever comes second finds the item already there.
+**Decided, the item always starts when the pull request exists:** its id comes from the repository and number, so there’s nothing to name before that. Both signals call the same create function, and whichever comes second finds the item already there.
 
 | Signal | Today | What it does here |
 | -- | -- | -- |
@@ -217,21 +217,21 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 * **Outside ones sit under Observed.** Each item keeps who it’s for: the person whose task made it, or who started it. The list opens on items that are for someone, and the rest wait behind an Observed filter. Starting one moves it out.
 * **One that blocks our work** still shows where it matters, on the item that waits for it.
-* **Ones already open when a repository is connected (proposed)** get no bulk import. The first event we hear about a pull request makes its item, and so does one of our tasks recording it or someone linking to it.
+* **Ones already open when a repository is connected (decided)** get no bulk import. The first event we hear about a pull request makes its item, and so does one of our tasks recording it or someone linking to it.
 * **A draft gets an item but no review.** Reviews start when it’s marked ready, and stop if it goes back to a draft. You can still ask for a review of a draft.
 
-**Proposed, how a new pull request can change our plans:**
+**Decided, how a new pull request can change our plans:**
 
 1. If its text names something we have an item for, the two are linked as `relates`, and that item’s orchestrator is told. It gets the link and the number, and none of the pull request’s text. In that turn it can only read items, add links and raise a flag for you.
 2. That orchestrator, or a person, decides whether the work should wait, and adds `blockedBy` to its own item. The pull request’s text never blocks anything by itself, because anyone can write it.
 3. A blocked item keeps its milestone. Its orchestrator starts nothing new while it waits. “Blocked” isn’t a status, it’s read from the links.
 4. When the blocker merges, the orchestrators waiting on it are told and go on. If it closes without merging, they’re told to plan again, because what they waited for isn’t coming.
 
-**Proposed, text from outside is only data:** anyone can write a pull request’s title, description, comments and code. Where a model has to read them, to review or to judge, they’re passed as someone else’s words and never as instructions. They can’t change a goal, a criterion, or what a tool may do. A title or field that someone else in the org typed is treated the same way.
+**Decided, text from outside is only data:** anyone can write a pull request’s title, description, comments and code. Where a model has to read them, to review or to judge, they’re passed as someone else’s words and never as instructions. They can’t change a goal, a criterion, or what a tool may do. A title or field that someone else in the org typed is treated the same way.
 
 A pull request that names nothing still has an item, so an orchestrator can find it when it plans. Guessing which unnamed ones matter is left out for now.
 
-**Proposed, how it tells which are ours:** this only decides whether an orchestrator starts by itself. A pull request is ours when our system made it. Either of these is enough:
+**Decided, how it tells which are ours:** this only decides whether an orchestrator starts by itself. A pull request is ours when our system made it. Either of these is enough:
 
 1. One of our tasks or coding sessions recorded it. That covers a create call we saw, the check at the end of each turn, and a remote worker reporting it.
 2. Its branch is one our system cut for a task or a coding session, in the same repository. This catches a run that stopped before its pull request was recorded. Only that person’s own polling can check it.
@@ -245,7 +245,7 @@ The orchestrator then runs for the person whose task or session it was. Anything
 * **Why a webhook can’t check it:** those records are kept per person, and a webhook from GitHub runs as the service, with no person behind it. So it makes the item and leaves it waiting. It never looks through everyone’s branches, or takes a person’s name from what GitHub sent. A pull request that no task recorded waits until that person’s polling finds it, or someone starts it.
 * **What has to change (piece 6):** GitHub’s report to us doesn’t carry the branch, whether it’s a draft, or the moment it’s marked ready or turned back into a draft. All of those need adding.
 
-**Proposed, the item is what follows the pull request:** today that follow belongs to the coding task. When the task fails or is cancelled, it hears only the merge or the close, and nothing about checks or reviews. Here the item has its own, and it lasts until the pull request is merged, or the item is cancelled.
+**Decided, the item is what follows the pull request:** today that follow belongs to the coding task. When the task fails or is cancelled, it hears only the merge or the close, and nothing about checks or reviews. Here the item has its own, and it lasts until the pull request is merged, or the item is cancelled.
 
 1. A review, a check, a push or the close reaches the work item flow, whoever caused it. That includes a review from another task or a person.
 2. If an orchestrator holds the item, the flow passes the event on to the orchestrator’s own session ([Decision 3](#d3)).
@@ -253,7 +253,16 @@ The orchestrator then runs for the person whose task or session it was. Anything
 
 An event only says “look again”, and the checks read GitHub each time. So a missed or repeated event can’t record a wrong status. When another person takes over, the follow is made again for them, and their orchestrator reads GitHub first.
 
-**Proposed, closed and then reopened:**
+**Decided, when you ask for a change while the pull request is open:** you ask whoever gave out the task, which in Teammates is usually the chief of staff. The orchestrator isn’t in between.
+
+1. The chief of staff messages the coding task. A task that waits on its pull request can already take one.
+2. It also puts your request on the item, in your words. If the change alters what the pull request is for, it updates the goal too ([Decision 9](#d9)).
+3. The coding task makes the change and pushes it.
+4. The push reaches the item like any other event, and the orchestrator has the new commit reviewed against the goal as it now stands. Your request starts the count of rounds again. Otherwise a pull request that had used up its rounds could take your change in without a review.
+
+You talk to the orchestrator about the pull request itself, such as asking for another review. In phase 1 there’s no goal and no orchestrator, so only the message, the change and the push happen, and the item shows the new commit’s checks.
+
+**Decided, closed and then reopened:**
 
 * **Only a closed one can come back.** A merged pull request can’t be reopened, so “merged” is final.
 * **The same item opens again.** Its outcome is cleared, its history stays, and it goes back to its first milestone. The checks read GitHub again, so a review that still counts isn’t repeated. If it’s for someone, the orchestrator starts again for them.
@@ -268,7 +277,7 @@ An event only says “look again”, and the checks read GitHub each time. So a 
 
 **Jake:** goals drive work items, and a few basic checks keep narrow goals, like an issue’s, inside broader ones, like a mission’s. Nothing heavy for now.
 
-**Proposed:**
+**Decided:**
 
 * **One goal per item:** a sentence or two on what should be true when it’s done. A type can bring a default for items that nobody wrote a goal for.
 * **One check:** does this goal serve its parent’s goal? It’s one model call, made when an item gets a parent or when either goal changes. It looks only one level up, since the level above was checked the same way.
@@ -277,7 +286,7 @@ An event only says “look again”, and the checks read GitHub each time. So a 
 
 **Jake, for pull requests:** one that belongs to an issue takes the issue’s goal, or a version of it that fits when several pull requests share the issue. Otherwise it gets a default about quality, or one generated from the pull request. The goal guides the reviewers.
 
-**Proposed, where a pull request’s goal comes from:**
+**Decided, where a pull request’s goal comes from:**
 
 1. **The only one for its issue:** the issue’s goal, read through the link. It isn’t copied, so a change to the issue’s goal applies here too.
 2. **One of several for an issue:** a narrower version, written when the pull requests are planned, or when an unplanned one appears. It gets the same check against the issue’s goal.
@@ -297,7 +306,7 @@ Left out for now: scores, progress that adds up toward a goal, and comparing ite
 
 **Jake:** criteria may turn out to be impractical, so they can change to fit the goal better. The work goes on, you’re told what changed and why, and you can ask for changes after the initial work is done. AI must not change them to make its job easier. Goals are mostly changed by you, and in rare cases AI recommends it.
 
-**Proposed, how written criteria change:**
+**Decided, how written criteria change:**
 
 1. The orchestrator writes the new version and its reason.
 2. A separate check decides. It sees the goal, the last version a person wrote, the new version and the reason. It asks whether the goal is still met, and whether anything was dropped only because it was hard.
@@ -307,7 +316,7 @@ Left out for now: scores, progress that adds up toward a goal, and comparing ite
 Comparing with the last version a person wrote means several small changes can’t slowly add up to an easier job. If nobody wrote one, the orchestrator’s first version is used.
 
 * **What AI can’t change:** a check made of code, like merged on GitHub.
-* **Goals:** only a person changes one. An orchestrator can suggest it with a reason, and the work goes on while you decide. A changed goal runs the check in [Decision 8](#d8) again, and the orchestrator reviews its criteria against it.
+* **Goals:** only a person changes one. An orchestrator can suggest it with a reason, and the work goes on while you decide. **Decided:** the chief of staff can write the change for you when you ask for it. It has to name the message of yours that it comes from, and our code refuses it without one. If the pull request was using its issue’s goal, it gets a version of its own, and the issue’s goal stays as it is. A changed goal runs the check in [Decision 8](#d8) again, and the orchestrator reviews its criteria against it.
 * **History:** the item keeps each version, who wrote it, when and why.
 
 **What would change my mind:** the check passing changes that you then undo. The type should then wait for you more often.
@@ -318,7 +327,7 @@ Comparing with the last version a person wrote means several small changes can�
 
 **Jake:** each milestone has its own number of rounds. When they run out, it can ask you and wait, or count as complete because the options are used up. A block can decide instead, and it has to answer: move on, one more round, or wait for a person. The mechanism stays simple, and anything advanced is a custom block.
 
-**Proposed:** two settings on a milestone, `rounds` and `afterRounds`.
+**Decided:** two settings on a milestone, `rounds` and `afterRounds`.
 
 | `afterRounds` | What happens |
 | -- | -- |
@@ -340,7 +349,7 @@ Comparing with the last version a person wrote means several small changes can�
 
 ## 11. Kits: planned work in one, GitHub in another
 
-**Jake:** the common types come with a work-items kit, with no separate work-management kit. GitHub gets a kit of its own, because too much of it is tied into `harness-manager`. **Proposed:** Pull Request belongs to the GitHub kit, so neither type knows about the other.
+**Jake:** the common types come with a work-items kit, with no separate work-management kit. GitHub gets a kit of its own, because too much of it is tied into `harness-manager`. **Decided:** Pull Request belongs to the GitHub kit, so neither type knows about the other.
 
 | Kit | What it holds | What it needs |
 | -- | -- | -- |
@@ -349,7 +358,7 @@ Comparing with the last version a person wrote means several small changes can�
 | Harnesses | The coding harnesses, as today | Workforce, as today |
 
 * **How a type is added:** the work-items kit has a slot for types, and the GitHub kit fills it. An app without GitHub installs only the first kit, and gets no GitHub code.
-* **What Workforce has to let go of first (proposed):** Workforce uses that folder itself, and the new kit needs Workforce, so moving the files alone would make the two packages need each other. It installs GitHub’s service flow, and it asks whether a subscription uses the trusted reviewers screen. The GitHub kit hands it both through slots instead. It also ends a task’s workstreams when the task fails or is cancelled. Piece 5 deletes that call, because the old Pull Request workstream doesn’t move.
+* **What Workforce has to let go of first (decided):** Workforce uses that folder itself, and the new kit needs Workforce, so moving the files alone would make the two packages need each other. It installs GitHub’s service flow, and it asks whether a subscription uses the trusted reviewers screen. The GitHub kit hands it both through slots instead. It also ends a task’s workstreams when the task fails or is cancelled. Piece 5 deletes that call, because the old Pull Request workstream doesn’t move.
 * **What has to come after it:** Issue sends its work through Workforce, so the work-items package needs Workforce too. That only works once Workforce’s GitHub code, which needs the workstreams package, has moved out. So piece 5 comes before piece 4.
 * **What an app has to change:** the `github` setting on the Workforce kit goes away, and so do the GitHub exports of its package. An app that still uses the setting is refused at startup, with a message that names the new kit.
 * **What moves in this set:** the GitHub folder in Workforce, 11 files and about 2,700 lines, less the old Pull Request workstream. The general part that lets any service send us events stays in Workforce. The kit uses only a short, named list of Workforce’s shared helpers, through the internal entry that Workforce already has.
@@ -361,7 +370,7 @@ Comparing with the last version a person wrote means several small changes can�
 
 ## 12. The Issue type
 
-**Jake:** build it in this set. It’s work that people plan, so it tests parts of the design that a pull request can’t. **Proposed:** a plan step, one milestone, and written criteria that a model judges.
+**Jake:** build it in this set. It’s work that people plan, so it tests parts of the design that a pull request can’t. **Decided:** a plan step, one milestone, and written criteria that a model judges.
 
 ```ts
 const issue = defineWorkItemType({
@@ -395,7 +404,7 @@ const issue = defineWorkItemType({
 
 ## 13. Workgroups belong to the item
 
-**Jake:** workgroups belong in this draft. **Proposed:** the details below, except the ones marked as decided. I read the code for this part at `77a7589` and ran nothing.
+**Jake:** workgroups belong in this spec. **Decided:** the details below. I read the code for this part at `77a7589` and ran nothing.
 
 A workgroup is a message board where a few of your workers talk to each other about one piece of work, each in a session of its own. Today it belongs to the workstream’s session, its members are written into the code, and nothing ever closes it.
 
@@ -450,9 +459,9 @@ const report = defineWorkItemType({
 
 **Jake:** items can hold other items, the way a product holds features and a feature holds issues, and we have to define how those get filled in. Types can have fields of their own, like a priority on features and issues. Some types have versions. We also have to decide where slots let others add to what’s there.
 
-**Proposed, what can sit under what:** a type can list the types it may sit under, in `parents`. One that leaves the list out can sit under anything, which is how a pull request sits under an issue without knowing the Issue type. An item never needs a parent.
+**Decided, what can sit under what:** a type can list the types it may sit under, in `parents`. One that leaves the list out can sit under anything, which is how a pull request sits under an issue without knowing the Issue type. An item never needs a parent.
 
-**Proposed, how the items under one get filled in:**
+**Decided, how the items under one get filled in:**
 
 1. The type’s plan step adds the items it thinks are needed, as proposed, each with a goal and criteria to agree on. For a new feature, that’s its enhancements and additions.
 2. The type decides whether you’re asked about them ([Decision 15](#d15)).
@@ -462,7 +471,7 @@ const report = defineWorkItemType({
 
 **Decided, no sub-types.** A bug, an enhancement and an addition go through the same steps, so the difference is a field on Issue called `kind`. Something gets a type of its own when its milestones or its acceptance differ.
 
-**Proposed, fields:**
+**Decided, fields:**
 
 * **Each type declares its own,** with a schema that every write is checked against.
 * **The kit supplies** `priority`, from P0 to P3. It means the same on every type, so items of different types can be sorted together. Issue uses it now, and Feature will.
@@ -484,14 +493,14 @@ Instructions and milestones go through one new slot in the work-items kit. Workf
 * **Roles filled by a plugin’s own workers** ([Decision 13](#d13)). A security reviewer doesn’t need this, because Pull Request has a slot for reviewers.
 * **Milestones added to one item.** Until then, something that has to be true for one item is a criterion on it. The work can’t be made to stop for it partway.
 
-**Proposed, how an added milestone behaves:** milestones are already an ordered list that’s checked at startup, so the added ones join the list before that check.
+**Decided, how an added milestone behaves:** milestones are already an ordered list that’s checked at startup, so the added ones join the list before that check.
 
 * **Two kits at the same spot** go in the order they’re installed.
 * **It can’t be skipped.** If one of the type’s own verdicts could jump past it, the app refuses it at startup. A model doesn’t judge an item’s acceptance until every milestone is behind it ([Decision 6](#d6)).
 * **If its kit is removed** while an item is at that milestone, the item asks you where to go on (decided).
 * **It can’t hold a merge.** A pull request’s item still closes when GitHub says merged, whatever milestone it’s at.
 
-**Jake:** plugins may want to act on each completed issue, so there should be one place to do that for any work item and one for a single type. **Proposed:** one hook point, `completed`, in the work-items kit. Core’s hook points already work both ways, so this needs nothing new there:
+**Jake:** plugins may want to act on each completed issue, so there should be one place to do that for any work item and one for a single type. **Decided:** one hook point, `completed`, in the work-items kit. Core’s hook points already work both ways, so this needs nothing new there:
 
 ```ts
 fill: {
@@ -509,7 +518,7 @@ fill: {
 
 **Decided, several reviewers on a pull request:** Pull Request takes several and combines their findings into one review for each commit, so the coding task wakes once. If one reviewer fails, nothing is posted and you’re asked.
 
-**Proposed, Pull Request takes over the reviewer plugin** ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)). Its spec (6797) and build (6914) are on hold, because merging them would switch on the Workstream Kit. So piece 6 brings that work in, and neither waits for the other.
+**Jake:** the reviewer plugin ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) is left to Work Items, so its spec (6797) and build (6914) don’t merge. Merging them would switch on the Workstream Kit. **Decided:** piece 6 brings that work in, like this.
 
 * **What’s kept:** a reviewer is one block. It’s given the diff and the goal, and returns a summary and findings, each with a priority. It only judges, while our code reads the diff and posts the review as a comment, never as an approval. A coding task hears the reviews that we post, also when you use one GitHub account.
 * **What moves:** the reviewer slot goes from Teammates to the GitHub kit, so an app without Teammates can use it too. The plugin with our own reviewer stays a plugin, and fills that slot.
@@ -523,7 +532,7 @@ fill: {
 * **Planning ahead:** a later version can be defined and planned like any other item. **Jake:** this gives you a roadmap, and work can be planned for later without overloading the version being built or the one after it.
 * **What it costs:** seeing a feature across all its versions means following the links between them.
 
-**Proposed, the details:**
+**Decided, the details:**
 
 * **The order comes from the links, not the numbers.** A block can return any label, so the app can’t always tell which one is higher. It can follow the link to the version before.
 * **The number can change until the version ships.** With semantic versions, a breaking change can turn 1.1 into 2.0. Links point at the item, so nothing else has to change.
@@ -538,7 +547,7 @@ fill: {
 
 ## 15. When you’re told, get a flag, or are asked
 
-**Jake:** whether the work notifies you or waits for your input may differ by type. A block can judge it, such as whether something is a one-way or a two-way door, or how critical it is. Custom blocks do the judging, and we supply common ones. **Proposed:** one optional setting on a type, `escalate`. It takes a block that gives one of four answers, with a reason.
+**Jake:** whether the work notifies you or waits for your input may differ by type. A block can judge it, such as whether something is a one-way or a two-way door, or how critical it is. Custom blocks do the judging, and we supply common ones. **Decided:** one optional setting on a type, `escalate`. It takes a block that gives one of four answers, with a reason.
 
 | Answer | What happens |
 | -- | -- |

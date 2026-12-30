@@ -2,11 +2,12 @@
  * The `workstation` kit's `config` (`kit.mts`): Workstation's settings, `.flow-state/settings.json` →
  * `workstation`. The fields that run a command on this machine, choose who runs it, or hand
  * a run the server's keys (`user`, `coding`, `setup`, `checks`, `pass`,
- * `claudeUserSettings`, `codexSandbox`) are `trustedOnly`:
+ * `claudeUserSettings`, `codexSandbox`, `codingWorkIn`, `codingLandOn`) are `trustedOnly`:
  * a folder nobody trusted can't set them.
  */
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
+import { workDestinationSchema } from "@flow-state-dev/harness-manager/kit";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { MODEL_ID, MODEL_ID_PROBLEM, MODEL_NAME, ROUTES } from "./work-models.ts";
@@ -49,7 +50,7 @@ export const configSchema = z
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models to start from, in place of the ones Workstation ships, each as `maker/model`. An account in front (`openrouter:…`) is dropped: `routeOrder` and `routeFirst` choose it. Unset: the shipped ones, which each release updates."),
-    modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a helper call, a plugin or as a backup. The team's own `model` is always on. Settings writes it."),
+    modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a plugin or as a backup; a type of work set to it, helper calls included, runs on `model`. The team's own `model` is always on. Settings writes it."),
     modelsAdded: z.array(modelName).optional().describe("Models offered and allowed beside that list, each as `maker/model`. A model on neither is refused. Settings writes it."),
     routeOrder: z
       .array(z.enum(ROUTES))
@@ -77,8 +78,11 @@ export const configSchema = z
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),
     claudeUserSettings: trustedOnly(z.boolean()).optional().describe("Whether Claude Code coding runs also load the operator's own Claude Code settings (`~/.claude`: their CLAUDE.md, skills, agents, plugins, MCP servers), as `claude` does in a terminal. Their hooks stay off. Default off."),
     codexSandbox: trustedOnly(z.boolean()).optional().describe("Whether Codex coding runs are sandboxed: they can read everything but write only their checkout, its git directories and temp folders. The network stays open. Default off: they reach what the server's user can, as Claude Code runs do."),
+    codingWorkIn: trustedOnly(workDestinationSchema.shape.workIn).optional().describe("Where a coding task works when it doesn't say: `worktree`, a checkout and branch of its own, or `current-branch`, this folder's own checkout on the branch you have checked out, one task at a time and never over uncommitted changes. Default `worktree`."),
+    codingLandOn: trustedOnly(workDestinationSchema.shape.landOn).optional().describe("Where a worktree task's commits go when it doesn't say: `pull-request`, opened when it finishes, or `local-branch`, which stays on this machine. Default `pull-request`."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
+    devtool: z.boolean().optional().describe("Whether the DevTool has a tab: every session, request, trace and resource of this server, and the actions it takes. Its Resources and Suspensions views, which read past what a page may see, open only where nobody but this machine reaches the server. Default off; a change applies on the next restart."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Workstation by writing plugins you apply. Default on; a change applies on the next restart."),
   })
   .strict();

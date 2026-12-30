@@ -63,6 +63,8 @@ function hover(el){el.onmouseenter=function(){el.style.opacity="1"};el.onmousele
 function ring(el){el.onfocus=function(){var v=true;try{v=el.matches(":focus-visible")}catch(e){}if(v){el.style.outline="2px solid #fbbf24";el.style.outlineOffset="2px"}};el.onblur=function(){el.style.outline=""}}
 function add(){
 if(document.getElementById("fsd-super-devtool"))return;
+// A page framed in another, as Workstation frames its DevTool: the outer page has the buttons, and a link here would open inside the frame.
+var w=document.defaultView;if(w&&w!==w.top)return;
 var a=document.createElement("a");
 a.id="fsd-super-devtool";a.href=c.href;a.target="_blank";a.rel="noopener";a.title=c.label;a.setAttribute("aria-label",c.label);
 a.style.cssText=ROUND+"bottom:16px";hover(a);ring(a);

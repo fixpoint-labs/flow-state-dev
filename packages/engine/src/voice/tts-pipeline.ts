@@ -12,7 +12,7 @@
 import type { OutputAudioContent } from "@flow-state-dev/core/items";
 import type { SpeakChunk, TTSConfig, VoiceProvider } from "@flow-state-dev/core/types";
 import { canSpeakStream, VoiceError } from "@flow-state-dev/core/types";
-import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
+import { withDeadline, errorText } from "@flow-state-dev/core/helpers";
 import type { ResponseEmitter } from "../streaming/response-emitter";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { createSentenceBuffer, type SentenceBuffer } from "./sentence-buffer";
@@ -23,7 +23,7 @@ const MAX_CONCURRENCY = 3;
  * First-chunk / whole-call synthesis timeout in milliseconds. For streaming
  * this bounds time-to-first-chunk only; once audio is flowing there is no
  * per-chunk timer (request-level abort is the escape hatch). For batch it
- * bounds the whole `speak()` call.
+ * bounds the whole `speak()` call, and aborts it.
  */
 const SYNTHESIS_TIMEOUT_MS = 15_000;
 
@@ -235,23 +235,20 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       await acquireSlot();
       try {
         if (cancelled) throw new PipelineCancelledError();
-        // Compose the request signal with the pipeline's own cancel signal so
-        // `pipeline.cancel()` from runAction's error path actually aborts an
-        // in-flight `speak()` instead of waiting up to SYNTHESIS_TIMEOUT_MS.
-        const speakSignal =
-          options.signal !== undefined
-            ? AbortSignal.any([options.signal, cancelController.signal])
-            : cancelController.signal;
-        return await withTimeout(
-          options.provider.speak!({
-            text,
-            voice: options.config.voice,
-            speed: options.config.speed,
-            model: options.config.model,
-            signal: speakSignal
-          }),
-          SYNTHESIS_TIMEOUT_MS,
-          "tts batch synthesis"
+        // A stop reaches `speak()` through its signal, and its own rejection says
+        // what happened, so `withDeadline` is given only the limit.
+        const stops = [cancelController.signal];
+        if (options.signal !== undefined) stops.push(options.signal);
+        return await withDeadline(
+          (deadline) =>
+            options.provider.speak!({
+              text,
+              voice: options.config.voice,
+              speed: options.config.speed,
+              model: options.config.model,
+              signal: AbortSignal.any([...stops, deadline!])
+            }),
+          { timeoutMs: SYNTHESIS_TIMEOUT_MS, label: "tts batch synthesis" }
         );
       } finally {
         releaseSlot();

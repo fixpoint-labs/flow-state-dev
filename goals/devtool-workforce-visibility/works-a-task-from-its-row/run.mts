@@ -36,9 +36,9 @@ import { taskToolSuffix, SERVER_ONLY_TASK_FIELDS } from "@flow-state-dev/orchest
 import { REPO_ROOT, loadFixture } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
+import { readLabTree, routesFor } from "../../lib/multi-worker-collab/host.mts";
 import { Scenario, serveLab, type BoardRow } from "../../multi-worker-collab/run-scenario.mts";
-import { WORKER_FLOW } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/workforce/flows/workers/worker.mts";
+import { WORKER_FLOW } from "../../lib/multi-worker-collab/workforce/flows/workers/worker.mts";
 
 type Fixture = {
   piece: { goal: string; desk: string; asks: string };

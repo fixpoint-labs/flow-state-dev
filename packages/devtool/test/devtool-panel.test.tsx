@@ -11,9 +11,10 @@
  * same action on two different code paths, the top-level button was removed
  * outright; this test locks that decision in.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import React from "react";
+import { renderToString } from "react-dom/server";
 
 const requestsState = {
   requests: [] as Array<Record<string, unknown>>,
@@ -245,5 +246,21 @@ describe("DevToolPanel — the rail leaves a block's detail to the Trace tab", (
     const copies = screen.getAllByTitle("Copy block detail");
     expect(copies).toHaveLength(1);
     expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toContainElement(copies[0]);
+  });
+});
+
+describe("DevToolPanel — the detail column in a narrow page", () => {
+  const width = window.innerWidth;
+  afterEach(() => { window.innerWidth = width; });
+
+  it("opens narrower to leave the stream its width, from the same first render a server makes", async () => {
+    window.innerWidth = 1200;
+    // A width read in the first render would differ from the server's, and React keeps the server's style on a mismatch.
+    expect(renderToString(<DevToolPanel userId="u1" />)).toContain("width:500px");
+    const { container } = render(<DevToolPanel userId="u1" />);
+    await act(async () => {});
+    const widths = [...container.querySelectorAll<HTMLElement>("[style]")].map((el) => el.style.width);
+    expect(widths).toContain("340px");
+    expect(widths).not.toContain("500px");
   });
 });

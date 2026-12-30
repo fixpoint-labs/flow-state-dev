@@ -1,0 +1,9 @@
+{
+  "name": "dock-crew",
+  "version": "1.0.0",
+  "description": "Teammates for a dock, and a sidebar of its tides.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {}
+}

@@ -1,8 +1,7 @@
 # workstation-lab › it tells a stopped task from a working one
 
-**Issue:** FIX-2394 (epic FIX-2369), the Workstation lab. The same check runs on the Claude
-Code-style lab (`goals/claude-code-style-lab/tells-a-stopped-task-from-a-working-one`), from one
-module, `goals/lib/task-signals.mts`.
+**Issue:** FIX-2394 (epic FIX-2369), the Workstation lab. The legs and
+grading are in `goals/lib/task-signals.mts`.
 
 **Outcome:** In the Workstation lab, a person tells a task that is working from one whose run has
 stopped, and sees how long each running task has worked on this attempt, from the teammate's

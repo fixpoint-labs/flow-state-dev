@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ITEM_ONLY: PagePatch[] = [{ file: "src/components/fill-links.tsx", from: "<RendererPropsProvider value={value as unknown as Readonly<Record<string, unknown>>}>", to: "<RendererPropsProvider value={{}}>", why: "a card is handed its item and nothing else" }];
 
@@ -49,7 +49,7 @@ await goal("app-kit › a card opens its page", { model: "n/a", issue: "FIX-3413
   })
   .leg("a", "a card leads to the record it shows, and Back to the conversation", async ({ page, equal, evidence }) => {
     const cards = page.locator("[data-quote-card]");
-    await page.locator('nav[aria-label="Workers"] button[data-worker="Quoter"]').click({ timeout: 60_000 });
+    await openTeammate(page, "Quoter");
     for (const id of ["Q17", "Q42"]) {
       await page.locator("textarea").first().fill(`Show me [quote ${id}]`);
       await page.keyboard.press("Enter");

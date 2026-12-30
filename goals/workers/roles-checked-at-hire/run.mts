@@ -9,7 +9,7 @@
  *   b  a flow `workerFlow` builds from a `respond` door and its entry points
  *      hires as both roles on a real engine; a task it files
  *      starts through `dispatch`, and its ending arrives on `onTaskSettled`
- *   c  the repo's worker flows (agent, coordinator, Shift Manager's devteam)
+ *   c  the repo's worker flows (agent, coordinator, the DevTeam Lab's)
  *      hire; each has `respond` and no `run`, and each manager `dispatch` and
  *      no `runTaskBoard`, read off the registered copies
  *
@@ -44,9 +44,9 @@ import {
   workforceTree,
   type ModulePatch
 } from "../../lib/index.mts";
-import { openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";
+import { openLab } from "../../lib/devteam/host.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { goal } from "../../lib/goal.mts";
 
@@ -275,7 +275,7 @@ await goal("workers › roles checked at hire", { model: "n/a" })
         for (const flowName of Object.keys(resolved)) {
           const copy = runtime.registry.get(flowName) as FlowInstance | undefined;
           if (copy === undefined) {
-            fail("registered", `Shift Manager's "${flowName}" is not registered`);
+            fail("registered", `the DevTeam Lab's "${flowName}" is not registered`);
             continue;
           }
           const roles: readonly string[] = resolved[flowName]!.roles ?? [];
@@ -285,7 +285,7 @@ await goal("workers › roles checked at hire", { model: "n/a" })
         await lab.dispose();
       }
     } catch (error) {
-      fail("hired", `Shift Manager's devteam host did not open: ${errorText(error)}`);
+      fail("hired", `the DevTeam Lab's host did not open: ${errorText(error)}`);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -4,9 +4,10 @@ import { useState } from "react";
 
 /**
  * A task's action row, drawn in the opened task: **Cancel**, **Steer** and
- * **Release** while it is open, **Retry** and **Re-run on ‹harness›** once it
- * failed or was cancelled. Which buttons show follows the row's board
- * `status` (and `held`, for Release), and only that: the row never pre-checks what the board would
+ * **Release** while it is open, **Try again** on an open one you say is
+ * `stuck`, **Retry** and **Re-run on ‹harness›** once it failed or was
+ * cancelled. Which buttons show follows the row's board `status` (with `held`
+ * and `stuck`), and only that: the row never pre-checks what the board would
  * refuse. Each press holds the row busy, then shows its outcome in place, or
  * the board's own words when it refused.
  *
@@ -31,7 +32,7 @@ export interface TaskActionCalls {
   steer(id: string, message: string): Promise<string | undefined>;
   /** Release a held task: its release hold comes off and it is queued. */
   release(id: string): Promise<void>;
-  /** Run a failed or cancelled task again as the same task. */
+  /** Run a failed, cancelled or stuck task again as the same task. */
   retry(id: string): Promise<void>;
 }
 
@@ -64,7 +65,8 @@ const BUTTON =
  * The row. `steer` draws the one-line Steer box; leave it off where the view
  * already has a composer that reaches the run. `cancel={false}` leaves Cancel
  * off, for a view that offers it elsewhere, such as a header menu; with
- * nothing left to draw, it draws nothing. `rerun` adds a "Re-run on"
+ * nothing left to draw, it draws nothing. `stuck` says no run works on an open
+ * task and it waits on nobody, which draws Try again. `rerun` adds a "Re-run on"
  * button per option to a failed or cancelled task. `onSettled` runs after
  * every press ends, either way, so the app can read the row again and the
  * buttons follow its new status.
@@ -73,6 +75,7 @@ export function TaskActions({
   id,
   status,
   held = false,
+  stuck = false,
   actions,
   steer = false,
   cancel = true,
@@ -85,6 +88,8 @@ export function TaskActions({
   status: string;
   /** The row waits on its release (a `release` hold): draws Release. */
   held?: boolean;
+  /** The row is open, but its run stopped and nothing else will move it: draws Try again. */
+  stuck?: boolean;
   actions: TaskActionCalls;
   steer?: boolean;
   cancel?: boolean;
@@ -104,8 +109,9 @@ export function TaskActions({
   // Each part the row draws below; with none of them, it draws nothing.
   const drawsCancel = open && cancel;
   const drawsRelease = status === "waiting" && held;
+  const drawsRetry = ended || (open && stuck);
   const drawsSteer = open && steer;
-  if (!drawsCancel && !drawsRelease && !ended && !drawsSteer && shown === null) return null;
+  if (!drawsCancel && !drawsRelease && !drawsRetry && !drawsSteer && shown === null) return null;
 
   const press = async (which: Press, call: () => Promise<string>) => {
     if (busy !== null) return;
@@ -188,7 +194,7 @@ export function TaskActions({
           {busy === "release" ? "Releasing…" : "Release"}
         </button>
       ) : null}
-      {ended ? (
+      {drawsRetry ? (
         <>
           <button
             type="button"
@@ -203,9 +209,9 @@ export function TaskActions({
               })
             }
           >
-            {busy === "retry" ? "Retrying…" : "Retry"}
+            {busy === "retry" ? "Retrying…" : ended ? "Retry" : "Try again"}
           </button>
-          {rerun.map((option, i) => (
+          {(ended ? rerun : []).map((option, i) => (
             <button
               key={`${i}:${option.label}`}
               type="button"

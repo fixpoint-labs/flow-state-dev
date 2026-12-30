@@ -2,7 +2,7 @@
   "name": "@flow-state-dev/super-app",
   "version": "0.0.0",
   "private": true,
-  "description": "Hosts Testbed, Shift Manager, Workstation and Claude Code Style behind one port, one sub-route each.",
+  "description": "Hosts Testbed and Workstation behind one port, one sub-route each.",
   "type": "module",
   "engines": {
     "node": ">=24"

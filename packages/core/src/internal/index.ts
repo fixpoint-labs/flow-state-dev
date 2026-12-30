@@ -301,3 +301,9 @@ export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/contex
  */
 export { describeModelStall, modelStallOf } from "../errors/model-stall";
 export type { ModelStall, ModelStallLimit } from "../errors/model-stall";
+/**
+ * A cut-off answer (a streamed call that finished `interrupted`): the AI SDK
+ * adapter raises it, and the engine's provider-error classifier gives the turn
+ * `provider_unavailable_error` through it.
+ */
+export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
