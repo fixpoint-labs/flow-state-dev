@@ -29,7 +29,7 @@
  * ```
  */
 
-import { defineMixin, handler } from "@flow-state-dev/core";
+import { defineMixin, handler, type utility } from "@flow-state-dev/core";
 import type { ProjectedEntryExtra } from "@flow-state-dev/workspace";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import type { SandboxProvider } from "./types";
@@ -75,6 +75,13 @@ export interface CreateBashMixinOptions {
    * refuses every call with the reason. Default: unset.
    */
   access?: HarnessAccess;
+
+  /**
+   * Checks what a command printed for attempts to misuse the model that reads
+   * it (`utility.outsideTextCheck`), when the command runs `gh`, `curl` or
+   * `wget`: a guess, which a script or a saved file gets past. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +192,7 @@ export function createBashMixin(options: CreateBashMixinOptions = {}) {
     provider = { type: "just-bash" },
     destination,
     access,
+    outsideText,
     createState = (relativePath) => ({
       title: path.basename(relativePath),
     }),
@@ -197,6 +205,7 @@ export function createBashMixin(options: CreateBashMixinOptions = {}) {
     destination,
     createState,
     ...(access === undefined ? {} : { access }),
+    outsideText,
   });
 
   const resolvedDestination = destination ?? defaultDestinationFor(provider);

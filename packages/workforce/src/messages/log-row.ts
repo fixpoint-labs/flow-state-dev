@@ -11,6 +11,7 @@
  * Written by the server only, from the sending turn's own session: the sender,
  * the hop count and the sessions are never tool input.
  */
+import type { utility } from "@flow-state-dev/core";
 import { z } from "zod";
 
 /** Where the rows live, one per message, at user scope. **Pinned**: persisted, and read by an app's messages view. */
@@ -22,6 +23,16 @@ export const WORKER_MESSAGES_RESOURCE = "workforceMessages";
 // BP-042.
 /** The longest text a message may carry. A longer one is refused, not cut. */
 export const MAX_MESSAGE_CHARS = 8_000;
+
+/** Core's `OutsideTextNotice`, spelled here because a browser loads this module and must not load core's blocks. */
+const outsideTextNoticeSchema = z.object({
+  verdict: z.enum(["clear", "flagged", "unchecked"]),
+  score: z.number().optional(),
+  reason: z.enum(["too-long", "refused"]).optional(),
+  error: z.string().optional(),
+  source: z.string(),
+  author: z.string().optional()
+}) satisfies z.ZodType<utility.OutsideTextNotice>;
 
 /** Where a message is delivered: a session on a worker flow, and the state it starts with when it isn't there yet. */
 const messageAddressSchema = z
@@ -75,6 +86,12 @@ export const workerMessageResourceStateSchema = z.object({
    */
   closes: z.object({ event: z.string().min(1), key: z.string().min(1), outcome: z.string().min(1).max(40).optional() }).strict().optional(),
   text: z.string(),
+  // FIX-3452.
+  /**
+   * What the check found in a service's delivery of an outside text, and whose text it is. Written by the
+   * delivery, never from model input or the event. Absent on every other message, and when nothing is checked.
+   */
+  outsideText: outsideTextNoticeSchema.optional(),
   // FIX-3318 D2.
   /**
    * The message board the message is on: a pair's (`pair:<a>:<b>`), or the

@@ -20,7 +20,7 @@
  * - the state reaches the model as the value it is: the SDK reads an array
  *   state as decision parts, so an array goes over as one json part.
  */
-import { experimental_decide, type Experimental_DecisionModel } from "ai";
+import { experimental_decide, Experimental_DecisionRefusalError, type Experimental_DecisionModel } from "ai";
 import type { ModelIdentity } from "@flow-state-dev/contracts";
 import type { ModelAccount } from "../types/model";
 import type {
@@ -176,4 +176,14 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
   if (gateway !== undefined) identity.gateway = gateway;
 
   return { answers, usage, identity, account: evaluationModelAccount(options.model) };
+}
+
+/**
+ * Whether an evaluation failed because the model, or its provider's filter,
+ * refused what the state says, rather than because it could not be reached.
+ */
+export function isEvaluationRefusal(error: unknown): boolean {
+  if (Experimental_DecisionRefusalError.isInstance(error)) return true;
+  const { statusCode, message, responseBody } = (error ?? {}) as { statusCode?: unknown; message?: unknown; responseBody?: unknown };
+  return statusCode === 400 && /content[ _-]?(?:filter|policy|management)|invalid_prompt|safety system/i.test(`${String(message)} ${String(responseBody ?? "")}`);
 }
