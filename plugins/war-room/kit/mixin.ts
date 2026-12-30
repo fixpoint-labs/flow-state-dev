@@ -11,7 +11,7 @@ import { change, type Planned, readPastedText, readRooms, resources } from "./st
 const answer = z.object({ said: z.string() });
 const NAMES: Readonly<Record<string, string>> = { tracer: "Tracer", digger: "Digger", lookout: "Lookout" };
 
-/** The theory a turn is about. Teammates' server wrote all of it on the conversation; none of it is the model's to say. */
+/** The theory a turn is about. Workstation's server wrote all of it on the conversation; none of it is the model's to say. */
 export type Post = { readonly theory: string; readonly text: string; readonly by: string; readonly desk: string };
 export function postOf(ctx: BlockContext): Post | undefined {
   const { workerId, taskId, taskTitle, filingSessionId } = (ctx.session?.state ?? {}) as Record<string, unknown>;

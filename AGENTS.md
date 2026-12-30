@@ -33,11 +33,13 @@ Use this protocol when work is wave-based:
 ## Implementation guardrails
 
 - Do not reference wave labels in runtime code or tests.
-- Keep exported API surfaces documented with concise, high-signal comments.
+- Keep published API surfaces documented with concise, high-signal comments (BP-007).
+- A comment-only change runs the package's full test suite locally, not just typecheck: some tests read source text. (Manual: CI runs the suites anyway; this catches it before the push.)
 - Preserve canonical package boundaries (`core`, `engine`, `client`, `react`, `testing`, `fsdev`).
 - **Working memory is session-only — never commit it.** Orchestration state (the epic board, per-issue handle caches, coordination scratch) lives in gitignored `.orchestration/`. Do not open status-only PRs. Retained issue/epic specs are reviewed intent, not live status boards; derive current state from Linear and implementation PRs. See [the canonical retention policy](docs/contributing/orchestration.md#spec-retention-and-authority).
-- **Kitchen Sink is glue, not a feature home.** See [`apps/kitchen-sink/CLAUDE.md`](apps/kitchen-sink/CLAUDE.md) → "What belongs here, and what belongs in the framework".
+- **Testbed is glue, not a feature home.** See [`apps/testbed/CLAUDE.md`](apps/testbed/CLAUDE.md) → "What belongs here, and what belongs in the framework".
 - **A rule without an enforcer is a hope.** Pair each standing rule with what makes it fail — architecture, the compiler, a lint/CI check, a test — before writing it as prose. The living table is [`distill-lessons`](.agents/skills/distill-lessons/SKILL.md) → "Rule → enforcer".
+- When a sweep folds 10 or more copies of the same snippet into one helper, add an `fsd/one-*` lint rule (as `fsd/one-error-text` and `fsd/one-coalescer` in `scripts/eslint-rules/`) so the copies don't return. (Manual: nothing detects a sweep that skips it; the rule it asks for is the enforcer.)
 
 > **Orchestration reference.** How the epic and issue lifecycles compose (roles, gates, the epic-spec and project-spec, the spec-review bar and convergence rule) is defined once in `docs/contributing/orchestration.md`; the orchestration skills and worker agents reference it. Three rules worth knowing without opening it: **parallel issue work always runs under an epic** (`epic-lifecycle`); **a spec is approved when it's directionally correct, not when nothing is left to nitpick** — below-the-bar review feedback goes to the implementer, and spec review converges in two rounds; and **a coordinator dispatches, it never does the work** — including work the user asks it for directly mid-run, which is the case that gets through (a request says *what* should happen, not *who* does it).
 
@@ -75,9 +77,9 @@ Set the tier declaratively with `model:` on a worker agent (`.claude/agents/*.md
 
 ## Verifying flow changes during development
 
-When you change flow logic, the default verification path is `fsdev run`, not `pnpm test` and not opening kitchen-sink in a browser. The CLI runs the full `runAction` engine against the same stores and execution context the production server uses, with structured NDJSON events on stdout and `[flow-state] *` runtime logs on stderr. It is the fastest way to confirm a change works as intended.
+When you change flow logic, the default verification path is `fsdev run`, not `pnpm test` and not opening testbed in a browser. The CLI runs the full `runAction` engine against the same stores and execution context the production server uses, with structured NDJSON events on stdout and `[flow-state] *` runtime logs on stderr. It is the fastest way to confirm a change works as intended.
 
-When the app under test ships an `fsdev.config.ts`, `fsdev run` uses its wiring — the app's model resolver and store profiles — instead of CLI defaults. Run it from the app directory, since config search is cwd-only (`cd apps/kitchen-sink && pnpm fsdev run ...`). The repo-root invocation stays on directory discovery.
+When the app under test ships an `fsdev.config.ts`, `fsdev run` uses its wiring — the app's model resolver and store profiles — instead of CLI defaults. Run it from the app directory, since config search is cwd-only (`cd apps/testbed && pnpm fsdev run ...`). The repo-root invocation stays on directory discovery.
 
 **Pick the right tool for the kind of change:**
 
@@ -85,7 +87,7 @@ When the app under test ships an `fsdev.config.ts`, `fsdev run` uses its wiring 
 |---|---|
 | Block logic, sequencer composition, router branching, generator wiring, tool-loop behavior, resource state ops, scope plumbing | `fsdev run` |
 | Pure helpers, type definitions, store contracts, isolated block units | `pnpm test` (vitest) |
-| Component rendering, streaming display, theming, prompt-input UI, hydration | Open kitchen-sink in a browser |
+| Component rendering, streaming display, theming, prompt-input UI, hydration | Open testbed in a browser |
 
 If a single change spans more than one row, run them in that order: `fsdev run` first to confirm the flow still composes, then vitest, then the browser.
 
@@ -96,16 +98,16 @@ If a single change spans more than one row, run them in that order: `fsdev run` 
 pnpm fsdev run hello-chat chat -i '{"message":"hello"}'
 
 # Reuse a session across invocations to test multi-turn behavior
-pnpm fsdev run kitchen-sink chat-agent -i '{"message":"now what?","mode":"ask"}' --session test-multi-1
+pnpm fsdev run testbed chat-agent -i '{"message":"now what?","mode":"ask"}' --session test-multi-1
 
 # Seed session state before running (e.g. to test recovery from a specific state)
-pnpm fsdev run kitchen-sink chat-agent -i '{...}' --seed-session ./fixtures/state.json
+pnpm fsdev run testbed chat-agent -i '{...}' --seed-session ./fixtures/state.json
 
 # Override the model — useful for cheap iteration or to force a specific path
-pnpm fsdev run kitchen-sink chat-agent -i '{...}' --model openai/gpt-6-luna
+pnpm fsdev run testbed chat-agent -i '{...}' --model openai/gpt-6-luna
 
 # Capture the full stream + result to a file you can grep/jq later
-pnpm fsdev run kitchen-sink chat-agent -i '{...}' --capture /tmp/run.json
+pnpm fsdev run testbed chat-agent -i '{...}' --capture /tmp/run.json
 
 # Suppress runtime logs when you only want the NDJSON
 pnpm fsdev run hello-chat chat -i '{"message":"hi"}' --quiet
@@ -142,7 +144,7 @@ Three tiers, picked by what kind of regression you want to catch:
 |---|---|---|
 | Block / router / sequencer unit | `packages/<pkg>/test/*.test.ts` via `testBlock` (a sequencer's result carries its `steps`, a router's its `selectedRoute`) | A single block's logic — state changes, output shape, error paths. Default tier for new code. |
 | Flow integration | `packages/integration-tests/src/scenarios/*.test.ts` via `testFlow` | A regression that only emerges from full `runAction` composition: pattern factory wiring, claim systems, dispatcher loops, multi-pattern interactions, session resume across runs. |
-| UI e2e (Playwright) | `apps/kitchen-sink/e2e/*.spec.ts` — CI, LLMs mocked | Browser-only regressions the lower tiers can't catch (see `apps/docs/docs/testing/end-to-end-tests.md`). Out of scope for most changes. |
+| UI e2e (Playwright) | `apps/testbed/e2e/*.spec.ts` — CI, LLMs mocked | Browser-only regressions the lower tiers can't catch (see `apps/docs/docs/testing/end-to-end-tests.md`). Out of scope for most changes. |
 
 **Reach for `packages/integration-tests/` when**:
 
@@ -220,7 +222,7 @@ This is a pnpm monorepo (pnpm@12.18.0; Node 22+ for packages, Node 24+ for `apps
 
 **Key commands** are documented in `CLAUDE.md` and `docs/contributing/development-setup.md`. Summary: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm --filter <pkg> test`.
 
-**Running reference/example apps** (`apps/kitchen-sink`, `examples/hello-chat`) requires a provider key for the model the flow uses. `hello-chat` is wired to `openai/gpt-6-luna`, so `pnpm fsdev run hello-chat chat -i '{"message":"hi"}'` needs `OPENAI_API_KEY` (or an `AI_GATEWAY_API_KEY` that resolves OpenAI). There is no mock fallback in `createModelResolver` — without a configured provider, generator blocks fail with `No provider available for "<provider>"`. For provider-free smoke tests, use `pnpm test` (mocks every generator) or write a flow that uses no generator blocks and run it through `fsdev run`.
+**Running reference/example apps** (`apps/testbed`, `examples/hello-chat`) requires a provider key for the model the flow uses. `hello-chat` is wired to `openai/gpt-6-luna`, so `pnpm fsdev run hello-chat chat -i '{"message":"hi"}'` needs `OPENAI_API_KEY` (or an `AI_GATEWAY_API_KEY` that resolves OpenAI). There is no mock fallback in `createModelResolver` — without a configured provider, generator blocks fail with `No provider available for "<provider>"`. For provider-free smoke tests, use `pnpm test` (mocks every generator) or write a flow that uses no generator blocks and run it through `fsdev run`.
 
 **Docs site**: `cd apps/docs && npx docusaurus start --port 3000` (do not use `pnpm docs:dev` with extra `--` flags — argument forwarding breaks).
 

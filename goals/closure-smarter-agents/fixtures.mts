@@ -2,7 +2,7 @@
  * The closure's held-out fixtures, drawn new for every run: the values planted
  * in separate files, the files a knowledge answer must look up, the skill's
  * marker, the decision kept across a fold and the option it replaced, the
- * one-line question's fact, and (Kitchen Sink only) a question drawn from a
+ * one-line question's fact, and (Testbed only) a question drawn from a
  * pool whose answer needs three published doc pages. Nothing here is a
  * constant a correct app could have learned: another draw must pass it too.
  */
@@ -30,7 +30,7 @@ export interface Draw {
   fold: { opening: string; filler: (n: number) => string };
 }
 
-/** Kitchen Sink's multi-file pool: each answer needs facts from three separate published doc pages. */
+/** Testbed's multi-file pool: each answer needs facts from three separate published doc pages. */
 const DOC_ASKS: readonly { line: string; pages: string[]; facts: RegExp[] }[] = [
   {
     line: "Using the flow-state.dev docs: how many block kinds are there, how many of a conversation's last turns does the built-in worker's model get, and which store does the server ship with by default?",
@@ -49,7 +49,7 @@ const DOC_ASKS: readonly { line: string; pages: string[]; facts: RegExp[] }[] = 
   },
 ];
 
-/** Kitchen Sink's knowledge pool: questions its docs answer, which a worker has to look up and cite. */
+/** Testbed's knowledge pool: questions its docs answer, which a worker has to look up and cite. */
 const DOC_KNOWLEDGE: readonly string[] = [
   "How does a worker in flow-state-dev decide which skill to load for a task? Look it up in the flow-state.dev docs and cite the page you read.",
   "How do I make a flow-state-dev session survive a server restart? Look it up in the flow-state.dev docs and cite the page you read.",

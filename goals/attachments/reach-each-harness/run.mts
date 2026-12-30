@@ -91,7 +91,7 @@ const HARNESSES: Harness[] = [
     agent: (feeds) =>
       claudeCodeAgent({
         ...feeds,
-        env: harnessEnv({ pass: ["PATH", "HOME", "USER", "TMPDIR", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"] }),
+        env: harnessEnv({ pass: ["PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CODE_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"] }),
         allowedTools: [],
         settingSources: [],
         detached: true,

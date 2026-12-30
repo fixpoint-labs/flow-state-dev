@@ -1,4 +1,4 @@
-/** War Room in the main area (`teammates.pages`). The room that is open is in the address. */
+/** War Room in the main area (`workstation.pages`). The room that is open is in the address. */
 import type { Links } from "./shared/page";
 import { WarRoom } from "./screen";
 

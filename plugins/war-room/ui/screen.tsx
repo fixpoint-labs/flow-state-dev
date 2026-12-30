@@ -41,7 +41,7 @@ export function WarRoom({ place, openTask }: Links & { place: Place }) {
   };
   return (
     <div className="wr-root">
-      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn’t answering." : "The room didn’t load."}</Problem>}
+      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn’t answering." : "The room didn’t load."}</Problem>}
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the room" /> : null
       ) : seen === undefined ? (

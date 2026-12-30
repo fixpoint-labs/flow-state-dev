@@ -5,7 +5,7 @@
  * work.
  *
  * The person's repository is a real clone of a bare upstream over `file://`,
- * listed in `localRepositories` as Kitchen Sink lists its own. The upstream
+ * listed in `localRepositories` as Testbed lists its own. The upstream
  * moves on through another clone. Every assertion reads git, not what the
  * host reports.
  */

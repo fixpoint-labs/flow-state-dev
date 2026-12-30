@@ -30,3 +30,5 @@
 | 2026-10-31 | claude/project-thread-0v1h4j (working tree) | n/a | FAIL (each control, as required) | `no-record`: `a:recorded` (no workspace after turn 1). `no-base`: `b:log` (output `base: null`) |
 | 2026-10-31 | claude/project-thread-0v1h4j (spec round-1 fold: `baseCommit`, `commitsVerified`, turn-end branch) | n/a | PASS green; FAIL each control, as required | green: a 2 commits, b 1 commit, copied `git log` lists the subjects. `no-record`: `a:recorded`. `no-base`: `b:log` (`baseCommit: null`) |
 | 2026-11-01 | claude/project-thread-0v1h4j on FIX-2439's branch (session points at the worktree row) | n/a | PASS green; FAIL each control, as required | green: a 2 commits on the row's branch, attached session reads the same row; b 1 commit. `no-record`: `a:recorded`. `no-base`: `b:log`. `no-viewer`: `a:attached` |
+| 2026-12-23 | 963b5a73f7 | n/a | FAIL | `b:completed`: the task finished, but the host's status read lists only tasks in play, so it was missing |
+| 2026-12-23 | 963b5a73f7 + this change | n/a | PASS | a 2 commits on the row's branch, attached session reads the same row; b 1 commit |

@@ -1,4 +1,4 @@
-/** The plugin's sheet: who is on the team and what they were asked, from Teammates' own live views, each row opening what it names. */
+/** The plugin's sheet: who is on the team and what they were asked, from Workstation's own live views, each row opening what it names. */
 import { viewRef } from "@flow-state-dev/client";
 import { useView } from "@flow-state-dev/react";
 

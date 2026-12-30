@@ -2,7 +2,7 @@
  * A setting a worker flow retired (`retiredSettings`, BP-034): a worker stored
  * while the flow still took it reads without it, and runs; a hire or an edit
  * that names it is refused, by name, with nothing written. FIX-2877 D3 retires
- * Teammates' per-teammate `harness` this way.
+ * Workstation's per-teammate `harness` this way.
  *
  * The stored worker is written by a host whose flow still takes the setting,
  * then read by one on the same stores whose flow has retired it.
@@ -79,6 +79,25 @@ describe("a setting the agent flow retired", () => {
       const edited = await after.act("alice", "roster-alice", "edit", { id: "scout", settingsPatch: { harness: "cursor" } }, "roster");
       expect(messageOf(edited.error)).toContain('Worker "scout" sets "harness", which flow "agent" no longer takes.');
       expect((await after.client("alice").roster()).map((worker) => worker.id)).not.toContain("scribe");
+    } finally {
+      await after.dispose();
+    }
+  });
+
+  // Workstation retires only the models that name an account: every other model is still a setting.
+  it("a setting retired for some of its values is refused for those alone", async () => {
+    const after = bootBoardHost({
+      stores: inMemoryStores(),
+      agent: { settings: { harness: z.string().optional() } } as never,
+      registration: { agent: { showSettings: ["harness"], retiredSettings: [{ name: "harness", drops: (value) => value === "codex" }] } },
+      agentAnswer: mockGenerator({ name: "agent-answer", script: [{ when: () => true, then: { text: "On it." } }] })
+    });
+    try {
+      const refused = await after.hire("alice", { id: "scribe", description: "Writes.", settings: { harness: "codex" } });
+      expect(messageOf(refused.error)).toContain('sets "harness", which flow "agent" no longer takes');
+      const hired = await after.hire("alice", { id: "scout", description: "Looks.", settings: { harness: "cursor" } });
+      expect(hired.error, messageOf(hired.error)).toBeUndefined();
+      expect((await after.client("alice").roster()).find((worker) => worker.id === "scout")?.settings).toEqual({ harness: "cursor" });
     } finally {
       await after.dispose();
     }

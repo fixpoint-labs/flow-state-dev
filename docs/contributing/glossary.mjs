@@ -69,6 +69,9 @@ const CONTRIBUTOR = /^(docs\/contributing\/|\.agents\/|docs\/(philosophy|objecti
 /** Where a retirement of each reach is read by the sweep, when it names no `files` of its own. */
 const REACH_FILES = { name: CODE_PUBLISHED_OR_NOTES, meaning: CODE_OR_PUBLISHED };
 
+/** Where an app's old name is refused: code, goals' code, scripts, CI and the contributor docs. Published pages change at release, and a goal's `goal.md` and `docs/contributing/docs-revamp/` record what was. */
+const APP_NAME_FILES = new RegExp(`${CODE.source}|^(?:goals\\/.*\\.(?:mts|ts|mjs)|scripts\\/.*\\.(?:mjs|ts)|\\.github\\/.*\\.yml|\\.changeset\\/.*\\.md|docs\\/(?:architecture|contributing(?!\\/docs-revamp))\\/.*\\.md|\\.agents\\/.*\\.md|(?:CLAUDE|AGENTS|README)\\.md)$`);
+
 /** FIX-2354: the contributor files that name the fixpoint-labs/agent-mailbox board, where agents outside a session talk. */
 const AGENT_MAILBOX_FILES =
   /^(\.agents\/skills\/(agent-mailbox|epic-lifecycle|fsd-coding|issue-implement|issue-lifecycle|review)\/SKILL\.md|\.agents\/subagents\/issue-worker\.md|\.agents\/workflows\/(epic-wake\.js|verify\.mjs)|CLAUDE\.md|docs\/contributing\/(development-setup|orchestration|spec-template)\.md)$/;
@@ -679,7 +682,7 @@ export const ENTRIES = [
         check: "sweep",
         // The tool's name as a string, where it names the tool. Elsewhere `sendMessage` is the
         // delivery function, which keeps its name, or an unrelated action.
-        files: /^(packages\/(workforce|teammates|ui|shift-manager|react)|apps\/kitchen-sink|labs)\/.*\.(ts|tsx|mts|md)$/,
+        files: /^(packages\/(workforce|workstation|ui|shift-manager|react)|apps\/testbed|labs)\/.*\.(ts|tsx|mts|md)$/,
         pattern: /["'`]sendMessage["'`]/,
       },
     ],
@@ -1051,7 +1054,7 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue` and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
+    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue`, `pullRequest` (an open pull request to work on) and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
     decision: "FIX-3351 D2 (the coder settles the agent, the filer writes the model), over epic FIX-2876 ER-2, ER-10; ER-9; FIX-2878",
     // Code only: the published pages and READMEs that still name them are rewritten at release (`/release-docs`).
     retires: [
@@ -1078,7 +1081,7 @@ export const ENTRIES = [
   },
   {
     term: "Starter",
-    means: "An app on FSD that ships as a template to start your own from: the Claude Code-style app and Teammates. Its screen reads and writes the server through `src/app/`, one file per job, whose `index.ts` exports `AppProvider` and `useApp`; its root component is `src/components/App.tsx`.",
+    means: "An app on FSD that ships as a template to start your own from: the Claude Code-style app and Workstation. Its screen reads and writes the server through `src/app/`, one file per job, whose `index.ts` exports `AppProvider` and `useApp`; its root component is `src/components/App.tsx`.",
     decision: "Owner, 2026-11-17 (FIX-2755): the labs ship as app starters; the module is `src/app/` and its hook `useApp`, not `data`",
     // A starter's own names say app, not lab. The folder is still `labs/`, beside apps there that are
     // not starters, and the word "lab" in prose moves with it. Persisted names (the `lab-pins` and
@@ -1087,7 +1090,7 @@ export const ENTRIES = [
       {
         id: "starter-lab-names",
         check: "sweep",
-        files: /^(?:labs\/claude-code-style|packages\/teammates)\/.*\.(ts|tsx|mts)$/,
+        files: /^(?:labs\/claude-code-style|packages\/workstation)\/.*\.(ts|tsx|mts)$/,
         pattern: /\b\w*Lab(?:[A-Z]\w*)?\b|\blab[A-Z]\w*\b/,
       },
     ],
@@ -1129,7 +1132,7 @@ export const ENTRIES = [
   // it out of package source, and the Old layout entry below says what a host does with it.
   {
     term: "App kit",
-    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Teammates and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
+    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Workstation and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 D2, D5)",
     published: false,
     retires: [],
@@ -1286,10 +1289,37 @@ export const ENTRIES = [
     decision: "FIX-2174 (D3: compact on request; one fold, three triggers)",
     retires: [],
   },
+
+  // The apps ------------------------------------------------------------------------------------
   {
-    term: "Sidebar, section and page (Teammates)",
+    term: "Workstation",
     means:
-      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `teammates.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `teammates.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
+      "Flow State's first app, in full Flow State Workstation: a team of teammates you talk to, each in one long conversation (`@flow-state-dev/workstation`, `packages/workstation`). The command that starts it is `flow-state`. Its settings, data folder and variables are `workstation`. A teammate is one of its workers, never the app.",
+    decision: "Owner, 2026-12-15: the app is Flow State and its first app Flow State Workstation; \"teammates\" stays where it means the agents",
+    retires: [
+      {
+        id: "teammates-app-names",
+        check: "sweep",
+        files: APP_NAME_FILES,
+        // The app's old package, command, folder and variables. A stored id (`teammates.<worker>`, `teams/teammates`,
+        // `teammates:plugin-draft`) and the word for the agents aren't the app's name.
+        pattern: /@flow-state-dev\/teammates\b|(?<!SUPER_APP_|\w)TEAMMATES_[A-Z]|SUPER_APP_TEAMMATES_|(?:packages|labs)\/teammates\b|apps\/teammates-desktop|goals\/teammates-|\bteammates (?:init|start|serve|doctor|hash-password)\b|\bTeammates(?:App|Desktop|Folder|Provider)\b/,
+      },
+    ],
+  },
+  {
+    term: "Testbed",
+    means:
+      "The internal app that hosts the framework's other subsystems for testing (`apps/testbed`): a support desk in Flow State mode, and one address for each coding harness. Not shipped.",
+    decision: "Owner, 2026-12-15",
+    retires: [
+      { id: "kitchen-sink-app", check: "sweep", files: APP_NAME_FILES, pattern: /\b(?:apps|goals)\/kitchen-sink|@flow-state-dev\/kitchen-sink\b|\bKITCHEN_SINK|\bKitchen Sink\b|\bKitchenSink\b/ },
+    ],
+  },
+  {
+    term: "Sidebar, section and page (Workstation)",
+    means:
+      "A sidebar is a whole list panel picked on Workstation's left rail: the default one (the team) or a plugin's own, a fill of `workstation.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `workstation.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `workstation.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `workstation.slots.sections`, with its items in `workstation.slots.sectionItems`. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
     decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias. Page added by FIX-3345, content tab by FIX-3278",
     retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
   },
@@ -1354,16 +1384,16 @@ const EXEMPTIONS = [
     why: "FIX-2151: a goal's dated verdict row records a past run under the reasons it ran with: history",
   },
   {
-    path: /^packages\/teammates\/(?:src|test)\/|^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/workstation\/(?:src|test)\/|^packages\/workstation\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /\bteammates\.chief-of-staff\b|^\(file path\)$/,
     rules: ["shift-coordinator-names"],
-    why: "FIX-2354: the Teammates lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations",
+    why: "FIX-2354: the Workstation lab's Chief of Staff keeps its stored worker id `teammates.chief-of-staff` (its folder and roster key): stored worker id — renaming strands persisted conversations",
   },
   {
-    path: /^packages\/teammates\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
+    path: /^packages\/workstation\/workforce\/teams\/teammates\/workers\/chief-of-staff\/WORKER\.md$/,
     line: /^name: Chief of Staff$/,
     rules: ["shift-coordinator-prose"],
-    why: "the Teammates lab's own worker is called Chief of Staff; the Shift Coordinator decision (FIX-2244) retires that name for Shift Manager's coordinator, not for this lab",
+    why: "the Workstation lab's own worker is called Chief of Staff; the Shift Coordinator decision (FIX-2244) retires that name for Shift Manager's coordinator, not for this lab",
   },
   {
     // The Harness runs and Workforce reference pages quote names and messages the code still spells with ask.
@@ -1387,10 +1417,10 @@ const EXEMPTIONS = [
     why: "FIX-2699: ReviewHold's \"Ask for changes\" button and the workforce lines' \"Asking ada…\" / \"Asked ada\" headers, quoted as the registry renders them (packages/ui/registry/components/review-hold.tsx:410); the rule's backtick pattern spans the prose between two code spans",
   },
   {
-    // The docs-revamp pages that describe the Teammates lab name its worker as the lab does.
-    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/teammates|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
+    // The docs-revamp pages that describe the Workstation lab name its worker as the lab does.
+    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/(?:teammates|workstation)|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
     rules: ["shift-coordinator-names", "shift-coordinator-prose"],
-    why: "FIX-2696: pages about the Teammates lab, and the Messaging page whose example is that lab, name its Chief of Staff worker and its `teammates.chief-of-staff` id as the lab ships them; FIX-2244 retires the name for Shift Manager's coordinator, not for this lab",
+    why: "FIX-2696: pages about the Workstation lab, and the Messaging page whose example is that lab, name its Chief of Staff worker and its `teammates.chief-of-staff` id as the lab ships them; FIX-2244 retires the name for Shift Manager's coordinator, not for this lab",
   },
   {
     path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
@@ -1610,15 +1640,15 @@ const EXEMPTIONS = [
     why: "WR-3: the harness question inbox, where a coding run's ask is a question to a person",
   },
   {
-    path: /^apps\/kitchen-sink\/(flows\/chat-agent\/|e2e\/smoke-ask\.spec\.ts$)|^packages\/integration-tests\/src\/scenarios\/chat-ask\.test\.ts$/,
+    path: /^apps\/testbed\/(flows\/chat-agent\/|e2e\/smoke-ask\.spec\.ts$)|^packages\/integration-tests\/src\/scenarios\/chat-ask\.test\.ts$/,
     rules: ["ask-symbol", "ask-mark"],
-    why: "WR-3: the kitchen sink's Ask mode and its clarifying question: a question to the person chatting",
+    why: "WR-3: the Testbed's Ask mode and its clarifying question: a question to the person chatting",
   },
   {
-    path: /^apps\/kitchen-sink\/(lib\/workforce-shell\.ts|components\/picked-session-panel\.tsx|test\/workforce-shell\.test\.ts)$/,
+    path: /^apps\/testbed\/(lib\/workforce-shell\.ts|components\/picked-session-panel\.tsx|test\/workforce-shell\.test\.ts)$/,
     line: /COORDINATOR_ASK|WORKER_ASKS|[Ww]orkerAsk/,
     rules: ["ask-symbol"],
-    why: "WR-5: the kitchen sink shell's message box, where the person asks a worker; nothing waits on a task",
+    why: "WR-5: the Testbed shell's message box, where the person asks a worker; nothing waits on a task",
   },
   {
     path: /^packages\/fsdev\/src\//,
@@ -1710,18 +1740,18 @@ const EXEMPTIONS = [
 
   // ---- sweep, in the contributor trees and the labs (FIX-2354) ----
   {
-    path: /^(?:labs|packages\/teammates)\//,
+    path: /^(?:labs|packages\/workstation)\//,
     line: /\.ask\.(kind|prompt)\b|^\s*ask: \{|\bask: \{ kin/,
     rules: ["ask-mark"],
     why: "FIX-2354: a lab reading a task hold's `ask`, what it asks the user, as orchestration's `TaskHold` names it",
   },
   {
-    path: /^packages\/teammates\/test\/example-war-room-/,
+    path: /^packages\/workstation\/test\/example-war-room-/,
     rules: ["ask-mark", "reopened-shape", "shift-coordinator-names", "shift-coordinator-prose"],
-    why: "the War Room plugin's tests: a question on a card, an incident opened again, and the Teammates lab's Chief of Staff",
+    why: "the War Room plugin's tests: a question on a card, an incident opened again, and the Workstation lab's Chief of Staff",
   },
   {
-    path: /^(?:labs|packages\/teammates)\//,
+    path: /^(?:labs|packages\/workstation)\//,
     line: /\bASK_MARKER_IGNORED\b/,
     rules: ["ask-symbol"],
     why: "FIX-2354: a lab importing harness-manager's live ASK_MARKER_IGNORED, kept there by the harness question inbox's own exemption",
@@ -1825,7 +1855,7 @@ const EXEMPTIONS = [
   {
     id: "war-room-plugin",
     terms: ["room"],
-    where: (path) => /^packages\/teammates\/test\/example-war-room-/.test(path),
+    where: (path) => /^packages\/workstation\/test\/example-war-room-/.test(path),
     strip: /\b[Rr]ooms?\b|\bRoom[A-Z]\w*|\broom[A-Z]\w*/g,
     why: "the War Room plugin's own rooms, one per incident; not the retired coordinator term",
   },
@@ -1972,9 +2002,10 @@ const KEPT_EXAMPLES = /^\.agents\/skills\/concept-doc\/example\//;
 
 /**
  * Tooling the checks can't read as prose: scripts, CI and hook config, other harnesses' settings
- * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin.
+ * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin,
+ * patches to other projects' packages.
  */
-const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\//;
+const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\/|^patches\//;
 
 /** Tracked files the sweep deliberately does not read, each with its reason. */
 export const EXCLUDE = [
@@ -1982,7 +2013,7 @@ export const EXCLUDE = [
   { path: /^docs\/contributing\/docs-revamp\/pages\/reference\/glossary\.(facts|record)\.md$/, over: true, why: "the Glossary page's fact sheet and record: they read the glossary's retired words, to keep the page off them" },
   { path: HISTORY, over: true, why: "history: specs, internal notes, changelogs, blog posts, the lockfile" },
   { path: KEPT_EXAMPLES, over: true, why: "a skill's worked example, kept for its shape: history" },
-  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin" },
+  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin, patches to other projects' packages" },
   {
     path: /^goals\/hand-offs\//,
     over: true, why: "the FIX-1816 and FIX-1820 regression checks: ER-11 allows names only, and the closure renames them by map"
@@ -2012,7 +2043,7 @@ export const AREAS = [
     why: "process tooling (this glossary and the guard's own test among them)",
   },
   { id: "goals", scope: false, re: /^goals\//, why: "tests of behaviour: renamed identifiers reach them through typecheck, their words stay" },
-  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$|^\.flow-state\/(settings\.json|\.gitignore)$/, why: "root configuration, and this repository's own Teammates folder" },
+  { id: "config", scope: false, re: /^[^/]+\.(json|ya?ml)$|^\.changeset\/config\.json$|^eslint\.config\.mjs$|^LICENSE$|^\.gitignore$|^\.ignore$|^\.node-version$|^\.flow-state\/(settings\.json|\.gitignore)$/, why: "root configuration, and this repository's own Workstation folder" },
   { id: "package-src", scope: true, re: /^packages\/[^/]+\/src\// },
   { id: "package-tests", scope: true, re: /^packages\/[^/]+\/(test|tests|e2e)\// },
   { id: "package-other", scope: true, re: /^packages\// },

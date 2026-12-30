@@ -9,7 +9,7 @@
 - `b:answers`, `b:title`, `b:file`: the same after writing bad JSON to `settings.json` by hand.
 - `c:exit`, `c:two-starts`, `c:file`: when every start now fails, the command exits non-zero after exactly two child starts, and `settings.json` is the last good text.
 - `d:exit`, `d:untouched`: a cold `start` on bad settings exits non-zero and leaves `settings.json` byte for byte as written.
-**Anti-game:** Reads HTTP answers, pids, the starts log, the command's exit and the files on disk; never `last-failure.json` alone, a helper's return or the view's JSON for legs a to d. The fixture's sources import nothing from `@flow-state-dev/teammates` or `@flow-state-dev/fsdev` (checked).
+**Anti-game:** Reads HTTP answers, pids, the starts log, the command's exit and the files on disk; never `last-failure.json` alone, a helper's return or the view's JSON for legs a to d. The fixture's sources import nothing from `@flow-state-dev/workstation` or `@flow-state-dev/fsdev` (checked).
 **Model:** n/a (no model is called)
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-failed-restart-rolls-back/run.mts`
 **Controls:** patches the module as the code loads (`goals/lib/module-patch`), nothing written to the checkout.
@@ -26,3 +26,5 @@
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | FAIL (expected) | `no-rollback`: a:answers · `rollback-cold`: d:untouched (patches now target `const undo = afterRestart && `) |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (records per scope, pre-push) | n/a | PASS | a, e (page names `failed-settings.folder.json`), b, c, d as above; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (architect pass, pre-push) | n/a | PASS | a, e, b, c, d as above, Teammates' own undo gone; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held, patches now on `const undo = afterRestart ? ` |
+| 2026-12-23 | 963b5a73f7 (main) | n/a | FAIL | *a:answers*: since FIX-3227 the parent's copy of the settings is taken after the bad save, so nothing went back and the command ended |
+| 2026-12-23 | 7c8dbc3aab (settings fall back to the last ready when nothing else went back) | n/a | PASS | a, e, b, c, d. The install goal's leg b passes on the same commit, and plugins-from-the-page passes: a setting saved beside a broken plugin is still kept |

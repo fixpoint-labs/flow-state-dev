@@ -887,7 +887,7 @@ describe("a dispatch request record names the task it was spawned for", () => {
       // THE ASSERTION THIS BLOCK EXISTS FOR. Whole-object equality rather than
       // a property probe, so a future writer that drops `key` or `from` to
       // make room for `taskId` fails here — the DevTool panel and the
-      // kitchen-sink demo both read the dispatch address today.
+      // testbed demo both read the dispatch address today.
       expect(dispatchedRecord.metadata).toEqual({
         dispatch: {
           type: "task",

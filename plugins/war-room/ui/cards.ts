@@ -9,7 +9,7 @@ export const TEAM = [
   { id: "war-room.lookout", name: "Lookout", does: "checks services and packages outside" },
 ] as const;
 
-/** A task, as far as the `inbox` view of Teammates' roster is read here. */
+/** A task, as far as the `inbox` view of Workstation's roster is read here. */
 export interface Task {
   readonly id: string;
   readonly ownerSessionId: string;

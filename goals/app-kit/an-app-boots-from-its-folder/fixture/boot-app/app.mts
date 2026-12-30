@@ -3,7 +3,7 @@
  * is its settings and which declares a UI slot, and a plugin kit that fills it
  * and declares `config`, whose settings page comes from its `package.json`. One
  * flow answers what the server opened and read. It imports the kit, core,
- * engine and a store, and nothing from Teammates or fsdev.
+ * engine and a store, and nothing from Workstation or fsdev.
  */
 import { z } from "zod";
 import { join } from "node:path";

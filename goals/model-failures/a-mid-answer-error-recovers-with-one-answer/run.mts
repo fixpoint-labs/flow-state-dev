@@ -24,9 +24,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bindStoreToCallbacks, createRequestStreamStore, createSSEClientFromResponse } from "@flow-state-dev/client";
-import { KITCHEN_SINK, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { TESTBED, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { modelServer, type Script } from "./servers.mts";
+import { modelServer, type Script } from "../servers.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
 const USER = "goal-user";
@@ -219,7 +219,7 @@ function cliTurn(scratch: string, env: Record<string, string>, leg: string): Pro
   const child = spawn(
     "pnpm",
     ["fsdev", "run", "answers", leg, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: KITCHEN_SINK, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
+    { cwd: TESTBED, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
   );
   return new Promise((resolve) => {
     let killed = false;

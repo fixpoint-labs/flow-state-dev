@@ -408,17 +408,17 @@ var onSettled = handler2({
 });
 
 // ../../plugins/war-room/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", started: "workforce.hooks.requestStarted", settled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "war-room",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.started]: [onStarted],
     [WORKFORCE.slots.settled]: [onSettled],
-    [TEAMMATES.slots.pages]: { "war-room": { title: "War Room", icon: "flag", waiting: "war-room/waiting", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "war-room": { title: "War Room", icon: "flag", waiting: "war-room/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

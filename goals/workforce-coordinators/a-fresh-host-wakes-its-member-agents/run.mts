@@ -1,9 +1,9 @@
 /**
- * Goal check: a host with none of kitchen-sink's code hands each post in a
+ * Goal check: a host with none of testbed's code hands each post in a
  * coordinator conversation to every agent delegate once, and a delegate's
  * answer wakes nobody, by declaring the coordinator in a worker file
  * (`flow: coordinator`, `routing: everyone`) and registering Workforce's
- * coordinator flow; kitchen-sink runs on that same flow.
+ * coordinator flow; testbed runs on that same flow.
  *
  * Real path, scripted model, out of CI. See goal.md for the contract.
  *
@@ -27,7 +27,7 @@
  *              landed elsewhere.
  *   source     the host imports only `@flow-state-dev/*`, registers the
  *              coordinator flow and builds no dispatcher or router, and the
- *              tree's coordinator routes to everyone; kitchen-sink registers
+ *              tree's coordinator routes to everyone; testbed registers
  *              the same flow and builds neither, and its kind map has no wake
  *              column.
  *
@@ -44,7 +44,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KITCHEN_SINK, goalTmpDir, readTree, workforceTree } from "../../lib/index.mts";
+import { TESTBED, goalTmpDir, readTree, workforceTree } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import type { FreshHost, HostSeams } from "./host.mts";
 
@@ -125,7 +125,7 @@ async function checkHost(record: (leg: string, line: string) => void, control: s
     throw new Error(`the fixture needs two agent delegates and one other; read ${agents.join(", ")} / ${others.join(", ")}`);
   }
 
-  // ---- source: what the host and kitchen-sink write ---------------------------
+  // ---- source: what the host and testbed write ---------------------------
   const builds = /\b(dispatcher|keyedRouter|router)\s*\(/;
   const host = readFileSync(HOST_SOURCE, "utf8");
   const imports = [...host.matchAll(/^import[^;]*?from\s+"([^"]+)"/gms)].map((m) => m[1]!);
@@ -136,18 +136,18 @@ async function checkHost(record: (leg: string, line: string) => void, control: s
   if (coordinator.declared.routing !== "everyone") {
     fail("source", `${coordinator.id} routes by ${String(coordinator.declared.routing ?? "its default")} (want everyone)`);
   }
-  const hire = readFileSync(`${KITCHEN_SINK}/lib/workforce-kit.ts`, "utf8");
-  if (builds.test(hire)) fail("source", `kitchen-sink's lib/workforce-kit.ts builds its own ${builds.exec(hire)![1]}`);
+  const hire = readFileSync(`${TESTBED}/lib/workforce-kit.ts`, "utf8");
+  if (builds.test(hire)) fail("source", `testbed's lib/workforce-kit.ts builds its own ${builds.exec(hire)![1]}`);
   // The workforce kit builds the coordinator flow from its `coordinator` config.
-  if (!/\bcoordinator\s*:\s*\{/.test(hire)) fail("source", "kitchen-sink's lib/workforce-kit.ts never configures the workforce kit's coordinator");
-  const shell = readFileSync(`${KITCHEN_SINK}/lib/workforce-shell.ts`, "utf8");
+  if (!/\bcoordinator\s*:\s*\{/.test(hire)) fail("source", "testbed's lib/workforce-kit.ts never configures the workforce kit's coordinator");
+  const shell = readFileSync(`${TESTBED}/lib/workforce-shell.ts`, "utf8");
   const asks = /export const WORKER_ASKS = \{([\s\S]*?)\} as const/.exec(shell)?.[1];
-  if (asks === undefined) fail("source", "kitchen-sink's lib/workforce-shell.ts has no WORKER_ASKS to read");
-  else if (/\bwake\s*:/.test(asks)) fail("source", "kitchen-sink's WORKER_ASKS still carries a wake column");
+  if (asks === undefined) fail("source", "testbed's lib/workforce-shell.ts has no WORKER_ASKS to read");
+  else if (/\bwake\s*:/.test(asks)) fail("source", "testbed's WORKER_ASKS still carries a wake column");
   if (!red.has("source")) {
     evidence.push(
       `host.mts imports only ${[...new Set(imports)].join(", ")}, registers defineCoordinatorFlow and builds no dispatcher or router; ` +
-        `${coordinator.id} routes to everyone; kitchen-sink configures the workforce kit's coordinator and builds neither`,
+        `${coordinator.id} routes to everyone; testbed configures the workforce kit's coordinator and builds neither`,
     );
   }
 
@@ -302,7 +302,7 @@ await goal("workforce-coordinators › a fresh host wakes its member agents", { 
   .control("answers-go-on", { mustFail: ["answers", "quiet"] })
   // No resolver names the org: every session lands in the development default.
   .control("no-org", { mustFail: ["org"] })
-  .it("a host with none of kitchen-sink's code hands each post to every agent delegate once, and an answer wakes nobody", async ({ control, fail, evidence }) => {
+  .it("a host with none of testbed's code hands each post to every agent delegate once, and an answer wakes nobody", async ({ control, fail, evidence }) => {
     const store = process.env.GOAL_STORE;
     if (store !== undefined && store !== "memory" && store !== "sqlite") {
       throw new Error(`unknown GOAL_STORE "${store}"; expected memory or sqlite`);

@@ -64,7 +64,7 @@ export function useRooms(): Held {
           if (!kept) setProblem(done.refused);
         } catch {
           // It may have been stored and only the answer lost, so the next read decides.
-          setProblem("Teammates didn’t confirm that change. This shows what is saved.");
+          setProblem("Workstation didn’t confirm that change. This shows what is saved.");
           refresh();
         }
         setWaiting((now) => now.filter((one) => one !== entry));

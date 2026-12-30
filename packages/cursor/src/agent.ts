@@ -35,7 +35,7 @@
  * pull-request record. It is a session resource, not session state, so a task
  * board still dispatches the block.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { handler } from "@flow-state-dev/core";
 import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import {
@@ -263,10 +263,12 @@ export interface CursorAgentOptions {
   /**
    * The environment Cursor's runtime sees, and all of it. Default: unset,
    * which runs the runtime in this process, where every command Cursor runs
-   * inherits the server's whole `process.env`.
+   * inherits the server's whole `process.env`, keys for direct model calls
+   * included: set it for a run that must not see them.
    *
    * Set, the block runs Cursor's local runtime in a separate Node process
-   * whose environment is exactly this, nothing inherited, so the commands
+   * whose environment is this, less any key for direct model calls (core's
+   * `DIRECT_API_KEY_NAMES`), nothing inherited, so the commands
    * Cursor runs start with only these variables. Cursor's SDK has no
    * environment option of its own and copies its process's environment into
    * every shell it starts, so the process is the only lever.
@@ -562,6 +564,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         const runSpent: RunSpent = {
           usage: null,
           model: runModel?.id ?? agentOptions?.model?.id ?? null,
+          key: keyEnding(agentOptions?.apiKey ?? (env ?? process.env).CURSOR_API_KEY),
           report: () => reportCursorSpend(ctx, spendRunId, runSpent),
         };
         spent = runSpent;
@@ -709,6 +712,8 @@ interface RunSpent {
   usage: CursorRunUsage | null;
   /** The model the run uses: the configured one, then the one the stream names. */
   model: string | null;
+  /** The last four characters of the key the run uses, or `null` on a sign-in. */
+  readonly key: string | null;
   report(): void;
 }
 
@@ -727,6 +732,7 @@ function reportCursorSpend(ctx: HarnessCallbackContext, runId: string, spent: Ru
     outputTokens: usage?.outputTokens ?? null,
     costUsd: null,
     billing: null,
+    key: spent.key,
   });
 }
 
