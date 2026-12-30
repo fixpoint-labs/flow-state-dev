@@ -19,10 +19,9 @@ export const workstation = defineKit({ name: "workstation", config: configSchema
 
 /** A built-in fill's module: the source beside `kit.mts` in a checkout, its build beside `dist/kit.mjs` in an install. */
 const fill = (name: string, folder = "sidebar-fills") => join(dirname(fileURLToPath(import.meta.url)), "src", folder, `${name}${import.meta.url.endsWith(".mts") ? ".ts" : ".js"}`);
-/** The default sidebar's built-in sections, by the public key an app withholds one by: the team list, the teammates that hand no work on, and the ones plugins added. */
+/** The default sidebar's built-in sections, by the public key an app withholds one by: your direct reports, and the ones plugins added. */
 export const BUILT_IN_SECTIONS = Object.freeze({
-  workers: { title: "Team", order: 10, entry: fill("workers") },
-  contributors: { title: "Experts", order: 20, entry: fill("contributors") },
+  workers: { title: "Direct Reports", order: 10, entry: fill("workers") },
   plugins: { title: "From plugins", order: 30, entry: fill("plugins") },
 });
 

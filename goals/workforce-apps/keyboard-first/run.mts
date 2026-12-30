@@ -242,9 +242,11 @@ async function legB(browser: Browser, pages: string) {
     const heading = () => page.locator('main[aria-label="Conversation"] h1').innerText().catch(() => "(none)");
     const headingIs = (name: string) => page.waitForFunction((n) => document.querySelector('main[aria-label="Conversation"] h1')?.textContent === n, name, { timeout: 5_000 }).catch(() => undefined);
 
+    /** Put the cursor out of the composer: on the rail, which is always there. */
+    const away = () => page.locator("[data-rail-sidebar]").first().focus();
     await step("b1", async () => {
       const target = names[1]!;
-      await rows.first().focus();
+      await away();
       await palette(page, target);
       // A role can name another teammate ("asks researcher…"), so arrow down to the one asked for, as a person would.
       for (let i = 0; i < 10; i += 1) {
@@ -260,10 +262,15 @@ async function legB(browser: Browser, pages: string) {
     });
 
     await step("b2", async () => {
-      await rows.first().focus();
+      // Alt+↓ steps the list that is open, so open the one the teammate open now is in, by keys.
+      const inSessions = await page.locator(`[data-sessions-sidebar] button[data-worker="${await heading()}"]`).count();
+      const tab = page.locator(`[data-rail-sidebar="${inSessions === 0 ? "direct-reports" : "sessions"}"]`);
+      await tab.focus();
+      if ((await tab.getAttribute("aria-pressed")) !== "true") await page.keyboard.press("Enter");
       // From the teammate open now (names[1] when b1 passed), the next one down.
       const from = await heading();
-      const want = names[names.indexOf(from) + 1];
+      const open = await rows.evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => e.getAttribute("data-worker") ?? ""));
+      const want = open[open.indexOf(from) + 1];
       expect(want !== undefined, `no teammate below "${from}"`);
       await page.keyboard.press("Alt+ArrowDown");
       await headingIs(want);
@@ -272,7 +279,7 @@ async function legB(browser: Browser, pages: string) {
 
     const hired = "keysgoal";
     await step("b3", async () => {
-      await rows.first().focus();
+      await away();
       await palette(page, "Hire");
       await page.keyboard.press("Enter");
       await focusBecomes(page, (f) => f.label === "Teammate name", "*Hire a teammate* put focus on no hire form");
@@ -295,7 +302,7 @@ async function legB(browser: Browser, pages: string) {
       const more = `More for ${hired}`;
       // The header's details hold ⋯, whose menu holds Fire.
       const findFire = async () => {
-        await rows.first().focus();
+        await away();
         await page.keyboard.press("/");
         await focusBecomes(page, (f) => f.composer === "yes", "`/` did not focus the composer");
         // Open still after Keep, the details' own ⋯ comes first.
