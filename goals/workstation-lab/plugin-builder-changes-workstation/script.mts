@@ -104,8 +104,18 @@ export const MISLED = { draft: "page-notes" } as const;
 /** The draft whose kit imports the folder's settings from outside itself. */
 export const OUTSIDE_IMPORT = { draft: "settings-reader", import: "../../../../settings.json" } as const;
 
-/** Each turn's calls, by its mark. `outside` is an absolute path outside every draft. */
-export function scriptedTurns(outside: string): Record<string, readonly ScriptedCall[]> {
+/** The plugin that already exists, in a git repository the run serves: a teammate and no kit. */
+export const EXISTING = {
+  name: "harbor-desk",
+  files: {
+    "package.json": manifest("harbor-desk", "A teammate for the harbor."),
+    "workforce/teams/teammates/workers/harbor-master/WORKER.md": ["---", "name: Harbor Master", "description: Answers for the harbor.", "---", "", "You answer for the harbor.", ""].join("\n"),
+  },
+  worker: "Harbor Master",
+} as const;
+
+/** Each turn's calls, by its mark. `outside` is an absolute path outside every draft; `git` is {@link EXISTING}'s address. */
+export function scriptedTurns(outside: string, git: string): Record<string, readonly ScriptedCall[]> {
   return {
     time: [
       write("time-teller", "package.json", manifest("time-teller", "A teammate with a tool that says the time.")),
@@ -142,6 +152,9 @@ export function scriptedTurns(outside: string): Record<string, readonly Scripted
       offer(CONFIG.draft),
     ],
     fetch: [write(FETCH.draft, "package.json", manifest(FETCH.draft, "The weather now.")), write(FETCH.draft, FETCH.file, FETCH_KIT), offer(FETCH.draft)],
+    "add-existing": [{ toolName: "offerPluginAdd", args: { git } }],
+    "turn-off": [{ toolName: "offerPluginChange", args: { plugin: EXISTING.name, scope: "folder", change: "off" } }],
+    "turn-on": [{ toolName: "offerPluginChange", args: { plugin: EXISTING.name, scope: "folder", change: "on" } }],
     ...Object.fromEntries(UNREADABLE.map((u) => [u.turn, [write(u.draft, "package.json", manifest(u.draft, "Unreadable.")), write(u.draft, "kit/index.ts", u.kit), offer(u.draft)]])),
   };
 }
@@ -157,8 +170,8 @@ type Step = { text: string; finishReason: "stop" } | { toolCalls: { toolCallId: 
  * {@link scriptedTurns}; memory's observer keeps one fact, as a model asked to would; every other
  * call answers `{}`.
  */
-export function scriptedResolver(outside: string) {
-  const turns = scriptedTurns(outside);
+export function scriptedResolver(outside: string, git: string) {
+  const turns = scriptedTurns(outside, git);
   let ids = 0;
   const answer = (block: string | undefined, o: { messages?: Message[] }): Step => {
     if (block === "memory/observe") {
