@@ -35,6 +35,7 @@ import {
   DISABLED_TOOLS_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   ROSTER_FLOW,
+  SESSION_CLOSED_METADATA_KEY,
   SET_SESSION_FIELDS_ACTION,
   SET_WORK_PROJECT_ACTION,
   WORKER_ID_STATE_KEY,
@@ -201,6 +202,14 @@ export interface WorkforceClient {
    * Throws when the worker isn't on the user's roster.
    */
   startSession(worker: string, options?: { fields?: Record<string, unknown>; disabledTools?: readonly string[] }): Promise<SessionSummary>;
+  // FIX-3168 D2.
+  /**
+   * Close the user's conversation `sessionId`: the worker sessions view marks
+   * it `closed`, for a screen to put away. It deletes nothing, stops no turn
+   * and no task, and {@link send} opens it again. The worker's default
+   * conversation can't be closed: the view never marks it.
+   */
+  closeSession(sessionId: string): Promise<void>;
   /**
    * Write the user's session fields on their own conversation `sessionId`,
    * with no line sent, through its flow's `setSessionFields`, each once. The
@@ -212,7 +221,8 @@ export interface WorkforceClient {
   setSessionFields(sessionId: string, fields: Record<string, unknown>): Promise<Record<string, unknown>>;
   /**
    * Send `message` to the user's session `sessionId` through the worker
-   * flow's door (`respond`), with any uploaded `attachments`. The client sets
+   * flow's door (`respond`), with any uploaded `attachments`. A session the
+   * user closed is opened again first, so it stays open when the send fails. The client sets
    * the send's request id before anything is awaited, so it is known before
    * the server answers and {@link stopTurns} can tell a line sent after a stop
    * began. Resolves once the server took the send, to `{ requestId }`: what a
@@ -569,6 +579,9 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       if (fields !== undefined && Object.keys(fields).length > 0) await runIn(flow, created.id, SET_SESSION_FIELDS_ACTION, { worker, fields });
       return created;
     },
+    closeSession: async (sessionId) => {
+      await sessions.updateMetadata(sessionId, { metadata: { [SESSION_CLOSED_METADATA_KEY]: true } });
+    },
     setSessionFields: async (sessionId, fields) => {
       // No clock: the write is held behind a turn in flight, and a caller that gave up could not stop it landing later.
       const output = (await runIn(await flowOfSession(sessionId), sessionId, SET_SESSION_FIELDS_ACTION, { fields }, null)) as { fields: Record<string, unknown> };
@@ -583,6 +596,10 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
       const requestId = newRequestId();
       sentTurns.set(sessionId, [...(sentTurns.get(sessionId) ?? []), requestId].slice(-RUNNING_TURNS));
       const session = await sessions.get(sessionId);
+      // The metadata call merges, so opening it again writes a value.
+      if (session.metadata?.[SESSION_CLOSED_METADATA_KEY] === true) {
+        await sessions.updateMetadata(sessionId, { metadata: { [SESSION_CLOSED_METADATA_KEY]: false } });
+      }
       const flow = fsd.flow(session.flowId ?? session.flowKind);
       const attachments = [...(sendOptions.attachments ?? [])];
       const { taskId } = sendOptions;
