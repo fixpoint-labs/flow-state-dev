@@ -1,4 +1,4 @@
-/** The report in the main content area (`teammates.pages`). The address names the week. */
+/** The report in the main content area (`workstation.pages`). The address names the week. */
 import { Reports } from "./reports";
 import type { Links } from "./shared/page";
 

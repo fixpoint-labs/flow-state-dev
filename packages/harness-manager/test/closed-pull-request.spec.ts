@@ -275,7 +275,7 @@ function userRecords(sessions: readonly string[]) {
 }
 
 // FIX-3442: a close the follow heard but couldn't deliver (or one nothing heard) left the entry `open` for good,
-// and the Teammates list said *open* for a pull request merged days before. Restart and Refresh run this pass.
+// and the Workstation list said *open* for a pull request merged days before. Restart and Refresh run this pass.
 describe("refreshOpenPullRequests, every one of the user's still-open pull requests read again", () => {
   it("writes each session's missed merge or close back to that session's own record", async () => {
     const { records, ctx } = userRecords(["run-a", "run-b"]);

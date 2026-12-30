@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): this week, last week and every report made, then the weeks without one. */
+/** The list beside the page (`workstation.sidebars`): this week, last week and every report made, then the weeks without one. */
 import { useNow, useShelfBeside } from "./api";
 import { isMaking, openWeeks, type Shelf, shift, shownWeek, weekOf } from "./rules";
 import { Loading } from "./shared/parts";

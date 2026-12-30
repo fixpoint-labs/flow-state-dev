@@ -1967,14 +1967,14 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <div class="card"><h5>testing</h5><span class="role">harness package</span><p><code>createTestContext</code>, <code>testBlock</code>, <code>testSequencer</code>, <code>testRouter</code>, <code>testFlow</code>, <code>testItems</code>, <code>runForTest</code>, replaying refs, trace snapshots, transport conformance, eval and benchmark runners.</p></div>
     <div class="card"><h5>integration-tests</h5><span class="role">tier 1, mocked</span><p>41 end-to-end scenario files: chat tool loops, session resume, cross-process abort delivery, side-chain pool isolation, fifteen task-board cases, and seven two-users-one-tenant isolation cases.</p></div>
     <div class="card"><h5>goals/</h5><span class="role">real path, real model</span><p>29 goal families with <code>goal.md</code> + <code>run.mts</code>, run by hand outside CI. The library exists so a goal written for one PR becomes a regression check a year later.</p></div>
-    <div class="card"><h5>apps/kitchen-sink</h5><span class="role">reference app</span><p>Next.js app hosting every subsystem — where features get tested end to end in a browser. Carries its own e2e suite and skills folder.</p></div>
+    <div class="card"><h5>apps/testbed</h5><span class="role">reference app</span><p>Next.js app hosting every subsystem — where features get tested end to end in a browser. Carries its own e2e suite and skills folder.</p></div>
     <div class="card"><h5>apps/pattern-benchmark</h5><span class="role">cross-pattern</span><p>Runs six patterns against a fixed task suite and model through the shared benchmark registry.</p></div>
     <div class="card"><h5>labs/</h5><span class="role">real applications</span><p><code>knowledge-hub</code> — durable state and real domain requirements. Trading Desk moved to its own repository.</p></div>
     <div class="card"><h5>examples/</h5><span class="role">pedagogical</span><p><code>hello-chat</code>, <code>knowledge-base</code>, and three guide apps: board-lifecycle, custom-pattern, research-team. One concept each.</p></div>
     <div class="card"><h5>apps/docs</h5><span class="role">129 pages</span><p>Docusaurus site across 21 sections, with its own voice standard and an outsider rule — docs describe what the thing does, never how it was built.</p></div>
   </div>
 
-  <p><strong>About 11,300 declared test cases</strong> across 904 test files sit inside the packages. That is a grep count of <code>it(</code> / <code>test(</code> calls, so each of the 141 <code>.each</code> tables counts once and the executed count is higher. The weight follows the mass: 2,653 in <code>engine</code>, 2,118 in <code>core</code>, 1,221 in <code>orchestration</code>, 969 in <code>workforce</code>. The framework's own verification hierarchy is explicit in <code>AGENTS.md</code>: <code>fsdev run</code> is the default for a flow change, <code>pnpm test</code> for unit-level changes, and the kitchen sink in a browser for UI-layer changes.</p>
+  <p><strong>About 11,300 declared test cases</strong> across 904 test files sit inside the packages. That is a grep count of <code>it(</code> / <code>test(</code> calls, so each of the 141 <code>.each</code> tables counts once and the executed count is higher. The weight follows the mass: 2,653 in <code>engine</code>, 2,118 in <code>core</code>, 1,221 in <code>orchestration</code>, 969 in <code>workforce</code>. The framework's own verification hierarchy is explicit in <code>AGENTS.md</code>: <code>fsdev run</code> is the default for a flow change, <code>pnpm test</code> for unit-level changes, and the Testbed in a browser for UI-layer changes.</p>
 </section>
 
 
@@ -2085,7 +2085,7 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
     <tbody>
       <tr>
         <td><strong>thought-fabric → its own repo</strong></td>
-        <td>Two in-repo consumers, both in <code>apps/kitchen-sink</code> (<code>cognition.ts</code>, <code>bias-check.ts</code>). No framework package imports it. It already lives under a separate npm scope.</td>
+        <td>Two in-repo consumers, both in <code>apps/testbed</code> (<code>cognition.ts</code>, <code>bias-check.ts</code>). No framework package imports it. It already lives under a separate npm scope.</td>
         <td>Clean extraction. It is a consumer of FSD, not a layer of it, and the scope name already says so.</td>
       </tr>
       <tr>
@@ -2095,12 +2095,12 @@ td code { background: none; padding: 0; color: var(--ink); font-weight: 500; }
       </tr>
       <tr>
         <td><strong>patterns → reduce, absorb into orchestration</strong></td>
-        <td><strong>No shipping framework package imports <code>patterns</code></strong> — its consumers are kitchen-sink, pattern-benchmark, trading-desk, and the Tier&nbsp;1 suite. <code>integration-tests</code> is the one that is not a demo: three files import public subpaths (<code>patterns/plan-and-execute</code>, <code>patterns/supervisor</code>, <code>patterns/eventActors</code>), so the Tier&nbsp;1 fixtures and the wake-storm scenario move with any pattern that moves. <code>rlm</code> has zero importers outside its own directory. <code>parallelTasks</code> is <em>not</em> dead: <code>patterns/src/benchmark/adapters.ts</code> materializes it into <code>parallelTasksBenchmarkAdapter</code>, which ships in <code>defaultBenchmarkRegistry</code> under the key <code>parallel-tasks</code>.</td>
+        <td><strong>No shipping framework package imports <code>patterns</code></strong> — its consumers are testbed, pattern-benchmark, trading-desk, and the Tier&nbsp;1 suite. <code>integration-tests</code> is the one that is not a demo: three files import public subpaths (<code>patterns/plan-and-execute</code>, <code>patterns/supervisor</code>, <code>patterns/eventActors</code>), so the Tier&nbsp;1 fixtures and the wake-storm scenario move with any pattern that moves. <code>rlm</code> has zero importers outside its own directory. <code>parallelTasks</code> is <em>not</em> dead: <code>patterns/src/benchmark/adapters.ts</code> materializes it into <code>parallelTasksBenchmarkAdapter</code>, which ships in <code>defaultBenchmarkRegistry</code> under the key <code>parallel-tasks</code>.</td>
         <td>Strong. Seven of nine patterns are already thin compositions over the board; moving those into <code>orchestration</code> puts them next to the primitive they wrap and removes a package whose only consumers are demos. One caveat: the benchmark registry is an in-package consumer, so any pattern that moves has to take its benchmark adapter with it or the registry loses a row.</td>
       </tr>
       <tr>
         <td><strong>utilities → reduce</strong></td>
-        <td>Of 11 factories: <code>contextReducer</code>, <code>memoryExtractor</code> and <code>intentRouter</code> have <strong>zero consumers anywhere</strong>. <code>keyedRouter</code> has 9 and is load-bearing — <code>core</code>'s own router and the task board's worker step among them. <code>decomposer</code> and <code>combiner</code> are consumed only by patterns. The remaining five appear once or twice, in kitchen-sink or labs.</td>
+        <td>Of 11 factories: <code>contextReducer</code>, <code>memoryExtractor</code> and <code>intentRouter</code> have <strong>zero consumers anywhere</strong>. <code>keyedRouter</code> has 9 and is load-bearing — <code>core</code>'s own router and the task board's worker step among them. <code>decomposer</code> and <code>combiner</code> are consumed only by patterns. The remaining five appear once or twice, in testbed or labs.</td>
         <td>Confirmed, with a caveat: <code>keyedRouter</code> is not a utility in the same sense as the rest — it is infrastructure the framework itself runs on, and should probably move rather than be pruned alongside them.</td>
       </tr>
       <tr>

@@ -19,7 +19,7 @@ const make: Make<Html> = (tag, props, ...inside) => {
   return new Html(`<${tag}${written.join("")}>${inside.map((one) => (one instanceof Html ? one.text : escaped(one))).join("")}</${tag}>`);
 };
 
-/** Teammates' day colours and spaces, and a page around the report. */
+/** Workstation's day colours and spaces, and a page around the report. */
 const PAGE = `:root { --bg: #f7f5ef; --card: #fffdf8; --ink: #1b1a15; --ink2: #3d3a32; --ink3: #5f5b50; --ink4: #6e6a5e; --line: #1b1a151a; --line2: #1b1a1529; --line3: #1b1a1547; --wash2: #1b1a1512; --radius-sm: 4px; --radius-lg: 12px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 32px 20px 48px; background: var(--bg); color: var(--ink); font: 15px/1.5 "Space Grotesk", system-ui, sans-serif; }

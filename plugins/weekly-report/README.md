@@ -16,8 +16,8 @@ Last week's report is there when you open the page, and your past reports are in
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.2.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/weekly-report --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.2.1.fsd-plugin`, approve it and restart.
 3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
 4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
 5. Press a number behind a line. It opens the pull request.
@@ -39,7 +39,7 @@ The page here always shows the report as it was counted. A change made in Artifa
 - **The figures are counted, not written.** The model has no part in them. A pull request's type is the one in its title. Its area is the folder most of its changed lines are in, so it counts once.
 - **Plans, tests and documentation aren't read by the model.** A merged plan would look like a feature. They are told by their titles, such as `spec:`, `test:` or `docs:`, and are in the list below.
 - **Without a model you get the titles**, by type, and the report says so.
-- **When.** Once a week is over, Teammates makes its report within the hour, or when you next start it. You can also make one for this week so far, or for any of the 12 weeks before.
+- **When.** Once a week is over, Workstation makes its report within the hour, or when you next start it. You can also make one for this week so far, or for any of the 12 weeks before.
 
 ## What it can't see
 

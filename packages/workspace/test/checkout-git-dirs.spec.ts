@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { checkoutGitDirs } from "../src/checkout-git-dirs";
 import { git, tempDir } from "./git-fixtures";
 
-/** A repository with one commit, an `origin` it has fetched, and a linked worktree at `<root>/runs/<name>` on `teammates/<name>`. */
+/** A repository with one commit, an `origin` it has fetched, and a linked worktree at `<root>/runs/<name>` on `workstation/<name>`. */
 function repoWithWorktree(name = "run1") {
   const root = realpathSync(tempDir("git-dirs"));
   const repo = join(root, "primary");
@@ -26,16 +26,16 @@ function repoWithWorktree(name = "run1") {
   git(repo, "push", "-q", "origin", "main");
   git(repo, "fetch", "-q", "origin");
   const checkout = join(root, "runs", name);
-  const branch = `teammates/${name}`;
+  const branch = `workstation/${name}`;
   git(repo, "worktree", "add", "-q", "-b", branch, checkout);
   return { root, repo, checkout, branch, common: join(repo, ".git") };
 }
 
-/** What a run on a `teammates/` branch is handed, past its own administrative directory. */
+/** What a run on a `workstation/` branch is handed, past its own administrative directory. */
 const shared = (common: string) => [
   join(common, "objects"),
-  join(common, "refs", "heads", "teammates"),
-  join(common, "logs", "refs", "heads", "teammates"),
+  join(common, "refs", "heads", "workstation"),
+  join(common, "logs", "refs", "heads", "workstation"),
   join(common, "refs", "remotes", "origin"),
   join(common, "logs", "refs", "remotes", "origin"),
 ];
@@ -68,14 +68,14 @@ describe("checkoutGitDirs", () => {
   it("finds a worktree git dir named apart from its folder, as git does on a clash", () => {
     const { root, repo, common } = repoWithWorktree("run1");
     const other = join(root, "elsewhere", "run1");
-    git(repo, "worktree", "add", "-q", "-b", "teammates/second", other);
-    expect(checkoutGitDirs({ repository: repo, checkout: other, branch: "teammates/second" })[0]).toBe(join(common, "worktrees", "run11"));
+    git(repo, "worktree", "add", "-q", "-b", "workstation/second", other);
+    expect(checkoutGitDirs({ repository: repo, checkout: other, branch: "workstation/second" })[0]).toBe(join(common, "worktrees", "run11"));
   });
 
   it("ignores where the checkout's own `.git` file points, which the run can rewrite", () => {
     const { root, repo, checkout, branch, common } = repoWithWorktree("run1");
     const victim = join(root, "runs", "victim");
-    git(repo, "worktree", "add", "-q", "-b", "teammates/victim", victim);
+    git(repo, "worktree", "add", "-q", "-b", "workstation/victim", victim);
     // The run points its `.git` at another run's git dir, then swaps it for a link to that checkout's `.git`.
     writeFileSync(join(checkout, ".git"), `gitdir: ${join(common, "worktrees", "victim")}\n`);
     expect(checkoutGitDirs({ repository: repo, checkout, branch })[0]).toBe(join(common, "worktrees", "run1"));
@@ -95,8 +95,8 @@ describe("checkoutGitDirs", () => {
   it("resolves the common dir when the repository is itself a linked worktree", () => {
     const { root, checkout, common } = repoWithWorktree("outer");
     const nested = join(root, "nested");
-    git(checkout, "worktree", "add", "-q", "-b", "teammates/nested", nested);
-    expect(checkoutGitDirs({ repository: checkout, checkout: nested, branch: "teammates/nested" })).toEqual([
+    git(checkout, "worktree", "add", "-q", "-b", "workstation/nested", nested);
+    expect(checkoutGitDirs({ repository: checkout, checkout: nested, branch: "workstation/nested" })).toEqual([
       join(common, "worktrees", "nested"),
       ...shared(common),
     ]);
@@ -105,8 +105,8 @@ describe("checkoutGitDirs", () => {
   it("makes the branch folder and the remote's tracking refs when packing removed them, so the next run still commits", () => {
     const { repo, checkout, branch, common } = repoWithWorktree();
     git(repo, "pack-refs", "--all");
-    rmSync(join(common, "refs", "heads", "teammates"), { recursive: true, force: true });
-    rmSync(join(common, "logs", "refs", "heads", "teammates"), { recursive: true, force: true });
+    rmSync(join(common, "refs", "heads", "workstation"), { recursive: true, force: true });
+    rmSync(join(common, "logs", "refs", "heads", "workstation"), { recursive: true, force: true });
     rmSync(join(common, "refs", "remotes"), { recursive: true, force: true });
     rmSync(join(common, "logs", "refs", "remotes"), { recursive: true, force: true });
 
@@ -127,7 +127,7 @@ describe("checkoutGitDirs", () => {
   it("names no directory reached through a link, and makes none through one", () => {
     const { root, repo, checkout, branch, common } = repoWithWorktree();
     const outside = join(root, "outside");
-    mkdirSync(join(outside, "heads", "teammates"), { recursive: true });
+    mkdirSync(join(outside, "heads", "workstation"), { recursive: true });
     rmSync(join(common, "logs", "refs"), { recursive: true, force: true });
     symlinkSync(outside, join(common, "logs", "refs"));
 

@@ -1,5 +1,5 @@
 /**
- * A scripted GitHub: the REST calls Teammates' host and the scripted harness make, answered from
+ * A scripted GitHub: the REST calls Workstation's host and the scripted harness make, answered from
  * memory and a local bare repository, with no account and no network.
  *
  * Two accounts by token: the operator, who reviews and merges, and the coding agents', who opens. A

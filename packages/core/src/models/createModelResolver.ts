@@ -10,7 +10,7 @@
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import type { GeneratorModel, ModelResolver, ResolveModelCallOptions } from "../types/model";
+import type { GeneratorModel, ModelAccount, ModelResolver, ResolveModelCallOptions } from "../types/model";
 import type { EvaluationModel } from "../types/evaluation";
 import type {
   ModelRetryPolicy,
@@ -26,13 +26,16 @@ import {
   INTENT_NAME_REGEX,
   canonicalizeIntentName,
   GATEWAY_ENV_VARS,
+  NOT_ALLOWED,
   PROVIDER_ENV_VARS,
   type ParsedModelString,
 } from "./providerDetection";
 import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
+import { modelKey, routesInOrder } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
-import { markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
+import { keyEnding, paidFrom } from "./model-account";
+import { markEvaluationModelAccount, markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
 import { reorderByPreference, normalizePreference } from "./reorderByPreference";
 import { warnOnceDev } from "../helpers/deprecation";
 import { UnresolvedIntentError } from "../errors/unresolved-intent-error";
@@ -81,9 +84,9 @@ export interface CreateModelResolverOptions {
    * model is asked of the next one. A `name:model` string names its route and
    * never moves.
    *
-   * Set neither this nor {@link CreateModelResolverOptions.backupModels} and a
-   * model is served by one account: the direct key, else the first gateway.
-   * Default when `backupModels` is set: `["direct", "openrouter", "vercel"]`.
+   * Set none of this, `routeFirst`, `backupModels` and `allow`, and a model is
+   * served by one account: the direct key, else the first gateway. Default when
+   * one of the others is set: `["direct", "openrouter", "vercel"]`.
    */
   routeOrder?: string[];
   /**
@@ -91,6 +94,22 @@ export interface CreateModelResolverOptions {
    * for, in order. Each is tried with everyone in `routeOrder` too.
    */
   backupModels?: string[];
+  /**
+   * A model's own first account: the model (`"google/gemini-4-carbon"`), then a
+   * route by the names `routeOrder` uses. Its calls start there and go on
+   * through the rest of `routeOrder`, wherever the model is used. A route that
+   * `routeOrder` leaves out, or that has no key, is passed over.
+   */
+  routeFirst?: Record<string, string>;
+  /**
+   * The only models this resolver calls, as `maker/model` ({@link MODEL_LIST}
+   * holds the ones the framework ships). Any other is refused by name before a
+   * call is made, however it is named: a `name:model` string, an evaluator's
+   * model, `defaultModel` or a backup too. An intent or a list passes over one
+   * and fails only when it has no other. A function is asked at each call, for a
+   * list that changes while the app runs. Omitted: any model.
+   */
+  allow?: readonly string[] | (() => readonly string[]);
   /**
    * Required when {@link CreateModelResolverOptions.intents} is non-empty. The
    * model string returned when an intent has no available candidate, an
@@ -513,9 +532,9 @@ const OPENROUTER_EVALUATION_IDS: Record<string, string> = { "typesafe-ai/jev": "
 
 function validateRouteOrder(options: CreateModelResolverOptions): void {
   const order = options.routeOrder;
+  const names = [DIRECT, ...new Set([...Object.keys(GATEWAY_PACKAGES), ...Object.keys(options.gateways ?? {})])];
   if (order !== undefined) {
     if (order.length === 0) throw new Error("createModelResolver: routeOrder must name at least one route.");
-    const names = [DIRECT, ...new Set([...Object.keys(GATEWAY_PACKAGES), ...Object.keys(options.gateways ?? {})])];
     for (const [i, name] of order.entries()) {
       if (!names.includes(name)) {
         throw new Error(`createModelResolver: routeOrder names "${name}", which is not a route. Use one of: ${names.join(", ")}.`);
@@ -527,6 +546,15 @@ function validateRouteOrder(options: CreateModelResolverOptions): void {
     if (parseConfigModelString(model, options).type === "intent") {
       throw new Error(`createModelResolver: backupModels must not name an intent/* string (got "${model}").`);
     }
+  }
+  for (const [model, first] of Object.entries(options.routeFirst ?? {})) {
+    if (!names.includes(first)) {
+      throw new Error(`createModelResolver: routeFirst names "${first}" for "${model}", which is not a route. Use one of: ${names.join(", ")}.`);
+    }
+  }
+  for (const [option, models] of [["routeFirst", Object.keys(options.routeFirst ?? {})], ["allow", typeof options.allow === "function" ? [] : (options.allow ?? [])]] as const) {
+    const odd = models.find((model) => parseModelString(model).type !== "direct");
+    if (odd !== undefined) throw new Error(`createModelResolver: ${option} names a model as "maker/model" (got "${odd}").`);
   }
 }
 
@@ -987,12 +1015,12 @@ export function createModelResolver(
     identity: { requested: string; gateway: string },
     missingKeyMessage: string
   ): GeneratorModel {
+    const account = gatewayAccount(gwType, apiKey);
     const cachedGateway = gatewayCache.get(cacheKey);
     if (cachedGateway !== undefined) {
-      return wrapAiSdkModel(
-        gatewayLanguageModel(cachedGateway, gatewayModelId),
-        modelString,
-        identity
+      return paidFrom(
+        wrapAiSdkModel(gatewayLanguageModel(cachedGateway, gatewayModelId), modelString, identity),
+        account
       );
     }
 
@@ -1001,7 +1029,7 @@ export function createModelResolver(
     }
 
     ensureGatewayPackageAvailable(gwType);
-    return createLazyGeneratorModel(modelString, async () => {
+    const model = createLazyGeneratorModel(modelString, async () => {
       const entry = await loadGateway(cacheKey, gwType, apiKey);
       return wrapAiSdkModel(
         gatewayLanguageModel(entry, gatewayModelId),
@@ -1009,6 +1037,23 @@ export function createModelResolver(
         identity
       );
     });
+    return paidFrom(model, account);
+  }
+
+  // FIX-3430.
+  /** The account a gateway's calls are paid from. An instance the app built hides its key. */
+  function gatewayAccount(gwType: string, apiKey: string | undefined): ModelAccount {
+    return { provider: gwType, key: keyEnding(apiKey) };
+  }
+
+  /**
+   * The account a provider's own calls are paid from. An instance the app
+   * built hides its key, so it is named only by one the app gives in `keys`,
+   * never by an environment variable the instance may not use.
+   */
+  function providerAccount(name: string): ModelAccount {
+    const given = hasRoute(options?.keys, name) ? options!.keys![name] : undefined;
+    return { provider: name, key: keyEnding(given ?? (explicitProviders?.has(name) ? undefined : availability.get(name)?.apiKey)) };
   }
 
   /** The cache key, gateway type and key behind a gateway route name. */
@@ -1046,13 +1091,14 @@ export function createModelResolver(
   ): GeneratorModel {
     const explicit = explicitProviders?.get(name);
     if (explicit !== undefined) {
-      return wrapAiSdkModel(explicit(modelId), modelString, identity);
+      return paidFrom(wrapAiSdkModel(explicit(modelId), modelString, identity), providerAccount(name));
     }
     if (!(hasRoute(options?.providers, name) && options!.providers![name] !== undefined) && isPackageProviderAvailable(name)) {
-      return createLazyGeneratorModel(modelString, async () => {
+      const model = createLazyGeneratorModel(modelString, async () => {
         const providerResolver = await loadPackageProvider(name);
         return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
       });
+      return paidFrom(model, providerAccount(name));
     }
     throw pinnedProviderError(name, modelId, modelString);
   }
@@ -1149,14 +1195,15 @@ export function createModelResolver(
       }
 
       if (explicit !== undefined && directError === undefined) {
-        model = wrapAiSdkModel(directLanguageModel, modelString, identity);
+        model = paidFrom(wrapAiSdkModel(directLanguageModel, modelString, identity), providerAccount(providerName));
       } else if (explicit === undefined && isPackageProviderAvailable(providerName)) {
         // Auto-loaded provider package: available on disk, executed lazily
         // (dynamic import) on first generate/stream.
-        model = createLazyGeneratorModel(modelString, async () => {
+        const loaded = createLazyGeneratorModel(modelString, async () => {
           const providerResolver = await loadPackageProvider(providerName);
           return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
         });
+        model = paidFrom(loaded, providerAccount(providerName));
       } else {
         // Direct path unavailable (no package, or the explicit factory threw
         // in a bundled runtime). Fall through to any configured/auto-detected
@@ -1192,18 +1239,47 @@ export function createModelResolver(
 
   // -------------------------------------------------------------------------
   // Route order: the accounts one model is asked of, then the backup models.
-  // Built only when the app sets `routeOrder` or `backupModels`.
+  // Built only when the app sets one of `routeOrder`, `routeFirst`,
+  // `backupModels` and `allow`; with none of them any model is called.
   // -------------------------------------------------------------------------
 
   const backupModels = options?.backupModels ?? [];
   const routeOrder: readonly string[] | undefined =
-    options?.routeOrder ?? (backupModels.length > 0 ? DEFAULT_ROUTE_ORDER : undefined);
+    options?.routeOrder ??
+    (backupModels.length > 0 || options?.routeFirst !== undefined || options?.allow !== undefined ? DEFAULT_ROUTE_ORDER : undefined);
+  const allow = options?.allow;
+  let allowed = typeof allow === "function" || allow === undefined ? undefined : new Set(allow.map(modelKey));
+  let allowedText: string | undefined;
+
+  /** Asks an `allow` function again. The models kept from before a change leave: each was built with the backups allowed then. */
+  function readAllowed(): void {
+    if (typeof allow !== "function") return;
+    const keys = allow().map(modelKey);
+    const text = keys.join("\n");
+    if (text === allowedText) return;
+    allowedText = text;
+    allowed = new Set(keys);
+    cache.clear();
+    intentCache.clear();
+  }
   const rests = new Rests();
 
-  /** The routes a provider's models can go through. A provider only this app knows is served by the app's instance alone. */
-  function routesOf(providerName: string): readonly string[] {
+  const isAllowed = (modelString: string): boolean => allowed === undefined || allowed.has(modelKey(modelString));
+
+  /** What a call for models the app doesn't allow is refused with. */
+  function notAllowedError(modelStrings: readonly string[]): Error {
+    const named = [...new Set(modelStrings)].map((name) => `"${name}"`).join(", ");
+    const many = modelStrings.length > 1;
+    return new Error(
+      `Model${many ? "s" : ""} ${named} ${many ? "are" : "is"} ${NOT_ALLOWED}: turned off, or not on its list of models. No call was made.`
+    );
+  }
+
+  /** The routes a model can go through, first one first. A provider only this app knows is served by the app's instance alone. */
+  function routesOf(providerName: string, modelId: string): readonly string[] {
+    const routes = routesInOrder(`${providerName}/${modelId}`, routeOrder!, options?.routeFirst);
     const appOnly = explicitProviders?.has(providerName) === true && !hasRoute(PROVIDER_PACKAGES, providerName);
-    return appOnly ? routeOrder!.filter((via) => via === DIRECT) : routeOrder!;
+    return appOnly ? routes.filter((via) => via === DIRECT) : routes;
   }
 
   /** The accounts `modelString` can be asked of, in order; none when no key reaches it. */
@@ -1223,7 +1299,7 @@ export function createModelResolver(
         },
       ];
     }
-    return routesOf(parsed.provider).flatMap((via): FallbackModelEntry[] => {
+    return routesOf(parsed.provider, parsed.modelId).flatMap((via): FallbackModelEntry[] => {
       const id = spelledFor(via, parsed.provider, parsed.modelId);
       let model: GeneratorModel;
       try {
@@ -1251,29 +1327,35 @@ export function createModelResolver(
     });
   }
 
-  /** `modelStrings` in order, each through its routes, then the backup models, as one list. */
+  /** `modelStrings` in order, each through its routes, then the backup models, as one list. One the app doesn't allow is passed over. */
   function resolveOrdered(modelStrings: string[], requested: string, defaults?: ModelGroupDefaults): GeneratorModel {
-    const asked = modelStrings.flatMap((modelString) => entriesFor(modelString, requested));
+    const on = modelStrings.filter(isAllowed);
+    if (on.length === 0) throw notAllowedError(modelStrings);
+    const asked = on.flatMap((modelString) => entriesFor(modelString, requested));
     const seen = new Set(asked.map((entry) => `${entry.account} ${entry.modelId}`));
     const backups = backupModels
+      .filter(isAllowed)
       .flatMap((modelString) => entriesFor(modelString, requested))
       .filter((entry) => !seen.has(`${entry.account} ${entry.modelId}`));
     const entries = [...asked, ...backups];
-    const first = modelStrings[0]!;
+    const first = on[0]!;
     if (entries.length === 0) throw noProviderError(providerOf(first));
-    const unreachable: ModelFallback | undefined = asked.length === 0 ? { model: first, reason: "no key" } : undefined;
+    const passedOver: ModelFallback[] = modelStrings.slice(0, modelStrings.indexOf(first)).map((model) => ({ model, reason: NOT_ALLOWED }));
+    if (asked.length === 0) passedOver.push({ model: first, reason: "no key" });
     return createFallbackModel({
       groupName: requested,
       models: entries,
       retryPolicy,
       defaults,
       rests,
-      unreachable,
+      passedOver,
+      refusedBackups: backupModels.filter((modelString) => !isAllowed(modelString)),
     });
   }
 
   /** Any model string but an intent, through its routes when the app orders them. A named route is its own one route. */
   function resolveConcrete(modelString: string): GeneratorModel {
+    if (!isAllowed(modelString)) throw notAllowedError([modelString]);
     if (routeOrder === undefined || parseModelString(modelString).type !== "direct") return resolveSingleModel(modelString);
     const cached = cache.get(modelString);
     if (cached !== undefined) return cached;
@@ -1331,8 +1413,12 @@ export function createModelResolver(
 
     const defaults = intentDefaultsToFallbackDefaults(options?.intentDefaults?.[name]);
     if (routeOrder !== undefined) {
-      const reachable = reordered.map((entry) => entry.modelString).filter((s) => entriesFor(s, intentRequested).length > 0);
-      const ordered = reachable.length === 0 ? resolveDefaultModel(name) : resolveOrdered(reachable, intentRequested, defaults);
+      const named = reordered.map((entry) => entry.modelString);
+      const on = named.filter(isAllowed);
+      const none = on.length > 0 && on.every((s) => entriesFor(s, intentRequested).length === 0);
+      const reachable = named.filter((s) => !isAllowed(s) || entriesFor(s, intentRequested).length > 0);
+      // Only a missing key falls back to the default: a model turned off is refused, not swapped for another.
+      const ordered = none ? resolveDefaultModel(name) : resolveOrdered(reachable, intentRequested, defaults);
       intentCache.set(cacheKey, ordered);
       return ordered;
     }
@@ -1454,16 +1540,13 @@ export function createModelResolver(
   ): Promise<EvaluationModel | undefined> {
     const explicit = hasRoute(options?.providers, name) ? options!.providers![name] : undefined;
     if (explicit !== undefined) {
-      return evaluationModelFrom(explicit, modelId, `Provider "${name}"`, modelString);
+      return markEvaluationModelAccount(evaluationModelFrom(explicit, modelId, `Provider "${name}"`, modelString), providerAccount(name));
     }
     if (isPackageProviderAvailable(name)) {
       const provider = await loadPackageProvider(name);
-      return evaluationModelFrom(
-        provider,
-        modelId,
-        `Provider "${name}"`,
-        modelString,
-        PROVIDER_PACKAGES[name]?.pkg
+      return markEvaluationModelAccount(
+        evaluationModelFrom(provider, modelId, `Provider "${name}"`, modelString, PROVIDER_PACKAGES[name]?.pkg),
+        providerAccount(name)
       );
     }
     return undefined;
@@ -1479,9 +1562,12 @@ export function createModelResolver(
         `No API key found for gateway "${route.name}". ` +
           `Set ${GATEWAY_ENV_VARS[gwType] ?? `the ${route.name} gateway API key`} environment variable.`
       );
-      return markEvaluationModelGateway(
-        evaluationModelFrom(gateway, route.modelId, `Gateway "${route.name}"`, modelString, gatewayPackageName(cacheKey, gwType)),
-        gwType
+      return markEvaluationModelAccount(
+        markEvaluationModelGateway(
+          evaluationModelFrom(gateway, route.modelId, `Gateway "${route.name}"`, modelString, gatewayPackageName(cacheKey, gwType)),
+          gwType
+        ),
+        gatewayAccount(gwType, apiKey)
       );
     }
     const fromProvider = await evaluationFromProvider(route.name, route.modelId, modelString);
@@ -1500,8 +1586,8 @@ export function createModelResolver(
     modelString: string
   ): Promise<EvaluationModel> {
     const routes = GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName)
-      ? routeOrder!.filter((via) => via !== DIRECT)
-      : routesOf(providerName);
+      ? routesInOrder(modelString, routeOrder!, options?.routeFirst).filter((via) => via !== DIRECT)
+      : routesOf(providerName, modelId);
     const places = routes
       .filter((via) =>
         via === DIRECT
@@ -1533,6 +1619,8 @@ export function createModelResolver(
         `"${modelString}" is an intent. An evaluator takes one model string, not an intent.`
       );
     }
+    readAllowed();
+    if (!isAllowed(modelString)) throw notAllowedError([modelString]);
     if (parsed.type === "alias") {
       return resolveNamedEvaluationModel(classifyRoute(parsed, modelString, options), modelString);
     }
@@ -1561,15 +1649,18 @@ export function createModelResolver(
       gw.apiKey,
       `No API key found for gateway "${gw.gatewayType}" while falling back from direct "${providerName}".`
     );
-    return markEvaluationModelGateway(
-      evaluationModelFrom(
-        gateway,
-        `${providerName}/${modelId}`,
-        `Gateway "${gw.gatewayType}"`,
-        modelString,
-        gatewayPackageName(gw.cacheKey, gw.gatewayType)
+    return markEvaluationModelAccount(
+      markEvaluationModelGateway(
+        evaluationModelFrom(
+          gateway,
+          `${providerName}/${modelId}`,
+          `Gateway "${gw.gatewayType}"`,
+          modelString,
+          gatewayPackageName(gw.cacheKey, gw.gatewayType)
+        ),
+        gw.gatewayType
       ),
-      gw.gatewayType
+      gatewayAccount(gw.gatewayType, gw.apiKey)
     );
   }
 
@@ -1578,6 +1669,7 @@ export function createModelResolver(
     _blockName?: string,
     callOptions?: ResolveModelCallOptions
   ): GeneratorModel => {
+    readAllowed();
     const parsed = parseModelString(modelId);
     if (parsed.type === "intent") {
       return resolveIntent(parsed.intentName, callOptions);
@@ -1589,6 +1681,7 @@ export function createModelResolver(
     modelId: string,
     callOptions?: { preferProvider?: ProviderPreference }
   ): string => {
+    readAllowed();
     const parsed = parseModelString(modelId);
     if (parsed.type === "alias") classifyRoute(parsed, modelId, options);
     if (parsed.type !== "intent") return modelId;
@@ -1612,7 +1705,7 @@ export function createModelResolver(
     for (const t of ordered) {
       try {
         if (routeOrder === undefined) resolveSingleModel(t.modelString);
-        else if (entriesFor(t.modelString, t.modelString).length === 0) continue;
+        else if (!isAllowed(t.modelString) || entriesFor(t.modelString, t.modelString).length === 0) continue;
         return t.modelString;
       } catch {
         // try next
@@ -1625,6 +1718,7 @@ export function createModelResolver(
   resolver.providerOf = providerOf;
   if (routeOrder !== undefined) {
     resolver.resolveList = (modelIds, callOptions) => {
+      readAllowed();
       // An intent stands for its own models, so the list stays flat.
       const concrete = modelIds.flatMap((id) => {
         const parsed = parseModelString(id);

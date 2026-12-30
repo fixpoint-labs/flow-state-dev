@@ -117,6 +117,11 @@ export function createSQLiteResourceStateStore(
     "SELECT resource_key, state, version FROM resource_state " +
       "WHERE scope_type = ? AND scope_id = ? AND lifecycle = 'live'"
   );
+  // `octet_length` of a bare column reads the row's header, not its value.
+  const readSizes = prepareKeyPrefixRead(
+    db,
+    "SELECT resource_key, octet_length(state) AS bytes FROM resource_state WHERE scope_type = ? AND scope_id = ? AND lifecycle = 'live'"
+  );
   const readByPrefix = prepareKeyPrefixRead(
     db,
     "SELECT resource_key, state, version FROM resource_state " +
@@ -609,6 +614,11 @@ export function createSQLiteResourceStateStore(
         state: JSON.parse(row.state) as JsonObject,
         version: row.version
       }));
+    },
+
+    async sizes(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>> {
+      const rows = readSizes(scopeType, scopeId, keyPrefix) as Array<{ resource_key: string; bytes: number }>;
+      return Object.fromEntries(rows.map((row) => [row.resource_key, row.bytes]));
     },
 
     async deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void> {

@@ -728,6 +728,9 @@ export interface HarnessRunSpend {
   costUsd: number | null;
   /** How the run was paid for, or `null` when the harness can't tell. */
   billing: HarnessBilling | null;
+  // FIX-3430.
+  /** The last four characters of the key the run used, or `null` (or absent) when it used a sign-in or the harness can't tell. Never more of it. */
+  key?: string | null;
 }
 
 // FIX-2145; FIX-2288.

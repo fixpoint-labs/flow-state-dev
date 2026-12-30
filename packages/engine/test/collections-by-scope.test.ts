@@ -15,7 +15,10 @@ import { defineFlow, defineResourceCollection, handler, ownerSegment } from "@fl
 import type { ChangeNotice } from "../src/bus/types";
 import type { JsonObject } from "@flow-state-dev/core/types";
 import type { StoreRegistry } from "../src";
+import { createInMemoryStores } from "../src/host";
 import { resolveResourceScopeId } from "../src/stores/scope-keys";
+import { createMemoryBlobStore } from "../src/blobs/memory-blob-store";
+import { readContentFile, resourceContentWriter } from "../src/resources/resource-content";
 import {
   alice,
   bob,
@@ -320,6 +323,34 @@ describe("an entry deleted through the default write flow", () => {
     // A create after the delete starts the entry again from version 0.
     const again = await sendEntry(router, stores, "user", "drafts/*", "set", alice, { entry: "a", state: { title: "A", body: "" }, version: 0 });
     expect(again.status, JSON.stringify(again.result)).toBe("completed");
+  });
+
+  it("deletes the file an entry's content is, with the entry, or when the delete runs again after a failure", async () => {
+    const memory = createMemoryBlobStore();
+    let failing = true;
+    const blobs = {
+      ...memory,
+      delete: async (id: string) => {
+        if (!failing) return memory.delete(id);
+        failing = false;
+        throw new Error("the blob store is away");
+      }
+    };
+    const stores = { ...createInMemoryStores(), blobs };
+    const { router } = buildRouter([threadsFlow()], { stores });
+    await seed(stores, "user", alice, "drafts/a", { title: "A", body: "", score: 0 });
+    // As a run's `writeFile` leaves it.
+    const cell = resolveResourceScopeId({ userId: alice.user!, orgId: alice.org! }, { id: "threads" }, "user", false);
+    const file = { bytes: new Uint8Array([0, 255]), mediaType: "image/png" };
+    const address = { scopeType: "user" as const, scopeId: cell, key: "drafts/a" };
+    await resourceContentWriter(stores).writeFile(address, file, { userId: alice.user!, orgId: alice.org! });
+    expect(await readContentFile(stores, address)).toEqual(file);
+    const id = (JSON.parse((await stores.content.get("user", cell, "drafts/a"))!.slice("fsd-file:".length)) as { blob: string }).blob;
+    const failed = await sendEntry(router, stores, "user", "drafts/*", "delete", alice, { entry: "a", version: 1 });
+    expect(failed.status).not.toBe("completed");
+    const deleted = await sendEntry(router, stores, "user", "drafts/*", "delete", alice, { entry: "a", version: 0 });
+    expect(deleted.status, JSON.stringify(deleted.result)).toBe("completed");
+    expect(await blobs.head(id)).toBeUndefined();
   });
 
   it("deletes only what the caller may: canWrite on the delete, and nothing in another org", async () => {

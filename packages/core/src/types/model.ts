@@ -137,6 +137,19 @@ export type GeneratorStepResult = {
   usage?: GeneratorModelUsage;
 };
 
+// FIX-3430.
+/**
+ * The account a model call was paid from: who was asked, and which of their
+ * keys. A key is named by its last four characters, so a replaced key is an
+ * account of its own; no more of it is ever carried.
+ */
+export interface ModelAccount {
+  /** The maker for a call on its own key (`anthropic`), or the gateway (`vercel`, `openrouter`). */
+  provider: string;
+  /** The key's last four characters, or `null` when the resolver was not told the key. */
+  key: string | null;
+}
+
 export type GeneratorModelResult = {
   text?: string;
   structuredOutput?: unknown;
@@ -169,6 +182,8 @@ export type GeneratorModelResult = {
    * items and on `BlockTraceItem`.
    */
   resolvedIdentity?: ModelIdentity;
+  /** The account the call was paid from. Counted, never stamped on an item. */
+  account?: ModelAccount;
 };
 
 export type GeneratorModelTool = {
@@ -219,6 +234,8 @@ export type GeneratorModelStreamChunk = {
    * candidate selection).
    */
   resolvedIdentity?: ModelIdentity;
+  /** The account the call is paid from. Counted, never stamped on an item. */
+  account?: ModelAccount;
 };
 
 /**

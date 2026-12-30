@@ -28,7 +28,7 @@ export function Reports({ week: asked, onArtifact }: { week: string | undefined;
   }
   return (
     <div className="wk-root">
-      {shelf.failed === undefined ? null : <Problem onRetry={shelf.refresh}>{value === undefined ? "Your reports didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {shelf.failed === undefined ? null : <Problem onRetry={shelf.refresh}>{value === undefined ? "Your reports didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {value === undefined ? (
         shelf.failed === undefined ? <Loading label="Loading your reports" /> : null
       ) : value.repository === null ? (
@@ -90,7 +90,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
         GitHub repository
         <input className="wk-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
       </label>
-      <p className="wk-meta">Read with the GitHub sign-in this Teammates already has. Nothing is written to GitHub.</p>
+      <p className="wk-meta">Read with the GitHub sign-in this Workstation already has. Nothing is written to GitHub.</p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="wk-buttons">
         <Button type="submit" look="primary" disabled={busy || value.trim() === ""}>

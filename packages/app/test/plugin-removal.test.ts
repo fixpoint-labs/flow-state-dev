@@ -1,12 +1,14 @@
 // FIX-3337 "Removal": removing the last plugin that needed a dependency offers it too, only when add
 // brought it in as one; turning off or removing a plugin others need names the plugins that stop loading.
-import { existsSync } from "node:fs";
+import { cpSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { removalOffer, removePlugin, turnOff } from "../src/admin/plugin-changes";
 import { listPlugins } from "../src/admin/plugins";
 import { readPluginManifest } from "../src/host/plugins/manifest";
 import { addPlugin, packPlugin, readEnables } from "../src/host/index";
+import { scopeFolderOf } from "../src/scopes";
+import { enablePlugin } from "../src/trust";
 import { useSandbox } from "./helpers";
 import { useStubRegistry } from "./stub-registry";
 
@@ -73,6 +75,23 @@ describe("what removing a plugin offers, with a plugin turned off", () => {
 });
 
 describe("listing plugins with what removing each does", () => {
+  // That server loads no person's own folder, so nothing in one stops loading.
+  it("leaves out the operator's own folder on a server for many people", async () => {
+    const operator = { workingRoot: box.root, trust: { trusted: true }, principal: { userId: "owner", orgId: "acme" }, principals: "multi" as const };
+    const put = async (scope: "user" | "folder", name: string) => {
+      cpSync(join(plugins(), name), join(scopeFolderOf(operator, scope)!, "plugins", name), { recursive: true });
+      await enablePlugin(operator, scope, name, (await readEnables(join(box.home, ".flow-state")))[name]!.hash);
+    };
+    await add("base");
+    await add("notes-extra", { base: "file:../base" });
+    await put("folder", "base");
+    await put("user", "notes-extra");
+    const listed = await listPlugins(operator);
+    expect(listed.map(({ name, scope, state }) => ({ name, scope, state }))).toEqual([{ name: "base", scope: "folder", state: "ready" }]);
+    expect(listed[0]!.stopsLoading).toBeUndefined();
+    expect(await removalOffer(operator, "folder", "base")).toEqual({ stopsLoading: [], offers: [] });
+  });
+
   it("reads each installed plugin's manifest once per list, however many plugins it lists", async () => {
     await registry.publish(source("tally", "2.1.3"));
     await add("base");

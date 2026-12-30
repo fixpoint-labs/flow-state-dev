@@ -5,8 +5,8 @@ import { act, renderHook } from "@testing-library/react";
 
 import { clearDraft, readDraft, saveDraft, useDraft } from "../src/hooks/useDraft";
 
-/** Kitchen Sink's namespace: the key its own copy of this hook wrote, so drafts stored then still read. */
-const NS = "kitchen-sink:composer-draft";
+/** Testbed's namespace: the key its own copy of this hook wrote, so drafts stored then still read. */
+const NS = "testbed:composer-draft";
 const SESSION_DRAFT_STORAGE_PREFIX = `${NS}:`;
 const useSessionDraft = (id: string | undefined) => useDraft(NS, id);
 
@@ -35,9 +35,9 @@ function useSendOnSuccess(sessionId: string | undefined, send: () => Promise<voi
 }
 
 describe("useDraft", () => {
-  it("reads a draft Kitchen Sink stored before the hook moved here", () => {
-    localStorage.setItem("kitchen-sink:composer-draft:sess-old", "typed last week");
-    const { result } = renderHook(() => useDraft("kitchen-sink:composer-draft", "sess-old"));
+  it("reads a draft Testbed stored before the hook moved here", () => {
+    localStorage.setItem("testbed:composer-draft:sess-old", "typed last week");
+    const { result } = renderHook(() => useDraft("testbed:composer-draft", "sess-old"));
     expect(result.current[0]).toBe("typed last week");
   });
 

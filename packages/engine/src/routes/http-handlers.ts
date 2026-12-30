@@ -60,6 +60,7 @@ import { handleSessionChanges } from "./session-changes-routes";
 import {
   handleGetResourceContent,
   handleGetCollectionResourceContent,
+  handleGetResourceFile,
   handleCreateCollectionResource,
   handleUpdateResourceContent,
   handleDeleteCollectionResource,
@@ -80,6 +81,7 @@ import {
   resolveDebugConfig,
   type ResolvedDebugConfig
 } from "./debug-routes";
+import { handleDebugGetStoredContent, handleDebugGetStoredRecord, handleDebugListStored, handleDebugListStoredRecords } from "./debug-stored";
 import type { InboundTransportHost, PrincipalResolver } from "../transports/types";
 import { createInboundTransportHost } from "../transports/host/createInboundTransportHost";
 import { createDispatchOperation } from "../context/dispatch-operation";
@@ -233,15 +235,16 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
       ? options.runtimeConfig.defaultSseHeartbeatMs
       : DEFAULT_SSE_HEARTBEAT_MS;
   const hostResolver = options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver;
+  const hostDisk = createHostDiskState();
   const runtimeConfig: RuntimeConfig = {
     ...options.runtimeConfig,
     defaultSseHeartbeatMs,
     // FIX-2624: the framework's own flows read this host's resolver off their context.
-    hostResolver
+    hostResolver,
+    hostDisk
   };
 
   const push = createPushState(stores.bus, runtimeConfig.noticeIds);
-  const hostDisk = createHostDiskState();
 
   const host: InboundTransportHost = createInboundTransportHost({
     registry: options.registry,
@@ -801,6 +804,15 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
         });
       }
 
+      if (route.kind === "get_resource_file" || route.kind === "get_collection_item_file") {
+        return await handleGetResourceFile(request, route, {
+          registry: options.registry,
+          stores,
+          tenantId,
+          checkedSession: auth.session
+        });
+      }
+
       if (route.kind === "create_collection_item") {
         return await handleCreateCollectionResource(request, route, {
           registry: options.registry,
@@ -858,6 +870,12 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
       if (route.kind === "debug_storage") {
         return await handleDebugStorage(request, { stores, debug: debugConfig });
       }
+
+      const stored = { host, registry: options.registry, stores, hostResolver, debug: debugConfig };
+      if (route.kind === "debug_list_stored") return await handleDebugListStored(request, stored);
+      if (route.kind === "debug_list_stored_records") return await handleDebugListStoredRecords(request, route, stored);
+      if (route.kind === "debug_get_stored_record") return await handleDebugGetStoredRecord(request, route, stored);
+      if (route.kind === "debug_get_stored_content") return await handleDebugGetStoredContent(request, route, stored);
 
       if (route.kind === "debug_list_resources") {
         return await handleDebugListResources(request, route, {

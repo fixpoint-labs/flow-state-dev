@@ -4,7 +4,7 @@
  * Real model, real path, out of CI. See goal.md for the contract.
  *
  * This file owns the contract and the assertions, graded against the held-out
- * fixture. The real path lives in `harness.mts`, run with cwd = apps/kitchen-sink
+ * fixture. The real path lives in `harness.mts`, run with cwd = apps/testbed
  * so `@flow-state-dev/*` and `zod` resolve (goals/ is not that app — same reason
  * the chat-agent goal shells `fsdev` from the app).
  *
@@ -21,7 +21,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KITCHEN_SINK, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
+import { TESTBED, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{
@@ -47,7 +47,7 @@ interface Observation {
 await goal("webhook-transport › it runs the bound handler on a verified delivery", { model: MODEL, issue: "FIX-439" })
   .setup(({ say, scratch }) => {
     const r = runHarness<Observation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
         GOAL_FIXTURE: JSON.stringify(fixture),

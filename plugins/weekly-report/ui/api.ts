@@ -63,7 +63,7 @@ export function useArtifacts() {
   return { hasArtifacts, isThere };
 }
 
-/** The repository of the folder Teammates works in: undefined while it is looked for, null when it has none. */
+/** The repository of the folder Workstation works in: undefined while it is looked for, null when it has none. */
 export function useOwnRepository(): string | null | undefined {
   const client = usePageClient();
   const run = useRun(FLOW);

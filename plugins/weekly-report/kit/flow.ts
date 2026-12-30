@@ -1,6 +1,6 @@
 /**
  * The report's flow. `shelf` and `report` are what the page reads. `make` reads GitHub and writes a week up.
- * Teammates runs the `ready` schedule every hour, and it makes last week's report once that is missing: so a
+ * Workstation runs the `ready` schedule every hour, and it makes last week's report once that is missing: so a
  * Monday the computer slept through is caught up, and nothing keeps running once the plugin is removed.
  */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
@@ -103,7 +103,7 @@ const make = sequencer({ name: "make", inputSchema: makeInput })
 
 const find = handler({
   name: "find",
-  description: "Which GitHub repository the folder Teammates works in came from.",
+  description: "Which GitHub repository the folder Workstation works in came from.",
   inputSchema: z.object({ folder: z.string().max(4_000) }),
   outputSchema: z.object({ repository: z.string().nullable() }),
   execute: async ({ folder }) => ({ repository: (await repositoryOf(folder)) ?? null }),

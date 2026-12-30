@@ -163,7 +163,7 @@ await goal("app-kit › the host signs callers in", { model: "n/a", issue: "FIX-
   })
   .it("the apps are built on the kit alone", ({ check }) => {
     for (const file of readdirSync(APP_DIR).filter((f) => /\.(m?ts|mjs)$/.test(f))) {
-      check("anti-game", !/@flow-state-dev\/(teammates|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Teammates or fsdev`);
+      check("anti-game", !/@flow-state-dev\/(workstation|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Workstation or fsdev`);
     }
   })
   .leg("a", "no hash: start --host 0.0.0.0 exits 2 and the port refuses a connect, though the app's resolver answers one user", async ({ env, roots, check, evidence }) => {

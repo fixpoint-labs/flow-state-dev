@@ -1,4 +1,4 @@
-/** How a report's body looks, on the page and in the file kept in Artifacts, so it is here as text. Colours are Teammates' variables; the file brings its own. */
+/** How a report's body looks, on the page and in the file kept in Artifacts, so it is here as text. Colours are Workstation's variables; the file brings its own. */
 export const LOOK = `.wk-doc h3 {
   margin-bottom: var(--s2);
   font-size: 15px;

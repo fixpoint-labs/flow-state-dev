@@ -1,4 +1,4 @@
-/** What a report needs from GitHub, read with the sign-in Teammates already has. It only ever reads. */
+/** What a report needs from GitHub, read with the sign-in Workstation already has. It only ever reads. */
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
@@ -9,7 +9,7 @@ import { areaOf, DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plai
 /** GitHub can't be read, in words for the user. */
 export class Unread extends Error {}
 
-const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 /** How many pull requests may have carried one on. It ends a loop of branches merged into each other. */
 const LONGEST_STACK = 10;
 const API = "https://api.github.com";
@@ -18,7 +18,7 @@ let token: string | undefined;
 async function get<T>(path: string): Promise<T> {
   // Kept while it works: asking `gh` starts a program.
   token ??= readOperatorGitHubToken().token;
-  if (token === undefined) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
+  if (token === undefined) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
   let answer: Response;
   try {
     answer = await fetch(`${API}${path}`, {
@@ -31,10 +31,10 @@ async function get<T>(path: string): Promise<T> {
   if (answer.ok) return (await answer.json()) as T;
   if (answer.status === 401) {
     token = undefined;
-    throw new Unread(`GitHub refused the sign-in Teammates has. ${SIGN_IN}`);
+    throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer.status === 429 || (answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after")))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer.status === 404 || answer.status === 403 || answer.status === 422) throw new Unread("GitHub doesn’t show that repository to the sign-in Teammates has. Check the name, and that the sign-in can read it.");
+  if (answer.status === 404 || answer.status === 403 || answer.status === 422) throw new Unread("GitHub doesn’t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   throw new Unread(`GitHub answered with an error (${answer.status}). Try again in a moment.`);
 }
 

@@ -750,13 +750,13 @@ import { mapLimit } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 var Unread = class extends Error {
 };
-var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 var LONGEST_STACK = 10;
 var API = "https://api.github.com";
 var token;
 async function get(path) {
   token ??= readOperatorGitHubToken().token;
-  if (token === void 0) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
+  if (token === void 0) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
   let answer2;
   try {
     answer2 = await fetch(`${API}${path}`, {
@@ -769,10 +769,10 @@ async function get(path) {
   if (answer2.ok) return await answer2.json();
   if (answer2.status === 401) {
     token = void 0;
-    throw new Unread(`GitHub refused the sign-in Teammates has. ${SIGN_IN}`);
+    throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer2.status === 429 || answer2.status === 403 && (answer2.headers.get("x-ratelimit-remaining") === "0" || answer2.headers.has("retry-after"))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer2.status === 404 || answer2.status === 403 || answer2.status === 422) throw new Unread("GitHub doesn\u2019t show that repository to the sign-in Teammates has. Check the name, and that the sign-in can read it.");
+  if (answer2.status === 404 || answer2.status === 403 || answer2.status === 422) throw new Unread("GitHub doesn\u2019t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   throw new Unread(`GitHub answered with an error (${answer2.status}). Try again in a moment.`);
 }
 async function repositoryOf(folder) {
@@ -943,7 +943,7 @@ var writeUp = sequencer2({ name: "writeUp", inputSchema: gatheredSchema }).stepI
 var make2 = sequencer2({ name: "make", inputSchema: makeInput }).step(read).step(writeUp).tapIf((done) => done.kept !== void 0, (done) => done.kept, share.rescue([{ block: unwritten }])).map(({ refused }) => refused === void 0 ? {} : { refused });
 var find = handler2({
   name: "find",
-  description: "Which GitHub repository the folder Teammates works in came from.",
+  description: "Which GitHub repository the folder Workstation works in came from.",
   inputSchema: z4.object({ folder: z4.string().max(4e3) }),
   outputSchema: z4.object({ repository: z4.string().nullable() }),
   execute: async ({ folder }) => ({ repository: await repositoryOf(folder) ?? null })
@@ -991,14 +991,14 @@ var createFlow = () => defineFlow({
 })({ id: "weekly-report" });
 
 // ../../plugins/weekly-report/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "weekly-report",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "weekly-report": { title: "Weekly Report", icon: "calendar", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "weekly-report": { title: "Weekly Report", icon: "calendar", opens: "weekly-report", entry: ui("main-list.tsx") } }
+    [WORKSTATION.slots.pages]: { "weekly-report": { title: "Weekly Report", icon: "calendar", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "weekly-report": { title: "Weekly Report", icon: "calendar", opens: "weekly-report", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

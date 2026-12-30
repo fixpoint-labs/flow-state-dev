@@ -48,16 +48,13 @@ async function buildPages(): Promise<void> {
   );
 }
 
-/** Run one action on the server at `origin` and read its stored output. */
-/**
- * The page's restart: the guarded admin action, with the start secret `start` wrote for this account
- * in the app's data root, as the page sends it.
- */
-function restart(origin: string, root: string): Promise<Record<string, unknown>> {
-  const secret = readFileSync(join(root, ".flow-state", "data", "undo-app", "start-secret"), "utf8").trim();
-  return action(origin, "app-admin-guarded", "restart", {}, { "x-fsd-start-secret": secret });
-}
+/** The header the page sends on every admin change: the start secret `start` wrote for this account in the app's data root. */
+const startSecret = (root: string) => ({ "x-fsd-start-secret": readFileSync(join(root, ".flow-state", "data", "undo-app", "start-secret"), "utf8").trim() });
 
+/** The page's restart: the guarded admin action. */
+const restart = (origin: string, root: string) => action(origin, "app-admin-guarded", "restart", {}, startSecret(root));
+
+/** Run one action on the server at `origin` and read its stored output. */
 async function action(origin: string, flow: string, name: string, input: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<Record<string, unknown>> {
   const sessionId = `goal-${Math.random().toString(36).slice(2)}`;
   const sent = await fetch(`${origin}/api/flows/${flow}/${sessionId}/actions/${name}`, {
@@ -129,7 +126,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
   })
   .it("the app is built on the kit alone", ({ check }) => {
     for (const file of readdirSync(APP_DIR).filter((f) => /\.(m?ts|mjs|tsx)$/.test(f))) {
-      check("anti-game", !/@flow-state-dev\/(teammates|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Teammates or fsdev`);
+      check("anti-game", !/@flow-state-dev\/(workstation|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Workstation or fsdev`);
     }
   })
   .leg("a", "a save the start hook rejects, then the page's restart: the app answers again on a new pid with the last good settings", async ({ host, env, root, settingsFile, good, server, check, evidence, until, say }) => {
@@ -139,7 +136,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
     const first = await action(started.origin, "undo", "info");
     check("good", first.title === "Title A", `the good start answered ${JSON.stringify(first)}`);
     // The page's save, then its restart: the title the start hook rejects.
-    await action(started.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad B" } });
+    await action(started.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad B" } }, startSecret(root));
     check("saved", readFileSync(settingsFile, "utf8").includes("bad B"), "the save didn't reach settings.json");
     await restart(started.origin, root);
     say("restart asked; waiting for a new pid");
@@ -186,7 +183,7 @@ await goal("app-kit › a failed restart rolls back", { model: "n/a", issue: "FI
   .leg("c", "when every start now fails, the command exits non-zero after exactly two child starts, settings.json the last good text", async ({ server, root, settingsFile, good, startsLog, failAll, check, evidence, until }) => {
     if (!check("served", server.origin !== "", "no server from leg a")) return;
     const host = server.host as { exited: Promise<void>; child: { exitCode: number | null; signalCode: string | null } };
-    await action(server.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad C" } });
+    await action(server.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "bad C" } }, startSecret(root));
     const before = starts(startsLog).length;
     writeFileSync(failAll, "");
     await restart(server.origin, root);
