@@ -29,7 +29,7 @@ export type Row = { id: string; status: string; goal?: string; metadata?: Record
 /** An error report row as the store holds it. */
 export type Report = { key: string; count: number; occurrences: Array<{ taskId?: string; requestId?: string }>; task?: { error?: string } };
 /** One stored item of a request. */
-export type StoredItem = { type: string; data: Record<string, any> };
+type StoredItem = { type: string; data: Record<string, any> };
 
 export interface ServedDevteam {
   host: Host;
