@@ -21,7 +21,7 @@ const count = (states: Readonly<Record<string, number>>) => Object.entries(state
 export const checks = (state: string, counts: Readonly<Record<string, number>>, failing: readonly string[] = []) => ({
   commits: nodes([{ commit: { statusCheckRollup: { state, contexts: { checkRunCountsByState: count(counts), statusContextCountsByState: [], ...nodes(failing.map((name) => ({ __typename: "CheckRun", name, conclusion: "FAILURE" }))) } } } }]),
 });
-export const headOf = (pull: FakePull) => pull.head ?? `head${pull.n}`;
+const headOf = (pull: FakePull) => pull.head ?? `head${pull.n}`;
 const nodeOf = (pull: FakePull) => ({
   id: `id-${pull.n}`, number: pull.n, title: pull.title, isDraft: false, baseRefName: "main", headRefName: `work-${pull.n}`, headRefOid: headOf(pull), createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z",
   additions: 10, deletions: 1, changedFiles: Object.keys(pull.files ?? {}).length || 1, isCrossRepository: false, authorAssociation: "MEMBER", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: null,
