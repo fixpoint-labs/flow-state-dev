@@ -1,15 +1,18 @@
 import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
-import { useView, type ItemLine } from "@flow-state-dev/react";
-import { useAppClient, useConversation, useTasks } from "../app";
+import type { ItemLine } from "@flow-state-dev/react";
+import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
-import { displayName, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
-import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
+import { displayName, listOf, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
+import { useInbox, useWorkerSessions } from "../lib/sessions";
+import { freshEndings, PLAIN, statusOf, useActivity, useNeeds, type Status, type StatusInputs } from "../lib/status";
 import { useSeen } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { SIDEBAR_WIDTH } from "../lib/sidebar";
 import { useTheme } from "../lib/theme";
 import { cn } from "../lib/utils";
@@ -24,6 +27,8 @@ import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR } from "../lib/rail";
 import { BUILT_IN_LISTS, type RailTab } from "./rail-tabs";
 import { useRailMove } from "./rail-move";
 import { drawsLine } from "./lines";
+import { UnreadCount, YouPill } from "./marks";
+import { SessionsList } from "./SessionsList";
 import { WorkstationLogo } from "./WorkstationLogo";
 import { RAIL_BUTTON, RAIL_ON, RAIL_PIN_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
@@ -55,10 +60,12 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * opens the page and leaves the panel as it is.
  *
  * The list panel shows the open sidebar. *Direct Reports*, the default, and *Sessions* are the
- * team, each teammate in the one its `userSession` names (`lists`), one entry per teammate,
- * never a list of sessions: each is the teammate's bot on its color, drawn in its state, its
- * name and role, what it is doing, and how many new lines its conversation has since you last
- * looked; the selected one sits on a raised card. A right-click on one, there or pinned, offers Edit
+ * team, each teammate in the one its `userSession` names (`lists`), one entry per teammate:
+ * the teammate's bot on its color, drawn in its state, its
+ * name and role, what it is doing in any of its sessions, and how many new lines its main one has since you last
+ * looked; the selected one sits on a raised card. Under *Sessions* an entry also starts a session (+), and lists
+ * them under it once there is more than the main one (`SessionsList`). A direct report never does: it is one
+ * conversation. A right-click on one, there or pinned, offers Edit
  * (`TeammateMenu`), without opening its conversation. At the panel's foot, hire a teammate and
  * *Notify me*.
  *
@@ -78,12 +85,15 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  */
 export function WorkersList({
   workers,
-  sessions,
+  mains,
+  open: at,
   selected,
   nameOf,
   lookOf,
   isCoding,
   onSelect,
+  onPickSession = () => undefined,
+  onStartSession = async () => undefined,
   onHire,
   hiring,
   onHiring,
@@ -103,12 +113,19 @@ export function WorkersList({
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
-  sessions: Record<string, string>;
+  /** Each teammate's main session, by worker id. */
+  mains: Readonly<Record<string, string>>;
+  /** The session last open with each teammate, by worker id, where that isn't its main one. */
+  open?: Readonly<Record<string, string>>;
   selected: string | undefined;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
   onSelect: (worker: string) => void;
+  /** Open one of a teammate's sessions. */
+  onPickSession?: (worker: string, sessionId: string) => void;
+  /** Start a session with a teammate, and open it; rejects with why it couldn't. */
+  onStartSession?: (worker: string) => Promise<void>;
   onHire: (teammate: HireWorkerInput) => Promise<void>;
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
@@ -197,11 +214,20 @@ export function WorkersList({
             nameOf={nameOf}
             look={lookOf(w.id)}
             isCoding={isCoding}
-            sessionId={sessions[w.id]}
+            mainId={mains[w.id]}
+            besideId={at?.[w.id]}
             selected={w.id === selected}
             seen={seen[w.id]}
             onSelect={() => {
               onSelect(w.id);
+              if (overlay) onClose?.();
+            }}
+            onPickSession={(sessionId) => {
+              onPickSession(w.id, sessionId);
+              if (overlay) onClose?.();
+            }}
+            onStart={async () => {
+              await onStartSession(w.id);
               if (overlay) onClose?.();
             }}
             onSeen={(count) => markSeen(w.id, count)}
@@ -429,11 +455,6 @@ function ThemeSwitch() {
 const ICON_BUTTON =
   "flex size-7 shrink-0 items-center justify-center rounded-md text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
-/** The highlighter's small *you* pill: the user needs to act. */
-function YouPill({ className }: { className?: string }) {
-  return <span className={cn("inline-flex shrink-0 items-center rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground", className)}>you</span>;
-}
-
 function PlusIcon() {
   return (
     <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -442,16 +463,28 @@ function PlusIcon() {
   );
 }
 
+/** Reads session `sessionId`'s tasks for the entry it is under. Draws nothing. */
+function SessionTasks({ sessionId, onRead }: { sessionId: string; onRead: (sessionId: string, tasks: readonly CodingBoardTask[]) => void }): null {
+  const tasks = useTasks(sessionId).value;
+  useEffect(() => {
+    if (tasks !== undefined) onRead(sessionId, tasks);
+  }, [sessionId, tasks, onRead]);
+  return null;
+}
+
 function WorkerItem({
   worker,
   role,
   nameOf,
   look,
   isCoding,
-  sessionId,
+  mainId,
+  besideId,
   selected,
   seen,
   onSelect,
+  onPickSession,
+  onStart,
   onSeen,
   onReport,
 }: {
@@ -461,67 +494,127 @@ function WorkerItem({
   nameOf: (id: string) => string;
   look: Look;
   isCoding: (id: string) => boolean;
-  sessionId: string | undefined;
+  /** Its main session. */
+  mainId: string | undefined;
+  /** The other session last open with it, if one was. */
+  besideId: string | undefined;
   selected: boolean;
   seen: number | undefined;
   onSelect: () => void;
+  onPickSession: (sessionId: string) => void;
+  onStart: () => Promise<void>;
   onSeen: (count: number) => void;
   onReport: (worker: string, attention: TeammateAttention) => void;
 }) {
+  const name = displayName(worker);
   // A row whose conversation's feed lost the server greys its status, and its age stops.
-  const stale = useStale(sessionId);
+  const stale = useStale(mainId);
   const now = useNow(undefined, !stale);
-  const activity = useActivity(worker.id);
-  const view = useConversation(sessionId)?.view;
-  const count = view ? unreadable(view.lines) : undefined;
+  const listed = useWorkerSessions(worker.id);
+  const inMain = useActivity(worker.id, mainId);
+  const beside = useActivity(worker.id, besideId);
+  const main = useConversation(mainId)?.view;
+  const besideView = useConversation(besideId)?.view;
+  const count = main ? unreadable(main.lines) : undefined;
   // The open conversation is seen as it grows; a worker never seen starts with nothing unread.
+  const onScreen = selected && besideId === undefined;
   useEffect(() => {
-    if (count !== undefined && (selected || seen === undefined)) onSeen(count);
-  }, [count, selected, seen, onSeen]);
+    if (count !== undefined && (onScreen || seen === undefined)) onSeen(count);
+  }, [count, onScreen, seen, onSeen]);
   const unread = count !== undefined && seen !== undefined ? Math.max(0, count - seen) : 0;
 
-  const taskList = useTasks(sessionId).value;
-  const tasks = taskList ?? [];
-  // Loaded once its conversation and its tasks have arrived; a teammate with no conversation yet has nothing to load.
-  const loaded = sessionId === undefined || (view !== undefined && taskList !== undefined);
-  const inputs = { activity, lines: view?.lines ?? [], tasks, now };
-  const status = statusOf(inputs, nameOf, isCoding);
+  // What waits on you in any of its sessions.
+  const inbox = useInbox();
+  const all = useNeeds();
+  const isIts = (id: string) => id === mainId || listed?.some((s) => s.id === id) === true;
+  const needs = (all ?? []).filter((need) => isIts(need.sessionId));
+  const waitsOnYou = (id: string) => needs.some((need) => need.sessionId === id);
+
+  // The tasks of its main session, the one last open, and each with an open task: kept for the entry's life,
+  // as a task that ends leaves the inbox just when its ending is news.
+  const [watched] = useState(() => new Set<string>());
+  for (const id of [mainId, besideId, ...(inbox?.tasks ?? []).map((t) => t.ownerSessionId).filter(isIts)]) if (id !== undefined) watched.add(id);
+  const [tasksOf, setTasksOf] = useState<Readonly<Record<string, readonly CodingBoardTask[]>>>({});
+  const onTasks = useCallback((sessionId: string, read: readonly CodingBoardTask[]) => setTasksOf((had) => ({ ...had, [sessionId]: read })), []);
+  const tasks = [...watched].flatMap((id) => tasksOf[id] ?? []);
+
+  // Loaded once its main conversation, its tasks and what waits on you have arrived; a teammate with no conversation yet has nothing to load.
+  const loaded = mainId === undefined || (main !== undefined && listed !== undefined && all !== undefined && [...watched].every((id) => tasksOf[id] !== undefined));
+  // Its busiest session's: it runs while any does, and what it answers is read where a feed is live.
+  const activity: StatusInputs["activity"] =
+    inMain === undefined ? undefined : { running: listed?.some((s) => s.running) === true, lastActiveAt: Math.max(inMain.lastActiveAt, beside?.lastActiveAt ?? 0) };
+  const lines = (inMain?.running ? main?.lines : beside?.running ? besideView?.lines : undefined) ?? [];
+  const status = statusOf({ activity, needs, lines, tasks, now }, nameOf, isCoding);
   // Reported up for the tab's title and the notifications; the same object while its content holds, so it reports only on change.
-  const attention = useStable(teammateAttention(displayName(worker), loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
+  const attention = useStable(teammateAttention(name, loaded, unread, needs, freshEndings(tasks, now, isCoding)));
   useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);
+
+  const offers = listOf(worker) === "sessions";
+  const [refused, setRefused] = useState<string>();
+  const start = () => {
+    setRefused(undefined);
+    onStart().catch((error: unknown) => setRefused(errorText(error)));
+  };
   return (
-    <button
-      type="button"
-      aria-current={selected ? "true" : undefined}
-      data-worker={displayName(worker)}
-      onClick={onSelect}
-      className={cn(
-        "relative flex w-full items-center gap-3 rounded-lg border border-transparent px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring",
-        selected ? "border-border bg-card shadow-(--shadow-card)" : "hover:bg-accent",
-      )}
-    >
-      <Avatar look={look} state={status.state} />
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{displayName(worker)}</span>
-          {role !== undefined ? (
-            <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
-              {role}
+    <>
+      {[...watched].map((id) => (
+        <SessionTasks key={id} sessionId={id} onRead={onTasks} />
+      ))}
+      <div className="relative">
+        <button
+          type="button"
+          aria-current={selected ? "true" : undefined}
+          data-worker={name}
+          onClick={onSelect}
+          className={cn(
+            "relative flex w-full items-center gap-3 rounded-lg border border-transparent px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring",
+            offers && "pr-9",
+            selected ? "border-border bg-card shadow-(--shadow-card)" : "hover:bg-accent",
+          )}
+        >
+          <Avatar look={look} state={status.state} />
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{name}</span>
+              {role !== undefined ? (
+                <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
+                  {role}
+                </span>
+              ) : null}
             </span>
-          ) : null}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs">
-          {status.needsYou ? <YouPill /> : null}
-          <span className={cn("truncate", statusClass(status), stale && STALE_CLASS)} data-status>
-            {status.text}
+            <span className="flex min-w-0 items-center gap-1.5 text-xs">
+              {status.needsYou ? <YouPill /> : null}
+              <span className={cn("truncate", statusClass(status), stale && STALE_CLASS)} data-status>
+                {status.text}
+              </span>
+            </span>
           </span>
-        </span>
-      </span>
-      <span className={cn("flex flex-col items-end gap-1", stale && STALE_CLASS)}>
-        {activity?.running ? <span className="sr-only">answering</span> : null}
-        <AttentionBadges needsYou={status.needsYou} unread={unread} />
-      </span>
-    </button>
+          <span className={cn("flex flex-col items-end gap-1", stale && STALE_CLASS)}>
+            {activity?.running ? <span className="sr-only">answering</span> : null}
+            <AttentionBadges needsYou={status.needsYou} unread={unread} />
+          </span>
+        </button>
+        {offers ? (
+          <button
+            type="button"
+            aria-label={`New session with ${name}`}
+            title="New session"
+            onClick={start}
+            className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <PlusIcon />
+          </button>
+        ) : null}
+      </div>
+      {refused === undefined ? null : (
+        <p role="alert" className="px-2 py-1 text-xs text-destructive">
+          Not started: {refused}
+        </p>
+      )}
+      {offers && listed !== undefined ? (
+        <SessionsList name={name} listed={listed} waitsOnYou={waitsOnYou} current={selected ? (besideId ?? mainId) : undefined} unread={unread} onPick={onPickSession} />
+      ) : null}
+    </>
   );
 }
 
@@ -541,11 +634,7 @@ export function AttentionBadges({ needsYou, unread }: { needsYou: boolean; unrea
   return (
     <>
       {needsYou ? <span aria-label="needs you" data-needs-you className="sr-only" /> : null}
-      {unread > 0 ? (
-        <span aria-label={`${unread} unread`} className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 font-mono text-xs font-semibold text-brand-foreground">
-          {unread}
-        </span>
-      ) : null}
+      <UnreadCount count={unread} />
     </>
   );
 }

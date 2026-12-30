@@ -1,7 +1,7 @@
 import type { FileContent } from "@flow-state-dev/core/items";
 import { interruptChordLabel, isSendKey, useDraftSend } from "@flow-state-dev/react";
 import { AtSignIcon } from "lucide-react";
-import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
 
@@ -35,6 +35,8 @@ import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader 
  * the parent drops them: a box that closes and reopens (a switch away and
  * back) must not add them again.
  *
+ * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
+ *
  * With coding off, a line under the box says why.
  */
 export function Composer({
@@ -51,7 +53,9 @@ export function Composer({
   prefill,
   onPrefilled,
   codingOff,
+  sessionMenu,
 }: {
+  sessionMenu?: ReactNode;
   /** Coding is off here (the app context's `coding`): a line under the box says why and what to do. */
   codingOff?: { readonly reason: string; readonly remedy: string };
   /** A line to put in the box, as a starter line's click hands it; `at` makes a second click of the same line count. Never sent by itself. */
@@ -180,6 +184,7 @@ export function Composer({
               {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
               <span className="hidden sm:inline">Mention</span>
             </button>
+            {sessionMenu}
             <span aria-hidden className="flex-1" />
             <span className="mr-2 hidden font-mono text-xs text-text-3 sm:inline">
               <kbd className="rounded-sm border border-border px-1 font-mono">⏎</kbd> send
