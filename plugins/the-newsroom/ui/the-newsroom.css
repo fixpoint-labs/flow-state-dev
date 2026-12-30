@@ -1,0 +1,542 @@
+/* The newsroom. The colours of a correction, for Paper and for Night. */
+.nr-root {
+  --pencil: #b3372a;
+  --pencil-soft: rgb(179 55 42 / 0.08);
+  --good: #2f7a4b;
+  --good-soft: rgb(47 122 75 / 0.12);
+}
+:root[data-theme="night"] .nr-root {
+  --pencil: #f08a78;
+  --pencil-soft: rgb(240 138 120 / 0.12);
+  --good: #7cc796;
+  --good-soft: rgb(124 199 150 / 0.14);
+}
+.nr-root h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* First screen */
+.nr-title p {
+  margin-top: 4px;
+  color: var(--ink3);
+}
+.nr-front,
+.nr-story,
+.nr-sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.nr-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.nr-start > label {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-root textarea.nr-field {
+  display: block;
+  resize: vertical;
+  min-height: 56px;
+}
+.nr-modes {
+  display: flex;
+  gap: var(--s4);
+  margin: 0 0 var(--s1);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.nr-modes label {
+  position: relative;
+  padding: 6px 0 8px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+/* The words are the control. The circle itself is only there for the keyboard and a screen reader. */
+.nr-modes input {
+  position: absolute;
+  opacity: 0;
+}
+.nr-modes label:has(:checked) {
+  margin-bottom: -1px;
+  border-bottom: 2px solid var(--ink);
+  font-weight: 600;
+  color: var(--ink);
+}
+.nr-modes label:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.nr-kind {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-kind select.nr-field {
+  width: auto;
+}
+.nr-sample {
+  margin-top: var(--s2);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.nr-sample > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-sample > header strong {
+  color: var(--ink);
+}
+
+/* The route */
+.nr-route {
+  position: relative;
+  width: 100%;
+}
+.nr-route > svg {
+  display: block;
+  overflow: visible;
+}
+.nr-line {
+  stroke: var(--line3);
+  stroke-width: 2;
+}
+.nr-line[data-done] {
+  stroke: var(--ink);
+  transition: x2 var(--settle) var(--ease);
+}
+.nr-route ol {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nr-route li {
+  position: relative;
+  padding-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--ink3);
+}
+.nr-route li b {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--ink4);
+  border-radius: 50%;
+  background: var(--bg);
+  transform: translateX(-50%);
+  transition: background var(--move), border-color var(--move);
+}
+.nr-route li[data-state="past"] b {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.nr-route li[data-state="here"] {
+  font-weight: 600;
+  color: var(--ink);
+}
+.nr-route li[data-state="here"] b {
+  border-color: var(--ink);
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+.nr-loop {
+  animation: nr-appear var(--settle) both;
+}
+.nr-loop path {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.nr-loop circle {
+  fill: var(--pencil);
+}
+.nr-loop text {
+  fill: var(--bg);
+  font: 600 11px var(--font-sans);
+  text-anchor: middle;
+}
+/* Fixed: it was settled, so it steps back. */
+.nr-loop[data-fixed] path {
+  stroke: var(--ink4);
+}
+.nr-loop[data-fixed] circle {
+  fill: var(--bg);
+  stroke: var(--ink4);
+}
+.nr-loop[data-fixed] text {
+  fill: var(--ink3);
+}
+
+/* Who has it */
+.nr-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.nr-status .nr-now {
+  flex: 1 1 240px;
+}
+.nr-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+  font-size: 15px;
+}
+.nr-now strong {
+  font-weight: 600;
+  animation: nr-appear var(--move);
+}
+.nr-now span {
+  color: var(--ink3);
+}
+.nr-now[data-working] strong::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: nr-breathe 1.8s ease-in-out infinite;
+}
+@keyframes nr-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+.nr-hint {
+  font-size: 13px;
+  color: var(--ink3);
+}
+
+/* Why it went back */
+.nr-slips,
+.nr-facts ul,
+.nr-list,
+.nr-open ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nr-slip {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-md);
+  background: var(--pencil-soft);
+  animation: nr-appear var(--settle) both;
+}
+.nr-slip[data-fixed] {
+  background: var(--wash);
+}
+.nr-slip-n {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pencil);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.nr-slip[data-fixed] .nr-slip-n {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ink4);
+  color: var(--ink3);
+}
+.nr-slip h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.nr-slip p {
+  margin-top: 4px;
+}
+.nr-slip q {
+  color: var(--pencil);
+}
+.nr-slip .nr-fix {
+  margin-top: 4px;
+  color: var(--ink2);
+}
+.nr-slip .nr-fix strong {
+  font-weight: 600;
+  color: var(--good);
+}
+
+/* The text */
+.nr-paper {
+  padding: var(--s4) var(--s5) var(--s5);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.nr-paper > p,
+.nr-paper > ul,
+.nr-paper > h4 {
+  max-width: 70ch;
+  margin: 0 0 var(--s3) !important;
+  white-space: pre-line;
+}
+.nr-paper > :last-child {
+  margin-bottom: 0 !important;
+}
+.nr-paper ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+.nr-paper h4 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.nr-paper-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  margin-bottom: var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-paper .nr-kicker {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-paper .nr-headline {
+  margin-bottom: var(--s3);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.nr-changes {
+  max-width: 70ch;
+  white-space: pre-wrap;
+}
+.nr-paper span + span > ins {
+  margin-left: 2px;
+}
+.nr-paper del {
+  color: var(--pencil);
+  text-decoration-thickness: 1px;
+}
+.nr-paper ins {
+  border-radius: 2px;
+  background: var(--good-soft);
+  color: var(--good);
+  text-decoration: none;
+}
+.nr-mark {
+  border-radius: 2px;
+  background: var(--pencil-soft);
+  color: inherit;
+  text-decoration: underline var(--pencil) 2px;
+  text-underline-offset: 3px;
+}
+
+.nr-blank {
+  display: grid;
+  min-height: 120px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink4);
+}
+.nr-root h2:focus {
+  outline: none;
+}
+
+/* The facts */
+.nr-facts h3,
+.nr-open h3 {
+  margin-bottom: var(--s2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.nr-facts li {
+  display: flex;
+  gap: var(--s2);
+  overflow-wrap: anywhere;
+}
+.nr-tick {
+  flex: none;
+  margin-top: 3px;
+  fill: none;
+  stroke: var(--ink4);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.nr-facts li[data-check="holds"] .nr-tick {
+  stroke: var(--good);
+  stroke-width: 2.25;
+}
+.nr-facts li[data-check="open"] .nr-tick {
+  stroke: var(--pencil);
+  stroke-width: 2.25;
+}
+.nr-source {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-source q {
+  margin-left: var(--s2);
+}
+.nr-source a {
+  color: var(--blue);
+}
+.nr-doubt {
+  font-size: 13px;
+  color: var(--pencil);
+}
+.nr-open {
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-md);
+  background: var(--pencil-soft);
+}
+.nr-open li span {
+  color: var(--ink3);
+}
+
+/* The texts */
+.nr-list {
+  gap: 0;
+}
+.nr-list li + li {
+  border-top: 1px solid var(--line);
+}
+.nr-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5em minmax(8em, auto);
+  gap: 0 var(--s3);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nr-list button:hover {
+  background: var(--wash2);
+}
+.nr-list strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nr-list span {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-list span[data-stuck] {
+  color: var(--red);
+}
+
+/* One story's buttons */
+.nr-story > nav,
+.nr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.nr-space {
+  flex: 1;
+}
+.nr-story > nav {
+  margin-left: calc(-1 * var(--s3));
+}
+.nr-asked {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.nr-asked p {
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.nr-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.nr-change fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nr-change fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+@media (max-width: 560px) {
+  .nr-list button {
+    grid-template-columns: 1fr auto;
+  }
+  .nr-list strong {
+    grid-column: 1 / -1;
+  }
+  /* Out to the sheet's own edge, so six labels fit. */
+  .nr-route {
+    width: calc(100% + 24px);
+    margin: 0 -12px;
+  }
+  .nr-route li {
+    font-size: 12px;
+  }
+  .nr-root h2 {
+    font-size: 18px;
+  }
+  .nr-paper {
+    padding: var(--s4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nr-root *,
+  .nr-root *::before {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
