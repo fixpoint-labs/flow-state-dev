@@ -81,6 +81,8 @@ export async function readEveryPage(
   client: Pick<ResourcesApi, "listCollectionResources">,
   sessionId: string,
   ref: string,
+  /** Asked between pages: `false` ends the read early, for a caller that will drop it. */
+  keepReading?: () => boolean,
 ): Promise<InventoryRead> {
   let pagesRead = 0;
   let rowsRead = 0;
@@ -93,7 +95,7 @@ export async function readEveryPage(
     },
   };
   try {
-    const items = await readEveryCollectionPage(counted, sessionId, ref, { limit: INVENTORY_PAGE_SIZE });
+    const items = await readEveryCollectionPage(counted, sessionId, ref, { limit: INVENTORY_PAGE_SIZE, ...(keepReading === undefined ? {} : { keepReading }) });
     return { status: "loaded", rows: items.map((item) => item.clientData) };
   } catch (error) {
     return { status: "failed", ...failureOf(error), pagesRead, rowsRead };

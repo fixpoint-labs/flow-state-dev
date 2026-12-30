@@ -105,6 +105,17 @@ describe("useCoordination", () => {
     expect(result.current.reads!.children.map((child) => child.session.id)).toEqual(["mine"]);
   });
 
+  it("stops paging the message log once its session is left", async () => {
+    resources.getResourceManifest.mockImplementation(async (id: string) => (id === "s1" ? log(true) : { flowKind: "f", resources: [] }));
+    let answer: (page: unknown) => void = () => {};
+    resources.listCollectionResources.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { rerender } = mount();
+    await waitFor(() => expect(resources.listCollectionResources).toHaveBeenCalledTimes(1));
+    rerender({ id: "s9", requests: "" });
+    await act(async () => answer({ items: [{ clientData: entry }], nextCursor: "2" }));
+    expect(resources.listCollectionResources).toHaveBeenCalledTimes(1);
+  });
+
   it("reads once more, not once per change, when the session moves on during a read", async () => {
     const waiting: ((children: unknown[]) => void)[] = [];
     sessions.children.mockImplementation(() => new Promise((resolve) => waiting.push(resolve)));

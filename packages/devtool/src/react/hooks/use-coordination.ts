@@ -85,11 +85,12 @@ async function listEveryChild(
 async function readMessageLog(
   client: Pick<Client, "resources">,
   sessionId: string,
+  stillWanted: () => boolean,
 ): Promise<{ messages: MessageLogEntry[] | null; problem?: string }> {
   try {
     const ref = readableCollectionRef(await client.resources.getResourceManifest(sessionId), MESSAGE_LOG_PATTERN);
     if (ref === undefined) return { messages: null };
-    const read = await readEveryPage(client.resources, sessionId, ref);
+    const read = await readEveryPage(client.resources, sessionId, ref, stillWanted);
     if (read.status === "loaded") return { messages: read.rows.flatMap((raw) => readMessageLogEntry(raw) ?? []) };
     return { messages: null, problem: `The message log couldn't be read, so what arrived isn't known: ${read.message}` };
   } catch (error) {
@@ -127,7 +128,7 @@ export function useCoordination(
     setHeldIdentity(fence.identity);
     setIsLoading(true);
     try {
-      const [listed, log] = await Promise.all([listEveryChild(client, sessionId, stillCurrent), readMessageLog(client, sessionId)]);
+      const [listed, log] = await Promise.all([listEveryChild(client, sessionId, stillCurrent), readMessageLog(client, sessionId, stillCurrent)]);
       if (!stillCurrent()) return;
 
       const children: ChildRead[] = listed.children.map((session) => ({ session, requests: null }));
