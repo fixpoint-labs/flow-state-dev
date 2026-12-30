@@ -450,7 +450,8 @@ export function createRequestSessions(inputs: RequestSessionsInputs): RequestSes
           ...(typeof record.title === "string" && record.title.length > 0 ? { title: record.title } : {}),
           createdAt: record.createdAt,
           updatedAt: record.updatedAt,
-          state: stateOf(record, "visible")
+          state: stateOf(record, "visible"),
+          ...(record.metadata !== undefined ? { metadata: record.metadata } : {})
         });
       }
       return { sessions: answered, more: stored.length > limit };

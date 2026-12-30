@@ -13,9 +13,9 @@ import { openHost, scratch } from "./scripted-host.ts";
 const LEAD = "teammates.chief-of-staff";
 const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"];
 
-const coding = () => {
+const coding = (settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch" } = {}) => {
   const s = scratch(true);
-  return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1 }) };
+  return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1, ...settings }) };
 };
 
 describe("the team's coders", () => {
@@ -60,6 +60,14 @@ describe("what a teammate is told of its coders", () => {
     expect(said).toContain("on Codex");
     expect(said).toContain("ask the user which");
     expect(said).not.toContain("preferred");
+  });
+
+  // Told nothing, it would ask the user where each task goes, or say a pull request is coming when none is.
+  it("says where a coding task works and lands when it doesn't say, by the folder's settings", async () => {
+    expect(await told(await coding().host, LEAD)).toContain("works in a worktree of its own, and a new pull request is opened when it finishes");
+    const said = await told(await coding({ codingWorkIn: "current-branch", codingLandOn: "local-branch" }).host, LEAD);
+    expect(said).toContain("works in the user's current branch, where its commits stay");
+    expect(said).toContain('filed in a worktree works on a branch of its own, and its commits stay on its local branch');
   });
 
   it("names the preferred one its settings hold", async () => {

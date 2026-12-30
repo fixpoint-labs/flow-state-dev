@@ -158,7 +158,9 @@ an earlier build, is ignored on read.
   `UnattributedOrgError`), with nothing written. Anyone else gets the
   unknown-id answer, and the request listings withhold it. Where nothing
   authenticates, the guard checks nothing, so each request route and listing
-  refuses it itself (`unattributedRequestResponse`). A session stored with
+  refuses it itself (`unattributedRequestResponse`; retry, continue and
+  resume answer one they never run again, such as a webhook's, as an unknown
+  id first: `loadReentrableRequest`). A session stored with
   no organization is refused the same way, whether or not anything
   authenticates: `409 migration-required` from every route that reads or
   writes it by its id (`refuseUnattributedRecord`, `resolveOwnerFlow`), and an

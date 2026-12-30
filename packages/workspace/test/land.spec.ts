@@ -1706,6 +1706,23 @@ describe("a run started on an open pull request", () => {
     await expect(host().pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-unreadable" });
   });
 
+  it("says whether the account it pushes as opened one, and rejects when GitHub can't say", async () => {
+    const answers = (author: string | null, login: string | null) =>
+      writeFileSync(
+        gh,
+        `#!/bin/sh\ncase "$*" in\n  *pulls/42) echo '${JSON.stringify({ html_url: URL_42, state: "open", user: author === null ? null : { login: author }, head: {}, base: {} })}' ;;\n  *user) ${login === null ? "echo 'HTTP 403' >&2; exit 1" : `echo '{"login":"${login}"}'`} ;;\nesac\n`,
+      );
+    const h = host();
+    answers("Octo", "octo");
+    expect(await h.openedPullRequest!(repo, 42, { gh })).toBe(true);
+    answers("someone", "octo");
+    expect(await h.openedPullRequest!(repo, 42, { gh })).toBe(false);
+    answers(null, "octo");
+    expect(await h.openedPullRequest!(repo, 42, { gh })).toBe(false);
+    answers("octo", null);
+    await expect(h.openedPullRequest!(repo, 42, { gh })).rejects.toThrow();
+  });
+
   it("refuses to start on one whose branch name a shell could run, since the run is told a push command naming it", async () => {
     const h = host();
     for (const branch of ["fix$(id)", "fix`id`", "fix;id", "fix|id", "fix&id", "fix>id", "fix'id"]) {

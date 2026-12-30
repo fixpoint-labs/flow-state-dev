@@ -597,7 +597,7 @@ export type ListDebugSuspensionsOptions = {
 export type ListDebugCollectionResourcesOptions = {
   limit?: number;
   cursor?: string | null;
-  /** Case-sensitive substring filter on the bare topic. */
+  /** Keeps the topics that contain this, in any case. */
   topic?: string;
 };
 

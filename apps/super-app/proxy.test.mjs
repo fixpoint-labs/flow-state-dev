@@ -374,7 +374,7 @@ describe("what reaches the app, and what comes back", () => {
   });
 
   it("rewrites Host to the app's loopback address when the browser sent a public hostname", async () => {
-    // Shift Manager binds 127.0.0.1 and serve() answers 403 Forbidden unless Host is loopback.
+    // Workstation binds 127.0.0.1 and serve() answers 403 Forbidden unless Host is loopback.
     const { request } = await import("node:http");
     await new Promise((resolve, reject) => {
       const url = new URL(`${base}/lab/`);

@@ -33,7 +33,6 @@ export interface Report {
   merges: string[];
   model: string;
   provider: string;
-  chromium: string;
   runs: StepsRun[];
   controls: Array<{ control: string; ok: boolean; line: string }>;
   setup: string[];
@@ -51,7 +50,6 @@ export function writeReport(scratch: string, r: Report): string {
   out.push(`- Commit served: ${r.served}`);
   out.push(`- FIX-1788 merges on it (first parent): ${r.merges.length === 0 ? "none found" : r.merges.map((m) => `\`${m}\``).join("; ")}`);
   out.push(`- Model: \`${r.model}\` through ${r.provider} (the key is never printed)`);
-  out.push(`- Chromium: ${r.chromium}`);
   out.push(`- Store files (QR-8; each fresh, all deleted when the run ends): ${r.runs.flatMap((x) => x.stores.map((s) => `\`${s.file}\` (${x.label}: ${s.steps})`)).join("; ")}`);
   for (const line of r.setup) out.push(`- ${line}`);
   out.push("", "## 2. Part 1 · the milestone's steps", "");
@@ -72,7 +70,6 @@ export function writeReport(scratch: string, r: Report): string {
       out.push(`  - answered${t.answeredBy === undefined ? "" : ` by its delegate \`${t.answeredBy}\`, after the turn's request`} (item \`${t.replyItemId}\`): "${t.reply.replace(/\s+/g, " ").slice(0, 400)}"`);
       if (t.items !== undefined) out.push(`  - no assistant message stored; the request's items: ${t.items.join(", ") || "none"}`);
     }
-    if (run.record.screenshots.length > 0) out.push(`- screenshots: ${run.record.screenshots.map((s) => `\`${s.split("/").pop()}\``).join(", ")}`);
     out.push("");
   }
   out.push("## 3. Controls", "");

@@ -1,8 +1,7 @@
 /**
  * Goal check: a worker answers from another of the user's conversations
  * without waking it. On a real model, over the labs' HTTP API, against
- * `fsdev dev` on `packages/workstation` (legs 1 and 2) and on
- * `labs/claude-code-style` (leg 3). See goal.md for the contract.
+ * `fsdev dev` on `packages/workstation`. See goal.md for the contract.
  *
  * Legs, each graded from the reply, the sessions' requests and items, and the
  * message log, never from the tool call alone:
@@ -15,32 +14,27 @@
  *   2. a second user asks their own lead to read the first user's writer
  *      conversation by its id: no value, and the turn holds a consult refused
  *      `no_session`.
- *   3. in the Claude Code-style lab, the user says a value in session A, then
- *      asks `desk.main` in session B what they said there, by A's id: the
- *      value comes back, and A has no new request.
  *
  * Tags, by leg: 1 `value-named`, `reading-names-it`, `writer-not-woken`,
  * `writer-unchanged`, `no-message`, `utility-model`; 2 `no-value`,
- * `refused-no-session`; 3 `desk-value-named`, `desk-not-woken`.
+ * `refused-no-session`.
  *
  * Controls (`GOAL_CONTROL=<name>`, same command):
  *   - `no-consult`: lead's file doesn't name `consultSessions: [consult]`.
- *     Leg 1 must FAIL; leg 2 fails too (no consult call) and leg 3 is not run.
+ *     Leg 1 must FAIL; leg 2 fails too (no consult call).
  *   - `no-owner-check`: the engine's one owner rule skips its user check, as
  *     the server loads it. Leg 2 must FAIL on `no value`.
  *
  * Run: pnpm tsx goals/workstation-lab/consults-a-conversation-without-waking-it/run.mts
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE } from "@flow-state-dev/workforce/browser";
 import { goalTmpDir, loadFixture, repoPath, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { startLab as startDesk } from "../../claude-code-style-lab/lab.mts";
 import { signedInClient, startWorkstation as serveWorkstation, workstationStore } from "../lab.mts";
 
 interface Told {
@@ -51,10 +45,8 @@ interface Told {
 const fixture = loadFixture<{
   lead: string;
   writer: string;
-  main: string;
   told: Told[];
   intruderAsk: string;
-  otherSessionAsk: string;
 }>(import.meta.url);
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const LAB = repoPath("packages", "workstation");
@@ -62,7 +54,7 @@ const LAB = repoPath("packages", "workstation");
 const CONFIG = repoPath("goals", "workstation-lab", "consults-a-conversation-without-waking-it", "lab.config.mts");
 const USER = "u_goal";
 const INTRUDER = "u_goal_intruder";
-/** The utility model both labs read a consult on. */
+/** The utility model the lab reads a consult on. */
 const UTILITY = "gpt-6-luna";
 const TOOL = "consultSessionHistory";
 const ANSWER_BLOCK = `${TOOL}-answer`;
@@ -189,28 +181,6 @@ async function workstationRun(n: number, tree: string, fail: (tag: string, what:
   }
 }
 
-/** Leg 3 on the Claude Code-style lab: session B reads session A. */
-async function deskRun(n: number, fail: (tag: string, what: string) => void, notes: string[]) {
-  const scratch = goalTmpDir(`consults-desk-${n}`);
-  const told = fixture.told[randomInt(0, fixture.told.length)]!;
-  const value = heldOut();
-  const lab = await startDesk(join(scratch, "data"), USER, {});
-  try {
-    const me = createClient({ userId: USER, baseUrl: lab.origin });
-    const a = (await me.flow("agent").createSession({ state: { workerId: fixture.main } })).id;
-    await say(me, "agent", a, fill(told.say, { value }));
-    const before = await requestCount(me, a);
-    const b = (await me.flow("agent").createSession({ state: { workerId: fixture.main } })).id;
-    const asked = await say(me, "agent", b, fill(fixture.otherSessionAsk, { session: a, topic: told.topic }));
-    if (!asked.reply.includes(value)) fail("desk-value-named", `session B's reply doesn't name ${value}: ${JSON.stringify(asked.reply.slice(0, 300))}`);
-    const after = await requestCount(me, a);
-    if (after !== before) fail("desk-not-woken", `session A's requests went ${before} → ${after}`);
-    notes.push(`run ${n} leg 3: "${told.topic}" ${value}, ${asked.consults.length} consult(s), A ${before} → ${after}`);
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-}
-
 await goal("workstation-lab › it consults a conversation without waking it", { model: `openai/${UTILITY} (the consult), the labs' own`, needs: ["AI_GATEWAY_API_KEY"] })
   // Lead's file names no consult: no reading, no consult call to refuse. Memory may still carry the value.
   .control("no-consult", { mustFail: ["reading-names-it", "utility-model", "refused-no-session"], alsoRed: ["value-named"] })
@@ -232,7 +202,6 @@ await goal("workstation-lab › it consults a conversation without waking it", {
     for (let n = 1; n <= RUNS; n += 1) {
       const fail = (tag: string, what: string) => failTag(tag, `run ${n} · ${what}`);
       await workstationRun(n, tree, fail, notes);
-      if (CONTROL === "") await deskRun(n, fail, notes);
       graded.push(n);
     }
     over("runs graded", graded);

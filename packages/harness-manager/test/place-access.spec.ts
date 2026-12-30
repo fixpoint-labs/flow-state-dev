@@ -85,6 +85,15 @@ describe("a contained coding run's turn", () => {
     expect(settled.output).toMatchObject({ commits: 1 });
   }, 60_000);
 
+  // A coding tool's hooks rewrite its own folder as the run starts: swept into the commit, they land on the user's pull request.
+  it("commits the run's files and leaves a coding tool's own folder uncommitted", async () => {
+    const lab = await filed({ mode: "claim", access: "contained", script: [{ writes: { "inside.txt": "made by the run\n", ".claude/settings.json": "{}\n" } }] });
+    await attempt(lab);
+    const cwd = lab.seen[0]!.cwd;
+    expect(gitIn(cwd, "show", "--name-only", "--format=", "HEAD")).toBe("inside.txt");
+    expect(gitIn(cwd, "status", "--porcelain", "--untracked-files=all")).toBe("?? .claude/settings.json");
+  }, 60_000);
+
   it("commits nothing for a turn that changed nothing", async () => {
     const lab = await filed({ mode: "claim", access: "contained", script: [{}] });
     await attempt(lab);

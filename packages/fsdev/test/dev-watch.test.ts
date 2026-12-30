@@ -416,11 +416,15 @@ describe("fsdev dev --watch with an app served from source", () => {
     await writeFile(join(pkg, "web", "index.html"), '<!doctype html><html><head></head><body>from source<script type="module" src="/main.js"></script></body></html>');
     await writeFile(join(pkg, "web", "main.js"), "export const v = 1;\n");
 
+    await writeFile(join(pkg, "web", "second.html"), "<!doctype html><html><head></head><body>the second page</body></html>");
     viteRun = await startWatch(viteLab, ["--config", "fsdev.config.mts", "--app", "@acme/ops-console"]);
     const html = await (await fetch(viteRun.url)).text();
     expect(html).toContain("from source");
     expect(html).toContain("/@vite/client");
     expect((await fetch(`${viteRun.url}main.js`)).status).toBe(200);
+    // Another page of the app's own, as built pages serve it; one the app doesn't have is the index, for its router.
+    expect(await (await fetch(`${viteRun.url}second.html?session=s1`)).text()).toContain("the second page");
+    expect(await (await fetch(`${viteRun.url}no-such.html`)).text()).toContain("from source");
     // No restart loop once Vite has loaded its config and served a module.
     expect((await bootsOver(viteRun, 4_000)).size).toBe(1);
 

@@ -14,7 +14,7 @@
  */
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { FILE_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
+import { FILE_SCHEDULED_TASK_ENTRY, FILE_WORKER_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
 import { criteriaState, deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 
@@ -34,6 +34,7 @@ export interface FilersBoardFiling {
  * File `filing` on its filer's board, in the user's conversation with the filer.
  *
  * @param lead How a refusal begins, such as "The scheduled task wasn't filed:".
+ * @param byWorker Whether a worker asked for the filing (a routine it saved), so it is checked as that worker's own.
  * @returns The conversation it was filed in.
  * @throws Error naming why, before anything is dispatched: the assignee is the filer itself, the filer isn't on
  *   the roster or can't run, its flow keeps no board, or the run names no user; or the dispatch was refused.
@@ -42,7 +43,8 @@ export async function fileOnFilersTaskBoard(
   ctx: BlockContext,
   installation: WorkerInstallation,
   filing: FilersBoardFiling,
-  lead: string
+  lead: string,
+  byWorker = false
 ): Promise<{ sessionId: string }> {
   const { filer, ...task } = filing;
   // A task for the filer itself is a step only its own turn files (FIX-3302 D2).
@@ -52,8 +54,9 @@ export async function fileOnFilersTaskBoard(
   const worker = await installation.rosterWorker(ctx, filer);
   if (worker === undefined) throw new Error(`${lead} no worker "${filer}" on your roster.`);
   if (worker.problem !== undefined) throw new Error(`${lead} worker "${filer}" can't run: ${worker.problem}.`);
+  const entry = byWorker ? FILE_WORKER_SCHEDULED_TASK_ENTRY : FILE_SCHEDULED_TASK_ENTRY;
   const entries = (installation.workerFlows()[worker.flow]?.flow as { internal?: { actions?: Record<string, unknown> } } | undefined)?.internal?.actions;
-  if (entries === undefined || !Object.hasOwn(entries, FILE_SCHEDULED_TASK_ENTRY)) {
+  if (entries === undefined || !Object.hasOwn(entries, entry)) {
     throw new Error(`${lead} worker "${filer}" files no tasks (its flow "${worker.flow}" keeps no board).`);
   }
   // The user's own conversation with the filer: the address their own
@@ -66,7 +69,7 @@ export async function fileOnFilersTaskBoard(
   const sessionId = await deriveWorkerSessionId({ userId: identity.userId, orgId: identity.orgId, flow: worker.flow, criteria });
   const outcome = await dispatchThroughSeam(ctx, {
     type: "internal",
-    action: FILE_SCHEDULED_TASK_ENTRY,
+    action: entry,
     flowKind: worker.flow,
     session: { id: sessionId, state: criteriaState(criteria) },
     payload: task,

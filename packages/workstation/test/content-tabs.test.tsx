@@ -41,7 +41,7 @@ function renderApp() {
     </TestProvider>,
   );
 }
-const pickTeammate = async (name: string) => fireEvent.click(await within(await screen.findByRole("navigation", { name: "Workers" })).findByRole("button", { name: new RegExp(`^${name}`) }));
+const pickTeammate = async (name: string) => fireEvent.click(await within(await screen.findByRole("navigation", { name: "Workers" })).findByRole("button", { name: new RegExp(`^${name}`), hidden: true }));
 const pickTab = async (name: string) => fireEvent.click(await screen.findByRole("tab", { name }));
 const contentTabs = (name: string) => screen.queryByRole("tablist", { name: `${name}'s screens` });
 const address = () => Object.fromEntries(new URLSearchParams(window.location.search));

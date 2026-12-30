@@ -38,6 +38,7 @@ import { keyEnding, paidFrom } from "./model-account";
 import { markEvaluationModelAccount, markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
 import { reorderByPreference, normalizePreference } from "./reorderByPreference";
 import { warnOnceDev } from "../helpers/deprecation";
+import { modelStallOf } from "../errors/model-stall";
 import { UnresolvedIntentError } from "../errors/unresolved-intent-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
@@ -1608,7 +1609,9 @@ export function createModelResolver(
     );
     return onEvaluationFailure(model, (error) => {
       const why = moveOnFor(error);
-      if (why !== undefined) rests.rest(place, why);
+      if (why === undefined) return;
+      // An evaluator that ran past its limit says its model is slow, not that the account is out: every reply there would move for it.
+      rests.rest(place, modelStallOf(error) === undefined ? why : { ...why, kind: "model" });
     });
   }
 

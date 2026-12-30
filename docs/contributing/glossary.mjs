@@ -657,8 +657,8 @@ export const ENTRIES = [
       {
         id: "message-reply-to",
         check: "sweep",
-        // Core's dispatcher keeps the word for its own fields, so only Workforce, Shift Manager and the pages.
-        files: new RegExp(`^packages\\/(workforce|shift-manager)\\/.*\\.(ts|tsx|mts)$|${PUBLISHED.source}`),
+        // Core's dispatcher keeps the word for its own fields, so only Workforce and the pages.
+        files: new RegExp(`^packages\\/workforce\\/.*\\.(ts|tsx|mts)$|${PUBLISHED.source}`),
         pattern: /\breplyTo\b/,
       },
     ],
@@ -682,7 +682,7 @@ export const ENTRIES = [
         check: "sweep",
         // The tool's name as a string, where it names the tool. Elsewhere `sendMessage` is the
         // delivery function, which keeps its name, or an unrelated action.
-        files: /^(packages\/(workforce|workstation|ui|shift-manager|react)|apps\/testbed|labs)\/.*\.(ts|tsx|mts|md)$/,
+        files: /^(packages\/(workforce|workstation|ui|react)|apps\/testbed|labs)\/.*\.(ts|tsx|mts|md)$/,
         pattern: /["'`]sendMessage["'`]/,
       },
     ],
@@ -891,7 +891,7 @@ export const ENTRIES = [
         id: "shift-coordinator-cos",
         check: "sweep",
         files: CODE,
-        // Shift Manager's `cos` route, test ids and names (`cos-panel`, `openCos`, `COS_FLOW`).
+        // The short form in routes, test ids and names (`cos-panel`, `openCos`, `COS_FLOW`).
         // `Cost`, `COST`, `cosine` and `Math.cos` are other words.
         pattern: /(?<!Math\.)\bcos(?=[A-Z0-9_]|\b)|[a-z0-9]Cos(?=[A-Z_]|\b)|\bCOS(?=_|\b)|(?<=_)COS\b/,
         pathName: /(^|[/-])cos([-./]|$)/,
@@ -1054,7 +1054,7 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue`, `pullRequest` (an open pull request to work on) and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
+    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue`, `pullRequest` (an open pull request to work on), `workIn` (its own worktree or the current branch), `landOn` (a new pull request or a local branch) and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
     decision: "FIX-3351 D2 (the coder settles the agent, the filer writes the model), over epic FIX-2876 ER-2, ER-10; ER-9; FIX-2878",
     // Code only: the published pages and READMEs that still name them are rewritten at release (`/release-docs`).
     retires: [
@@ -1081,16 +1081,15 @@ export const ENTRIES = [
   },
   {
     term: "Starter",
-    means: "An app on FSD that ships as a template to start your own from: the Claude Code-style app and Workstation. Its screen reads and writes the server through `src/app/`, one file per job, whose `index.ts` exports `AppProvider` and `useApp`; its root component is `src/components/App.tsx`.",
+    means: "An app on FSD that ships as a template to start your own from: Workstation. Its screen reads and writes the server through `src/app/`, one file per job, whose `index.ts` exports `AppProvider` and `useApp`; its root component is `src/components/App.tsx`.",
     decision: "Owner, 2026-11-17 (FIX-2755): the labs ship as app starters; the module is `src/app/` and its hook `useApp`, not `data`",
-    // A starter's own names say app, not lab. The folder is still `labs/`, beside apps there that are
-    // not starters, and the word "lab" in prose moves with it. Persisted names (the `lab-pins` and
+    // A starter's own names say app, not lab. Persisted names (the `lab-pins` and
     // `lab-dismissals` refs, the `lab-context` flow) are wire names, not identifiers, and stay.
     retires: [
       {
         id: "starter-lab-names",
         check: "sweep",
-        files: /^(?:labs\/claude-code-style|packages\/workstation)\/.*\.(ts|tsx|mts)$/,
+        files: /^packages\/workstation\/.*\.(ts|tsx|mts)$/,
         pattern: /\b\w*Lab(?:[A-Z]\w*)?\b|\blab[A-Z]\w*\b/,
       },
     ],
@@ -1113,7 +1112,7 @@ export const ENTRIES = [
         check: "sweep",
         // FIX-2624: a session found or made only to read is gone from the apps and labs. Scoped to
         // them: the engine's and orchestration's `ownSession` options mean a run's own session.
-        files: /^(apps|labs|examples)\/.*\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$|^packages\/shift-manager\/(src|teams|test)\//,
+        files: /^(apps|labs|examples)\/.*\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/,
         pattern: /\b(ownSessions?|labSessions?|readerSessionId|withReaderSessions|openReaderSession)\b/,
       },
     ],
@@ -1132,7 +1131,7 @@ export const ENTRIES = [
   // it out of package source, and the Old layout entry below says what a host does with it.
   {
     term: "App kit",
-    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev, Workstation and Shift Manager call. Not a kit: an app's settings are its own kit's `config`.",
+    means: "The base every FSD app starts from, `@flow-state-dev/app`: it reads the app's `.flow-state/` folder (settings scopes, data, keys), builds and loads UI slot fills, gives each plugin a settings page, and runs the one app host and restart parent that fsdev and Workstation call. Not a kit: an app's settings are its own kit's `config`.",
     decision: "Owner, 2026-12-10 (epic FIX-3165 D2, D5)",
     published: false,
     retires: [],
@@ -1348,12 +1347,6 @@ const PROJECT_MODULES = /^packages\/projects\/|^packages\/workforce\/src\/projec
 const EXEMPTIONS = [
   // ---- sweep ----
   {
-    path: /^labs\/claude-code-style\/test\/inventory\.test\.ts$/,
-    line: /\bLabAdapter\b/,
-    rules: ["starter-lab-names"],
-    why: "the Claude Code-style inventory's check that the retired `LabAdapter` seam stays gone, which names it to look for it",
-  },
-  {
     path: /^packages\/harness-manager\/README\.md$/,
     line: /^### Upgrading from `messageDoor`$|^Before `harnessSessionDoor`, a manager's `messageDoor` \(and `harnessMessageDoor`\) kept/,
     rules: ["message-door"],
@@ -1509,11 +1502,6 @@ const EXEMPTIONS = [
     why: "WR-25b: FIX-1872's sentence that a worker file still naming handOff is refused; a page can't carry the marker",
   },
   {
-    path: /^(packages\/shift-manager\/|apps\/docs\/docs\/shift-manager\/)/,
-    rules: ["ask-prose", "ask-symbol", "ask-symbol-in-docs", "ask-mark"],
-    why: "Shift Manager's Ask and Inbox: a suspended run waiting on a person",
-  },
-  {
     path: /^packages\/orchestration\/(src\/inbox\/|test\/inbox(-truth-control)?\.test\.ts$)/,
     rules: ["ask-prose", "ask-symbol", "ask-symbol-in-docs", "ask-mark"],
     why: "the Inbox read (FIX-2133): a question's `ask`, what it asks the user, as its `TaskHold` names it",
@@ -1588,12 +1576,6 @@ const EXEMPTIONS = [
     path: /^packages\/engine\/src\/utils\/keyed-async-gate\.ts$/,
     rules: ["handoff-prose"],
     why: "D3: a lock passed straight to the next waiter, mid-work",
-  },
-  {
-    path: /^(packages\/shift-manager\/(src\/(gaps\.ts|surfaces\/TaskFrame\.tsx)|test\/task-screen\.test\.tsx|README\.md)|apps\/docs\/docs\/shift-manager\/overview\.md)$/,
-    line: /\bhandOff\b|"Hand off"|^\| Hand off, reassign|^- On a task: Hand off, reassign/,
-    rules: ["handoff-symbol", "handoff-prose"],
-    why: "D3: the task screen's Hand off action, which moves a task already being worked to another worker",
   },
   {
     path: /^docs\/architecture\/state-and-scopes\.md$/,
@@ -1886,13 +1868,6 @@ const EXEMPTIONS = [
     why: "the Codex block's own `thread` option, named in code font on the Codex page",
   },
   {
-    id: "claude-code-threads",
-    terms: ["thread"],
-    where: (path) => path.startsWith("labs/claude-code-style/"),
-    strip: /\bthreads?\b/gi,
-    why: "Claude Code's threads mode, which the Claude Code-style lab copies by name: a thread is a task in a session of its own, not a mailbox's",
-  },
-  {
     id: "claude-code-style-worker-ids",
     terms: ["thread"],
     where: (path) =>
@@ -1903,12 +1878,10 @@ const EXEMPTIONS = [
   {
     id: "subscription-modules",
     terms: ["thread", "member", "kind"],
-    // FIX-2614: an event routine is a subscription, so the routine modules, tests and screen name its thread too.
+    // FIX-2614: an event routine is a subscription, so the routine modules and tests name its thread too.
     // FIX-2651: the service flows that route and deliver to subscriptions moved out of subscriptions/ and share its words.
-    // FIX-2779: the Lab check that a coding task follows its pull request names the subscription's thread.
-    // FIX-2901: the task line's check that it shows when that follow's poll last answered.
     where: (path) =>
-      /^packages\/workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)|^packages\/shift-manager\/(?:src\/lib\/routines\.ts|src\/surfaces\/Routines\.tsx|test\/routines-view\.test\.tsx|test\/devteam-coder-follows-pull-request\.test\.ts|test\/conversation-task-pull-request\.test\.tsx)$/.test(path),
+      /^packages\/workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)/.test(path),
     strip: /\bthreads?\b|\bThreads?(?=[A-Z_]|\b)|(?<=[a-z])Threads?\b|\bmembers?\b|\bMEMBER\b|\bkinds?\b|(?<=\b|_)KINDS\b|(?<=[a-z])Kinds?\b/g,
     why: "an outside service's thread (a PR, an issue, a repository), a sender's `member` role there (GitHub's `MEMBER` association), and an event's kind: FIX-2471's signed subscription vocabulary, not a mailbox's thread or member, nor a worker flow",
   },
@@ -1937,11 +1910,11 @@ const EXEMPTIONS = [
     why: "a redirect from a removed page's address, so an old link still lands",
   },
   {
-    id: "registry-copies",
+    id: "registry-manifest",
     terms: ["kind", "person", "thread"],
-    where: (path) => /^packages\/shift-manager\/src\/components\/flow-state\/|^packages\/ui\/registry\.json$/.test(path),
+    where: (path) => /^packages\/ui\/registry\.json$/.test(path),
     strip: /\battachmentKind\b|\bkinds?\b|\bpersons?\b|\bperson's\b|\bthreads?\b/gi,
-    why: "an installed copy of a ui registry component, held byte-equal to its source in packages/ui (outside Workforce) by Shift Manager's static test, and the registry's own manifest, which names workforce-lines' workforce dependency: its words are the registry's",
+    why: "the ui registry's own manifest, which names workforce-lines' workforce dependency: its words are the registry's",
   },
 
   // ---- side-chain ----
