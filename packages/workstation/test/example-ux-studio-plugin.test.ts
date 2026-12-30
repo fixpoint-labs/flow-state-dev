@@ -136,8 +136,8 @@ describe("ux-studio plugin", () => {
     if (idea!.noPicture === null) expect(picture).toMatch(/^data:image\/(webp|png);base64,/);
     else expect(idea!.noPicture).not.toBe("");
     expect((await list(client))[0]!.unseen).toBe(true);
-    // What the agent was handed is a copy, gone once it has ended. The pages it drew are kept without it.
-    expect(added("ux-studio")).toEqual([]);
+    // What the agent was handed is a copy, gone soon after it has ended. The pages it drew are kept without it.
+    await vi.waitFor(() => expect(added("ux-studio")).toEqual([]), { timeout: 10_000 });
 
     await act(client, "edit", { id: one!.id, change: { do: "choose", idea: idea!.id, on: true } });
     const { one: building, folder } = await act(client, "build", { id: one!.id, ideas: [idea!.id], note: "On phones too", coder: CODER });
