@@ -4,23 +4,19 @@
 import type { ResumeAction } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { jsonSchemaIssues, type JsonSchemaIssue } from "../utils/json-schema-issues";
-import { ownsRecord } from "../context/record-owner";
 import { namesSession } from "../context/record-session";
 import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, ResolvedPrincipal } from "../transports/types";
 import type { DurabilityProvider } from "../durability/types";
-import { isRequestPublicReentryAllowed } from "./public-reentry";
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import { expireUnderLease, resumeUnderLease } from "../durability/resume-under-lease";
 import {
-  callerReachesRequest,
-  unattributedRequestResponse,
   jsonResponse,
   parseJsonBody,
   getString,
   legacySessionlessResponse,
-  SSE_HEADERS,
-  unknownRequestResponse
+  loadReentrableRequest,
+  SSE_HEADERS
 } from "./route-utils";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 
@@ -118,27 +114,10 @@ export async function handleResumeSuspension(
     return jsonResponse(404, { error: `Unknown flow "${route.flowKind}"` });
   }
 
-  const originalRequest = await ctx.stores.request.get(route.requestId);
-  // Not found and owned by another instance answer the same way: the record
-  // is not this address's to resume, and its existence is not disclosed.
-  if (
-    originalRequest === undefined ||
-    !ownsRecord(flow, originalRequest) ||
-    !callerReachesRequest(originalRequest, ctx.tenantId, ctx.principal)
-  ) {
-    return unknownRequestResponse(route.requestId);
-  }
-  const unattributed = unattributedRequestResponse(originalRequest);
-  if (unattributed !== undefined) return unattributed;
-
-  // Only a caller-facing source may be resumed here: resuming re-enters the
-  // handler with caller-supplied gate data. Shares the allow-list with the
-  // retry/continue routes (FIX-999) and runs before anything else can act on the
-  // record, returning the same not-found shape as a missing record so a refused
-  // request is indistinguishable from one that does not exist.
-  if (!isRequestPublicReentryAllowed(originalRequest, ctx.publicReentrySources)) {
-    return unknownRequestResponse(route.requestId);
-  }
+  // Owned by another instance answers as not found too: the record is not this
+  // address's to resume.
+  const originalRequest = await loadReentrableRequest(route.requestId, { ...ctx, ownedBy: flow });
+  if (originalRequest instanceof Response) return originalRequest;
 
   const provider = ctx.durabilityProvider;
   if (provider === undefined) {

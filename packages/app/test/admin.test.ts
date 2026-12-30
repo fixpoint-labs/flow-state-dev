@@ -104,10 +104,10 @@ const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string()
 /** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
 const SECRET = "the-start-secret";
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, signsIn }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; signsIn?: boolean } = {}) {
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, onApplied, signsIn }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; onApplied?: (folder: string, text: string) => void; signsIn?: boolean } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(signsIn === undefined ? {} : { signsIn }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(onApplied === undefined ? {} : { onApplied }), ...(signsIn === undefined ? {} : { signsIn }) });
   const state = createFlowState({
     flows: [...admin.flows],
     adapters: [admin.adapter],
@@ -364,6 +364,18 @@ describe("what the settings view says about the server", () => {
     await save({ labels: ["c"], title: "Notes" });
     expect(applied.at(-1)).toEqual({ labels: ["c"], title: "Notes" });
     expect((await op.plugins()).changed).toBe(true);
+  });
+
+  // The restart parent goes back to this text when a later restart fails, so it must never hold a change no server has run on.
+  it("reports the settings file it runs on after a live save, and not while another change in it waits for a restart", async () => {
+    const ran: [string, unknown][] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: () => {} }, onApplied: (folder, text) => ran.push([folder, JSON.parse(text)]) });
+    const save = (value: Record<string, unknown>) => as(OPERATOR).change("saveSettings", { scope: "folder", value });
+    await save({ labels: ["a"] });
+    expect(ran).toEqual([[join(box.root, ".flow-state"), { "note-app": { labels: ["a"] } }]]);
+    await save({ labels: ["a"], title: "Notes" });
+    await save({ labels: ["b"], title: "Notes" });
+    expect(ran).toHaveLength(1);
   });
 
   it("keeps waiting for a restart after a live save when the file was edited by hand before it", async () => {

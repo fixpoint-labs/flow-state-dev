@@ -123,6 +123,30 @@ describe("TTS pipeline — batch dispatch", () => {
     expect(contentDone(captured)).toHaveLength(0);
   });
 
+  it("stops a batch call that runs out of time, so it doesn't go on being billed", async () => {
+    vi.useFakeTimers();
+    let given: AbortSignal | undefined;
+    const provider: VoiceProvider = {
+      id: "mock-batch:slow",
+      providerName: "mock",
+      abilities: { speak: true, speakStream: false, transcribe: false, listVoices: false },
+      speak: vi.fn((opts: { signal?: AbortSignal }) => {
+        given = opts.signal;
+        return new Promise<never>(() => {}); // never resolves
+      })
+    };
+    const pipeline = createTTSPipeline({ provider, config, emitter: makeEmitter().emitter });
+
+    pipeline.onContentDelta("item1", 0, "Hello world");
+    const flushed = pipeline.flush("item1");
+    await vi.advanceTimersByTimeAsync(14_900);
+    expect(given?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    await flushed;
+
+    expect(given?.aborted).toBe(true);
+  });
+
   it("reports a VoiceError kind and logs at warn for a hard-fail kind", async () => {
     const provider: VoiceProvider = {
       id: "mock-batch:auth",

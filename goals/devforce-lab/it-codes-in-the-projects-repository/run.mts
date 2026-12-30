@@ -45,12 +45,12 @@ import { hashContent } from "@flow-state-dev/workspace";
 import { loadFixture, silentLogger } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
-import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { openWorkerSession } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { DRAIN_ENTRY, FILE_ENTRY } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
-import { BASE_REF, commitAll, createBareRemote, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
+import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type OpenLabOptions } from "../../lib/devteam/host.mts";
+import { openWorkerSession } from "../../lib/devteam/ask.mts";
+import { DRAIN_ENTRY, FILE_ENTRY } from "../../lib/devteam/workforce/flows/workers/em.mts";
+import { BASE_REF, commitAll, createBareRemote, createScratchRepo } from "../../lib/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 
 
 interface Fixture {

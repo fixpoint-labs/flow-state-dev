@@ -13,7 +13,7 @@
  * - **`serverOwned`** names fields only the server writes. A filer's value is
  *   dropped and the flow's `fill` writes it. A name may lie outside the
  *   schema: such a name is only dropped.
- * - **The hooks** (`refuse`, `fill`, `check`) are the flow's; the
+ * - **The hooks** (`refuse`, `fill`, `check`, `confirm`) are the flow's; the
  *   board calls them and reads no field they name.
  * - **The filer's view** ({@link TaskInputSchema.filerSchema}) is the
  *   schema as JSON Schema draft-07, fully inlined, less the server-owned
@@ -82,6 +82,15 @@ export interface TaskInputSchemaOptions<T extends TaskInputRecord> {
    */
   readonly check?: (input: T, context: TaskInputCheckContext) => T | Promise<T>;
   /**
+   * What the user is asked before a task that a worker's own turn files with
+   * this checked input starts, or `undefined` when it may start as filed. The
+   * task waits on that approval, and a No cancels it. An edit from a worker's
+   * turn that would need a yes the task wasn't filed with is refused. Never
+   * read for a task the user files or edits: that is their yes. The same
+   * thing asked for reads as the same words.
+   */
+  readonly confirm?: (input: T, context: TaskInputCheckContext) => string | undefined | Promise<string | undefined>;
+  /**
    * `"required"`: a task for the flow filed with no project to work in is
    * refused `no_project`. Omitted, `"optional"`.
    */
@@ -99,6 +108,7 @@ export interface TaskInputSchema<T extends TaskInputRecord = TaskInputRecord> {
   readonly fill: TaskInputSchemaOptions<T>["fill"];
   readonly refuse: TaskInputSchemaOptions<T>["refuse"];
   readonly check: TaskInputSchemaOptions<T>["check"];
+  readonly confirm: TaskInputSchemaOptions<T>["confirm"];
   readonly project: "required" | "optional";
   /** What a filer may write, as JSON Schema draft-07, fully inlined: the schema less its server-owned fields. */
   readonly filerSchema: Readonly<Record<string, unknown>>;
@@ -146,6 +156,7 @@ export function taskInputSchema<T extends TaskInputRecord>(
     fill: options.fill,
     refuse: options.refuse,
     check: options.check,
+    confirm: options.confirm,
     project,
     filerSchema: Object.freeze(withoutFields(full, serverOwned)),
     fingerprint: declarationFingerprint(JSON.stringify({ schema: full, serverOwned: [...serverOwned].sort(), project })),

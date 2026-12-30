@@ -13,12 +13,6 @@
  *   registry/read-only               the registry Conversation with no feed (b, d, e)
  *   devtool/stream                   DevTool's stream view
  *   devtool/first-send               a first request into an empty session, sent while the stream is its empty state (f.empty only)
- *   shift-manager/conversation       Shift Manager's conversation
- *   shift-manager/task-session       a task's Session tab
- *   shift-manager/first-send         a first line into a conversation the send creates (f only)
- *   claude-code-style/thread         the Claude Code-style lab's main thread
- *   claude-code-style/task-thread    a task's thread
- *   claude-code-style/task-panel     the task panel's sheet (never sends: b, d, e)
  *   workstation/conversation           the Workstation lab's conversation
  *   workstation/popup                  a session popup (never sends: b, d, e)
  *
@@ -30,9 +24,9 @@
  *   c        a wheel scroll mid-reply, then no move for the rest of it
  *   d        a line that isn't the person's lands: `scrollTop` stays, and the arrow shows
  *   e        a switch to the other conversation is at its end on every frame it is drawn, from the first
- *   f        a first send that creates its conversation: the line lands near the top, and the long reply
- *            grows past the bottom edge with `scrollTop` moving no more than 1px, and the arrow shows
- *   f.empty  the same, for a first send made while the view draws an empty state in place of the feed
+ *   f.empty  a first send made while the view draws an empty state in place of the feed: the line lands near
+ *            the top, and the long reply grows past the bottom edge with `scrollTop` moving no more than 1px,
+ *            and the arrow shows
  *   g        (registry/send) a send whose landing holds no line of the person's: `scrollTop` moves no more than 1px
  *
  * Built on the goal DSL: each surface is a leg, its id the surface's, so a signal's tag reads
@@ -41,7 +35,7 @@
  * starts with it, controls included.
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/conversation-scroll/sent-line-rises-reply-stays/run.mts
- * Control: GOAL_CONTROL=main-rule | no-reserve | key-reset | mount-history | main-registry, same command (goal.md → Controls).
+ * Control: GOAL_CONTROL=main-rule | no-reserve | mount-history | main-registry, same command (goal.md → Controls).
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -75,7 +69,7 @@ const REGISTRY_CHANGED = ["conversation.tsx", "request-group.tsx", "prompt-input
 
 // ---- the controls ----------------------------------------------------------------
 
-type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f" | "f.empty" | "g";
+type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f.empty" | "g";
 /**
  * Each control serves the hook patched (`build.mts`), or the registry items as on `main`, and must fail exactly
  * these signals, on every surface that has them. `only`: the control changes only the surfaces whose id starts with it.
@@ -91,11 +85,9 @@ const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; un
     // nudges it up to 3px as the reply grows, and sometimes not at all: run to run, the same code reads either.
     ungraded: ["b"],
   },
-  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f", "f.empty", "g"] },
+  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f.empty", "g"] },
   // The person's line lands before its reply starts, so with no space it can't reach the top under either length.
-  "no-reserve": { why: "useJumpToLatest keeps no space under the sent line", fails: ["a.short", "a.long", "f"] },
-  // The conversation's id arriving before its first line reopens the feed, as if switched to: the reply scrolls as history.
-  "key-reset": { why: "useJumpToLatest reopens on a key that arrives after a send", fails: ["f"] },
+  "no-reserve": { why: "useJumpToLatest keeps no space under the sent line", fails: ["a.short", "a.long"] },
   // A send made before the feed mounts is not kept for the line the feed mounts with: the reply scrolls as history.
   "mount-history": { why: "useJumpToLatest counts the lines a feed mounts with as shown, even with a send waiting", fails: ["f.empty"] },
 };
@@ -107,40 +99,23 @@ type App = { name: string; dir: string; entry: string; aliases?: Record<string, 
 const APPS: App[] = [
   { name: "registry", dir: repoPath("packages", "ui"), entry: "goal/registry.tsx", registry: true },
   { name: "devtool", dir: repoPath("apps", "devtool"), entry: "src/goal/devtool.tsx", aliases: { "@devtool-src": repoPath("packages", "devtool", "src") } },
-  { name: "shift-manager", dir: repoPath("packages", "shift-manager"), entry: "src/goal/shift-manager/main.tsx" },
-  { name: "claude-code-style", dir: repoPath("labs", "claude-code-style"), entry: "src/goal/claude-code.tsx" },
   { name: "workstation", dir: repoPath("packages", "workstation"), entry: "src/goal/workstation.tsx" },
 ];
 
 /** How a surface sends: through its own composer, or as the app learns of a send from elsewhere (`goal.send`). */
 type Send = { composer: string; key: string } | "goal" | "none";
 /**
- * `first`: the send creates the conversation, so the feed's key arrives after the send and before its line.
- * `empty`: the text the view draws in place of the feed until its first line, so the send is made before the feed mounts.
+ * `first`: the surface makes one send, the conversation's first, while the view draws the text `first` in place of the feed.
  */
-type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: true; empty?: string; unmarked?: true };
+type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: string; unmarked?: true };
 /** `unmarked`: the page offers `goal.unmarked()`, a send whose landing has no line of the person's (signal g). */
 const SURFACES: Surface[] = [
   { id: "registry/send", app: "registry", query: "send", feed: '[role="log"]', send: { composer: '[data-testid="message-input"]', key: "Enter" }, unmarked: true },
   { id: "registry/read-only", app: "registry", query: "read-only", feed: '[role="log"]', send: "none" },
   { id: "devtool/stream", app: "devtool", query: "stream", feed: ".overflow-auto.bg-fs-surface", send: "goal" },
-  { id: "devtool/first-send", app: "devtool", query: "first-send", feed: ".overflow-auto.bg-fs-surface", send: "goal", first: true, empty: "No requests yet" },
-  { id: "shift-manager/conversation", app: "shift-manager", query: "conversation", feed: '[data-testid="conversation-feed"]', send: { composer: '[data-testid="conversation-composer-input"]', key: "Enter" } },
-  {
-    id: "shift-manager/first-send",
-    app: "shift-manager",
-    query: "first-send",
-    feed: '[data-testid="conversation-feed"]',
-    send: { composer: '[data-testid="conversation-composer-input"]', key: "Enter" },
-    first: true,
-  },
-  { id: "shift-manager/task-session", app: "shift-manager", query: "task-session", feed: '[data-testid="session"]', send: "goal" },
-  { id: "claude-code-style/thread", app: "claude-code-style", query: "thread", feed: 'main[aria-label="Main thread"] .overflow-y-auto', send: { composer: '[aria-label="Message the main session"]', key: "Enter" } },
-  // The labs' `SessionOverlay`: its feed is the dialog's scrolling `div`; its `footer` scrolls on its own too.
-  { id: "claude-code-style/task-thread", app: "claude-code-style", query: "task-thread", feed: '[role="dialog"] > div.overflow-y-auto', send: { composer: '[aria-label="Message this task"]', key: "ControlOrMeta+Enter" } },
-  { id: "claude-code-style/task-panel", app: "claude-code-style", query: "task-panel", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
-  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: '[aria-label="Message Helper"]', key: "Enter" } },
-  { id: "workstation/popup", app: "workstation", query: "popup", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
+  { id: "devtool/first-send", app: "devtool", query: "first-send", feed: ".overflow-auto.bg-fs-surface", send: "goal", first: "No requests yet" },
+  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: 'textarea[placeholder^="Message Helper"]', key: "Enter" } },
+  { id: "workstation/popup", app: "workstation", query: "popup", feed: '[role="dialog"] div.overflow-y-auto', send: "none" },
 ];
 
 // ---- building and serving ----------------------------------------------------------
@@ -187,8 +162,7 @@ async function build(app: App, control: string): Promise<string> {
     const path = join(root, file);
     if (existsSync(path)) writeFileSync(path, readFileSync(path, "utf8").replaceAll('"../../', `"${REPO_ROOT}/`).replaceAll('"../.."', JSON.stringify(REPO_ROOT)));
   }
-  // Shift Manager's fakes go only into its own copy: the build swaps them in wherever they are.
-  cpSync(join(HERE, "pages"), join(root, "src", "goal"), { recursive: true, filter: (src) => app.name === "shift-manager" || !src.includes(`${join("pages", "shift-manager")}`) });
+  cpSync(join(HERE, "pages"), join(root, "src", "goal"), { recursive: true });
   const html = join(root, "index.html");
   writeFileSync(html, readFileSync(html, "utf8").replace(/src="\/src\/main\.tsx"/, `src="/${app.entry}"`));
   return buildPages(app, root, control);
@@ -307,18 +281,18 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
   try {
     await page.goto(`${origin}/?surface=${surface.query}`);
     await page.waitForFunction(() => (window as unknown as { goal?: { ready: boolean } }).goal?.ready === true, undefined, { timeout: 15_000 });
-    if (surface.empty === undefined) {
+    if (surface.first === undefined) {
       await page.waitForSelector(surface.feed, { timeout: 15_000 });
       await settled(page, surface.feed);
     } else {
-      await page.getByText(surface.empty).waitFor({ timeout: 15_000 });
+      await page.getByText(surface.first).waitFor({ timeout: 15_000 });
       if ((await read(page, surface.feed)) !== null) throw new Error(`${surface.id}: the feed is drawn before the first send`);
     }
     const stamp = Date.now().toString(36);
     const topSlack = NEAR_TOP_FOR(surface.id);
 
-    if (surface.first) {
-      // f: the first line, into a conversation that doesn't exist until the send opens it; a reply of a few screens.
+    if (surface.first !== undefined) {
+      // f.empty: the first line, sent before the feed is drawn; a reply of a few screens.
       await goal(page, "reply", "long");
       const first = `goal line ${stamp} first`;
       await send(page, surface, first);
@@ -326,7 +300,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       const { drift, last } = await driftUntilDone(page, surface.feed, r.top);
       const below = last.height - last.top - last.view > 40;
       grade(
-        surface.empty === undefined ? "f" : "f.empty",
+        "f.empty",
         nearTop(r, topSlack) && drift <= 1 && last.arrow && below,
         `landed: ${where(r)}; scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`,
       );
@@ -437,7 +411,7 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
 /** The signals a surface is graded on. */
 const signalsOf = (surface: Surface): Signal[] =>
   surface.first
-    ? [surface.empty === undefined ? "f" : "f.empty"]
+    ? ["f.empty"]
     : surface.send === "none"
       ? ["b", "d", "e"]
       : ["a.short", "a.long", "b", "c", "d", ...(surface.unmarked ? (["g"] as const) : []), "e"];

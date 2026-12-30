@@ -78,8 +78,7 @@ function installWriteLog(file: string): void {
 }
 
 /**
- * Log every user and org resource write from now on, read every `everyMs`
- * for listeners. `gaps` names each key whose versions skipped one: a write
+ * Log every user and org resource write from now on, read every `everyMs`. `gaps` names each key whose versions skipped one: a write
  * the log did not see. `stop()` reads the log a last time and hands back
  * the writes.
  */
@@ -89,7 +88,6 @@ export function watchVersions(store: Store, everyMs = 50) {
   for (const row of store.resources()) latest.set(`${row.scope_type}|${row.scope_id}|${row.resource_key}`, row.version);
   const versions: Version[] = [];
   const gaps: string[] = [];
-  const listeners = new Set<(v: Version) => void>();
   let after = 0;
   const look = () => {
     let rows: { seq: number; at: number; op: Version["op"]; scope_type: string; scope_id: string; resource_key: string; version: number; state: string | null }[];
@@ -111,17 +109,13 @@ export function watchVersions(store: Store, everyMs = 50) {
       } catch {
         state = row.state;
       }
-      const v: Version = { op: row.op, scope: row.scope_type, cell: row.scope_id, key: row.resource_key, version: row.version, state, seenAt: row.at, previousSeenAt: row.at };
-      versions.push(v);
-      for (const listener of listeners) listener(v);
+      versions.push({ op: row.op, scope: row.scope_type, cell: row.scope_id, key: row.resource_key, version: row.version, state, seenAt: row.at, previousSeenAt: row.at });
     }
   };
   const timer = setInterval(look, everyMs);
   return {
     versions,
     gaps,
-    /** Hear each write as the log shows it. */
-    onVersion: (listener: (v: Version) => void) => listeners.add(listener),
     stop: () => {
       clearInterval(timer);
       look();

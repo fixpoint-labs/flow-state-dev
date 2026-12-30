@@ -1,9 +1,9 @@
 /**
- * Leg c on Shift Manager: its coder is the shared flow. The child goal
- * (`shift-manager/its-coder-is-the-shared-flow`) grades the Lab's own coder and
+ * Leg c on the DevTeam Lab: its coder is the shared flow. The child goal
+ * (`devforce-lab/its-coder-is-the-shared-flow`) grades the Lab's own coder and
  * the readiness list; this leg grades what it leaves out. c1: a coder hired on
  * another harness runs on it through the same `coder` flow, whether a user or
- * the coordinator's model files the task. c3: Shift Manager's two modes, a
+ * the coordinator's model files the task. c3: the Lab's two modes, a
  * question answered in the answers host and an `implement` task committing on
  * its issue's branch.
  *
@@ -22,11 +22,10 @@ import { commitScriptedWork, harnessStub, type HarnessStub, type StubRun } from 
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/kit";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { silentLogger } from "../../../lib/index.mts";
-import { connect } from "../../../../packages/shift-manager/src/lib/connection.ts";
-import { readyHarness } from "../../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_ORG_ID, LAB_USERS, openLab, type Lab } from "../../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { serveLab, type ServedLab } from "../../../../packages/shift-manager/test/helpers/serve-lab.ts";
+import { connect, serveState } from "../../../lib/lab-client.mts";
+import { readyHarness } from "../../../lib/devteam/harness.mts";
+import { LAB_ORG_ID, LAB_USERS, openLab, type Lab } from "../../../lib/devteam/host.mts";
+import { createBareRemote } from "../../../lib/devteam/scratch-repo.mts";
 import type { Leg } from "../rows.mts";
 
 const OWNER = LAB_USERS.owner;
@@ -121,7 +120,7 @@ export const legC: Leg = async ({ check, tell, evidence }) => {
     logger: silentLogger,
     projects: [{ id: PROJECT.id, title: "Storefront", repository: remote.url }],
   });
-  let served: ServedLab | undefined;
+  let served: Awaited<ReturnType<typeof serveState>> | undefined;
   try {
     const sessionId = `s-shift-coordinator-${globalThis.crypto.randomUUID()}`;
     const created = await lab.door("POST", "coordinator/sessions", { body: { userId: OWNER.userId, sessionId, state: { workerId: "shift-coordinator" } } });
@@ -156,7 +155,7 @@ export const legC: Leg = async ({ check, tell, evidence }) => {
     check("c1", byDefault?.status === "done" && defaultRan.length === 1 && defaultRan[0]!.harness === "alpha", `a task for eng.coder, which the Lab runs on alpha, runs on alpha only (${byDefault?.status}, ran ${defaultRan.map((w) => w.harness).join(",") || "nothing"})`);
     check("c1", defaultRun.flow === CODER_FLOW && defaultRun.harness === "alpha", `its run is a session of the kit's ${CODER_FLOW} flow whose harness read answers alpha (flow ${defaultRun.flow}, read ${defaultRun.harness ?? defaultRun.error})`);
 
-    served = await serveLab(lab.state);
+    served = await serveState(lab.state);
     const workforce = createWorkforceClient(connect({ userId: OWNER.userId, baseUrl: served.baseUrl, bearerToken: OWNER.bearer }));
     const hired = await workforce.hire({ id: "beta-coder", flow: CODER_FLOW, settings: { document: "teams/eng/feature-brief", harness: "beta" } });
     // The user brings the new coder onto the conversation's team, then assigns it a task from the board.

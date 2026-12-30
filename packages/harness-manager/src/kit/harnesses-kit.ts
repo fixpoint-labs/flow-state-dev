@@ -43,6 +43,7 @@ import {
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { CODER_FLOW } from "../coder-flow-name";
 import { assertBranchPrefix } from "../workspace";
+import { workDestinationSchema } from "../work-destination";
 
 /**
  * The harness kit's config: where runs work, and the coding worker flow's policy.
@@ -75,6 +76,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     }).optional(),
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
+    destination: workDestinationSchema.optional(),
     checks: z
       .object({ commands: z.array(z.string()).readonly(), timeoutMs: z.number().int().positive().optional() })
       .optional(),
@@ -204,7 +206,7 @@ export const harnesses = defineKit({
   contributes: ({ config, slots }) => {
     const { workspace } = config;
     // Coding off: the board alone, which every task card reads.
-    if (workspace === undefined) return { [workforce.slots.flows]: { [HARNESSES_FLOW]: (installation: WorkerInstallation) => [harnessesFlow({ [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(slots.harnesses)) })] } };
+    if (workspace === undefined) return { [workforce.slots.flows]: { [HARNESSES_FLOW]: (installation: WorkerInstallation) => [harnessesFlow({ [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(slots.harnesses), config.destination) })] } };
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
     return {
@@ -216,7 +218,7 @@ export const harnesses = defineKit({
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [
           harnessesFlow({
             readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
-            [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(filled)),
+            [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(filled), config.destination),
           }),
         ],
       },

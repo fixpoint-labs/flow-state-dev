@@ -5,11 +5,13 @@
  *
  * Vite is imported from the app's own install (see `resolveViteEntry` in
  * `app-pages.ts`), never from the host's own dependencies. Vite answers what it knows
- * (modules, its client, the app's public files); every other page request gets
+ * (modules, its client, the app's public files); a request for another `.html`
+ * at the app's root gets that page, as built pages do, and every other one gets
  * the app's `index.html`, transformed by Vite and then by the same page
  * transform `serve()` applies to built pages, so both carry the same meta and
  * config.
  */
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -56,7 +58,9 @@ export function createVitePages(options: {
   let closed = false;
 
   const serveIndex = async (vite: ViteDevServer, req: IncomingMessage, res: ServerResponse) => {
-    const source = await readFile(join(root, "index.html"), "utf8");
+    const named = /^\/([\w-]+\.html)(?:\?|$)/.exec(req.url ?? "")?.[1];
+    const page = named !== undefined && existsSync(join(root, named)) ? named : "index.html";
+    const source = await readFile(join(root, page), "utf8");
     const html = await vite.transformIndexHtml(req.url ?? "/", source);
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(htmlTransform === undefined ? html : htmlTransform(html));
