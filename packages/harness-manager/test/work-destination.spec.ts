@@ -20,7 +20,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness } from "@flow-state-dev/core/harness";
 import { harnessStub, type StubRun } from "../src/harness-stub";
 import { harnesses, type WorkDestination } from "../src/kit";
-import { workDestinationOf } from "../src/work-destination";
+import { widerPlace, workDestinationOf } from "../src/work-destination";
 import { seedRepo, workforceFolders } from "./fixtures";
 
 const states: FlowState[] = [];
@@ -356,5 +356,21 @@ describe("what a filer may say", () => {
     expect(workDestinationOf({ landOn: "pull-request" }, defaults)).toEqual({ workIn: "worktree", landOn: "pull-request" });
     expect(workDestinationOf({ workIn: "worktree" }, defaults)).toEqual({ workIn: "worktree", landOn: "local-branch" });
     expect(workDestinationOf({}, undefined)).toEqual({ workIn: null, landOn: null });
+  });
+
+  it("calls a place wider only when the default reaches neither the user's branch nor GitHub as it does", () => {
+    const own: WorkDestination = { workIn: "worktree", landOn: "pull-request" };
+    const local: WorkDestination = { workIn: "worktree", landOn: "local-branch" };
+    const current: WorkDestination = { workIn: "current-branch", landOn: "pull-request" };
+    expect([own, local, current].map((defaults) => widerPlace({ workIn: "current-branch" }, defaults))).toEqual(["current-branch", "current-branch", undefined]);
+    expect([own, local, current].map((defaults) => widerPlace({ landOn: "pull-request" }, defaults))).toEqual([undefined, "pull-request", "pull-request"]);
+    expect([own, local, current].map((defaults) => widerPlace({ pullRequest: 4 }, defaults))).toEqual([undefined, "pull-request", "pull-request"]);
+    // A worktree lands where the app says its commits go, which the current branch never reached.
+    expect(widerPlace({ workIn: "worktree" }, current)).toBe("pull-request");
+    for (const defaults of [own, local, current]) {
+      expect(widerPlace({}, defaults)).toBeUndefined();
+      expect(widerPlace({ landOn: "local-branch" }, defaults)).toBeUndefined();
+    }
+    expect(widerPlace({ pullRequest: 4 }, undefined)).toBeUndefined();
   });
 });

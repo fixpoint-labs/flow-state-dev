@@ -51,7 +51,7 @@ function destinationOf({ workIn, landOn }: WorkDestination): string {
   const lands = landOn === "pull-request" ? "a new pull request is opened when it finishes" : "its commits stay on its local branch";
   const unsaid = workIn === "worktree" ? `in a worktree of its own, and ${lands}` : "in the user's current branch, where its commits stay";
   const inWorktree = workIn === "worktree" ? "" : ` One filed in a worktree works on a branch of its own, and ${lands}.`;
-  return `A coding task that says nothing else works ${unsaid}.${inWorktree} Set its workIn, landOn or pullRequest only when the user asks for another place, or the work belongs on an open pull request.`;
+  return `A coding task that says nothing else works ${unsaid}.${inWorktree} Set its workIn, landOn or pullRequest only when the user asks for another place, or the work belongs on an open pull request. A task you file for a wider place than that waits for the user's yes before it starts: their current branch, a pull request where work isn't sent to one, or a pull request they didn't open. Say it is waiting for them.`;
 }
 
 /** How a coder is chosen: the one named, `preferred` when it is on the list, the only one ready, else the user is asked. */

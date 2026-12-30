@@ -289,12 +289,14 @@ export interface RoutedFiling {
  */
 function heldAs<T extends TaskInit>(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: BlockContext, init: T): T {
   const held = holdsFiling?.(ctx, init);
-  if (held === undefined) return init;
-  const others = (init.askUser ?? []).filter((q) => q.prompt !== held.prompt);
-  return {
-    ...init,
-    askUser: [...others, { kind: "approval" as const, prompt: held.prompt, onReject: "cancel" as const, untimed: true as const }]
-  };
+  return waitingOnYes(init, held?.prompt);
+}
+
+/** `init`, waiting on the board's own approval `prompt`: a No cancels, and no deadline closes it. As given with no prompt. */
+function waitingOnYes<T extends TaskInit>(init: T, prompt: string | undefined): T {
+  if (prompt === undefined) return init;
+  const others = (init.askUser ?? []).filter((q) => q.prompt !== prompt);
+  return { ...init, askUser: [...others, { kind: "approval" as const, prompt, onReject: "cancel" as const, untimed: true as const }] };
 }
 
 /** The marker `holdsFiling` names for `init` on the running turn, for the task's metadata; none when it holds nothing. */
@@ -1029,8 +1031,10 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     ref: TaskCollectionRef,
     subject: Pick<TaskInit, "followUpOf"> & { readonly task?: Task },
     own?: ProjectAddressRef,
-    self?: string
+    self?: string,
+    byWorker = false
   ): InputLookup => ({
+    byWorker,
     // One snapshot of the worker: a delegate of this session now, on the flow its record names. A step's worker is
     // the session's own, on this flow. A record whose flow isn't the one the session's delegates have is moving
     // under the check: it resolves to nothing, so the write is refused rather than checked against two answers.
@@ -1060,11 +1064,11 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
    * root's worker): its checked input and stamp, or `undefined` for a task
    * that waits unassigned or is for a flow that declares nothing.
    */
-  const checkInitInput = async (ctx: BlockContext, ref: TaskCollectionRef, init: TaskInit, assignee: string | undefined, self?: string): Promise<CheckedInput | undefined> => {
+  const checkInitInput = async (ctx: BlockContext, ref: TaskCollectionRef, init: TaskInit, assignee: string | undefined, byWorker: boolean, self?: string): Promise<CheckedInput | undefined> => {
     if (assignee === undefined) return undefined;
     const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
     const { own } = await filedProjectFor(ctx, root);
-    return checkFiledInput(inputLookup(ctx, ref, init, own, self), ctx, assignee, init.input);
+    return checkFiledInput(inputLookup(ctx, ref, init, own, self, byWorker), ctx, assignee, init.input, root);
   };
 
   // FIX-3302 D2.
@@ -1272,7 +1276,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
 
   /**
    * The ledger the tools and actions write through: the running session's
-   * own board, guarded. A filing past the chain's limits is refused before
+   * own board, guarded. With `routesSelf` the writes are its worker's own turn's, else the user's or their app's. A filing past the chain's limits is refused before
    * anything is written. A filing or an assign that leaves a row startable
    * wakes the board, and a retried one wakes it again; so does an answer. No
    * caller write reaches a notice marker or a split marker. A write that ends
@@ -1346,7 +1350,8 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       const followed = withRootWorker(ref, init);
       const assignee = followed.assignee ?? (followed.followUpOf === undefined ? await soleDelegate() : undefined);
       const pinned = assignee !== undefined && followed.assignee === undefined ? { ...followed, assignee } : followed;
-      return { init: pinned, checked: await checkInitInput(ctx, ref, pinned, assignee, ownSteps) };
+      const checked = await checkInitInput(ctx, ref, pinned, assignee, routesSelf, ownSteps);
+      return { init: waitingOnYes(pinned, checked?.confirm), checked };
     };
     // FIX-2894.
     /**
@@ -1364,7 +1369,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
           )
         );
       }
-      return checkedPatch(inputLookup(ctx, ref, { followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps), ctx, ref, id, patch, (i, p) =>
+      return checkedPatch(inputLookup(ctx, ref, { followUpOf: edited?.followUpOf, ...(edited === undefined ? {} : { task: edited }) }, undefined, ownSteps, routesSelf), ctx, ref, id, patch, (i, p) =>
         ref.patchSettings(i, p)
       );
     };
@@ -1853,11 +1858,14 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     if (ref === undefined) throw new Error("this conversation keeps no board to hand the message on through");
     if (ref.get(asked.id) !== undefined) return "exists";
     refuseTarget(asked);
-    const init = heldAsTurnSays(ctx, asked);
+    const held = heldAsTurnSays(ctx, asked);
     // The routed filing goes through the same filing check as every other writer (FIX-2894).
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
-    const stamped = await stampedFor(ctx, init, await checkInitInput(ctx, ref, init, init.assignee));
+    // A message is routed on a worker's turn, never by the user's own filing.
+    const checked = await checkInitInput(ctx, ref, held, held.assignee, true);
+    const init = waitingOnYes(held, checked?.confirm);
+    const stamped = await stampedFor(ctx, init, checked);
     await owePass(ctx);
     let added: Task;
     try {

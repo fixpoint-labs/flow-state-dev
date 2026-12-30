@@ -435,9 +435,14 @@ export function coderWorkerFlow(
   // Which harnesses are plan harnesses, read once off each value (its own level), never its id.
   const planHarnesses = new Set(ids.filter((id) => isPlanHarness(harnesses[id])));
   const settingsSchema = coderSettingsSchema(ids, options.worker?.settings);
+  const openedPullRequest = async (ctx: BlockContext, mode: string, number: number): Promise<boolean> => {
+    const host = resolved.modes[mode]?.workspace ?? options.workspace;
+    const source = await host.source(ctx);
+    return source.kind === "repo" && (await host.openedPullRequest?.(source.repo, number)) === true;
+  };
   return workerFlow(
     (installation: WorkerInstallation) => {
-      const declaration = codingTaskInput({ modes: resolved, harnesses, ...(options.destination === undefined ? {} : { destination: options.destination }), ...(options.project === true ? { project: true } : {}) });
+      const declaration = codingTaskInput({ modes: resolved, harnesses, ...(options.destination === undefined ? {} : { destination: options.destination }), ...(options.project === true ? { project: true } : {}), openedPullRequest });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
         const filed = await filingTaskBoard(ctx);
