@@ -1,16 +1,15 @@
 /** One idea, large: against the screen as it is now, why, what changes, and taking it further. */
 import { useState } from "react";
+import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { buildOf, type Held, left, over, useBuilds, useCoders, useKept } from "./api";
 import { BuildMark } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { Compare } from "./pictures";
 import { drawing, type Idea, MOST } from "./rules";
-import type { Links } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 export const EFFORT = { small: "Small job", medium: "Medium job", large: "Large job" } as const;
 
-export function IdeaScreen({ held, idea, openPage }: { held: Held; idea: Idea } & Pick<Links, "openPage">) {
+export function IdeaScreen({ held, idea, openPage }: { held: Held; idea: Idea } & Pick<WorkstationLinks, "openPage">) {
   const { one, busy, problem } = held;
   left.idea = `${one.id}.${idea.id}`;
   const { coders, coder, choose } = useCoders();
@@ -90,7 +89,7 @@ export function IdeaScreen({ held, idea, openPage }: { held: Held; idea: Idea } 
                 <label className="ux-label" htmlFor="ux-refine">
                   What should be different?
                 </label>
-                <textarea id="ux-refine" className="ux-field" rows={3} maxLength={MOST.note} value={note} autoFocus onChange={(event) => setNote(event.target.value)} />
+                <textarea id="ux-refine" className="wsp-field" rows={3} maxLength={MOST.note} value={note} autoFocus onChange={(event) => setNote(event.target.value)} />
                 {coders?.length === 0 ? <NoCoder /> : null}
                 {drawing(one) === undefined ? null : <p className="ux-soft">Another set is being drawn. This can start when it is here.</p>}
                 <div className="ux-actions">

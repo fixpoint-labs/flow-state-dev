@@ -1,16 +1,15 @@
 /** The list beside the page (`workstation.sidebars`): every brainstorm, newest first, with a mark on new ideas. */
+import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useList } from "./api";
-import type { Links } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import { newest, standing } from "./words";
 import "./ux-studio.css";
 
-export default function MainList({ page, openPage }: { page?: { key: string; item?: string } } & Pick<Links, "openPage">) {
+export default function MainList({ page, openPage }: { page?: { key: string; item?: string } } & Pick<WorkstationLinks, "openPage">) {
   const { value, failed, refresh } = useList();
   // An open idea is `<brainstorm>.<idea>`.
   const open = page?.key === "ux-studio" ? page.item?.split(".")[0] : undefined;
   return (
-    <div className="ux-root ux-side">
+    <Screen accent="iris" className="ux-root ux-side">
       <div>
         <Button onClick={() => openPage("ux-studio", "new")}>New brainstorm</Button>
       </div>
@@ -32,6 +31,6 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
           ))}
         </ul>
       )}
-    </div>
+    </Screen>
   );
 }

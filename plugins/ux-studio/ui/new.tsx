@@ -1,14 +1,14 @@
 /** Starting a brainstorm: what to look at, and what should be better. */
 import { useState } from "react";
+import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { askForSet, type Source, useCoders, useKept, useStudio } from "./api";
 import { CoderPicker, NoCoder } from "./coder";
 import { MOST } from "./rules";
-import { errorText, type Links, usePageClient } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 import { SourcePicker } from "./source";
 
-export function New({ openPage }: Pick<Links, "openPage">) {
-  const client = usePageClient();
+export function New({ openPage }: Pick<WorkstationLinks, "openPage">) {
+  const client = useClient();
   const studio = useStudio();
   const { coders, coder, choose } = useCoders();
   const [wish, setWish] = useKept("ux-studio.wish");
@@ -50,7 +50,7 @@ export function New({ openPage }: Pick<Links, "openPage">) {
             <label className="ux-label" htmlFor="ux-wish">
               What should be better? <span className="ux-soft">You can leave this empty.</span>
             </label>
-            <textarea id="ux-wish" className="ux-field" rows={3} maxLength={MOST.wish} value={wish} placeholder="It takes too long to see who is arriving today" onChange={(event) => setWish(event.target.value)} />
+            <textarea id="ux-wish" className="wsp-field" rows={3} maxLength={MOST.wish} value={wish} placeholder="It takes too long to see who is arriving today" onChange={(event) => setWish(event.target.value)} />
             {problem === undefined ? null : <Problem>{problem}</Problem>}
             {coders?.length === 0 ? <NoCoder /> : null}
             <div className="ux-actions">

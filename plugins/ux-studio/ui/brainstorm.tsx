@@ -1,5 +1,6 @@
 /** One brainstorm: the app as it is, its sets of ideas with the newest first, what is being built, and what was chosen. */
 import { useEffect, useRef, useState } from "react";
+import { Announce, Button, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { buildOf, coderName, type Held, left, over, type RoundState, roundState, type Standing, useBuilds, useCoders, useKept, useNow, useStudio, useTasks } from "./api";
 import { BuildMark, Builds } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
@@ -7,14 +8,12 @@ import { EFFORT } from "./idea";
 import { Picture } from "./pictures";
 import { type Brainstorm, current, drawing, type Idea, ideaOf, MOST, type Round } from "./rules";
 import { since, time } from "./words";
-import { errorText, type Links } from "./shared/page";
-import { Announce, Button, Problem, SampleNote } from "./shared/parts";
 import { SourcePicker } from "./source";
 
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
 
-export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & Pick<Links, "openPage" | "openTask">) {
+export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & Pick<WorkstationLinks, "openPage" | "openTask">) {
   const { one, busy, problem } = held;
   const studio = useStudio();
   const { coders, coder, choose } = useCoders();
@@ -176,7 +175,7 @@ function Name({ one, onName }: { one: Brainstorm; onName: (title: string) => Pro
       }}
     >
       <input
-        className="ux-field"
+        className="wsp-field"
         aria-label="Name"
         autoFocus
         maxLength={MOST.title}
@@ -234,7 +233,7 @@ function NextSet({ held, coders, coder, onChoose }: { held: Held } & Coders) {
         void draw();
       }}
     >
-      <input className="ux-field" aria-label="Anything to say about the next set?" placeholder={first ? "Anything it should know?" : "What should the next set do differently?"} maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      <input className="wsp-field" aria-label="Anything to say about the next set?" placeholder={first ? "Anything it should know?" : "What should the next set do differently?"} maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
       <CoderPicker coders={coders} coder={coder} onChoose={onChoose} label="Drawn by" />
       <Button type="submit" look={one.chosen.length === 0 ? "primary" : undefined} disabled={busy !== undefined || coder === undefined}>
         {busy === "set" ? "Handing it over…" : first ? "Draw ideas" : "Ask for a new set"}
@@ -265,7 +264,7 @@ const DRAWING: Readonly<Record<RoundState, (who: string) => string>> = {
   pictures: () => "Taking pictures of the ideas…",
   missing: (who) => `${who} finished, but its ideas didn't arrive.`,
 };
-function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: Round; coders: Coders["coders"]; coder: string | undefined; openTask: Links["openTask"] }) {
+function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: Round; coders: Coders["coders"]; coder: string | undefined; openTask: WorkstationLinks["openTask"] }) {
   const now = useNow(true);
   const taskOf = useTasks();
   const task = taskOf?.(round.key);
@@ -299,7 +298,7 @@ function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: 
   );
 }
 
-function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea: Idea; standing: Standing | undefined; openTask: Links["openTask"]; onOpen: () => void }) {
+function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea: Idea; standing: Standing | undefined; openTask: WorkstationLinks["openTask"]; onOpen: () => void }) {
   const { one } = held;
   const chosen = one.chosen.includes(idea.id);
   const screen = one.screens.find((each) => each.id === idea.screen)!;
@@ -349,7 +348,7 @@ function Chosen({ held, coders, coder, onChoose, onBuilt }: { held: Held; onBuil
       }}
     >
       <strong>{many === 1 ? "1 idea chosen" : `${many} ideas chosen`}</strong>
-      <input className="ux-field" aria-label="Anything to add for the build?" placeholder="Anything to add?" maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      <input className="wsp-field" aria-label="Anything to add for the build?" placeholder="Anything to add?" maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
       <CoderPicker coders={coders} coder={coder} onChoose={onChoose} label="Built by" />
       <Button type="submit" look="primary" disabled={busy !== undefined || coder === undefined}>
         {busy === "build" ? "Handing it over…" : many === 1 ? "Build it" : `Build ${many} ideas`}

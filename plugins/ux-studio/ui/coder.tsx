@@ -9,7 +9,7 @@ export function CoderPicker({ coders, coder, onChoose, label }: { coders: readon
       {coders.length === 1 ? (
         <strong>{coder.label}</strong>
       ) : (
-        <select className="ux-field" value={coder.id} onChange={(event) => onChoose(event.target.value)}>
+        <select className="wsp-field" value={coder.id} onChange={(event) => onChoose(event.target.value)}>
           {coders.map((one) => (
             <option key={one.id} value={one.id}>
               {one.label}
@@ -21,7 +21,7 @@ export function CoderPicker({ coders, coder, onChoose, label }: { coders: readon
   );
 }
 export const NoCoder = () => (
-  <p className="ux-note" role="status">
+  <p className="wsp-note" role="status">
     <span>A coding agent draws the ideas, and none is ready. Sign in to Claude Code, Codex or Cursor on this computer. Settings shows what each one needs.</span>
   </p>
 );

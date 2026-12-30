@@ -1,12 +1,12 @@
 /** Every brainstorm, newest first. */
 import { useState } from "react";
+import { Button, Loading, Problem, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useList, useStudio } from "./api";
+import { PluginIcon } from "./icon";
 import { Picture } from "./pictures";
-import { errorText, type Links } from "./shared/page";
-import { Button, Loading, Problem, Welcome } from "./shared/parts";
 import { newest, standing } from "./words";
 
-export function All({ openPage }: Pick<Links, "openPage">) {
+export function All({ openPage }: Pick<WorkstationLinks, "openPage">) {
   const { value, failed, refresh } = useList();
   const studio = useStudio();
   const [problem, setProblem] = useState<string>();
@@ -30,6 +30,7 @@ export function All({ openPage }: Pick<Links, "openPage">) {
         failed === undefined ? <Loading /> : null
       ) : lines.length === 0 ? (
         <Welcome
+          icon={<PluginIcon size={64} />}
           title="See your app improved before anyone builds it"
           actions={
             <>

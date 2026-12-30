@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
+import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import * as workforce from "@flow-state-dev/workforce/browser";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 
@@ -129,6 +130,14 @@ describe("ux-studio screens", () => {
       async () => {
         const { tasks } = (await app.client().view(workforce.inboxViewRef, { done: true })).value;
         expect(tasks.filter((each) => each.labels.includes("ux-studio:d-left")).map((each) => [each.owner, each.goal])).toEqual([["@ux-studio.designer", "Read brief.md"]]);
+      },
+      { timeout: 20_000 },
+    );
+    // Its work stays on a branch here: a pull request for every design tried is noise.
+    await waitFor(
+      async () => {
+        const board = (await app.client().view(codingBoardViewRef(), { sessionId: "ux-studio-designer_b-1" })).value;
+        expect(board.map((each) => each.destination)).toEqual([{ workIn: "worktree", landOn: "local-branch", pullRequest: null }]);
       },
       { timeout: 20_000 },
     );

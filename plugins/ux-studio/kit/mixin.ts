@@ -1,7 +1,7 @@
 /** What the UX Studio teammate can do: start a brainstorm for whoever asked. A coding agent does the drawing. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { MOST, Refused } from "../ui/rules";
+import { MOST, Refused, STAYS_HERE } from "../ui/rules";
 import { running } from "./running";
 import { resources } from "./store";
 import { ask, begin } from "./studio";
@@ -14,7 +14,7 @@ const startUxBrainstorm = handler({
     address: z.string().max(2_000).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
     phone: z.boolean().describe("True to see it as on a phone."),
   }),
-  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string() }).optional() }),
+  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), input: z.object({ landOn: z.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -29,7 +29,7 @@ const startUxBrainstorm = handler({
       }
       const one = await begin(ctx, { wish: input.wish, by: "teammate", source: { from: "app", address, size: input.phone ? "phone" : "desktop" } });
       const { file } = await ask(ctx, one.id, { note: "", from: null, coder: null });
-      return { said: `"${one.title}" is open in UX Studio, with a picture of ${one.screens[0]!.label}. Now file this task for a coder, with the goal copied exactly.`, file: { title: file.title, goal: file.goal } };
+      return { said: `"${one.title}" is open in UX Studio, with a picture of ${one.screens[0]!.label}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Not started. ${error.message}` };

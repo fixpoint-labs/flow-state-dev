@@ -2,30 +2,29 @@
  * UX Studio's page (`workstation.pages`). Workstation draws the bar above it, with the title. `item` says what is open:
  * nothing for every brainstorm, `new`, a brainstorm's id, or `<brainstorm>.<idea>`.
  */
+import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { All } from "./all";
 import { useBrainstorm } from "./api";
 import { BrainstormScreen } from "./brainstorm";
 import { IdeaScreen } from "./idea";
 import { New } from "./new";
 import { ideaOf } from "./rules";
-import type { Links } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import "./ux-studio.css";
 
-export default function MainPage({ item, ...links }: Links & { item?: string }) {
+export default function MainPage({ item, ...links }: WorkstationLinks & { item?: string }) {
   const [brainstorm, idea] = (item ?? "").split(".");
   return (
-    <div className="ux-root ux-page">
+    <Screen accent="iris" className="ux-root ux-page">
       {brainstorm === undefined || brainstorm === "" ? <All {...links} /> : brainstorm === "new" ? <New {...links} /> : <One key={brainstorm} id={brainstorm} idea={idea} {...links} />}
-    </div>
+    </Screen>
   );
 }
 
-function One({ id, idea: open, openPage, openTask }: { id: string; idea: string | undefined } & Links) {
+function One({ id, idea: open, openPage, openTask }: { id: string; idea: string | undefined } & WorkstationLinks) {
   const { held, gone, failed, refresh } = useBrainstorm(id);
   if (held === undefined)
     return gone ? (
-      <div className="ux-note">
+      <div className="wsp-note">
         <span>This brainstorm was deleted.</span>
         <Button onClick={() => openPage("ux-studio")}>All brainstorms</Button>
       </div>

@@ -1,10 +1,10 @@
 /** Where a picture of the app comes from: an app that is running, any address, or images. Used to start a brainstorm and to add to one. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { FLOW, type Source } from "./api";
 import { MOST, type Size } from "./rules";
-import { usePageClient } from "./shared/page";
-import { Button } from "./shared/parts";
 
 type Image = { readonly name: string; readonly base64: string; readonly width: number; readonly height: number };
 /** Read an image file as one the server takes: no larger than it needs to be, and in a type it knows. */
@@ -29,7 +29,7 @@ const LAST = "ux-studio.address";
 
 /** `children` draws what follows, with the source once there is one. `most` is how many images may still be added. */
 export function SourcePicker({ most, onProblem, children }: { most: number; onProblem: (problem: string | undefined) => void; children: (source: Source | undefined) => ReactNode }) {
-  const client = usePageClient();
+  const client = useClient();
   const [found, setFound] = useState<Apps>();
   const [looking, setLooking] = useState(true);
   const [address, setAddress] = useState(() => localStorage.getItem(LAST) ?? "");
@@ -106,7 +106,7 @@ export function SourcePicker({ most, onProblem, children }: { most: number; onPr
             <div className="ux-line">
               <input
                 id="ux-address"
-                className="ux-field"
+                className="wsp-field"
                 value={address}
                 placeholder="localhost:3000"
                 spellCheck={false}

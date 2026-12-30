@@ -147,6 +147,7 @@ function readTold(text, screens) {
     ];
   }).slice(0, MOST.ideas);
 }
+var STAYS_HERE = { landOn: "local-branch" };
 var drawGoal = (folder2, key) => `Draw a set of UI ideas for UX Studio. Read ${folder2}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 var keyIn = (goal) => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
 
@@ -1203,7 +1204,7 @@ var startUxBrainstorm = handler3({
     address: z5.string().max(2e3).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
     phone: z5.boolean().describe("True to see it as on a phone.")
   }),
-  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string() }).optional() }),
+  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), input: z5.object({ landOn: z5.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -1218,7 +1219,7 @@ var startUxBrainstorm = handler3({
       }
       const one2 = await begin(ctx, { wish: input.wish, by: "teammate", source: { from: "app", address, size: input.phone ? "phone" : "desktop" } });
       const { file } = await ask(ctx, one2.id, { note: "", from: null, coder: null });
-      return { said: `"${one2.title}" is open in UX Studio, with a picture of ${one2.screens[0].label}. Now file this task for a coder, with the goal copied exactly.`, file: { title: file.title, goal: file.goal } };
+      return { said: `"${one2.title}" is open in UX Studio, with a picture of ${one2.screens[0].label}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Not started. ${error.message}` };

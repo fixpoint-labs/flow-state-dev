@@ -1,8 +1,7 @@
 /** What was handed over to be built: each build with its ideas, where it stands, and what can be done about it. */
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type BuildState, coderName, type Coder, type Held, over, type Standing } from "./api";
 import { ideaOf } from "./rules";
-import type { Links } from "./shared/page";
-import { Button } from "./shared/parts";
 import { since, time } from "./words";
 
 const MARK: Readonly<Record<BuildState, string>> = {
@@ -45,7 +44,7 @@ function told({ build, task, state }: Standing, who: string): string {
   }
 }
 
-export function Builds({ held, builds, coders, openPage, openTask }: { held: Held; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<Links, "openPage" | "openTask">) {
+export function Builds({ held, builds, coders, openPage, openTask }: { held: Held; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<WorkstationLinks, "openPage" | "openTask">) {
   const { one, busy } = held;
   // One that came to nothing goes once each of its ideas was handed over anew.
   const shown = builds.filter((each, at) => !over(each) || !each.build.ideas.every((id) => builds.slice(0, at).some(({ build }) => build.ideas.includes(id))));

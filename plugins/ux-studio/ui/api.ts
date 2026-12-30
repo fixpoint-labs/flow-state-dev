@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { type InboxBoardTask, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
-import { errorText, useLive, usePageClient, useRun } from "./shared/page";
-import { apply, type Brainstorm, type Build, type Change, type Filed, keyIn, type Line, Refused, type Round, type Size } from "./rules";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { apply, type Brainstorm, type Build, type Change, type Filed, keyIn, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
 
 export const FLOW = "ux-studio";
 const DESIGNER = "ux-studio.designer";
@@ -150,7 +151,7 @@ async function fileNow(client: Client, one: Brainstorm, name: string, coder: str
         if (error.status !== 409) throw error; // 409: an earlier try got this far.
       });
   }
-  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, assignee: coder, labels: [buildLabel(name)] });
+  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [buildLabel(name)] });
   return { sessionId, taskId: String(taskId) };
 }
 /** Stop a task: the run it has going first, as calling off the task alone lets it work on to its end. */
@@ -204,7 +205,7 @@ export interface Held {
 
 /** One brainstorm, live, and what can be done to it. */
 export function useBrainstorm(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const studio = useStudio();
   const { value, failed, refresh } = useLive<{ one: Brainstorm | null }>(FLOW, "one", { id });
   const [answered, setAnswered] = useState<Brainstorm>();
@@ -364,7 +365,7 @@ export const left: { idea?: string } = {};
 const pictures = new Map<string, Promise<string | null>>();
 /** One picture as a data address: `undefined` while it loads, `null` when there is none. A picture never changes, so it is read once. */
 export function usePicture(brainstorm: string, of: string | null): string | null | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const [got, setGot] = useState<{ of: string; data: string | null }>();
   const key = `${client.userId} ${brainstorm} ${of}`;
   useEffect(() => {

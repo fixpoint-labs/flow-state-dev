@@ -26,7 +26,7 @@ export function Compare({ brainstorm, idea, screen }: { brainstorm: string; idea
   );
   if (idea.noPicture !== null)
     return (
-      <div className="ux-note" data-tone="problem">
+      <div className="wsp-note" data-tone="problem">
         <span>There is no picture of this idea. {idea.noPicture}</span>
       </div>
     );

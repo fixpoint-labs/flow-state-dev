@@ -204,6 +204,7 @@ describe("ux-studio plugin", () => {
     await turn(WORKER, "Ideas for the orders page, please");
     // Without a browser on the machine, that is what it says instead.
     if (/ux-studio:b-/.test(calls[3]!.prompt)) {
+      expect(calls[3]!.prompt).toContain("local-branch");
       expect(visits).toBeGreaterThan(0);
       expect(await list(app.client())).toHaveLength(1);
     } else expect(calls[3]!.prompt).toMatch(/Chrome/);
