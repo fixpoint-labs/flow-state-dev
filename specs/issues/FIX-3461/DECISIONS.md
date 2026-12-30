@@ -72,8 +72,11 @@ work grows, words, checks and files ship first and screenshots follow; the goal 
   second step fails, the words stay in the box and the screen says so.
 - ***Try again* does what can work.** After a failed push it pushes again. When the pull request's
   branch moved, pushing the same work can't succeed, so it asks the coder to bring in the new commits.
-- ***Accept* and *Keep it on its branch* always end the task.** A plain accept can leave it waiting on
-  a pull request it was filed to, so both close it.
+- ***Accept* on a branch and *Keep it on its branch* always end the task.** A plain accept can leave it
+  waiting on a pull request it was filed to, so both close it.
+- **A review whose pull request takes no push still gets an answer here.** The pull request may already
+  hold the commits, or be open from another branch. *Accept* answers the review and pushes nothing. The
+  task then waits for the merge, and D1 applies.
 - **A pull request closed without merging** cancels the task, as today. The screen says so and offers
   *Try again*.
 - **A question this screen can't answer** says where to answer it, as today, and has no button.
@@ -83,9 +86,15 @@ work grows, words, checks and files ship first and screenshots follow; the goal 
   arrived stays.
 - **The two pull request shortcuts stay as text that fills the box**, like the suggestions on a
   failed check. *It's merged* and *Address review comments* aren't extra buttons.
+- **Evidence belongs to one task.** A follow-up shares its first task's run record, so each task keeps
+  its own copy, and ending one never deletes another's.
+- **A newer run's screenshots replace the older run's.** So after *Ask for changes*, one run's set is
+  kept, never two.
+- **The board's regular read stays small.** Words and checks can come with the opened task; screenshots
+  are read when they're drawn. How is the implementer's.
 - **The badge claims no status.** It opens GitHub until FIX-3435's record is there. That record's
   panel is built into the place line, not into the plugin slot.
-- **The slot is `taskSections`**, between the result and the steps, each in its own error fence.
+- **The slot is `resultSections`**, between the result and the steps, each in its own error fence.
   A section gets the task's id and session, and the same links as other fills. With several plugins,
   lowest `order` goes first. It gets no way to press the button.
 - **Trying again on another coder stays**, as a quiet link on a failed task.
@@ -124,5 +133,11 @@ work grows, words, checks and files ship first and screenshots follow; the goal 
   for a review, which gave D1 and D3.
 - **Analysis and validation** — the button now goes by what the task waits on before its pull request.
   D3 gained where its evidence is kept, and the debt went from down to flat.
+- **Review** — evidence is kept per task, not on the shared run record. A review whose pull request
+  takes no push got its own row. The slot is `resultSections`; the first name was already a storage key.
+
+## Notes from review
+
+- "Which symbols move out of `TaskReview.tsx` is a build plan against real imports." — cursor ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/7032#discussion_r5094408836)). Kept: the epic asked for the move.
 
 **Open: none.**

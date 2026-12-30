@@ -62,8 +62,9 @@ missing the most today.
 | asking a question | *Answer*, off | *Answer* |
 | finished, on a branch | *Accept* | *Ask for changes* |
 | finished, pull request open | *View PR #N* ([D1](DECISIONS.md#d1)) | *Ask for changes* |
-| finished, and the place refused it | *Try again*, with *Keep it on its branch* beside it | *Ask for changes* |
-| finished, but someone else's pull request is open from its branch | *Push to PR #N*, with *Keep it on its branch* beside it | *Ask for changes* |
+| finished, and the place refused it, or its branch moved | *Try again*, with *Keep it on its branch* beside it | *Ask for changes* |
+| finished, waiting for your review, and its pull request takes no push from here | *Accept*: the task then waits for the merge | *Ask for changes* |
+| finished, but someone else's pull request is open from its branch and can take a push | *Push to PR #N*, with *Keep it on its branch* beside it | *Ask for changes* |
 | failed, cancelled or stopped partway | *Try again* | *Try again*, with the words |
 | held until you let it start, such as a teammate's wider place | *Let it start* | no box; *Stop* is the no |
 | done | none; *Ask ‹teammate› to follow up* | no box |
@@ -76,11 +77,11 @@ refusal. *Stop* stays in the header until the task ends.
 ```diff
   contributes: () => ({
     [WORKSTATION_KIT.slots.panelTabs]: { decisions: { title: "Decisions", entry: uiEntry("tab.tsx") } },
-+   [WORKSTATION_KIT.slots.taskSections]: { coverage: { title: "Coverage", entry: uiEntry("coverage.tsx") } },
++   [WORKSTATION_KIT.slots.resultSections]: { coverage: { title: "Coverage", entry: uiEntry("coverage.tsx") } },
   })
 ```
 
-**Docs:** at release, update the Workstation plugins page (its slot table and a short *Task
+**Docs:** at release, update the Workstation plugins page (its slot table and a short *Result
 sections* part) and the Workstation page's words on finishing a task. No new page. The contributor
 page `workstation-from-a-checkout.md` changes with the code. The release issue publishes the shared
 story.
@@ -107,10 +108,10 @@ story.
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
-| The slot `taskSections` | `app-ui-slots` · `panelTabs`, `sheets` | A panel tab sits beside the sheet and a sheet covers it. This is the same kind of slot in a new place |
-| The finished run's words, checks and screenshots, kept with the task | The run record's `checks` and `waitOutput`; the board view's `detail` | Composed: the record keeps them past the next turn, and `detail` carries them to the opened task |
-| Deleting the screenshots when the task ends | `discardScreenshots` | It runs only inside a review. A merge skips that, and *Stop* starts no run, so the same delete needs a second caller |
-| One function: task and typed words in, button out | `reviewChoices`, `waitsFor`, `isStuck` | Composed from them. It decides in their place, across three footers |
+| The slot `resultSections` | `app-ui-slots` · `panelTabs`, `sheets` | A panel tab sits beside the sheet and a sheet covers it. This is the same kind of slot in a new place |
+| The finished run's words, checks and screenshots, kept with the task | The run record's `checks` and `waitOutput`; the board view's `detail` | Extended: a copy per task. The record is shared with follow-ups, and its next turn clears it, so its latest values can't be a task's result |
+| Deleting the screenshots when the task ends | `discardScreenshots` | It takes one task's images and runs only inside a review. A merge skips that, and *Stop* starts no run, so the same delete needs a second caller |
+| One function: task and typed words in, button out | `reviewChoices`, `waitsFor`, `isStuck` (all in #6993) | Extends `reviewChoices`, so there is one place that decides, not a second beside it |
 
 | The debt | |
 |---|---|
