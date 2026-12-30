@@ -386,18 +386,83 @@ function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps &
   );
 }
 
+/** A small line drawing in front of a button's words. */
+const Glyph = ({ d }: { d: string }) => (
+  <svg className="of-glyph" viewBox="0 0 16 16" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+
+/** More people than this are counted, not named or drawn. */
+const NAMED = 3;
+/** The pieces the work was made from, as one line with the faces of who made them. The pieces and their results are under it. */
+function MadeFrom({ pieces, team, openTask }: { pieces: readonly Task[]; team: readonly Teammate[]; openTask: CardProps["openTask"] }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<string>();
+  const ids = [...new Set(pieces.map(to))];
+  // One left over is named as well: "and 1 more" is no shorter.
+  const those = ids.length === NAMED + 1 ? ids : ids.slice(0, NAMED);
+  const more = ids.length - those.length;
+  const names = those.map((id) => nameIn(team, id));
+  // What didn't make it into the answer is said without opening anything.
+  const missing = tally(pieces.filter((task) => task.status !== "done"));
+  return (
+    <div className="of-made">
+      <button type="button" className="of-made-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="of-faces">
+          {those.map((id) => {
+            const who = team.find((one) => one.id === id);
+            return who === undefined ? null : <Face key={id} who={who} />;
+          })}
+        </span>
+        <span>
+          Made from {pieces.length === 1 ? "1 piece" : `${pieces.length} pieces`} · {names.join(", ")}
+          {more > 0 ? ` and ${more} more` : ""}
+          {missing === "" ? null : (
+            <>
+              {" · "}
+              <span className="of-lost">{missing}</span>
+            </>
+          )}
+        </span>
+        <Glyph d="M4 6.500l4 4 4-4" />
+      </button>
+      {open ? (
+        <ul className="of-pieces" aria-label="Made from">
+          {pieces.map((task) => (
+            <li key={keyOf(task)}>
+              <TaskTitle task={task} openTask={openTask} />
+              <span className="of-quiet">{nameIn(team, to(task))}</span>
+              {task.status === "done" && task.run !== null ? (
+                <Button look="quiet" aria-expanded={shown === keyOf(task)} aria-label={`${shown === keyOf(task) ? "Hide" : "Read"} the result of ${titleOf(task.title)}`} onClick={() => setShown((was) => (was === keyOf(task) ? undefined : keyOf(task)))}>
+                  {shown === keyOf(task) ? "Hide" : "Read"}
+                </Button>
+              ) : (
+                <span className="of-stand" data-tone={task.status === "failed" ? "bad" : "done"}>
+                  {ENDING[task.status]}
+                </span>
+              )}
+              {shown === keyOf(task) ? <Result conversation={task.run!.sessionId} turn={task.run!.requestId} /> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 /** Work that is through: the answer first, then the pieces it was made from, and a way to ask for more. */
 function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, rescued }: CardProps & { onRead?: () => void }) {
   const lead = team.find((one) => one.id === job.lead);
-  const [shown, setShown] = useState<string>();
   const [asking, setAsking] = useState(() => hasDraft(`change.${job.key}`));
   // A long answer starts as one line, with the pieces it was made from. Not when it came to nothing: asking again is what matters then.
   const long = job.answer !== undefined && job.state !== "lost" && isLong(job.answer);
   const [open, setOpen] = useState(false);
   const folded = long && !open;
+  // Asking again is what matters when nothing came of it. Otherwise it is being done with it.
   const finish =
     onRead === undefined ? null : (
-      <Button aria-label={`Done with ${titleOf(job.title)}`} onClick={onRead}>
+      <Button look={job.state === "lost" ? undefined : "primary"} aria-label={`Done with ${titleOf(job.title)}`} onClick={onRead}>
         Done
       </Button>
     );
@@ -424,26 +489,7 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
       ) : null}
       {job.state !== "lost" && (job.answer === undefined || job.early) ? <p className="of-quiet">{job.early ? "The pieces are through, but nothing was said about them since. This was said before:" : "The pieces are through. Nothing was said about them together."}</p> : null}
       {job.answer === undefined ? null : folded ? <Gist text={job.answer} /> : long ? <Rich text={job.answer} /> : <Long text={job.answer} />}
-      {job.pieces.length === 0 || folded ? null : (
-        <ul className="of-pieces" aria-label="Made from">
-          {job.pieces.map((task) => (
-            <li key={keyOf(task)}>
-              <TaskTitle task={task} openTask={openTask} />
-              <span className="of-quiet">{nameIn(team, to(task))}</span>
-              {task.status === "done" && task.run !== null ? (
-                <Button look="quiet" aria-expanded={shown === keyOf(task)} aria-label={`${shown === keyOf(task) ? "Hide" : "Read"} the result of ${titleOf(task.title)}`} onClick={() => setShown((was) => (was === keyOf(task) ? undefined : keyOf(task)))}>
-                  {shown === keyOf(task) ? "Hide" : "Read"}
-                </Button>
-              ) : (
-                <span className="of-stand" data-tone={task.status === "failed" ? "bad" : "done"}>
-                  {ENDING[task.status]}
-                </span>
-              )}
-              {shown === keyOf(task) ? <Result conversation={task.run!.sessionId} turn={task.run!.requestId} /> : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      {job.pieces.length === 0 || folded ? null : <MadeFrom pieces={job.pieces} team={team} openTask={openTask} />}
       {failed.map((task) => (
         <Rescue key={keyOf(task)} task={task} team={team} sample={false} silent={false} of={job.key} onHand={onHand} askedAt={job.state === "lost" ? undefined : rescued.get(task.id)} />
       ))}
@@ -451,16 +497,19 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
         <div className="of-people">
           {finish}
           {lead?.talks ? (
-            <Button look="quiet" aria-expanded={asking} onClick={() => setAsking(!asking)}>
+            <Button look={job.state === "lost" ? "primary" : undefined} aria-expanded={asking} onClick={() => setAsking(!asking)}>
               {job.state === "lost" ? "Ask again" : "Ask for a change"}
             </Button>
           ) : null}
-          {job.answer === undefined ? null : <Copy text={job.answer} />}
-          {openTeammate === undefined || !lead?.talks ? null : (
-            <Button look="quiet" onClick={() => openTeammate(job.lead)}>
-              Open conversation
-            </Button>
-          )}
+          <span className="of-right">
+            {job.answer === undefined ? null : <Copy text={job.answer} />}
+            {openTeammate === undefined || !lead?.talks ? null : (
+              <Button look="quiet" onClick={() => openTeammate(job.lead)}>
+                <Glyph d="M3 3.5h10v7H7L4 13v-2.500H3z" />
+                Open conversation
+              </Button>
+            )}
+          </span>
         </div>
       )}
       {asking ? (
@@ -494,6 +543,7 @@ function Copy({ text }: { text: string }) {
         )
       }
     >
+      <Glyph d="M6 6h7.500v7.500H6zM10 6V2.500H2.500V10H6" />
       <span aria-live="polite">{said ?? "Copy"}</span>
     </Button>
   );

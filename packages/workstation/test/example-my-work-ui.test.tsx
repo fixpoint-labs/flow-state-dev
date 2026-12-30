@@ -427,6 +427,12 @@ describe("my-work screens", () => {
       expect(within(ready).getByRole("heading", { name: "Launch week" })).toBeTruthy();
       expect(within(ready).getByText(words("Launch week is ready."))).toBeTruthy();
       expect(screen.queryByRole("region", { name: "Under way" })).toBeNull();
+      // Being done with it is the main thing to press, and asking for a change comes next.
+      const presses = within(ready).getAllByRole("button").filter((one) => one.dataset.look !== "quiet" && one.closest(".of-people"));
+      expect(presses.map((one) => [one.textContent, one.dataset.look])).toEqual([["Done", "primary"], ["Ask for a change", undefined]]);
+      // The pieces are one line until you open it.
+      expect(within(ready).queryByText("Size up rivals")).toBeNull();
+      fireEvent.click(within(ready).getByRole("button", { name: "Made from 2 pieces · Researcher, Writer" }));
       fireEvent.click(within(ready).getByRole("button", { name: "Read the result of Size up rivals" }));
       expect(await within(ready).findByText(words("Rivals charge $20."), {}, later)).toBeTruthy();
 
@@ -587,6 +593,7 @@ describe("my-work screens", () => {
       slow.open();
       const poster = (await screen.findByText("The poster is ready.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
       expect(within(poster).getByRole("heading", { name: "Make a poster" })).toBeTruthy();
+      fireEvent.click(within(poster).getByRole("button", { name: "Made from 1 piece · Researcher" }));
       expect(within(poster).getByText("Collect the offers")).toBeTruthy();
     }, 60_000);
 
@@ -603,6 +610,8 @@ describe("my-work screens", () => {
       fireEvent.click(await screen.findByRole("button", { name: `Ask ${CHIEF} to sort it out` }, { timeout: 30_000 }));
       const card = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
       expect(within(card).getByRole("heading", { name: "Count" })).toBeTruthy();
+      // The one line about its pieces says so before you open it.
+      expect(within(card).getByRole("button", { name: "Made from 1 piece · Writer · 1 failed" })).toBeTruthy();
       // In another browser, which has nothing of its own, it can't be asked twice either.
       page.unmount();
       localStorage.clear();
