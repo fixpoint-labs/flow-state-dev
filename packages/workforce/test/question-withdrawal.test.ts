@@ -96,12 +96,12 @@ describe("a question that waits on the user, outside a task", { timeout: 40_000 
     expect(otto.calls.some((one) => JSON.stringify((one.messages ?? []).at(-1)).includes('"cancelled":true'))).toBe(true);
   });
 
-  it("is out of reach from another conversation, whatever id is passed", async () => {
+  it("is out of reach from another conversation, even by the id its own worker reads", async () => {
     let id = "";
     const otto = await boot(() => id);
     const [here, there] = [await otto.conversation(), await otto.conversation()];
     const stopped = await otto.asked(here);
-    id = (await otto.runtime.runtimeConfig.durabilityProvider!.listSuspended({ sessionId: here, userId: "alice" }))[0]!.suspensionId;
+    id = (await otto.runtime.runtimeConfig.durabilityProvider!.listSuspended({ sessionId: here, userId: "alice" }))[0]!.suspensionId.slice(-6);
     // The other conversation has a question of its own, so the tool is offered there.
     await otto.asked(there);
     const told = await otto.say(there, "Please close that.");
