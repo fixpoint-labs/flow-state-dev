@@ -35,7 +35,7 @@
   align-items: center;
   gap: var(--s2);
 }
-.eb-line .eb-field {
+.eb-line .wsp-field {
   flex: 1 1 220px;
   width: auto;
 }
@@ -124,7 +124,7 @@
   justify-content: space-between;
   gap: var(--s3);
 }
-.eb-title .eb-btn {
+.eb-title .wsp-btn {
   flex: none;
 }
 .eb-summary {
@@ -183,13 +183,13 @@
   color: var(--bg);
   font-size: 13px;
 }
-.eb-said .eb-btn {
+.eb-said .wsp-btn {
   border-color: transparent;
   background: transparent;
   color: inherit;
   text-decoration: underline;
 }
-.eb-said .eb-btn:hover:not(:disabled) {
+.eb-said .wsp-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bg) 18%, transparent);
 }
 
@@ -543,7 +543,7 @@
   .eb-new,
   .eb-list,
   .eb-root > .eb-form,
-  .eb-sample > .eb-note {
+  .eb-sample > .wsp-note {
     width: 100%;
     max-width: 760px;
   }

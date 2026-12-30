@@ -343,8 +343,6 @@ describe("evidence-board screens", () => {
     fill("The question", "Which database?");
     press("Check this reply");
     await screen.findByText("Checked.", {}, later);
-    // Without a way to open a teammate, there is no button for it.
-    expect(screen.queryByRole("button", { name: "Open Analyst" })).toBeNull();
     const [question] = (await stored(app)).questions;
     expect(question).toMatchObject({ text: "Which database?", reply: { from: "Writer", text: props.text } });
     // A message counts as the user's own words, so nothing a model wrote may be in it.

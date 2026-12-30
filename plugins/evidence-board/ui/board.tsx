@@ -1,5 +1,6 @@
 /** The Evidence Board: the user's questions, one of them opened, or a reply waiting to be put to one. */
 import { type FormEvent, useMemo, useState } from "react";
+import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
 import { useEscape, useFocusKept } from "./focus";
 import { heldReply } from "./held-reply";
@@ -8,12 +9,10 @@ import { FromReply } from "./from-reply";
 import { QuestionView, Said } from "./question";
 import { freshId, LONGEST, overtaken, type Question, verdict } from "./rules";
 import { SAMPLE } from "./sample";
-import type { Links } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import "./evidence-board.css";
 
 /** The whole board. `open` is the id of the question on screen, or of the reply that was brought. */
-export function Board({ open, onOpen, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void } & Links) {
+export function Board({ open, onOpen, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void } & Pick<WorkstationLinks, "openTeammate">) {
   const held = useStoredBoard();
   const keepsFocus = useFocusKept();
   const reply = useMemo(() => heldReply(open), [open]);
@@ -21,7 +20,7 @@ export function Board({ open, onOpen, openTeammate }: { open: string | undefined
   return (
     <div ref={keepsFocus}>
       {/* A new element for each screen, so that each starts at its beginning. */}
-      <div key={open ?? ""} className="eb-root">
+      <Screen key={open ?? ""} accent="iris" className="eb-root">
         {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn't answering." : "The board didn't load."}</Problem>}
         {!held.loaded ? (
           held.failed === undefined ? (
@@ -32,15 +31,15 @@ export function Board({ open, onOpen, openTeammate }: { open: string | undefined
         ) : question !== undefined ? (
           <QuestionView held={held} question={question} onBack={() => onOpen(undefined)} openTeammate={openTeammate} />
         ) : (
-          <Home held={held} onShow={onOpen} />
+          <Home held={held} onShow={onOpen} openTeammate={openTeammate} />
         )}
-      </div>
+      </Screen>
     </div>
   );
 }
 
 /** Every question, and the way to a new one. */
-function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
+function Home({ held, onShow, openTeammate }: { held: Held; onShow: (id: string) => void } & Pick<WorkstationLinks, "openTeammate">) {
   const { questions } = held.board;
   const [text, setText] = useState("");
   const bad = text.trim() === "" || tooLong(text, LONGEST.question);
@@ -56,7 +55,7 @@ function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
       <form ref={form} className="eb-new" onSubmit={start}>
         <label htmlFor="eb-question">What do you need to decide or work out?</label>
         <div className="eb-line">
-          <input id="eb-question" className="eb-field" placeholder="Which… or why did…" value={text} onChange={(event) => setText(event.target.value)} />
+          <input id="eb-question" className="wsp-field" placeholder="Which… or why did…" value={text} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" look="primary" disabled={bad}>
             Start
           </Button>
@@ -79,7 +78,7 @@ function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
           ))}
         </ul>
       )}
-      {questions.length === 0 ? <Sample /> : null}
+      {questions.length === 0 ? <Sample openTeammate={openTeammate} /> : null}
     </>
   );
 }
@@ -93,7 +92,7 @@ function stands(question: Question): string {
 }
 
 /** The made-up question on the first screen. */
-function Sample() {
+function Sample({ openTeammate }: Pick<WorkstationLinks, "openTeammate">) {
   const held = useSampleBoard(SAMPLE);
   const [hidden, setHidden] = useKept("evidence-board.sample", "shown");
   if (hidden !== "shown") {
@@ -105,7 +104,7 @@ function Sample() {
   }
   return (
     <section className="eb-sample" aria-label="Sample">
-      <p className="eb-note">
+      <p className="wsp-note">
         <span>
           <strong>Sample, with made-up data.</strong> Analyst doubts the first piece of evidence. Set it aside and see what happens to the answer.
         </span>
@@ -113,7 +112,7 @@ function Sample() {
           Hide sample
         </Button>
       </p>
-      <QuestionView held={held} question={held.board.questions[0]!} sample />
+      <QuestionView held={held} question={held.board.questions[0]!} sample openTeammate={openTeammate} />
     </section>
   );
 }

@@ -9,7 +9,7 @@ Use it for a choice between options, or for a "why did this happen" with several
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/evidence-board --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Evidence Board** from the left rail. A sample is open. Set the doubted evidence aside and the favored answer changes.
 4. Type a question of your own, press **Start**, then **Have Analyst start**. Or add the answers and evidence yourself.
 

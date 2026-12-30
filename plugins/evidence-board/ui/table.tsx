@@ -1,10 +1,10 @@
 /** The table: a column for each answer, a line for each piece of evidence, and what one does to the other where they meet. */
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { TooLong, tooLong } from "./field";
 import { useEscape } from "./focus";
 import { COUNTS, type Edit, type Evidence, freshId, hinges, LONGEST, MOST, type Question, saysNothing, type Side, signed, type Standing, standings, unconfirmed, type Weight, withoutIt } from "./rules";
-import { Button } from "./shared/parts";
 
 type Props = { held: Held; question: Question };
 
@@ -108,7 +108,7 @@ function EditAnswer({ held, question, one: { answer, letter }, onDone }: Props &
   };
   return (
     <form ref={form} onSubmit={save}>
-      <textarea autoFocus className="eb-field" aria-label={`Answer ${letter}`} rows={3} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && save(event)} />
+      <textarea autoFocus className="wsp-field" aria-label={`Answer ${letter}`} rows={3} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && save(event)} />
       <TooLong text={text} most={LONGEST.answer} />
       <span className="eb-acts">
         <Button type="submit" disabled={bad}>
@@ -167,7 +167,7 @@ function SayWhy({ change, onDone }: { change: Change; onDone: () => void }) {
         if (!bad && change({ doubt: { by: "You", why } }, "Reason added.")) onDone();
       }}
     >
-      <input autoFocus className="eb-field" aria-label="Why it shouldn't count" placeholder="Why it shouldn't count" value={why} onChange={(event) => setWhy(event.target.value)} />
+      <input autoFocus className="wsp-field" aria-label="Why it shouldn't count" placeholder="Why it shouldn't count" value={why} onChange={(event) => setWhy(event.target.value)} />
       <Button type="submit" disabled={bad}>
         Save
       </Button>
@@ -292,9 +292,9 @@ function EditEvidence({ piece, onSave, onRemove, onClose }: { piece: Evidence; o
   };
   return (
     <form ref={form} className="eb-form" aria-label="Change the evidence" onSubmit={save}>
-      <textarea autoFocus className="eb-field" aria-label="What you found" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+      <textarea autoFocus className="wsp-field" aria-label="What you found" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
       <TooLong text={text} most={LONGEST.evidence} />
-      <input className="eb-field" aria-label="Where it comes from" placeholder="Where it comes from" value={source} onChange={(event) => setSource(event.target.value)} />
+      <input className="wsp-field" aria-label="Where it comes from" placeholder="Where it comes from" value={source} onChange={(event) => setSource(event.target.value)} />
       <TooLong text={source} most={LONGEST.source} />
       <span className="eb-acts">
         <Button type="submit" disabled={bad}>
@@ -327,7 +327,7 @@ function AddAnswer({ held, question, onDone }: Props & { onDone: () => void }) {
   };
   return (
     <form ref={form} className="eb-line" aria-label="Add an answer" onSubmit={add}>
-      <input ref={field} autoFocus className="eb-field" aria-label="One possible answer" placeholder={question.answers.length === 0 ? "One possible answer" : "Another possible answer"} value={text} onChange={(event) => setText(event.target.value)} />
+      <input ref={field} autoFocus className="wsp-field" aria-label="One possible answer" placeholder={question.answers.length === 0 ? "One possible answer" : "Another possible answer"} value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" disabled={bad}>
         Add
       </Button>
@@ -358,9 +358,9 @@ function AddEvidence({ held, question, onDone }: Props & { onDone: () => void })
   };
   return (
     <form ref={form} className="eb-form eb-add" aria-label="Add evidence" onSubmit={add}>
-      <textarea autoFocus className="eb-field" aria-label="What you found" placeholder="One fact" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
+      <textarea autoFocus className="wsp-field" aria-label="What you found" placeholder="One fact" rows={2} value={text} onChange={(event) => setText(event.target.value)} />
       <TooLong text={text} most={LONGEST.evidence} />
-      <input className="eb-field" aria-label="Where it comes from" placeholder="Where it comes from: a link, a file, a person" value={source} onChange={(event) => setSource(event.target.value)} />
+      <input className="wsp-field" aria-label="Where it comes from" placeholder="Where it comes from: a link, a file, a person" value={source} onChange={(event) => setSource(event.target.value)} />
       <TooLong text={source} most={LONGEST.source} />
       <Choice
         label="How much should it count? Strong is well sourced, and enough to change the choice by itself."

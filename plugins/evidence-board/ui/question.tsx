@@ -1,16 +1,15 @@
 /** One question: what the evidence says and depends on, the table that weighs it, and the way to a decision. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, today, useAnalyst } from "./api";
 import { TooLong, tooLong } from "./field";
 import { useEscape } from "./focus";
 import { dependsOn, favorsOther, LONGEST, margin, missing, overtaken, type Question, ruledOut, standings, verdict, writeUp } from "./rules";
-import type { Links } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 import { Table } from "./table";
 
 type Props = { held: Held; question: Question };
 
-export function QuestionView({ held, question, sample = false, onBack, openTeammate }: Props & { sample?: boolean; onBack?: () => void } & Links) {
+export function QuestionView({ held, question, sample = false, onBack, openTeammate }: Props & { sample?: boolean; onBack?: () => void } & Pick<WorkstationLinks, "openTeammate">) {
   const [form, setForm] = useState<"decide" | "reword">();
   const { decision, answers } = question;
   const close = () => setForm(undefined);
@@ -122,7 +121,7 @@ function Reword({ held, question, onDone, onRemove }: Props & { onDone: () => vo
   };
   return (
     <form ref={form} className="eb-line" onSubmit={save}>
-      <input autoFocus className="eb-field" aria-label="The question" value={text} onChange={(event) => setText(event.target.value)} />
+      <input autoFocus className="wsp-field" aria-label="The question" value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" disabled={bad}>
         Save
       </Button>
@@ -159,7 +158,7 @@ function Decide({ held, question, onDone }: Props & { onDone: () => void }) {
       </fieldset>
       <label>
         Why, in a sentence or two
-        <textarea className="eb-field" rows={2} placeholder="Optional. It goes into the write-up." value={note} onChange={(event) => setNote(event.target.value)} />
+        <textarea className="wsp-field" rows={2} placeholder="Optional. It goes into the write-up." value={note} onChange={(event) => setNote(event.target.value)} />
         <TooLong text={note} most={LONGEST.note} />
       </label>
       <div className="eb-acts">
@@ -200,7 +199,7 @@ function CopyWriteUp({ question }: { question: Question }) {
       {state === "shown" ? (
         <label className="eb-by-hand">
           Your browser wouldn't copy it. Copy it from here:
-          <textarea ref={shown} readOnly className="eb-field" rows={8} value={writeUp(question)} />
+          <textarea ref={shown} readOnly className="wsp-field" rows={8} value={writeUp(question)} />
         </label>
       ) : null}
     </>
@@ -224,7 +223,7 @@ function AnalystButtons({ question }: { question: Question }) {
 }
 
 /** Analyst's last words on finding and on challenging. */
-function AnalystSays({ question, openTeammate }: { question: Question } & Links) {
+function AnalystSays({ question, openTeammate }: { question: Question } & Pick<WorkstationLinks, "openTeammate">) {
   const { find, challenge } = useAnalyst(question.id);
   return [find, challenge].map(({ heard, dismiss }, at) =>
     heard === undefined ? null : heard.failed !== undefined ? (
@@ -232,15 +231,13 @@ function AnalystSays({ question, openTeammate }: { question: Question } & Links)
         {heard.failed}
       </Problem>
     ) : (
-      <div key={at} role="status" className="eb-note">
+      <div key={at} role="status" className="wsp-note">
         <span>
           <strong>Analyst, when it finished:</strong> {heard.said || "Done."}
         </span>
-        {openTeammate === undefined ? null : (
-          <Button look="quiet" onClick={() => openTeammate("evidence-board.analyst")}>
-            Open Analyst
-          </Button>
-        )}
+        <Button look="quiet" onClick={() => openTeammate("evidence-board.analyst")}>
+          Open Analyst
+        </Button>
         <Button look="quiet" onClick={dismiss}>
           Close
         </Button>

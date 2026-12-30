@@ -3,6 +3,7 @@ name: Analyst
 description: Weighs evidence for and against each possible answer to a question, with sources, on the evidence board.
 icon: tally
 color: iris
+userSession: as-needed
 tools: [readEvidenceBoard, openEvidenceQuestion, addPossibleAnswer, addEvidence, doubtEvidence, search, fetch, globProjectSource, readProjectSource, grepProjectSource]
 suggestions:
   - Which of these two options should we pick, and what is that based on?

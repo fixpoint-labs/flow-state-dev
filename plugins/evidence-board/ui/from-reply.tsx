@@ -1,12 +1,11 @@
 /** A teammate's reply on its way to the board: as one piece of evidence, or for Analyst to check. */
 import { useState } from "react";
+import { Button, Problem, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useAnalyst } from "./api";
 import { useEscape } from "./focus";
 import type { HeldReply } from "./held-reply";
 import { TooLong, tooLong } from "./field";
 import { freshId, LONGEST } from "./rules";
-import { useLive } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 /** The start of a reply without its Markdown marks, cut at a word. */
 export function opening(text: string, most: number): string {
@@ -60,7 +59,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
       <blockquote className="eb-quote">{opening(reply.text, 400)}</blockquote>
       <label>
         Which question is it about?
-        <select className="eb-field" value={target} onChange={(event) => setTarget(event.target.value)}>
+        <select className="wsp-field" value={target} onChange={(event) => setTarget(event.target.value)}>
           <option value="">A new question</option>
           {open.map((question) => (
             <option key={question.id} value={question.id}>
@@ -72,7 +71,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
       {target !== "" ? null : (
         <label>
           The question
-          <input className="eb-field" autoFocus placeholder="Which… or why did…" value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input className="wsp-field" autoFocus placeholder="Which… or why did…" value={title} onChange={(event) => setTitle(event.target.value)} />
           <TooLong text={title} most={LONGEST.question} />
         </label>
       )}
@@ -86,7 +85,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
         </div>
         <div>
           <h3>Or add it yourself</h3>
-          <textarea className="eb-field" aria-label="The evidence" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+          <textarea className="wsp-field" aria-label="The evidence" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
           <TooLong text={text} most={LONGEST.evidence} />
           <Button disabled={!ready || text.trim() === "" || tooLong(text, LONGEST.evidence)} onClick={add}>
             Add as weak evidence

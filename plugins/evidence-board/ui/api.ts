@@ -1,7 +1,9 @@
 /** The board as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. And Analyst, who works on it. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { viewRef } from "@flow-state-dev/client";
-import { errorText, messageTeammate, useLive, usePageClient, useRun } from "./shared/page";
+import { type Client, viewRef } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Board, conversationFor, type Edit, EMPTY, news, Refused } from "./rules";
 
 /** What the last change did, and the edits that undo it: none once it was taken back. */
@@ -89,7 +91,7 @@ type Entry = { readonly edits: readonly Edit[] };
 
 /** The user's stored board. Edits are sent one after the other, in the order they were made, and stay on screen until the server is known to have them. */
 export function useStoredBoard(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const { value, failed, refresh } = useLive<Board>("evidence-board", "show");
   const run = useRun("evidence-board");
   const [answered, setAnswered] = useState<Board>();
@@ -179,12 +181,28 @@ const hear = (session: string, what: Heard | "sent" | undefined) => {
   for (const tell of listeners) tell();
 };
 
+/** Put `message` to Analyst in `session`, made when it isn't there yet. Resolves with the answer once Analyst finished. */
+async function askAnalyst(client: Client, session: string, message: string): Promise<string> {
+  const analyst = (await createWorkforceClient(client).roster()).find((one) => one.id === ANALYST);
+  if (analyst === undefined) throw new Error("That teammate isn't on your team any more.");
+  await client
+    .flow(analyst.flow)
+    .createSession({ sessionId: session, state: { workerId: ANALYST } })
+    .catch((error: { status?: number }) => {
+      if (error.status !== 409) throw error; // 409: the conversation is already there.
+    });
+  const { flow, requestId } = await messageTeammate(client, ANALYST, message, { sessionId: session });
+  const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "It couldn't finish. Its conversation says why.");
+  return typeof done.output === "string" ? done.output.trim() : "";
+}
+
 /**
  * Analyst on one question. Finding and challenging each have a conversation of their own, one pair
  * per question: a challenge that remembers collecting the evidence goes easy on it.
  */
 export function useAnalyst(question: string) {
-  const client = usePageClient();
+  const client = useClient();
   const [, redraw] = useState(0);
   useEffect(() => {
     const tell = () => redraw((count) => count + 1);
@@ -199,7 +217,7 @@ export function useAnalyst(question: string) {
       hear(session, "sent");
       try {
         await first;
-        hear(session, { said: (await messageTeammate(client, ANALYST, session, message)).replaceAll("**", "") });
+        hear(session, { said: (await askAnalyst(client, session, message)).replaceAll("**", "") });
       } catch (error) {
         hear(session, { failed: `Analyst stopped. ${errorText(error)}`, again: () => void send(message) });
       }
