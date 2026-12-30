@@ -1,6 +1,6 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAKER, useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
+import { useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
@@ -307,8 +307,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
                 const opened = await review<{ id?: string; refused?: string }>("open", {
                   title: artifact.title,
                   text: content,
-                  // Someone has to answer the comments, and the user’s own document has no maker.
-                  by: names(version.by || MAKER),
+                  by: names(version.by),
                   source: { kind: "artifact", id: artifact.id },
                 });
                 if (opened.id === undefined) throw new Error(opened.refused ?? "Draft Review didn’t open it.");
