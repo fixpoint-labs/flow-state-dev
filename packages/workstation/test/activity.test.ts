@@ -11,7 +11,7 @@ import type { ListedTurn, ListedWorkerSession } from "@flow-state-dev/workforce/
 import { activityOf, statusOf } from "../src/lib/status";
 
 const session = (fields: Partial<ListedWorkerSession>): ListedWorkerSession => ({
-  id: "wks_lead", title: "Untitled", worker: "lead", updatedAt: 0, running: false, state: {}, isDefault: true, waiting: [], ...fields,
+  id: "wks_lead", title: "Untitled", worker: "lead", updatedAt: 0, running: false, state: {}, isDefault: true, closed: false, ...fields,
 });
 const turn = (startedAt: number, completedAt: number | null): ListedTurn => ({
   id: `t${startedAt}`, action: "respond", status: completedAt === null ? "in_progress" : "completed", source: "http", startedAt, completedAt, endedAt: completedAt, error: null, historyStart: null, retryable: true,

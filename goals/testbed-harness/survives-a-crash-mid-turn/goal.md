@@ -13,7 +13,7 @@
 
 **No `task` signal here.** A harness session keeps no task row: its coding work is the turn itself, with a record per turn. So the coding work's next state is the cut turn's, which `cut-turn` reads. Continue and Discard on it are FIX-2377's.
 
-**Anti-game:** every read goes through `@flow-state-dev/client`. A fresh store fails `conversation`. A group member left alive fails the crash itself (`crashAndRestart` throws; proven once in Shift Manager's `every-stop-is-one-inbox-item`, `wrapper-kill`). A turn still reading `in_progress` after the restart fails `cut-turn`, even when listed.
+**Anti-game:** every read goes through `@flow-state-dev/client`. A fresh store fails `conversation`. A group member left alive fails the crash itself (`crashAndRestart` throws). A turn still reading `in_progress` after the restart fails `cut-turn`, even when listed.
 
 **Model:** none: the scripted Claude Code (test mode) runs no model.
 

@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, pickList, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const TASK = "Draft the launch note";
 const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "fromPanel(selectWorker)(id);", to: "fromPanel(selectWorker)(landedTalking.current[0]!.id);", why: "a plugin's link opens the first teammate" }];
@@ -57,11 +57,13 @@ await goal("app-kit › what a plugin's screen shows opens", { model: "n/a", iss
     return { page, errors };
   })
   .leg("a", "each row of the plugin's sheet opens what it names", async ({ page, errors, check, equal, evidence }) => {
-    const worker = (name: string) => page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`);
     const composer = () => page.locator("textarea").first().getAttribute("placeholder");
     const sheets = () => page.getByRole("dialog").evaluateAll((all) => all.map((dialog) => dialog.getAttribute("aria-label")));
     const press = async (name: string) => {
-      if (!(await sheets()).includes("Team map")) await page.getByRole("button", { name: "Team map" }).click();
+      if (!(await sheets()).includes("Team map")) {
+        await pickList(page, "Direct Reports");
+        await page.getByRole("button", { name: "Team map" }).click();
+      }
       const sheet = page.getByRole("dialog", { name: "Team map" });
       await sheet.getByRole("button", { name, exact: true }).click({ timeout: 10_000 });
       await page.waitForTimeout(1_000);
@@ -72,11 +74,11 @@ await goal("app-kit › what a plugin's screen shows opens", { model: "n/a", iss
     };
 
     // Chief of Staff files the task; the page then moves to Researcher, whose conversation holds none.
-    await worker("Chief of Staff").click({ timeout: 60_000 });
+    await openTeammate(page, "Chief of Staff");
     await page.locator("textarea").first().fill("Get the launch note drafted [file]");
     await page.keyboard.press("Enter");
     await page.locator('[data-entry="assistant"]').first().waitFor({ timeout: 30_000 });
-    await worker("Researcher").click();
+    await openTeammate(page, "Researcher");
 
     await press(TASK);
     const task = page.getByRole("dialog").first();

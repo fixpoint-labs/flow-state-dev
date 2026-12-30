@@ -514,6 +514,27 @@ async function trustedUnder(home: string, folder: string): Promise<boolean> {
   }
 }
 
+/** The switch between the page's two themes, whose choice the page keeps in the browser. */
+const THEME = 'button[role="switch"][aria-label="Night theme"]';
+
+/**
+ * Leg f: the person who switched the theme, then quit, opens the app again. The page comes up with
+ * the theme they chose: what it keeps in the browser outlived the relaunch.
+ */
+async function relaunchLeg(fail: Fail, home: string, chosen: string | null): Promise<string> {
+  const app = await launch(home);
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(LOOPBACK_PAGE, { timeout: 180_000 });
+    await page.locator(THEME).waitFor({ timeout: 60_000 });
+    const now = await page.locator(THEME).getAttribute("aria-checked");
+    if (chosen === null || now !== chosen) fail("f:kept", `the theme switch was ${chosen} before Quit and is ${now} after the relaunch, at ${page.url()}`);
+    return `relaunch: ${page.url()}, the theme switch still ${now}`;
+  } finally {
+    await closeApp(app);
+  }
+}
+
 /** One person's first launch on `home`, through Quit, grading a, b and e for the folder it ends on. */
 async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, pick?: string, packed?: { tell: Pick<Tell, "over">; pack: string; evidence: string[] }): Promise<string> {
   const app = await launch(home);
@@ -532,6 +553,12 @@ async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, 
     // Leg c, on the default launch (the one that also opens a pack).
     const turn = packed === undefined ? "" : `; ${await turnLeg(fail, new URL(url).origin)}`;
     if (packed !== undefined) packed.evidence.push(await packLeg(fail, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
+    // Leg f's choice, away from the theme the page opened on.
+    let chosen: string | null = null;
+    if (packed !== undefined) {
+      await page.locator(THEME).click();
+      chosen = await page.locator(THEME).getAttribute("aria-checked");
+    }
     const pids = descendants(app.process().pid!);
     pids.push(app.process().pid!);
     const roles = rolesOf(app.process().pid!, pids);
@@ -563,7 +590,8 @@ async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, 
         // Already gone.
       }
     }
-    return `${leg}: page ${url} from ${nodes}${turn}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
+    const again = packed === undefined ? "" : `; ${await relaunchLeg(fail, home, chosen)}`;
+    return `${leg}: page ${url} from ${nodes}${turn}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit${again}`;
   } finally {
     await closeApp(app);
   }

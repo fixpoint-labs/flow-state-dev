@@ -37,7 +37,7 @@ const IDS = new RegExp(TRACKER_ID.source, "g");
 const DTS = /\.d\.[mc]?ts$/;
 const JS = /\.[mc]?js$/;
 
-/** Output directories built from linted roots (`src`, shift-manager's `cli`, `apps/devtool/src`). */
+/** Output directories built from linted roots (`src`, `apps/devtool/src`). */
 const BUILT = new Set(["dist", "dist-client"]);
 
 function walk(dir, out = []) {

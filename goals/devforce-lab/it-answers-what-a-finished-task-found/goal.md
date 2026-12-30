@@ -50,7 +50,7 @@ writable temp directory and `AI_GATEWAY_API_KEY`.
 It establishes that the Shift Coordinator answers "what did we decide" from a finished task's whole
 result, says whether the proposal was approved, and doesn't push the question back. It does not
 grade a proposal parked on a question showing under "Needs you"; that is a unit test of the shift
-summary (`packages/shift-manager/test/shift-coordinator.test.ts`).
+summary.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

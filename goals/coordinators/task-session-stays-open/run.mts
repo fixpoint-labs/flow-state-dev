@@ -4,8 +4,8 @@
  * answers a question about what it did, with the task unchanged, and takes a
  * follow-up task that runs in it (FIX-1817, FIX-2086). See goal.md.
  *
- * One person on a goal-local Lab (`lab/`), served by Shift Manager's own
- * command over HTTP, on the real engine and a SQLite store. The worker runs on
+ * One person on a goal-local Lab (`lab/`), served by
+ * `fsdev dev` over HTTP, on the real engine and a SQLite store. The worker runs on
  * a real model; its task draws a ticket with a goal-local tool, once, so only
  * the session that drew it can name it. Every grade reads the store file the
  * run wrote (`../files-tasks-down-the-owners-chain/store.mts`), except what an
@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { REPO_ROOT, RUN_STAMP } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { buildShiftManagerPages, startShiftManager } from "../../lib/shift-manager.mts";
+import { serveLab } from "../../lib/lab-server.mts";
 import { loadScriptedClients } from "../files-tasks-down-the-owners-chain/scripted.mts";
 import { items, requests, sessions, taskRows, toolOutput, type StoredTask } from "../files-tasks-down-the-owners-chain/store.mts";
 import { ALICE, ORG } from "./lab/people.mts";
@@ -294,21 +294,16 @@ await goal("coordinators › a task's session stays open until it's done", { mod
     const name = control === "" ? "plain" : control;
     if (control !== "") say(`control ${control}: ${CONTROLS[control]!.does}`);
     mkdirSync(join(scratch, "stores"), { recursive: true });
-    say("building Shift Manager's pages");
-    const pages = await buildShiftManagerPages(join(scratch, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
     const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === "" ? 3 : 1));
     let result = { failures: ["no attempt ran"], notes: [] as string[] };
     let passedOn = 0;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       const store = join(scratch, "stores", `${RUN_STAMP}-${name}-${attempt}.sqlite`);
-      const served = await startShiftManager({
+      const served = await serveLab({
         scratch,
         label: `${name}-${attempt}`,
         config: join(HERE, "lab", "fsdev.config.mts"),
-        pages,
         env: { GOAL_STORE: store },
-        root: join(REPO_ROOT, "packages", "shift-manager"),
-        tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
         timeoutMs: 180_000,
       });
       try {
@@ -335,6 +330,6 @@ await goal("coordinators › a task's session stays open until it's done", { mod
   .leg("b", "the finished task's session answers what it did, with the task unchanged", ({ result, fail }) => replay("b", result, { fail }))
   .leg("c", "a follow-up runs in the finished task's session", ({ result, passedOn, attempts, fail, evidence }) => {
     replay("c", result, { fail });
-    evidence(`legs a, b, c PASS on attempt ${passedOn} of ${attempts}, desk.ops on ${MODEL} through Shift Manager's command`);
+    evidence(`legs a, b, c PASS on attempt ${passedOn} of ${attempts}, desk.ops on ${MODEL} through fsdev dev`);
   })
   .run();

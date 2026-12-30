@@ -35,8 +35,29 @@ export const isTeammate = (w: RosterEntry): boolean => w.userSession !== "none";
 /** Coding tasks run on it. It words coding; who is listed is `isTeammate`. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
 
+/** The two lists a teammate is in one of, by its key: the sidebar each opens in. */
+export type TeammateListKey = "direct-reports" | "sessions";
+
+/** The list `w` is in, by its own `userSession` and nothing else: *Direct Reports* for `ongoing`, else *Sessions*. */
+export const listOf = (w: RosterEntry): TeammateListKey => (w.userSession === "ongoing" ? "direct-reports" : "sessions");
+
+/** A plugin's folder name as the sidebar says it: "field-crew" as "Field Crew". */
+const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+
+/** The teammates in their two lists ({@link listOf}): in each, the user's own, each plugin's under its name, and `all` of them in that order. `from` names the plugin that added a worker, by worker id. */
+export function teammateLists(teammates: readonly RosterEntry[], from: Readonly<Record<string, string>> = {}) {
+  const list = (key: TeammateListKey) => {
+    const here = teammates.filter((w) => listOf(w) === key);
+    const own = here.filter((w) => from[w.id] === undefined);
+    const names = [...new Set(here.flatMap((w) => from[w.id] ?? []))].sort();
+    const plugins = names.map((plugin) => ({ plugin, title: titleOf(plugin), workers: here.filter((w) => from[w.id] === plugin) }));
+    return { own, plugins, all: [...own, ...plugins.flatMap((each) => each.workers)] };
+  };
+  return { "direct-reports": list("direct-reports"), sessions: list("sessions") } satisfies Record<TeammateListKey, unknown>;
+}
+
 /** The lead's worker id on the built-in team: a reserved name, which no folder or plugin can claim. */
-const LEAD_WORKER = "teammates.chief-of-staff";
+export const LEAD_WORKER = "teammates.chief-of-staff";
 
 /** The roster with the lead first and the rest in the order read: the page opens on the first teammate. */
 export const leadFirst = (roster: readonly RosterEntry[]): RosterEntry[] => [

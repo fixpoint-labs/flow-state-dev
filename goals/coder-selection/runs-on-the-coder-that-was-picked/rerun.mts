@@ -14,14 +14,13 @@ import { REPO_ROOT, runGoal } from "../../lib/index.mts";
 /** Each goal the spec's re-run names, by its path under `goals/`. */
 const GOALS = [
   "harness-manager/a-task-runs-on-its-own-coder",
-  "shift-manager/its-coder-is-the-shared-flow",
+  "devforce-lab/its-coder-is-the-shared-flow",
   "workstation-lab/coding-goes-to-the-coder-you-asked-for",
   "workforce/a-task-fits-its-flow",
   "workstation-lab/routes-only-to-ready-harnesses",
   "devforce-lab/it-codes-in-the-projects-repository",
   "devforce-lab/it-names-the-project-a-coders-task-works-in",
   "devforce-lab/it-works-out-the-coder-and-project-itself",
-  "shift-manager/it-opens-a-lab",
 ];
 
 /** A listed goal that is not on the checkout, and why. `retired` is the epic's own doing, so it is not a failure. */
