@@ -1,6 +1,6 @@
 /**
  * `@flow-state-dev/workstation/kit`: `workstation`, its UI slots (`server/slots.ts`), filled only by a kit that requires it,
- * `coder`, the coding part of the teammate forms, and `workstationSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
+ * `coder`, the coding part of the teammate forms, `devtool`, the DevTool's tab, and `workstationSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
  * `workstationSidebar().without(workstation.slots.sections, key)`.
  */
 import { dirname, join } from "node:path";
@@ -42,3 +42,6 @@ export const coder = defineKit({
   contributes: () => ({ [workstation.slots.workerSettings]: { coder: { title: "Can hand coding to", order: 10, entry: fill("coders", "coder-fills") } } }),
   install: () => ({ flows: [] }),
 });
+
+/** The DevTool as a page with a tab of its own, installed when the `devtool` setting is on. `openPage("devtool", sessionId)` opens it on one session. */
+export const devtool = defineKit({ name: "workstation-devtool", requires: [workstation], contributes: () => ({ [workstation.slots.pages]: { devtool: { title: "DevTool", icon: "wrench", entry: fill("page", "devtool-fills") } } }), install: () => ({ flows: [] }) });
