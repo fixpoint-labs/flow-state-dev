@@ -1,4 +1,4 @@
-/** The log as the screens read and change it, and what they need of Teammates. */
+/** The log as the screens read and change it, and what they need of Workstation. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 export { many } from "./csv";

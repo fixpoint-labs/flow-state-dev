@@ -1,4 +1,4 @@
-/** The `feedback-log` example plugin in the real Teammates host: what is packed, and how feedback becomes counts. Its rules: `example-feedback-log-rules.test.ts`. Its screens: `example-feedback-log-ui.test.tsx`. */
+/** The `feedback-log` example plugin in the real Workstation host: what is packed, and how feedback becomes counts. Its rules: `example-feedback-log-rules.test.ts`. Its screens: `example-feedback-log-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";

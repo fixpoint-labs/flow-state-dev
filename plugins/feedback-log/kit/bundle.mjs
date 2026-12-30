@@ -1476,14 +1476,14 @@ var createFlow = () => defineFlow({
 })({ id: "feedback-log" });
 
 // ../../plugins/feedback-log/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "feedback-log",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "feedback-log": { title: "Feedback Log", icon: "quote", waiting: "feedback-log/waiting", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { "feedback-log": { title: "Feedback Log", icon: "quote", waiting: "feedback-log/waiting", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

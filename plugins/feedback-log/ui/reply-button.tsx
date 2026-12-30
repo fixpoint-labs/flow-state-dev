@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`): add the feedback in it to the log. */
+/** The button under a teammate's reply (`workstation.replyButtons`): add the feedback in it to the log. */
 import { type ComponentType, type ReactNode, useState } from "react";
 import { itemOf, many, useAdd, useNameOf, useShown } from "./api";
 import { errorText } from "./shared/page";

@@ -26,7 +26,7 @@ const open = async (wishes: readonly Wish[] = [CSV, SHEET, SSO], before?: Parame
         {children}
       </FlowProvider>,
     );
-  /** The page as Teammates draws it: what is open in it is kept outside, in the address. */
+  /** The page as Workstation draws it: what is open in it is kept outside, in the address. */
   const Opened = () => {
     const [item, setItem] = useState<string>();
     return <Page item={item} openPage={(_page, next) => setItem(next)} />;

@@ -1,4 +1,4 @@
-/** The log across the main area (`teammates.pages`). What is open is in the address, so a reload, Back and a second window land on it. */
+/** The log across the main area (`workstation.pages`). What is open is in the address, so a reload, Back and a second window land on it. */
 import { useCallback } from "react";
 import { FeedbackLog } from "./log";
 

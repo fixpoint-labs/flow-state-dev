@@ -1,4 +1,4 @@
-/* Feedback Log's own styles. Every class starts with "fl-"; colours are Teammates' variables. */
+/* Feedback Log's own styles. Every class starts with "fl-"; colours are Workstation's variables. */
 /* Laid out by its own width: a page is narrower than its window. */
 .fl-root {
   container: feedback-log / inline-size;

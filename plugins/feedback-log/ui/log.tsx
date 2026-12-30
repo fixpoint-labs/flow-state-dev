@@ -91,7 +91,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
   return (
     <Log.Provider value={context}>
       <div className="fl-root fl-log">
-        {failed === undefined ? null : <Problem onRetry={refresh}>Teammates isn’t answering. What you see may be out of date.</Problem>}
+        {failed === undefined ? null : <Problem onRetry={refresh}>Workstation isn’t answering. What you see may be out of date.</Problem>}
         {empty && !adding ? (
           <Welcome
             title="Know what customers ask for, and how many"
