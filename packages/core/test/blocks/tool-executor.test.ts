@@ -46,7 +46,7 @@ describe("buildToolExecutor", () => {
 
     const result = await execute({ input: "hello" });
     expect(runSpy).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ echoed: { input: "hello" } });
+    expect(result).toEqual({ output: { echoed: { input: "hello" } } });
   });
 
   it("restores status guard after tool completes", async () => {
@@ -81,7 +81,7 @@ describe("buildToolExecutor", () => {
     const execute = buildToolExecutor(tool, makeConfig(), ctx);
 
     const result = await execute({ a: 1 });
-    expect(result).toBe("direct");
+    expect(result).toEqual({ output: "direct" });
   });
 });
 
