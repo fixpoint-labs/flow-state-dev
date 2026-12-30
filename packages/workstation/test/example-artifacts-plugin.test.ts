@@ -19,7 +19,7 @@ const SLUG = "artifacts";
 const KIT = "../../../plugins/artifacts/kit/index.ts";
 const STORE = "../../../plugins/artifacts/kit/store.ts";
 const MAKER = "artifacts.maker";
-const TOOLS = ["listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact"];
+const TOOLS = ["editArtifact", "listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact", "searchArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
 
 afterEach(async () => {
@@ -167,12 +167,61 @@ describe("artifacts plugin", () => {
     await turn(app, "teammates.writer", "Hi");
     expect(calls[2]!.tools.filter((tool) => TOOLS.includes(tool))).toEqual([]);
 
-    steps.push(callTool("readArtifact", { artifact: brief!.id, version: 0 }), callTool("saveArtifact", { artifact: brief!.id, newest: 1, kind: "document", title: "", note: "Made it shorter", content: "# Short" }), say("Shorter now."));
+    steps.push(callTool("readArtifact", { artifact: brief!.id, version: 0, from: 0 }), callTool("saveArtifact", { artifact: brief!.id, newest: 1, kind: "document", title: "", note: "Made it shorter", content: "# Short" }), say("Shorter now."));
     await turn(app, MAKER, "Shorter");
     // What it read reached the model, and the version it was read from is untouched.
     expect(calls[4]!.prompt).toContain("# Brief");
     expect([await content(brief!.id, 1), await content(brief!.id, 2)]).toEqual(["# Brief", "# Short"]);
     expect((await one(brief!.id))!.versions[1]!.note).toBe("Made it shorter");
+  });
+
+  it("lets Maker fix one place in an app of any length it can hold, and refuses what doesn't fit", async () => {
+    const steps: ReturnType<typeof say>[] = [];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const { save, content, one, act } = using(app);
+    // As long as the one that failed for real, with the mistake past the first part.
+    const long = (size: number) => {
+      const end = "\nconst total = ;\n</script>";
+      let text = "<h1>Explainer</h1>\n<script>";
+      for (let n = 1; text.length < size; n += 1) text += `\nconst part${n} = ${n};`;
+      return text.slice(0, size - end.length) + end;
+    };
+    const broken = long(66_257);
+    const { id } = await save(broken, { kind: "app" });
+    const change = { artifact: id!, newest: 1, note: "Fixed the total", changes: [{ find: "const total = ;", replace: "const total = '$&';" }] };
+    steps.push(
+      callTool("readArtifact", { artifact: id!, version: 0, from: 0 }),
+      callTool("searchArtifact", { artifact: id!, version: 0, words: "", line: broken.split("\n").length - 1 }),
+      callTool("searchArtifact", { artifact: id!, version: 0, words: "const total", line: 0 }),
+      callTool("editArtifact", { ...change, changes: [{ find: "const part", replace: "let part" }] }),
+      callTool("editArtifact", { ...change, changes: [...change.changes, { find: "nowhere", replace: "" }] }),
+      callTool("editArtifact", change),
+      callTool("editArtifact", { ...change, changes: [{ find: "Explainer", replace: "Late" }] }),
+      say("Fixed."),
+    );
+    await turn(app, MAKER, "Fix this problem");
+    const next = Number(/of 66257\. To read on, pass (\d+) as/.exec(calls[1]!.prompt)?.[1]);
+    expect(next).toBeGreaterThan(30_000);
+    expect(calls[2]!.prompt).toMatch(/One place: line \d+, character \d+\./);
+    expect(calls[3]!.prompt).toContain("const total = ;");
+    expect(calls[4]!.prompt).toContain("Not saved. The text to find is in it more than once");
+    expect(calls[5]!.prompt).toContain("Not saved. The text to find in change 2 isn't in it");
+    expect(calls[6]!.prompt).toContain(`Saved as version 2 of artifact ${id}`);
+    // Written for a version that isn't the newest any more, so nobody's work is undone.
+    expect(calls[7]!.prompt).toContain("Not saved. Its newest version is 2, not 1");
+    expect((await one(id!))!.versions).toMatchObject([{ n: 1 }, { n: 2, by: MAKER, note: "Fixed the total" }]);
+    expect(await content(id!, 2)).toBe(broken.replace("const total = ;", () => "const total = '$&';"));
+
+    // The longest one there can be is read to its end, changed and kept as a template too.
+    const full = long(200_000);
+    const { id: largest } = await save(full, { kind: "app" });
+    steps.push(callTool("readArtifact", { artifact: largest!, version: 0, from: 199_000 }), callTool("editArtifact", { ...change, artifact: largest!, changes: [{ find: "const total = ;", replace: "const all = 1;" }] }), callTool("editArtifact", { ...change, artifact: largest!, newest: 2, changes: [{ find: "Explainer", replace: "Explainer, longer" }] }), say("Done."));
+    await turn(app, MAKER, "Fix the other one");
+    expect(calls[9]!.prompt).toContain("to 200000 of 200000. It is the last part.");
+    expect(calls[11]!.prompt).toContain("a version holds 200,000 at most");
+    expect(await content(largest!, 2)).toBe(full.replace("const total = ;", "const all = 1;"));
+    expect(await act("saveTemplate", { artifact: largest!, version: 2, ...WORDS, model: "" })).toMatchObject({ ok: true });
   });
 
   it("sends Maker back to the newest version when someone saved while it worked, and finds words inside", async () => {

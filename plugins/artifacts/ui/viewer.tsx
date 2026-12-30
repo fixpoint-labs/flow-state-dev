@@ -16,7 +16,7 @@ import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
 import { SaveTemplate } from "./template-view";
-import { shortModel, tooLong } from "./templates";
+import { shortModel } from "./templates";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
@@ -327,7 +327,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             Ask for a change
           </Button>
         )}
-        {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: tooLong(content.length) ?? "To make another that looks and works like it.", run: () => (tooLong(content.length) === undefined ? openPanel("template") : setSaid({ text: tooLong(content.length)!, bad: true })) }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
+        {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: "To make another that looks and works like it.", run: () => openPanel("template") }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
