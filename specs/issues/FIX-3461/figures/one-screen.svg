@@ -1,0 +1,124 @@
+<svg viewBox="0 0 940 560" role="img" aria-label="Three task sheets. Today, a task whose work is a pull request shows the result in words, a row of changed files and its steps unfolded, with no ask, checks or screenshots. Today, a task on a branch shows its checks, screenshots and files, with the ask at the bottom, and a button for each way to finish. After, every task has one order: the ask, where the work went, the result with checks, screenshots and files, one plugin section, the steps folded, and one box with one button."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .n-box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .slot   { fill:none; stroke:var(--accent); stroke-width:1.4; stroke-dasharray:5 4; }
+    .miss   { fill:none; stroke:var(--gone); stroke-width:1.2; stroke-dasharray:3 4; }
+    .btn    { fill:var(--ink); }
+    .t-btn  { fill:var(--surface); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12px; }
+    .t-gone { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-size:11.5px; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="560"/>
+  <g id="today-pr">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <text class="t-q" x="16" y="44">Work went to a pull request</text>
+    <rect class="lost" style="fill:none" x="16" y="58" width="292" height="486" rx="7"/>
+    <rect class="n-box" x="28" y="70" width="268" height="44" rx="4"/>
+    <text class="t-b" x="40" y="89" font-weight="600">Result</text>
+    <text class="t-s" x="40" y="106">in words · a row of files changed so far</text>
+    <rect class="miss" x="28" y="122" width="268" height="30" rx="4"/>
+    <text class="t-gone" x="40" y="141">no checks or screenshots</text>
+    <rect class="n-box" x="28" y="160" width="268" height="250" rx="4"/>
+    <text class="t-b" x="40" y="179" font-weight="600">Steps, unfolded</text>
+    <text class="t-s" x="40" y="196">Read the page and its tests</text>
+    <text class="t-s" x="40" y="211">Reproduced the click</text>
+    <text class="t-s" x="40" y="226">Edited export-button.tsx</text>
+    <text class="t-s" x="40" y="241">Ran the tests</text>
+    <text class="t-s" x="40" y="256">…</text>
+    <rect class="miss" x="28" y="418" width="268" height="30" rx="4"/>
+    <text class="t-gone" x="40" y="437">no line for what you asked</text>
+    <rect class="n-box" x="28" y="460" width="85" height="22" rx="4"/>
+    <text class="t-s" x="37" y="475">It&#x27;s merged</text>
+    <rect class="n-box" x="119" y="460" width="158" height="22" rx="4"/>
+    <text class="t-s" x="128" y="475">Address review comments</text>
+    <rect class="n-box" x="28" y="516" width="42" height="22" rx="4"/>
+    <text class="t-s" x="37" y="531">Send</text>
+  </g>
+  <g id="today-branch">
+    <text class="t-lbl" x="324" y="24">TODAY</text>
+    <text class="t-q" x="324" y="44">Work stayed on a branch</text>
+    <rect class="lost" style="fill:none" x="324" y="58" width="292" height="486" rx="7"/>
+    <rect class="n-box" x="336" y="70" width="268" height="178" rx="4"/>
+    <text class="t-b" x="348" y="89" font-weight="600">Result</text>
+    <text class="t-s" x="348" y="106">checks</text>
+    <text class="t-s" x="348" y="121">screenshots</text>
+    <text class="t-s" x="348" y="136">files changed</text>
+    <text class="t-s" x="348" y="151">commits</text>
+    <rect class="n-box" x="336" y="256" width="268" height="96" rx="4"/>
+    <text class="t-b" x="348" y="275" font-weight="600">How it got there, folded</text>
+    <rect class="n-box" x="336" y="360" width="268" height="50" rx="4"/>
+    <text class="t-b" x="348" y="379" font-weight="600">What you asked, folded</text>
+    <text class="t-s" x="348" y="396">at the very bottom</text>
+    <rect class="n-box" x="336" y="424" width="127" height="22" rx="4"/>
+    <text class="t-s" x="345" y="439">Done (keep branch)</text>
+    <rect class="n-box" x="469" y="424" width="109" height="22" rx="4"/>
+    <text class="t-s" x="478" y="439">Request changes</text>
+    <rect class="n-box" x="336" y="452" width="97" height="22" rx="4"/>
+    <text class="t-s" x="345" y="467">Merge locally</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="632" y="24">AFTER · EVERY PLACE</text>
+    <text class="t-q" x="632" y="44">One screen</text>
+    <rect class="chosen" style="fill:none" x="632" y="58" width="292" height="486" rx="7"/>
+    <rect class="new" x="644" y="70" width="268" height="48" rx="4"/>
+    <text class="t-b" x="656" y="89" font-weight="600">What you asked</text>
+    <text class="t-s" x="656" y="106">first, in three lines</text>
+    <rect class="new" x="644" y="126" width="268" height="48" rx="4"/>
+    <text class="t-b" x="656" y="145" font-weight="600">Where it went</text>
+    <text class="t-s" x="656" y="162">PR badge or branch · FIX-3435&#x27;s panel</text>
+    <rect class="new" x="644" y="182" width="268" height="110" rx="4"/>
+    <text class="t-b" x="656" y="201" font-weight="600">Result</text>
+    <text class="t-s" x="656" y="218">checks</text>
+    <text class="t-s" x="656" y="233">screenshots</text>
+    <text class="t-s" x="656" y="248">files changed</text>
+    <text class="t-s" x="656" y="263">commits</text>
+    <rect class="slot" x="644" y="300" width="268" height="48" rx="4"/>
+    <text class="t-b" x="656" y="319" font-weight="600">One plugin section</text>
+    <text class="t-s" x="656" y="336">can&#x27;t touch the rest</text>
+    <rect class="n-box" x="644" y="356" width="268" height="32" rx="4"/>
+    <text class="t-b" x="656" y="375" font-weight="600">Steps, folded</text>
+    <rect class="n-box" x="644" y="396" width="268" height="60" rx="4"/>
+    <text class="t-b" x="656" y="415" font-weight="600">One box</text>
+    <text class="t-s" x="656" y="432">type, and the button changes</text>
+    <rect class="btn" x="644" y="466" width="60" height="22" rx="4"/>
+    <text class="t-btn" x="653" y="481">Accept</text>
+    <rect class="btn" x="712" y="466" width="109" height="22" rx="4"/>
+    <text class="t-btn" x="721" y="481">Ask for changes</text>
+    <rect class="btn" x="644" y="494" width="86" height="22" rx="4"/>
+    <text class="t-btn" x="653" y="509">View PR #N</text>
+    <rect class="btn" x="740" y="494" width="72" height="22" rx="4"/>
+    <text class="t-btn" x="749" y="509">Try again</text>
+    <text class="t-s" x="644" y="534">one of these at a time · Stop is in the header</text>
+  </g>
+</svg>

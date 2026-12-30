@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Task screen mockup · FIX-3461</title>
+<!-- A design mockup, not production code. Nothing here talks to a server. See README.md. -->
+<style>
+  :root[data-theme="paper"] { --bg:#f7f5ef; --side:#efebe0; --card:#fffdf8; --ink:#1b1a15; --ink2:#3d3a32; --ink3:#5f5b50; --ink4:#6e6a5e;
+    --line:#1b1a151a; --line2:#1b1a1529; --line3:#1b1a1547; --wash:#1b1a150a; --blue:#2c4f8c; --bluebg:#2c4f8c17; --red:#a83e28; --redbg:#a83e2817;
+    --done:#3d6b3a; --donebg:#aee6a959; --hl:#e8f551; --onhl:#1b1a15; --scrim:#1b1a1526; color-scheme:light; }
+  :root[data-theme="night"] { --bg:#0c0b0a; --side:#070706; --card:#151411; --ink:#ece7da; --ink2:#cbc5b5; --ink3:#aea895; --ink4:#8d8777;
+    --line:#ece7da14; --line2:#ece7da22; --line3:#ece7da45; --wash:#ece7da08; --blue:#8fabe2; --bluebg:#8fabe221; --red:#e27a5f; --redbg:#e27a5f21;
+    --done:#9fe39a; --donebg:#9fe39a1c; --hl:#e8f551; --onhl:#1b1a15; --scrim:#00000080; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--ink); font:15px/1.5 "Space Grotesk",system-ui,sans-serif; }
+  button, textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; background:none; border:0; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  .mono { font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace; font-size:12px; }
+
+  /* The picker belongs to the mockup, not to Workstation. */
+  .picker { padding:12px 20px; background:var(--side); border-bottom:1px solid var(--line2); display:grid; gap:8px; }
+  .picker p { margin:0; font-size:13px; color:var(--ink3); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips button { min-height:32px; padding:0 11px; border:1px solid var(--line2); border-radius:6px; font-size:13px; color:var(--ink2); }
+  .chips button[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .chips .gap { width:14px; }
+
+  .stage { flex:1; display:flex; justify-content:flex-end; min-height:600px; background:linear-gradient(var(--scrim),var(--scrim)),var(--bg); }
+  .sheet { width:min(700px,100%); position:relative; display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line2); }
+  header { display:flex; gap:10px; align-items:center; padding:13px 20px; border-bottom:1px solid var(--line2); }
+  header h1 { flex:1; min-width:0; margin:0; font-size:16px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pill { flex:none; padding:1px 9px; border-radius:99px; font-size:12px; font-weight:600; background:var(--wash); color:var(--ink2); }
+  .pill.you { background:var(--hl); color:var(--onhl); } .pill.live { background:var(--bluebg); color:var(--blue); }
+  .pill.ok { background:var(--donebg); color:var(--done); } .pill.bad { background:var(--redbg); color:var(--red); }
+  .stop { min-height:32px; padding:0 11px; border:1px solid var(--line3); border-radius:6px; color:var(--red); font-size:13px; font-weight:500; }
+  .x { width:32px; height:32px; color:var(--ink3); font-size:18px; }
+
+  main { flex:1 1 0; min-height:0; overflow:auto; padding:18px 20px 28px; display:flex; flex-direction:column; gap:18px; }
+  h2 { margin:0 0 5px; font-size:12px; font-weight:600; color:var(--ink4); }
+  .ask p { margin:0; max-width:64ch; } .ask .clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .link { padding:0; color:var(--blue); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+  .place { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:10px 13px; border:1px solid var(--line2); border-radius:8px; background:var(--card); font-size:14px; }
+  .place.bad { border-color:var(--red); background:var(--redbg); }
+  .place .badge { padding:2px 8px; border:1px solid var(--line3); border-radius:6px; color:var(--blue); font-weight:600; font-size:13px; }
+  .place small { flex-basis:100%; font-size:13px; color:var(--ink3); }
+  .panel { flex-basis:100%; margin-top:4px; padding:10px 12px; border:1px dashed var(--line3); border-radius:6px; font-size:13px; color:var(--ink3); }
+  .result { padding:15px 16px; border:1px solid var(--line2); border-radius:8px; background:var(--card); }
+  .result p { margin:0 0 10px; max-width:64ch; }
+  .checks { display:grid; gap:3px; margin:0 0 12px; padding:0; list-style:none; font-size:14px; }
+  .checks b { display:inline-block; width:54px; font-size:12px; color:var(--done); } .checks .f b { color:var(--red); }
+  .shot { width:200px; height:112px; margin-bottom:12px; padding:12px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); display:grid; gap:7px; align-content:start; }
+  .shot i { height:7px; border-radius:3px; background:var(--line2); } .shot i:first-child { width:45%; background:var(--line3); } .shot i:last-child { width:32%; height:15px; background:var(--blue); }
+  details { border-top:1px solid var(--line); } details:last-child { border-bottom:0; }
+  summary { min-height:38px; display:flex; align-items:center; gap:8px; cursor:pointer; font-size:14px; color:var(--ink2); list-style:none; }
+  summary::-webkit-details-marker { display:none; } summary::before { content:"›"; color:var(--ink4); transition:transform .12s; } details[open] > summary::before { transform:rotate(90deg); }
+  summary span { margin-left:auto; color:var(--ink4); }
+  .rows { margin:0; padding:0 0 10px 16px; list-style:none; display:grid; gap:4px; color:var(--ink2); }
+  .steps { border:1px solid var(--line2); border-radius:8px; padding:0 14px; }
+  .plugin { padding:12px 14px; border:1px solid var(--line2); border-radius:8px; font-size:14px; }
+  .plugin.broke { color:var(--ink3); }
+
+  footer { padding:12px 20px 16px; border-top:1px solid var(--line2); background:var(--card); display:grid; gap:9px; }
+  footer .why { margin:0; font-size:14px; color:var(--ink2); } footer .why.bad { color:var(--red); }
+  textarea { width:100%; min-height:58px; resize:vertical; padding:9px 11px; border:1px solid var(--line3); border-radius:8px; background:var(--bg); }
+  .fill { display:flex; flex-wrap:wrap; gap:6px; } .fill button { min-height:28px; padding:0 9px; border:1px solid var(--line2); border-radius:6px; font-size:13px; color:var(--ink2); }
+  .foot { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+  .go { min-height:38px; padding:0 18px; border-radius:6px; background:var(--ink); color:var(--bg); font-weight:600; }
+  .go[disabled] { opacity:.45; cursor:default; }
+  .quiet { min-height:38px; padding:0 4px; color:var(--ink3); font-size:14px; text-decoration:underline; text-underline-offset:3px; }
+  .did { margin:0; padding:9px 12px; border-radius:6px; background:var(--bluebg); color:var(--ink); font-size:13px; }
+</style>
+</head>
+<body>
+<div class="picker">
+  <p>Mockup. Pick what happened to the task, then type in the box and watch the button.</p>
+  <div class="chips" id="states"></div>
+  <div class="chips" id="extras"></div>
+</div>
+<div class="stage"><section class="sheet" aria-label="Task" id="sheet"></section></div>
+
+<script>
+const ASK = "The export button on the reports page does nothing in Safari. Find out why and fix it, and add a test so it doesn't come back. Keep the file name people get today, and don't change how it works in Chrome. If the fix needs a new dependency, stop and tell me first.";
+const REPORT = {
+  say: "Safari drops a download that starts after an await. The click now opens the file first and fills it in once the report is ready. Chrome is unchanged, and no dependency was added.",
+  checks: [["pass", "Tests"], ["pass", "Type check"], ["pass", "Lint"]],
+  files: ["src/reports/export-button.tsx", "src/reports/export-button.test.tsx"],
+  commits: ["Open the export file inside the click", "Test the export in Safari's order"],
+};
+const PR_CHIPS = ["It's merged", "Address the review comments"];
+/* Each state: the pill, the place, what the box says, and the one button, empty and typed. */
+const STATES = {
+  "Running": { pill: ["live", "Running"], stop: true, place: "goes to a new pull request", running: true, hint: "Tell Codex something while it works", empty: null, typed: "Send" },
+  "Asked a question": { pill: ["you", "Waiting on you"], stop: true, place: "goes to a new pull request", running: true, why: "Codex asks: the fix is one line with the download-js package, or about twenty lines without it. Which do you want?", hint: "Your answer", empty: null, typed: "Answer" },
+  "Teammate wants a wider place": { pill: ["you", "Waiting for your yes"], stop: true, place: "asks to go to PR #6933", placeNote: "Ada filed this. It's wider than this repository's usual place, a new pull request.", notRun: true, asker: "Ada", why: "It starts once you say yes. Stop is the no.", empty: "Let it start", typed: null, did: { "Let it start": "The task starts, and its work goes to PR #6933." } },
+  "Finished: new pull request": { pill: ["ok", "PR open"], stop: true, pr: 7031, result: true, chips: PR_CHIPS, hint: "Ask for changes on this pull request", empty: "View PR #7031", typed: "Ask for changes", did: { "View PR #7031": "GitHub opens. The task is done when the pull request merges.", "Ask for changes": "Codex runs again with your words and pushes to PR #7031." } },
+  "Finished: local branch": { pill: ["you", "Needs your review"], stop: true, branch: "fix/safari-export", result: true, hint: "Ask for changes", empty: "Accept", typed: "Ask for changes", did: { "Accept": "The task is done. fix/safari-export stays as it is, and nothing is merged.", "Ask for changes": "Codex runs again with your words, on the same branch." } },
+  "Finished: your current branch": { pill: ["you", "Needs your review"], stop: true, branch: "main", current: true, result: true, hint: "Ask for changes", empty: "Accept", typed: "Ask for changes", did: { "Accept": "The task is done. Its commits are already on main.", "Ask for changes": "Codex runs again with your words, on main." } },
+  "The place refused": { pill: ["you", "Couldn't land"], stop: true, refused: "Couldn't push to PR #6933. Its branch moved while Codex worked.", placeNote: "The work is safe on fix/safari-export. Nothing was pushed anywhere else.", result: true, hint: "Ask for changes", empty: "Try again", typed: "Ask for changes", other: "Keep it on its branch", did: { "Try again": "It pushes to PR #6933 again.", "Ask for changes": "Codex runs again with your words, then pushes to PR #6933.", "Keep it on its branch": "The task is done. The work stays on fix/safari-export." } },
+  "Failed or stopped partway": { pill: ["bad", "Stopped partway"], stop: true, branch: "fix/safari-export", why: "The run stopped before it finished. Its two commits are kept.", partial: true, hint: "Anything it should do differently", empty: "Try again", typed: "Try again", other: "Try again with another coder", did: { "Try again": "Codex starts again. Anything you typed goes with it.", "Try again with another coder": "Pick Claude or Cursor, and it starts over with the same ask." } },
+  "Merged": { pill: ["ok", "Done"], pr: 7031, prNote: "GitHub says merged.", result: true, over: true },
+  "Research, no code": { pill: ["ok", "Done"], ask: "Compare three ways to export large reports without freezing the page, and recommend one.", text: "Stream the file from the server. A web worker still holds the whole report in memory, and paging the export changes what people get. Streaming needs one new route and no change to the button.", over: true },
+};
+const view = { state: "Finished: new pull request", words: "", full: false, plugin: "off", panel: false, did: "" };
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/* The one rule the real screen needs as a function of its own: the task and the box in, the button out. */
+const button = (s, words) => (words.trim() === "" ? s.empty : s.typed);
+
+function place(s) {
+  if (s.text) return "";
+  const note = s.placeNote ? `<small>${esc(s.placeNote)}</small>` : "";
+  if (s.refused) return `<section class="place bad"><strong>${esc(s.refused)}</strong>${note}</section>`;
+  if (s.pr) return `<section class="place"><button class="badge" data-did="GitHub opens on PR #${s.pr}.">PR #${s.pr} ↗</button> from <span class="mono">fix/safari-export</span>${s.prNote ? `<small>${s.prNote}</small>` : ""}${view.panel ? `<div class="panel">Later, FIX-3435 puts the pull request's checks and reviews here.</div>` : ""}</section>`;
+  if (s.branch) return `<section class="place">${s.current ? "On your current branch," : "On the branch"} <span class="mono">${s.branch}</span></section>`;
+  return `<section class="place">This work ${s.place}${note}</section>`;
+}
+function result(s) {
+  if (s.text) return `<section class="result"><h2>Result</h2><p>${s.text}</p></section>`;
+  if (s.notRun) return "";
+  const work = (files, commits) => `<details><summary>Files changed <span>${files.length}</span></summary><ul class="rows mono">${files.map((f) => `<li>${f}</li>`).join("")}</ul></details><details><summary>Commits <span>${commits.length}</span></summary><ul class="rows">${commits.map((c) => `<li>${c}</li>`).join("")}</ul></details>`;
+  if (s.running) return `<section class="result"><h2>So far</h2>${work(REPORT.files.slice(0, 1), REPORT.commits.slice(0, 1))}</section>`;
+  if (s.partial) return `<section class="result"><h2>What it got to</h2>${work(REPORT.files, REPORT.commits)}</section>`;
+  return `<section class="result"><h2>Result</h2><p>${REPORT.say}</p><ul class="checks">${REPORT.checks.map(([r, n]) => `<li><b>${r === "pass" ? "Passed" : "Failed"}</b>${n}</li>`).join("")}</ul><div class="shot" role="img" aria-label="Screenshot: the reports page with the export button"><i></i><i></i><i></i><i></i></div>${work(REPORT.files, REPORT.commits)}</section>`;
+}
+function plugin(s) {
+  if (view.plugin === "off" || s.notRun) return "";
+  if (view.plugin === "broken") return `<section class="plugin broke">Test plugin couldn't be drawn. The rest of this task is fine.</section>`;
+  return `<section class="plugin"><h2>Test plugin</h2>A plugin draws its own section here. It can't move or hide the ask, the result or the button.</section>`;
+}
+function steps(s) {
+  if (s.notRun) return "";
+  return `<section class="steps"><details ${s.running ? "open" : ""}><summary>Steps <span>${s.running ? "working for 2m 14s" : "11 steps, 6m 02s"}</span></summary><ul class="rows"><li>Read the reports page and its tests</li><li>Reproduced the click in Safari's order</li><li>Edited export-button.tsx</li></ul></details></section>`;
+}
+function foot(s) {
+  const did = view.did ? `<p class="did" role="status">${esc(view.did)}</p>` : "";
+  if (s.over) return `<footer><div class="foot"><button class="quiet" data-did="A message to Ada opens, with this task in it.">Ask Ada to follow up</button></div>${did}</footer>`;
+  const label = button(s, view.words);
+  return `<footer>${s.why ? `<p class="why">${esc(s.why)}</p>` : ""}${s.hint ? `<textarea id="box" aria-label="${s.hint}" placeholder="${s.hint}">${esc(view.words)}</textarea>` : ""}${s.chips ? `<div class="fill">${s.chips.map((c) => `<button data-fill="${c}">${c}</button>`).join("")}</div>` : ""}<div class="foot"><button class="go" id="go" ${label ? "" : "disabled"}>${label ?? s.typed}</button>${s.other ? `<button class="quiet" data-other>${s.other}</button>` : ""}</div>${did}</footer>`;
+}
+function draw(focus) {
+  const s = STATES[view.state];
+  const chip = (label, on, attr) => `<button aria-pressed="${on}" ${attr}>${label}</button>`;
+  states.innerHTML = Object.keys(STATES).map((k) => chip(k, k === view.state, `data-state="${k}"`)).join("");
+  extras.innerHTML = [["off", "No plugin"], ["on", "Plugin section"], ["broken", "Plugin section that breaks"]].map(([k, l]) => chip(l, view.plugin === k, `data-plugin="${k}"`)).join("") + `<span class="gap"></span>` + chip("Where the pull request panel goes", view.panel, "data-panel") + chip("Night", document.documentElement.dataset.theme === "night", "data-theme-toggle");
+  const ask = s.ask ?? ASK;
+  const top = document.querySelector("main")?.scrollTop ?? 0;
+  sheet.innerHTML = `<header><h1>${s.text ? "Ways to export large reports" : "Fix the export button in Safari"}</h1><span class="pill ${s.pill[0]}">${s.pill[1]}</span>${s.stop ? `<button class="stop" data-did="It asks once, then stops the run and closes the task. The branch and any pull request stay.">Stop</button>` : ""}<button class="x" aria-label="Close">×</button></header>
+  <main><section class="ask"><h2>${s.asker ?? "You"} asked</h2><p class="${view.full || s.ask ? "" : "clamp"}">${esc(ask)}</p>${s.ask ? "" : `<button class="link" data-full>${view.full ? "Show less" : "Show all"}</button>`}</section>${place(s)}${result(s)}${plugin(s)}${steps(s)}</main>${foot(s)}`;
+  document.querySelector("main").scrollTop = top;
+  if (focus) { const box = document.getElementById("box"); box?.focus(); box?.setSelectionRange(box.value.length, box.value.length); }
+}
+document.addEventListener("input", (e) => { if (e.target.id !== "box") return; view.words = e.target.value; view.did = ""; const s = STATES[view.state]; const label = button(s, view.words); go.disabled = label === null; go.textContent = label ?? s.typed; });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return; const s = STATES[view.state];
+  if (b.dataset.state) Object.assign(view, { state: b.dataset.state, words: "", full: false, did: "" });
+  else if (b.dataset.plugin) view.plugin = b.dataset.plugin;
+  else if ("panel" in b.dataset) view.panel = !view.panel;
+  else if ("themeToggle" in b.dataset) document.documentElement.dataset.theme = document.documentElement.dataset.theme === "night" ? "paper" : "night";
+  else if ("full" in b.dataset) view.full = !view.full;
+  else if (b.dataset.fill) { view.words = b.dataset.fill; view.did = ""; return draw(true); }
+  else if (b.dataset.did) view.did = b.dataset.did;
+  else if ("other" in b.dataset) view.did = s.did[s.other];
+  else if (b.id === "go") { view.did = s.did?.[b.textContent] ?? "Codex reads it on its next step."; view.words = ""; }
+  draw();
+});
+const [states, extras, sheet] = ["states", "extras", "sheet"].map((id) => document.getElementById(id));
+const picked = Object.keys(STATES)[Number(new URLSearchParams(location.search).get("state"))]; if (location.search && picked) view.state = picked;
+if (new URLSearchParams(location.search).get("theme") === "night") document.documentElement.dataset.theme = "night";
+draw();
+</script>
+</body>
+</html>
