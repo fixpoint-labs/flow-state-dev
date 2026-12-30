@@ -104,7 +104,7 @@ export interface AppAdminOptions {
   readonly dotenv?: readonly string[];
   /** Ask the restart parent for a new server; absent when nothing would start one. */
   readonly restart?: () => void;
-  /** Told each time `live` settings applied and nothing else in that settings file waits for a restart: the scope's folder and the file's text, which the server now runs on. */
+  /** Told each time `live` settings applied and nothing else in that settings file waits for a restart: the scope's folder and the file's text, which the server now runs on. A host with `live` and `restart` passes `reportSettingsApplied` here, or a restart that fails can take those settings back. */
   readonly onApplied?: (folder: string, text: string) => void;
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and

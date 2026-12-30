@@ -64,6 +64,22 @@ switch (mode) {
     requestRestart();
     break;
   }
+  case "serve-misreport-then-restart": {
+    // Sends reports of applied settings that aren't in the shape the parent takes, then asks for a restart.
+    await serve("obey");
+    await countedReady();
+    for (const fsdevSettingsApplied of [null, "text", {}, { folder: 1, text: "{}" }, { folder: "x", text: null }]) process.send?.({ fsdevSettingsApplied });
+    requestRestart();
+    break;
+  }
+  case "exit-after-applying": {
+    // Saves and reports it applied, but fails before it is ready.
+    const { folder, path, text } = JSON.parse(process.env.FIXTURE_APPLIES);
+    writeFileSync(path, text);
+    await new Promise((resolve) => process.send({ fsdevSettingsApplied: { folder, text } }, resolve));
+    process.exit(3);
+    break;
+  }
   case "serve-then-restart-twice":
     await serve("obey");
     await countedReady();

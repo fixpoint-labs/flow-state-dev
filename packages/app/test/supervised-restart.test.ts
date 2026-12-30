@@ -378,6 +378,20 @@ describe("a setting the last good server applied as it was saved", () => {
     expect(readFileSync(file, "utf8")).toBe(applied);
   });
 
+  it("isn't taken from a child that never came up, or from a report in another shape", async () => {
+    const file = join(box.root, ".flow-state", "settings.json");
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    vi.stubEnv("FIXTURE_APPLIES", JSON.stringify({ folder: join(box.root, ".flow-state"), path: file, text: `{"setup":"x"}\n` }));
+    const launcher = fakeLauncher();
+    const restarts = restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: join(box.root, ".flow-state", "data", "note-app") });
+    const applied = vi.spyOn(restarts as { onSettingsApplied: (folder: string, text: string) => void }, "onSettingsApplied");
+    await supervise(["serve-misreport-then-restart", "exit-after-applying", "serve"], { launcher: launcher.channel, restarts });
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(applied).not.toHaveBeenCalled();
+    expect(readFileSync(file, "utf8")).toBe("{}\n");
+  });
+
   // This test's own process has a channel, to the test runner, which rejects a message it doesn't know.
   it("isn't reported to a process that isn't the server's restart parent", () => {
     expect(process.connected).toBe(true);

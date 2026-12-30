@@ -309,7 +309,7 @@ export interface RestartSupervision {
   readonly readyTimeoutMs: number;
   /** Each time a child reports ready. */
   onReady(): void | Promise<void>;
-  /** Each time a ready child applies a settings file as it is saved: `text`, the whole file in `folder`, is what it runs on now. */
+  /** Each time a ready child applies a settings file as it is saved: `text`, the whole file in `folder`, is what it says it runs on now. Any code in the child can say so: check it against the file. */
   onSettingsApplied?(folder: string, text: string): void;
   /**
    * Once a restart was asked for and the child that asked has exited, before the next child
@@ -538,8 +538,11 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     if ("fsdevStartFailed" in message) running.failure = String(message.fsdevStartFailed);
     // Only from a child counted ready: until then its settings are the ones on trial.
     if ("fsdevSettingsApplied" in message && running.ready && running === current) {
-      const { folder, text } = message.fsdevSettingsApplied as { folder: string; text: string };
-      restarts?.onSettingsApplied?.(folder, text);
+      const applied: unknown = message.fsdevSettingsApplied;
+      // Any code in the child can send this, so its shape is checked.
+      if (typeof applied === "object" && applied !== null && "folder" in applied && typeof applied.folder === "string" && "text" in applied && typeof applied.text === "string") {
+        restarts?.onSettingsApplied?.(applied.folder, applied.text);
+      }
     }
     // A ready counts only on the port fixed here, and only once the parent itself has an answer there:
     // a child's word alone isn't enough. One on another port is ignored, never passed on.

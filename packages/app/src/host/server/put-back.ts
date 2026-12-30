@@ -13,8 +13,8 @@
  * this start had that the last good one didn't, and starting on them again
  * would fail again. The settings files then go back to the copy taken at that
  * ready, so a bad save or a bad hand edit doesn't take the app down. A setting
- * applied as it was saved is no such guess: that server ran on it, so the copy
- * takes it in (`onSettingsApplied`).
+ * applied as it was saved is no such guess: that server ran on it, so the
+ * parent copies the file again when told of it (`onSettingsApplied`).
  *
  * The allow file is copied whole at that same point, and comes back as it
  * stood then (trust the failing child granted is undone; another process's
@@ -147,9 +147,13 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
       }
     },
     onSettingsApplied(folder, text) {
-      const applied = realOrResolved(folder);
-      const at = new Date().toISOString();
-      atReady = atReady && { ...atReady, copies: atReady.copies.map((copy) => (realOrResolved(copy.file.folder) === applied ? { ...copy, text, at } : copy)) };
+      // The child's word only says which file to look at. The copy is read here, as every other copy is,
+      // and only when it holds what the child applied: a later write to the file still waits for a restart.
+      const file = files.find((known) => realOrResolved(known.folder) === realOrResolved(folder));
+      if (file === undefined || atReady === undefined) return;
+      const [now] = copySettings([file]).copies;
+      if (now === undefined || now.text !== text) return;
+      atReady = { ...atReady, copies: atReady.copies.map((copy) => (copy.file === file ? now : copy)) };
     },
     async onOldChildExited() {
       try {
