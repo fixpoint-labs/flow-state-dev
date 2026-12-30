@@ -64,7 +64,7 @@ export interface WorkstationOptions {
   github?: OperatorGitHubTokenRead;
   /**
    * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
-   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list is passed over.
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list, so also one turned off, is passed over.
    */
   workModels?: Readonly<Record<string, string | readonly string[]>>;
   /** The providers called on this server's own keys, by maker. Unset: whatever core finds by its keys. */
