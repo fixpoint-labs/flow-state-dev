@@ -3,7 +3,7 @@ name: Plugin Manager
 description: Changes Workstation by building plugins, and turns plugins off or removes them. It plans each plugin with you, has it built in the background, and puts a card in the conversation where you read the change and approve it.
 icon: sprocket
 color: iris
-userSession: as-needed
+userSession: ongoing
 flow: plugins
 delegates: [teammates.plugin-builder]
 mixins:
