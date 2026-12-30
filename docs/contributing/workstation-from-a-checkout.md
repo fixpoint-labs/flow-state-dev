@@ -28,8 +28,9 @@ page follows the system's light or dark setting. Yellow marks only the user need
   reads with the turns it still has word for word. A divider marks where the word-for-word turns
   begin, and reads *summarized* once earlier turns have been folded in. While a worker answers, the
   tools it uses show in the conversation as it uses them, each saying what it acted on (*Read
-  …/next/plan.md*, *Search "codename" · 2 matches*). A run of them is one line, open while it runs
-  and folded once it is done, *Searched the code and read a file*, that opens to each. A step whose
+  …/next/plan.md*, *Search "codename" · 2 matches*). A run of them is one line,
+  *Searched the code and read a file*, that opens to each. It stays folded, running or done, until
+  you open it. A step whose
   result says it failed, such as a read the working folder refused, reads *(failed)* in red.
 - **Typing and scrolling:** a line you send rises to near the top and its answer is written below
   it; nothing else moves the list, and *Jump to latest* appears when there is more below. A task's
@@ -473,7 +474,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Coding tasks and their runs | the conversation board's rows assigned to the worker on the coding flow, which the list leaves out; the row's `run` link, read as the run session's items |
 | A task waiting on you, and your answer | the row's holds through the Inbox's `inboxItems` and `taskView`, answered with the Inbox client's `answerOne`; a review drawn by the UI registry's `review-hold`, imported from `@flow-state-dev/ui`, from the run's stop read by harness-manager's `reviewDetail` |
 | A task's buttons | the Inbox client's `board(at)` on the conversation that filed it (`cancel`, `steer`, `release`, `retry`, and `refile` for a re-run), drawn by the UI registry's `task-actions`, with a failed task's error drawn by its `error` (`ErrorBody`), both imported from `@flow-state-dev/ui` |
-| A run's steps in plain words, in a popup and inline in the conversation | the UI registry's `tool-naming` and `tool-grouping`, imported from `@flow-state-dev/ui`, over each tool call's name, arguments, status and result: `toolSubject`, `toolStepState` (with `toolOutcome`), `toolRunState`, `withToolState` and `toolRunOpen` |
+| A run's steps in plain words, in a popup and inline in the conversation | the UI registry's `tool-naming` and `tool-grouping`, imported from `@flow-state-dev/ui`, over each tool call's name, arguments, status and result: `toolSubject`, `toolStepState` (with `toolOutcome`), `toolRunState` and `withToolState` |
 | Approving what a worker asks | `react`'s `useApproval` on the `user_approval` stop, through the conversation's flow |
 | The divider and its *summarized* label | the latest turn's `historyStart` on workforce's session turns view, and the history summary resource (workforce's `historySummaryResource`), read with `useResource` by session id |
 

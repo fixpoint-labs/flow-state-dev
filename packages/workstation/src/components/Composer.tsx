@@ -141,7 +141,7 @@ export function Composer({
     }
   };
   return (
-    <form onSubmit={onSubmit} className="px-6 pb-4">
+    <form onSubmit={onSubmit} className="px-7 pb-4">
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
