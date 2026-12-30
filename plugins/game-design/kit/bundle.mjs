@@ -962,17 +962,17 @@ var turnEnded = handler3({
 });
 
 // ../../plugins/game-design/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "game-design",
-  requires: [TEAMMATES, WORKFORCE, CARDS],
+  requires: [WORKSTATION, WORKFORCE, CARDS],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.requestFinished]: [turnEnded],
-    [TEAMMATES.slots.pages]: { "game-design": { title: "Game Design", icon: "map-pin", entry: ui("games-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "game-design": { title: "Game Design", icon: "map-pin", entry: ui("games-page.tsx") } },
     [CARDS.slots.renderers]: { "data:game-design:game": { entry: ui("game-card.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })

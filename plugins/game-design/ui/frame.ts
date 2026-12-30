@@ -103,7 +103,7 @@ const page = (title: string, code: string, body: string, then: string): string =
 export const boxed = (code: string): string =>
   page("Game", code, `<canvas width="1600" height="1000"></canvas>`, `function hear(m){parent.postMessage({game:m},"*")}${START}addEventListener("message",function(e){if(e.source===parent)w.postMessage(e.data)});`);
 
-// The same box as a page of its own, with the few things Teammates does around it.
+// The same box as a page of its own, with the few things Workstation does around it.
 const ALONE = `var KEY={ArrowLeft:"left",KeyA:"left",ArrowRight:"right",KeyD:"right",ArrowUp:"up",KeyW:"up",ArrowDown:"down",KeyS:"down",Space:"action",KeyX:"second"};
 var held={},pressed={},p={x:400,y:250,down:false,pressed:false},on=false,owes=0,last=0,owed=0,note=document.querySelector("p");
 function say(t){note.textContent=t;note.hidden=!t}

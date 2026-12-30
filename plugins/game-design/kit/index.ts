@@ -6,7 +6,7 @@ import { createFlow } from "./flow";
 import { turnEnded } from "./hook";
 import { mixin } from "./mixin";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished" } } as const;
 const CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } } as const;
 
@@ -15,11 +15,11 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 
 export default defineKit({
   name: "game-design",
-  requires: [TEAMMATES, WORKFORCE, CARDS],
+  requires: [WORKSTATION, WORKFORCE, CARDS],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.requestFinished]: [turnEnded],
-    [TEAMMATES.slots.pages]: { "game-design": { title: "Game Design", icon: "map-pin", entry: ui("games-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "game-design": { title: "Game Design", icon: "map-pin", entry: ui("games-page.tsx") } },
     [CARDS.slots.renderers]: { "data:game-design:game": { entry: ui("game-card.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),

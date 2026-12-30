@@ -14,8 +14,8 @@ It makes prototypes: 2D, on one screen, with simple shapes and no sound.
 
 ## Try it in two minutes
 
-1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/game-design --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/game-design-1.2.0.fsd-plugin`, approve it and restart.
+1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/game-design --out /tmp`
+2. In Workstation, open **Settings → Plugins**, add `/tmp/game-design-1.3.0.fsd-plugin`, approve it and restart.
 3. Press the **Game Design** tab on the left rail, then **Try a sample game first**.
 4. Press **Play**. While you walk, drag **Wolf speed** up, or **Fire burns down** to zero.
 5. Press **Compare**, then **Play both at once**.
@@ -25,7 +25,7 @@ You can also ask Game Maker in a conversation. It puts a card there that opens t
 
 ## Where a game's code runs
 
-Game Maker writes the code, so it is treated as untrusted. It runs in a worker inside a sandboxed frame that can reach neither Teammates nor the network, and draws on one canvas. The page sends it key presses and numbers, and hears back only that a round ended or the code failed. A game that hangs is stopped after three seconds, and the page stays usable.
+Game Maker writes the code, so it is treated as untrusted. It runs in a worker inside a sandboxed frame that can reach neither Workstation nor the network, and draws on one canvas. The page sends it key presses and numbers, and hears back only that a round ended or the code failed. A game that hangs is stopped after three seconds, and the page stays usable.
 
 ## Remove it
 

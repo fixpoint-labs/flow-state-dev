@@ -5,7 +5,7 @@ import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page"
 import { apply, type Edit, type Game, MAKER, NOTHING, Refused, type Summary, type Values, type Version } from "./rules";
 
 const FLOW = "game-design";
-/** The plugin's page, as Teammates names it. */
+/** The plugin's page, as Workstation names it. */
 export const PAGE = "game-design";
 export const useGames = () => useLive<{ games: readonly Summary[] }>(FLOW, "games");
 
@@ -157,7 +157,7 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
           if (!stored) setProblem(answer.refused);
         } catch (error) {
           // It may have been stored and only the answer lost, so the next read decides.
-          setProblem(`Teammates didn’t confirm that change. You see what is saved. ${errorText(error)}`);
+          setProblem(`Workstation didn’t confirm that change. You see what is saved. ${errorText(error)}`);
           refresh();
         }
         wait(queue.current.filter((one) => one !== entry));

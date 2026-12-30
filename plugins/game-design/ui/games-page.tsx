@@ -1,4 +1,4 @@
-/** The plugin's page (`teammates.pages`): the games, or the one named in the address. */
+/** The plugin's page (`workstation.pages`): the games, or the one named in the address. */
 import { PAGE } from "./api";
 import { Games } from "./games";
 import { OneGame } from "./workspace";
