@@ -111,10 +111,6 @@
     <text class="t-b" x="60" y="225">plugins reach the task screen by one slot</text>
     <rect class="own" x="393" y="208" width="54" height="26" rx="4"/>
     <text class="t-tag c-code" x="420" y="225" text-anchor="middle">OWNS</text>
-    <rect class="use" x="637" y="208" width="54" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="664" y="225" text-anchor="middle">USES</text>
-    <rect class="use" x="698" y="208" width="54" height="26" rx="4"/>
-    <text class="t-tag c-acc" x="725" y="225" text-anchor="middle">USES</text>
   </g>
   <g id="er-6">
     <text class="t-tag c-mute" x="16" y="259">ER-6</text>

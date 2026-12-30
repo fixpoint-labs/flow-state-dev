@@ -79,7 +79,7 @@ It comes down to work you walk away from: it arrives by itself only if the task 
 |---|---|
 | **Instead of** | A `role` field, such as manager or advisor. Or the app's guess, which made the *Experts* section |
 | **Because** | What the sidebar needs to know is how you talk to a worker, and `userSession` already says it: `ongoing`, `as-needed` or `none`. **Jake:** direct reports and sessions are separate places, and coordinator and advisor aren't needed. **Proposed:** no `role` field at all |
-| **Locks in** | `ongoing` shows under *Direct Reports*. `as-needed` shows under *Sessions*. `none` never shows, and you meet that worker through its work. Every worker we ship states its value, and so does every plugin's. A worker that leaves it out is `as-needed`, as on `main` today. Chief of Staff is always pinned |
+| **Locks in** | `ongoing` shows under *Direct Reports*. `as-needed` shows under *Sessions*. `none` never shows, and you meet that worker through its work. Every worker we ship states its value, and so does every plugin's. A worker that leaves it out is `as-needed`, as on `main` today. **Proposed:** *Hire* and *Edit* set it, so a teammate you hire can be a direct report. One you hired before this shows under *Sessions* until you change it. Chief of Staff is always pinned |
 
 **What would change my mind:** a second screen has to group workers by job. Then a field for the job
 earns its place.
@@ -101,8 +101,8 @@ Read a row: the *owns* cell is where the rule is decided and built. A *uses* cel
 | ER-2 | **One button on a finished task.** *Accept* when the box is empty, *Ask for changes* once you type, *Try again* when the run failed. *Stop* is there whenever something runs. **Proposed:** *Accept* never merges. A task on a local branch ends, and the branch stays as it is; the task screen's spec says whether you can also merge it from there. A task with a pull request stays with it until GitHub says merged or closed, as today | Task screen · FIX-3110 uses | The ten asks |
 | ER-3 | **`userSession` sorts every worker.** No screen decides where a worker goes from its tools, its delegates or its name | Sidebar · FIX-3168, FIX-3411, FIX-3410 use | The closure, with one worker of each kind |
 | ER-4 | **A pull request's status has one source**, the record in phase 1 of FIX-3435, which also builds the panel that shows it. Until it's in, the badge opens GitHub and claims no status. A task on a local branch gets no record and no badge, only the branch's name. Nothing in the set turns on the Workstream Kit | Task screen | FIX-3435's four checks, on the task screen |
-| ER-5 | **A plugin reaches the task screen through one slot.** It never replaces the ask, the result or the button | Task screen · FIX-3411, FIX-3410 use | The task screen's spec |
-| ER-6 | **Outside text never widens what a turn can do.** A turn woken by a comment gets the limited tools. So does every task it files and every worker it wakes | FIX-2686 · FIX-3110 uses | The closure sends a hostile comment from someone the app listens to, and follows it into the task that turn files and the next worker it wakes |
+| ER-5 | **A plugin reaches the task screen through one slot.** It never replaces the ask, the result or the button. **Jake** asked for the area to be open to plugins. Neither shipped plugin fills it, and phase 1's panel is built into the app, so a small test plugin proves it | Task screen | The task screen's spec |
+| ER-6 | **Outside text never widens what a turn can do.** A turn woken by a comment gets the limited tools. So does every task it files and every worker it wakes. **Proposed:** the limit covers Workforce's tools, such as hiring, filing, messaging and publishing. A coding agent keeps its files and shell, because it needs them to fix a review. There, the limit is whose comments it listens to | FIX-2686 · FIX-3110 uses | The closure sends a hostile comment from someone the app listens to, and follows it into the task that turn files and the next worker it wakes. It sends another from someone the app doesn't listen to, and expects no coding task to start or change |
 | ER-7 | **Nothing past the set is switched on** in the released app. Artifacts is in it, and so is Security Review unless it shipped after ([D1](#d1)) | Release · FIX-3265 uses | The packed app's plugin list |
 | ER-8 | **npm waits for the GitHub kit, and `latest` waits for the closure.** Nothing is published until phase 1 of FIX-3435 has taken the workstreams package out of what Workforce installs. The closure then installs a `canary`. `latest` moves only after the closure passes | Release | The installed app's dependencies |
 | ER-9 | **A place that refuses says so.** A failed push, a branch that moved, a pull request it can't push to: the task says why, and offers *Try again* or another place. It never lands anywhere else by itself | FIX-3110 · task screen uses | One of the ten asks |
@@ -157,8 +157,21 @@ together, which the closure tests. The task screen's own spec should start with 
   Both are now rules (ER-1, ER-6), and the closure checks them. Architecture asked for a local branch
   to show no badge, and for the Pull Request Manager to be named as outside the set. A reader for
   simplicity found D1 and ER-7 disagreeing on Security Review, and pointed the tool limit at FIX-3370.
-- **For the specs under this one.** FIX-3110's and the task screen's each list the ways a place can
-  refuse as cases to test: a failed push, a branch that moved, a pull request it can't push to.
+- **What the next review changed.** It found that a teammate you hire could never be a direct report,
+  that the limited tools don't reach a coding agent, that no shipped plugin fills the task screen's
+  slot, and that the app already has a live view of a worker's sessions. It also asked to move the
+  Plugins page after the release. The page stays, because the owner asked for it.
+- **For the specs under this one.**
+  - FIX-3110's and the task screen's each list the ways a place can refuse as cases to test: a failed
+    push, a branch that moved, a pull request it can't push to.
+  - The sidebar's replaces `sidebarGroups` with one function of `userSession`, and doesn't add a
+    second rule beside it.
+  - The task screen's moves what other screens import from `TaskReview.tsx` into its own module, and
+    makes the one button a function that can be tested without the screen.
+  - FIX-2686's reads where the words came from off the delivery, which already says so, and not in
+    the GitHub code.
+  - FIX-3168's makes "which session" one explicit input, and drops the app's assumption of one
+    conversation for each worker.
 - **Is the set too big?** It has eleven issues, and three are already in review. The task screen
   and the sidebar are the largest new pieces, and neither has a spec yet.
 - **Where could the check pass and the goal fail?** Ten asks by the person who built the app. The new

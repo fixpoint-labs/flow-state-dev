@@ -27,7 +27,7 @@ place you chose, without a terminal and without a rescue.**
 | **The real need** | The owner's bar: asking for something to be built has to work, and the work has to be good. It serves Goal 1, validate through real usage |
 | **Smaller, and rejected** | "Coding tasks land where they were sent." [#6993](https://github.com/fixpoint-labs/flow-state-dev/pull/6993) alone meets that. You still couldn't read the result easily, find the conversation again, or hand the app to someone else |
 | **Bigger, and not this epic's** | Work that reviews and finishes itself ([FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435), phases 2 and 3). A team of people on one server. A plugin catalogue |
-| **Not done if** | Work lands somewhere other than the place chosen · a task can only be finished from a terminal · a task is stuck with nothing to press · work whose place refused it lands somewhere else, or says nothing · a merged pull request still reads open · a finished task asks where its work should go · a teammate's earlier session can't be found · a choice about the sidebar is lost when the app restarts · a comment on a pull request can make a worker change or send something its owner didn't ask for, in that turn or in work it starts · a teammate works in your current branch, or makes work public past the repository's default, without your yes · someone new gets stuck in the public docs · a finding from the closure is open |
+| **Not done if** | Work lands somewhere other than the place chosen · a task can only be finished from a terminal · a task is stuck with nothing to press · work whose place refused it lands somewhere else, or says nothing · a merged pull request still reads open · a finished task asks where its work should go · a teammate's earlier session can't be found · a choice about the sidebar is lost when the app restarts · a comment on a pull request can make a worker hire, file, message or publish something its owner didn't ask for, in that turn or in work it starts · a teammate works in your current branch, or makes work public past the repository's default, without your yes · someone new gets stuck in the public docs · a finding from the closure is open |
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,7 @@ A snapshot; Linear holds the live state. *New* means no issue is filed yet.
 |---|---|---|---|
 | [FIX-3110](https://linear.app/fixpoint-labs/issue/FIX-3110), with FIX-3109, FIX-3340, FIX-3428 and FIX-2297 | **Coding tasks land.** Each task says where it works and where its work goes, and can always be stopped or tried again | The goal's first half | In review · [#6993](https://github.com/fixpoint-labs/flow-state-dev/pull/6993) |
 | FIX-XXX · **new** · task screen | **One task screen:** the ask, the result with its steps folded away, one button. It leaves a place for phase 1's pull request panel. A task on a local branch has no pull request, so that place shows the branch's name and no badge. The screen opens in a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)'s part for tasks) | You can't accept what you can't read | Not filed |
-| FIX-XXX · **new** · sidebar | **Direct Reports and Sessions**, sorted by each worker's own setting. The list is open only while its rail item is selected. You can drag the rail into your own order. *Experts* goes | The guess is why the sidebar feels messy | Not filed |
+| FIX-XXX · **new** · sidebar | **Direct Reports and Sessions**, sorted by each worker's own setting. The list is open only while its rail item is selected. You can drag the rail into your own order. *Hire* and *Edit* let you choose which list a teammate is in. *Experts* goes | The guess is why the sidebar feels messy | Not filed |
 | [FIX-3286](https://linear.app/fixpoint-labs/issue/FIX-3286) | The desktop app keeps your pins, order and theme after a restart | An order that resets each morning isn't yours | Backlog |
 | [FIX-3168](https://linear.app/fixpoint-labs/issue/FIX-3168) | **Several sessions with one teammate:** start, name, find and close them | Artifacts' own teammate, and every worker outside Direct Reports, needs it | Todo |
 | [FIX-3265](https://linear.app/fixpoint-labs/issue/FIX-3265) | **A Plugins page:** each plugin's version, where it's installed and its settings, with several changes for one restart | Two plugins ship, and today they're managed at the foot of Settings | Backlog · blocked by [FIX-3297](https://linear.app/fixpoint-labs/issue/FIX-3297) in Linear |
@@ -124,22 +124,22 @@ The fence (FIX-2686) waits on nothing here and goes straight to the closure. So 
 | `userSession` on a worker, with three values, on `main` | **Builds on.** Today the app only acts on `none`. The sidebar uses all three ([D4](DECISIONS.md#d4)) |
 | The rail, its pins and the right panel ([FIX-3272](https://linear.app/fixpoint-labs/issue/FIX-3272)), and editing a teammate from the sidebar ([#6983](https://github.com/fixpoint-labs/flow-state-dev/pull/6983)) | **Extends** |
 | `TaskReview.tsx`, 733 lines: *Done*, *Request changes*, *Close task now* and two ways to deliver | **Reworked** by the task screen, in the sheet it already opens in. No second screen beside it. The question of where the work goes leaves it once #6993 is in |
-| `PluginSettingsPage`, built and never shown in this app | **Uses** it on the Plugins page, which stays thin: what's installed, its settings and one restart. No catalogue and no store |
+| `PluginSettingsPage`, built and never shown in this app | **Uses** it on the Plugins page, which stays thin: what's installed, its settings and one restart. No catalogue and no store. Its check runs on a plugin the release ships, not on an example |
 | Images as a resource's content ([#6996](https://github.com/fixpoint-labs/flow-state-dev/pull/6996), FIX-367) | **Uses** it. Hosted storage ([FIX-3446](https://linear.app/fixpoint-labs/issue/FIX-3446)) waits |
 | The start secret on settings and keys ([#6802](https://github.com/fixpoint-labs/flow-state-dev/pull/6802)) and the signed-in page's user ([#6842](https://github.com/fixpoint-labs/flow-state-dev/pull/6842)) | **Done.** Two of the release's security fixes are on `main` |
 
 | Adds | Existing piece considered | Verdict, and how composed |
 |---|---|---|
-| One slot on the task screen, for plugins | The panel slots and the sidebar sections a plugin already fills | **Extends** the same way of filling a slot |
-| A session list | The conversation popups; worker sessions, which already have a key per worker | **Extends** the sessions the engine keeps. No new record |
-| A limit on tools for outside turns | A session with some of its tools turned off ([FIX-3370](https://linear.app/fixpoint-labs/issue/FIX-3370)), which already stops the call and not only the listing | **Extends** it from a whole session to one turn, inside Workforce, so every app gets it. No second kind of limit |
+| One slot on the task screen, for plugins | The panel slots and the sidebar sections a plugin already fills | **Extends** the same way of filling a slot. Neither shipped plugin fills it. It's in because the owner asked for the area to be open to plugins |
+| A session list | `workerSessionsViewRef()`, a live view of your conversations with a worker, which the app already reads; the conversation popups | **Extends** that view. No new record and no second list |
+| A limit on tools for outside turns | A session with some of its tools turned off ([FIX-3370](https://linear.app/fixpoint-labs/issue/FIX-3370)), which already stops the call and not only the listing | **Extends** it from a whole session to one turn, inside Workforce, so every app gets it. No second kind of limit. It doesn't reach a coding agent's own tools ([ER-6](DECISIONS.md#who-owns-what)) |
 | The two plugins inside the installed app | `flow-state add`, which installs a packed plugin | **Reuses** it. Today a plugin has to be brought in by hand from the repository |
 
 | The debt | |
 |---|---|
 | **Removes** | The *Experts* section and its guess. The delivery question on a finished task. The rule that sorts a worker by what it can do |
 | **Adds** | A session list, a plugin slot, a page, two plugins, and a tool limit |
-| **Leaves** | The other plugins' code. Server mode's gaps, such as [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) |
+| **Leaves** | A trusted reviewer's comment can still steer a coding agent that has files and a shell. The other plugins' code. Server mode's gaps, such as [FIX-3247](https://linear.app/fixpoint-labs/issue/FIX-3247) |
 
 **Net: up in code, down in what a person has to choose.** The two plugins are most of the added code.
 
@@ -163,7 +163,7 @@ question out. If wrong: the release is late because of a plugin.
 
 **Open: none that blocks the set.** Merging this approves what's marked **Proposed** in the
 decisions: no role field, how the ten asks split, what *Accept* does, when a teammate needs your
-yes for where work goes, Security Review not holding the release, and what happens to the alpha
+yes for where work goes, where the limit on outside text stops, Security Review not holding the release, and what happens to the alpha
 epic's open issues. The owner has settled the rest.
 
 Epic · 12 issues · Teammates and plugins · Goal 1, validate through real usage
