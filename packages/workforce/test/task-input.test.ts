@@ -24,7 +24,7 @@
  *   draft-07 JSON Schema, without the server-owned ones.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { defineFlow, handler } from "@flow-state-dev/core";
+import { defineFlow, formatScheduleId, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { TaskWriteRefusedError, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
@@ -37,9 +37,11 @@ import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { resolveWorkerFlows } from "../src/hire";
+import { workerRoutineVerbs } from "../src/routines/routines";
+import { ROSTER_FLOW } from "../src/workers/keys";
 import { FILLED_FOR } from "../src/task-input/filing-check";
 import { changeDelegates } from "../src/delegates/delegate-list";
-import { boardWorkers, bootBoardHost } from "./conversation-board-harness";
+import { ORG, boardWorkers, bootBoardHost } from "./conversation-board-harness";
 
 type Host = ReturnType<typeof bootBoardHost>;
 type Output = { ok: boolean; taskId?: string; error?: string };
@@ -260,6 +262,8 @@ function filerFlow(installation: WorkerInstallation) {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
       routed: { inputSchema: z.object({ id: z.string(), assignee: z.string(), input: z.record(z.unknown()) }), block: routed },
+      // The verb a worker's model calls as a tool, run as the worker.
+      schedule: { inputSchema: z.unknown(), block: workerRoutineVerbs(installation).saveRoutine },
       ...board.actions,
       ...board.delegates.actions
     },
@@ -802,6 +806,46 @@ describe("what the flow has the user confirm", () => {
     const stored = await host.row("jane", partition, "task_routed_public");
     expect(stored?.status).toBe("waiting");
     expect(approvals(stored!)).toEqual(ASKED);
+  });
+
+  it("holds each task of a routine a worker saved, and none of one the user saved", async () => {
+    const h = (host = boot());
+    const { id: conv } = await conversation(h);
+    const routine = (name: string) => ({
+      name,
+      trigger: { clock: { cron: "* * * * *" } },
+      task: { filer: "jane.desk", goal: name, assignee: "ops.triager", input: PUBLIC }
+    });
+    const fire = async (name: string) => {
+      const id = formatScheduleId(ORG, "jane", name);
+      const response = await (await h.router()).POST(
+        new Request(`http://localhost/api/flows/${ROSTER_FLOW}/schedules/${encodeURIComponent(id)}/dispatch`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-user": "scheduler" },
+          body: "{}"
+        }),
+        { params: { path: [ROSTER_FLOW, "schedules", id, "dispatch"] } }
+      );
+      expect(response.status).toBe(202);
+      await h.settled();
+      return (await tasksOf(h)).filter((task) => task.goal === name);
+    };
+    expect((await h.act("jane", conv, "schedule", routine("by the worker"), "filer")).output).toMatchObject({ ok: true });
+    expect((await h.act("jane", "roster-jane", "saveRoutine", routine("by the user"), "roster")).output).toMatchObject({ ok: true });
+
+    const [held] = await fire("by the worker");
+    expect(held?.status).toBe("waiting");
+    expect(approvals(held!)).toEqual(ASKED);
+    const [filed] = await fire("by the user");
+    expect(filed).toBeDefined();
+    expect(approvals(filed!)).toEqual([]);
+
+    // Saved over by the user, a worker's routine is theirs.
+    expect((await h.act("jane", conv, "schedule", routine("taken over"), "filer")).output).toMatchObject({ ok: true });
+    expect((await h.act("jane", "roster-jane", "saveRoutine", routine("taken over"), "roster")).output).toMatchObject({ ok: true });
+    const [taken] = await fire("taken over");
+    expect(taken).toBeDefined();
+    expect(approvals(taken!)).toEqual([]);
   });
 
   it("never asks the user about a task they file or edit themselves", async () => {

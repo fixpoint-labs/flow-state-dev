@@ -155,6 +155,7 @@ import {
   taskChainOf,
   taskChainResources
 } from "./chain";
+import { FILED_BY_WORKER_STATE } from "../schedules/keys";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
 import { filingProjectAddressOf, filingSessionIdOf } from "./filing-session";
 import {
@@ -298,6 +299,9 @@ function waitingOnYes<T extends TaskInit>(init: T, prompt: string | undefined): 
   const others = (init.askUser ?? []).filter((q) => q.prompt !== prompt);
   return { ...init, askUser: [...others, { kind: "approval" as const, prompt, onReject: "cancel" as const, untimed: true as const }] };
 }
+
+/** Whether this request files a task a worker scheduled, off its turn: the filing is that worker's all the same. */
+const filedByWorker = (ctx: BlockContext): boolean => (ctx.request.state as Record<string, unknown> | undefined)?.[FILED_BY_WORKER_STATE] === true;
 
 /** The marker `holdsFiling` names for `init` on the running turn, for the task's metadata; none when it holds nothing. */
 function heldMarker(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: BlockContext, init: TaskInit): Record<string, unknown> {
@@ -1350,7 +1354,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       const followed = withRootWorker(ref, init);
       const assignee = followed.assignee ?? (followed.followUpOf === undefined ? await soleDelegate() : undefined);
       const pinned = assignee !== undefined && followed.assignee === undefined ? { ...followed, assignee } : followed;
-      const checked = await checkInitInput(ctx, ref, pinned, assignee, routesSelf, ownSteps);
+      const checked = await checkInitInput(ctx, ref, pinned, assignee, routesSelf || filedByWorker(ctx), ownSteps);
       return { init: waitingOnYes(pinned, checked?.confirm), checked };
     };
     // FIX-2894.
