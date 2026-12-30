@@ -195,7 +195,7 @@ describe("a turn a stranger's comment wakes", () => {
     /** What reached the coder, from the message log. */
     const sent = async () => {
       const store = (await host.state.getRuntime()).stores.resourceState;
-      return Object.values(await store.getByPrefix("user", "alice:~org:acme", "workforce/messages/")).flatMap((row) => ((row.state as any).to === "coder" ? [(row.state as any).text] : []));
+      return Object.values(await store.getByPrefix("user", "alice:~org:acme", "workforce/messages/")).flatMap((entry) => ((entry.state as any).to === "coder" ? [(entry.state as any).text] : []));
     };
     await host.route(comment("[do:stranger]"));
     expect(await sent()).toEqual([]);

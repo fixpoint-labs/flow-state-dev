@@ -466,9 +466,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
   // ---- delivery, as the subscriber -----------------------------------------
 
   /** Whether the subscription's user trusts everyone whose words `event` carries: a provider that can't say, or fails, answers no. */
-  const trustsWords = async (event: SubscriptionEvent, row: SubscriptionResourceState, ctx: BlockContext): Promise<boolean> => {
+  const trustsWords = async (event: SubscriptionEvent, entry: SubscriptionResourceState, ctx: BlockContext): Promise<boolean> => {
     try {
-      return (await provider.trusts?.(event, row, ctx)) === true;
+      return (await provider.trusts?.(event, entry, ctx)) === true;
     } catch {
       return false;
     }
