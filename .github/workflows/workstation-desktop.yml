@@ -11,9 +11,12 @@ name: Workstation desktop
 # Where each leg runs. Linux on a GitHub runner, every time. Apple silicon on the team's own Mac
 # (a self-hosted runner, labelled `self-hosted` and `macOS`), on PRs and main: a hosted Mac took
 # hours to come. Intel only on main and by dispatch, on a hosted runner, since no Intel Mac of ours
-# runs jobs. A pull request from a fork never reaches the self-hosted Mac: this repository is
-# public, and the job would run outside code on it. Nothing waits on this workflow (main has no
-# required checks and the merge queue runs no workflow), so an asleep Mac only delays its result.
+# runs jobs. The matrix below leaves the Mac out of a fork's PR, but that only saves the run: this
+# repository is public, a pull request runs its own copy of the workflows, and a fork can edit the
+# condition away or add a workflow that asks for the Mac. What keeps outside code off it is the
+# repository's Actions setting that holds every external contributor's run for approval. Nothing
+# waits on this workflow (main has no required checks and the merge queue runs no workflow), so an
+# asleep Mac only delays its result.
 #
 # A PR runs it only when the app, its goal, what it carries (packages/app, packages/workstation) or
 # this workflow changes; a lockfile-only change waits for main.
