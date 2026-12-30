@@ -86,6 +86,19 @@ describe("codexAgent's outsideText", () => {
     expect(ordinary.notices).toEqual([]);
   });
 
+  it("asks nothing about a file edit, whatever command its text looks like", async () => {
+    const { asked, run } = await reads({ ...COMMENT, tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n+  gh pr view 4\n*** End Patch" }, tool_response: "Done!" });
+    expect(asked).toEqual([]);
+    expect(run.hook).toBe("");
+  });
+
+  it("asks Codex about the hook with a host's list settings written as Codex reads them", async () => {
+    const { started, run } = await reads(COMMENT, { client: { config: { hooks: { Stop: [{ matcher: "*", hooks: [{ type: "command", command: "true" }] }] } } } as never });
+    expect(started[0]!.overrides[0]).toBe('hooks.Stop=[{matcher = "*", hooks = [{type = "command", command = "true"}]}]');
+    // What the SDK itself writes for the run.
+    expect(run.overrides[0]).toBe(started[0]!.overrides[0]);
+  });
+
   it("vouches for our hook alone, and never asks Codex to skip the question", async () => {
     const { run, started } = await reads(COMMENT);
     const states = run.overrides.filter((one) => one.startsWith("hooks.state"));

@@ -315,3 +315,6 @@ export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
  * checks. For the Claude Code, Codex and Cursor packages and the harness manager.
  */
 export { ALL_OWN_READS, outsideSourceOf, uncheckedReadsLine, warnBesideTool } from "../utility/outside-tool-text";
+
+/** What a failed model call says is out: the account, the model on it, or the model for the moment. */
+export { moveOnFor } from "../models/move-on";

@@ -121,10 +121,12 @@ describe("a run of tool calls", () => {
     expect(screen.getByTestId("tool-group").textContent).toBe("Read 2 files");
   });
 
-  it("is one small line in the compact look, open while it runs and folded once done", () => {
+  // A turn makes many short calls: a line that opened or reworded itself for each would flicker.
+  it("is one small line in the compact look, folded and worded the same while a call runs and once it is done", () => {
     draw(linesOf([read("docs/a.md"), read("src/b.ts", "in_progress")]), undefined, CompactSteps);
-    expect(document.querySelector("details")!.open).toBe(true);
-    expect(document.querySelector("summary")!.textContent).toBe("Read src/b.ts…");
+    expect(document.querySelector("details")!.open).toBe(false);
+    expect(document.querySelector("summary")!.textContent).toBe("Read 2 files");
+    expect(document.querySelector("details")!.getAttribute("data-state")).toBe("running");
     cleanup();
     draw(linesOf([read("docs/a.md"), read("src/b.ts")]), undefined, CompactSteps);
     expect(document.querySelector("details")!.open).toBe(false);
