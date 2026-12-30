@@ -1,22 +1,14 @@
 // FIX-3453; FIX-3478 replaces the private home once Cursor takes a hook directly.
 /**
- * `outsideText` on a Cursor run: what its commands and MCP tools bring from
- * outside is checked, and the check's line goes back as a hook's added text,
- * which Cursor puts beside the tool's output.
+ * `outsideText` on a Cursor run: a hook of ours checks what its commands and
+ * MCP tools bring from outside, and Cursor puts the check's line beside it.
  *
- * Cursor's SDK loads a hook only from a file, in the checkout or under the
- * user's home. The checkout's would start the repository's hooks too, and the
- * user's would start ours in their own Cursor. So Cursor's process, and only
- * it, is told that home is a private folder holding our hook and nothing else;
- * the commands it starts still get the user's. This leans on the SDK asking
- * `os.homedir()`, which Cursor doesn't promise: a run whose hook never starts
- * says so. For the same reason a path that starts with `~/`, in an MCP server's
- * command or a call to Cursor's own file tools, leads to the private folder.
+ * Cursor loads a hook only from a file, so its process alone is told home is a
+ * private folder holding ours; `~/` in its own tools leads there too. This
+ * leans on the SDK asking `os.homedir()`: a run whose hook never starts says so.
  *
- * Not seen: Cursor's own web search and web fetch, after which it starts no
- * hook; a file a command saved and the run reads later; a script that reaches
- * outside without naming `gh`, `curl` or `wget`. A long MCP answer isn't handed
- * to the hook, so it is flagged unread.
+ * Not seen: Cursor's own web search and fetch, a file saved and read later, a
+ * script that doesn't name `gh`, `curl` or `wget`.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";

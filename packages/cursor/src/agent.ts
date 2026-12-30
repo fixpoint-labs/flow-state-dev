@@ -293,17 +293,14 @@ export interface CursorAgentOptions {
   // FIX-3453.
   /**
    * Check what the run's commands and MCP tools bring from outside
-   * (`utility.outsideTextCheck`): a flagged text reaches Cursor with a warning
-   * beside it, and the conversation gets an `outside-text` line. Cursor's own
-   * web search and web fetch start no hook and are not checked.
+   * (`utility.outsideTextCheck`): a flagged text reaches Cursor with a warning,
+   * and the conversation gets an `outside-text` line. Its own web search and
+   * web fetch are not checked, and a read-only run has nothing to check.
    *
-   * It works through a hook Cursor loads from a private home folder under
-   * `~/.flow-state`, which only Cursor's own process sees: a repository's hooks
-   * and the user's stay off. So it needs {@link env}, and is refused beside
-   * `agent.local.settingSources` with `"user"` or `"all"`, or without
-   * `agent.local.sandboxOptions: { enabled: false }`. When Cursor doesn't load
-   * the hook, the run goes on and the user is told nothing is checked. A
-   * read-only run has nothing to check and is left as it is.
+   * Needs {@link env} and `agent.local.sandboxOptions: { enabled: false }`, and
+   * is refused beside `settingSources` with `"user"` or `"all"`: Cursor loads the
+   * check's hook from a private home folder under `~/.flow-state`. When it
+   * doesn't, the run goes on and the user is told nothing is checked.
    */
   outsideText?: utility.OutsideTextCheck;
   /**

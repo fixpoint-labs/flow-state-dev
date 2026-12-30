@@ -1,20 +1,14 @@
 // FIX-3453.
 /**
- * `outsideText` on a Codex run: what its commands and MCP tools bring from
- * outside is checked, and the check's line goes back as a hook's added text,
- * which Codex puts beside the tool's output.
+ * `outsideText` on a Codex run: a hook of ours checks what its commands and
+ * MCP tools bring from outside, and Codex puts the check's line beside it.
  *
- * Codex runs a hook a run brings only when the run also carries that hook's
- * fingerprint, so each run asks Codex for ours (`hooks/list`, on its
- * app-server) and passes that one. The repository's hooks have fingerprints
- * nobody passed, and the user's keep the trust the user gave them. Never
- * Codex's switch that skips the question: it would start the repository's too.
+ * Codex starts a run's hook only when the run carries its fingerprint, so we
+ * ask for ours (`hooks/list`) and pass that one. Never the switch that skips
+ * the question: it would start the repository's hooks too.
  *
- * A run whose hook Codex won't start goes on, and both it and the user are told.
- *
- * Not seen: Codex's own web search, which runs at OpenAI; a file a command
- * saved and the run reads later; a script that reaches outside without naming
- * `gh`, `curl` or `wget`.
+ * Not seen: Codex's own web search, a file saved and read later, a script that
+ * doesn't name `gh`, `curl` or `wget`.
  */
 import { utility } from "@flow-state-dev/core";
 import type { HarnessCallbackContext } from "@flow-state-dev/core/harness";

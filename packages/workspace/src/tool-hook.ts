@@ -1,19 +1,12 @@
 // FIX-3453.
 /**
- * One small program that Codex and Cursor each start after a tool returns, and
- * the private line from it to this server. Both agents can only start a
- * program, so it hands what the tool returned to the run's own server and
- * prints the text the server answers, in the shape that agent reads.
+ * One small program that Codex and Cursor each start after a tool returns. It
+ * hands the output to the run's own server and prints what the server answers,
+ * or that the text wasn't checked when it can't reach it.
  *
- * - **Its whole code is in its command.** Codex runs it outside its sandbox and
- *   vouches for the command alone, so a file the command named could be written
- *   over by the run it watches.
- * - **It holds no key and decides nothing.** What to say is the server's. When
- *   it can't reach the server it says the text wasn't checked.
- * - **The address is the run's own**: a random path on this machine, closed
- *   with the run. The run's commands can see it, so a fooled agent can post a
- *   made-up record and raise a false flag; it can't read or clear one. Each costs a check, as
- *   running `gh` again would, so there is no count to run out of.
+ * Its whole code is in its command: a file the command named could be written
+ * over by the run it watches. The run can see the server's address, so a fooled
+ * agent can raise a false flag, but not read or clear one.
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
