@@ -52,7 +52,7 @@ const WHAT_TO_DO =
 export const OUTSIDE_TEXT_NOTICE = "outside-text";
 
 /** A text from outside, and where it came from. */
-export const outsideTextSchema = z.object({
+const outsideTextSchema = z.object({
   /** Where it was read: an address, a repository and number, a tool. */
   source: z.string(),
   /** Who wrote it, when the source says. */

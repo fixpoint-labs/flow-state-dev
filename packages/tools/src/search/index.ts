@@ -1,4 +1,4 @@
-import { handler } from "@flow-state-dev/core";
+import { handler, mapLimit } from "@flow-state-dev/core";
 import { withDeadline } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
@@ -15,6 +15,9 @@ import { withWarning } from "../outside-text";
 
 /** One search's limit when the config sets none. */
 const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** Results checked at one time. */
+const RESULTS_AT_ONCE = 8;
 
 /**
  * Creates a search tool for use in generator blocks.
@@ -70,8 +73,8 @@ export function search(config: SearchConfig = {}) {
       );
       const { outsideText } = config;
       if (outsideText === undefined) return found;
-      const results = await Promise.all(
-        found.results.map((result) => withWarning(outsideText, ctx, result.url, [result.title, result.snippet, result.content], result)),
+      const results = await mapLimit(found.results, RESULTS_AT_ONCE, (result) =>
+        withWarning(outsideText, ctx, result.url, [result.title, result.snippet, result.content], result),
       );
       return withWarning(outsideText, ctx, `${adapter.name} answer`, [found.answer], { ...found, results });
     },
