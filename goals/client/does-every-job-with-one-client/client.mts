@@ -124,7 +124,7 @@ async function phaseOne(fsd: Client): Promise<void> {
     const sent = await flow.send("reply", { text }, { sessionId: session.id });
     replies.push({ id: sent.id, status: (await sent.wait({ pollMs: 50, timeoutMs: 20_000 })).status });
   }
-  const transcript = (await fsd.resources.getResourceContent(session.id, "transcript")).content;
+  const transcript = (await fsd.resources.getResourceContent(session.id, "transcript")).content ?? "";
   const approve = await flow.send("approve", input.approve, { sessionId: session.id });
   const approveStatus = (await approve.wait({ pollMs: 50, timeoutMs: 20_000 })).status;
   const hold = await flow.send("hold", { label: input.hold }, { sessionId: session.id });
@@ -238,7 +238,7 @@ async function phaseTwo(fsd: Client, origin: string, options: Parameters<typeof 
     errors.push(`resume: ${(error as Error).message}`);
   }
 
-  out.transcript = (await fsd.resources.getResourceContent(one.sessionId, "transcript")).content;
+  out.transcript = (await fsd.resources.getResourceContent(one.sessionId, "transcript")).content ?? "";
   out.requests = (await fsd.sessions.requests(one.sessionId, { includeResultOutput: true, limit: 100 })).map((r) => ({
     id: r.id,
     actionName: r.actionName,

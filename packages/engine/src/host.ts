@@ -97,6 +97,7 @@ export {
   createInMemoryWakeStore
 } from "./stores";
 export { createInMemoryBus } from "./bus/in-memory-bus";
+export { resourceContentOf } from "./resources/resource-content";
 export { installBuiltIns } from "./resources/default-write-flow";
 export { withChangeBus } from "./bus/publish-writes";
 // FIX-2695: a host that writes a scope's state outside a run (fsdev run's --seed-session) publishes it as a run would.

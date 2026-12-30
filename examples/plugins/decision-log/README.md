@@ -27,3 +27,5 @@ Then import `examples/plugins/decision-log/decision-log-1.0.0.fsd-plugin` into T
 - **Teammates Desktop**: drag and drop `decision-log-1.0.0.fsd-plugin` onto the window (or **File → Install Plugin…**).
 - **Web UI**: open **Settings → Plugins**, upload `decision-log-1.0.0.fsd-plugin`, approve the file tree, and restart.
 - **CLI**: `teammates add examples/plugins/decision-log/decision-log-1.0.0.fsd-plugin` (pass `--scope user` to install for all folders).
+
+Its tab in the right panel names an icon, which an older Teammates refuses: it won't start with this plugin installed. Update Teammates first.

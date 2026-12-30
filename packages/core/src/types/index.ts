@@ -225,6 +225,7 @@ export type {
   GeneratorModelUsage,
   GeneratorSearchConfig,
   GeneratorStepResult,
+  ModelAccount,
   ModelIdentity,
   ModelResolver,
   PrepareStepFn,
@@ -245,6 +246,7 @@ export type {
   EvaluatorOutput,
   EvaluatorQuestion,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreAnswer,
   ScoreQuestion
 } from "./evaluation";
@@ -265,6 +267,7 @@ export type {
   ResourceScope,
   AnyResourceRef,
   ResourceRef,
+  ResourceFile,
   ResourceRefOptions,
   ResourceRegistry,
   NamedSessionRegistry,
