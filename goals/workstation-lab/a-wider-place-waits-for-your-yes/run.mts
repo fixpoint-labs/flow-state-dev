@@ -15,8 +15,8 @@ import { randomInt } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@flow-state-dev/client";
-import { taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
+import { createClient, type ViewValueOf } from "@flow-state-dev/client";
+import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, intentFreeEnv, loadFixture, startHost } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
@@ -32,7 +32,7 @@ const THEIRS = 12;
 /** How long a task that waits is watched for a run it must not start. */
 const QUIET_MS = 5_000;
 
-type Row = InboxTaskInput & { title?: string };
+type Row = ViewValueOf<ReturnType<typeof taskListViewRef>>[number];
 type Place = Record<string, unknown> | undefined;
 
 const approvalOf = (row: Row | undefined) => (row?.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "approval");
@@ -71,7 +71,7 @@ async function workstation(root: string, landOn: "pull-request" | "local-branch"
   const fsd = createClient({ userId: USER, baseUrl: host.origin });
   const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer });
   const flow = session.flowId ?? session.flowKind;
-  const rows = async () => (await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value as Row[];
+  const rows = async () => (await fsd.view(taskListViewRef(flow, BOARD), {}, { sessionId: session.id })).value;
   const titled = async (title: string) => (await rows()).find((row) => row.title === title);
   const send = async (action: string, input: unknown) => {
     const sent = await fsd.flow(flow).send(action, input as never, { sessionId: session.id });
