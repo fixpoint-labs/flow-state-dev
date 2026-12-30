@@ -58,7 +58,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 | Cancelled | A person in the org. An orchestrator can withdraw an item it proposed, until someone starts it |
 | Title, links, custom fields | Anyone in the org. An orchestrator only within its limit ([Decision 3](#d3)) |
 | Written criteria | A person, or the holder with a reason that passes a check ([Decision 9](#d9)) |
-| Goal | A person. An orchestrator can only suggest a change ([Decision 9](#d9)) |
+| Goal | A person, who writes it or confirms the exact new text. The chief of staff and an orchestrator can only propose a change ([Decision 9](#d9)) |
 
 **Jake:** an item also needs a status for the time before the work, such as proposed or planned, and one between those two. “Accepted” stays with the acceptance criteria. Milestones are for while it’s in progress. **Decided:** the one in between is “defined”, which makes six statuses, the same for every type.
 
@@ -111,7 +111,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 **Decided:** rework the workstream flow, which already runs an act and a judge per milestone. These parts are new:
 
 * **Planning** is an optional block per milestone that files or updates tasks. Pull Request has none.
-* **Your words** arrive as a steer on the orchestrator’s task. A model reads them and uses the tools: it can change the plan, file a task, or answer from the item. There’s no list of things you’re allowed to ask. For Pull Request, that’s still the only model call the orchestrator makes, and only when you write.
+* **Your words** arrive as a steer on the orchestrator’s task. A model reads them and uses the tools: it can change the plan, file a task, or answer from the item. There’s no list of things you’re allowed to ask. For Pull Request, that’s still the only model call the orchestrator makes, and only when you write. A change to the work itself goes to whoever gave out the coding task ([Decision 7](#d7)).
 * **Base tools** come with every orchestrator: the item tools below, file and steer tasks, move to a milestone, and ask you.
 * **Special tools** come from the type, for what the base tools don’t cover. A case with a fixed result, like “review again” on a pull request, is a block offered as one of them. The orchestrator chooses it when your words fit. A type can put a cheaper evaluator in front later, if the model calls add up.
 * **An extra review you ask for** doesn’t count toward the milestone’s rounds ([Decision 10](#d10)).
@@ -253,12 +253,12 @@ The orchestrator then runs for the person whose task or session it was. Anything
 
 An event only says “look again”, and the checks read GitHub each time. So a missed or repeated event can’t record a wrong status. When another person takes over, the follow is made again for them, and their orchestrator reads GitHub first.
 
-**Decided, when you ask for a change while the pull request is open:** you ask whoever gave out the task, which in Teammates is usually the chief of staff. The orchestrator isn’t in between.
+**Decided, when you ask for a change while the pull request is open:** you ask whoever gave out the coding task, which in Teammates is usually the chief of staff. The orchestrator isn’t in between.
 
-1. The chief of staff messages the coding task. A task that waits on its pull request can already take one.
-2. It also puts your request on the item, in your words. If the change alters what the pull request is for, it updates the goal too ([Decision 9](#d9)).
+1. The chief of staff messages the coding task with `updateTask`, as it does today. A task that waits on its pull request can already take a message that way.
+2. It also puts your request on the item, in your words. If the change alters what the pull request is for, it proposes the new goal and asks you to confirm it ([Decision 9](#d9)). The change itself doesn’t wait for your answer.
 3. The coding task makes the change and pushes it.
-4. The push reaches the item like any other event, and the orchestrator has the new commit reviewed against the goal as it now stands. Your request starts the count of rounds again. Otherwise a pull request that had used up its rounds could take your change in without a review.
+4. The push reaches the item like any other event, and the orchestrator has the new commit reviewed against the goal as it now stands. Your request starts the count of rounds again, and only a turn that your own message started can do that. Otherwise a pull request that had used up its rounds could take your change in without a review.
 
 You talk to the orchestrator about the pull request itself, such as asking for another review. In phase 1 there’s no goal and no orchestrator, so only the message, the change and the push happen, and the item shows the new commit’s checks.
 
@@ -316,8 +316,9 @@ Left out for now: scores, progress that adds up toward a goal, and comparing ite
 Comparing with the last version a person wrote means several small changes can’t slowly add up to an easier job. If nobody wrote one, the orchestrator’s first version is used.
 
 * **What AI can’t change:** a check made of code, like merged on GitHub.
-* **Goals:** only a person changes one. An orchestrator can suggest it with a reason, and the work goes on while you decide. **Decided:** the chief of staff can write the change for you when you ask for it. It has to name the message of yours that it comes from, and our code refuses it without one. If the pull request was using its issue’s goal, it gets a version of its own, and the issue’s goal stays as it is. A changed goal runs the check in [Decision 8](#d8) again, and the orchestrator reviews its criteria against it.
-* **History:** the item keeps each version, who wrote it, when and why.
+* **Goals:** only a person changes one. An orchestrator can suggest it with a reason, and the work goes on while you decide. **Jake:** when you ask for a change that alters the goal, the chief of staff writes the new goal, and it waits until you confirm it, each time. **Decided:** if the pull request was using its issue’s goal, it gets a version of its own, and the issue’s goal stays as it is. A changed goal runs the check in [Decision 8](#d8) again, and the orchestrator reviews its criteria against it.
+* **Confirming a goal (decided):** you see the goal as it stands and the new one, and your yes covers exactly that text. The new text waits with the question, not on the item. Until then the old goal counts, and the work and its reviews go on with it. A no leaves it as it is. Our code makes the change, only after your own yes, and refuses it if the goal changed in the meantime. No worker, orchestrator or GitHub event can give that yes, and an orchestrator’s suggestion needs it too. A goal you write yourself needs no second yes. There’s one known gap: a coding run on your machine can call the app as you, so it could press that yes or write the goal. That’s true of every approval in the app. **Jake:** on December 3 he took out the credential that closed it, and left it to [FIX-3096](https://linear.app/fixpoint-labs/issue/FIX-3096/a-coding-runs-sandbox-cant-reach-its-host-apps-own-port). Once you confirm, the count of rounds starts again, and the latest commit is reviewed against the new goal.
+* **History:** the item keeps each version, who wrote it, who confirmed it, when and why.
 
 **What would change my mind:** the check passing changes that you then undo. The type should then wait for you more often.
 

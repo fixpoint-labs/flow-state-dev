@@ -1,9 +1,10 @@
 /**
  * The page's address: what is open, so a reload, a link or Back reopens it.
- * `?worker=<id>` for the teammate whose conversation is open, and, while a
- * task's popup is open, `&session=<id>&task=<id>`: the conversation the task
- * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
- * apps) and the task. A message's popup is not in the address.
+ * `?worker=<id>` for the teammate that is open, on its main session unless
+ * `&session=<id>` names another of its sessions (devtool's
+ * `SESSION_ADDRESS_PARAM`, so links agree across apps). While a task's popup is
+ * open, `&task=<id>` names the task and `session` the one that filed it. A
+ * message's popup is not in the address.
  * `?screen=` names a screen open in the conversation's place: `settings` or `plugins`; with
  * `settings`, `&section=` names the section open on it (`team` when it names none).
  * `?page=<key>`, with `&item=<id>` when it was opened on one thing, names a plugin's page open there.
@@ -41,13 +42,13 @@ const ITEM = "item";
 
 const param = (search: URLSearchParams, name: string) => search.get(name)?.trim() || undefined;
 
-/** The address the page is on now. A task without its session names nothing, and an item without its page or tab. */
+/** The address the page is on now. A task without its session names nothing, nor does an item without its page or tab. */
 export function readAddress(): Address {
   const search = new URLSearchParams(window.location.search);
   const session = param(search, SESSION_ADDRESS_PARAM);
   const task = param(search, TASK);
   const screen = param(search, SCREEN);
-  const named: Address = session === undefined || task === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, task };
+  const named: Address = session === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, ...(task === undefined ? {} : { task }) };
   const page = param(search, PAGE);
   // A screen and a page take the same place: a screen wins an address that names both.
   if (screen !== undefined) return { ...named, screen };

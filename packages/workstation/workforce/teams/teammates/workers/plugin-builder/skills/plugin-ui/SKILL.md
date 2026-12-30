@@ -12,6 +12,8 @@ names it as a slot's `entry` (plugin-kit); Workstation builds it and draws it in
 
 Only these, which the page supplies, and the plugin's own `ui/` files (including a `.css` file):
 
+- `@flow-state-dev/workstation/plugin-ui`: the parts every plugin's screen draws with, its reads and
+  actions, and the types of what a slot hands it. Use these before writing your own (below)
 - `react`, `react-dom`
 - `@flow-state-dev/react` (`useView`, `useAction`, `useClient`), `@flow-state-dev/client` (`viewRef`)
 - `@flow-state-dev/workforce/browser` (`createWorkforceClient`, `rosterView`, `inboxViewRef`)
@@ -29,13 +31,17 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | `contentTabs` | `{ workerId, sessionId, item?, Conversation }` and the links below: the teammate, its conversation, and the record it was opened on. Change `item` with `openTeammate(workerId, { tab: "<your key>", item })`. `<Conversation />` is the whole conversation with its composer: to keep it beside your screen, draw it once in a box with a height and at least 360px of width |
 | `sidebars`, `sections` | `{ page?, openPage, openTeammate }`: `page` is `{ key, item? }`, the page open now, for marking its row with `aria-current="page"` |
 | `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
+| `resultSections` | `{ sessionId, taskId }` and the links below: the task whose result it is under, and the conversation that filed it. Workstation draws its title and border |
 | `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sectionItems` | none |
 | `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }` and the links below: the data item the tool wrote; what it carries is `item.value`. Keep the card short, and give it a button that opens the rest in a page or a sheet |
 
-Write the props you use as a local type: the component can't import Workstation's own.
+Import their types from `@flow-state-dev/workstation/plugin-ui`: `WorkstationPageProps`,
+`WorkstationSheetProps`, `WorkstationPanelTabProps`, `WorkstationContentTabProps`,
+`WorkstationSidebarProps`, `WorkstationReplyButtonProps`, `WorkstationWorkerSettingsProps`,
+`WorkstationCardProps`, and `WorkstationLinks` for the links alone.
 
 ### Links
 
@@ -62,54 +68,48 @@ Put every hook in `ui/api.ts`, and keep components free of flow names:
 
 ```ts
 import { useCallback } from "react";
-import { viewRef } from "@flow-state-dev/client";
-import { useAction, useView } from "@flow-state-dev/react";
+import { useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 
-const LIST = viewRef("notes", "list");
-
-export function useNotes() {
-  const result = useView(LIST, {} as never, { pollIntervalMs: 2_000 });
-  return { ...result, value: result.value as NotesView | undefined };
-}
+export const useNotes = () => useLive<NotesView>("notes", "list");
 
 export function useAddNote(onDone?: () => void) {
-  const add = useAction({ flowKind: "notes", action: "add", result: true });
+  const run = useRun("notes");
   return useCallback(async (text: string) => {
-    const res = await add.execute({ text }, `notes-${crypto.randomUUID()}`);
-    if (res.status !== "completed") throw new Error(res.error?.message ?? "Could not add the note.");
+    const note = await run("add", { text });
     onDone?.();
-    return res.output;
-  }, [add, onDone]);
+    return note;
+  }, [run, onDone]);
 }
 ```
+
+- `useLive(flow, view, input?, { enabled, every }?)` reads a view and keeps it current, so a change a
+  teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
+  `failed` says why the last read failed, in words, while `value` keeps the last answer.
+- `useRun(flow)` gives `run(action, input)`, which resolves with the action's answer and rejects with
+  its reason: show it with `<Problem>{errorText(error)}</Problem>`. After it, call the view's
+  `refresh`, so the change shows at once.
+- `newId("note")` makes an id. `crypto.randomUUID` is missing when Workstation is opened from another
+  machine over plain HTTP.
 
 The team, its tasks and its conversations are Workforce's, and its own client reads them. Never type
 out a `workforce-roster` view or work out a conversation's id. These go in `ui/api.ts` too:
 
 ```ts
-import { useMemo } from "react";
 import { useClient, useView } from "@flow-state-dev/react";
-import { createWorkforceClient, inboxViewRef, rosterView } from "@flow-state-dev/workforce/browser";
+import { inboxViewRef } from "@flow-state-dev/workforce/browser";
+import { messageTeammate } from "@flow-state-dev/workstation/plugin-ui";
 
-export const useTeam = () => useView(rosterView).value ?? [];
 export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
 
 export function useAskTeammate() {
   const client = useClient();
-  const workforce = useMemo(() => createWorkforceClient(client), [client]);
-  return async (worker: string, message: string) => {
-    const session = await workforce.ensureWorkerSession({ worker });
-    return workforce.send(session.id, message);
-  };
+  return (worker: string, message: string) => messageTeammate(client, worker, message);
 }
 ```
 
-`ensureWorkerSession({ worker })` is the conversation Workstation opens for that teammate. What `send`
-puts there reads as the user's own words: send only what they typed, or showed they agree to.
-
-- `pollIntervalMs` keeps the view current when a teammate's tool changes the data mid-turn.
-- After an action, call the view's `refresh` (`onDone`), so the change shows at once.
-- `value` is `undefined` until the first read: draw nothing, or a quiet line, not an error.
+`useTeam()` is everyone on the team. `messageTeammate` writes in the conversation Workstation opens for
+that teammate, or in the `{ sessionId }` you name. What it puts there reads as the user's own words:
+send only what they typed, or showed they agree to. For more, `createWorkforceClient(client)`.
 
 ## Lists in a panel tab
 
@@ -127,6 +127,33 @@ click closes it. The sheet gets `{ item: note.id }` and reads that one note from
 
 ## Looks
 
+Draw a page, a sheet or a tab inside `Screen`, with the parts all plugins share:
+
+```tsx
+import { Button, Icon, Loading, Problem, Screen, Welcome, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import "./notes.css";
+
+export default function NotesPage({ item, openPage }: WorkstationPageProps) {
+  const { value, failed, refresh } = useNotes();
+  return (
+    <Screen accent="teal" className="notes-page">
+      {failed && <Problem onRetry={refresh}>{failed}</Problem>}
+      {value === undefined ? <Loading /> : <List notes={value.notes} open={item} onOpen={(id) => openPage("notes", id)} />}
+    </Screen>
+  );
+}
+```
+
+- `Screen` sets the text, the spacing (`var(--s1)` to `var(--s6)`) and the plugin's color
+  (`var(--accent)`, `var(--accent-soft)`) for all inside it. `accent` is one of the team's colors.
+- `Button` takes `look`: `primary` (once per screen), `quiet` or `danger`. `Welcome` is the empty first
+  screen, `Problem` a failure with a way on, `SampleNote` marks sample data, `Icon` draws the plugin's
+  own SVG text, `FullWindow` is a dialog over the whole window, and `Announce` tells a screen reader
+  what changed by itself.
+- A text box, a text area and a select take `className="wsp-field"`; words only a screen reader should
+  get take `wsp-hidden`.
+- Their classes start with `wsp-` and are the page's. To change one on your screen, write it under your
+  own class (`.notes-page .wsp-btn`), never bare: bare would restyle every other plugin.
 - Import the plugin's own CSS (`import "./notes.css"`), and prefix every class with the plugin's
   name (`.notes-card`), so nothing clashes with the page.
 - Colour from Workstation's variables, so light and dark both work: `--ink` (text), `--ink2`–`--ink4`

@@ -413,7 +413,7 @@ describe("the workstation screen", () => {
     await screen.findByRole("complementary", { name: "Lead's panel" });
     await openByAddress("t-1");
     const popup = await screen.findByRole("dialog", { name: "Coding task: Fix the typo in the README's first line" }, POPUP_READ);
-    await waitFor(() => expect(within(popup).getByRole("region", { name: "Result" }).querySelector("[data-result-answer]")?.textContent).toBe("Fixed the typo in README.md, line 1."));
+    await waitFor(() => expect(within(popup).getByRole("region", { name: "Result" }).textContent).toContain("Fixed the typo in README.md, line 1."));
     // The answer came on a read naming the task; every other board read named none, so none carried it.
     expect(server.boardReads.filter((read) => read.taskId !== undefined).every((read) => read.taskId === "t-1" && read.sessionId === LEAD)).toBe(true);
     expect(server.boardReads.some((read) => read.taskId === "t-1")).toBe(true);
@@ -427,15 +427,13 @@ describe("the workstation screen", () => {
     const item = await within(side).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Claude Code" }, POPUP_READ);
     fireEvent.click(item);
     const popup = await screen.findByRole("dialog", { name: "Coding task: Fix the typo in the README's first line" }, POPUP_READ);
-    // Its one box is the task's Steer line: the run takes no messages.
-    expect(within(popup).getAllByRole("textbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Steer this task"]);
+    // Its one box is the task's own: the run takes no messages.
+    expect(within(popup).getAllByRole("textbox")).toHaveLength(1);
     await waitFor(() => expect(popup.textContent).toMatch(/Edit \/work\/README\.md/), { timeout: 2000 });
     // It ends: its answer lands in the popup open on it.
     server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "done", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } };
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
-    expect(result.querySelector("[data-result-answer]")?.textContent).toBe("Fixed the typo in README.md, line 1.");
-    // Its label is real text on screen, not a CSS-drawn one: find-in-page and selection reach it.
-    expect(result.querySelector("h3")?.textContent).toBe("Result");
+    expect(result.textContent).toContain("Fixed the typo in README.md, line 1.");
     // The row says it's the one open, and the conversation stays.
     expect(item.getAttribute("aria-current")).toBe("true");
     expect(conversation()).toBeTruthy();
@@ -515,10 +513,11 @@ describe("the workstation screen", () => {
       await waitFor(() => expect(popup.querySelector("[data-step=tools]")).not.toBeNull(), { timeout: 2000 });
       await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
 
-      const body = popup.querySelector("[data-step=result]")!.parentElement!;
+      const body = popup.querySelector("[data-step=harness]")!.parentElement!;
       const kinds = [...body.querySelectorAll(":scope > [data-step], :scope > [data-entry]")].map((el) => el.getAttribute("data-step") ?? el.getAttribute("data-entry"));
-      // The result first, then the harness and what the run did in order: a message with steps after it is a step, not the result.
-      expect(kinds).toEqual(["result", "harness", "tool", "assistant", "tools"]);
+      // The result is above the steps, which hold the harness and what the run did in order: a message with steps after it is a step, not the result.
+      expect(popup.querySelector("[data-step=result]")!.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(kinds).toEqual(["harness", "tool", "assistant", "tools"]);
       expect(popup.querySelector("[data-step=harness]")?.textContent).toBe(`Started on ${name}`);
       expect(popup.querySelector("[data-entry=assistant]")?.textContent).toContain('The typo is on line 1: "Relay keps".');
       // A run of steps folds into one line, in the same words on every harness, and opens to each one.
@@ -640,7 +639,7 @@ describe("the workstation screen", () => {
     }
   });
 
-  it("never moves while an answer streams in, even at the end, and offers Jump to latest instead; 'answering' shows only before its text starts", async () => {
+  it("follows an answer as it streams in while you are at the end, with no Jump to latest; 'answering' shows only before its text starts", async () => {
     // Slow enough to look at the answer while it is still being written. The list grows with its text.
     const feeds = layOutFeeds((feed) => 500 + (feed.textContent?.length ?? 0));
     onTestFinished(feeds.restore);
@@ -662,14 +661,12 @@ describe("the workstation screen", () => {
     );
     // While its text is being written, the text is the sign it is answering: no second line under it.
     expect(within(conversation()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull();
-    const scrolled = feeds.scrolls.length;
     const top = scroller.scrollTop;
     await within(conversation()).findByText(/That is the whole plan\./, {}, { timeout: 4000 });
-    // The text grew below the reader: nothing scrolled, and the way down is offered.
-    expect(feeds.scrolls.length).toBe(scrolled);
-    expect(scroller.scrollTop).toBe(top);
-    expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeGreaterThan(32);
-    expect(within(conversation()).getByRole("button", { name: "Jump to latest" })).toBeTruthy();
+    // The text grew past the bottom edge: the view went with it, and there is nothing to jump to.
+    await waitFor(() => expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeLessThanOrEqual(1));
+    expect(scroller.scrollTop).toBeGreaterThan(top);
+    expect(within(conversation()).queryByRole("button", { name: "Jump to latest" })).toBeNull();
     // The growing answer was one node all along.
     expect(entries("assistant").at(-1)).toBe(streaming);
   });

@@ -1,7 +1,7 @@
 /**
  * Workstation's main sessions: the rule every teammate's prompt carries ({@link mainSessionMixin}), and the
  * session resolver (workforce's `messages.resolveSession`): `main:<worker id>` names that
- * worker's main session, its one conversation with the user, the one the page opens for it
+ * worker's main session, the one it always has with the user beside any the user starts, which the page opens for it
  * (`ensureWorkerSession({ worker })`, at the derived address for the turn's own user and organization
  * and the worker's flow). Anything else, and `main:<id>` for a worker not on the roster, is returned as
  * given, so workforce's check refuses a name that isn't a session.
@@ -41,8 +41,8 @@ export const mainSessionMixin = defineMixin({
     default: ["context"],
     context: {
       context:
-        "Each teammate has one **main session**, its conversation with the user. When the user should be part " +
-        "of something you tell a teammate (plan it with the user, anything it must take up with them), tell " +
+        "Each teammate has one **main session** with the user, beside any other sessions the user starts with it. " +
+        "When the user should be part of something you tell a teammate (plan it with the user, anything it must take up with them), tell " +
         '`{ session: "main:<id>" }`: `main:` followed by the teammate\'s id. A tell by id goes on the board you ' +
         "share with that teammate, which the user doesn't read: keep that for news between the two of you.",
     },

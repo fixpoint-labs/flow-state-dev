@@ -20,9 +20,8 @@
  *   focus). `--done`: passed or done. `--red`: failed, always with a word.
  * - `--hl`: the highlighter. It means the user needs to act, and only that:
  *   a small pill or the bot's "needs you" state, never a panel.
- * - `--mine`: your own message's bubble, a slate pop in each theme, with
- *   `--on-mine` its words. A surface, never a link or a state: darker and
- *   greyer than `--blue`.
+ * - `--mine`: your own message's bubble, one quiet step off the page in each
+ *   theme, with `--on-mine` its words. A surface, never a link or a state.
  *
  * The registry's `warning` has no colour of its own in this look: a problem
  * short of failing (a run gone quiet, a harness that can't run) reads in
@@ -64,9 +63,8 @@
   --hl: #e8f551;
   --hlbg: #e8f55138;
   --onhl: #1b1a15;
-  --mine: #263c4b;
-  --mine-line: var(--mine);
-  --on-mine: var(--bg);
+  --mine: #ebe6d9;
+  --on-mine: var(--ink);
   --shadow-card: 0 1px 2px rgba(27, 26, 21, 0.05), 0 4px 14px rgba(27, 26, 21, 0.05);
 
   --team-coral-tile: #f0bcb2;
@@ -112,8 +110,7 @@
   --hl: #e8f551;
   --hlbg: #e8f55114;
   --onhl: #1b1a15;
-  --mine: #263c4b;
-  --mine-line: #3a5568;
+  --mine: #201e19;
   --on-mine: var(--ink);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.4);
 
@@ -196,5 +193,5 @@
   --radius-lg: 8px;
   --radius-xl: 14px;
 
-  --thread-width: 47.5rem;
+  --thread-width: 46rem;
 }
