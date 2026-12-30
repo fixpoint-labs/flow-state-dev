@@ -19,11 +19,14 @@
  *    before it is checked out, or a staged tree copied; then `.git` and
  *    `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `package.json` reads and its host
- *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
+ *    range holds, and a `kit/` carries its built `kit/bundle.mjs`. A `package.json` whose
+ *    `flowState.workingRoot` names paths is added to the folder scope only, each path on the
+ *    gate's allow-list, and the named files of the working root are read and hashed with the
+ *    tree (`readPluginTree`, the gate's own read).
  * 5. **Resolve** the plugins it needs that this app lacks (`dependencies`, through `dependency-fetchers`): each fetched once,
  *    an npm package from the registry through the public-URL guard, a Git one cloned at its ref
  *    from a public host with none of the host's credentials, and each inspected as in step 4.
- * 6. **Show** the tree and its hash (and the hash it replaces), with every tree it pulls in, each
+ * 6. **Show** the tree, the working-root files it reads, and its hash (and the hash it replaces), with every tree it pulls in, each
  *    with its hash, to one `allow`.
  * 7. **On allow**, stage exactly the listed files of each tree, swap them in for
  *    `<scope>/plugins/<name>/` and record every hash in one write, with where each tree came from
@@ -76,7 +79,9 @@ export interface PluginShown {
   readonly version: string;
   /** Every file in the tree, as the walk lists it. */
   readonly files: readonly string[];
-  /** The tree's hash: what is enabled. */
+  /** The working-root files its `package.json` → `flowState.workingRoot` names, by path from the working root: read and hashed with the tree, never copied. */
+  readonly workingRootFiles: readonly string[];
+  /** The hash of the tree and the working-root files: what is enabled. */
   readonly hash: string;
   /** Where it would land. */
   readonly path: string;
@@ -173,7 +178,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     } else {
       recorded = await fetchPluginTree(from, work, tree);
     }
-    const { files, hash, manifest } = await inspectPluginTree(tree, label);
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(tree, label, { workingRoot: scope === "folder" ? options.workingRoot : undefined });
     if (from === undefined && hash !== (source as StagedPlugin).hash) {
       throw new Error(`The staged tree changed since its preview: it hashes to ${hash} now, not ${(source as StagedPlugin).hash}. Preview it again.`);
     }
@@ -189,6 +194,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
       name: manifest.name,
       version: manifest.version,
       files,
+      workingRootFiles,
       hash,
       path,
       ...(enabled ? { replaces: enabled.hash } : {}),

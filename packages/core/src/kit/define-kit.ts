@@ -82,6 +82,12 @@ export interface SlotFile {
   readonly scope: "user" | "folder";
   /** The plugin it came from, by name; `undefined` for a file in the scope's own folder. */
   readonly plugin?: string;
+  /**
+   * For a file the plugin's `workingRoot` names: its path from the working root it was read
+   * from (`".agents/skills/review/SKILL.md"`), hashed under the plugin's enable. `undefined`
+   * for every other file.
+   */
+  readonly workingRoot?: string;
   /** Its text, as UTF-8. */
   readonly text: string;
   /**
