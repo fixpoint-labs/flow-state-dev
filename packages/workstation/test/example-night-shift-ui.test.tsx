@@ -383,7 +383,7 @@ describe("night-shift screens", () => {
     expect(await tasksOf(app)).toHaveLength(2);
   }, 60_000);
 
-  it("starts the jobs by itself once Teammates is back from an outage during the hand-out", async () => {
+  it("starts the jobs by itself once Workstation is back from an outage during the hand-out", async () => {
     const { app, show } = await open();
     let away = false;
     show({ ...app, fetcher: (input, init) => (away ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)) });
@@ -403,7 +403,7 @@ describe("night-shift screens", () => {
     await waitFor(() => expect(away).toBe(true), SOON);
     app.fetcher = fetcher;
     late = 61_000;
-    await screen.findAllByText(/Teammates isn't answering/, undefined, SOON);
+    await screen.findAllByText(/Workstation isn't answering/, undefined, SOON);
     // Long enough for a try that fails.
     await new Promise((done) => setTimeout(done, 11_000));
     expect(screen.queryByText(/You can close this page/)).toBeNull();
@@ -470,11 +470,11 @@ describe("night-shift screens", () => {
     expect((await tasksOf(app)).filter((task) => task.goal === JOBS.blocked)).toHaveLength(2);
   }, 60_000);
 
-  it("says it can't reach Teammates, and comes back by itself", async () => {
+  it("says it can't reach Workstation, and comes back by itself", async () => {
     const { app, show } = await open();
     let down = true;
     show({ ...app, fetcher: (input, init) => (down ? Promise.reject(new Error("Failed to fetch")) : app.fetcher(input, init)) });
-    await headline("Can't reach Teammates");
+    await headline("Can't reach Workstation");
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     down = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

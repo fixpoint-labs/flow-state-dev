@@ -79,7 +79,7 @@ async function onBoard(client: Client, action: string, input: Record<string, unk
   const sessionId = at ?? jobs;
   const sent = await client.flow(flow).send(action, input, { sessionId });
   const done = await client.flow(flow).request(sent.id).result({ pollMs: 100 });
-  if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates couldn't do that.");
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "Workstation couldn't do that.");
   const output = (done.output ?? {}) as Record<string, unknown>;
   if (output.ok === false) throw new Error(String(output.error).replace(/^[a-z_]+: /, "").replace(/ ?Nothing was (filed|written)\./, ""));
   return output;
@@ -91,7 +91,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tasksNow = async (client: Client): Promise<readonly BoardTask[]> => ((await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox).tasks;
 
 /**
- * Hand-overs go one by one across this browser's windows, so each sees the tasks the one before it filed. Needs what a teammate's conversation needs already: HTTPS, or the computer Teammates runs on.
+ * Hand-overs go one by one across this browser's windows, so each sees the tasks the one before it filed. Needs what a teammate's conversation needs already: HTTPS, or the computer Workstation runs on.
  */
 const inTurn = async <T,>(work: () => Promise<T>): Promise<T> => navigator.locks.request("night-shift", work);
 
@@ -222,7 +222,7 @@ export function useJobs(): Held {
       try {
         taskId = await inTurn(() => handOver(client, job, words));
       } catch (error) {
-        // Nobody refused it: Teammates was away. It is tried again once that is back.
+        // Nobody refused it: Workstation was away. It is tried again once that is back.
         if (isAway(error)) throw error;
         await edit({ do: "refused", id: job.id, why: capital(errorText(error)) });
         // Its row says why a job never started. One that has a past keeps that on its row, so this goes above it.
@@ -273,7 +273,7 @@ export function useJobs(): Held {
       during(job.id, async () => {
         const known = await stopJob(client, job);
         refresh();
-        // Its task is gone from Teammates, or the teammate that held it is, so there is nothing left to stop or to hear from.
+        // Its task is gone from Workstation, or the teammate that held it is, so there is nothing left to stop or to hear from.
         return known || (await edit({ do: "drop", id: job.id })) !== undefined;
       }),
     start: async () => {

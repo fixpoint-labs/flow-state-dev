@@ -49,7 +49,7 @@ export const NO_JOBS: JobList = { startedAt: null, jobs: [], version: 0 };
 export const MOST_JOBS = 8;
 /** Most characters kept: a job's `text`, the one `line` on its row, the checker's `quote`, all a teammate `said` at the end, and why a hand-over was `refused`. The first three are refused when longer, the others cut. */
 export const LONGEST = { text: 600, line: 140, quote: 300, said: 60_000, refused: 400 } as const;
-/** How much of an answer the checker is given to read: the most Teammates hands a teammate of a task's result. */
+/** How much of an answer the checker is given to read: the most Workstation hands a teammate of a task's result. */
 const CHECKER_READS = 20_000;
 /** How long the checker gets to read an answer before the list says nobody has checked it. */
 export const CHECK_MS = 3 * 60_000;
@@ -285,7 +285,7 @@ export function see(list: JobList, job: Job, live: Live | undefined, now: number
   if (list.startedAt === null) return seen("ready", "");
   if (isHanded(job, now)) return seen("queued", `Handing it to ${job.toName}`);
   if (job.taskId === null) return seen("unsent", job.refused ?? "Not started yet");
-  // Tried again from the task list in Teammates: how it ended before no longer counts.
+  // Tried again from the task list in Workstation: how it ended before no longer counts.
   const again = live !== undefined && ["queued", "running", "waiting"].includes(live.status);
   const { ending } = job;
   if (ending === null || again) {

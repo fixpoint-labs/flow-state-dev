@@ -132,7 +132,7 @@ function Export({ seen }: { seen: readonly Seen[] }) {
 
 /** Keeps a number with its word when a headline wraps. */
 const together = (text: string) => text.replace(/(\d) /g, "$1\u00a0");
-const STAY_ON = "They run on this computer, so it has to stay on and awake with Teammates running. You can close this page.";
+const STAY_ON = "They run on this computer, so it has to stay on and awake with Workstation running. You can close this page.";
 /** The headline, and the one thing to know now. */
 function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] {
   const many = seen.length;
@@ -146,7 +146,7 @@ function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] 
   return [tally(seen), "Send back anything that isn't what you asked for."];
 }
 
-/** Teammates leaves the keyboard on the rail when a page opens. Bring it in, to the box for a job or to the list; keep it there; give it back at the end. */
+/** Workstation leaves the keyboard on the rail when a page opens. Bring it in, to the box for a job or to the list; keep it there; give it back at the end. */
 function useKeyboardIn(root: RefObject<HTMLDivElement | null>, headline: RefObject<HTMLElement | null>, ready: boolean) {
   useEffect(() => {
     if (!ready || root.current === null || root.current.contains(document.activeElement)) return;
@@ -216,7 +216,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     return () => window.removeEventListener("beforeunload", hold);
   }, [handing]);
 
-  /** When this window last tried to pick up a job. While Teammates is away a try fails, so it is made again later. */
+  /** When this window last tried to pick up a job. While Workstation is away a try fails, so it is made again later. */
   const picked = useRef(new Map<string, number>());
   useEffect(() => {
     const left = seen.find(({ job, is }) => is === "unsent" && job.refused === null && Date.now() - (picked.current.get(job.id) ?? 0) > 15_000);
@@ -244,8 +244,8 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     ) : (
       <div className="ns-root" role="alert">
         <header className="ns-head">
-          <h2 className="ns-headline">Can't reach Teammates</h2>
-          <p>Your jobs are kept. Check that Teammates is running, then try again.</p>
+          <h2 className="ns-headline">Can't reach Workstation</h2>
+          <p>Your jobs are kept. Check that Workstation is running, then try again.</p>
         </header>
         <span>
           <Button look="primary" onClick={held.refresh}>
@@ -286,7 +286,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
       onFocus={onFocus}
     >
       <div className="ns-main">
-        {held.failed === undefined ? null : <Problem onRetry={held.refresh}>Teammates isn't answering, so this may be out of date.</Problem>}
+        {held.failed === undefined ? null : <Problem onRetry={held.refresh}>Workstation isn't answering, so this may be out of date.</Problem>}
         {held.problem === undefined ? null : <Problem onClose={held.dismiss}>{held.problem}</Problem>}
         <Announce>{started ? title : ""}</Announce>
         <header className="ns-head">

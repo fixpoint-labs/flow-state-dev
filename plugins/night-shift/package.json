@@ -1,6 +1,6 @@
 {
   "name": "night-shift",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "A job list for your teammates. Hand over several jobs at once and come back to checked results: done, blocked, or needs you.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

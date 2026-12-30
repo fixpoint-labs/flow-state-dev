@@ -6,7 +6,7 @@ import { createFlow } from "./flow";
 import { hearEnding } from "./heard";
 import { mixin } from "./mixin";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sectionItems: "teammates.sectionItems" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sectionItems: "workstation.sectionItems" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
@@ -14,13 +14,13 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 
 export default defineKit({
   name: "night-shift",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.taskSettled]: [hearEnding],
-    [TEAMMATES.slots.pages]: { "night-shift": { title: "Job List", icon: "clock", waiting: "night-shift/waiting", entry: ui("list-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "night-shift": { title: "Job List", icon: "clock", waiting: "night-shift/waiting", entry: ui("list-page.tsx") } },
     // The page's count is kept on the server, which doesn't hear a question a teammate puts midway. This line is drawn only while one waits.
-    [TEAMMATES.slots.sectionItems]: { "workers/night-shift": { entry: ui("waits.tsx") } },
+    [WORKSTATION.slots.sectionItems]: { "workers/night-shift": { entry: ui("waits.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

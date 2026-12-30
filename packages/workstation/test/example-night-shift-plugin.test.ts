@@ -1,4 +1,4 @@
-/** The `night-shift` plugin in the real Teammates host: what is packed, what its record takes, and who may write it. Its screens: `example-night-shift-ui.test.tsx`. */
+/** The `night-shift` plugin in the real Workstation host: what is packed, what its record takes, and who may write it. Its screens: `example-night-shift-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -90,7 +90,7 @@ describe("the rules of the job list", () => {
     expect(caughtUp(asked, [{ ...followUp, labels: [labelOf({ ...asked, next: keyOf("a", 1) })] }])).toBe(asked);
   });
 
-  it("follows a job that was tried again in Teammates, and waits for an ending it hasn't heard", () => {
+  it("follows a job that was tried again in Workstation, and waits for an ending it hasn't heard", () => {
     const failed = play(NO_JOBS, add("a"), start, filed("a"), ended("a", "errored", "No key."));
     expect(at(failed, "a", running).is).toBe("working");
     const open = play(NO_JOBS, add("a"), start, filed("a"));

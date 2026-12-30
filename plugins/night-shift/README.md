@@ -4,12 +4,12 @@ Hand over several jobs at once, leave them running, and come back to one list: d
 
 ![A sample list: one job waits for an answer, one is blocked, one is done, each with the words that show it](screenshot.png)
 
-**The computer has to stay on.** The jobs run on your machine, so keep it awake with Teammates running. You can close the page.
+**The computer has to stay on.** The jobs run on your machine, so keep it awake with Workstation running. You can close the page.
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/night-shift --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/night-shift-1.2.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/night-shift --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/night-shift-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Job List** from the left of the window. A sample shows what a finished list looks like.
 4. Add three jobs. Make one that can't be done ("Read the file notes/missing.md and sum it up") and one that needs you ("Write a birthday note to my sister. Ask me her name first.").
 5. Press **Start 3 jobs**. The list fills in as each one ends. Answer the question there and that job goes on.
