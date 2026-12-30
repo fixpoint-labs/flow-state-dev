@@ -8,7 +8,7 @@
 
 - **leg a**, five worker flows with one fault each, each one only the hire's role or door check can refuse: a contributor without `onTaskReceived`; an `onTaskReceived` gated by another board, not built by `workerTaskEntry`; a manager whose `dispatch` is its own, not its task board's; a `workerTaskEntry` on a flow that doesn't declare `contributor`; a door named `run`. Each is hired alone through `hireWorkforce`. Since FIX-3303 an app can't spread part of the manager kit: `workerFlow` installs the whole task board, so the sixth fault (the kit spread with its `onTaskSettled` but neither `dispatch` nor `roles`) can't be written.
 - **leg b**, a flow `workerFlow` builds from a `respond` door and its three entry points (`onMessageReceived`, `onTaskReceived` from `workerTaskEntry`, `onTaskSettled`), its roles read from them, with two workers on it: a lead whose `delegates:` names the other.
-- **leg c**, the repo's worker flows: the built-in `agent` and `coordinator` on an installation, and Shift Manager's devteam host (`openLab`, with a stub harness).
+- **leg c**, the repo's worker flows: the built-in `agent` and `coordinator` on an installation, and the DevTeam Lab's host (`openLab`, with a stub harness).
 
 Held out: the flows' names, the task's goal and the workers' ids are arbitrary; the check reads the hire's refusal, the engine's request store and the registered copies, never the flows' source.
 

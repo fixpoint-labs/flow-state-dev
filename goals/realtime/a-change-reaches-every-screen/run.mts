@@ -21,17 +21,12 @@
  *        session view on process 2 within 1 s; over the idle window Postgres
  *        logs 0 statements from process 2 naming a watched session.
  *
- * Leg b and journeys j2 to j4 (`GOAL_SCENES`, default all; goal.md has each):
- *   b   — Shift Manager over the closure's Lab on Postgres (D2): a task settles
- *         in its own session and the Shift Coordinator's panel shows it within
- *         1 s; with a task open, the panel reads nothing between notices.
- *   j2  — Shift Manager with nothing written reads nothing for 10 s; a line sent
- *         into a conversation from another client shows within 1 s.
+ * Journeys j2 to j4 (`GOAL_SCENES`, default all; goal.md has each):
  *   j3  — process 1 enqueue-only on BullMQ, a process-only process runs A's
  *         reply, process 2's view shows it within 1 s and reads no clock.
  *   j4  — the app behind `createNextHandler`: no push, and B catches up within
  *         the hooks' poll interval plus 1 s.
- *   j2-workstation, j2-claude-code-style (FIX-2843) — each lab served twice
+ *   j2-workstation (FIX-2843) — the Workstation lab served twice
  *         with `fsdev dev --app`, its store line swapped to Postgres, its
  *         workers on a scripted model (`labs/`); a reply, a running turn, the
  *         worker's activity and a settled task written on process 1 show on
@@ -47,7 +42,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,18 +66,15 @@ import { launchChromium } from "../../lib/playwright.mts";
 import { freePort } from "../../lib/server.mts";
 import { forkPeer, type Peer } from "../../lib/peers.mts";
 import { startPostgres, type RunningPostgres } from "../../lib/postgres.mts";
-import { buildShiftManagerPages, labRoutes, personPage, startShiftManager } from "../../lib/shift-manager.mts";
-import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
-import { COORDINATOR_FLOW, WORKER_ID_STATE_KEY, createWorkforceClient, deriveWorkerSessionId } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { appCalls } from "../../../labs/claude-code-style/src/app/index.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GOAL_DIR = relative(REPO_ROOT, HERE);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("a-change-reaches-every-screen");
-const KNOWN_SCENES = ["a", "b", "c", "d", "j2", "j3", "j4", "j2-workstation", "j2-claude-code-style"];
+const KNOWN_SCENES = ["a", "c", "d", "j3", "j4", "j2-workstation"];
 const SCENES = new Set((process.env.GOAL_SCENES ?? KNOWN_SCENES.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 // A selection that runs nothing would grade PASS on no evidence.
 const unknownScenes = [...SCENES].filter((s) => !KNOWN_SCENES.includes(s));
@@ -229,7 +221,7 @@ async function buildPage(checkout: string, out: string): Promise<void> {
     logLevel: "error",
     // Workspace packages export `src/*.ts`; the browser build takes the `browser` condition where one exists.
     conditions: ["browser"],
-    // An older checkout's `goals/` carries no React: resolve it where Shift Manager does.
+    // An older checkout's `goals/` carries no React: resolve it where that commit's Shift Manager does.
     nodePaths: [join(checkout, "packages", "shift-manager", "node_modules")]
   });
   cpSync(join(app, "index.html"), join(out, "index.html"));
@@ -306,11 +298,7 @@ type Screen = {
   minted: Minted[];
   /** Each action the page sent, stamped as it was sent: where a sample starts. */
   actions: Array<{ at: number; action: string }>;
-  /** Shift Manager's task panel rows, each time they change. */
-  rows: TaskRows[];
 };
-
-type TaskRows = { at: number; rows: Array<{ title: string; status: string }> };
 
 /** Records each change of the board's text, stamped in the page as it lands. */
 const OBSERVE = `(() => {
@@ -354,22 +342,6 @@ const ASK = `async (sessionId) => {
   await ask();
 }`;
 
-/** Records each change of Shift Manager's Shift Coordinator task panel: every row's title and status, stamped in the page. */
-const OBSERVE_TASKS = `(() => {
-  let last = '';
-  const note = () => {
-    const rows = [...document.querySelectorAll('[data-testid=shift-coordinator-task]')].map((li) => ({
-      title: li.querySelector('[data-testid=shift-coordinator-task-open] span')?.textContent ?? '',
-      status: li.getAttribute('data-status') ?? ''
-    }));
-    const key = JSON.stringify(rows);
-    if (key === last) return;
-    last = key;
-    window.__goalRows?.({ at: Date.now(), rows });
-  };
-  new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-status'] });
-})();`;
-
 const isApi = (url: string) => new URL(url).pathname.startsWith("/api/flows/");
 const isAction = (s: Sent) => s.method === "POST" && /\/actions\/[^/]+$/.test(new URL(s.url).pathname);
 const isMintOrSocket = (s: Sent) => /\/users\/[^/]+\/stream$/.test(new URL(s.url).pathname);
@@ -378,9 +350,8 @@ const isRead = (s: Sent) => isApi(s.url) && !isAction(s) && !isMintOrSocket(s);
 
 /** Record what `page` sends and hears from here on; `observe` is the script that reports what it shows. */
 async function watchPage(page: Page, name: string, observe: string): Promise<Screen> {
-  const screen: Screen = { name, page, shown: [], sent: [], frames: [], opens: [], minted: [], actions: [], rows: [] };
+  const screen: Screen = { name, page, shown: [], sent: [], frames: [], opens: [], minted: [], actions: [] };
   await page.exposeFunction("__goalShown", (row: Shown) => void screen.shown.push(row));
-  await page.exposeFunction("__goalRows", (row: TaskRows) => void screen.rows.push(row));
   await page.addInitScript(observe);
   page.on("request", (request) => {
     if (!isApi(request.url())) return;
@@ -674,301 +645,6 @@ async function legsACD(
 }
 
 // ---------------------------------------------------------------------------
-// Leg b: Shift Manager's board, on a Lab over Postgres (D2)
-// ---------------------------------------------------------------------------
-
-/** The session stream's interval: it reads at most once per interval per connection. */
-const STREAM_INTERVAL_MS = 1_000;
-
-/** The run-lab's user, and its lead's conversation. */
-const RUN_LAB_USER = "u_run_lab";
-const RUN_LAB_LEAD = "s_run_lab_lead";
-/** The coordinator the closure's Lab adds, and the run-lab worker it files for (a scripted handler run). */
-const SHIFT_COORDINATOR = "shift-coordinator";
-const SHIFT_COORDINATOR_DELEGATE = "lab.coder";
-const SHIFT_COORDINATOR_FILE = `---
-name: Shift Coordinator
-description: The closure's coordinator. Files tasks for the lab's coder.
-flow: coordinator
-routing: everyone
-delegates: [${SHIFT_COORDINATOR_DELEGATE}]
----
-
-Files tasks for the lab's coder.
-`;
-
-/**
- * The closure's Lab (D2): Shift Manager's run-lab copied to scratch with its
- * store line swapped to Postgres, its lead flow declaring the board's
- * task-list view as shipped worker flows do, and one file added to its tree:
- * a Shift Coordinator on the coordinator flow filing for the run-lab's coder,
- * since the task panel Shift Manager kept a board timer on is the Shift
- * Coordinator's and the run-lab declares none. Its config, its workers and
- * their scripted runs are the run-lab's. Imports resolve through the tree's
- * `goals/node_modules`.
- *
- * @returns The copy's `fsdev.config.mts`.
- */
-function postgresRunLab(tree: string, label: string): string {
-  const from = join(tree, "packages", "shift-manager", "test", "fixtures", "run-lab");
-  const to = join(SCRATCH, `run-lab-postgres-${label}`);
-  rmSync(to, { recursive: true, force: true });
-  cpSync(from, to, { recursive: true });
-  symlinkSync(join(tree, "goals", "node_modules"), join(to, "node_modules"));
-  const lab = join(to, "lab.mts");
-  const swaps: Array<[string, string]> = [
-    [
-      'import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";',
-      'import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";\nimport { postgresStores } from "@flow-state-dev/store-postgres";'
-    ],
-    ["stores: { default: { primary: inMemoryStores() } },", "stores: { default: { primary: postgresStores({ connectionString: process.env.FSD_DB_URL }) } },"],
-    // The board's task-list view, as every shipped worker flow declares it (`views: board.views`);
-    // the run-lab's hand-built lead flow predates it, so its conversation's task cards read a 404.
-    ["    actions: { ...hearingDoor, ...board.actions },", '    actions: { ...hearingDoor, ...board.actions },\n    ...("views" in board ? { views: board.views } : {}),']
-  ];
-  let source = readFileSync(lab, "utf8");
-  for (const [before, after] of swaps) {
-    if (!source.includes(before)) throw new Error(`setup: the run-lab at ${from} has no "${before}" to swap`);
-    source = source.replace(before, after);
-  }
-  writeFileSync(lab, source);
-  const coordinator = join(to, "workforce", "org", "workers", SHIFT_COORDINATOR);
-  mkdirSync(coordinator, { recursive: true });
-  writeFileSync(join(coordinator, "WORKER.md"), SHIFT_COORDINATOR_FILE);
-  return join(to, "fsdev.config.mts");
-}
-
-/** When the store first holds the task `taskId` at `status`, polled every 5 ms on the runner's own connection. */
-async function storedAt(db: RunningPostgres, taskId: string, status: string, withinMs: number): Promise<number | undefined> {
-  const deadline = Date.now() + withinMs;
-  while (Date.now() < deadline) {
-    const rows = await db.query<{ status: string }>(
-      "SELECT state->>'status' AS status FROM resource_state WHERE resource_key LIKE 'tasks/%' AND state->>'id' = $1",
-      [taskId]
-    );
-    if (rows[0]?.status === status) return Date.now();
-    await delay(5);
-  }
-  return undefined;
-}
-
-async function legB(
-  { failures, tell, evidence }: Legs,
-  env: { tree: string; db: RunningPostgres; browser: Browser; label: string }
-): Promise<void> {
-  const note = noting(evidence);
-  const { tree, db, browser, label } = env;
-  const root = join(tree, "packages", "shift-manager");
-  const pages = await buildShiftManagerPages(join(SCRATCH, `shift-manager-pages-${label}`), root);
-  const config = postgresRunLab(tree, label);
-  const served = await startShiftManager({
-    scratch: SCRATCH,
-    label: `run-lab-postgres-${label}`,
-    config,
-    pages,
-    root,
-    tsx: join(tree, "node_modules", ".bin", "tsx"),
-    env: { FSD_DB_URL: withAppName(db.url, "goal-shift-manager") }
-  });
-  const { context, page } = await personPage(browser, served.origin, { userId: RUN_LAB_USER, bearer: "" }, true);
-  try {
-    // The user's conversation with the Lab's coordinator, at the id Shift Manager derives for it,
-    // and one task on its board that runs until stopped: the panel has a task open.
-    const lab = labRoutes(served.origin, { userId: RUN_LAB_USER, bearer: "" });
-    const conversation = await deriveWorkerSessionId({ userId: RUN_LAB_USER, orgId: DEFAULT_ORG_ID, flow: COORDINATOR_FLOW, criteria: { worker: SHIFT_COORDINATOR } });
-    const opened = await lab.call("POST", `/${COORDINATOR_FLOW}/sessions`, { userId: RUN_LAB_USER, sessionId: conversation, state: { [WORKER_ID_STATE_KEY]: SHIFT_COORDINATOR } });
-    if (opened.status !== 201) throw new Error(`setup: the coordinator's conversation was not opened: ${opened.status} ${JSON.stringify(opened.body)}`);
-    const assignee = SHIFT_COORDINATOR_DELEGATE;
-    const file = async (goal: string, input: Record<string, unknown>): Promise<string> => {
-      const filed = await lab.act(COORDINATOR_FLOW, conversation, "createTask_tasks", { goal, assignee, input });
-      const taskId = (filed.output as { taskId?: string } | undefined)?.taskId;
-      if (taskId === undefined) throw new Error(`setup: filing "${goal}" answered ${filed.status} ${filed.error ?? JSON.stringify(filed.output)}`);
-      return taskId;
-    };
-    if (SCENES.has("b")) {
-    const held = await file(`closure hold ${RUN_STAMP.slice(-6)}`, {});
-    if ((await storedAt(db, held, "in_progress", 20_000)) === undefined) throw new Error("setup: the held task never started running");
-
-    const board = await watchPage(page, "Shift Manager's Shift Coordinator panel", OBSERVE_TASKS);
-    await page.goto(`${served.origin}/`);
-    await page.getByTestId("shift-coordinator-task").first().waitFor({ timeout: 30_000 }).catch(async (error: unknown) => {
-      await page.screenshot({ path: join(SCRATCH, `shift-coordinator-${label}.png`) });
-      throw new Error(`setup: the Shift Coordinator panel never drew a task (${join(SCRATCH, `shift-coordinator-${label}.png`)}): ${String(error).split("\n")[0]}`);
-    });
-
-    // b:no-read-between · 10 s from the board's first `crosses: true`, a task open and its run streaming.
-    const crossed = await until(() => crossedAt(board) !== undefined, 15_000);
-    tell.over("b:no-read-between · the board's crossing frames", board.frames.filter((f) => f.frame.type === "crossing"));
-    if (!crossed) failures.push("b:no-read-between: the board's socket never said crosses: true within 15 s");
-    await quiet([board]);
-    const from = Date.now();
-    await delay(IDLE_MS);
-    const to = Date.now();
-    tell.over("b:no-read-between · the open task drawn on the panel in the window", board.rows.filter((r) => r.at < to && r.rows.some((row) => (row.status === "running" || row.status === "waiting"))));
-    const windowReads = board.sent.filter((s) => s.at >= from && s.at < to && isRead(s));
-    const cause = (at: number) => board.frames.some((f) => f.frame.type === "notice" && f.at <= at && at - f.at < BOUND_MS);
-    const between = tell.over(
-      "b:no-read-between · board reads in the window no notice preceded",
-      windowReads.filter((s) => !cause(s.at)),
-      { emptyIs: "the claim: no read between notices" }
-    );
-    const notices = board.frames.filter((f) => f.frame.type === "notice" && f.at >= from && f.at < to);
-    if (between.length !== 0) {
-      failures.push(`b:no-read-between: the board sent ${between.length} reads no notice preceded over ${IDLE_MS / 1000} s (${between.slice(0, 3).map((s) => new URL(s.url).pathname).join(", ")})`);
-    }
-    note(`b: ${IDLE_MS / 1000} s with a task open, ${windowReads.length} reads, ${between.length} between notices (${notices.length} notices)`);
-
-    // b:settles · five tasks, each settling in its own task session; the panel shows each settled.
-    const lat: number[] = [];
-    for (let i = 1; i <= SAMPLES; i++) {
-      const goal = `closure settle ${RUN_STAMP.slice(-6)}-${i}`;
-      const taskId = await file(goal, { steps: 1 });
-      const stored = await storedAt(db, taskId, "completed", 20_000);
-      if (stored === undefined) throw new Error(`setup: "${goal}" never completed in the store within 20 s`);
-      // The panel lists active tasks and folds the done ones away: settled reads as completed, or drawn open and then gone.
-      const deadline = Date.now() + SAMPLE_WAIT_MS;
-      const mine = (r: TaskRows) => r.rows.find((row) => row.title.includes(goal));
-      let shown: number | undefined;
-      while (shown === undefined && Date.now() < deadline) {
-        const drawn = board.rows.findIndex((r) => mine(r) !== undefined);
-        shown = drawn < 0 ? undefined : board.rows.slice(drawn).find((r) => mine(r) === undefined || mine(r)!.status === "done")?.at;
-        if (shown === undefined) await delay(5);
-      }
-      if (!board.rows.some((r) => mine(r) !== undefined)) failures.push(`b:settles: the board never drew "${goal}", so its settling can't be read`);
-      else if (shown === undefined) failures.push(`b:settles: the board still drew "${goal}" open ${SAMPLE_WAIT_MS / 1000} s after the store said completed`);
-      else lat.push(shown - stored);
-    }
-    const read = tell.over("b:settles · samples shown", lat);
-    if (read.some((ms) => ms >= BOUND_MS)) failures.push(`b:settles: the board showed a settled task ${read.join(", ")} ms after the store (bound ${BOUND_MS})`);
-    note(`b:settles ${read.join("/")} ms`);
-    }
-
-    // j2 · Shift Manager with nothing written: every scripted run stopped, one task held open on the
-    // panel, and the conversation, its messages and the panel mounted. 0 reads over 10 s; then a line
-    // sent into the conversation from another client shows within 1 s.
-    if (SCENES.has("j2")) {
-      const sessions = await lab.sessions();
-      const flowOf = new Map(sessions.map((s) => [s.id, s.flowKind ?? s.flowId ?? ""]));
-      const lead = sessions.find((s) => s.flowKind !== COORDINATOR_FLOW && s.id === RUN_LAB_LEAD)?.id;
-      if (lead === undefined) throw new Error("setup: the run-lab's lead conversation is not among its sessions");
-      const leadKind = flowOf.get(lead)!;
-      // Cancel every open row, as Shift Manager's Cancel does, and wait until no request runs anywhere:
-      // a cancelled run stops when its next lease renewal is refused.
-      for (const boardSession of [lead, conversation]) {
-        for (const row of await lab.collection(boardSession, "tasks/**")) {
-          if ((row.status !== "running" && row.status !== "waiting") && row.status !== "queued") continue;
-          await lab.act(flowOf.get(boardSession)!, boardSession, "updateTask_tasks", { id: row.id, status: "cancelled" });
-        }
-      }
-      for (let waited = 0; ; waited += 500) {
-        const [{ running }] = await db.query<{ running: string }>("SELECT count(*) AS running FROM requests WHERE status = 'in_progress'");
-        if (Number(running) === 0) break;
-        if (waited > 120_000) throw new Error(`setup: ${running} requests still ran 120 s after their tasks were cancelled`);
-        await delay(500);
-      }
-      const held = await lab.act(COORDINATOR_FLOW, conversation, "createTask_tasks", { goal: `closure held ${RUN_STAMP.slice(-6)}`, assignee, input: {}, held: true });
-      if ((held.output as { ok?: boolean } | undefined)?.ok !== true) throw new Error(`setup: the held task was refused: ${JSON.stringify(held.output ?? held.error)}`);
-
-      const pagesOpen: Screen[] = [];
-      for (const [name, path] of [["the lead's conversation", `/s/${lead}`], ["Messages", "/messages"], ["the Shift Coordinator panel", "/"]] as const) {
-        const viewPage = await context.newPage();
-        const screen = await watchPage(viewPage, `j2 · ${name}`, OBSERVE_TASKS);
-        await viewPage.goto(`${served.origin}${path}`);
-        pagesOpen.push(screen);
-      }
-      const crossedAll = await until(() => pagesOpen.every((p) => crossedAt(p) !== undefined), 15_000);
-      tell.over("j2:no-poll · the views' crossing frames", pagesOpen.flatMap((p) => p.frames.filter((f) => f.frame.type === "crossing")));
-      if (!crossedAll) failures.push(`j2:no-poll: ${pagesOpen.filter((p) => crossedAt(p) === undefined).map((p) => p.name).join(", ")} never said crosses: true within 15 s`);
-      await quiet(pagesOpen, 2_000, 30_000);
-      const from = Date.now();
-      await delay(IDLE_MS);
-      const to = Date.now();
-      tell.over("j2:no-poll · the held task drawn on the panel", pagesOpen[2]!.rows.filter((r) => r.rows.some((row) => row.title.includes("closure held"))));
-      const idle = pagesOpen.map((p) => ({ name: p.name, reads: p.sent.filter((s) => s.at >= from && s.at < to && isApi(s.url)) }));
-      tell.over("j2:no-poll · reads over the idle window, every view", idle.flatMap((v) => v.reads), { emptyIs: "the claim: 0 reads" });
-      tell.over("j2:no-poll · reads before the window (the views were reading)", pagesOpen.flatMap((p) => p.sent.filter((s) => s.at < from)));
-      const heard = (p: Screen, at: number) => p.frames.some((f) => f.frame.type === "notice" && f.at <= at && at - f.at < BOUND_MS);
-      for (const [i, v] of idle.entries()) {
-        if (v.reads.length === 0) continue;
-        const prompted = v.reads.filter((r) => heard(pagesOpen[i]!, r.at)).length;
-        failures.push(`j2:no-poll: ${v.name} sent ${v.reads.length} requests in ${IDLE_MS / 1000} s with nothing written, ${prompted} after a notice (${v.reads.slice(0, 3).map((s) => `${s.method} ${new URL(s.url).pathname} answered ${s.status ?? "?"}`).join(", ")})`);
-      }
-      // The session stream reads on the server, out of the browser's sight: Postgres says whether it read on a clock.
-      if (db.log === undefined) {
-        tell.over("j2:no-poll · Shift Manager's statements naming the conversation, idle (FSD_DB_URL: no server log to read)", []);
-      } else {
-        tell.over("j2:no-poll · Shift Manager's logged statements (the log reads its process)", statements(db.log).filter((x) => x.app === "goal-shift-manager"));
-        const smIdle = statements(db.log).filter((x) => x.app === "goal-shift-manager" && x.at >= from && x.at < to && !isBusTraffic(x));
-        const naming = tell.over("j2:no-poll · Shift Manager's statements naming the conversation, idle", smIdle.filter((x) => x.text.includes(lead) || x.params.includes(lead)), { emptyIs: "the claim: no timed read" });
-        if (naming.length > 0) failures.push(`j2:no-poll: Shift Manager's process read the conversation ${naming.length} times in ${IDLE_MS / 1000} s with nothing written (${naming[0]!.text.slice(0, 80)})`);
-        note(`j2: over the idle window Shift Manager's process logged ${smIdle.length} statements, ${naming.length} naming the conversation`);
-      }
-      note(`j2: Shift Manager idle ${IDLE_MS / 1000} s, ${idle.map((v) => `${v.name} ${v.reads.length}`).join(", ")} requests`);
-
-      const conversationPage = pagesOpen[0]!.page;
-      // The person is looking at the conversation. Messages and the panel opened after it in the
-      // same browser context, which leaves it a background tab: Chromium then runs its frames,
-      // and with them the `raf` polling below, a frame or two a second, so a line already drawn
-      // ~200 ms after its send would read 500–1000 ms (FIX-2841). Front it, and refuse to time a
-      // page whose frames still don't run (`document.hasFocus()` says true either way).
-      await conversationPage.bringToFront();
-      // One runner pause can stall a single 300 ms probe; a background tab stays slow on every one.
-      const rates: number[] = [];
-      for (let probe = 0; probe < 3; probe++) {
-        rates.push(await conversationPage.evaluate<number>(FRAME_PROBE));
-        if (rates.at(-1)! >= 20) break;
-      }
-      if (rates.every((r) => r < 20)) throw new Error(`setup: the lead's conversation draws ${rates.map((r) => r.toFixed(1)).join(", ")} frames a second over ${rates.length} probes, a background tab's rate; its samples would time that, not the line`);
-      const lat: number[] = [];
-      /** When each line's request ended in the store, from its send: what the Lab itself took. */
-      const storeLat: number[] = [];
-      /** When each line's first characters (its tag) appeared, from its send. */
-      const firstLat: number[] = [];
-      for (let i = 1; i <= SAMPLES; i++) {
-        const tag = `L${RUN_STAMP.slice(-6)}x${i}`;
-        const line = `${tag} closure line`;
-        const sent = Date.now();
-        const posted = await lab.call("POST", `/${leadKind}/${lead}/actions/respond`, { userId: RUN_LAB_USER, input: { message: line } });
-        if (posted.status !== 202) throw new Error(`setup: the line was refused: ${posted.status} ${JSON.stringify(posted.body)}`);
-        const requestId = String((posted.body as { request?: { id?: string } }).request?.id ?? "");
-        const ended = (async () => {
-          for (const until = Date.now() + SAMPLE_WAIT_MS; Date.now() < until; await delay(5)) {
-            const [row] = await db.query<{ status: string }>("SELECT status FROM requests WHERE id = $1", [requestId]);
-            if (row !== undefined && (row.status !== "running" && row.status !== "waiting") && row.status !== "queued") return Date.now();
-          }
-          return undefined;
-        })();
-        const appearing = conversationPage
-          .waitForFunction((text) => (document.body.innerText.includes(text) ? Date.now() : 0), tag, { polling: "raf", timeout: SAMPLE_WAIT_MS })
-          .then((handle) => handle.jsonValue() as Promise<number>)
-          .catch(() => undefined);
-        const shown = await conversationPage
-          .waitForFunction((text) => (document.body.innerText.includes(text) ? Date.now() : 0), line, { polling: "raf", timeout: SAMPLE_WAIT_MS })
-          .then((handle) => handle.jsonValue() as Promise<number>)
-          .catch(() => undefined);
-        const firstAt = await appearing;
-        firstLat.push(firstAt === undefined ? -1 : firstAt - sent);
-        const endedAt = await ended;
-        if (shown === undefined) failures.push(`j2:message: the conversation never showed "${line}" within ${SAMPLE_WAIT_MS / 1000} s`);
-        else lat.push(shown - sent);
-        storeLat.push(endedAt === undefined ? -1 : endedAt - sent);
-        // The session stream reads at most once a second per connection (FIX-2426's interval):
-        // a sample sent sooner after the last read would time that cap, not the line.
-        await delay(STREAM_INTERVAL_MS + 500);
-      }
-      const read = tell.over("j2:message · samples shown", lat);
-      if (read.some((ms) => ms >= BOUND_MS)) failures.push(`j2:message: Shift Manager showed the line ${read.join(", ")} ms after it was sent (bound ${BOUND_MS})`);
-      note(`j2:message (Shift Manager) ${read.join("/")} ms after sent; its request ended in the store ${storeLat.join("/")} ms, its first characters drawn ${firstLat.join("/")} ms after sent`);
-      for (const p of pagesOpen) await p.page.close().catch(() => {});
-    }
-  } finally {
-    await context.close().catch(() => {});
-    await served.stop();
-  }
-}
-
-
-// ---------------------------------------------------------------------------
 // Journey j3: a reply run on a BullMQ worker reaches a viewer on a third process
 // ---------------------------------------------------------------------------
 
@@ -1135,9 +811,11 @@ async function journeyJ4(
 }
 
 // ---------------------------------------------------------------------------
-// Journeys j2-workstation and j2-claude-code-style: each lab on two processes
+// Journey j2-workstation: the Workstation lab on two processes
 // ---------------------------------------------------------------------------
 
+/** The session stream's interval: it reads at most once per interval per connection. */
+const STREAM_INTERVAL_MS = 1_000;
 /** The lab's one user, on both processes. */
 const LAB_USER = "u_closure";
 /** Where the store swap's `postgresStores` loads from: the goals' own dependency. */
@@ -1155,7 +833,7 @@ type LabShown = { at: number; answers: string[]; running: boolean; working: bool
  * view draws settled.
  */
 type Lab = {
-  name: "workstation" | "claude-code-style";
+  name: "workstation";
   pkg: string;
   /** What `fsdev dev --app` serves: the package, or its `/app` entry where the root isn't one. */
   app: string;
@@ -1221,30 +899,6 @@ const LABS: Record<string, Lab> = {
       settled: `aside[aria-label="${WORKSTATION_LEAD.name}'s panel"] button[data-task="done"]`
     })
   },
-  "j2-claude-code-style": {
-    name: "claude-code-style",
-    pkg: "@flow-state-dev/claude-code-style",
-    app: "@flow-state-dev/claude-code-style",
-    config: join(HERE, "labs", "claude-code-style.config.mts"),
-    host: "labs/claude-code-style/host.mts",
-    storeLine: String.raw`sqliteStores\(\{ filename: join\(data, "lab\.db"\) \}\)`,
-    env: (dir, repo) => ({ CLAUDE_CODE_STYLE_DATA: join(dir, "data"), CLAUDE_CODE_STYLE_USER: LAB_USER, CLAUDE_CODE_STYLE_REPOSITORIES: repo }),
-    open: async (fsd, repo) => {
-      const calls = appCalls(fsd);
-      const project = await calls.createProject(`closure ${RUN_STAMP.slice(-6)}`, `file://${repo}`);
-      return (await calls.openSession("session", project.id)).id;
-    },
-    show: async (page, origin, session) => {
-      await page.goto(`${origin}/?session=${encodeURIComponent(session)}`);
-      await page.getByRole("complementary", { name: "Background tasks" }).waitFor({ timeout: 30_000 });
-    },
-    observe: labObserver({
-      conversation: 'main[aria-label="Main thread"]',
-      running: `() => [...document.querySelectorAll('main[aria-label="Main thread"] [role=status]')].some((el) => /working/.test(el.textContent ?? ''))`,
-      working: `() => document.querySelector('nav[aria-label="Sessions"] li button[aria-current="true"] [aria-label="running"]') !== null`,
-      settled: 'aside[aria-label="Background tasks"] [data-task-status="done"]'
-    })
-  }
 };
 
 /** A scratch git checkout with one commit that ignores `.flow-state/data/`: the labs' working folder and project. */
@@ -1268,6 +922,7 @@ type ServedLab = { name: string; origin: string; log: () => string; stop(): Prom
  * fails here, before anything starts, and a process Postgres hears nothing from fails once it serves.
  */
 async function serveLab(lab: Lab, name: string, db: RunningPostgres, dir: string, repo: string): Promise<ServedLab> {
+  mkdirSync(dir, { recursive: true });
   const port = await freePort();
   const swap: ModulePatch = {
     module: lab.host,
@@ -1409,7 +1064,7 @@ async function journeyLab(
 
     // The samples: every line sent on process 1, 1.5 s apart (past the session stream's interval).
     const stamp = RUN_STAMP.replace(/[^A-Za-z0-9]/g, "").slice(-6);
-    // Unique to this run and this scene: both labs' scenes share the one Postgres.
+    // Unique to this run and this scene.
     const tagOf = (kind: string, i: number) => `${kind.toLowerCase()}${lab.name === "workstation" ? "t" : "c"}${stamp}x${i}`;
     const lat = { message: [] as number[], running: [] as number[], ended: [] as number[], activity: [] as number[], task: [] as number[] };
     const written: Array<{ assertion: string; needles: string[] }> = [];
@@ -1539,7 +1194,6 @@ await runGoal(async (failures, tell) => {
     if (SCENES.has("j4") && CONTROL === "main-before") evidence.push(`j4: not run under main-before (its server runs on today's packages only)`);
     else if (SCENES.has("j4")) await journeyJ4({ failures, tell, evidence }, { db, browser, pages });
     if (SCENES.has("j3")) await journeyJ3({ failures, tell, evidence }, { tree: checkout, db, browser, pages });
-    if (SCENES.has("b") || SCENES.has("j2")) await legB({ failures, tell, evidence }, { tree: checkout, db, browser, label: CONTROL || "main" });
     // The labs' hosts on the main-before commit predate the options these scenes serve them with.
     for (const scene of Object.keys(LABS).filter((s) => SCENES.has(s))) {
       if (CONTROL === "main-before") evidence.push(`${scene}: not run under main-before (its lab predates the options it serves it with)`);

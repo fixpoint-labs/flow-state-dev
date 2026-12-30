@@ -13,7 +13,7 @@
 **Run:** `pnpm tsx goals/attachments/reach-each-harness/run.mts`
 **Controls:** `GOAL_CONTROL=strip-attachments` patches the session flow's turn to hand the harness the prompt alone (`packages/harness-manager/src/session-flow.ts`). It must FAIL `names-both` for every harness that runs; `checkout-clean` and `folder-gone` still pass, since nothing is written.
 
-**Not covered here:** a task's brief files reaching every run of the task (ER-7). The task row has no `attachments` yet (FIX-2522 adds it), so there is no brief file to hand on; that leg belongs to FIX-2522's check or the closure's Shift Manager re-run.
+**Not covered here:** a task's brief files reaching every run of the task (ER-7). The task row has no `attachments` yet (FIX-2522 adds it), so there is no brief file to hand on; that leg belongs to FIX-2522's check.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

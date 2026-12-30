@@ -1,0 +1,104 @@
+<svg viewBox="0 0 940 424" role="img" aria-label="D4, what decides where a worker shows in the app. Chosen: the setting it already has, userSession. Instead of: a new role field. It comes down to how you talk to a worker: one conversation, many sessions, or none, which the setting already says and a title does not. The price: the sidebar can&#x27;t group workers by job. Locks in: every shipped worker states the setting. Flips if: a second screen has to group by job."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .inbox  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .from   { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.4; }
+    .opt    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.4; }
+    .fence  { stroke:var(--gone); stroke-width:1.6; stroke-dasharray:6 4; }
+    .cell   { fill:var(--surface); stroke:var(--rule); stroke-width:1; }
+    .own    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .use    { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1; }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .c-pro  { fill:var(--prose); }
+    .c-gone { fill:var(--gone); }
+    .rec    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; stroke-dasharray:6 4; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="424"/>
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D4 · THE CALL</text>
+    <text class="t-q" x="32" y="52">What decides where a worker shows in the app?</text>
+  </g>
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The setting it already has</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">A new role field</text>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-lbl" x="32" y="156">CHIEF OF STAFF AND</text>
+    <text class="t-lbl" x="32" y="169">A PLUGIN&#x27;S WORKER</text>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">Sorted by how you talk to them</text>
+    <text class="t-s" x="248" y="179">one conversation, many sessions, or none</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Sorted by a title</text>
+    <text class="t-s" x="612" y="179">and the app still guesses the rest</text>
+  </g>
+  <g id="row-2">
+    <text class="t-lbl" x="32" y="222">A NEW IDEA TO</text>
+    <text class="t-lbl" x="32" y="235">LEARN</text>
+    <text class="mark plus" x="228" y="228">+</text>
+    <text class="t-b" x="248" y="227">None</text>
+    <text class="t-s" x="248" y="245">userSession is on main, in three values</text>
+    <text class="mark minus" x="592" y="228">−</text>
+    <text class="t-b" x="612" y="227">Role, and which roles exist</text>
+    <text class="t-s" x="612" y="245">coordinator and advisor were dropped</text>
+    <line class="row" x1="16" y1="260" x2="924" y2="260"/>
+  </g>
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="284">GROUPING BY JOB</text>
+    <text class="mark minus" x="228" y="290">−</text>
+    <text class="t-b" x="248" y="289">Not possible</text>
+    <text class="t-s" x="248" y="307">the sidebar can&#x27;t say who manages whom</text>
+    <text class="mark plus" x="592" y="290">+</text>
+    <text class="t-b" x="612" y="289">Possible</text>
+    <text class="t-s" x="612" y="307">a manager and a contributor differ</text>
+    <line class="row" x1="16" y1="322" x2="924" y2="322"/>
+  </g>
+  <g id="locks-in">
+    <rect class="foot" x="16" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="355">LOCKS IN</text>
+    <text class="t-b" x="32" y="375">Every shipped worker states the setting</text>
+    <text class="t-s" x="32" y="393">left out, it means many sessions</text>
+  </g>
+  <g id="flips-if">
+    <rect class="foot" x="478" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="355">FLIPS IF</text>
+    <text class="t-b" x="494" y="375">A second screen has to group by job</text>
+    <text class="t-s" x="494" y="393">then a field for the job earns its place</text>
+  </g>
+</svg>

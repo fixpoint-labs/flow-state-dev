@@ -3,6 +3,7 @@ name: Researcher
 description: Finds facts for the team, in the working folder's files and on the web. File it a task for a fact or a lookup.
 icon: hex
 color: teal
+userSession: as-needed
 tools: [globProjectSource, readProjectSource, grepProjectSource, search, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
 suggestions:
   - Summarize what this folder's README says the project is for

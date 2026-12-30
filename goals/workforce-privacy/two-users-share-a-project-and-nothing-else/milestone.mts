@@ -3,8 +3,7 @@
  * last PR merges on, and again on each milestone fix's merge commit (QR-15).
  *
  * Only what that commit has: worker sessions and the app's own actions, each
- * as that user with their own bearer, plus what Shift Manager's screens draw
- * for them. No coordinator, delegate, project or fork screen is needed.
+ * as that user with their own bearer.
  *
  * Every change goes through the shipped clients (`people.mts`); every grade
  * reads the store through the install's routes as that user, by id. Names,
@@ -180,10 +179,6 @@ export async function milestone(o: MilestoneOptions): Promise<MilestoneFacts> {
     } catch (error) {
       r.fail("m1", `Alice's talk action on \`${facts.aliceWorker}\` failed: ${messageOf(error)}`);
     }
-    const drawn = await o.install.screen("m1", o.people.alice, true, "/roster", "alice-roster");
-    r.via("m1", "screen");
-    if (!drawn.text.includes(facts.aliceWorker)) r.fail("m1", `Alice's Roster screen doesn't draw her worker \`${facts.aliceWorker}\` (${drawn.rows} worker rows drawn${drawn.ownUnread !== undefined ? `; ${drawn.ownUnread}` : ""}${drawn.errors.length > 0 ? `; ${drawn.errors.join(" | ")}` : ""})`);
-    else r.saw("m1", `Alice's Roster screen draws \`${facts.aliceWorker}\``);
   }
 
   const aliceSession = facts.aliceSession;
@@ -274,12 +269,6 @@ export async function milestone(o: MilestoneOptions): Promise<MilestoneFacts> {
     for (const s of bobSessions) if (wordIn(await everythingIn(bob, s.id))) holding.push(s.id);
     if (holding.length > 0) r.fail("m3", `Alice's word is in Bob's session(s) ${holding.join(", ")}`);
     else r.saw("m3", `store: none of Bob's ${bobSessions.length} sessions holds her word, in state or items`);
-    const drawn = await o.install.screen("m3", o.people.bob, false, "/roster", "bob-roster");
-    r.via("m3", "screen");
-    if (drawn.text.includes(name)) r.fail("m3", `${readsHers}: his Roster screen draws \`${name}\``);
-    else if (drawn.rows === 0 && !drawn.text.includes(facts.standard!.id)) r.fail("m3", `Bob's Roster screen drew no worker, so it can't show what it leaves out${drawn.errors.length > 0 ? `: ${drawn.errors.join(" | ")}` : ""}`);
-    else if (drawn.ownUnread !== undefined) r.notRun("m3", `Bob's Roster screen can't show it leaves \`${name}\` out: ${drawn.ownUnread}`);
-    else r.saw("m3", `Bob's Roster screen draws ${drawn.rows} workers once his own-worker read is in, not \`${name}\``);
   }
 
   // ---- m4 · Bob creates sessions on Alice's worker -------------------------------------
@@ -343,12 +332,6 @@ export async function milestone(o: MilestoneOptions): Promise<MilestoneFacts> {
     const named = await refusal(() => alice2.flow(aliceSession.flowKind).createSession({ state: { workerId: facts.aliceWorker } }));
     if (named.status === undefined) r.fail("m5", `Alice in her second org created a session on her first org's worker \`${facts.aliceWorker}\``);
     else r.saw("m5", `a second-org create naming \`${facts.aliceWorker}\`: refused, ${named.status}`);
-    const drawn = await o.install.screen("m5", o.people.alice2, false, "/roster", "alice-second-org-roster");
-    r.via("m5", "screen");
-    if (drawn.text.includes(facts.aliceWorker)) r.fail("m5", `Alice's Roster screen in her second org draws \`${facts.aliceWorker}\``);
-    else if (drawn.rows === 0 && !drawn.text.includes(facts.standard!.id)) r.fail("m5", `Alice's second-org Roster screen drew no worker, so it can't show what it leaves out${drawn.errors.length > 0 ? `: ${drawn.errors.join(" | ")}` : ""}`);
-    else if (drawn.ownUnread !== undefined) r.notRun("m5", `Alice's second-org Roster screen can't show it leaves \`${facts.aliceWorker}\` out: ${drawn.ownUnread}`);
-    else r.saw("m5", `Alice's second-org Roster screen draws ${drawn.rows} workers once her own-worker read is in, not \`${facts.aliceWorker}\``);
   } else {
     r.saw("m5", "no first-org worker to look for (m1 made none): sessions and user data only");
   }
