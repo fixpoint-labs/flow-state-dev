@@ -67,7 +67,8 @@ describe("a container that names no component", () => {
   };
 
   it("draws nothing, whether or not renderers for named containers are registered", () => {
-    for (const registry of [{}, { container: {} }, { container: { plan: () => null } }]) {
+    const registries: RendererRegistry[] = [{}, { container: {} }, { container: { plan: () => null } }];
+    for (const registry of registries) {
       renderers.current = registry;
       expect(ItemRenderer({ item: container })).toBeNull();
     }
