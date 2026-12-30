@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { readLastFailure } from "../src/host/server/last-failure";
 import { restartPutBack } from "../src/host/server/put-back";
-import { LAUNCHER_ENV, superviseHost, takeLauncherChannel, type LauncherChannel, type LauncherEvent, type RestartSupervision, type Supervisor } from "../src/host/server/restart-parent";
+import { LAUNCHER_ENV, reportSettingsApplied, superviseHost, takeLauncherChannel, type LauncherChannel, type LauncherEvent, type RestartSupervision, type Supervisor } from "../src/host/server/restart-parent";
 import { enablePlugin, grantTrust, readEnables } from "../src/trust";
 import { useSandbox } from "./helpers";
 
@@ -376,6 +376,16 @@ describe("a setting the last good server applied as it was saved", () => {
 
     expect(starts().at(-1)!.child.recovering).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(applied);
+  });
+
+  // This test's own process has a channel, to the test runner, which rejects a message it doesn't know.
+  it("isn't reported to a process that isn't the server's restart parent", () => {
+    expect(process.connected).toBe(true);
+    const send = vi.spyOn(process, "send").mockReturnValue(true);
+    reportSettingsApplied(box.root, "{}\n");
+    const sent = [...send.mock.calls];
+    send.mockRestore(); // Before anything can await: the runner needs the channel back.
+    expect(sent).toEqual([]);
   });
 });
 

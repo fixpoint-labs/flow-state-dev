@@ -60,6 +60,9 @@ export interface WatchChild {
   readonly startSecret?: true;
 }
 
+/** Whether this process is a restart parent's child, once {@link takeWatchChild} has read its mark. */
+let supervised = false;
+
 /**
  * The ports this process was handed as a supervised child, or `undefined` when
  * it is not one. Removed from the environment once read, so nothing the app
@@ -69,6 +72,7 @@ export function takeWatchChild(): WatchChild | undefined {
   const raw = process.env[CHILD_ENV];
   if (raw === undefined) return undefined;
   delete process.env[CHILD_ENV];
+  supervised = true;
   return JSON.parse(raw) as WatchChild;
 }
 
@@ -99,10 +103,11 @@ export function reportStartFailed(message: string): Promise<void> {
 /**
  * Tell the restart parent this server applied `text`, the whole settings file of `folder` (a
  * scope's `.flow-state/`), as it was saved: a restart that fails later goes back to it, not to the
- * file this server started on. Does nothing outside a supervised child.
+ * file this server started on. Does nothing outside a supervised child: another process can hold the
+ * other end of the channel, such as a test runner, and doesn't know the message.
  */
 export function reportSettingsApplied(folder: string, text: string): void {
-  if (process.connected) process.send?.({ fsdevSettingsApplied: { folder, text } }, () => {});
+  if (supervised && process.connected) process.send?.({ fsdevSettingsApplied: { folder, text } }, () => {});
 }
 
 /**
