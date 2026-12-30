@@ -189,7 +189,8 @@ interface Asked {
   readonly of?: string;
 }
 export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start, asks: stopped }: Conversation, now: number): Job[] {
-  const mine = tasks.filter((task) => task.ownerSessionId === session && (task.createdAt ?? 0) >= start);
+  // In the order they were filed, so a piece keeps its place on the card when its state changes.
+  const mine = tasks.filter((task) => task.ownerSessionId === session && (task.createdAt ?? 0) >= start).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : 1));
   const own = handed.filter((one) => one.session === session && one.at >= start);
   const heard = lines.filter((line) => line.by === "you");
   const known = new Set(heard.map((line) => line.requestId));

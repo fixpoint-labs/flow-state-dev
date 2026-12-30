@@ -430,9 +430,9 @@ describe("my-work screens", () => {
       // Being done with it is the main thing to press, and asking for a change comes next.
       const presses = within(ready).getAllByRole("button").filter((one) => one.dataset.look !== "quiet" && one.closest(".of-people"));
       expect(presses.map((one) => [one.textContent, one.dataset.look])).toEqual([["Done", "primary"], ["Ask for a change", undefined]]);
-      // The pieces are one line until you open it.
+      // The pieces are one line until you open it. The two were handed out at the same moment, so either may come first.
       expect(within(ready).queryByText("Size up rivals")).toBeNull();
-      fireEvent.click(within(ready).getByRole("button", { name: "Made from 2 pieces · Researcher, Writer" }));
+      fireEvent.click(within(ready).getByRole("button", { name: /^Made from 2 pieces · (Researcher, Writer|Writer, Researcher)$/ }));
       fireEvent.click(within(ready).getByRole("button", { name: "Read the result of Size up rivals" }));
       expect(await within(ready).findByText(words("Rivals charge $20."), {}, later)).toBeTruthy();
 
