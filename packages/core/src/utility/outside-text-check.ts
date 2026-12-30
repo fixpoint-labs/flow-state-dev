@@ -18,7 +18,7 @@
 import { z } from "zod";
 import { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
-import { askEvaluationModel, boolean, checkModelConfig } from "../blocks/evaluator";
+import { callEvaluationModel, boolean, checkModelConfig } from "../blocks/evaluator";
 import { handler } from "../blocks/handler";
 import { contextLengthErrorFrom } from "../errors/context-length-error";
 import { isEvaluationRefusal } from "../models/evaluate";
@@ -177,7 +177,7 @@ export function outsideTextCheck(config: OutsideTextCheckConfig): OutsideTextChe
       const stepMs = Math.min(STEP_MS, until - Date.now());
       if (stepMs <= 0) break;
       try {
-        const { answers } = await askEvaluationModel(name, model, { state: { from, text }, questions: { misuse: QUESTION }, stepMs }, ctx);
+        const { answers } = await callEvaluationModel(name, model, { state: { from, text }, questions: { misuse: QUESTION }, stepMs }, ctx);
         const score = (answers.misuse as { probability: number }).probability;
         return { verdict: score >= CUT_OFF ? "flagged" : "clear", score };
       } catch (error) {

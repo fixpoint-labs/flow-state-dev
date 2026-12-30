@@ -243,15 +243,15 @@ const requestedOf = (model: string | EvaluationModel): string =>
  * model setup, make the one call, and report what it spent. What the evaluator
  * block and `outsideTextCheck` both run.
  */
-export async function askEvaluationModel(
+export async function callEvaluationModel(
   blockName: string,
   model: string | EvaluationModel,
-  ask: { state: EvaluationInput; questions: EvaluatorQuestions; stepMs?: number },
+  call: { state: EvaluationInput; questions: EvaluatorQuestions; stepMs?: number },
   ctx: Pick<BlockContext, "resolveModel" | "signal" | "_runtimeHooks">
 ): Promise<EvaluationCallResult> {
   const requested = requestedOf(model);
   const result = await runEvaluation({
-    ...ask,
+    ...call,
     model: typeof model === "string" ? await resolveModelString(blockName, model, ctx) : model,
     signal: ctx.signal,
     requested
@@ -544,7 +544,7 @@ export function evaluator<
       ctx
     );
 
-    const result = await askEvaluationModel(blockName, config.model, { state, questions, stepMs }, ctx);
+    const result = await callEvaluationModel(blockName, config.model, { state, questions, stepMs }, ctx);
 
     return { answers: result.answers } as EvaluatorOutput<TQuestions>;
   };
