@@ -4,7 +4,7 @@
  * conversation hears the answer once; a task that can't run is heard failing.
  *
  * The DevTeam lab, opened as its profile is served, driven over its HTTP door
- * as the lab's owner, as Shift Manager drives it: a conversation is opened on
+ * as the lab's owner, as a person's page drives it: a conversation is opened on
  * the coordinator's flow, a turn is sent, and the conversation's lines are
  * read back. The coder's harness is the lab's scripted stub in every leg: it
  * reads one file in its working folder and puts it in its last message, so
@@ -51,11 +51,11 @@ import { inMemoryStores } from "@flow-state-dev/engine";
 import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
-import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
+import { LAB_USERS, openLab, type Lab } from "../../lib/devteam/host.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
 import { SET_WORK_PROJECT_ACTION } from "@flow-state-dev/workforce";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 

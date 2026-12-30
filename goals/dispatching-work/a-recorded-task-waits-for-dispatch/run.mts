@@ -4,7 +4,7 @@
  * goal.md.
  *
  * One person on a goal-local Lab (`lab/`), the FIX-1817 Lab's shape with two
- * delegates, served by Shift Manager's own command over HTTP, on the real
+ * delegates, served by `fsdev dev` over HTTP, on the real
  * engine and a SQLite store. The delegates run on a real model. Every grade
  * reads the store file the run wrote
  * (`../../coordinators/files-tasks-down-the-owners-chain/store.mts`), except
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing } from "../../lib/index.mts";
 import type { ModulePatch } from "../../lib/module-patch.mts";
 import { goal } from "../../lib/goal.mts";
-import { buildShiftManagerPages, startShiftManager } from "../../lib/shift-manager.mts";
+import { serveLab } from "../../lib/lab-server.mts";
 import { loadScriptedClients } from "../../coordinators/files-tasks-down-the-owners-chain/scripted.mts";
 import { requests, sessions, taskRows, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { ALICE, ORG } from "./lab/people.mts";
@@ -242,23 +242,17 @@ await goal("dispatching-work › a recorded task waits for dispatch", { model: M
     if (!keys.some((k) => (process.env[k] ?? "") !== "")) throw new Error(`blocked: no key serves ${MODEL}; none of ${keys.join(", ")} is set`);
     mkdirSync(join(SCRATCH, "stores"), { recursive: true });
     const label = control === "" ? "plain" : control;
-
-    say("building Shift Manager's pages");
-    const pages = await buildShiftManagerPages(join(SCRATCH, "pages"), join(REPO_ROOT, "packages", "shift-manager"));
     const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === "" ? 2 : 1));
     // Each attempt's findings stay notes until the last attempt is graded: only that one's are failures.
     let result: { failures: Finding[]; notes: string[] } = { failures: [{ tag: "setup", detail: "no attempt ran" }], notes: [] };
     let passedOn = 0;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       const store = join(SCRATCH, "stores", `${RUN_STAMP}-${label}-${attempt}.sqlite`);
-      const served = await startShiftManager({
+      const served = await serveLab({
         scratch: SCRATCH,
         label: `${label}-${attempt}`,
         config: join(HERE, "lab", "fsdev.config.mts"),
-        pages,
         env: { GOAL_STORE: store },
-        root: join(REPO_ROOT, "packages", "shift-manager"),
-        tsx: join(REPO_ROOT, "node_modules", ".bin", "tsx"),
         timeoutMs: 180_000,
       });
       try {
@@ -278,6 +272,6 @@ await goal("dispatching-work › a recorded task waits for dispatch", { model: M
       }
     }
     for (const { tag, detail } of result.failures) fail(tag, detail);
-    evidence(`rec, lineage and disp PASS on attempt ${passedOn} of ${attempts}, delegates on ${MODEL} through Shift Manager's command`);
+    evidence(`rec, lineage and disp PASS on attempt ${passedOn} of ${attempts}, delegates on ${MODEL} through fsdev dev`);
   })
   .run();

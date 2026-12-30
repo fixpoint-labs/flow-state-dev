@@ -60,6 +60,15 @@ export function taskStanding(task: RunFields & Pick<CodingBoardTask, "asks">, no
   return runsNow(task, now, stale) ? "running" : "idle";
 }
 
+/**
+ * An open task nothing will move on its own: its run stopped (its lease lapsed, or it holds none)
+ * and it isn't queued, held, waiting on you or its pull request, or waiting on work it filed. The
+ * board takes a retry of each of these. With `stale`, a lease isn't read as lapsed.
+ */
+export function isStuck(task: Parameters<typeof taskStanding>[0] & Pick<CodingBoardTask, "pullRequests" | "holds">, now: number, { stale = false }: { stale?: boolean } = {}): boolean {
+  return taskStanding(task, now, { stale }) === "idle" && task.status !== "queued" && !waitsOnPullRequest(task) && (task.holds ?? []).length === 0;
+}
+
 /** The worker it was filed for; none for a task filed to nobody. */
 export const workerOf = (task: Pick<CodingBoardTask, "assignee">): string => task.assignee ?? "";
 
@@ -146,6 +155,17 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
 
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
+
+/** Where a coding task works or its commits go, for its card, until it lands somewhere; none in an app that settles neither. */
+export function destinationLabel(task: Pick<CodingBoardTask, "destination" | "landed" | "status">): string | undefined {
+  const to = task.destination;
+  if (to == null || task.landed != null) return undefined;
+  if (to.workIn === "current-branch") return "current branch";
+  if (to.pullRequest !== null) return `for #${to.pullRequest}`;
+  if (to.landOn === "local-branch") return "local branch";
+  // Ended with none opened (it changed nothing, or failed), the card promises none.
+  return taskStatus(task) === "running" ? "new pull request" : undefined;
+}
 
 /** The model its run reported, by its name for a person (`modelLabel`), when it reported one; never guessed. */
 export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => (task.spend?.model == null ? undefined : modelLabel(task.spend.model));
@@ -241,13 +261,16 @@ export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "s
 /**
  * What a re-run sets over the task it copies: its brief (read whole,
  * `context`) with one line added naming the task it re-runs, by title, so the
- * old brief is kept and the link shows, and the `coder` it goes to.
+ * old brief is kept and the link shows, the `coder` it goes to, and where the
+ * task worked and landed: filed without it, work asked for on a pull request would open another.
  */
-export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness">, context: string | undefined, coder: string): RefileOverrides {
+export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness" | "destination">, context: string | undefined, coder: string): RefileOverrides {
   const ended = task.status === "cancelled" ? "was cancelled" : "failed";
   const on = harnessOf(task);
   const line = `This re-runs the task "${task.title}", which ${ended}${on === undefined ? "" : ` on ${on}`}.`;
-  return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}` };
+  const to = task.destination;
+  const input = to == null ? undefined : to.pullRequest !== null ? { pullRequest: to.pullRequest } : { workIn: to.workIn, ...(to.landOn === null ? {} : { landOn: to.landOn }) };
+  return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}`, ...(input === undefined ? {} : { input }) };
 }
 
 /**

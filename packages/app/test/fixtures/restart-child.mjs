@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
-import { announceReady, onCloseRequest, reportStartFailed, requestRestart, takeStartSecret, takeWatchChild } from "../../src/host/server/restart-parent.ts";
+import { announceReady, onCloseRequest, reportSettingsApplied, reportStartFailed, requestRestart, takeStartSecret, takeWatchChild } from "../../src/host/server/restart-parent.ts";
 
 const log = process.env.FIXTURE_LOG;
 const plan = JSON.parse(process.env.FIXTURE_PLAN);
@@ -54,6 +54,32 @@ switch (mode) {
     await countedReady();
     requestRestart();
     break;
+  case "serve-apply-then-restart": {
+    // Takes a save that applies with no restart, as the admin flow does, then asks for a restart.
+    await serve("obey");
+    await countedReady();
+    const { folder, path, text } = JSON.parse(process.env.FIXTURE_APPLIES);
+    writeFileSync(path, text);
+    reportSettingsApplied(folder, text);
+    requestRestart();
+    break;
+  }
+  case "serve-misreport-then-restart": {
+    // Sends reports of applied settings that aren't in the shape the parent takes, then asks for a restart.
+    await serve("obey");
+    await countedReady();
+    for (const fsdevSettingsApplied of [null, "text", {}, { folder: 1, text: "{}" }, { folder: "x", text: null }]) process.send?.({ fsdevSettingsApplied });
+    requestRestart();
+    break;
+  }
+  case "exit-after-applying": {
+    // Saves and reports it applied, but fails before it is ready.
+    const { folder, path, text } = JSON.parse(process.env.FIXTURE_APPLIES);
+    writeFileSync(path, text);
+    await new Promise((resolve) => process.send({ fsdevSettingsApplied: { folder, text } }, resolve));
+    process.exit(3);
+    break;
+  }
   case "serve-then-restart-twice":
     await serve("obey");
     await countedReady();

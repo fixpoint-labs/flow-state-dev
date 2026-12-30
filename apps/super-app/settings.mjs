@@ -11,7 +11,7 @@ import { APPS } from "./apps.mjs";
  * @param {Record<string, string|undefined>} env
  * @returns {{ error: string, exitCode: number } | {
  *   error?: undefined, port: number, host: string, apps: import("./apps.mjs").HostedApp[],
- *   credentials?: { username: string, password: string }, secret?: string
+ *   credentials?: { username: string, password: string }, secret?: string, appEnv: Record<string, string>
  * }}
  */
 export function resolveSettings(mode, env) {
@@ -56,6 +56,9 @@ export function resolveSettings(mode, env) {
     host,
     apps,
     ...(username === undefined ? {} : { credentials: { username, password } }),
+    // Workstation opens its DevTool's debug reads where only this machine reaches it. Behind the sign-in others do, on a
+    // loopback address it can't tell from its own, so it is told; the super app's DevTool page is there for everyone.
+    appEnv: username === undefined ? {} : { WORKSTATION_DEVTOOL: "false" },
     ...(env.SUPER_APP_SECRET ? { secret: env.SUPER_APP_SECRET } : {}),
   };
 }
