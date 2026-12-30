@@ -78,8 +78,9 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
   }, [measure]);
   const { shown, more } = fitTabs(tabs, height, isOn);
   const waits = (tab: RailTab) => tab.list !== undefined && needsYou(tab.list);
-  // A step down from the last one shown goes under More, and brings the next one out.
-  const movable = useRailMove([...shown, ...more.slice(0, 1)].map(tabId), onMove);
+  // A step is one place in the whole order, so one down from the last that fits goes under More. The open
+  // tab can be drawn out of that order, and still moves from its own place in it.
+  const movable = useRailMove(tabs.map(tabId), onMove);
   return (
     <ul ref={list} aria-label="Tabs" className="flex flex-col items-center gap-1">
       {shown.map((tab) => {

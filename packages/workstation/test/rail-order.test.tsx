@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/components/App";
 import { RailTabs } from "../src/components/RailTabs";
 import { RailTips } from "../src/components/RailTip";
-import { BUILT_IN_LISTS, type RailTab } from "../src/components/rail-tabs";
+import { BUILT_IN_LISTS, tabId, type RailTab } from "../src/components/rail-tabs";
 import { scriptedServer } from "./scripted-server";
 import { stubServer, TestProvider } from "./stub-server";
 import { setUiFills } from "./ui-fills";
@@ -122,4 +122,25 @@ it("says on More that a teammate waits on you in a list that is under it", async
   expect(more.querySelector("[data-needs-you]")).toBeNull();
   rerender(draw((list) => list === "sessions"));
   expect(more.querySelector("[data-needs-you]")).toBeTruthy();
+});
+
+it("moves the open tab from its own place in the order when it stands in for one that didn't fit", async () => {
+  const initial = ["a", "b", "c", "d"].map((key): RailTab => ({ key, kind: "page", title: key.toUpperCase() }));
+  // A column two tabs tall, More included: D, the last and open, is drawn in B's place.
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(80);
+  const onMove = vi.fn();
+  render(
+    <RailTips>
+      <div>
+        <RailTabs tabs={initial} isOn={(tab) => tab.key === "d"} onPick={() => undefined} onMove={onMove} needsYou={() => false} />
+      </div>
+    </RailTips>,
+  );
+  await screen.findByRole("button", { name: "More" });
+  const open = screen.getByRole("button", { name: "D" });
+  // Last in the order: there is nothing to step down past.
+  fireEvent.keyDown(open, { key: "ArrowDown", altKey: true, shiftKey: true });
+  expect(onMove).not.toHaveBeenCalled();
+  fireEvent.keyDown(open, { key: "ArrowUp", altKey: true, shiftKey: true });
+  expect(onMove).toHaveBeenCalledExactlyOnceWith(tabId(initial[3]!), tabId(initial[2]!));
 });

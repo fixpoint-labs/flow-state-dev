@@ -6,7 +6,7 @@
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { cn } from "../lib/utils";
 
-/** What a movable item's button takes, its class included. `items` are the group's ids, as drawn. */
+/** What a movable item's button takes, its class included. `items` are the group's ids, in their order. */
 export function useRailMove(items: readonly string[], move: (item: string, place: string) => void) {
   const [dragged, setDragged] = useState<string>();
   const step = (item: string, event: KeyboardEvent<HTMLButtonElement>) => {
