@@ -10,7 +10,7 @@
  * Workforce session board on two flows (`desk`, the conversation that files,
  * and `doer`, whose task sessions work), deterministic scripted turns that
  * call the real verbs (`askMidway`, `reportProgress`, `suspendForUser`), driven
- * as a verified caller. The Inbox is Shift Manager's own read, workforce's
+ * as a verified caller. The Inbox is a person's own read, workforce's
  * inbox view (`useInbox`), every answer goes through orchestration's
  * Inbox client (`createInboxClient`), the way the Inbox answers, and the task
  * is read through the board's `getTask` and `listTasks` actions. Each leg ends
@@ -331,7 +331,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
       kind: "desk",
       configSchema: workerConfigSchema(),
       session: installation.session(),
-      // The org's worker inventory, for Shift Manager's read to find (as a Lab's worker flows declare it).
+      // The org's worker inventory, for a page's read to find (as a Lab's worker flows declare it).
       resources: { ...installation.resources, inventoryWorkers: defineWorkerInventoryCollection() },
       actions: { respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (i: { message: string }) => i.message } },
       onMessageReceived: deskTurn,
@@ -380,7 +380,7 @@ function buildHost(filename: string, settings: { userDeadlineMs?: number } = {})
     // The installation the kit hired, as its worker flows' builders received it.
     const installation = builtOn;
     if (installation === undefined) throw new Error("the workforce kit built no worker flow");
-    // The inventory, written once as a Lab's boot does, so Shift Manager's read finds the workers.
+    // The inventory, written once as a Lab's boot does, so a page's read finds the workers.
     const binding = await openInventory(
       { workers: inventoryWorkers(installation) },
       {
@@ -458,7 +458,7 @@ const touch = async (run: Run) => {
   await run.h.http.act("desk", run.conversation, "listTasks_tasks", {});
   await run.h.idle();
 };
-/** The Inbox as Shift Manager reads it: the inbox view's items (`useInbox`). */
+/** The Inbox as a person's page reads it: the inbox view's items (`useInbox`). */
 async function inbox(run: Run): Promise<InboxItem<unknown>[]> {
   return (await run.h.http.client.view(inboxViewRef, {})).value.items;
 }

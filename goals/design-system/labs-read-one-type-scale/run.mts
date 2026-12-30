@@ -1,25 +1,20 @@
 /**
- * Goal: in each of the three labs the feed and the composer read at the body
- * step, no text in the main views is below 12px, and one value in the design
- * system's type file changes that size in all three labs. See goal.md.
+ * Goal: in the Workstation the feed and the composer read at the body step, no
+ * text in the main views is below 12px, and one value in the design system's
+ * type file changes that size. See goal.md.
  *
- * Model-free, real browser, real labs. Each lab is copied to scratch, built by
+ * Model-free, real browser, real app. It is copied to scratch, built by
  * its own Vite config (Tailwind reads class names off the files on disk, so a
  * control's patch lands in the copy, never the checkout), served by its own
  * command on a fresh store with no model credential, seeded through its own
  * screens and actions, and read in headless Chromium:
  *
- *   Shift Manager      over the run-lab (scripted runs): Shift Coordinator, Tasks,
- *                      two tasks' Sessions, Inbox; day and night
  *   Workstation          Chief of Staff's conversation and panel on the scripted
  *                      harness: one coding task accepted (its popup's Result,
  *                      the conversation's result line unfolded) and one waiting
  *                      for review (its popup, the Needs you card), each run
  *                      ending in a report with sub-headings; a second
  *                      teammate's conversation; dark (its only theme)
- *   Claude Code-style  a session's main thread, its background task's sheet, a
- *                      Projects session's thread (its feed and composer) on the
- *                      scripted harness, a second session; light and dark
  *
  * Each lab is built twice from one copy: as written, and with its node_modules'
  * design system swapped for a copy whose `type.css` sets the body step to 17px.
@@ -42,14 +37,12 @@
  * Controls:
  *   GOAL_CONTROL=drop-import          Workstation's copy drops its type-file import:
  *                                     must fail workstation:c, and only it
- *   GOAL_CONTROL=drop-import:<lab>    the same for `shift-manager`, `workstation`
- *                                     or `claude-code-style`: must fail <lab>:c
  *   GOAL_BASELINE=<git ref>           each lab's `src/` from that ref (one-time
  *                                     evidence: `main` before this change
  *                                     FAILS a and b in every lab)
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts
- *      GOAL_LEGS=<lab> reads one lab. Screenshots land in the scratch folder the run prints.
+ *      Screenshots land in the scratch folder the run prints.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -58,25 +51,21 @@ import { createClient } from "@flow-state-dev/client";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { boardOf, startLab as startClaudeCodeStyle } from "../../claude-code-style-lab/lab.mts";
 import { startWorkstation } from "../../workstation-lab/lab.mts";
 import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { pickShift, startShiftManager } from "../../lib/shift-manager.mts";
 import { NO_MODEL } from "../../lib/task-signals.mts";
 
-type LabName = "shift-manager" | "workstation" | "claude-code-style";
+type LabName = "workstation";
 const LABS: Record<LabName, { name: string; dir: string }> = {
-  "shift-manager": { name: "Shift Manager", dir: repoPath("packages", "shift-manager") },
   workstation: { name: "Workstation", dir: repoPath("packages", "workstation") },
-  "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
 };
 
 const BASELINE = process.env.GOAL_BASELINE;
 /** The lab whose copy a `drop-import` control drops the type file's import from. */
 const droppedBy = (control: string): LabName | undefined =>
-  control === "" ? undefined : control === "drop-import" ? "workstation" : (control.replace(/^drop-import:/, "") as LabName);
+  control === "" ? undefined : "workstation";
 
 const SCRATCH = goalTmpDir("labs-read-one-type-scale");
 const SHOTS = join(SCRATCH, "shots");
@@ -90,11 +79,10 @@ const FLOOR = 12;
 const NODE_ENV_AT_LOAD = process.env.NODE_ENV;
 const say = (s: string) => console.error(`[type-scale] ${s}`);
 
-/** What a feed body is, in every lab: the registry's message, the labs' own entries and steps, the Shift Coordinator's prose. */
+/** What a feed body is, in every lab: the registry's message, and the app's own entries and steps. */
 const BODY = [
   "[data-testid=message]",
   "[data-line=received] > :not([data-part=label])",
-  "[data-look=summary-prose]",
   "[data-entry=user]",
   "[data-entry=assistant]",
   "[data-step=given]",
@@ -405,61 +393,6 @@ async function gradeLab(
 
 // ---- the labs ------------------------------------------------------------------------
 
-async function shiftManager(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
-  const served = await startShiftManager({
-    scratch: SCRATCH,
-    label: "run-lab",
-    config: repoPath("packages", "shift-manager", "test", "fixtures", "run-lab", "fsdev.config.mts"),
-    pages: built.pages,
-    env: { SHIFT_MANAGER_SHIFT: "day", ...NO_MODEL },
-  });
-  try {
-    // Two tasks whose Sessions hold a message: the run-lab's scripted runs write one as they open.
-    const page = await browser.newPage();
-    await page.goto(`${served.origin}/tasks`);
-    await page.getByTestId("tasks-table").waitFor({ timeout: 30_000 });
-    const tasks: string[] = [];
-    for (let waited = 0; tasks.length < 2 && waited < 60_000; waited += 1_000) {
-      const listed = await page.locator("[data-testid=task-row][data-task-id]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task-id")!));
-      for (const id of listed) {
-        if (tasks.includes(id) || tasks.length >= 2) continue;
-        await page.locator(`[data-testid=task-row][data-task-id="${id}"]`).click();
-        const has = await page.locator("[data-testid=session-item] [data-testid=message]").first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
-        if (has) tasks.push(page.url().replace(served.origin, ""));
-        await page.goto(`${served.origin}/tasks`);
-        await page.getByTestId("tasks-table").waitFor();
-      }
-      if (tasks.length < 2) await sleep(1_000);
-    }
-    await page.close();
-    if (tasks.length < 2) throw new Error(`setup [Shift Manager]: found ${tasks.length} task(s) whose Session holds a message; the run-lab should give two`);
-    const open = (path: string, ready: (page: Page) => Promise<unknown>) => async (page: Page) => {
-      await page.goto(`${served.origin}${path}`);
-      await page.getByTestId("shell").waitFor({ timeout: 30_000 });
-      await ready(page);
-    };
-    const views: View[] = [
-      { name: "shift-coordinator", open: open("/shift-coordinator", (p) => p.waitForLoadState("networkidle")) },
-      { name: "tasks", open: open("/tasks", (p) => p.getByTestId("tasks-table").waitFor()) },
-      ...tasks.map((path, i) => ({ name: `task-${i + 1}`, open: open(path, (p) => p.locator("[data-testid=session-item] [data-testid=message]").first().waitFor()) })),
-      { name: "inbox", open: open("/inbox", (p) => p.waitForLoadState("networkidle")) },
-    ];
-    await gradeLab(browser, "shift-manager", built, views, [
-      { name: "day", scheme: "light" },
-      {
-        name: "night",
-        scheme: "dark",
-        prepare: async (page) => {
-          await page.goto(`${served.origin}/tasks`);
-          await pickShift(page, "night");
-        },
-      },
-    ], grader, SHOTS);
-  } finally {
-    await served.stop();
-  }
-}
-
 /**
  * What the two coding tasks' runs end with: a report under the brief's headings, with a
  * sub-heading in its lead and in What changed, so d has Markdown headings to read.
@@ -606,131 +539,15 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
   }
 }
 
-async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
-  const data = join(SCRATCH, "claude-code-style", "data");
-  mkdirSync(data, { recursive: true });
-  const repo = join(SCRATCH, "claude-code-style", "repo");
-  mkdirSync(repo, { recursive: true });
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: repo });
-  git("init", "-q", "-b", "main");
-  writeFileSync(join(repo, "README.md"), "# Goal notes\n");
-  writeFileSync(join(repo, ".gitignore"), ".flow-state/data/\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "start");
-  const user = "u_type";
-  const lab = await startClaudeCodeStyle(data, user, { CLAUDE_CODE_STYLE_MODEL: "goal/no-model", CLAUDE_CODE_STYLE_UTILITY_MODEL: "goal/no-model", CLAUDE_CODE_STYLE_HARNESS: "stub", CLAUDE_CODE_STYLE_HARNESS_STEP_MS: "1000", ...NO_MODEL }, built.pages);
-  try {
-    const fsd = createClient({ userId: user, baseUrl: lab.origin });
-    const page = await browser.newPage();
-    page.setDefaultTimeout(20_000);
-    await page.goto(lab.origin);
-    const form = page.getByRole("form", { name: "New project" });
-    await form.getByLabel("Project name").fill("Type Orchard");
-    await form.getByLabel("Repository").fill(`file://${repo}`);
-    await form.getByRole("button", { name: "Create project" }).click();
-    const sessions: string[] = [];
-    for (const line of ["Read the README and say what it is missing.", "List what a first contributor would ask about."]) {
-      const known = new Set((await fsd.sessions.list({ flowKind: "agent", userId: user })).map((s) => s.id));
-      const picker = page.getByRole("region", { name: "Choose a project" });
-      if (!(await picker.isVisible())) await page.getByRole("button", { name: "+ New session" }).click();
-      await picker.getByRole("button", { name: "Type Orchard" }).click();
-      const box = page.getByRole("textbox", { name: "Message the main session" });
-      await box.fill(line);
-      await box.press("Enter");
-      await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
-      let id: string | undefined;
-      for (let waited = 0; id === undefined && waited < 10_000; waited += 250) {
-        id = (await fsd.sessions.list({ flowKind: "agent", userId: user })).find((s) => !known.has(s.id))?.id;
-        if (id === undefined) await sleep(250);
-      }
-      if (id === undefined) throw new Error("setup [Claude Code-style]: no session opened");
-      sessions.push(id);
-    }
-    // A task on the first session's board, run by the scripted harness: its sheet is a main view.
-    await boardOf(fsd).file(sessions[0]!, "Tidy the README", "Put the README's lines in order.");
-    // A Projects session with a thread on its board, run by the scripted harness: the thread's view is a main view.
-    await page.getByRole("tab", { name: "Projects" }).click();
-    const leads = new Set((await fsd.sessions.list({ flowKind: "coordinator", userId: user })).map((s) => s.id));
-    const projects = page.getByRole("region", { name: "Choose a project" });
-    if (!(await projects.isVisible())) await page.getByRole("button", { name: "+ New session" }).click();
-    await projects.getByRole("button", { name: "Type Orchard" }).click();
-    const ask = page.getByRole("textbox", { name: "Message the main session" });
-    await ask.fill("Split the README's work into threads.");
-    await ask.press("Enter");
-    await page.locator("[data-entry=user]").first().waitFor({ timeout: 20_000 });
-    let lead: string | undefined;
-    for (let waited = 0; lead === undefined && waited < 10_000; waited += 250) {
-      lead = (await fsd.sessions.list({ flowKind: "coordinator", userId: user })).find((s) => !leads.has(s.id))?.id;
-      if (lead === undefined) await sleep(250);
-    }
-    if (lead === undefined) throw new Error("setup [Claude Code-style]: no Projects session opened");
-    const filed = await fsd.flow("coordinator").send(taskActionName("createTask", "tasks"), { title: "Order the README", goal: "Put the README's lines in order.", assignee: "desk.thread-coder" }, { sessionId: lead });
-    await filed.wait({ timeoutMs: 60_000 });
-    await page.close();
-    // No model titles a session, so they are told apart by place: the list keeps the order they were made in.
-    const openSession = (which: "first" | "second") => async (page: Page) => {
-      if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
-      await page.keyboard.press("Escape");
-      await page.getByRole("tab", { name: "Sessions" }).click();
-      const items = page.locator('nav[aria-label="Sessions"] li button');
-      await items.nth(1).waitFor();
-      await (which === "first" ? items.first() : items.last()).click();
-      await page.locator("[data-entry=user]").first().waitFor();
-    };
-    const views: View[] = [
-      { name: "main-session", open: openSession("first") },
-      {
-        // Projects mode's thread: ThreadView, a sheet with its own feed and composer. Both must draw, or the view fails setup.
-        name: "thread",
-        open: async (page) => {
-          if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
-          await page.keyboard.press("Escape");
-          await page.getByRole("tab", { name: "Projects" }).click();
-          await page.locator('nav[aria-label="Sessions"] li button').first().click();
-          const board = page.locator('aside[aria-label="Tasks"]');
-          for (const shut of await board.locator('button[aria-expanded="false"]').all()) await shut.click();
-          await board.locator("[data-task-id]").first().click();
-          const sheet = page.locator('[role="dialog"][aria-label^="Task: "]');
-          await sheet.getByRole("textbox", { name: "Message this task" }).waitFor({ timeout: 60_000 });
-          await sheet.locator(BODY).first().waitFor({ timeout: 60_000 });
-        },
-      },
-      {
-        // Session mode's background task: TaskSheet.
-        name: "background-task",
-        open: async (page) => {
-          await openSession("first")(page);
-          // A finished task sits under a shut *Done*; open it so the task's row can be clicked.
-          const pane = page.locator('aside[aria-label="Background tasks"]');
-          for (const shut of await pane.locator("details:not([open]) > summary").all()) await shut.click();
-          await pane.locator("li button").first().click();
-          await page.locator("[role=dialog]").first().waitFor();
-          await page.locator("[role=dialog] [data-entry]").first().waitFor({ timeout: 60_000 }).catch(() => undefined);
-        },
-      },
-      { name: "second-session", open: openSession("second") },
-    ];
-    await gradeLab(browser, "claude-code-style", built, views, [
-      { name: "light", scheme: "light" },
-      { name: "dark", scheme: "dark" },
-    ], grader, SHOTS);
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-}
-
 // ---- the run ------------------------------------------------------------------------
 
-const DRIVES: Array<[LabName, typeof shiftManager]> = [
-  ["shift-manager", shiftManager],
+const DRIVES: Array<[LabName, typeof workstation]> = [
   ["workstation", workstation],
-  ["claude-code-style", claudeCodeStyle],
 ];
 
-let declared = goal("design-system › the labs read one type scale", { model: "n/a" })
+const declared = goal("design-system › the labs read one type scale", { model: "n/a" })
   // Workstation's copy drops its type-file import: only the 17px pass can tell.
   .control("drop-import", { mustFail: ["workstation:c"] });
-for (const lab of Object.keys(LABS) as LabName[]) declared = declared.control(`drop-import:${lab}`, { mustFail: [`${lab}:c`] });
 let built = declared.setup(async ({ control, defer, say: log }) => {
   log(`scratch ${SCRATCH}${control ? ` · control ${control}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);
   const browser = await launchChromium();

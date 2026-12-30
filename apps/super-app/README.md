@@ -1,7 +1,7 @@
 # Super app
 
-Hosts Testbed, Shift Manager, Workstation and Claude Code Style behind one
-port, one sub-route each, with a sign-in in front of all of them.
+Hosts Testbed and Workstation behind one port, one sub-route each, with a
+sign-in in front of both.
 
 ```bash
 pnpm build                       # builds everything, plus Testbed under /testbed and the DevTool page
@@ -14,9 +14,7 @@ pnpm super-app:dev               # http://localhost:8080, Testbed on `next dev`
 | `/`                   | Landing page      | the proxy        |
 | `/sign-in`            | Sign-in           | the proxy        |
 | `/testbed`       | Testbed      | `127.0.0.1:3110` |
-| `/shift-manager/`     | Shift Manager     | `127.0.0.1:3120` |
 | `/workstation/`         | Workstation         | `127.0.0.1:3130` |
-| `/claude-code-style/` | Claude Code Style | `127.0.0.1:3140` |
 | `/devtool/`           | DevTool           | the proxy        |
 
 ## Deploying on Railway
@@ -40,8 +38,8 @@ The first build takes about eight minutes: it installs 51 workspace packages, co
 Things that differ from a laptop:
 
 - The proxy sends each app `Host: 127.0.0.1:<port>` and puts the public hostname in
-  `X-Forwarded-Host`. Without that, Shift Manager (and the other labs) answer `403 Forbidden`:
-  they bind only on loopback and refuse a public `Host` header.
+  `X-Forwarded-Host`. Without that, Workstation answers `403 Forbidden`:
+  it binds only on loopback and refuses a public `Host` header.
 - Workstation runs as `flow-state start <folder>`, on one folder the super app names:
   `SUPER_APP_WORKSTATION_FOLDER`, or, unset, this checkout. The build has no `.git` folder, so set
   it to a path on the volume (for example `/fsdev/flow-state-dev`). On start the super app leaves
@@ -62,8 +60,7 @@ Things that differ from a laptop:
   `GITHUB_TOKEN` to a fine-grained token with Contents: Read on `fixpoint-labs/flow-state-dev`, or
   a classic token with the `repo` scope.
 - By default, the other apps' data lives under `.fsdev/` in the deployed app tree, which is ephemeral. To keep
-  it, mount a volume and point each app's data variable at it (`CLAUDE_CODE_STYLE_DATA`,
-  `STORE_TYPE` and `FSD_DB_URL` for Testbed).
+  it, mount a volume and point Testbed's data variables at it (`STORE_TYPE` and `FSD_DB_URL`).
   A volume that is mounted but that no variable names is never written to.
 - No coding harness is signed in on a fresh service; the apps' start-up lines say which harnesses
   they found.
@@ -161,7 +158,7 @@ child that serves; there the child records and the parent records nothing
 | `SUPER_APP_SECRET` | random per process | Signs the session cookie. Set it so sign-ins survive a restart. |
 | `SUPER_APP_SECURE_COOKIE` | off | `1` says HTTPS is in front of this server: the cookie is marked `Secure`. Off loopback, this or `SUPER_APP_ALLOW_HTTP` is required. |
 | `SUPER_APP_ALLOW_HTTP` | off | `1` serves plain HTTP off loopback anyway. Use it only on a network you trust: the password and cookie cross it unencrypted. |
-| `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `workstation,shift-manager`. |
+| `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `workstation`. |
 | `SUPER_APP_WORKSTATION_FOLDER` | this checkout | The folder Workstation opens (`flow-state start <folder>`). An absolute path; cloned from this repository when missing or empty. |
 | `SUPER_APP_WORKSTATION_REPO`, `SUPER_APP_WORKSTATION_BRANCH` | this repository, `main` | What that clone fetches. |
 

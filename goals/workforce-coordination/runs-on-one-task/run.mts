@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO_ROOT, RUN_STAMP, gatewayModel, goalAttempts, goalModel, goalTmpDir, keysServing, runGoal, type Tell } from "../../lib/index.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
-import { buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
+import { serveLab, type ServedLab } from "../../lib/lab-server.mts";
 import { loadShipped, type Shipped } from "../../workers/files-and-splits-down-the-chain/scripted.mts";
 import { allTaskRows, items, requests, textOf, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { KILL_AFTER_ENDING, PATCHES as ENDING_CONTROLS } from "../../task-board/every-ending-reaches-its-filer/controls.mts";
@@ -121,17 +121,14 @@ const walkLegs = new Set((process.env.GOAL_LEGS ?? (control !== undefined ? cont
 
 // ---- the Lab ----------------------------------------------------------------------------------
 
-let pages: string | undefined;
 /** Serve the closure's Lab over `store` and `tree`, with `patches` applied as it loads. */
-async function serve(label: string, store: string, tree: string, patches: ModulePatch[] = [], env: Record<string, string> = {}): Promise<{ served: ServedShiftManager; mark: string }> {
-  pages ??= await buildShiftManagerPages(join(SCRATCH, "pages"));
+async function serve(label: string, store: string, tree: string, patches: ModulePatch[] = [], env: Record<string, string> = {}): Promise<{ served: ServedLab; mark: string }> {
   const mark = join(SCRATCH, `patch-mark-${label}-${RUN_STAMP}`);
   rmSync(mark, { force: true });
-  const served = await startShiftManager({
+  const served = await serveLab({
     scratch: SCRATCH,
     label,
     config: join(HERE, "lab", "fsdev.config.mts"),
-    pages,
     env: {
       GOAL_STORE: store,
       GOAL_TREE: tree,
