@@ -69,13 +69,12 @@ async function tracked(root: string, folder: string): Promise<string[] | undefin
   if (out === undefined) throw new Refused("Git can't say which files belong to this project, so none are read. Run `git status` in the project's folder to see why.");
   return pathsIn(out);
 }
-/** `path`'s real place, when it is one of the project's own files: what may be read out, or be proof. */
+/** `path`'s real place, when it is one of the project's own files: what may be read out, or be proof. Through a link, or in another case, the file's own name counts. */
 async function ownPlace(root: string, path: string): Promise<string> {
   const place = await placeOf(root, path);
-  const [names, inside] = await Promise.all([tracked(root, path.replace(/^\.\//, "")), realpath(root)]);
-  const real = place.slice(inside.length).split(sep).filter(Boolean).join("/");
-  // Through a link inside the project, or in another case, the file's own name counts.
-  if (names !== undefined && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
+  const real = place.slice((await realpath(root)).length).split(sep).filter(Boolean).join("/");
+  const names = await tracked(root, real);
+  if (names?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
   if (names === undefined && real.split("/").some((part) => BUILT.test(part))) throw new Refused(`${path} can't be used: it is in a folder that usually holds built files.`);
   return place;
 }
@@ -207,15 +206,17 @@ export async function searchFiles(root: string, text: string, under: string): Pr
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
   const { paths, more, inside } = await candidates(root, wanted, await folderIn(root, under));
+  const top = await realpath(root);
   const found: string[] = [];
   const unread: string[] = [];
   const partly = () => [
     ...(more ? [`Only the first ${MOST_LOOKED} files were searched. Search one folder at a time before you say that something is missing.`] : []),
     ...(inside.length === 0 ? [] : [`Not searched, as other repositories inside this one: ${inside.slice(0, 5).join(", ")}${inside.length > 5 ? ` and ${inside.length - 5} more` : ""}.`]),
-    ...(unread.length === 0 ? [] : [`Not read, as too large or not text: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]),
+    ...(unread.length === 0 ? [] : [`Not read, as too large, not text or not the project's own: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]),
   ];
   for (const [at, path] of paths.entries()) {
-    const file = await placeOf(root, path).then((place) => textOf(place, path)).catch((error: unknown) => {
+    // Git gave these names, but one that is a link, or in a folder that is, leads to another file: that one must be the project's too.
+    const file = await placeOf(root, path).then(async (place) => textOf(place === join(top, path) ? place : await ownPlace(root, path), path)).catch((error: unknown) => {
       if (error instanceof Refused && !(error instanceof Missing)) unread.push(path);
       return undefined;
     });

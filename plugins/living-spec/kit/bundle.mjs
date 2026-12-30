@@ -366,9 +366,9 @@ async function tracked(root, folder) {
 }
 async function ownPlace(root, path) {
   const place = await placeOf(root, path);
-  const [names, inside] = await Promise.all([tracked(root, path.replace(/^\.\//, "")), realpath(root)]);
-  const real = place.slice(inside.length).split(sep).filter(Boolean).join("/");
-  if (names !== void 0 && names.length === 0 && (await tracked(root, real))?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
+  const real = place.slice((await realpath(root)).length).split(sep).filter(Boolean).join("/");
+  const names = await tracked(root, real);
+  if (names?.length === 0) throw new Refused(`${path} can't be used: to git it isn't part of this project. It is ignored, or belongs to another repository inside this one.`);
   if (names === void 0 && real.split("/").some((part2) => BUILT.test(part2))) throw new Refused(`${path} can't be used: it is in a folder that usually holds built files.`);
   return place;
 }
@@ -476,15 +476,16 @@ async function searchFiles(root, text, under3) {
   const wanted = squeezed(text).trim().toLowerCase();
   if (wanted === "") throw new Refused("Say what text to look for.");
   const { paths, more, inside } = await candidates(root, wanted, await folderIn(root, under3));
+  const top = await realpath(root);
   const found = [];
   const unread = [];
   const partly = () => [
     ...more ? [`Only the first ${MOST_LOOKED} files were searched. Search one folder at a time before you say that something is missing.`] : [],
     ...inside.length === 0 ? [] : [`Not searched, as other repositories inside this one: ${inside.slice(0, 5).join(", ")}${inside.length > 5 ? ` and ${inside.length - 5} more` : ""}.`],
-    ...unread.length === 0 ? [] : [`Not read, as too large or not text: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]
+    ...unread.length === 0 ? [] : [`Not read, as too large, not text or not the project's own: ${unread.slice(0, 5).join(", ")}${unread.length > 5 ? ` and ${unread.length - 5} more` : ""}.`]
   ];
   for (const [at, path] of paths.entries()) {
-    const file = await placeOf(root, path).then((place) => textOf(place, path)).catch((error) => {
+    const file = await placeOf(root, path).then(async (place) => textOf(place === join(top, path) ? place : await ownPlace(root, path), path)).catch((error) => {
       if (error instanceof Refused && !(error instanceof Missing)) unread.push(path);
       return void 0;
     });

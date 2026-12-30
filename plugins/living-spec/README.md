@@ -13,7 +13,7 @@ A list of what your project must do, where each requirement is checked against t
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/living-spec --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/living-spec-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/living-spec-1.2.1.fsd-plugin`, approve it and restart.
 3. Press **Living Spec** on the left rail. There is a labelled sample to try. Press **Change line 2 to 50,000**: two lines lose their proof, and two tasks are offered. **Undo** brings the proof back.
 4. Press **Draft it from this project** for a spec of your own, or **Write or paste a list**.
 5. Change the text that proves a line in your editor, and watch the line turn to **Broken**.

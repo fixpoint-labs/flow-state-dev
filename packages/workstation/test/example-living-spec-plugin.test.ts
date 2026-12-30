@@ -15,7 +15,7 @@ import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPE
 import { SAMPLE, TRY } from "../../../plugins/living-spec/ui/sample";
 import { withoutComments } from "../../../plugins/living-spec/kit/comments";
 import { flat, reason } from "../../../plugins/living-spec/ui/words";
-import { listFiles, readLines, searchFiles } from "../../../plugins/living-spec/kit/files";
+import { listFiles, readLines, mustSay, searchFiles } from "../../../plugins/living-spec/kit/files";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "living-spec";
@@ -373,6 +373,17 @@ describe("living-spec plugin", () => {
     expect(await searchFiles(project, "hay", "")).toContain("more files may say it");
     await expect(readLines(project, "private/notes.txt", 1)).rejects.toThrow("to git it isn't part of this project");
     expect(await readLines(project, "docs/build/page.md", 1)).toContain("the needle");
+
+    // A link the project does track gives nobody the ignored file it leads to, by name or by a search.
+    write("private/é.txt", "clé privée\n");
+    write("clé.txt", "clé ouverte\n");
+    symlinkSync("private/é.txt", join(project, "to-private.txt"));
+    symlinkSync("clé.txt", join(project, "to-open.txt"));
+    git("add", "to-private.txt", "to-open.txt", "clé.txt");
+    await expect(readLines(project, "to-private.txt", 1)).rejects.toThrow("to git it isn't part of this project");
+    await expect(mustSay(project, "to-private.txt", "clé privée", true)).rejects.toThrow("to git it isn't part of this project");
+    expect(await searchFiles(project, "é", "")).not.toContain("privée");
+    expect(await readLines(project, "to-open.txt", 1)).toContain("clé ouverte");
 
     // Marked as binary, deleted, and in a repository of its own.
     write(".gitattributes", "marked.txt binary\n");
