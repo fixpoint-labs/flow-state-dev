@@ -153,6 +153,21 @@ describe("what came back", () => {
     expect(coordination.bands[1]!.from).toBe("r1");
   });
 
+  it("takes a reply back to the request whose run sent it, when one session ran for several", () => {
+    const requests = (from?: string) => [
+      request("r1", 10),
+      request("r2", 20),
+      dispatched("r3", 30, { sessionId: "dsx_1", ...(from === undefined ? {} : { requestId: from }) }, { action: "receive" }),
+    ];
+    const children = [child("dsx_1", [dispatched("c1", 11, { sessionId: ME, requestId: "r1" }), dispatched("c2", 21, { sessionId: ME, requestId: "r2" })])];
+    const back = (from?: string) => build({ requests: requests(from), children }).bands[2]!;
+    expect(back("c1").from).toBe("r1");
+    expect(back("c2").from).toBe("r2");
+    // Either could have caused it, so neither is named.
+    expect(back().cause).toBe("reply");
+    expect(back().from).toBeUndefined();
+  });
+
   it("names a timer as what woke a request, and says who set it isn't recorded", () => {
     const woken = request("r1", 10, [], { source: "internal", metadata: { wake: { entry: "dispatch", dueAt: 9 } } });
     expect(build({ requests: [woken] }).bands[0]).toMatchObject({ cause: "timer", startedBy: expect.stringContaining("isn't recorded") });

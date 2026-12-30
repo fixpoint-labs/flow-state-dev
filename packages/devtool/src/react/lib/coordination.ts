@@ -242,7 +242,9 @@ export function buildCoordination(input: CoordinationInput): Coordination {
 
   // --- Which requests get a band, and which fold into another. ---
   const foldedInto = new Map<string, string>();
-  const childStartedBy = new Map<string, string>();
+  // Which request started each run, and every one that started a run in each session.
+  const runStartedBy = new Map<string, string>();
+  const childStartedBy = new Map<string, Set<string>>();
   for (const request of own) {
     const sender = request.sender;
     // The session's own notes to itself. A failed one keeps a band: folding it would hide the failure.
@@ -305,7 +307,10 @@ export function buildCoordination(input: CoordinationInput): Coordination {
       run.sender?.requestId ??
       filing?.requestId ??
       (taskId === undefined ? undefined : claimed.get(taskId));
-    if (tiedTo !== undefined) childStartedBy.set(child.id, tiedTo);
+    if (tiedTo !== undefined) {
+      if (request !== null) runStartedBy.set(request.id, tiedTo);
+      childStartedBy.set(child.id, (childStartedBy.get(child.id) ?? new Set()).add(tiedTo));
+    }
     const back = isLast && taskId !== undefined ? results.get(taskId) : undefined;
     const backIn = back?.requestId ?? answeredFrom(own, child.id, request?.id);
     // A run that ended normally can have ended its task badly; the task's own ending wins.
@@ -474,7 +479,7 @@ export function buildCoordination(input: CoordinationInput): Coordination {
     bands.push({
       request,
       number: bands.length + 1,
-      ...causeOf(request, events, { sessionId, laneOfSession, filed, sentIn, childStartedBy, ownIds }),
+      ...causeOf(request, events, { sessionId, laneOfSession, filed, sentIn, runStartedBy, childStartedBy, ownIds }),
       ownRuns: folded.length,
       ownRunning: folded.filter((run) => eventStatusOf(run.status) === "running").length,
       events,
@@ -627,7 +632,8 @@ function causeOf(
     laneOfSession: (id: string) => string;
     filed: ReadonlyMap<string, Filing>;
     sentIn: ReadonlyMap<string, string>;
-    childStartedBy: ReadonlyMap<string, string>;
+    runStartedBy: ReadonlyMap<string, string>;
+    childStartedBy: ReadonlyMap<string, ReadonlySet<string>>;
     ownIds: ReadonlySet<string>;
   }
 ): Pick<CoordinationBand, "startedBy" | "cause" | "causeLane" | "from"> {
@@ -644,7 +650,10 @@ function causeOf(
 
   const heard = events.find((event) => event.inbound);
   const lane = heard?.lane ?? known.laneOfSession(sender.sessionId);
-  const child = known.childStartedBy.get(sender.sessionId);
+  // The run that sent it says which request it goes back to. Without one, the session does only if a single request started it.
+  const starters = [...(known.childStartedBy.get(sender.sessionId) ?? [])];
+  const child =
+    (sender.requestId === undefined ? undefined : known.runStartedBy.get(sender.requestId)) ?? (starters.length === 1 ? starters[0] : undefined);
   const at = (requestId: string | undefined) => (requestId === undefined ? {} : { from: requestId });
   if (heard?.kind === "result") {
     const filing = heard.taskId === undefined ? undefined : known.filed.get(heard.taskId)?.requestId;
