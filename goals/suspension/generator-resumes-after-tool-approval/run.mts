@@ -30,13 +30,13 @@
  * satisfy it. See the Anti-game note in goal.md.
  *
  * The dispatch and the resume must happen in ONE process (the in-memory durable
- * store carries the suspension between them) with cwd = apps/kitchen-sink (only
+ * store carries the suspension between them) with cwd = apps/testbed (only
  * there do `@flow-state-dev/*` and `@ai-sdk/gateway` both resolve). That is
  * `harness.mts`; this file owns the grading and the retry policy.
  *
  * Run: pnpm tsx goals/suspension/generator-resumes-after-tool-approval/run.mts
  */
-import { KITCHEN_SINK, gatewayModel, goalAttempts, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
+import { TESTBED, gatewayModel, goalAttempts, goalModel, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 // The harness builds its own gateway-bound resolver, so the model id must name
@@ -74,7 +74,7 @@ await goal("suspension › a generator resumes after tool approval", { model: MO
     // the gated tool — never the resume mechanism, which is what the goal proves.
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const result = runHarness<Observation>({
-        app: KITCHEN_SINK,
+        app: TESTBED,
         harness: new URL("./harness.mts", import.meta.url),
         env: {
           FSD_ENV: "dev",

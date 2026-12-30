@@ -214,9 +214,9 @@ describe("the denylist is closed, so ordinary use of the word stays legal", () =
    * is a word.
    */
   it("allows an ordinary domain model to use these as FIELD names", () => {
-    expect(scan(`interface Job { work: string; }`, "apps/kitchen-sink/x.ts")).toEqual([]);
-    expect(scan(`const dashboard = { backgroundTasks: 3 };`, "apps/kitchen-sink/x.ts")).toEqual([]);
-    expect(scan(`type Entry = { workResults: number };`, "apps/kitchen-sink/x.ts")).toEqual([]);
+    expect(scan(`interface Job { work: string; }`, "apps/testbed/x.ts")).toEqual([]);
+    expect(scan(`const dashboard = { backgroundTasks: 3 };`, "apps/testbed/x.ts")).toEqual([]);
+    expect(scan(`type Entry = { workResults: number };`, "apps/testbed/x.ts")).toEqual([]);
   });
 
   it("refuses the DSL verb when it is CALLED", () => {
@@ -234,7 +234,7 @@ describe("the denylist is closed, so ordinary use of the word stays legal", () =
   });
 
   it("allows the same field name declared outside the contract packages", () => {
-    expect(scan(`export type Panel = { backgroundTasks?: number };`, "apps/kitchen-sink/x.ts")).toEqual([]);
+    expect(scan(`export type Panel = { backgroundTasks?: number };`, "apps/testbed/x.ts")).toEqual([]);
   });
 
   /**

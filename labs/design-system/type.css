@@ -14,7 +14,7 @@
  *
  * A step's line height comes with it; a `leading-*` class still overrides.
  * Each lab imports this file itself. `shift-manager.css` does not, so an app
- * that loads only the look (Kitchen Sink, the docs) keeps Tailwind's sizes.
+ * that loads only the look (Testbed, the docs) keeps Tailwind's sizes.
  */
 
 :root {

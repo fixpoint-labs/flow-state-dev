@@ -2,7 +2,7 @@
  * A fresh app with a coordinator over agents, as a new app would write it.
  *
  * Everything here comes from the published packages and the team's files: no
- * kitchen-sink code, and no dispatcher or router of the app's own. The
+ * testbed code, and no dispatcher or router of the app's own. The
  * coordinator is a worker file (`flow: coordinator`, `routing: everyone`),
  * and the app registers Workforce's `coordinator` flow once, with the
  * built-in `agent` as the flow its delegates take posts on. The goal check

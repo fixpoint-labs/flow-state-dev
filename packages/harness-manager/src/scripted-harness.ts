@@ -4,7 +4,7 @@
  * it works, commits it when that is a checkout, and ends with a one-line answer.
  *
  * One definition, so every host that offers a scripted coder (Shift Manager's
- * DevTeam, the Teammates lab) runs the same one.
+ * DevTeam, the Workstation lab) runs the same one.
  */
 
 import { existsSync, writeFileSync } from "node:fs";

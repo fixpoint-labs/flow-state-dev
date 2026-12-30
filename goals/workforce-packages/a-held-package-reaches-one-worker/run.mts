@@ -32,7 +32,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  KITCHEN_SINK,
+  TESTBED,
   REPO_ROOT,
   RUN_STAMP,
   fixturePath,
@@ -191,7 +191,7 @@ function observe(): Observation {
   try {
     const token = fixture.instructionToken;
     return runHarness<Observation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
         FSD_ENV: "dev",

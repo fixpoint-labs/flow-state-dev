@@ -166,7 +166,15 @@ function listAt(ref) {
   const path = relative(join(GOALS_ROOT, ".."), LIST);
   // ls-tree prints nothing for a path the commit lacks, and throws on any real failure.
   if (git("ls-tree", "--name-only", commit, "--", path).trim() === "") return undefined;
-  return parseList(git("cat-file", "blob", `${commit}:${path}`));
+  // A listed runner whose folder was renamed since is the same runner, not a new one: read it at its new path.
+  const goals = relative(join(GOALS_ROOT, ".."), GOALS_ROOT);
+  const moved = new Map(
+    git("-c", "diff.renameLimit=0", "diff", "-M", "--diff-filter=R", "--name-status", commit, "--", goals)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split("\t").slice(1).map((file) => relative(goals, file)))
+  );
+  return parseList(git("cat-file", "blob", `${commit}:${path}`)).map((listed) => moved.get(listed) ?? listed);
 }
 
 function main() {

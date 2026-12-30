@@ -115,10 +115,10 @@ describe("recordBranchPullRequests", () => {
 
   it("checks the host's session branch beside the one the agent moved to", async () => {
     const collection = memoryCollection();
-    const gh = stubGh({ "agent-branch": [listed(91, "agent-branch")], "kitchen-sink/codex/s1": [listed(92, "kitchen-sink/codex/s1")] });
+    const gh = stubGh({ "agent-branch": [listed(91, "agent-branch")], "testbed/codex/s1": [listed(92, "testbed/codex/s1")] });
     await recordBranchPullRequests(ctxWith(collection), {
       cwd: checkout("agent-branch"),
-      branches: ["kitchen-sink/codex/s1"],
+      branches: ["testbed/codex/s1"],
       gh: gh.path, repository: REPO,
     });
     expect([...collection.rows.keys()].sort()).toEqual(["github.com/acme/app/91", "github.com/acme/app/92"]);

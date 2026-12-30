@@ -2,9 +2,9 @@
  * Goal: a plugin puts its own button under a teammate's reply, beside Copy, and each one acts on
  * that reply and says what is true of that reply. See goal.md.
  *
- * Model-free (scripted), real host, real browser. Teammates' pages are built once from a copy of the
+ * Model-free (scripted), real host, real browser. Workstation's pages are built once from a copy of the
  * package's source, knowing no plugin (a control's patch lands only in that copy, and is printed).
- * The host is Teammates' own (`packages/teammates/host.mts`) served by `fsdev dev` over those pages,
+ * The host is Workstation's own (`packages/workstation/host.mts`) served by `fsdev dev` over those pages,
  * with the plugin kits `fixtures/lab.config.mts` installs. Headless Chromium reads what is drawn
  * under each reply, and in the sheet.
  *
@@ -19,7 +19,7 @@
  *   a:opens-existing  Open shows the note there is, and makes no second one
  *   b:kept            the same after a server restart, in a new browser profile
  *   c:none            with the plugins removed, each reply has only Copy
- *   c:listed          `listPluginSlots` returns `teammates.replyButtons`
+ *   c:listed          `listPluginSlots` returns `workstation.replyButtons`
  *
  * Controls:
  *   GOAL_CONTROL=newest-reply  every button is told the newest reply: must FAIL a:right-reply
@@ -36,7 +36,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, itemsOf, teammatesFolder, type Item, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, itemsOf, workstationFolder, type Item, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const USER = "u_goal";
 /** The teammate whose reply is clicked, the one that gives one of the same words, and Plugin Manager, whose tool lists the slots. */
@@ -99,15 +99,15 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
   // With one label there is no Open to read or to press.
   .control("fixed-label", { mustFail: ["a:label"], alsoRed: ["a:from-record", "a:opens-existing", "b:kept"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "newest-reply" ? NEWEST_REPLY : [], say);
+    const pages = buildWorkstationPages(scratch, control === "newest-reply" ? NEWEST_REPLY : [], say);
     const folder = join(scratch, "folder");
     const gate = join(scratch, "gate");
-    const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: USER, GOAL_GATE: gate, GOAL_FIXED_LABEL: control === "fixed-label" ? "1" : "" });
+    const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: USER, GOAL_GATE: gate, GOAL_FIXED_LABEL: control === "fixed-label" ? "1" : "" });
     const port = await freePort();
-    /** Teammates on the run's one store, with `plugins` installed. */
+    /** Workstation on the run's one store, with `plugins` installed. */
     const serve = (plugins: string) =>
       host({
-        name: `Teammates (plugins: ${plugins || "none"})`,
+        name: `Workstation (plugins: ${plugins || "none"})`,
         command: repoPath("node_modules", ".bin", "tsx"),
         args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
         cwd: folder,
@@ -117,7 +117,7 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
       });
     const browser = await launchChromium();
     defer(() => browser.close());
-    /** A page of a browser profile of its own, on Teammates. */
+    /** A page of a browser profile of its own, on Workstation. */
     const visit = async (origin: string) => {
       const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
       const errors: string[] = [];
@@ -218,6 +218,6 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
     const session = await sessionOf(MANAGER.id);
     const items = await until(() => itemsOf(client, session), (list) => list.some((item) => item.type === "tool_output" && item.blockName === "listPluginSlots" && (item as { status?: string }).status !== "in_progress"), { ms: 30_000, every: 500 });
     const listed = JSON.stringify(items.find((item) => item.type === "tool_output" && item.blockName === "listPluginSlots") ?? null);
-    if (check("listed", listed.includes('teammates.replyButtons'), `listPluginSlots doesn't return teammates.replyButtons: ${listed.slice(0, 600)}`)) evidence("listed: listPluginSlots returns teammates.replyButtons");
+    if (check("listed", listed.includes('workstation.replyButtons'), `listPluginSlots doesn't return workstation.replyButtons: ${listed.slice(0, 600)}`)) evidence("listed: listPluginSlots returns workstation.replyButtons");
   })
   .run();

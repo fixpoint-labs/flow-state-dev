@@ -154,7 +154,7 @@ describe("buttonScript", () => {
     // React renders Next's document root on the client to recover from a hydration error, and that
     // removes every child of <html> it didn't render. The buttons have to survive it.
     const { root, observers, run } = fakePage();
-    run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink" }));
+    run(buttonScript({ id: "testbed", title: "Testbed" }));
     const ids = () => root.children.map((c) => c.id);
     assert.deepEqual(ids(), ["fsd-super-devtool", "fsd-super-switch", "fsd-super-apps"]);
     root.children.length = 0; // what React does to nodes it didn't render
@@ -169,7 +169,7 @@ describe("buttonScript", () => {
     const { root, run, dispatch } = fakePage();
     const pending = [];
     const fetch = () => new Promise((resolve) => pending.push(resolve));
-    run(buttonScript({ id: "kitchen-sink", title: "Kitchen Sink" }), fetch);
+    run(buttonScript({ id: "testbed", title: "Testbed" }), fetch);
     const byId = (id) => root.children.find((c) => c.id === id);
     const button = byId("fsd-super-switch");
     const menu = byId("fsd-super-apps");
@@ -178,8 +178,8 @@ describe("buttonScript", () => {
       for (let i = 0; i < 5; i++) await Promise.resolve();
     };
     const apps = [
-      { id: "kitchen-sink", title: "Kitchen Sink", prefix: "/kitchen-sink", status: "running" },
-      { id: "teammates", title: "Teammates", prefix: "/teammates", status: "running" },
+      { id: "testbed", title: "Testbed", prefix: "/testbed", status: "running" },
+      { id: "workstation", title: "Workstation", prefix: "/workstation", status: "running" },
       { id: "shift-manager", title: "Shift Manager", prefix: "/shift-manager", status: "stopped" },
     ];
 
@@ -188,11 +188,11 @@ describe("buttonScript", () => {
     assert.equal(menu.style.display, "flex");
     const rows = menu.children.filter((c) => c.attrs.role === "menuitem");
     const row = (title) => rows.find((r) => r.textContent.startsWith(title));
-    assert.equal(row("Kitchen Sink").tagName, "DIV", "this app isn't a link to itself");
-    assert.equal(row("Kitchen Sink").attrs["aria-current"], "page");
-    assert.match(row("Kitchen Sink").textContent, /here$/);
-    assert.equal(row("Teammates").tagName, "A");
-    assert.equal(row("Teammates").href, "/teammates/");
+    assert.equal(row("Testbed").tagName, "DIV", "this app isn't a link to itself");
+    assert.equal(row("Testbed").attrs["aria-current"], "page");
+    assert.match(row("Testbed").textContent, /here$/);
+    assert.equal(row("Workstation").tagName, "A");
+    assert.equal(row("Workstation").href, "/workstation/");
     assert.equal(row("Shift Manager").tagName, "DIV", "a stopped app isn't a link");
     assert.equal(row("Shift Manager").attrs["aria-disabled"], "true");
     assert.match(row("Shift Manager").textContent, /stopped$/);

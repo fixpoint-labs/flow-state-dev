@@ -1,0 +1,91 @@
+<svg viewBox="0 0 940 390" role="img" aria-label="What a turn does on each finish reason a provider gives, today and after. interrupted: today the turn completes with the half answer as the reply and nothing says so; after, the step is retried once with one answer shown, else the turn fails with provider_unavailable_error. length and content-filter: today they complete with nothing on the reply; after, they complete with finishReason on the message item. stop and tool-calls: unchanged. other: unchanged, a drop on old provider packages still reads as other." xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="390"/>
+  <g id="head">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">WHAT CHANGES · THE FINISH REASON A PROVIDER GIVES</text>
+    <text class="t-q" x="32" y="52">Today each of these completes the turn, and none is shown</text>
+    <text class="t-tag c-mute" x="250" y="80">TODAY</text>
+    <text class="t-tag c-code" x="590" y="80">AFTER</text>
+  </g>
+  <g id="row-0">
+    <rect class="decide" x="16" y="90" width="908" height="50" rx="4"/>
+    <rect class="bar" x="16" y="90" width="4" height="50"/>
+    <text class="t-h" x="32" y="111" style="fill:var(--ink)">interrupted</text>
+    <text class="t-s" x="32" y="128">stream stopped, no finish</text>
+    <text class="t-b c-lost" x="250" y="111">Completes · half answer is the reply</text>
+    <text class="t-s" x="250" y="128">nothing says so</text>
+    <text class="t-b c-code" x="590" y="111" style="font-weight:600">Retried once · one answer shown</text>
+    <text class="t-s" x="590" y="128">else the turn fails · provider_unavailable_error</text>
+    <line class="row" x1="16" y1="144" x2="924" y2="144"/>
+  </g>
+  <g id="row-1">
+    <rect class="decide" x="16" y="148" width="908" height="50" rx="4"/>
+    <rect class="bar" x="16" y="148" width="4" height="50"/>
+    <text class="t-h" x="32" y="169" style="fill:var(--ink)">length</text>
+    <text class="t-s" x="32" y="186">hit maxTokens</text>
+    <text class="t-b c-mute" x="250" y="169">Completes</text>
+    <text class="t-s" x="250" y="186">nothing says it was cut short</text>
+    <text class="t-b c-code" x="590" y="169" style="font-weight:600">Completes · finishReason: "length"</text>
+    <text class="t-s" x="590" y="186">on the reply's message item</text>
+    <line class="row" x1="16" y1="202" x2="924" y2="202"/>
+  </g>
+  <g id="row-2">
+    <rect class="decide" x="16" y="206" width="908" height="50" rx="4"/>
+    <rect class="bar" x="16" y="206" width="4" height="50"/>
+    <text class="t-h" x="32" y="227" style="fill:var(--ink)">content-filter</text>
+    <text class="t-s" x="32" y="244">the provider's filter</text>
+    <text class="t-b c-mute" x="250" y="227">Completes</text>
+    <text class="t-s" x="250" y="244">nothing says why it stopped</text>
+    <text class="t-b c-code" x="590" y="227" style="font-weight:600">Completes · finishReason: "content-filter"</text>
+    <text class="t-s" x="590" y="244">on the reply's message item</text>
+    <line class="row" x1="16" y1="260" x2="924" y2="260"/>
+  </g>
+  <g id="row-3">
+    <text class="t-h" x="32" y="285" style="fill:var(--ink)">stop · tool-calls</text>
+    <text class="t-s" x="32" y="302">a normal end</text>
+    <text class="t-b c-mute" x="250" y="285">Completes</text>
+    <text class="t-b c-mute" x="590" y="285" style="font-weight:600">Completes · unchanged</text>
+    <text class="t-s" x="590" y="302">no field</text>
+    <line class="row" x1="16" y1="318" x2="924" y2="318"/>
+  </g>
+  <g id="row-4">
+    <text class="t-h" x="32" y="343" style="fill:var(--ink)">other</text>
+    <text class="t-s" x="32" y="360">reason not mapped</text>
+    <text class="t-b c-mute" x="250" y="343">Completes</text>
+    <text class="t-s" x="250" y="360">a drop on old provider packages</text>
+    <text class="t-b c-mute" x="590" y="343" style="font-weight:600">Completes · unchanged</text>
+    <text class="t-s" x="590" y="360">Leaves: upgrade the package</text>
+    <line class="row" x1="16" y1="376" x2="924" y2="376"/>
+  </g>
+</svg>

@@ -34,6 +34,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
@@ -164,6 +165,27 @@ function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<
   return hashes;
 }
 
+/**
+ * Carry a grant's confirmation of a kit's `trustedOnly` values from the settings key `former` to the
+ * kit's own, when the values under the kit's key now are the ones confirmed under the old one: a
+ * renamed section with the same commands in it needs no second yes. Any other value stays
+ * unconfirmed. Nothing recorded under `former`, or something already under the kit's key: nothing changes.
+ */
+export async function renameTrustedKey(workingRoot: string, kit: { readonly kitName: string; readonly configSchema: unknown }, former: string): Promise<void> {
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const recorded = readRecord()[recordKey(folder)]?.trustedOnlyHash ?? {};
+  if (recorded[former] === undefined || recorded[kit.kitName] !== undefined) return;
+  // The hash covers the key's own name, so the values now are hashed as they were: under the old one.
+  const values = readSettingsFile(folder)[kit.kitName];
+  if (valueHash(trustedOnlyValues(kit.configSchema, values, [former])) !== recorded[former]) return;
+  const own = trustedOnlyHashes(folder, [kit])[kit.kitName]!;
+  await updateRecord((record) => {
+    const entry = record[recordKey(folder)];
+    if (entry?.trustedOnlyHash?.[former] !== recorded[former]) return;
+    const { [former]: _former, ...rest } = entry.trustedOnlyHash;
+    record[recordKey(folder)] = { ...entry, trustedOnlyHash: { ...rest, [kit.kitName]: own } };
+  });
+}
 
 /**
  * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`
@@ -335,8 +357,13 @@ export async function copyAllowFile(): Promise<AllowFileCopy> {
 }
 
 // FIX-3227 ER-3.
-/** The names {@link putBackEnables} turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
-export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
+/** What {@link putBackEnables} did. */
+export interface AllowFilePutBack {
+  /** The names it turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
+  readonly off: ReadonlyMap<string, readonly string[]>;
+  /** Whether the allow file says anything else now: an enable, a grant or a folder's entry that came back, or went. */
+  readonly changed: boolean;
+}
 
 /**
  * Put the allow file back after a failed restart. It comes back as it stood when the new server
@@ -355,8 +382,9 @@ export async function putBackEnables(
   started: AllowFileCopy | undefined,
   keep: (scopePath: string, name: string, enable: PluginEnable) => Promise<boolean>,
   first: () => Promise<void>,
-): Promise<EnablesTurnedOff> {
+): Promise<AllowFilePutBack> {
   const off = new Map<string, string[]>();
+  let changed = false;
   await updateRecord(
     async (record) => {
       // The record as the child found it, read only to name the enables it turns off.
@@ -373,15 +401,19 @@ export async function putBackEnables(
         off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
         for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
-        record[key] = { ...(record[key] ?? {}), plugins };
+        if (!isDeepStrictEqual(record[key]?.plugins ?? {}, plugins)) record[key] = { ...(record[key] ?? {}), plugins };
       }
+      changed ||= !isDeepStrictEqual(found, structuredClone(record));
     },
     first,
     // A record that no longer reads: the same merge, on the copy from when the new server started. With no
     // such copy it was broken before then, and writing one would erase every folder's trust: it is left as it is.
     started === undefined
       ? undefined
-      : () => ({}),
+      : () => {
+          changed = true;
+          return {};
+        },
   );
-  return off;
+  return { off, changed };
 }

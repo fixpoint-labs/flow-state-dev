@@ -18,7 +18,7 @@ export function ResourceView({ sessionId, resourceRef }: { sessionId: string; re
     setContent(undefined);
     client.resources
       .getResourceContent(sessionId, resourceRef)
-      .then((read) => live && setContent({ text: read.content }))
+      .then((read) => live && setContent({ text: read.content ?? (read.file === undefined ? "" : `This document is a file (${read.file.mediaType}).`) }))
       .catch((error: unknown) => live && setContent({ failure: failureOf(error) }));
     return () => {
       live = false;
