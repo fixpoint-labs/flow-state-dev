@@ -1,7 +1,7 @@
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { dirname, join, resolve } from "node:path";
-import type { KitInstance } from "@flow-state-dev/core";
+import { utility, type KitInstance } from "@flow-state-dev/core";
 import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
 import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
@@ -30,7 +30,7 @@ import { canReply, namesGateway } from "./server/model-list.ts";
 import { MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, workstation, workstationSidebar } from "./kit.mts";
 
-/** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
+/** The evaluation model that reads the operator's message for the trusted reviewers' edit check, and every text from outside before a worker does. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
@@ -77,7 +77,7 @@ export interface WorkstationOptions {
   routeFirst?: Readonly<Record<string, string>>;
   /** The models that answer when nobody in `routeOrder` can serve the one asked for. */
   backupModels?: readonly string[];
-  /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
+  /** The evaluation model the trusted reviewers' edit check and the outside text check run on. Default the gateway's `typesafe-ai/jev`; the team's model answers for the second when this one can't. */
   judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`workstation.pass` / `WORKSTATION_PASS`). */ pass?: readonly string[];
@@ -127,7 +127,9 @@ export async function openWorkstation(options: WorkstationOptions) {
   const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model }, coding);
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
-  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
+  // One check for every way text from outside reaches a worker; the team's model answers when the check's own can't (no key, an outage).
+  const outsideText = utility.outsideTextCheck({ model: [...new Set([options.judgeModel ?? REVIEWERS_EDIT_MODEL, options.model])] });
+  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true, outsideText }) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
@@ -147,7 +149,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
   const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: team.holders("githubReviewers") });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
-  const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
+  const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, outsideText, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
   const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstreamKit({ review: options.pullRequestReview, github, installation: () => installation });
   const kits = [
@@ -157,7 +159,7 @@ export async function openWorkstation(options: WorkstationOptions) {
         showSettings: ["icon", "color", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
-        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
+        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
         uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },

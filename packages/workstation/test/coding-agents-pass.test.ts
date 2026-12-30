@@ -5,6 +5,7 @@
  * is what the harness hands it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { utility } from "@flow-state-dev/core";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 
 const seen = vi.hoisted(() => ({ claude: undefined as any, codex: undefined as any, cursor: undefined as any }));
@@ -66,6 +67,15 @@ describe("Workstation's coding agents", () => {
     const claude = (await codingAgents(undefined, [])).harnesses().find((harness) => harness.id === "claude-code")!;
     claude.agent(feeds);
     expect(seen.claude.effort).toBe("high");
+  });
+
+  // Codex and Cursor can't be handed it: they say so of themselves, and their runs are told.
+  it("have what Claude Code reads itself checked, and Codex and Cursor told nothing checks what they read", async () => {
+    const outsideText = utility.outsideTextCheck({ model: "typesafe-ai/jev" });
+    const harnesses = (await codingAgents(undefined, [], { outsideText })).harnesses();
+    harnesses.find((harness) => harness.id === "claude-code")!.agent(feeds);
+    expect(seen.claude.outsideText).toBe(outsideText);
+    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked === true])).toEqual([["claude-code", false], ["codex", true], ["cursor", true]]);
   });
 
   // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.
