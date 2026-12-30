@@ -172,10 +172,9 @@ export function App() {
   }, []);
   const listedNow = useRef(listed);
   listedNow.current = listed;
-  /** The teammate whose session `sessionId` is, as the page has read them. */
+  /** The teammate still here whose session `sessionId` is, as the page has read them. */
   const ownerOf = useCallback((sessionId: string): string | undefined => {
-    const main = Object.entries(conversations.current).find(([, id]) => id === sessionId);
-    return (main ?? Object.entries(listedNow.current).find(([, read]) => read.some((s) => s.id === sessionId)))?.[0];
+    return landedTalking.current.find((w) => conversations.current[w.id] === sessionId || listedNow.current[w.id]?.some((s) => s.id === sessionId))?.id;
   }, []);
 
   // The roster, followed: each roster the watch reports opens the teammates' conversations and

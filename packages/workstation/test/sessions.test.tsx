@@ -264,6 +264,23 @@ describe("a teammate's sessions on screen", () => {
     await boxFor(brief);
   });
 
+  it("Back to a session of a teammate who has left opens one who is still here", SLOW, async () => {
+    const server = scriptedServer({ speed: 0.02 });
+    const { id: scout } = await server.hire({ name: "scout", role: "Finds facts.", instructions: "Find facts." });
+    const brief = server.startSession(scout, "Launch brief");
+    await open(server, { at: `/?worker=${scout}&session=${brief}` });
+    await boxFor(brief);
+    await waitFor(() => expect(session(brief)).toBeTruthy(), READ);
+    fireEvent.click(entry("Researcher"));
+    await boxFor(server.conversationOf(RESEARCHER));
+    await act(async () => server.fire(scout));
+    await waitFor(() => expect(entry("scout")).toBeNull(), READ);
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toContain(`session=${encodeURIComponent(brief)}`), READ);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await boxFor(server.conversationOf(LEAD));
+  });
+
   it("a task's link opens the session that filed it, closed or not, whoever's it is", SLOW, async () => {
     const server = scriptedServer({ speed: 0.02 });
     const brief = server.startSession(RESEARCHER, "Launch brief");
