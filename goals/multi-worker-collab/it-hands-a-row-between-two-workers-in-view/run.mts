@@ -43,9 +43,9 @@ import type { Browser, Page } from "playwright";
 import { taskStatusSchema } from "@flow-state-dev/orchestration/tasks";
 import { REPO_ROOT, goalTmpDir, loadFixture } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { LAB_USER_ID, readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
+import { LAB_USER_ID, readLabTree, routesFor } from "../../lib/multi-worker-collab/host.mts";
 import { LAB_CONFIG, Scenario, serveLab, type ActResult, type BoardRow, type ChangeRecord } from "../run-scenario.mts";
-import type { WorkLine } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/workforce/flows/workers/worker.mts";
+import type { WorkLine } from "../../lib/multi-worker-collab/workforce/flows/workers/worker.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 type Fixture = {

@@ -1,8 +1,9 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
+import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import type { Artifact, Listed, Version } from "./rules";
-import { errorText, newId, useLive, usePageClient, useRun, useTeam, type Links } from "./shared/page";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
@@ -39,7 +40,7 @@ export function useDraft() {
 const madeWith = new Map<string, string>();
 /** The model that made a version, or "" when nothing says. One saved before versions kept it is looked up in the conversation it came from. */
 export function useMadeWith(id: string, version: Version): string | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const { key, model, session, reply, n } = version;
   const [, found] = useState(0);
   const known = model ?? (session === "" ? "" : madeWith.get(key));
@@ -81,7 +82,7 @@ const held = new Map<string, string>();
 const HELD = 40;
 /** One version's content. */
 export function useContent(key: string) {
-  const client = usePageClient();
+  const client = useClient();
   const [read, setRead] = useState<{ key: string; text?: string; failed?: string }>({ key: "" });
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -110,7 +111,7 @@ export function useContent(key: string) {
 const PAUSE = 250;
 /** Where the words are found inside artifacts, as the text around them by artifact id. Nothing while it looks. */
 function useSearch(words: string): Readonly<Record<string, string>> | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const [found, setFound] = useState<{ words: string; places: Record<string, string> }>();
   useEffect(() => {
     if (words === "") return;
@@ -170,7 +171,7 @@ export function useNames(): (id: string) => string {
 }
 
 /** Opens the page of another plugin, or nothing when it isn't installed or can't be opened from here. */
-export function useOther(slug: string, openPage: Links["openPage"]): ((item?: string) => void) | undefined {
+export function useOther(slug: string, openPage: WorkstationLinks["openPage"] | undefined): ((item?: string) => void) | undefined {
   const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "workstation.pages" });
   return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
 }
@@ -249,7 +250,7 @@ export const forget = (order: Order) => setOrders((now) => now.filter((one) => o
 type Row = { id: string; status: string; error: string | null; asks: readonly { ask: { prompt: string } }[]; run?: { sessionId: string } | null; detail: { answer: string | null } | null };
 /** How `order` stands now, or nothing until it was read. */
 export function useStanding(order: Order | undefined): Standing | undefined {
-  const { value } = useLive<readonly Row[]>("harnesses", "codingBoard", { sessionId: order?.sessionId ?? "", taskId: order?.taskId }, order !== undefined);
+  const { value } = useLive<readonly Row[]>("harnesses", "codingBoard", { sessionId: order?.sessionId ?? "", taskId: order?.taskId }, { enabled: order !== undefined });
   return useMemo(() => {
     if (order === undefined || value === undefined) return undefined;
     const row = value.find((one) => one.id === order.taskId);
@@ -360,7 +361,7 @@ async function earlier(client: Client, ran: string): Promise<Where | undefined> 
 
 /** Puts something to Maker about `about`. With `ran`, it goes on in that conversation when it can. */
 export function useSend(about: string) {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async (text: string, message: string, go: { ran?: string; from?: number; newest?: number } = {}) => {
       await flowOf(client, MAKER);
@@ -378,7 +379,7 @@ export function useSend(about: string) {
 
 /** What Maker was asked last about artifact `about`, how it stands, and a way to stop it. */
 export function useMaker(about: string) {
-  const client = usePageClient();
+  const client = useClient();
   const all = useSyncExternalStore(subscribe, allOrders);
   const order = useMemo(() => all.find((one) => one.about === about), [all, about]);
   const standing = useStanding(order);

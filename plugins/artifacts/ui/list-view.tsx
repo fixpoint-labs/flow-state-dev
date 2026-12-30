@@ -1,14 +1,14 @@
 /** Everything kept as a gallery, newest change first, and the ways to add to it. The names alone are in the list beside the page. */
 import { useEffect, useId, useRef, useState } from "react";
+import { Button, Problem, SampleNote, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { forget, useAct, useMatches, useModels, useNames, useOrders, useSend, useStanding, useTemplates, useWords, type Order } from "./api";
 import { MakerForm, Progress, Tasks } from "./maker";
 import { exactly, settleOn, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { Preview } from "./preview";
 import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
-import { errorText, type Links } from "./shared/page";
 import { isSameModel, shortModel, type Template } from "./templates";
-import { Button, Problem, SampleNote, Welcome } from "./shared/parts";
 
 /** With this many, a list needs a search. */
 const MANY = 6;
@@ -16,7 +16,7 @@ const MANY = 6;
 const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
 
 /** `asking` starts on the form for something new, with the template `from`. Closing that goes back to the list's own address. */
-export function ListView({ artifacts, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; openTask: Links["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
+export function ListView({ artifacts, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; openTask: WorkstationLinks["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
   const orders = useOrders();
@@ -140,7 +140,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
           {answering !== undefined || template === undefined ? null : off === undefined ? (
             <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
           ) : (
-            <div className="af-note" data-tone={own ? undefined : "problem"} role="status">
+            <div className="wsp-note" data-tone={own ? undefined : "problem"} role="status">
               <span>{own ? "Maker will make it on its own model this time." : off}</span>
               <Button aria-pressed={own} onClick={() => setOwn(!own)}>
                 Use Maker’s model this time
@@ -186,6 +186,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
       <>
         {adding !== undefined ? null : (
           <Welcome
+            icon={<PluginIcon size={64} />}
             title="Keep what your teammates make"
             actions={
               <>
@@ -211,7 +212,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
     <>
       {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
       <div className="af-bar">
-        {artifacts.length < MANY ? null : <input type="search" className="af-field af-search" data-held={search !== "" || undefined} aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
+        {artifacts.length < MANY ? null : <input type="search" className="wsp-field af-search" data-held={search !== "" || undefined} aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
         {there.length < 2 ? null : (
           <div className="af-choice" role="group" aria-label="Kind">
             {[{ id: "", plural: "All" }, ...there].map((kind) => (
@@ -255,14 +256,14 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
 }
 
 /** What came of something asked for here, once Maker is done: until then it is among Maker's work. */
-function Outcome({ order, artifacts, openTask, onOpen, onReply }: { order: Order; artifacts: readonly Listed[]; openTask: Links["openTask"]; onOpen: (id: string) => void; onReply: (ran: string) => void }) {
+function Outcome({ order, artifacts, openTask, onOpen, onReply }: { order: Order; artifacts: readonly Listed[]; openTask: WorkstationLinks["openTask"]; onOpen: (id: string) => void; onReply: (ran: string) => void }) {
   const standing = useStanding(order);
   if (standing?.state !== "done") return null;
   const { ran } = standing;
   // The newest thing from the conversation Maker worked in.
   const made = artifacts.find((one) => ran !== undefined && one.sessions.includes(ran));
   return (
-    <Progress order={order} standing={standing} saved={made !== undefined} name={made?.title} onOpen={openTask && (() => openTask(order))}>
+    <Progress order={order} standing={standing} saved={made !== undefined} name={made?.title} onOpen={() => openTask(order)}>
       {made !== undefined ? (
         <Button
           look="primary"
@@ -343,13 +344,13 @@ function AddFile({ onSaved, onClose }: { onSaved: (id: string) => void; onClose:
       }}
     >
       <label htmlFor={id}>Paste Markdown, HTML or SVG, or choose a file</label>
-      <textarea id={id} className="af-field af-code" rows={6} value={text} autoFocus onChange={(event) => setText(event.target.value)} />
+      <textarea id={id} className="wsp-field af-code" rows={6} value={text} autoFocus onChange={(event) => setText(event.target.value)} />
       <div className="af-line">
         <input ref={chooser} type="file" hidden accept={`.txt,.markdown,.htm,${kinds.map((one) => `.${one.extension}`).join(",")}`} aria-label="File" onChange={(event) => void read(event.target.files?.[0])} />
         <Button onClick={() => chooser.current!.click()}>Choose a file</Button>
         {text.trim() === "" ? null : (
           <>
-            <input className="af-field" aria-label="Title" placeholder="Title" value={title ?? found} maxLength={LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
+            <input className="wsp-field" aria-label="Title" placeholder="Title" value={title ?? found} maxLength={LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
             <select className="af-select" aria-label="Kind" value={is} onChange={(event) => setKind(event.target.value)}>
               {kinds.map((one) => (
                 <option key={one.id} value={one.id}>

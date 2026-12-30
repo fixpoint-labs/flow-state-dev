@@ -370,24 +370,37 @@ export function settingsChangeKind(prev: Task, next: Task): TaskChangeKind {
 }
 
 /**
- * The one retry write: a failed or cancelled row back to `queued`, keeping its id, history and
- * spend, decided on the committed row. Not an ending (no cascade, notice or recorder). The grant
+ * Whether an open row is stuck: it reads as started, and nothing works on it or is waited for. A
+ * `running` row whose lease lapsed or that holds none, or a `waiting` one with no open hold. Every
+ * claim takes a lease and a healthy run renews it, so neither is a run at work.
+ */
+function isStuck(task: Task, now: number): boolean {
+  if (hasOpenHold(task)) return false;
+  return task.status === "waiting" || (task.status === "running" && (task.leaseUntil == null || leaseLapsed(task, now)));
+}
+
+/**
+ * The one retry write: a failed, cancelled or stuck ({@link isStuck}) row back to `queued`, keeping
+ * its id, history and spend, decided on the committed row. Not an ending (no cascade, notice or recorder). The grant
  * goes into `retryLedger`; `attempts` and `maxAttempts` are left, so the next claim is a new
  * attempt and a row with no tries left gets exactly this one.
  *
- * Refused, writing nothing: not ended or completed (`disallowed`); last ending still being
+ * Refused, writing nothing: queued, held, still worked on, or completed (`disallowed`); last ending still being
  * delivered (`settling`, or a late payment would hit the new attempt); a dependency ended
  * (`dependency-ended`); a spent enforced budget (`retry-budget`).
  *
  * @param lookup The board's committed row by id, for the dependency check.
  * @param budgetSpent Whether `maxTotalRetries` is spent on the committed ledger.
+ * @param now The board's clock, for whether the row's lease lapsed.
  */
 export function retryWrite(
   task: Task,
   lookup: (id: string) => Task | undefined,
   budgetSpent: () => boolean,
+  now: number,
 ): { patch: Partial<Task> } | { decline: TaskWriteDeclineReason } {
-  if (task.status !== "failed" && task.status !== "cancelled") return { decline: "disallowed" };
+  const ended = task.status === "failed" || task.status === "cancelled";
+  if (!ended && !isStuck(task, now)) return { decline: "disallowed" };
   if (task.cascadeOwed != null || task.resumeOwed === true || task.cancelOwed === true) return { decline: "settling" };
   for (const depId of task.deps ?? []) {
     const dep = lookup(depId);
@@ -409,8 +422,8 @@ export function retryWrite(
       claimedBy: undefined,
       ...(labels !== task.labels ? { labels } : {}),
       // The last attempt's live wait was resumed with its ending, so the slot clears; a lapsed slot
-      // stays for the request it is lapsed for.
-      ...(task.wait != null && task.wait.lapsed !== true ? { wait: undefined } : {}),
+      // stays for the request it is lapsed for. A stuck row's was never resumed: its request still waits.
+      ...(ended && task.wait != null && task.wait.lapsed !== true ? { wait: undefined } : {}),
       // The ended attempt's open questions closed with it; answered ones stay beside their steers.
       ...(task.holds?.some((hold) => !isOwnHold(hold) || answerOf(task, hold.id) === undefined)
         ? { holds: task.holds.filter((hold) => isOwnHold(hold) && answerOf(task, hold.id) !== undefined) }

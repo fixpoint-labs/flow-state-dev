@@ -363,6 +363,8 @@ export interface PullRequestRead {
   readonly headRepository: string | null;
   /** `owner/name` of the repository it merges into. */
   readonly baseRepository: string | null;
+  /** The login that opened it; `null` once that account is gone. */
+  readonly author: string | null;
 }
 
 /** What GitHub answered for one pull request; `state` is `null` when it named none. */
@@ -376,6 +378,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
   let answer: {
     html_url?: unknown;
     title?: unknown;
+    user?: { login?: unknown } | null;
     state?: unknown;
     merged?: unknown;
     merged_at?: unknown;
@@ -409,7 +412,21 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     commit: text(answer.head?.sha),
     headRepository: text(answer.head?.repo?.full_name),
     baseRepository: text(answer.base?.repo?.full_name),
+    author: text(answer.user?.login),
   };
+}
+
+/** The login `gh` asks GitHub as (`gh api user`). Rejects when it can't say: signed out, or a token of no user. */
+export async function gitHubLogin(options: Pick<ReadPullRequestOptions, "cwd" | "host" | "gh" | "token" | "timeoutMs">): Promise<string> {
+  const { stdout } = await run(options.gh ?? "gh", ["api", ...(options.host === undefined ? [] : ["--hostname", options.host]), "user"], {
+    cwd: options.cwd,
+    timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
+    env: { GH_PROMPT_DISABLED: "1", ...(options.token === undefined ? {} : { GH_TOKEN: options.token }) },
+    pass: HOST_REMOTE_PASS, gitCredentials: true,
+  });
+  const { login } = JSON.parse(stdout) as { login?: unknown };
+  if (typeof login !== "string" || login === "") throw new Error("GitHub named no login.");
+  return login;
 }
 
 /**

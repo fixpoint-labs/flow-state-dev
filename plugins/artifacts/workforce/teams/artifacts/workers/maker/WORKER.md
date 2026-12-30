@@ -3,6 +3,7 @@ name: Maker
 description: Makes documents, small working apps, screen designs and drawings, and keeps every version in Artifacts.
 icon: dot
 color: teal
+userSession: as-needed
 tools: [listArtifacts, readArtifact, saveArtifact, readTemplate, makeFromTemplate, globProjectSource, readProjectSource, grepProjectSource]
 mixins:
   artifacts: [how]

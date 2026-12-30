@@ -38,3 +38,4 @@
 | 2026-12-23 | same | lab default | control `ignore-user-session`: FAIL as required | `list:background` and `list:built-in` only |
 | 2026-12-23 | same | lab default | control `refuse-open`: FAIL as required | `open:stored` only |
 | 2026-12-23 | same | lab default | control `refuse-message`: FAIL as required | `talk:answered` only |
+| 2026-12-30 | FIX-3460 (pre-push) | lab default | PASS (leg list only, 1 run on each folder) | Ines and Bram are now under *Sessions*; the `none` workers and Plugin Builder in neither list |

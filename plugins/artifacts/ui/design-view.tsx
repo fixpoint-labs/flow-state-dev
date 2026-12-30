@@ -1,9 +1,9 @@
 /** A screen design: its screens side by side at each size, one of them large, and two versions screen by screen. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useEscape } from "./bits";
 import { compareDesigns, linesOf, pageOf, readDesign, STILL, type Design, type Line, type Screen, type ScreenChange, type Size } from "./design";
 import type { BuiltInProps } from "./kinds";
-import { Button } from "./shared/parts";
 
 /** Past this many frames a page gets slow; the rest are named. */
 const MOST = 24;

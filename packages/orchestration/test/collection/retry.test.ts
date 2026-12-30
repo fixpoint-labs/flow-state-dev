@@ -1,5 +1,5 @@
 /**
- * A person's retry of a failed or cancelled task (FIX-2383): the same row back
+ * A person's retry of a failed, cancelled or stuck task (FIX-2383, FIX-3340): the same row back
  * to waiting, with its id, history and spend, and one more attempt counted in
  * the board's one retry ledger.
  *
@@ -8,7 +8,7 @@
  * apps had to do before. A retry that reopened a completed task would change
  * an output every filer already read as final.
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   type Task,
   type TaskCollectionRef,
@@ -21,6 +21,12 @@ import { createFakeResourceCollection, createFakeSequencerState } from "../helpe
 
 type Backing = { tasks: TaskCollectionRef; events: TaskChangeEvent[] };
 
+/** The board's clock: a test moves it to let a lease lapse. */
+let clock = 1000;
+beforeEach(() => {
+  clock = 1000;
+});
+
 async function sequencerBacking(maxTotalRetries?: number): Promise<Backing> {
   const events: TaskChangeEvent[] = [];
   const sequencer = createFakeSequencerState<{ tasks: Record<string, unknown> }>({ tasks: {} });
@@ -28,7 +34,7 @@ async function sequencerBacking(maxTotalRetries?: number): Promise<Backing> {
     collectionId: "tasks",
     state: sequencer,
     onChange: (event) => events.push(event),
-    now: () => 1000,
+    now: () => clock,
     ...(maxTotalRetries !== undefined ? { maxTotalRetries } : {}),
   });
   return { tasks, events };
@@ -40,7 +46,7 @@ async function resourceBacking(): Promise<Backing> {
     collectionId: "tasks",
     collection: createFakeResourceCollection(),
     onChange: (event) => events.push(event),
-    now: () => 1000,
+    now: () => clock,
   });
   return { tasks, events };
 }
@@ -128,6 +134,36 @@ describe.each(BACKINGS)("retrying a task (%s)", (_name, makeBacking) => {
     expect(await tasks.retry!("t")).toEqual({ outcome: "declined", reason: "disallowed", status });
     expect(JSON.stringify(tasks.get("t"))).toBe(before);
     expect(events).toHaveLength(count);
+  });
+
+  // A run that died leaves its task open with nobody on it. Cancelling it first would take the tasks waiting on it too.
+  it("sends a running task whose run stopped back to run as a new attempt, and refuses the dead run's late result", async () => {
+    const { tasks, events } = await makeBacking();
+    await tasks.createTasks([{ id: "t", goal: "g", assignee: "ops" }, { id: "after", goal: "g", deps: ["t"] }]);
+    const dead = await tasks.claim("w", { leaseDurationMs: 10_000 });
+    clock += 10_000;
+
+    expect(await tasks.retry!("t")).toEqual({ outcome: "recorded" });
+    expect(tasks.get("t")).toMatchObject({ status: "queued", attempts: 1, retryPending: true, retryLedger: { granted: 1, deniedByBudget: false } });
+    expect(tasks.get("t")!.leaseUntil).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: "retry_requested", taskId: "t" });
+    expect(tasks.get("after")!.status).toBe("queued");
+
+    expect(await tasks.claim("w", { leaseDurationMs: 10_000 })).toMatchObject({ id: "t", attempts: 2 });
+    expect(await tasks.complete("t", { late: true }, { claim: ticketForClaim(tasks.collectionId, dead!) })).toMatchObject({ outcome: "declined", reason: "lost-claim" });
+    expect(tasks.get("t")!.status).toBe("running");
+  });
+
+  it("keeps a stuck task's live wait, so the request waiting on it still gets the retry's ending", async () => {
+    const { tasks } = await makeBacking();
+    await tasks.createTask({ id: "t", goal: "g", assignee: "ops" });
+    await tasks.markWait!("t", { gateId: "g1", deadline: 50_000, requestId: "r1" });
+    await tasks.claim("w", { leaseDurationMs: 10_000 });
+    clock += 10_000;
+    expect(await tasks.retry!("t")).toEqual({ outcome: "recorded" });
+    await tasks.claim("w", { leaseDurationMs: 10_000 });
+    await tasks.complete("t", { done: true });
+    expect(tasks.get("t")).toMatchObject({ resumeOwed: true, wait: { gateId: "g1", requestId: "r1" } });
   });
 
   it("frees the last attempt's resumed wait, so the next attempt's wait and ending reach their request", async () => {

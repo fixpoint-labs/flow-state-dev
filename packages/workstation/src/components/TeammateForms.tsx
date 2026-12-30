@@ -8,6 +8,9 @@
  * form never pushes the conversation around. Esc, Cancel or a save closes the
  * dialog and puts focus back on the button that opened it.
  *
+ * The list is where the sidebar shows the teammate, *Direct Reports* or *Sessions*: its `userSession`
+ * setting, saved the same way as the model.
+ *
  * Editing also picks the teammate's look: one of the bot faces and one of the
  * team colors, saved as its `icon` and `color` settings.
  *
@@ -49,8 +52,8 @@ export type SettingsChoices = {
   models?: AppContext["models"];
 };
 
-/** A teammate's model and look (its bot's face, `icon`, and its `color`), as the form holds them. */
-type Picked = { model?: string; icon?: BotFace; color?: TeammateColor };
+/** A teammate's model, look (its bot's face, `icon`, and its `color`) and list (`userSession`), as the form holds them. */
+type Picked = { model?: string; icon?: BotFace; color?: TeammateColor; userSession?: "ongoing" | "as-needed" };
 
 /**
  * One dialog for a teammate form. Focus returns to the opener on close, and
@@ -142,6 +145,18 @@ function SettingsFields({ who, choices, picked, onChange }: { who: string; choic
   );
 }
 
+/** Which of the sidebar's lists the teammate is in. */
+function ListField({ who, picked, onChange }: { who: string; picked: Picked; onChange: (next: Picked) => void }) {
+  return (
+    <Field label="List" hint="Direct Reports is for a teammate you talk to all the time, Sessions for one you turn to now and then.">
+      <select aria-label={`List for ${who}`} value={picked.userSession} onChange={(e) => onChange({ ...picked, userSession: e.target.value as Picked["userSession"] })} className={field}>
+        <option value="ongoing">Direct Reports</option>
+        <option value="as-needed">Sessions</option>
+      </select>
+    </Field>
+  );
+}
+
 /** One choice in a picker of the look: a square button that says whether it is picked. */
 const CHOICE = "grid place-items-center rounded-md p-0.5 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring";
 
@@ -173,7 +188,7 @@ function LookFields({ who, face, color, onChange }: { who: string; face: BotFace
 
 /** The settings a form changed from where it started: only those are sent. */
 const changed = (start: Picked, now: Picked): Record<string, string> =>
-  Object.fromEntries((["model", "icon", "color"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
+  Object.fromEntries((["model", "icon", "color", "userSession"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
 
 /** The `workstation` kit's slot a plugin adds a part of the forms with (`kit.mts`), and its reserved keys: none. */
 const WORKER_SETTINGS = "workerSettings";
@@ -184,6 +199,9 @@ function PluginSettings(props: WorkstationWorkerSettingsProps) {
   const { fills } = usePluginFills(WORKER_SETTINGS, NONE_RESERVED, "worker setting", "");
   return fills.map((fill) => <UiFill key={fill.key} fill={fill} where={`${WORKSTATION_KIT}.${WORKER_SETTINGS}`} props={{ ...props }} />);
 }
+
+/** Where a hire's settings start: the lab's model, and the list a worker that doesn't say is in everywhere. */
+const hireStart = (defaults: Picked): Picked => ({ ...defaults, userSession: "as-needed" });
 
 /** The values the plugins' parts of a form staged, and the call that stages one: `undefined` takes it back. */
 function useStaged() {
@@ -201,7 +219,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [picked, setPicked] = useState<Picked>(defaults);
+  const [picked, setPicked] = useState<Picked>(() => hireStart(defaults));
   const [start, setStart] = useState<(typeof READY_ROLES)[number] | null>(null);
   const { staged, setSetting } = useStaged();
   const startFrom = (ready: (typeof READY_ROLES)[number] | null) => {
@@ -214,7 +232,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const { error, busy, submit } = useSubmit(() => {
     // Only a setting picked away from the lab's default is the teammate's own; left alone, it follows the lab's.
     // A ready role also brings the tools its instructions use; a blank hire gets none, as before.
-    const settings = { ...changed(defaults, picked), ...staged, ...(start === null ? {} : { tools: [...start.tools] }) };
+    const settings = { ...changed(hireStart(defaults), picked), ...staged, ...(start === null ? {} : { tools: [...start.tools] }) };
     return onHire({ id: name.trim().toLowerCase(), description: role.trim(), instructions, ...(Object.keys(settings).length === 0 ? {} : { settings }) });
   });
   return (
@@ -242,6 +260,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
       <Field label="Instructions">
         <textarea aria-label="Teammate instructions" placeholder="Its instructions" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} onKeyDown={sendOnShortcut} className={field} />
       </Field>
+      <ListField who="the new teammate" picked={picked} onChange={setPicked} />
       <SettingsFields who="the new teammate" choices={choices} picked={picked} onChange={setPicked} />
       <PluginSettings mode="hire" settings={staged} setSetting={setSetting} />
       {/* A ready role brings a look to change; a blank hire gets the one its id picks, as before. */}
@@ -285,7 +304,7 @@ export function EditForm({
   onSave: (edit: Omit<EditWorkerInput, "id">) => Promise<void>;
   onCancel: () => void;
   choices?: SettingsChoices;
-  /** The teammate's model now (its own setting, else the lab's), and its look. */
+  /** The teammate's model now (its own setting, else the lab's), its look and its list. */
   current?: Picked;
   /** Its worker id, and its settings as the roster shows them: what a plugin's part of the form reads. */
   workerId?: string;
@@ -352,6 +371,7 @@ export function EditForm({
       {picked.icon === undefined || picked.color === undefined ? null : (
         <LookFields who={name} face={picked.icon} color={picked.color} onChange={(look) => setPicked({ ...picked, ...look })} />
       )}
+      {picked.userSession === undefined ? null : <ListField who={name} picked={picked} onChange={setPicked} />}
       <SettingsFields who={name} choices={choices} picked={picked} onChange={setPicked} />
       <PluginSettings mode="edit" workerId={workerId} settings={{ ...settings, ...staged }} setSetting={setSetting} />
       <div className="flex items-center justify-end gap-2">

@@ -1,6 +1,8 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAKER, useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
+import { Announce, Button, FullWindow, Loading, Problem, errorText, useRun, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
+import { useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
@@ -13,15 +15,13 @@ import { standalone, webPage, wordFile } from "./files";
 import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
-import { errorText, useRun, type Links } from "./shared/page";
-import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
 import { SaveTemplate } from "./template-view";
 import { shortModel, tooLong } from "./templates";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
 
-export interface ViewerProps extends Links {
+export interface ViewerProps extends Partial<WorkstationLinks> {
   readonly id: string;
   /** The version to open at. Without one, the newest. */
   readonly version?: number;
@@ -35,7 +35,7 @@ export interface ViewerProps extends Links {
 
 export function Viewer({ id, ...props }: ViewerProps) {
   const { artifact, failed, refresh } = useOne(id);
-  const around = (children: ReactNode) => (props.onClose === undefined ? children : <FullWindow title="Artifact" onClose={props.onClose}>{children}</FullWindow>);
+  const around = (children: ReactNode) => (props.onClose === undefined ? children : <FullWindow icon={<PluginIcon size={24} />} accent="teal" className="af-root" closeLabel="Exit full window" title="Artifact" onClose={props.onClose}>{children}</FullWindow>);
   const back = props.onBack === undefined ? null : (
     <Button look="quiet" className="af-back" onClick={props.onBack}>
       ‹ All artifacts
@@ -240,10 +240,10 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
   );
   const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
-    <div className="af-note" role="status">
+    <div className="wsp-note" role="status">
       <span>{link.address === "" ? "That link doesn’t lead to a web page." : <>This link leads to <span className="af-address">{link.address}</span></>}</span>
       {link.address === "" ? null : (
-        <a className="af-btn" href={link.address} target="_blank" rel="noopener noreferrer" onClick={() => setLink(undefined)}>
+        <a className="wsp-btn" href={link.address} target="_blank" rel="noopener noreferrer" onClick={() => setLink(undefined)}>
           Open it
         </a>
       )}
@@ -252,7 +252,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       </Button>
     </div>
   ) : problem === undefined ? null : (
-    <div className="af-note" data-tone="problem" role="status">
+    <div className="wsp-note" data-tone="problem" role="status">
       <span>{problem}</span>
       {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
     </div>
@@ -307,8 +307,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
                 const opened = await review<{ id?: string; refused?: string }>("open", {
                   title: artifact.title,
                   text: content,
-                  // Someone has to answer the comments, and the user’s own document has no maker.
-                  by: names(version.by || MAKER),
+                  by: names(version.by),
                   source: { kind: "artifact", id: artifact.id },
                 });
                 if (opened.id === undefined) throw new Error(opened.refused ?? "Draft Review didn’t open it.");
@@ -342,7 +341,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </Progress>
       )}
       {kept === undefined || editing !== undefined || pair !== undefined || artifact.sample ? null : (
-        <div className="af-note">
+        <div className="wsp-note">
           <span>You have unsaved changes to version {kept.from}.</span>
           <Button disabled={content === undefined} onClick={() => edit(kept)}>
             Continue editing
@@ -361,7 +360,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </div>
       )}
       {gone ? (
-        <div className="af-note">
+        <div className="wsp-note">
           <span>
             Version {picked} isn’t kept any more. This is version {newest.n}, the newest.
           </span>
@@ -395,7 +394,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         />
       ) : null}
       {panel === "delete" ? (
-        <div className="af-note" role="group" aria-label="Delete">
+        <div className="wsp-note" role="group" aria-label="Delete">
           <span>Delete “{artifact.title}”{artifact.versions.length === 1 ? "" : ` and its ${artifact.versions.length} versions`}? This can’t be undone.</span>
           <Button
             look="danger"
@@ -415,7 +414,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       ) : null}
 
       {version === newest || pair !== undefined || editing !== undefined ? null : (
-        <div className="af-note">
+        <div className="wsp-note">
           <span>
             This is an older version. The newest is version {newest.n}.
           </span>
@@ -502,7 +501,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   return onClose === undefined ? (
     inside
   ) : (
-    <FullWindow title={artifact.title} onClose={onClose}>
+    <FullWindow icon={<PluginIcon size={24} />} accent="teal" className="af-root" closeLabel="Exit full window" title={artifact.title} onClose={onClose}>
       {inside}
     </FullWindow>
   );

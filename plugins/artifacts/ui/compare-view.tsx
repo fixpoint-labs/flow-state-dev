@@ -1,11 +1,11 @@
 /** Two versions of one artifact, as what changed or side by side. */
 import { useMemo, useState } from "react";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useContent } from "./api";
 import { DesignCompare } from "./design-view";
 import { compare, summary, type Row } from "./compare";
 import { Drawn, type useKinds } from "./kinds";
 import type { Artifact, Version } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 
 export interface Pair {
   readonly from: number;
@@ -128,7 +128,7 @@ function Changed({ row }: { row: Row }) {
   const { line } = row;
   return (
     <div className="af-change" data-is={row.is} data-as={line.as} data-level={line.level} style={line.as === "heading" || line.level === 0 ? undefined : { marginLeft: line.level * 20 }}>
-      {SAID[row.is] === undefined ? null : <span className="af-hidden">{SAID[row.is]}</span>}
+      {SAID[row.is] === undefined ? null : <span className="wsp-hidden">{SAID[row.is]}</span>}
       {line.mark === undefined ? null : <span className="af-mark">{line.mark}</span>}
       <span>
         {row.is === "changed" || row.is === "formatted"

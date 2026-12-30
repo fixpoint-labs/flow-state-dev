@@ -182,6 +182,22 @@ describe("a fallback list's model that keeps failing", () => {
       expect(texts(chunks)).toBe("Second model answer.");
     });
 
+    it(`gets ${attempts} call(s) on streamStep when its answer is cut off, then the next model answers`, async () => {
+      const cutOff = async () =>
+        streamOf([
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", delta: "half" },
+          { ...finishStop, finishReason: { unified: "interrupted", raw: undefined } }
+        ]);
+      const first = scripted(cutOff);
+      const second = scripted(before503, 0);
+      const { chunks, error } = await settled(drain(list(first, second, attempts).streamStep!({ messages })));
+      expect(error).toBeUndefined();
+      expect(first.doStreamCalls).toHaveLength(attempts);
+      const afterLastReset = chunks.slice(chunks.map((c) => c.type).lastIndexOf("step_reset") + 1);
+      expect(texts(afterLastReset)).toBe("Second model answer.");
+    });
+
     it(`gets ${attempts} call(s) on streamStep when it fails mid-answer, each half answer cleared first`, async () => {
       const first = scripted(midAnswer);
       const second = scripted(before503, 0);
@@ -282,6 +298,16 @@ describe("the wait between a list's calls to one model", () => {
       if (path === "generate") await settled(fallback.generate({ messages }));
       else await settled(drain(fallback.streamStep!({ messages })));
       expect(gaps(times)).toEqual([600]);
+    });
+
+    it(`waits until the date a retry-after names, on ${path}`, async () => {
+      vi.setSystemTime(Date.UTC(2027, 0, 1, 12, 0, 0));
+      const inOneSecond = new Date(Date.now() + 1_000).toUTCString();
+      const { model, times } = timedModel([unavailable({ "retry-after": inOneSecond })]);
+      const fallback = createFallbackModel({ groupName: "chat", models: [entry("openai/first", model)], retryPolicy: policy(3) });
+      if (path === "generate") await settled(fallback.generate({ messages }));
+      else await settled(drain(fallback.streamStep!({ messages })));
+      expect(gaps(times)).toEqual([1_000]);
     });
 
     it(`moves to the next model at once when the provider asks for longer than maxDelayMs, on ${path}`, async () => {

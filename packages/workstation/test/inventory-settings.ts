@@ -29,12 +29,17 @@ export const workstation: AppInventory = {
    * The `flow-state` command's install shell: the command and its bin
    * (`cli/bin.ts`, `bin/`), reading and writing an app folder, `init`,
    * `doctor`, the server process and its supervisor (`server/`), the build
-   * and install scripts (`scripts/`), the server install's Docker image and
+   * and install scripts (`scripts/`), the DevTool's page (`devtool.html`,
+   * as `index.html` is the app's), the server install's Docker image and
    * install script (`deploy/`), and the settings schema they write.
    * It runs before the server exists and holds no flow behaviour; the
    * server it builds is still `host.mts`, under the configuration's cap.
+   *
+   * And `plugin-ui/`, the library the page supplies to plugins' screens. It is
+   * no screen of the lab's: it reads and runs whatever flow a plugin names, so
+   * L3, which keeps this app's own screen on its packages' hooks, isn't about it.
    */
-  outside: [/^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^deploy\//, /^workstation\.schema\.json$/, /^tsconfig\.build\.json$/],
+  outside: [/^plugin-ui\//, /^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^deploy\//, /^devtool\.html$/, /^workstation\.schema\.json$/, /^tsconfig\.build\.json$/],
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**

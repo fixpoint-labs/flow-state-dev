@@ -1,9 +1,9 @@
 /** What the screen of one artifact is made of besides the artifact: its versions, renaming, and joining it to another. */
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useList } from "./api";
 import { exactly, useEscape, when } from "./bits";
 import { latest, LIMITS, type Artifact, type Version } from "./rules";
-import { Button } from "./shared/parts";
 
 /** Every version with what changed in it, newest first. */
 export function History({ artifact, at, names, disabled, onPick }: { artifact: Artifact; at?: number; names: (id: string) => string; disabled: boolean; onPick: (version: Version) => void }) {
@@ -42,7 +42,7 @@ export function Rename({ title, onSave, onClose }: { title: string; onSave: (tit
         void onSave(text).then((done) => done && onClose());
       }}
     >
-      <input className="af-field" aria-label="Title" value={text} maxLength={LIMITS.title} autoFocus onFocus={(event) => event.target.select()} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" aria-label="Title" value={text} maxLength={LIMITS.title} autoFocus onFocus={(event) => event.target.select()} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" look="primary" disabled={text.trim() === ""}>
         Save title
       </Button>
@@ -59,7 +59,7 @@ export function Join({ artifact, onJoin, onClose }: { artifact: Artifact; onJoin
   const id = useId();
   if (others.length === 0)
     return (
-      <div className="af-note">
+      <div className="wsp-note">
         <span>There is no other artifact of this kind yet.</span>
         <Button autoFocus onClick={onClose}>
           Close

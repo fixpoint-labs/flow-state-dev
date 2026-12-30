@@ -1,6 +1,6 @@
 /** Small parts of the plugin's own: a kind's sign, a menu, times. */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 
 const SIGNS: Record<string, string> = {
   document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",

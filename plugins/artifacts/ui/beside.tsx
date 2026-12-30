@@ -1,7 +1,7 @@
 /** The panels other plugins put beside an open artifact, through the `artifacts.beside` slot. */
 import type { RefObject } from "react";
+import { useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { Guard, useLoaded, type Fill } from "./kinds";
-import { useLive } from "./shared/page";
 import type { Artifact } from "./rules";
 
 /** What a panel is drawn with. */

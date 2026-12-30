@@ -1,9 +1,9 @@
 /** The buttons under a reply (`workstation.replyButtons`): keep what is in it, or open what was kept. */
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useList } from "./api";
 import { useKinds } from "./kinds";
 import { oneLine, worthKeeping } from "./rules";
-import { errorText } from "./shared/page";
 
 interface ReplyProps {
   readonly openPage: (key: string, item?: string) => void;

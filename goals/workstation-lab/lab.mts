@@ -9,6 +9,7 @@ import { randomInt } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
+import type { Page } from "playwright";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { intentFreeEnv, refuseIfAnswering, REPO_ROOT, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
 
@@ -86,6 +87,24 @@ export function buildWorkstationPages(scratch: string, patches: readonly PagePat
   });
   if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
   return pages;
+}
+
+/** `name`'s entry in the sidebar. The list it is in may be closed: both lists stay in the page. */
+export const teammateEntry = (page: Page, name: string) => page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`);
+
+/** Show the sidebar's list `title` (*Direct Reports*, *Sessions*, or a plugin's own) from the rail. Its tab folds the panel when it is already open, so that is left alone. */
+export async function pickList(page: Page, title: string): Promise<void> {
+  const tab = page.getByRole("navigation", { name: "Rail" }).getByRole("button", { name: title, exact: true });
+  if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
+}
+
+/** Open `name`'s conversation from the sidebar, picking the list it is in first when that one is closed. */
+export async function openTeammate(page: Page, name: string, timeout = 60_000): Promise<void> {
+  const entry = teammateEntry(page, name);
+  await entry.waitFor({ state: "attached", timeout });
+  const [list, open] = await entry.evaluate((el) => [el.closest("[data-sessions-sidebar]") === null ? "Direct Reports" : "Sessions", (el as HTMLElement).offsetParent !== null] as const);
+  if (!open) await pickList(page, list);
+  await entry.click();
 }
 
 /** Workstation served over a folder: its process, its address, its log so far, and its exit code if it exited before answering. */
