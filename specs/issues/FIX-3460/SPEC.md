@@ -41,7 +41,7 @@ find a teammate in the wrong list.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/workstation-lab/sorts-teammates-by-their-setting/` · `run.mts` · model n/a · headless Chromium · run by the implementer at completion · verdict in the build PR |
-| **Signal** | `a:sorted` each `ongoing` worker is under *Direct Reports* only, each `as-needed` one and one that says nothing is under *Sessions* only, and each `none` one is in neither · `a:one-open` picking a list, or a plugin's, hides the others, and no *Experts* is drawn · `a:moved` a teammate hired into *Direct Reports* is there, *Edit* moves it to *Sessions*, and a reload keeps it · `a:order` a plugin's item goes above *Direct Reports* by drag, and back by keyboard, each kept after a reload · `a:pinned` Chief of Staff is pinned on a fresh start and has no *Unpin* |
+| **Signal** | `a:sorted` each `ongoing` worker is under *Direct Reports* only, each `as-needed` one and one that says nothing is under *Sessions* only, and each `none` one is in neither · `a:one-open` picking a list, or a plugin's, hides the others, and no *Experts* is drawn · `a:moved` a teammate hired into *Direct Reports* is there, *Edit* moves it to *Sessions*, and a reload keeps it; *Edit* also moves a worker from the folder and one from the plugin, and the plugin's is still under *From plugins* · `a:order` a plugin's item goes above *Direct Reports* by drag, and back by keyboard, each kept after a reload · `a:pinned` Chief of Staff is pinned on a fresh start and has no *Unpin* |
 | **Input** | A folder and a plugin, each with one worker per setting. In each, the `ongoing` worker hands nothing on and the `as-needed` one does, so today's rule gets both wrong. A second run swaps only those two settings, and the workers must swap lists. Other names, plugins and counts must pass too |
 | **Anti-game** | Reads only what the browser draws, never `localStorage`, the roster or the slots' list. Folder and plugin workers use the same settings, so sorting by where a worker came from can't pass |
 | **Control that must fail** | `GOAL_CONTROL=by-delegates` must fail `a:sorted` (and may fail `a:moved`) · `GOAL_CONTROL=order-not-kept` must fail `a:order` |
@@ -87,8 +87,8 @@ release issue tells the whole story.
 | Already here | What this does with it |
 |---|---|
 | `sidebarGroups` (`lib/first-run.ts`): sorts by delegates, then by plugin | **Replaces** with one function of `userSession`, beside `isTeammate` in `lib/roster.ts` |
-| `userSession` on a roster entry; *hire* and *edit* already save it | **Builds on.** No server change |
-| The `sidebars` slot: a plugin's own list with a rail icon ([FIX-3272 D2](../FIX-3272/DECISIONS.md#d2)) | **Builds on.** *Sessions* is a built-in fill of it |
+| `userSession` on a roster entry; *hire* and *edit* already save it | **Builds on.** No server change. A teammate from a file or a plugin is copied by its first edit, as today |
+| The `sidebars` slot: a plugin's own list with a rail icon ([FIX-3272 D2](../FIX-3272/DECISIONS.md#d2)) | **Keeps,** for plugins. *Sessions* is a second built-in rail item beside *Direct Reports*, not a fill |
 | The built-in sections `workers`, `contributors` and `plugins` | **Removes** `contributors`. **Keeps** the other two in *Direct Reports* |
 | FIX-3272 [D2](../FIX-3272/DECISIONS.md#d2): the default sidebar is titled Team and always first | **Supersedes** the title and the place. The default sidebar is *Direct Reports*, first until you move it |
 | FIX-3272 [D4](../FIX-3272/DECISIONS.md#d4): no rail with only the default sidebar, nothing pinned to start | **Supersedes** whole ([D3](DECISIONS.md#d3)) |
@@ -121,7 +121,9 @@ layout go. *If wrong:* someone who liked a window with no rail loses it.
 1. **[D1](DECISIONS.md#d1) · A plugin's teammate goes in the list its setting names, under *From
    plugins*.** *If wrong:* a plugin can put its teammate among your direct reports.
 2. **[D2](DECISIONS.md#d2) · A new hire starts under *Sessions*, and so do the teammates we ship, except
-   Chief of Staff.** *If wrong:* a new user's *Direct Reports* has one name in it and looks empty.
+   Chief of Staff.** Moving a shipped one, such as Researcher, is an edit: it makes your own copy, and
+   later changes to the shipped one don't reach it. *If wrong:* a new user's *Direct Reports* has one
+   name in it and looks empty, and filling it costs a copy each.
 3. **[D3](DECISIONS.md#d3) · The rail always shows, with Chief of Staff pinned. Pins and the
    other items are two groups, each in your order.** *If wrong:* someone wants a list above a pin
    and can't put it there.

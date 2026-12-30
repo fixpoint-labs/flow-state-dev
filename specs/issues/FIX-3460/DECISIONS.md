@@ -37,7 +37,7 @@ It comes down to a plugin teammate you use daily: one shared place keeps it in a
 |---|---|
 | **Instead of** | *Direct Reports* picked first in the form, and set on the teammates we ship |
 | **Because** | A worker that doesn't say is `as-needed` everywhere else: a file, a plugin, and a teammate that Chief of Staff hires. With one default, a teammate goes to the same place however it was hired. The field shows the choice before you hire. Of the ones we ship, you talk to Chief of Staff every day, and it files work on the rest |
-| **Locks in** | On a fresh install *Direct Reports* holds only Chief of Staff. Researcher, Writer and Plugin Manager are under *Sessions*. The app opens the list the new teammate is in, so you see where it went. A teammate hired before this is under *Sessions* until you change it |
+| **Locks in** | On a fresh install *Direct Reports* holds only Chief of Staff. Researcher, Writer and Plugin Manager are under *Sessions*. The app opens the list the new teammate is in, so you see where it went. A teammate hired before this is under *Sessions* until you change it. Changing the list of one we ship is an edit like any other: it makes your own copy, marked edited, that later changes to the shipped one don't reach, and *Reset* undoes the list with the rest |
 
 **What would change my mind:** most people switch the field to *Direct Reports*.
 
@@ -90,7 +90,8 @@ It comes down to finding an item on a full rail: in one mixed order, teammates a
 | Alternative | Why it lost |
 |---|---|
 | Both lists stacked in one panel | The epic: a list is open only while its rail item is selected |
-| A second built-in slot for *Sessions* | The `sidebars` slot already makes a list with a rail icon |
+| *Sessions* as a fill of the `sidebars` slot | The slot is made for a plugin's list. *Sessions* needs the teammate rows, their waiting dot and a place outside ⌘K's plugin pages, and an app that withheld the fill would leave teammates in no list |
+| The list choice kept in the browser, so a shipped teammate moves without a copy | It breaks the epic's rule that the worker's own setting decides, and needs a second mechanism |
 | `motion`'s reorder list | Settings already orders a list with the browser's own drag |
 | The order kept on the server | FIX-3286 fixes every kept choice at once ([FIX-3272 D1](../FIX-3272/DECISIONS.md#d1)) |
 
@@ -104,7 +105,21 @@ drag sidebar items into order. New since: nothing that moves this. Necessity: ye
   dot · an edit copies a teammate (D1) · what a fresh install shows is now in D2 and the sign-off ·
   the coders state `none` · a fourth goal check changes.
 
+## Notes from review
+
+For the implementer, from the first round on PR 7030:
+
+- One function returns each list in the order it is drawn, own team first and then each plugin's. The
+  rows, the fold, the dot on a closed list and Alt+↑/↓ all read it.
+- The rail's items come from one place, already in order, each saying whether it is built in and
+  which teammates its dot counts. The divider, ⌥1–⌥9, *More* and ⌘K read that.
+- Drag and Alt+Shift+↑/↓ share one move function with Settings' `RouteOrder`.
+- *From plugins* is drawn only in a list that has a plugin's teammate in it.
+
 ## How it got here
 
 - **Draft** — the epic's D4 and ER-3 fix the rule; this builds on FIX-3272's rail and slots, and
   sets what happens to plugins' teammates, new hires and the rail's order.
+- **Review, round 1** — *Sessions* is a second built-in rail item instead of a fill of the
+  `sidebars` slot. The goal check also moves a folder's and a plugin's teammate. D2 says that moving a
+  shipped teammate makes a copy. D3 stays at two groups, with one mixed order still what would replace it.
