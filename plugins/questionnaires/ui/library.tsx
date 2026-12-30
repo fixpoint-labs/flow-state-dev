@@ -1,12 +1,11 @@
 /** The approved answers: find one, fix one, renew one. */
 import { useMemo, useState } from "react";
+import { Button, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { TurnedDown, useAct } from "./api";
 import type { Home } from "./shapes";
 import { Asked, Chips, Choices, dayText, download, Field, plural, Twice, useDoing, Words } from "./bits";
 import type { Go } from "./places";
 import { type Choice, isBlank, isDay, type Known, later, LONGEST, needsReview, plain } from "./rules";
-import { Button } from "./shared/parts";
-import { errorText, newId } from "./shared/page";
 import { joined, toCsv } from "./table";
 
 export function LibraryPlace({ home, refresh, go, start }: { home: Home; refresh: () => void; go: Go; start?: string }) {
@@ -48,7 +47,7 @@ export function LibraryPlace({ home, refresh, go, start }: { home: Home; refresh
       ) : (
         <>
           <div className="qn-find">
-            <input type="search" aria-label="Search the library" placeholder="Search" className="qn-field" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input type="search" aria-label="Search the library" placeholder="Search" className="wsp-field" value={search} onChange={(event) => setSearch(event.target.value)} />
             <Chips
               label="Show"
               value={shown}
@@ -164,9 +163,9 @@ function Entry({ known, home, refresh, go, onClose }: { known?: Known; home: Hom
         </figure>
       ) : null}
       <div className="qn-grid">
-        <Field label="Who owns it">{(id) => <input id={id} className="qn-field" maxLength={LONGEST.name} placeholder="Priya, Security" value={owner} onChange={(event) => setOwner(event.target.value)} />}</Field>
-        <Field label="Where it comes from">{(id) => <input id={id} className="qn-field" maxLength={300} value={source} onChange={(event) => setSource(event.target.value)} />}</Field>
-        <Field label="Review by">{(id) => <input id={id} type="date" className="qn-field" value={reviewBy} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
+        <Field label="Who owns it">{(id) => <input id={id} className="wsp-field" maxLength={LONGEST.name} placeholder="Priya, Security" value={owner} onChange={(event) => setOwner(event.target.value)} />}</Field>
+        <Field label="Where it comes from">{(id) => <input id={id} className="wsp-field" maxLength={300} value={source} onChange={(event) => setSource(event.target.value)} />}</Field>
+        <Field label="Review by">{(id) => <input id={id} type="date" className="wsp-field" value={reviewBy} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
       </div>
       {changed && sentIn > 0 ? <p className="qn-warn">{plural(sentIn, "sent questionnaire")} used this. {sentIn === 1 ? "It" : "They"} will be listed as changed since.</p> : null}
       {said}

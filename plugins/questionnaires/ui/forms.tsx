@@ -1,9 +1,10 @@
 /** Every questionnaire, and what changed in the library after one was sent. */
+import { Button, Welcome } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { useAct } from "./api";
 import type { Home, Line, Moved } from "./shapes";
 import { dayText, plural, useDoing } from "./bits";
 import type { Go } from "./places";
-import { Button, Welcome } from "./shared/parts";
 import { joined } from "./table";
 
 export function Forms({ home, refresh, go, first }: { home: Home; refresh: () => void; go: Go; first: boolean }) {
@@ -14,6 +15,7 @@ export function Forms({ home, refresh, go, first }: { home: Home; refresh: () =>
       <>
         {said}
         <Welcome
+          icon={<PluginIcon size={64} />}
           title="Answer a questionnaire from what you already approved"
           actions={
             <>
@@ -35,7 +37,7 @@ export function Forms({ home, refresh, go, first }: { home: Home; refresh: () =>
   return (
     <>
       <div className="qn-head qn-head-end">
-        <h2 className="qn-hidden">Questionnaires</h2>
+        <h2 className="wsp-hidden">Questionnaires</h2>
         <Button look="primary" onClick={() => go({ at: "load", into: "form" })}>
           Load a questionnaire
         </Button>

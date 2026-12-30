@@ -1,8 +1,7 @@
 /** Small parts the screens share. */
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { CHOICES, type Choice, type Wording } from "./rules";
-import { Button, Problem } from "./shared/parts";
-import { errorText } from "./shared/page";
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 /** A stored day or moment as people write it. */
@@ -70,7 +69,7 @@ export function Words({ value, onChange, ...rest }: { value: string; onChange: (
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight + 2, 420)}px`;
   }, [value]);
-  return <textarea ref={box} rows={2} {...rest} className="qn-field qn-words" value={value} onChange={(event) => onChange(event.target.value)} />;
+  return <textarea ref={box} rows={2} {...rest} className="wsp-field qn-words" value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
 export function Choices({ value, onChange, disabled }: { value: Choice; onChange: (value: Choice) => void; disabled?: boolean }) {

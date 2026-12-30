@@ -1,12 +1,12 @@
 /** The open question: what the answer is, where it comes from, and the user's yes. */
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
 import type { One } from "./shapes";
 import { Asked, Choices, dayText, Field, Twice, useDoing, Words } from "./bits";
 import { Find } from "./find";
 import type { Go } from "./places";
 import { beyond, type Choice, isBlank, type Item, isDay, later, type Library, LONGEST, needsReview, type Questionnaire, type Standing, wordingFor } from "./rules";
-import { Button } from "./shared/parts";
 import { joined } from "./table";
 
 export function Answer({ item, one, it, library, now, refresh, onNext, onGone, onLook, go, follow }: { follow: boolean; item: Item; one: One; it: Questionnaire; library: Library; now: Standing; refresh: () => void; onNext: () => void; onGone: () => void; onLook: () => void; go: Go }) {
@@ -123,7 +123,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
         {words === null || isBlank(words) ? <p className="qn-quiet">Sent blank.</p> : <p className="qn-said">{joined(words)}</p>}
         {said}
         {now !== "changed" || sent ? null : known === undefined ? (
-          <div className="qn-note">
+          <div className="wsp-note">
             <span>This answer was removed from your library.</span>
           </div>
         ) : known.version !== item.from!.version ? (
@@ -132,7 +132,7 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
             <p>{joined(known)}</p>
           </div>
         ) : (
-          <div className="qn-note">
+          <div className="wsp-note">
             <span>{review === "source" ? "The words this answer came from are no longer in your document." : `This answer was due for review by ${dayText(known.reviewBy)}.`}</span>
           </div>
         )}
@@ -255,9 +255,9 @@ export function Answer({ item, one, it, library, now, refresh, onNext, onGone, o
       </div>
       {keep && more ? (
         <div className="qn-grid">
-          <Field label="Who owns it">{(id) => <input id={id} className="qn-field" maxLength={LONGEST.name} value={owner ?? known?.owner ?? one.owner} placeholder="Priya, Security" onChange={(event) => setOwner(event.target.value)} />}</Field>
-          <Field label="Review by">{(id) => <input id={id} type="date" className="qn-field" value={until} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
-          {item.quotes.length > 0 ? null : <Field label="Where it comes from">{(id) => <input id={id} className="qn-field" maxLength={300} value={source ?? known?.source?.name ?? ""} placeholder="Asked Tom, 12 March" onChange={(event) => setSource(event.target.value)} />}</Field>}
+          <Field label="Who owns it">{(id) => <input id={id} className="wsp-field" maxLength={LONGEST.name} value={owner ?? known?.owner ?? one.owner} placeholder="Priya, Security" onChange={(event) => setOwner(event.target.value)} />}</Field>
+          <Field label="Review by">{(id) => <input id={id} type="date" className="wsp-field" value={until} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
+          {item.quotes.length > 0 ? null : <Field label="Where it comes from">{(id) => <input id={id} className="wsp-field" maxLength={300} value={source ?? known?.source?.name ?? ""} placeholder="Asked Tom, 12 March" onChange={(event) => setSource(event.target.value)} />}</Field>}
         </div>
       ) : null}
       {withChoice && choice === null && !blank ? <p className="qn-quiet">The form has a Yes/No column, and this leaves it empty.</p> : null}

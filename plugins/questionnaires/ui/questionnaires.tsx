@@ -1,5 +1,6 @@
 /** The plugin's screen, for its page and its sheet: three lists, and what opens from them. */
 import { useEffect, useRef } from "react";
+import { Loading, Problem, SampleNote } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useHome } from "./api";
 import type { Home } from "./shapes";
 import { useDoing } from "./bits";
@@ -10,7 +11,6 @@ import { LibraryPlace } from "./library";
 import { Load } from "./load";
 import { PlaceReply } from "./place-reply";
 import { addressOf, type Go, type Place } from "./places";
-import { Loading, Problem, SampleNote } from "./shared/parts";
 import "./questionnaires.css";
 import { needsReview } from "./rules";
 

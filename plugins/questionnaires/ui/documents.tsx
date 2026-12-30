@@ -1,13 +1,12 @@
 /** The documents drafts are written from. */
 import { useState } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useSendPdf } from "./api";
 import type { Home } from "./shapes";
 import { dayText, Field, plural, Twice, useDoing } from "./bits";
 import { readWord } from "./files";
 import { begunName } from "./load";
 import type { Go } from "./places";
-import { Button } from "./shared/parts";
-import { newId } from "./shared/page";
 
 const ACCEPT = ".pdf,.docx,.md,.txt";
 
@@ -28,7 +27,7 @@ export function Documents({ home, refresh, go }: { home: Home; refresh: () => vo
     refresh();
   };
   const choose = (label: string, id?: string) => (
-    <label className="qn-btn qn-file" data-look={id === undefined ? "primary" : undefined} aria-disabled={doing !== undefined}>
+    <label className="wsp-btn qn-file" data-look={id === undefined ? "primary" : undefined} aria-disabled={doing !== undefined}>
       {doing === (id ?? "add") ? "Reading" : label}
       <input
         type="file"
@@ -59,15 +58,15 @@ export function Documents({ home, refresh, go }: { home: Home; refresh: () => vo
       </div>
       {said}
       {begunName() === undefined ? null : (
-        <div className="qn-note">
+        <div className="wsp-note">
           <span>“{begunName()}” is chosen and not loaded yet.</span>
           <Button onClick={() => go({ at: "load", into: "form" })}>Go back to it</Button>
         </div>
       )}
       {pasting ? (
         <section className="qn-card qn-stack">
-          <Field label="Name">{(id) => <input id={id} className="qn-field" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} />}</Field>
-          <Field label="Text">{(id) => <textarea id={id} rows={7} className="qn-field" value={text} onChange={(event) => setText(event.target.value)} />}</Field>
+          <Field label="Name">{(id) => <input id={id} className="wsp-field" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} />}</Field>
+          <Field label="Text">{(id) => <textarea id={id} rows={7} className="wsp-field" value={text} onChange={(event) => setText(event.target.value)} />}</Field>
           <div className="qn-actions">
             <Button
               look="primary"

@@ -1,10 +1,10 @@
 /** Put a teammate's reply down as the draft answer to one open question. It still needs approving. */
 import { useState } from "react";
+import { Button, Loading } from "@flow-state-dev/workstation/plugin-ui";
 import { heldReply, useAct, useOne } from "./api";
 import type { Home } from "./shapes";
 import { Field, useDoing } from "./bits";
 import type { Go } from "./places";
-import { Button, Loading } from "./shared/parts";
 
 export function PlaceReply({ home, go }: { home: Home; go: Go }) {
   const open = home.questionnaires.filter((one) => one.sentAt === null && one.gaps + one.todo > 0);
@@ -28,7 +28,7 @@ export function PlaceReply({ home, go }: { home: Home; go: Go }) {
       {open.length === 1 ? null : (
         <Field label="Questionnaire">
           {(field) => (
-            <select id={field} className="qn-field" value={id} onChange={(event) => setId(event.target.value)}>
+            <select id={field} className="wsp-field" value={id} onChange={(event) => setId(event.target.value)}>
               {open.map((one) => (
                 <option key={one.id} value={one.id}>
                   {one.customer === "" ? one.name : `${one.customer}, ${one.name}`}

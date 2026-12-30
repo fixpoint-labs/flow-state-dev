@@ -21,9 +21,6 @@
   line-height: 1.25;
   letter-spacing: -0.01em;
 }
-.qn-window-bar h2 {
-  font-size: 15px;
-}
 .qn-root h2.qn-quiet {
   align-self: center;
   max-width: 68ch;

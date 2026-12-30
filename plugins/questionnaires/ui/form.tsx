@@ -1,5 +1,6 @@
 /** One questionnaire: its questions, the open one's answer, and giving it back. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useOne } from "./api";
 import type { Home, One } from "./shapes";
 import { Asked, Chips, dayText, Field, plural, Twice, useDoing, useWide } from "./bits";
@@ -9,7 +10,6 @@ import { GiveBack } from "./give-back";
 import { TakenOff } from "./settle";
 import type { Go } from "./places";
 import { isBlank, type Item, LONGEST, needsReview, type Questionnaire, type Standing, standing, type Tally, tally, wordingFor } from "./rules";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { joined } from "./table";
 
 export type Shown = "all" | "check" | "gap" | "ready";
@@ -186,7 +186,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       />
       {it.removed.length === 0 || sent || panel === "give" ? null : <TakenOff it={it} refresh={refresh} />}
       {matches.length > 1 && !sent ? (
-        <div className="qn-note">
+        <div className="wsp-note">
           <span>{matches.length} of these have a library answer waiting for your yes. Read each question against its answer first.</span>
           <Button disabled={doing !== undefined} onClick={() => void run("matches", async () => (await act("approveMatches", { questionnaire: it.id, items: matches.map((item) => item.id) }), refresh(), setChosen(undefined)))}>
             Approve these {matches.length}
@@ -282,9 +282,9 @@ function Details({ it, busy, onSave, onRemove }: { it: Questionnaire; busy: bool
   return (
     <section className="qn-card qn-stack" aria-label="Edit this questionnaire">
       <div className="qn-grid">
-        <Field label="Name">{(id) => <input id={id} className="qn-field" maxLength={LONGEST.name} value={name} onChange={(event) => setName(event.target.value)} />}</Field>
-        <Field label="Customer">{(id) => <input id={id} className="qn-field" maxLength={LONGEST.name} value={customer} onChange={(event) => setCustomer(event.target.value)} />}</Field>
-        <Field label="Due">{(id) => <input id={id} type="date" className="qn-field" value={due} onChange={(event) => setDue(event.target.value)} />}</Field>
+        <Field label="Name">{(id) => <input id={id} className="wsp-field" maxLength={LONGEST.name} value={name} onChange={(event) => setName(event.target.value)} />}</Field>
+        <Field label="Customer">{(id) => <input id={id} className="wsp-field" maxLength={LONGEST.name} value={customer} onChange={(event) => setCustomer(event.target.value)} />}</Field>
+        <Field label="Due">{(id) => <input id={id} type="date" className="wsp-field" value={due} onChange={(event) => setDue(event.target.value)} />}</Field>
       </div>
       <div className="qn-actions">
         <Button look="primary" disabled={busy || name.trim() === ""} onClick={() => onSave({ name: name.trim(), customer: customer.trim(), due: due === "" ? null : due })}>

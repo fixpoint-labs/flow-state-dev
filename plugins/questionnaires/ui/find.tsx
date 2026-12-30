@@ -1,8 +1,8 @@
 /** Look through the library by hand, for a question nothing was found for. */
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { Asked } from "./bits";
 import { type Item, type Known, searchLibrary, wordingFor } from "./rules";
-import { Button } from "./shared/parts";
 import { joined } from "./table";
 
 export function Find({ item, answers, busy, onPick }: { item: Item; answers: readonly Known[]; busy: boolean; onPick: (id: string) => void }) {
@@ -13,7 +13,7 @@ export function Find({ item, answers, busy, onPick }: { item: Item; answers: rea
     <details className="qn-more">
       <summary>Pick one from your library</summary>
       <div className="qn-stack">
-        <input className="qn-field" type="search" aria-label="Search your library" placeholder="Search your library" value={words} onChange={(event) => setWords(event.target.value)} />
+        <input className="wsp-field" type="search" aria-label="Search your library" placeholder="Search your library" value={words} onChange={(event) => setWords(event.target.value)} />
         {found.length === 0 ? <p className="qn-quiet">{words.trim() === "" ? "None of its answers shares a word with this question. Search for another." : "No answer has these words."}</p> : null}
         <ul className="qn-plain qn-found">
           {found.map((one) => (

@@ -1,13 +1,12 @@
 /** Bring in a questionnaire to answer, or a finished one whose answers belong in the library. */
 import { useEffect, useId, useMemo, useState } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
 import type { Home } from "./shapes";
 import { Field, plural, useDoing } from "./bits";
 import { readWorkbook, toBase64 } from "./files";
 import type { Go } from "./places";
 import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
-import { Button } from "./shared/parts";
-import { newId } from "./shared/page";
 import { findColumns, headerAt, looseOf, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
 
 interface Sheet extends Read {
@@ -158,12 +157,12 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
           }}
         >
           <label htmlFor={`${file}-text`}>{into === "form" ? "Paste cells from a spreadsheet, or one question a line" : "Paste the question and answer columns from a spreadsheet"}</label>
-          <textarea id={`${file}-text`} className="qn-field qn-paste" rows={8} value={text} onChange={(event) => setText(event.target.value)} />
+          <textarea id={`${file}-text`} className="wsp-field qn-paste" rows={8} value={text} onChange={(event) => setText(event.target.value)} />
           <div className="qn-actions">
             <Button look="primary" disabled={text.trim() === "" || doing !== undefined} onClick={() => (setBook(undefined), take([{ name: "Pasted", rows: parsePasted(text) }], ""))}>
               Continue
             </Button>
-            <label className="qn-btn qn-file">
+            <label className="wsp-btn qn-file">
               {doing === "read" ? "Reading" : "Choose a file"}
               <input
                 type="file"
@@ -189,16 +188,16 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
       </div>
       {said}
       <div className="qn-grid">
-        <Field label={into === "form" ? "Name" : "Where the answers come from"}>{(id) => <input id={id} className="qn-field" value={name} maxLength={LONGEST.name} placeholder={into === "form" ? "Vendor security review" : "Northwind review, March"} onChange={(event) => setName(event.target.value)} />}</Field>
+        <Field label={into === "form" ? "Name" : "Where the answers come from"}>{(id) => <input id={id} className="wsp-field" value={name} maxLength={LONGEST.name} placeholder={into === "form" ? "Vendor security review" : "Northwind review, March"} onChange={(event) => setName(event.target.value)} />}</Field>
         {into === "form" ? (
           <>
-            <Field label="Customer">{(id) => <input id={id} className="qn-field" value={customer} maxLength={LONGEST.name} onChange={(event) => setCustomer(event.target.value)} />}</Field>
-            <Field label="Due">{(id) => <input id={id} type="date" className="qn-field" value={due} onChange={(event) => setDue(event.target.value)} />}</Field>
+            <Field label="Customer">{(id) => <input id={id} className="wsp-field" value={customer} maxLength={LONGEST.name} onChange={(event) => setCustomer(event.target.value)} />}</Field>
+            <Field label="Due">{(id) => <input id={id} type="date" className="wsp-field" value={due} onChange={(event) => setDue(event.target.value)} />}</Field>
           </>
         ) : (
           <>
-            <Field label="Who owns them">{(id) => <input id={id} className="qn-field" value={owner} maxLength={LONGEST.name} placeholder="Priya, Security" onChange={(event) => setOwner(event.target.value)} />}</Field>
-            <Field label="Review by">{(id) => <input id={id} type="date" className="qn-field" value={reviewBy} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
+            <Field label="Who owns them">{(id) => <input id={id} className="wsp-field" value={owner} maxLength={LONGEST.name} placeholder="Priya, Security" onChange={(event) => setOwner(event.target.value)} />}</Field>
+            <Field label="Review by">{(id) => <input id={id} type="date" className="wsp-field" value={reviewBy} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
           </>
         )}
       </div>
@@ -249,7 +248,7 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
   const pick = (label: string, key: keyof Columns) => (
     <Field label={label}>
       {(id) => (
-        <select id={id} className="qn-field" disabled={!sheet.on} value={sheet.columns[key] ?? ""} onChange={(event) => onChange({ columns: { ...sheet.columns, [key]: event.target.value === "" ? null : Number(event.target.value) } })}>
+        <select id={id} className="wsp-field" disabled={!sheet.on} value={sheet.columns[key] ?? ""} onChange={(event) => onChange({ columns: { ...sheet.columns, [key]: event.target.value === "" ? null : Number(event.target.value) } })}>
           {key === "question" ? null : <option value="">None</option>}
           {options.map((name, column) => (
             <option key={column} value={column}>

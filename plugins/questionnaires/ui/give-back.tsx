@@ -1,12 +1,12 @@
 /** Give the answers back: in the customer's own Excel file, as cells to paste, or as CSV. Only approved answers go. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useBook, useRows } from "./api";
 import { copyText, download, plural, useDoing } from "./bits";
 import type { Shown } from "./form";
 import { fillWorkbook, letters, type Other } from "./fill-workbook";
 import type { Questionnaire, Standing, Tally } from "./rules";
 import { type Open, Settle } from "./settle";
-import { Button } from "./shared/parts";
 import { columnsOf, fillRows, joined, outOf, placed, toCsv } from "./table";
 
 /** Where to paste, counted from the question: true wherever in a sheet the form stands. */

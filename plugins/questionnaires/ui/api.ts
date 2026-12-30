@@ -1,7 +1,8 @@
 /** What the screens read and do. */
 import { useCallback, useMemo } from "react";
 import { viewRef } from "@flow-state-dev/client";
-import { newId, useLive, usePageClient, useRun } from "./shared/page";
+import { newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import type { Home, One } from "./shapes";
 
 const FLOW = "questionnaires";
@@ -32,12 +33,12 @@ export type Act = ReturnType<typeof useAct>;
 
 /** The rows a questionnaire came in, read once when they are needed. */
 export function useRows() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(async (id: string) => ((await client.view(viewRef(FLOW, "original"), { id } as never)).value as { tabs: string[][][] }).tabs, [client]);
 }
 /** The Excel file a questionnaire came in. */
 export function useBook() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async (id: string): Promise<Uint8Array> => {
       // A file is read through a session of the flow that keeps it.
@@ -56,7 +57,7 @@ export function useBook() {
 }
 /** Send a PDF, whose text the server reads. */
 export function useSendPdf() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(
     async (id: string, file: File) => {
       const flow = client.flow(FLOW);

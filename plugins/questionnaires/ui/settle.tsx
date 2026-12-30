@@ -1,10 +1,10 @@
 /** What stands between the answers and a finished form: every cell that stays empty, and why. */
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
 import { Choices, plural, useDoing } from "./bits";
 import type { Shown } from "./form";
 import type { Left, Other } from "./fill-workbook";
 import type { Questionnaire, Tally } from "./rules";
-import { Button } from "./shared/parts";
 
 /** `bare`: a Yes or No and nothing beside it, which is fine where the form asks for no more. */
 type Why = Left["why"] | "bare";
