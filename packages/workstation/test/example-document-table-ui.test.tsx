@@ -15,7 +15,7 @@ const SLOW = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
 // The page says whether the team's model can be reached, which follows the machine's own keys: the same on every machine.
 beforeEach(() => {
-  for (const name of Object.keys(process.env)) if (/^(FSDEV_|TEAMMATES_)|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  for (const name of Object.keys(process.env)) if (/^(FSDEV_|WORKSTATION_)|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
   vi.stubEnv("OPENAI_API_KEY", "test-key");
 });
 afterEach(async () => {
@@ -63,7 +63,7 @@ const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
 
 type Links = { item?: string; openPage: (key: string, item?: string) => void };
 const loadPage = () => loadScreen<Links>(SLUG, "main-page.tsx");
-/** The page as Teammates draws it: the open table is held outside, in the address. */
+/** The page as Workstation draws it: the open table is held outside, in the address. */
 function Opened({ Page }: { Page: ComponentType<Links> }) {
   const [item, setItem] = useState<string>();
   return <Page item={item} openPage={(_page, next) => setItem(next)} />;

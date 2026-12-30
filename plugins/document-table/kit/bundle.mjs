@@ -340,10 +340,7 @@ var changeDocument = (ctx, id2, next) => change(rows(ctx).documentTableDocuments
 var changeCells = (ctx, id2, questions, next) => changeDocument(ctx, id2, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
 var addTable = async (ctx, table) => void await rows(ctx).documentTables.create(table.id, table);
 async function keepOriginal(ctx, id2, original) {
-  const ref = original === void 0 ? void 0 : await rows(ctx).documentTableTexts.getOptional(id2);
-  if (ref === void 0) return;
-  if (ref.writeFile === void 0) throw new Refused("This Teammates is too old to keep a PDF. Update it, then add the file again.");
-  await ref.writeFile(original);
+  if (original !== void 0) await (await rows(ctx).documentTableTexts.getOptional(id2))?.writeFile(original);
 }
 async function addDocument(ctx, document, text, original) {
   await rows(ctx).documentTableTexts.create(document.id, { text, version: document.version }, { replace: true });
@@ -1009,7 +1006,6 @@ function whyFailed(error) {
   };
   look(error, 0);
   const says = (words) => words.test(said.join("\n"));
-  if (says(/no model is configured/i)) return "This Teammates is too old to read documents with your team's model. Update it, then try again.";
   const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
   if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
   if (spent || says(/quota|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
@@ -1261,13 +1257,13 @@ var actions = {
 var createFlow = () => defineFlow({ kind: "document-table", actions, views })({ id: "document-table" });
 
 // ../../plugins/document-table/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "document-table",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "document-table": { title: "Document Table", icon: "table", waiting: "document-table/waiting", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "document-table": { title: "Document Table", icon: "table", waiting: "document-table/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

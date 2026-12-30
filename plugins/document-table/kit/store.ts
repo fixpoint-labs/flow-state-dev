@@ -51,7 +51,7 @@ export const resources = {
   documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema, client: { content: { read: true } } }),
 } as const;
 
-type Ref<T> = { readonly state: T; writeFile?: (file: ResourceFile) => Promise<void> };
+type Ref<T> = { readonly state: T; writeFile: (file: ResourceFile) => Promise<void> };
 type Rows<T> = {
   getOptional: (key: string) => Promise<Ref<T> | undefined>;
   create: (key: string, initial: T, options?: { replace?: boolean }) => Promise<Ref<T>>;
@@ -95,10 +95,7 @@ export const changeCells = (ctx: BlockContext, id: string, questions: readonly s
 export const addTable = async (ctx: BlockContext, table: Table): Promise<void> => void (await rows(ctx).documentTables.create(table.id, table));
 /** Keep `original` with the document's text, in place of the one there. It goes when the document does. */
 export async function keepOriginal(ctx: BlockContext, id: string, original: ResourceFile | undefined): Promise<void> {
-  const ref = original === undefined ? undefined : await rows(ctx).documentTableTexts.getOptional(id);
-  if (ref === undefined) return;
-  if (ref.writeFile === undefined) throw new Refused("This Teammates is too old to keep a PDF. Update it, then add the file again.");
-  await ref.writeFile(original!);
+  if (original !== undefined) await (await rows(ctx).documentTableTexts.getOptional(id))?.writeFile(original);
 }
 export async function addDocument(ctx: BlockContext, document: Document, text: string, original?: ResourceFile): Promise<void> {
   // The text and its PDF first: a document in the table can always be opened.

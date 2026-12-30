@@ -1,4 +1,4 @@
-/** The `document-table` example plugin in the real Teammates host: what is packed, how files are read, and what a user can change. Its rules and screens have tests of their own. */
+/** The `document-table` example plugin in the real Workstation host: what is packed, how files are read, and what a user can change. Its rules and screens have tests of their own. */
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
@@ -267,7 +267,6 @@ describe("document-table plugin", () => {
     [Object.assign(new Error("Unauthorized"), { statusCode: 401 }), /missing or was refused/],
     [new Error("prompt is too long: 250000 tokens"), /too long for the model/],
     [new Error('No provider available for "openai". Tried: direct key (OPENAI_API_KEY is not set). Install the provider package, set its API key.'), /missing or was refused/],
-    [new Error('No model is configured for "intent/chat"'), /too old .* Update it/],
     [new Error("socket hang up"), /didn't answer/],
   ])("says why the model failed, in words of its own", async (error, why) => {
     const { resolver } = readingModel(() => {

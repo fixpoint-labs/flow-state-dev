@@ -14,8 +14,6 @@ export function whyFailed(error: unknown): string {
   };
   look(error, 0);
   const says = (words: RegExp): boolean => words.test(said.join("\n"));
-  // A Teammates from before 28 December 2026 has no model for a plugin's own calls.
-  if (says(/no model is configured/i)) return "This Teammates is too old to read documents with your team's model. Update it, then try again.";
   const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
   // A provider calls both a limit for each minute and money that ran out a "quota", and links to its billing page from either.
   if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
