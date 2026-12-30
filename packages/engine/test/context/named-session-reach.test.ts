@@ -357,7 +357,14 @@ describe("ctx.resources.at({ session })", () => {
     await env.seedIn(flowA, "a", "mine");
     await env.seedIn(flowB, "b", "filed from here");
     expect(await env.reachFromDelivery(async (ctx) => texts(await held(ctx, "b").notes.list()))).toEqual({ ok: ["filed from here"] });
-    expect(await env.reachFromDelivery(async (ctx) => held(ctx, "an-id-nobody-holds").notes.list())).toHaveProperty("error");
+    // Another owner's session is refused as an id nobody holds is, read or written.
+    await env.seedIn(flowB, "bob-s", "bob's", env.as("bob"));
+    await env.seedIn(flowB, "other-org", "elsewhere", env.as("alice", "globex"));
+    for (const refused of ["an-id-nobody-holds", "bob-s", "other-org"]) {
+      expect(await env.reachFromDelivery(async (ctx) => held(ctx, refused).notes.list())).toMatchObject({ name: "SessionNotFoundError" });
+      expect(await env.reachFromDelivery(async (ctx) => void (await held(ctx, refused).notes.create("n9", { text: "x" })))).toMatchObject({ name: "SessionNotFoundError" });
+      expect(Object.keys(await env.stores.resourceState.getByPrefix("session", refused, "notes/"))).not.toContain("notes/n9");
+    }
     // Not a resource: nothing that walks a run's resources sees it.
     expect(await env.reachFromDelivery(async (ctx) => Object.keys(ctx.resources).length === Object.getOwnPropertyNames(ctx.resources).length)).toEqual({ ok: true });
 
