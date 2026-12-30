@@ -1,7 +1,7 @@
 /**
  * What the browser that photographs an app can reach: this computer and the open web, never a private
  * network or a cloud's own addresses. Whoever is signed in names the page, and the browser runs where
- * Teammates runs. The browser has no other way out than this, so redirects and a page's own requests are held to it too.
+ * Workstation runs. The browser has no other way out than this, so redirects and a page's own requests are held to it too.
  */
 import { lookup } from "node:dns/promises";
 import { BlockList, connect, createServer, isIPv6, type LookupFunction, type Socket } from "node:net";

@@ -1,4 +1,4 @@
-/** The `ux-studio` example plugin in the real Teammates host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
+/** The `ux-studio` example plugin in the real Workstation host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";

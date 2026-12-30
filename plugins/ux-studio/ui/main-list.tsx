@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): every brainstorm, newest first, with a mark on new ideas. */
+/** The list beside the page (`workstation.sidebars`): every brainstorm, newest first, with a mark on new ideas. */
 import { useList } from "./api";
 import type { Links } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";

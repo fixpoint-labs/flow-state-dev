@@ -139,7 +139,7 @@ export function SourcePicker({ most, onProblem, children }: { most: number; onPr
                 </button>
               )}
             </div>
-            {found?.browser === false ? <p className="ux-soft">Taking pictures of an app needs Google Chrome, Edge or Chromium on the computer Teammates runs on. Images work without it.</p> : null}
+            {found?.browser === false ? <p className="ux-soft">Taking pictures of an app needs Google Chrome, Edge or Chromium on the computer Workstation runs on. Images work without it.</p> : null}
           </>
         )}
         <p className="ux-soft">

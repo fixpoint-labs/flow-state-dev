@@ -18,7 +18,7 @@ afterEach(async () => {
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: () => void; openTeammate: () => void; openSheet: () => void };
 type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
-/** The page, and with `list` the list beside it in its own landmark, with Teammates' part played: opening it on another item. */
+/** The page, and with `list` the list beside it in its own landmark, with Workstation's part played: opening it on another item. */
 async function show({ list = false, answer }: { list?: boolean; answer?: Answers } = {}) {
   const [app, Page, List] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const none = () => undefined;

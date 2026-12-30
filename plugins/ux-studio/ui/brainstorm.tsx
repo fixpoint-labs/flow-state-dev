@@ -37,7 +37,7 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
   useEffect(() => {
     if (built > 0) building.current?.scrollIntoView({ block: "center" });
   }, [built]);
-  // Back from an idea: to its card. Teammates moves the keyboard to the page first.
+  // Back from an idea: to its card. Workstation moves the keyboard to the page first.
   useEffect(() => {
     const idea = left.idea;
     delete left.idea;

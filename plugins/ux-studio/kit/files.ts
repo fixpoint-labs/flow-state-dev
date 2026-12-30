@@ -113,7 +113,7 @@ export async function ideaPaths(folder: string, idea: string): Promise<{ picture
 }
 
 /**
- * Where in its checkout a coding agent leaves its pages: Teammates' own folder for what a run hands the
+ * Where in its checkout a coding agent leaves its pages: Workstation's own folder for what a run hands the
  * server, which git ignores there, so a set of ideas is never taken for a change to the project.
  */
 export const outFolder = (key: string): string => join(".flow-state", "data", "harness-manager", "ux-studio", key);

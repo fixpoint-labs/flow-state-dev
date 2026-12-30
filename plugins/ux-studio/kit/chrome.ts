@@ -37,7 +37,7 @@ export function findBrowser(): string | undefined {
   const named = process.env.UX_STUDIO_BROWSER;
   return named !== undefined && named !== "" ? named : [...installed(), ...downloaded()].find((path) => existsSync(path));
 }
-const NO_BROWSER = "There is no Chrome, Edge or Chromium on the computer Teammates runs on, and UX Studio needs one to take pictures. Install Chrome and try again.";
+const NO_BROWSER = "There is no Chrome, Edge or Chromium on the computer Workstation runs on, and UX Studio needs one to take pictures. Install Chrome and try again.";
 
 type Params = Record<string, unknown>;
 type Heard = (params: Params) => void;
@@ -182,7 +182,7 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
     const where = await way.where(hostname);
     if (where === "nowhere") throw new Refused(`Nothing answers at ${url}. Start the app, then try again.`);
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
-    if (where === "web" && asRoot()) throw new Refused("Teammates runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
+    if (where === "web" && asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
     way.local = where === "here";
     return await withTab(way.flags, 60_000, async (tab) => {
       await sized(tab, size);

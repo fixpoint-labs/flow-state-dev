@@ -117,7 +117,7 @@ const inboxNow = async (client: Client): Promise<InboxViewValue> => (await clien
 async function onBoard(client: Client, flow: string, sessionId: string, action: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const sent = await client.flow(flow).send(action, input, { sessionId });
   const done = await sent.result({ pollMs: 100 });
-  if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates couldn't do that.");
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "Workstation couldn't do that.");
   const output = (done.output ?? {}) as Record<string, unknown>;
   if (output.ok === false) throw new Refused(String(output.error).replace(/^[a-z_]+: /, ""));
   return output;

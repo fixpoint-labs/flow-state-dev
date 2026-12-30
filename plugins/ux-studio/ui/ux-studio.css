@@ -1,4 +1,4 @@
-/* UX Studio's own styles. Every class starts with "ux-"; colors are Teammates' variables. */
+/* UX Studio's own styles. Every class starts with "ux-"; colors are Workstation's variables. */
 .ux-page {
   max-width: 1180px;
   margin: 0 auto;
@@ -619,7 +619,7 @@
   background: var(--accent-soft);
   color: var(--ink);
 }
-/* "Needs you" is this color all over Teammates. */
+/* "Needs you" is this color all over Workstation. */
 .ux-state[data-state="asks"] {
   background: var(--hlbg);
   color: var(--ink);

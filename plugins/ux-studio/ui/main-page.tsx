@@ -1,5 +1,5 @@
 /**
- * UX Studio's page (`teammates.pages`). Teammates draws the bar above it, with the title. `item` says what is open:
+ * UX Studio's page (`workstation.pages`). Workstation draws the bar above it, with the title. `item` says what is open:
  * nothing for every brainstorm, `new`, a brainstorm's id, or `<brainstorm>.<idea>`.
  */
 import { All } from "./all";

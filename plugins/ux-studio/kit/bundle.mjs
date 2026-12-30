@@ -406,7 +406,7 @@ function findBrowser() {
   const named = process.env.UX_STUDIO_BROWSER;
   return named !== void 0 && named !== "" ? named : [...installed(), ...downloaded()].find((path) => existsSync(path));
 }
-var NO_BROWSER = "There is no Chrome, Edge or Chromium on the computer Teammates runs on, and UX Studio needs one to take pictures. Install Chrome and try again.";
+var NO_BROWSER = "There is no Chrome, Edge or Chromium on the computer Workstation runs on, and UX Studio needs one to take pictures. Install Chrome and try again.";
 async function withTab(flags, limitMs, work) {
   const path = findBrowser();
   if (path === void 0) throw new Refused(NO_BROWSER);
@@ -510,7 +510,7 @@ async function photographApp(url, size, localOnly) {
     const where = await way.where(hostname);
     if (where === "nowhere") throw new Refused(`Nothing answers at ${url}. Start the app, then try again.`);
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
-    if (where === "web" && asRoot()) throw new Refused("Teammates runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
+    if (where === "web" && asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
     way.local = where === "here";
     return await withTab(way.flags, 6e4, async (tab) => {
       await sized(tab, size);
@@ -1228,17 +1228,17 @@ var startUxBrainstorm = handler3({
 var mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm] }, default: ["tools"] } });
 
 // ../../plugins/ux-studio/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join5(dirname3(fileURLToPath2(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "ux-studio",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.taskSettled]: [hearEnding],
-    [TEAMMATES.slots.pages]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", waiting: "ux-studio/waiting", opens: "ux-studio", entry: ui("main-list.tsx") } }
+    [WORKSTATION.slots.pages]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", waiting: "ux-studio/waiting", opens: "ux-studio", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });
