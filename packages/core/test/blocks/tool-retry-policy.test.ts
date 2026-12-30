@@ -64,7 +64,7 @@ describe("tool retry honours the shared retry policy", () => {
       createMockContext(),
     );
 
-    await expect(execute({})).resolves.toBe("ok");
+    await expect(execute({})).resolves.toEqual({ output: "ok" });
     expect(run).toHaveBeenCalledTimes(3);
   });
 
