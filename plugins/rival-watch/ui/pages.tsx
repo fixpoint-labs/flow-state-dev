@@ -148,7 +148,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
             <input type="checkbox" checked={!watch.paused} onChange={(event) => void held.act({ do: "settings", paused: !event.target.checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })} />
             <span>
               Check every morning after {HOUR}:00
-              <small>Teammates has to be running. A morning it missed is caught up when it is back.</small>
+              <small>Workstation has to be running. A morning it missed is caught up when it is back.</small>
             </span>
           </label>
           <label htmlFor={about}>

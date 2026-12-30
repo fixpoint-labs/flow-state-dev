@@ -8,8 +8,8 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/rival-watch --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/rival-watch --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.1.1.fsd-plugin`, approve it and restart.
 3. Open **Rival Watch**: its tab is on the left rail. A sample log of three made-up competitors is open. Open another change, filter by competitor, then press **Ask Writer for a draft**. Nothing in the sample is sent.
 4. Paste the address of a real competitor's pricing page and press **Add page**. It shows what the page says now, and logs when that changes.
 
@@ -25,7 +25,7 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 ## Good to know
 
 - The log is on the left and the open change on the right. Each change has its own address, so a link, a reload and Back all land on it. The number on the tab counts changes you haven't seen and pages that need your answer.
-- Teammates has to be running for the morning check. A morning it missed is caught up within the hour once it is back.
+- Workstation has to be running for the morning check. A morning it missed is caught up within the hour once it is back.
 - It checks after 8:00 in your time zone, for up to 10 pages, and keeps the last 120 changes. On a day without changes no model is called.
 - It can't read pages behind a sign-in, or ones that only draw themselves in a browser. It says so when you add one. Ticks drawn as pictures and prices that only a script fills in are not seen, and of a very long page the first 2,000 lines are read.
 - Only public web pages are read. The model that reads a page's text has no tools. Its suggestion comes from that text and goes out as your own words, so read it before you hand it over. Nothing else from the page is sent. **See the whole message** shows exactly what is.

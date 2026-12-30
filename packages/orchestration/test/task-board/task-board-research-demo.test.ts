@@ -14,7 +14,7 @@
  * `task.deps` carries the dep ids and the substrate stamps `output`
  * on each completed task.
  *
- * Stands in for the kitchen-sink `<Plan />` demo until FIX-445 lands;
+ * Stands in for the testbed `<Plan />` demo until FIX-445 lands;
  * the substrate produces the live `task-change` data-item stream
  * that demo will subscribe to.
  */

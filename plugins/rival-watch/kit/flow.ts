@@ -1,5 +1,5 @@
 /**
- * The watch's flow. `show` is what the page reads, `waiting` its tab. Teammates runs the `morning` schedule
+ * The watch's flow. `show` is what the page reads, `waiting` its tab. Workstation runs the `morning` schedule
  * every hour, and it reads the pages whose morning check is due: so a morning the computer slept through
  * is caught up, each user's own time zone counts, and nothing keeps running once the plugin is removed.
  */

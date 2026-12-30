@@ -73,7 +73,7 @@ export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch 
         setProblem(done.refused);
       } catch (error) {
         // It may have been stored and only the answer lost, so the next read decides.
-        setProblem(`Teammates didn't confirm that. What you see is what is saved. ${errorText(error)}`);
+        setProblem(`Workstation didn't confirm that. What you see is what is saved. ${errorText(error)}`);
       } finally {
         if (name !== undefined) setBusy(undefined);
         refresh();

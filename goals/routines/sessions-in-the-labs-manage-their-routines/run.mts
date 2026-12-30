@@ -22,7 +22,7 @@ import { goal, type LegContext } from "../../lib/goal.mts";
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
 import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
-import { openTeammates } from "../../../packages/teammates/host.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
 import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { LAB_USERS, openLab as openDevTeam } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { selectHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
@@ -32,7 +32,7 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** `GOAL_LEG=scripted` runs legs a–f alone, `GOAL_LEG=real` leg g alone; unset, both. A control runs a–f. */
 const LEG = CONTROL !== "" ? "scripted" : (process.env.GOAL_LEG ?? "");
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("routines-in-the-labs");
-const HOSTS = ["packages/teammates/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
+const HOSTS = ["packages/workstation/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
 
 /** The controls: each degrades one behaviour in the hosts under test, as they load. */
 const PATCHES: Record<string, ModulePatch[]> = {
@@ -40,7 +40,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   "no-poll": HOSTS.map((module) => ({ module, from: String.raw`githubServiceFlow\(\{ provider: github, installation, poll: true \}\)`, to: "githubServiceFlow({ provider: github, installation })" })),
   // The hosts give the roster no clock index: nothing ticks a clock routine.
   "no-clock-index": HOSTS.map((module) => ({ module, from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" })),
-  // The operator's token reads GitHub for every user of the host. The Claude Code-style and Teammates labs
+  // The operator's token reads GitHub for every user of the host. The Claude Code-style and Workstation labs
   // read GitHub through workforce's `operatorGitHub`, so their patch lands there, once.
   "shared-token": [...new Set(HOSTS.map((host) => (host === "packages/shift-manager/teams/devteam/host.mts" ? host : "packages/workforce/src/service-flows/github/operator.ts")))].map((module) => ({
     module,
@@ -51,7 +51,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
 
 // ---- the fixture ------------------------------------------------------------
 
-type HostName = "teammates" | "claude-code-style" | "devteam";
+type HostName = "workstation" | "claude-code-style" | "devteam";
 interface HostEntry {
   worker: string;
   flow: string;
@@ -168,13 +168,13 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
   let operator = entry.operator ?? "";
   let second = entry.second ?? "";
   let bearer: Record<string, string> = {};
-  if (name === "teammates") {
+  if (name === "workstation") {
     const workdir = join(dir, "workdir");
     execFileSync("git", ["init", "-q", workdir]);
     writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
-    store = join(dir, "teammates.sqlite");
-    clockIndex = join(dir, "teammates-clock.sqlite");
-    state = await openTeammates({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
+    store = join(dir, "workstation.sqlite");
+    clockIndex = join(dir, "workstation-clock.sqlite");
+    state = await openWorkstation({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
   } else if (name === "claude-code-style") {
     store = join(dir, "lab.db");
     clockIndex = join(dir, "clock.db");
@@ -371,7 +371,7 @@ await goal("routines › sessions in the labs manage their routines", { model: "
   .control("no-clock-index", { patches: PATCHES["no-clock-index"], mustFail: ["e:files-one-task"] })
   .control("shared-token", { patches: PATCHES["shared-token"], mustFail: ["f:second-refused"], alsoRed: ["f:names-the-token"] })
   .setup(async ({ defer }) => {
-    for (const entry of ["teammates", "claude-code-style", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
+    for (const entry of ["workstation", "claude-code-style", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
     mkdirSync(SCRATCH, { recursive: true });
     const stub = await startStubGitHub({
       tokens: Object.fromEntries(NAMES.map((name) => [tokenOf(name), F.operatorLogin])),

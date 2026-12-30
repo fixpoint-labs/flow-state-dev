@@ -995,13 +995,13 @@ var createFlow = () => defineFlow({
 })({ id: "rival-watch" });
 
 // ../../plugins/rival-watch/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "rival-watch",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "rival-watch": { title: "Rival Watch", icon: "globe", waiting: "rival-watch/waiting", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "rival-watch": { title: "Rival Watch", icon: "globe", waiting: "rival-watch/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

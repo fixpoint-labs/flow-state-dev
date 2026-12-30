@@ -2,7 +2,7 @@
 
 **Issue:** FIX-1602 (VG of the spec's PLAN; feeds the epic FIX-1592's closure, FIX-1601). Converted by FIX-1792 (BR-9): the mailbox is a coordinator's worker file now.
 
-**Outcome:** An app with none of kitchen-sink's code hands each post in a person's conversation with a coordinator to every agent delegate once, and a delegate's answer wakes nobody, by declaring the coordinator in a `WORKER.md` (`flow: coordinator`, `routing: everyone`) and registering Workforce's `coordinator` flow. Kitchen-sink runs on that same flow.
+**Outcome:** An app with none of Testbed's code hands each post in a person's conversation with a coordinator to every agent delegate once, and a delegate's answer wakes nobody, by declaring the coordinator in a `WORKER.md` (`flow: coordinator`, `routing: everyone`) and registering Workforce's `coordinator` flow. Testbed runs on that same flow.
 
 **Converted (FIX-1792).** The folder name is kept so its verdict history stays in one place. Until FIX-1792 this read a `MAILBOX.md` whose post woke each agent member through the mailbox's member wake in the mailbox's notify slot. The mailbox is a coordinator now: `members:` became `delegates:`, and a file with no `routing:` line got `routing: everyone`, which is what its mailbox did. The **seat-post** leg (a member's own post wakes nobody) has no door to post through on a coordinator; its outcome, that what a worker says wakes nobody, is now **quiet** (a delegate's answer wakes nobody), and its control flips the setting that holds it.
 
@@ -16,9 +16,9 @@
 - **quiet**: no worker's conversation holds a delegate's answer as a turn it heard.
 - **other**: the `note` delegate holds no conversation.
 - **org**: the person's conversation and every delegate conversation under it carry the org the host names in `resolvePrincipal`, not the development default (FIX-1792 BR-25). Read from the host's session store, since the router scopes what it lists to the caller's org and could not show a session that landed in another.
-- **source**: `host.mts` imports only `@flow-state-dev/*`, calls `defineCoordinatorFlow`, and builds no `dispatcher`, `keyedRouter` or `router`; the tree's coordinator routes to `everyone`. Kitchen-sink's `workforce/hire.ts` calls `defineCoordinatorFlow` and builds none of the three, and its `WORKER_ASKS` has no `wake` column.
+- **source**: `host.mts` imports only `@flow-state-dev/*`, calls `defineCoordinatorFlow`, and builds no `dispatcher`, `keyedRouter` or `router`; the tree's coordinator routes to `everyone`. Testbed's `workforce/hire.ts` calls `defineCoordinatorFlow` and builds none of the three, and its `WORKER_ASKS` has no `wake` column.
 
-**Anti-game:** no assertion on the router's output, a dispatch handle, a routing record, or a unit test. Only what each worker's own conversation kept and what the person's conversation holds count, read through the routes, and only this run's tokens. The wait before grading polls until every request has settled and then gives a wrongly woken worker 1.5s to run; none of it is graded. Kitchen-sink's runtime half is not re-proved here: `kitchen-sink-talk`'s goals are re-run on the converted app.
+**Anti-game:** no assertion on the router's output, a dispatch handle, a routing record, or a unit test. Only what each worker's own conversation kept and what the person's conversation holds count, read through the routes, and only this run's tokens. The wait before grading polls until every request has settled and then gives a wrongly woken worker 1.5s to run; none of it is graded. Testbed's runtime half is not re-proved here: `testbed-talk`'s goals are re-run on the converted app.
 
 **Model:** n/a. The built-in agent flow answers from a scripted model (`@flow-state-dev/testing`), keyless (epic FIX-1592 D3). The goal is who ran, not what they said.
 
@@ -31,7 +31,7 @@
 
 - `GOAL_CONTROL=no-org`: the host's `resolvePrincipal` left out, so nothing names its org. Must FAIL at **org** (every session carries `__fsd_default_org__`), and at nothing else.
 
-The **import** and **source** legs have no control: a checkout without the export fails **import**, and kitchen-sink's pre-conversion `workforce/hire.ts` fails **source**. Both were produced and are logged below.
+The **import** and **source** legs have no control: a checkout without the export fails **import**, and testbed's pre-conversion `workforce/hire.ts` fails **source**. Both were produced and are logged below.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

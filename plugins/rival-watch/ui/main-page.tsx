@@ -1,4 +1,4 @@
-/** The plugin's page in the main content area (`teammates.pages`). The open change is in the address. */
+/** The plugin's page in the main content area (`workstation.pages`). The open change is in the address. */
 import type { Links } from "./shared/page";
 import { Screen } from "./screen";
 

@@ -153,8 +153,8 @@ const SCRATCH = goalTmpDir(SLUG);
 // ---- the environment ----------------------------------------------------------
 
 stripIntentOverrides();
-if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
-  process.env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
+if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
+  process.env.CLAUDE_CODE_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
 }
 /** A value the Lab names as secret; the leg-1 message carries it, and no report may. */
 const LAB_SECRET = `ghp_goalLabSecret${Date.now()}x7`;
@@ -472,8 +472,11 @@ async function replayOf(issue: { title: string; description: string }): Promise<
     "",
     issue.description,
   ].join("\n");
+  // The Agent SDK's own query, so Claude Code's key goes in the name its program reads; with none, its sign-in.
+  const { ANTHROPIC_API_KEY: _direct, CLAUDE_CODE_API_KEY: key, ...rest } = process.env;
+  const env = key ? { ...rest, ANTHROPIC_API_KEY: key } : rest;
   let text = "";
-  for await (const message of query({ prompt, options: { cwd, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
+  for await (const message of query({ prompt, options: { cwd, env, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
     if ((message as { type?: string }).type === "result") text = String((message as { result?: unknown }).result ?? "");
   }
   const json = /\{[\s\S]*\}/.exec(text)?.[0];
@@ -498,8 +501,8 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
   mkdirSync(SCRATCH, { recursive: true });
   // Claude Code drafts and replays only when a leg grades a draft: no control, or a control on leg 1 or 5.
   const claudeCode = control === undefined || control.legs.some((leg) => leg === "1" || leg === "5");
-  if (claudeCode && (process.env.ANTHROPIC_API_KEY ?? "") === "") {
-    throw new Error("blocked: no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code");
+  if (claudeCode && (process.env.CLAUDE_CODE_API_KEY ?? "") === "") {
+    throw new Error("blocked: no CLAUDE_CODE_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code");
   }
   const evidence: string[] = [];
   const store = join(SCRATCH, `lab-${Date.now()}.sqlite`);
@@ -511,7 +514,7 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
   const SECRETS: Record<string, string> = {
     "the Lab's secret": LAB_SECRET,
     "the tracker key": MCP_KEY,
-    ...((process.env.ANTHROPIC_API_KEY ?? "") === "" ? {} : { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! }),
+    ...((process.env.CLAUDE_CODE_API_KEY ?? "") === "" ? {} : { CLAUDE_CODE_API_KEY: process.env.CLAUDE_CODE_API_KEY! }),
   };
   let lab: Opened | undefined;
   try {

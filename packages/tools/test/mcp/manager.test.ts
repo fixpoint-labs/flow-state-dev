@@ -126,7 +126,7 @@ describe("createMcpManager", () => {
       const [tool] = await manager.getTools();
       const result = await runForTest(tool, { title: "Test" }, {} as any);
 
-      expect(executeFn).toHaveBeenCalledWith({ title: "Test" });
+      expect(executeFn).toHaveBeenCalledWith({ title: "Test" }, { abortSignal: expect.any(AbortSignal) });
       expect(result).toEqual({ id: "ISS-1" });
     });
 

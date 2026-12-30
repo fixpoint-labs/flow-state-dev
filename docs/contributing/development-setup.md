@@ -47,7 +47,7 @@ packages/
 apps/
   devtool/       First-party inspector app
   docs/          Documentation site (Docusaurus)
-  kitchen-sink/  Reference app (hosts chat-agent and future flows)
+  testbed/  Reference app (hosts chat-agent and future flows)
 examples/
   hello-chat/    Minimal canonical chat flow
 docs/
@@ -66,10 +66,10 @@ docs/
 | `pnpm test:watch` | All packages | Watch mode tests |
 | `pnpm --filter @flow-state-dev/core test` | Single package | Test one package |
 | `pnpm --filter @flow-state-dev/engine typecheck` | Single package | Typecheck one package |
-| `pnpm dev` | App | Run Flow State (Teammates) from source, with the DevTool beside it. Refuses a Node older than 24 first |
-| `pnpm flow-state [command]` | App | The `flow-state` command from source: bare, it opens the app; `init`, `doctor` and the rest as `teammates` takes them |
+| `pnpm dev` | App | Run Flow State (Workstation) from source, with the DevTool beside it. Refuses a Node older than 24 first |
+| `pnpm flow-state [command]` | App | The `flow-state` command from source: bare, it opens the app; with `init`, `doctor` and the rest, that command |
 | `pnpm super-app:dev` | Apps | Every hosted app behind one sign-in ([super app](../../apps/super-app/README.md)); `pnpm serve` serves the built ones |
-| `pnpm --filter @flow-state-dev/kitchen-sink dev` | App | Run kitchen-sink dev server |
+| `pnpm --filter @flow-state-dev/testbed dev` | App | Run testbed dev server |
 
 
 ## OMP development sessions
@@ -152,12 +152,13 @@ tests flake on the default 5s timeout. Serial execution still benefits from
 turbo's caching (unchanged packages are skipped). Build and typecheck stay fully
 parallel.
 
-CI gets its parallelism from runners instead: the `Test (n/3)` jobs each run a
+CI gets its parallelism from runners instead: the `Test (n/4)` jobs each run a
 shard of the packages serially, split by `scripts/test-shards.mjs`. Its named
 shards hold the slowest packages; the last shard is every other package, so a
 new package needs no entry. Rebalance the named shards when one job runs much
 longer than the others. `Typecheck & Test` stays the single check to require:
-it passes only when the typecheck and every shard pass.
+it passes only when the typecheck and every shard pass. Workstation and its
+desktop app have a shard to themselves, on Node 24, because its `flow-state` command refuses anything older.
 
 ### Dead code and duplication
 
@@ -209,7 +210,7 @@ workspace; the `dist` build is swapped in at publish time via `publishConfig`
 consumers type-check against clean declarations rather than recompiling
 dependency source.
 
-The upshot: running an app (`pnpm --filter @flow-state-dev/kitchen-sink dev`)
+The upshot: running an app (`pnpm --filter @flow-state-dev/testbed dev`)
 needs no package build, and editing a package reflects in the running app via
 Next's HMR with no rebuild step. Next transpiles workspace source via
 `transpilePackages`, derived from the workspace in each app's `next.config.mjs`
@@ -307,7 +308,7 @@ The testing package (`@flow-state-dev/testing`) provides framework-specific harn
 The best way to understand the framework is to read the reference flows:
 
 - **hello-chat** (`examples/hello-chat/src/flows/hello-chat/flow.ts`): Minimal chat flow showing generator, handler, sequencer, and defineFlow patterns
-- **chat-agent** (`apps/kitchen-sink/flows/chat-agent/flow.ts`): Comprehensive example: generators with tools, routing, resources, clientData, and lifecycle hooks
+- **chat-agent** (`apps/testbed/flows/chat-agent/flow.ts`): Comprehensive example: generators with tools, routing, resources, clientData, and lifecycle hooks
 
 ## Package-Level READMEs
 

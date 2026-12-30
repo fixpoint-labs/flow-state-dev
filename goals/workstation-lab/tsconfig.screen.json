@@ -1,0 +1,5 @@
+{
+  // For `tsx --tsconfig`: Workstation's own config, applied to the shared UI files its screens draw too.
+  "extends": "../../packages/workstation/tsconfig.json",
+  "include": ["../../packages/workstation/src/**/*", "../../packages/ui/registry/**/*", "./**/*"]
+}

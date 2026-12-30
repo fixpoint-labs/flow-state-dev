@@ -7,7 +7,7 @@
  * importing `node:async_hooks` fails the whole page at compile time, in the
  * consumer's dev server rather than in our tests.
  *
- * That is how it broke: a kitchen-sink client component took a component-name
+ * That is how it broke: a testbed client component took a component-name
  * constant from the package root, the constant lived in a module that reaches
  * the orchestration task board, which imports `node:async_hooks`. The
  * offending import sat in ANOTHER
