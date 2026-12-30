@@ -85,6 +85,8 @@ export interface WorkstationOptions {
   claudeUserSettings?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`workstation.codexSandbox`). Default off. */
   codexSandbox?: boolean;
+  /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */
+  debugReads?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
@@ -204,6 +206,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
+    ...(options.debugReads === true ? { debugEndpointsEnabled: true, debugAllowAnonymousLocal: true } : {}), // a page's own GETs carry no Origin
     // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
     models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: () => listed().map(modelKey).filter((id) => MODEL_NAME.test(id)) }), ...(options.providers === undefined ? {} : { providers: options.providers }), ...(options.providerKeys === undefined ? {} : { keys: { ...options.providerKeys } }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model].flat()])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),

@@ -28,7 +28,7 @@ async function inject(chunks) {
  * or a click to), and the MutationObservers the script registers, to be fired by hand. `fetch` is
  * whatever the test hands `run`.
  */
-function fakePage() {
+function fakePage(extra = {}) {
   const make = (tag) => {
     const el = {
       tagName: tag.toUpperCase(), id: "", style: {}, children: [], parent: null, attrs: {}, text: "",
@@ -51,6 +51,7 @@ function fakePage() {
     createElement: make,
     getElementById: (id) => root.children.find((c) => c.id === id && c.isConnected) ?? null,
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
+    ...extra,
   };
   const dispatch = (type, event) => { for (const fn of listeners[type] ?? []) fn(event); };
   class MutationObserver {
@@ -148,6 +149,12 @@ describe("buttonScript", () => {
       const body = buttonScript({ id: "lab", title: "Lab" }, { restartable }).replace(/^<script>/, "").replace(/<\/script>$/, "");
       assert.doesNotThrow(() => new Function(body), `restartable: ${restartable}`);
     }
+  });
+
+  it("adds nothing to a page framed in another, where a link would open inside the frame", () => {
+    const { root, run } = fakePage({ defaultView: { top: {} } });
+    run(buttonScript({ id: "workstation", title: "Workstation" }));
+    assert.deepEqual(root.children, []);
   });
 
   it("puts its buttons back when the page clears them from <html>", () => {
