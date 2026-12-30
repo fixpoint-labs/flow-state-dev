@@ -1,9 +1,9 @@
 /** One model: what it is, how it scores beside your team's, what serves it, and which teammates run on it. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import type { Gallery, Shown, Teammate } from "./api";
 import { Add, State } from "./add";
 import { isNew, sameModel, SOURCES, WORKS } from "./rules";
-import { Button, Problem } from "./shared/parts";
 import { day, list, Out, price, SettingsLink, Tag, tokens, why } from "./words";
 
 export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gallery; onBack: () => void }) {
@@ -28,12 +28,12 @@ export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gall
         {has === undefined ? <Add model={model} gallery={gallery} look="primary" /> : <State has={has} />}
       </header>
       {has !== undefined ? null : blocked !== null ? (
-        <p className="mg-note"><span>{blocked.long}{model.served.unread ? null : <> You can add one in <SettingsLink>Settings</SettingsLink>.</>}</span></p>
+        <p className="wsp-note"><span>{blocked.long}{model.served.unread ? null : <> You can add one in <SettingsLink>Settings</SettingsLink>.</>}</span></p>
       ) : gallery.locked !== null ? (
-        <p className="mg-note">{gallery.locked}</p>
+        <p className="wsp-note">{gallery.locked}</p>
       ) : null}
-      {has?.state === "waiting" ? <p className="mg-note" role="status"><span>{model.name} is saved. <SettingsLink>Restart from Settings</SettingsLink>, and then you can give it to a teammate here.</span></p> : null}
-      {has?.state === "blocked" ? <p className="mg-note"><span>{model.name} is on your list, and none of your keys reach it. You can add one in <SettingsLink>Settings</SettingsLink>.</span></p> : null}
+      {has?.state === "waiting" ? <p className="wsp-note" role="status"><span>{model.name} is saved. <SettingsLink>Restart from Settings</SettingsLink>, and then you can give it to a teammate here.</span></p> : null}
+      {has?.state === "blocked" ? <p className="wsp-note"><span>{model.name} is on your list, and none of your keys reach it. You can add one in <SettingsLink>Settings</SettingsLink>.</span></p> : null}
       {model.leaves === null ? null : <Problem>OpenRouter stops serving this model on {day(Date.parse(model.leaves), "long", "UTC")}.</Problem>}
       {model.about === "" ? null : <p className="mg-about">{model.about} <Out href={`https://openrouter.ai/${model.id}`}>More on OpenRouter</Out></p>}
       <dl className="mg-facts">
@@ -108,7 +108,7 @@ function Give({ model, as, gallery }: { model: Shown; as: string; gallery: Galle
       <p className="mg-dim">{on.length === 0 ? "None yet. Choose who should run on it." : `${list(on.map((one) => one.name))}.`}</p>
       {failed === undefined ? null : <Problem>{failed}</Problem>}
       {gave === undefined ? null : (
-        <p className="mg-note" role="status">
+        <p className="wsp-note" role="status">
           <span>{list(gave.map((one) => one.name))} now {gave.length === 1 ? "runs" : "run"} on {model.name}, from the next message.</span>
           <Button disabled={busy} onClick={() => void give(gave.map((one) => ({ worker: one.id, model: one.model })), undefined)}>Undo</Button>
         </p>

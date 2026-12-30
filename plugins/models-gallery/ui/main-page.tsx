@@ -1,11 +1,10 @@
 /** The gallery (`workstation.pages`): models worth trying, every model by rank, and yours. Opened on one model, it is that model. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Enabled, type Gallery, type Shown, useFetched, useGallery } from "./api";
 import { Add, State } from "./add";
 import { Detail } from "./detail";
 import { isNew, matches, type Order, picks, ranked, sameModel, SOURCES, type Work, WORKS, workOf } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
-import type { Links } from "./shared/page";
 import { day, list, Out, price, SettingsLink, Tag, useKept } from "./words";
 import "./models-gallery.css";
 
@@ -20,14 +19,14 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-export default function MainPage({ item, openPage }: Links & { item?: string }) {
+export default function MainPage({ item, openPage }: WorkstationLinks & { item?: string }) {
   const { gallery, failed, refresh } = useGallery();
   const { busy, problem, fetchAgain } = useFetched(gallery?.due, refresh);
   const open = (id?: string) => openPage(PAGE, id);
   const model = item === undefined ? undefined : gallery?.models.find((one) => sameModel(one.id, item));
 
   return (
-    <div className="mg-root mg-page">
+    <Screen accent="iris" className="mg-root mg-page">
       {failed === undefined ? null : <Problem onRetry={refresh}>{gallery === undefined ? "The gallery didn't load." : "This may be out of date."} {failed}</Problem>}
       {gallery === undefined ? (
         failed === undefined ? <Loading /> : null
@@ -45,7 +44,7 @@ export default function MainPage({ item, openPage }: Links & { item?: string }) 
       ) : (
         <Overview gallery={gallery} at={gallery.at} busy={busy} problem={problem} onFetch={() => void fetchAgain()} onOpen={open} />
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -70,7 +69,7 @@ function Overview({ gallery, at, busy, problem, onFetch, onOpen }: { gallery: Ga
         </span>
       </header>
       {problem === undefined ? null : <Problem onRetry={onFetch}>This list is from {day(at)}. A newer one didn't load. {problem}</Problem>}
-      {gallery.locked === null ? null : <p className="mg-note">{gallery.locked}</p>}
+      {gallery.locked === null ? null : <p className="wsp-note">{gallery.locked}</p>}
       {featured.length === 0 ? null : (
         <ul className="mg-cards" aria-label="Worth trying">
           {featured.map(({ model, why: reasons }) => (
@@ -124,7 +123,7 @@ function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) =
         {tab === "mine" ? null : (
           <div className="mg-filters">
             {order === "score" ? <WorkPicker work={work} onPick={setChosen} /> : null}
-            <input className="mg-field mg-search" type="search" placeholder="Find a model" aria-label="Find a model" value={text} onChange={(event) => setText(event.target.value)} />
+            <input className="wsp-field mg-search" type="search" placeholder="Find a model" aria-label="Find a model" value={text} onChange={(event) => setText(event.target.value)} />
             <label className="mg-check">
               <input type="checkbox" checked={others} onChange={(event) => setOthers(event.target.checked)} /> Only ones I don't have
             </label>
@@ -198,7 +197,7 @@ function Score({ model, work, top }: { model: Shown; work: Work; top?: number })
 
 function WorkPicker({ work, onPick }: { work: Work; onPick: (id: string) => void }) {
   return (
-    <select className="mg-field mg-work" aria-label="Type of work" value={work.id} onChange={(event) => onPick(event.target.value)}>
+    <select className="wsp-field mg-work" aria-label="Type of work" value={work.id} onChange={(event) => onPick(event.target.value)}>
       {(Object.keys(SOURCES) as (keyof typeof SOURCES)[]).map((from) => (
         <optgroup key={from} label={SOURCES[from].name}>
           {WORKS.filter((one) => one.from === from).map((one) => (
@@ -231,9 +230,9 @@ function Yours({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) => 
     <>
       {failed === undefined ? null : <Problem>{failed}</Problem>}
       {taken === undefined ? null : (
-        <p className="mg-note" role="status">
+        <p className="wsp-note" role="status">
           <span>{nameFor(taken.id)} was taken off your list.</span>
-          <button type="button" ref={undo} className="mg-btn" disabled={busy !== undefined} onClick={() => void change(taken, gallery.turnOn, undefined)}>Undo</button>
+          <button type="button" ref={undo} className="wsp-btn" disabled={busy !== undefined} onClick={() => void change(taken, gallery.turnOn, undefined)}>Undo</button>
         </p>
       )}
       <Columns score={`${WORKS[0].label} score`} />
@@ -256,7 +255,7 @@ function Yours({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) => 
           );
         })}
       </ul>
-      {gallery.mine.some((one) => one.state === "waiting") ? <p className="mg-note"><span>A model marked “On after a restart” is saved. <SettingsLink>Restart from Settings</SettingsLink> to use it.</span></p> : null}
+      {gallery.mine.some((one) => one.state === "waiting") ? <p className="wsp-note"><span>A model marked “On after a restart” is saved. <SettingsLink>Restart from Settings</SettingsLink> to use it.</span></p> : null}
     </>
   );
 }

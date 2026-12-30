@@ -1,8 +1,8 @@
 /** The button that adds a model, and what stands in its place when you have it or can't. */
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Enabled, Gallery, Shown } from "./api";
 import { sameModel } from "./rules";
-import { Button } from "./shared/parts";
 import { Tag, why } from "./words";
 
 /** Add a model, or what stands in the way. */

@@ -1,8 +1,9 @@
 /** What the page reads and changes: the public list, the models Workstation may use (its own setting), and which teammate runs on which. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { type Account, type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
 export type Shown = Model & { readonly served: Served };
 export interface Teammate {
@@ -35,6 +36,8 @@ export interface Gallery {
 }
 
 const ROSTER = "workforce-roster";
+/** Settings and the team change seldom, so they are read less often than a conversation. */
+const EVERY = { every: 5_000 };
 type Listed = { id: string; flow: string; name: string | null; settings: { model?: unknown }; shownSettings: readonly string[] };
 type Context = { model: string; models: readonly { id: string; available: boolean }[] };
 type Settings = { app: Saved | null; folderTrusted: boolean };
@@ -51,16 +54,16 @@ function inTurn<T>(change: () => Promise<T>): Promise<T> {
 
 /** Everything the page draws. `gallery` is undefined until each part was read once. */
 export function useGallery(): { readonly gallery: Gallery | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const runRoster = useRun(ROSTER);
-  const context = useLive<Context>("lab-context", "context");
+  const context = useLive<Context>("lab-context", "context", {}, EVERY);
   // Only whoever runs Workstation may read these. Everyone else is refused, and can look and not change the list.
-  const settings = useLive<Settings>("app-admin", "settings");
+  const settings = useLive<Settings>("app-admin", "settings", {}, EVERY);
   const { user, folder } = settings.value?.app ?? {};
   const order = folder?.routeOrder ?? user?.routeOrder;
   const first = { ...(user?.routeFirst ?? {}), ...(folder?.routeFirst ?? {}) };
-  const list = useLive<{ catalog: (Catalog & { models: readonly Shown[] }) | null }>("models-gallery", "show", { ...(Array.isArray(order) && order.length > 0 ? { order } : {}), first }, 60_000);
-  const roster = useLive<Listed[]>(ROSTER, "roster");
+  const list = useLive<{ catalog: (Catalog & { models: readonly Shown[] }) | null }>("models-gallery", "show", { ...(Array.isArray(order) && order.length > 0 ? { order } : {}), first }, { every: 60_000 });
+  const roster = useLive<Listed[]>(ROSTER, "roster", {}, EVERY);
   const refresh = () => [context, settings, list, roster].forEach((one) => one.refresh());
 
   const saveModel = useCallback(

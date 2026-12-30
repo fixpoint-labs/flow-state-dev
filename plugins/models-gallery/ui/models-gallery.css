@@ -190,7 +190,7 @@ button.mg-name:hover b {
   color: var(--ink);
   box-shadow: 0 0 0 1px var(--line);
 }
-.mg-root .mg-filters .mg-field {
+.mg-root .mg-filters .wsp-field {
   width: auto;
   padding: 5px 8px;
   font-size: 13px;
@@ -275,7 +275,7 @@ button.mg-name:hover b {
   justify-content: flex-end;
   gap: var(--s2);
 }
-.mg-end .mg-btn {
+.mg-end .wsp-btn {
   min-height: 28px;
 }
 .mg-more {
