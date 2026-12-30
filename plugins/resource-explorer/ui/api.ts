@@ -1,9 +1,9 @@
 /** What the screens read, all of it through the DevTool's debug reads. Nothing here writes. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
-import { useFlowContext } from "@flow-state-dev/react";
+import { useClient, useFlowContext } from "@flow-state-dev/react";
+import { errorText } from "@flow-state-dev/workstation/plugin-ui";
 import type { Address, OpenRecord, Resource, StoredRecord } from "./model";
-import { errorText, usePageClient } from "./shared/page";
 
 /** Why a read has no answer, when the reason isn't a fault: the DevTool is off, or this Workstation can't do it yet. */
 export type Closed = "off" | "old";
@@ -36,7 +36,7 @@ const inTime = <T>(read: () => Promise<T>): Promise<T> => {
  * drops the last answer; a failed re-read keeps it.
  */
 function useRead<T>(key: string, read: (client: Client) => Promise<T>) {
-  const client = usePageClient();
+  const client = useClient();
   const [state, setState] = useState<{ key: string; value?: T; failure?: Failure; busy: boolean }>({ key, busy: true });
   const latest = useRef(read);
   latest.current = read;

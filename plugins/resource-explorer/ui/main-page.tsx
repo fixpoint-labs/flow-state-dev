@@ -1,26 +1,27 @@
 /** The page (`workstation.pages`): an overview of everything stored, or one resource with its records. Workstation draws the bar above it. */
 import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { Button, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { MOST, resourceAt, useRecord, useRecords, useStorage, useStored, useText } from "./api";
 import { JsonTree } from "./json-tree";
 import { addressOf, byName, countText, LEFT_BEHIND, nameOf, PAGE, readAddress, recordName, sizeText, type OpenRecord, type Resource } from "./model";
-import type { Links } from "./shared/page";
-import { Button, ClosedNote, Loading, Problem } from "./shared/parts";
+import { ClosedNote } from "./closed-note";
+import { Waiting } from "./waiting";
 import "./resource-explorer.css";
 
 type Stored = NonNullable<ReturnType<typeof useStored>["value"]>;
 
-export default function MainPage({ item, openPage }: Links & { item?: string }) {
+export default function MainPage({ item, openPage }: WorkstationLinks & { item?: string }) {
   const { value, failure, busy, refresh } = useStored();
   const open = (next?: string) => openPage(PAGE, next);
   const address = readAddress(item);
   const resource = value === undefined || address === undefined ? undefined : resourceAt(value.resources, address);
 
-  if (failure?.closed !== undefined) return <div className="rx-root rx-page"><ClosedNote closed={failure.closed} onRetry={() => void refresh()} /></div>;
+  if (failure?.closed !== undefined) return <Screen accent="slate" className="rx-page"><ClosedNote closed={failure.closed} onRetry={() => void refresh()} /></Screen>;
   return (
-    <div className="rx-root rx-page">
+    <Screen accent="slate" className="rx-page">
       {failure === undefined ? null : <Problem onRetry={() => void refresh()}>{value === undefined ? `This didn’t load. ${failure.words}` : `This may be out of date. ${failure.words}`}</Problem>}
       {value === undefined ? (
-        failure === undefined ? <Loading label="Counting what is stored" /> : null
+        failure === undefined ? <Waiting label="Counting what is stored" /> : null
       ) : item === LEFT_BEHIND ? (
         <LeftBehind stored={value} onBack={() => open()} />
       ) : address === undefined ? (
@@ -33,7 +34,7 @@ export default function MainPage({ item, openPage }: Links & { item?: string }) 
       ) : (
         <OneResource key={addressOf(resource)} resource={resource} recordKey={address.key} onOpen={open} />
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -189,7 +190,7 @@ function OneResource({ resource, recordKey, onOpen }: { resource: Resource; reco
         </div>
       </header>
       {resource.secret.length === 0 ? null : (
-        <div className="rx-note">
+        <div className="wsp-note">
           <span>
             Marked secret, so never shown here: <strong>{resource.secret.join(", ")}</strong>.
           </span>
@@ -252,7 +253,7 @@ function RecordList({ resource, recordKey, onOpen }: { resource: Resource; recor
       />
       {failure === undefined ? null : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}
       {value === undefined ? (
-        failure === undefined ? <Loading label="Reading the names" /> : null
+        failure === undefined ? <Waiting label="Reading the names" /> : null
       ) : value.records.length === 0 ? (
         <p className="rx-quiet" role="status">{wanted === "" ? "Nothing is stored here yet." : "No record’s name matches."}</p>
       ) : (
@@ -286,7 +287,7 @@ function OneRecord({ resource, recordKey, onBack }: { resource: Resource; record
       ‹ All records
     </Button>
   );
-  if (record === undefined) return <>{back}{failure === undefined ? <Loading label="Opening the record" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}</>;
+  if (record === undefined) return <>{back}{failure === undefined ? <Waiting label="Opening the record" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}</>;
   if (record === null) return <>{back}<p className="rx-quiet" role="status">{resource.isCollection ? "This record isn’t stored any more." : "Nothing is stored here yet."}</p></>;
   const both = record.state !== null && record.hasContent;
   const view = picked ?? (record.state === null ? "text" : "data");
@@ -324,7 +325,7 @@ const LONG_TEXT = 100_000;
 function Text({ resource, record }: { resource: Resource; record: OpenRecord }) {
   const { value, failure, refresh } = useText(resource, record);
   const [whole, setWhole] = useState(false);
-  if (value === undefined) return failure === undefined ? <Loading label="Reading the text" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>;
+  if (value === undefined) return failure === undefined ? <Waiting label="Reading the text" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>;
   const cut = value.length > LONG_TEXT && !whole;
   return (
     <>

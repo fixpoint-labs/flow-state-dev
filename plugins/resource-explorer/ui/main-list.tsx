@@ -1,8 +1,10 @@
 /** The list beside the page (`workstation.sidebars`): every resource by name, yours and your organization's. What it opens is on the page. */
 import { useState } from "react";
+import { Button, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useStored } from "./api";
 import { addressOf, byName, LEFT_BEHIND, matches, nameOf, PAGE, readAddress, type Resource } from "./model";
-import { Button, ClosedNote, Loading, Problem } from "./shared/parts";
+import { ClosedNote } from "./closed-note";
+import { Waiting } from "./waiting";
 import "./resource-explorer.css";
 
 export default function MainList({ page, openPage }: { page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }) {
@@ -12,8 +14,8 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const item = page?.key === PAGE ? page.item : undefined;
   const at = readAddress(item);
 
-  if (failure?.closed !== undefined) return <div className="rx-root rx-side"><ClosedNote closed={failure.closed} short /></div>;
-  if (value === undefined) return <div className="rx-root rx-side">{failure === undefined ? <Loading label="Counting what is stored" /> : <Problem onRetry={() => void refresh()}>This didn’t load. {failure.words}</Problem>}</div>;
+  if (failure?.closed !== undefined) return <Screen accent="slate" className="rx-side"><ClosedNote closed={failure.closed} short /></Screen>;
+  if (value === undefined) return <Screen accent="slate" className="rx-side">{failure === undefined ? <Waiting label="Counting what is stored" /> : <Problem onRetry={() => void refresh()}>This didn’t load. {failure.words}</Problem>}</Screen>;
 
   const searching = search.trim() !== "";
   const isOpen = (one: Resource) => one.flow === at?.flow && one.ref === at.ref;
@@ -22,7 +24,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const shown = found.filter((one) => empties || searching || one.recordCount > 0 || one.projected === true || isOpen(one)).sort(byName);
   const hidden = found.length - shown.length;
   return (
-    <div className="rx-root rx-side">
+    <Screen accent="slate" className="rx-side">
       {failure === undefined ? null : <Problem onRetry={() => void refresh()}>This may be out of date.</Problem>}
       <input type="search" className="rx-field-input" aria-label="Search resources" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
       <ul>
@@ -73,6 +75,6 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
           {empties ? "Hide empty ones" : `Show ${hidden} empty`}
         </Button>
       )}
-    </div>
+    </Screen>
   );
 }

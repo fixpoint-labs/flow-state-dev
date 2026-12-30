@@ -1,4 +1,4 @@
-/* The plugin's own styles. Every class starts with "rx-"; colours are Workstation' variables. */
+/* The plugin's own styles. Every class starts with "rx-"; colours are Workstation's variables. */
 .rx-page {
   padding: 20px 24px;
   container: rx-page / inline-size;
@@ -13,10 +13,10 @@
   text-wrap: pretty;
 }
 .rx-mono,
-.rx-root code {
+.rx-page code {
   font-family: var(--font-mono);
 }
-.rx-root code {
+.rx-page code {
   font-size: 0.93em;
   overflow-wrap: anywhere;
 }
@@ -46,11 +46,11 @@
   text-decoration: underline;
 }
 
-/* The list beside the page: its rows look like Workstation' own. */
-.rx-root.rx-side {
+/* The list beside the page: its rows look like Workstation's own. */
+.rx-side {
   gap: var(--s3);
 }
-.rx-side > :is(.rx-field-input, .rx-btn, .rx-note) {
+.rx-side > :is(.rx-field-input, .wsp-btn, .wsp-note) {
   width: auto;
   margin: 0 8px;
 }
