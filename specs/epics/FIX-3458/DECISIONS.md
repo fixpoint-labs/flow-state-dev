@@ -27,7 +27,7 @@ flowchart TD
 |---|---|
 | **Instead of** | Releasing when the features built so far are merged |
 | **Because** | **Jake:** asking for something to be built has to work, and the work has to be good. Most of the parts exist and pass their own checks, and daily use still needed rescues. A count of merged features would have called that ready |
-| **Locks in** | **Jake:** the core comes before breadth, and two plugins ship, Artifacts and Security Review. **Proposed:** the ten asks and how they split. One rescue restarts the count. Security Review leaves the set if it's the last thing left |
+| **Locks in** | **Jake:** the core comes before breadth, and two plugins ship, Artifacts and Security Review. **Proposed:** the ten asks and how they split. One rescue restarts the count. Security Review doesn't hold the release: if everything else is ready first, it ships right after |
 
 **What would change my mind:** ten asks pass on the first try. Then the bar measures too little, and
 it should grow to a week of real use.
@@ -46,7 +46,8 @@ It comes down to an ask that goes wrong: this way it holds the release, the othe
 | **Locks in** | The closure is blocked by phase 1. The task screen isn't: it starts after #6993, and its badge opens GitHub until the panel is ready. FIX-3435 owns the record and builds the panel; this epic leaves the place for it |
 
 **What would change my mind:** phase 1 is the only thing left when everything else passes. Then the
-owner chooses again, with ten working asks in hand.
+owner chooses again, with ten working asks in hand. Shipping with a badge that only opens GitHub is
+the other choice.
 
 ![D2 trade-off: the first phase of Work Items, chosen, beside none of it; decided by whether a pull request's status stays true after its task ends; the price is waiting on another epic](figures/d2-core-of-work-items.svg)
 
@@ -59,7 +60,7 @@ It comes down to the status after the task ends: one record keeps it true, a cop
 |---|---|
 | **Instead of** | Choosing on the finished task, as today |
 | **Because** | **Jake** settled it. A run chooses its branch at the start, so it has to know then. Today it knows only if someone named an open pull request. Everything else waits on a branch for a press, and work nobody comes back to never arrives |
-| **Locks in** | Each task names a place: an open pull request, a new one, or a local branch. It also names where it works: a worktree of its own, or your current branch. Each repository keeps a default for both. The finished task doesn't ask where its work goes. It asks again only when the place refuses the work (ER-9) |
+| **Locks in** | Each task names a place: an open pull request, a new one, or a local branch. It also names where it works: a worktree of its own, or your current branch. Each repository keeps a default for both, and a teammate can't go wider than it without your yes (ER-1). The finished task doesn't ask where its work goes. It asks again only when the place refuses the work (ER-9) |
 
 The price is real. With the defaults, a new pull request opens on GitHub before you've read the work.
 You review it there, or on the task beside it. Choosing a local branch keeps it private.
@@ -96,15 +97,15 @@ Read a row: the *owns* cell is where the rule is decided and built. A *uses* cel
 
 | # | Rule every issue obeys | Owner | Checked at |
 |---|---|---|---|
-| ER-1 | **The place is chosen when the task is filed**, by you or by the teammate who files it, and kept on the task. No other screen asks for it | FIX-3110 · task screen uses | The closure's scripted check |
+| ER-1 | **The place is chosen when the task is filed**, by you or by the teammate who files it, and kept on the task. No other screen asks for it. **Proposed:** a teammate may file to the repository's default place, or to a more private one. Anything wider waits for your yes before it starts: your current branch, a pull request when the default is a local branch, or a pull request someone else opened. The server holds it, not the teammate's instructions | FIX-3110 · task screen uses | The closure's scripted check, which also files each wider place as a teammate and expects it to wait |
 | ER-2 | **One button on a finished task.** *Accept* when the box is empty, *Ask for changes* once you type, *Try again* when the run failed. *Stop* is there whenever something runs. **Proposed:** *Accept* never merges. A task on a local branch ends, and the branch stays as it is; the task screen's spec says whether you can also merge it from there. A task with a pull request stays with it until GitHub says merged or closed, as today | Task screen · FIX-3110 uses | The ten asks |
 | ER-3 | **`userSession` sorts every worker.** No screen decides where a worker goes from its tools, its delegates or its name | Sidebar · FIX-3168, FIX-3411, FIX-3410 use | The closure, with one worker of each kind |
-| ER-4 | **A pull request's status has one source**, the record in phase 1 of FIX-3435, which also builds the panel that shows it. Until it's in, the badge opens GitHub and claims no status. Nothing in the set turns on the Workstream Kit | Task screen | FIX-3435's four checks, on the task screen |
+| ER-4 | **A pull request's status has one source**, the record in phase 1 of FIX-3435, which also builds the panel that shows it. Until it's in, the badge opens GitHub and claims no status. A task on a local branch gets no record and no badge, only the branch's name. Nothing in the set turns on the Workstream Kit | Task screen | FIX-3435's four checks, on the task screen |
 | ER-5 | **A plugin reaches the task screen through one slot.** It never replaces the ask, the result or the button | Task screen · FIX-3411, FIX-3410 use | The task screen's spec |
-| ER-6 | **Outside text never widens what a turn can do.** A turn woken by a comment gets the limited tools, on every screen and in every kind of task | FIX-2686 · FIX-3110 uses | The closure, with a hostile comment from someone the app listens to |
-| ER-7 | **Nothing past the set is switched on** in the released app, and both plugins are in it | Release · FIX-3265 uses | The packed app's plugin list |
+| ER-6 | **Outside text never widens what a turn can do.** A turn woken by a comment gets the limited tools. So does every task it files and every worker it wakes | FIX-2686 · FIX-3110 uses | The closure sends a hostile comment from someone the app listens to, and follows it into the task that turn files and the next worker it wakes |
+| ER-7 | **Nothing past the set is switched on** in the released app. Artifacts is in it, and so is Security Review unless it shipped after ([D1](#d1)) | Release · FIX-3265 uses | The packed app's plugin list |
 | ER-8 | **npm waits for the GitHub kit, and `latest` waits for the closure.** Nothing is published until phase 1 of FIX-3435 has taken the workstreams package out of what Workforce installs. The closure then installs a `canary`. `latest` moves only after the closure passes | Release | The installed app's dependencies |
-| ER-9 | **A place that refuses says so.** A failed push, a branch that moved, someone else's pull request: the task says why, and offers *Try again* or another place. It never lands anywhere else by itself | FIX-3110 · task screen uses | One of the ten asks |
+| ER-9 | **A place that refuses says so.** A failed push, a branch that moved, a pull request it can't push to: the task says why, and offers *Try again* or another place. It never lands anywhere else by itself | FIX-3110 · task screen uses | One of the ten asks |
 
 ## Coordination seams
 
@@ -118,6 +119,7 @@ Read a row: the *owns* cell is where the rule is decided and built. A *uses* cel
 | Artifacts' own teammate | FIX-3411 and FIX-3168 | Artifacts merges without waiting. Its teammate gets a session list when FIX-3168 lands |
 | Versions on npm | The release issue and [#6924](https://github.com/fixpoint-labs/flow-state-dev/pull/6924) | #6924 stays held until the closure passes. The closure installs a `canary`, so it doesn't wait on that release. npm's latest Workforce is 2.0.0 and `main` is at 0.6.0, so the release issue must say how a plain install gets the right one |
 | The demo | FIX-3259 and the release issue | FIX-3259 proves it from a prepared checkout. The release issue makes it run from the installed package |
+| A task that waits for your yes | FIX-3110 and the task board | The board can already hold a filing until the user answers. FIX-3110 uses that, and adds no second way to ask |
 | The two plugins | FIX-3411, FIX-3410 and the release issue | Each plugin proves itself packed. The release issue puts both in the installed app. The rest of FIX-3399 waits |
 | Reviews on a coding task | FIX-2686 and FIX-3110 | The limited tools must still let a coding task fix what a trusted reviewer asked for |
 
@@ -145,11 +147,18 @@ together, which the closure tests. The task screen's own spec should start with 
 - **Is every issue needed?** Cutting the task screen leaves work that lands and can't be read easily.
   Cutting sessions leaves Artifacts' teammate with one endless conversation. Cutting the fence leaves
   an app whose workers act on comments with every tool they have. Security Review is
-  the only one the ten asks don't touch.
+  the only one the ten asks don't touch, so it's planned for the release and doesn't hold it.
 - **What a check against the code changed.** A second reader compared the draft with `main` and #6993
   before it was pushed. A task can already name an open pull request, so D3 and the control now rest on
   the new pull request instead. The check also added ER-9, the `canary` in ER-8, what *Accept* does, and
   an owner for putting the two plugins in the installed app.
+- **What the first reviews changed.** A security reader found that a teammate's own filing could reach
+  past the repository's default, and that the fence stopped at the turn and not at the work it starts.
+  Both are now rules (ER-1, ER-6), and the closure checks them. Architecture asked for a local branch
+  to show no badge, and for the Pull Request Manager to be named as outside the set. A reader for
+  simplicity found D1 and ER-7 disagreeing on Security Review, and pointed the tool limit at FIX-3370.
+- **For the specs under this one.** FIX-3110's and the task screen's each list the ways a place can
+  refuse as cases to test: a failed push, a branch that moved, a pull request it can't push to.
 - **Is the set too big?** It has eleven issues, and three are already in review. The task screen
   and the sidebar are the largest new pieces, and neither has a spec yet.
 - **Where could the check pass and the goal fail?** Ten asks by the person who built the app. The new

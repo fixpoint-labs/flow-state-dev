@@ -27,7 +27,7 @@ place you chose, without a terminal and without a rescue.**
 | **The real need** | The owner's bar: asking for something to be built has to work, and the work has to be good. It serves Goal 1, validate through real usage |
 | **Smaller, and rejected** | "Coding tasks land where they were sent." [#6993](https://github.com/fixpoint-labs/flow-state-dev/pull/6993) alone meets that. You still couldn't read the result easily, find the conversation again, or hand the app to someone else |
 | **Bigger, and not this epic's** | Work that reviews and finishes itself ([FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435), phases 2 and 3). A team of people on one server. A plugin catalogue |
-| **Not done if** | Work lands somewhere other than the place chosen · a task can only be finished from a terminal · a task is stuck with nothing to press · work whose place refused it lands somewhere else, or says nothing · a merged pull request still reads open · a finished task asks where its work should go · a teammate's earlier session can't be found · a choice about the sidebar is lost when the app restarts · a comment on a pull request can make a worker change or send something its owner didn't ask for · someone new gets stuck in the public docs · a finding from the closure is open |
+| **Not done if** | Work lands somewhere other than the place chosen · a task can only be finished from a terminal · a task is stuck with nothing to press · work whose place refused it lands somewhere else, or says nothing · a merged pull request still reads open · a finished task asks where its work should go · a teammate's earlier session can't be found · a choice about the sidebar is lost when the app restarts · a comment on a pull request can make a worker change or send something its owner didn't ask for, in that turn or in work it starts · a teammate works in your current branch, or makes work public past the repository's default, without your yes · someone new gets stuck in the public docs · a finding from the closure is open |
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,7 @@ The ten asks prove the app does the job. The new person proves someone else can 
 
 | How we verify | |
 |---|---|
-| **Goal check** | The closure issue, in two parts. A scripted check in `goals/workstation-lab/` files one task for each place and reads where the work landed. Then the owner runs the ten asks on the packed app |
+| **Goal check** | The closure issue, in two parts. A scripted check in `goals/workstation-lab/` files one task for each place and reads where the work landed. It also files the wider places as a teammate, and expects each to wait for a yes. Then the owner runs the ten asks on the packed app |
 | **Signal** | Four new changes, split between Claude and Codex · two fixes to pull requests that are already open · two pieces of research or writing, one kept as an artifact · one task stopped partway and tried again · one result sent back with changes. One of the two fixes meets a branch that moved in the meantime. Each ask ends accepted, in the place chosen when it was filed; a pull request also ends merged |
 | **Input** | Asks from the real backlog. The list is written down before the first one is filed. For the new person: a machine with Node and nothing of ours, a model key, and the public docs |
 | **Anti-game** | An ask can't be swapped once the list is written. One rescue, or one trip to a terminal, starts the count again at zero. Where work landed is read from GitHub and from the repository, never from the teammate's own summary |
@@ -64,21 +64,21 @@ A snapshot; Linear holds the live state. *New* means no issue is filed yet.
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
 | [FIX-3110](https://linear.app/fixpoint-labs/issue/FIX-3110), with FIX-3109, FIX-3340, FIX-3428 and FIX-2297 | **Coding tasks land.** Each task says where it works and where its work goes, and can always be stopped or tried again | The goal's first half | In review · [#6993](https://github.com/fixpoint-labs/flow-state-dev/pull/6993) |
-| FIX-XXX · **new** · task screen | **One task screen:** the ask, the result with its steps folded away, one button. It leaves a place for phase 1's pull request panel, and opens in a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)'s part for tasks) | You can't accept what you can't read | Not filed |
+| FIX-XXX · **new** · task screen | **One task screen:** the ask, the result with its steps folded away, one button. It leaves a place for phase 1's pull request panel. A task on a local branch has no pull request, so that place shows the branch's name and no badge. The screen opens in a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)'s part for tasks) | You can't accept what you can't read | Not filed |
 | FIX-XXX · **new** · sidebar | **Direct Reports and Sessions**, sorted by each worker's own setting. The list is open only while its rail item is selected. You can drag the rail into your own order. *Experts* goes | The guess is why the sidebar feels messy | Not filed |
 | [FIX-3286](https://linear.app/fixpoint-labs/issue/FIX-3286) | The desktop app keeps your pins, order and theme after a restart | An order that resets each morning isn't yours | Backlog |
 | [FIX-3168](https://linear.app/fixpoint-labs/issue/FIX-3168) | **Several sessions with one teammate:** start, name, find and close them | Artifacts' own teammate, and every worker outside Direct Reports, needs it | Todo |
 | [FIX-3265](https://linear.app/fixpoint-labs/issue/FIX-3265) | **A Plugins page:** each plugin's version, where it's installed and its settings, with several changes for one restart | Two plugins ship, and today they're managed at the foot of Settings | Backlog · blocked by [FIX-3297](https://linear.app/fixpoint-labs/issue/FIX-3297) in Linear |
 | [FIX-3411](https://linear.app/fixpoint-labs/issue/FIX-3411) | **Artifacts** | One of the ten asks ends in one | In review · [#6876](https://github.com/fixpoint-labs/flow-state-dev/pull/6876) |
-| [FIX-3410](https://linear.app/fixpoint-labs/issue/FIX-3410) | **Security Review** | The owner chose it as the second plugin to ship | In review · [#6882](https://github.com/fixpoint-labs/flow-state-dev/pull/6882) |
+| [FIX-3410](https://linear.app/fixpoint-labs/issue/FIX-3410) | **Security Review** | The owner chose it as the second plugin to ship. None of the ten asks needs it, so it doesn't hold the release | In review · [#6882](https://github.com/fixpoint-labs/flow-state-dev/pull/6882) |
 | [FIX-2686](https://linear.app/fixpoint-labs/issue/FIX-2686) | **A fence for outside text:** a turn woken by a comment gets a limited set of tools | Anyone the app listens to can steer a worker today by writing a comment, with every tool it has | Todo |
 | [FIX-3259](https://linear.app/fixpoint-labs/issue/FIX-3259) | **A demo with no keys** | The first five minutes, for someone who hasn't decided yet | In spec review · [#6556](https://github.com/fixpoint-labs/flow-state-dev/pull/6556) |
 | FIX-XXX · **new** · release | **What a stranger needs:** one way to start, the public docs, a clean install on macOS and Linux, npm packages with the right versions, and the two plugins inside the installed app (part of [FIX-3399](https://linear.app/fixpoint-labs/issue/FIX-3399)) | The goal's second half | Not filed |
-| FIX-XXX · closure · **required** | The ten asks, the new person, each issue's own goal check, and the seams | The only issue that proves the whole | Not filed · blocked by all of them, and by phase 1 of FIX-3435 |
+| FIX-XXX · closure · **required** | The ten asks, the new person, each issue's own goal check, and the seams | The only issue that proves the whole | Not filed · blocked by all of them except Security Review, and by phase 1 of FIX-3435 |
 
-11 issues with work and 1 closure. Four of the twelve aren't filed. Is eleven really ten? Security
-Review is the one I'd cut, because none of the ten asks needs it. If it's the last thing left, it
-ships after the release ([D1](DECISIONS.md#d1)).
+11 issues with work and 1 closure. Four of the twelve aren't filed. Security Review is planned for
+the release but doesn't hold it: if everything else is ready first, it ships right after
+([D1](DECISIONS.md#d1)).
 
 ## How the issues flow into each other
 
@@ -99,14 +99,18 @@ flowchart LR
 
 An edge is what one issue hands the next. A dashed edge is consumed, not owned. The landing work and
 the sidebar run side by side. The task screen doesn't wait for phase 1; the release does.
-Security Review (FIX-3410) and the fence (FIX-2686) wait on nothing here, and go straight to the
-closure.
+The fence (FIX-2686) waits on nothing here and goes straight to the closure. So does Security Review
+(FIX-3410), if it's in by then.
 
 ## What stays as it is
 
 - **One person, on their own computer.** Server mode stays, and the docs call it early.
 - **Coding tasks still answer reviews** on their own pull requests. Nothing reviews one automatically.
 - **Other plugins** stay in the repository. The app doesn't offer them or switch them on.
+- **The Pull Request Manager plugin** ([#7010](https://github.com/fixpoint-labs/flow-state-dev/pull/7010),
+  FIX-3454) is one of those. It works out each pull request's status its own way and joins several
+  models' findings, which phases 1 and 2 of FIX-3435 also cover. Whether it waits or folds into
+  FIX-3435 is the owner's call, and nothing here builds on it.
 - **The Workstream Kit** stays off. Work Items replaces it.
 - **The words Project and Space.** No screen in this set introduces either. The name for a
   repository's home is still the owner's to choose, and nothing here needs it.
@@ -119,8 +123,8 @@ closure.
 | [FIX-3151](https://linear.app/fixpoint-labs/issue/FIX-3151) and its check, `goals/workstation-install/installs-and-runs-on-a-clean-machine` | **Reuses** the check, which covers Linux from packed files. It needs a fresh pass after the rename. The release issue adds macOS and a run from npm itself |
 | `userSession` on a worker, with three values, on `main` | **Builds on.** Today the app only acts on `none`. The sidebar uses all three ([D4](DECISIONS.md#d4)) |
 | The rail, its pins and the right panel ([FIX-3272](https://linear.app/fixpoint-labs/issue/FIX-3272)), and editing a teammate from the sidebar ([#6983](https://github.com/fixpoint-labs/flow-state-dev/pull/6983)) | **Extends** |
-| `TaskReview.tsx`, 733 lines: *Done*, *Request changes*, *Close task now* and two ways to deliver | **Reworked** by the task screen. The question of where the work goes leaves it once #6993 is in |
-| `PluginSettingsPage`, built and never shown in this app | **Uses** it on the Plugins page |
+| `TaskReview.tsx`, 733 lines: *Done*, *Request changes*, *Close task now* and two ways to deliver | **Reworked** by the task screen, in the sheet it already opens in. No second screen beside it. The question of where the work goes leaves it once #6993 is in |
+| `PluginSettingsPage`, built and never shown in this app | **Uses** it on the Plugins page, which stays thin: what's installed, its settings and one restart. No catalogue and no store |
 | Images as a resource's content ([#6996](https://github.com/fixpoint-labs/flow-state-dev/pull/6996), FIX-367) | **Uses** it. Hosted storage ([FIX-3446](https://linear.app/fixpoint-labs/issue/FIX-3446)) waits |
 | The start secret on settings and keys ([#6802](https://github.com/fixpoint-labs/flow-state-dev/pull/6802)) and the signed-in page's user ([#6842](https://github.com/fixpoint-labs/flow-state-dev/pull/6842)) | **Done.** Two of the release's security fixes are on `main` |
 
@@ -128,7 +132,7 @@ closure.
 |---|---|---|
 | One slot on the task screen, for plugins | The panel slots and the sidebar sections a plugin already fills | **Extends** the same way of filling a slot |
 | A session list | The conversation popups; worker sessions, which already have a key per worker | **Extends** the sessions the engine keeps. No new record |
-| A limit on tools for outside turns | A worker's own tool list | **Extends** it, inside Workforce, so every app gets it |
+| A limit on tools for outside turns | A session with some of its tools turned off ([FIX-3370](https://linear.app/fixpoint-labs/issue/FIX-3370)), which already stops the call and not only the listing | **Extends** it from a whole session to one turn, inside Workforce, so every app gets it. No second kind of limit |
 | The two plugins inside the installed app | `flow-state add`, which installs a packed plugin | **Reuses** it. Today a plugin has to be brought in by hand from the repository |
 
 | The debt | |
@@ -158,7 +162,8 @@ question out. If wrong: the release is late because of a plugin.
    field.** If wrong: every worker's file changes a second time.
 
 **Open: none that blocks the set.** Merging this approves what's marked **Proposed** in the
-decisions: no role field, how the ten asks split, what *Accept* does, and what happens to the alpha
+decisions: no role field, how the ten asks split, what *Accept* does, when a teammate needs your
+yes for where work goes, Security Review not holding the release, and what happens to the alpha
 epic's open issues. The owner has settled the rest.
 
 Epic · 12 issues · Teammates and plugins · Goal 1, validate through real usage
