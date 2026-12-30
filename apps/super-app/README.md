@@ -82,6 +82,9 @@ app as the user that app declares: Testbed's one user, and for a lab the
 `userId` (and token, if any) its pages carry. With none declared, the panel's own
 user editor decides. It sits behind the same sign-in as everything else.
 
+With a sign-in set, Workstation's own DevTool tab stays off (`WORKSTATION_DEVTOOL=false`): it would open
+debug reads meant for this machine alone.
+
 ## App switcher
 
 Above the DevTool button sits a second round button. It pops up the hosted apps,

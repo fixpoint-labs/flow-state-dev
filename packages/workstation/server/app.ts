@@ -22,6 +22,7 @@ import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openWorkstation, screenshotCommand, REVIEWERS_EDIT_MODEL, type WorkstationOptions } from "../host.mts";
+import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
@@ -99,7 +100,8 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   }
   return openWorkstation({
     folders,
-    kits: [...plugins, ...(overrides.moreKits ?? [])],
+    kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
+    debugReads: settings.devtool && opened.local,
     flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
