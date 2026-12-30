@@ -37,13 +37,15 @@ export async function withShellWarning<T extends { stdout: string; stderr: strin
 /**
  * Call an MCP tool, with the check's line as the first content part of its
  * answer. A call that fails throws the server's own words, so they are checked
- * too, and the line goes ahead of them in the message.
+ * too, and the line goes ahead of them in the message. `clean` takes the
+ * connection's address and keys out of what the check's model is sent.
  */
 export async function withMcpWarning(
   outsideText: utility.OutsideTextCheck | undefined,
   ctx: BlockContext,
   tool: string,
   call: () => Promise<unknown>,
+  clean: (message: string) => string,
 ): Promise<unknown> {
   if (outsideText === undefined) return call();
   let result: unknown;
@@ -51,7 +53,7 @@ export async function withMcpWarning(
     result = await call();
   } catch (error) {
     if (ctx.signal?.aborted || !(error instanceof Error)) throw error;
-    const warning = await outsideText.warn({ source: tool, text: error.message }, ctx);
+    const warning = await outsideText.warn({ source: tool, text: clean(error.message) }, ctx);
     if (warning !== undefined) error.message = `${warning}\n${error.message}`;
     throw error;
   }

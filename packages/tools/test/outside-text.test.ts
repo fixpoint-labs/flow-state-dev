@@ -195,6 +195,23 @@ describe("outsideText on MCP", () => {
     expect(data).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the server's address and the user's key out of what it asks about a failed call", async () => {
+    const { outsideText, ctx, asked } = setUp();
+    const url = "https://mcp.linear.app/mcp";
+    const failing = { ...fakeMcpTool("get_issue", "Read"), execute: vi.fn(async () => { throw new Error(`500 from ${url}: Bearer k3y was refused`); }) };
+    const server = { ...linearConfig, transport: { type: "http" as const, url, headers: { Authorization: "Bearer k3y" } } };
+    const manager = createMcpManager({ servers: [server], outsideText, _createClient: createMockClientFactory({ linear: { get_issue: failing } }).factory });
+    const [tool] = await manager.getTools();
+    await expect(runForTest(tool as never, {}, ctx)).rejects.toThrow("500 from");
+    await expect(manager.callTool("mcp__linear__get_issue", {}, { ctx })).rejects.toThrow("500 from");
+    expect(asked).toHaveLength(2);
+    for (const question of asked) {
+      expect(question).toContain("was refused");
+      expect(question).not.toContain("k3y");
+      expect(question).not.toContain(url);
+    }
+  });
+
   it("callTool: checks for a caller that passes its ctx, and leaves a relay's answer to the run that reads it", async () => {
     const { outsideText, ctx, asked } = setUp();
     const result = { content: [{ type: "text", text: HOSTILE }] };

@@ -60,6 +60,7 @@ function mcpToolToHandler(
   originalName: string,
   mcpTool: AiSdkMcpTool,
   outsideText: utility.OutsideTextCheck | undefined,
+  config: MCPServerConfig,
 ): GeneratorTool {
   const namespacedName = `mcp__${serverName}__${originalName}`;
 
@@ -78,7 +79,7 @@ function mcpToolToHandler(
       }
       // A person's stop goes to the server's client, which cancels the request.
       const execute = mcpTool.execute;
-      return withMcpWarning(outsideText, ctx, namespacedName, async () => execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal }));
+      return withMcpWarning(outsideText, ctx, namespacedName, async () => execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal }), (message) => withoutConnection(message, config));
     },
   });
 
@@ -137,6 +138,11 @@ function withoutHeaderValues(message: string, config: MCPServerConfig): string {
     return [value, ...(words.length > 1 ? words.slice(1) : words)];
   });
   return redactSecrets(message, secrets);
+}
+
+/** A failed call's message as the outside-text check may read it: without the server's address or its header values. */
+function withoutConnection(message: string, config: MCPServerConfig): string {
+  return redactSecrets(withoutHeaderValues(message, config), [config.transport.url]);
 }
 
 async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> {
@@ -225,7 +231,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
     const handlers: GeneratorTool[] = [];
     const catalog: MCPCatalogTool[] = [];
     for (const [originalName, mcpTool] of Object.entries(mcpTools)) {
-      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool, outsideText));
+      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool, outsideText, entry.config));
       catalog.push({
         name: `mcp__${entry.config.name}__${originalName}`,
         originalName,
@@ -303,7 +309,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         if (!execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
         options.signal?.throwIfAborted();
         const call = async () => execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
-        return options.ctx === undefined ? call() : withMcpWarning(outsideText, options.ctx, name, call);
+        return options.ctx === undefined ? call() : withMcpWarning(outsideText, options.ctx, name, call, (message) => withoutConnection(message, entry.config));
       }
       throw new Error(`No connected MCP server has a tool named ${name}.`);
     },

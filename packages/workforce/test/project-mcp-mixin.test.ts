@@ -173,6 +173,16 @@ describe("a worker's project MCP tools", () => {
     ]);
   });
 
+  it("keep the server's address and the key from the check's model too when a call fails", async () => {
+    const checked: string[] = [];
+    const warn = async (text: { text: string }) => void checked.push(text.text);
+    const h = await boot({ mixin: { outsideText: Object.assign({}, utility.outsideTextCheck({ model: "typesafe-ai/jev" }), { warn }) } });
+    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear"] });
+    await h.setKey("alice", "k3y");
+    await h.act("alice", COORDINATOR_FLOW, await h.projectConversation("alice"), "respond", { message: "call:mcp__linear__get_issue:FAIL" });
+    expect(checked).toEqual(["500 from …: … was refused"]);
+  });
+
   it("reach an agent worker's model once its conversation is set to the project", async () => {
     const h = await boot();
     await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear"] });
