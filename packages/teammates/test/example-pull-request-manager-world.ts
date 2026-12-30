@@ -10,6 +10,8 @@ export interface FakePull {
   readonly body?: string;
   /** Laid over what GitHub's list says of an ordinary pull request with nothing outstanding. */
   readonly node?: Record<string, unknown>;
+  /** Its comments on the code: whether each is resolved. */
+  readonly threads?: readonly boolean[];
   /** The lines it adds, by new file. */
   readonly files?: Readonly<Record<string, string>>;
   /** Files as GitHub's REST API lists them, for more than new ones. */
@@ -23,10 +25,12 @@ export const checks = (state: string, counts: Readonly<Record<string, number>>, 
   commits: nodes([{ commit: { statusCheckRollup: { state, contexts: { checkRunCountsByState: count(counts), statusContextCountsByState: [], ...nodes(failing.map((name) => ({ __typename: "CheckRun", name, conclusion: "FAILURE" }))) } } } }]),
 });
 const headOf = (pull: FakePull) => pull.head ?? `head${pull.n}`;
+/** A hundred of its comments, as GitHub pages them. */
+const threadsOf = ({ threads = [] }: FakePull, from: number) => ({ totalCount: threads.length, pageInfo: { hasNextPage: from + 100 < threads.length, endCursor: String(from + 100) }, ...nodes(threads.slice(from, from + 100).map((isResolved) => ({ isResolved }))) });
 const nodeOf = (pull: FakePull) => ({
   id: `id-${pull.n}`, number: pull.n, title: pull.title, isDraft: false, baseRefName: "main", headRefName: `work-${pull.n}`, headRefOid: headOf(pull), createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z",
   additions: 10, deletions: 1, changedFiles: Object.keys(pull.files ?? {}).length || 1, isCrossRepository: false, authorAssociation: "MEMBER", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: null,
-  author: { __typename: "User", login: "mira" }, labels: nodes([]), files: nodes(Object.keys(pull.files ?? {}).map((path) => ({ path }))), latestOpinionatedReviews: nodes([]), reviewThreads: { totalCount: 0, ...nodes([]) }, commits: nodes([{ commit: { statusCheckRollup: null } }]),
+  author: { __typename: "User", login: "mira" }, labels: nodes([]), files: nodes(Object.keys(pull.files ?? {}).map((path) => ({ path }))), latestOpinionatedReviews: nodes([]), reviewThreads: threadsOf(pull, 0), commits: nodes([{ commit: { statusCheckRollup: null } }]),
   ...pull.node,
 });
 /** GitHub with these pull requests open in `Acme/shop`. Change `pulls` or `fail` between calls. */
@@ -37,17 +41,20 @@ export function fakeGitHub(pulls: FakePull[]) {
     errors: undefined as readonly unknown[] | undefined,
     /** A list of more than this many gets the answer GitHub gives when it runs out of time. */
     most: 100,
+    /** GitHub gives no more than the first hundred comments. */
+    deaf: false,
     asked: [] as { method: string; path: string; authorization: string | null; query?: string; first?: number }[],
   };
   vi.stubEnv("GITHUB_TOKEN", "a-made-up-token");
   vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.origin !== "https://api.github.com") throw new Error(`A test asked ${url.origin}.`);
-    const { query, variables } = (init?.body === undefined ? {} : JSON.parse(String(init.body))) as { query?: string; variables?: { first?: number; after?: string | null; ids?: string[] } };
+    const { query, variables } = (init?.body === undefined ? {} : JSON.parse(String(init.body))) as { query?: string; variables?: { first?: number; after?: string | null; ids?: string[]; id?: string } };
     world.asked.push({ method: init?.method ?? "GET", path: decodeURIComponent(url.pathname + url.search), authorization: new Headers(init?.headers).get("authorization"), query, first: variables?.first });
     if (world.fail !== undefined) return Response.json(world.fail.body ?? {}, world.fail);
     if (url.pathname === "/graphql") {
       if (variables!.ids !== undefined) return Response.json({ data: { nodes: world.pulls.filter((pull) => variables!.ids!.includes(`id-${pull.n}`)).map((pull) => ({ number: pull.n, headRefOid: headOf(pull), mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" })) } });
+      if (variables!.id !== undefined) return world.deaf ? new Response("", { status: 502 }) : Response.json({ data: { node: { reviewThreads: threadsOf(world.pulls.find((pull) => `id-${pull.n}` === variables!.id)!, Number(variables!.after)) } } });
       if (variables!.first! > world.most) return new Response("", { status: 502 });
       const from = Number(variables!.after ?? 0);
       const page = world.pulls.slice(from, from + variables!.first!);

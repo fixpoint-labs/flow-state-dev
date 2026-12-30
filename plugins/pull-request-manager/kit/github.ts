@@ -72,7 +72,7 @@ export const PULLS = `query Pulls($owner: String!, $name: String!, $first: Int!,
         labels(first: 20) { nodes { name } }
         files(first: 100) { nodes { path } }
         latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
-        reviewThreads(first: 100) { totalCount nodes { isResolved } }
+        reviewThreads(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) {
           checkRunCountsByState { state count }
           statusContextCountsByState { state count }
@@ -84,9 +84,16 @@ export const PULLS = `query Pulls($owner: String!, $name: String!, $first: Int!,
 }`;
 /** GitHub works out whether a pull request can merge only once somebody asks, so the ones it didn't know are asked again. */
 export const AGAIN = `query Again($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { number headRefOid mergeable mergeStateStatus } } }`;
+/** The comments on the code past the first hundred. */
+export const THREADS = `query Threads($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { reviewThreads(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }`;
 
 type Nodes<T> = { readonly nodes: readonly (T | null)[] | null } | null;
 type Count = readonly { readonly state: string; readonly count: number }[] | null;
+interface Threads {
+  readonly totalCount: number;
+  readonly pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null };
+  readonly nodes: readonly ({ readonly isResolved: boolean } | null)[] | null;
+}
 interface Node {
   readonly id: string;
   readonly number: number;
@@ -109,7 +116,7 @@ interface Node {
   readonly labels: Nodes<{ readonly name: string }>;
   readonly files: Nodes<{ readonly path: string }>;
   readonly latestOpinionatedReviews: Nodes<{ readonly state: string; readonly author: { readonly login: string } | null }>;
-  readonly reviewThreads: ({ readonly totalCount: number } & NonNullable<Nodes<{ readonly isResolved: boolean }>>) | null;
+  readonly reviewThreads: Threads | null;
   readonly commits: Nodes<{ readonly commit: { readonly statusCheckRollup: { readonly state: string; readonly contexts: { readonly checkRunCountsByState: Count; readonly statusContextCountsByState: Count } & NonNullable<Nodes<{ readonly __typename: string; readonly name?: string; readonly conclusion?: string | null; readonly context?: string; readonly state?: string }>> } | null } }>;
 }
 interface Page {
@@ -182,6 +189,16 @@ export function pullOf(node: Node, viewer: string, withheld: boolean): Pull {
   };
 }
 
+/** `threads` with the pages after it. When one can't be read, the count stays short of the total, and that is told. */
+async function allThreads(id: string, threads: Threads): Promise<Threads> {
+  let all = threads;
+  for (let page = 1; page < 10 && all.pageInfo.hasNextPage; page += 1) {
+    const next = (await ask<{ node: { reviewThreads: Threads | null } | null }>(THREADS, { id, after: all.pageInfo.endCursor }).catch(() => undefined))?.data.node?.reviewThreads;
+    if (next === undefined || next === null) break;
+    all = { ...next, nodes: [...(all.nodes ?? []), ...(next.nodes ?? [])] };
+  }
+  return all;
+}
 export interface Listed {
   readonly main: string;
   readonly pulls: readonly Pull[];
@@ -213,6 +230,8 @@ export async function openPulls(repository: string, wait = 3_000): Promise<Liste
     after = pullRequests.pageInfo.endCursor;
     if (!pullRequests.pageInfo.hasNextPage || after === null || found.size >= MOST.pulls) break;
   }
+  const long = [...found.values()].filter(({ node }) => node.reviewThreads?.pageInfo.hasNextPage === true);
+  await mapLimit(long, 4, async ({ node, withheld }) => void found.set(node.number, { node: { ...node, reviewThreads: await allThreads(node.id, node.reviewThreads!) }, withheld }));
   const unsure = [...found.values()].filter(({ node }) => node.mergeable === "UNKNOWN").map(({ node }) => node.id);
   if (unsure.length > 0) {
     await new Promise((done) => setTimeout(done, wait));

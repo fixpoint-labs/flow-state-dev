@@ -181,7 +181,7 @@ describe("the packed plugin", () => {
     const world = fakeGitHub([
       JOIN,
       FINE,
-      { n: 10, title: "Carts", node: { isCrossRepository: true, authorAssociation: "FIRST_TIME_CONTRIBUTOR", author: { __typename: "User", login: "lu" }, mergeable: "CONFLICTING", ...checks("FAILURE", { FAILURE: 1, SUCCESS: 4 }, ["lint"]), reviewThreads: { totalCount: 2, nodes: [{ isResolved: true }, { isResolved: false }] } } },
+      { n: 10, title: "Carts", node: { isCrossRepository: true, authorAssociation: "FIRST_TIME_CONTRIBUTOR", author: { __typename: "User", login: "lu" }, mergeable: "CONFLICTING", ...checks("FAILURE", { FAILURE: 1, SUCCESS: 4 }, ["lint"]), }, threads: [true, false] },
       { n: 9, title: "Newer date library", node: { author: { __typename: "Bot", login: "dependabot" }, authorAssociation: "NONE", files: { nodes: [{ path: "package.json" }] }, mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" } },
     ]);
     const { app, calls } = await open({ find: () => [], sort: () => [{ n: 10, kind: "feature" }, { n: 9, kind: "upkeep" }, { n: 11, kind: "docs" }] });
@@ -217,6 +217,16 @@ describe("the packed plugin", () => {
     const { app } = await open();
     expect((await boardOf(app)).pulls).toHaveLength(27);
     expect(world.asked.filter((one) => one.path === "/graphql").map((one) => one.first)).toEqual([25, 10, 10, 10]);
+  });
+
+  it("counts an unresolved comment past the first hundred, and never takes unread ones for resolved", async () => {
+    const world = fakeGitHub([{ ...JOIN, threads: [...Array.from({ length: 210 }, () => true), false] }, { ...FINE, threads: Array.from({ length: 130 }, () => true) }]);
+    const { app } = await open();
+    const says = async () => rowsOf(await boardOf(app)).map(({ stands }) => [stands.state, ...stands.items.map((one) => one.text)]);
+    expect(await says()).toEqual([["needs", "1 unresolved comment"], ["ready"]]);
+    world.deaf = true;
+    await run(app, "refresh");
+    expect((await says())[1]).toEqual(["needs", "Has more comments than could be read: check that all are resolved"]);
   });
 
   it("gives GitHub's own reason and keeps the last list when a read fails", async () => {

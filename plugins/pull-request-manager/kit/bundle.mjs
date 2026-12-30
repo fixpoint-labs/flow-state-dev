@@ -165,6 +165,7 @@ function standing(pull2, main, all, review2) {
   if (pull2.changesBy.length > 0 || pull2.decision === "changes") need("changes", pull2.changesBy.length > 0 ? `${names(pull2.changesBy)} asked for changes` : "Changes were asked for", page("#partial-pull-merging"));
   if (pull2.decision === "needed") need("approval", "Needs an approval", page("/files"));
   if (pull2.threads > 0) need("threads", `${pull2.threads}${pull2.threadsMore ? "+" : ""} unresolved ${pull2.threads === 1 && !pull2.threadsMore ? "comment" : "comments"}`, page("/files"));
+  else if (pull2.threadsMore) need("threads", "Has more comments than could be read: check that all are resolved", page("/files"));
   if (pull2.base !== main) {
     const under = all.find((one) => one.branch === pull2.base && !one.fork && one.n !== pull2.n);
     if (under === void 0) notes.push(`Merges into ${pull2.base}, not ${main}.`);
@@ -334,7 +335,7 @@ var PULLS = `query Pulls($owner: String!, $name: String!, $first: Int!, $after: 
         labels(first: 20) { nodes { name } }
         files(first: 100) { nodes { path } }
         latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
-        reviewThreads(first: 100) { totalCount nodes { isResolved } }
+        reviewThreads(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) {
           checkRunCountsByState { state count }
           statusContextCountsByState { state count }
@@ -345,6 +346,7 @@ var PULLS = `query Pulls($owner: String!, $name: String!, $first: Int!, $after: 
   }
 }`;
 var AGAIN = `query Again($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { number headRefOid mergeable mergeStateStatus } } }`;
+var THREADS = `query Threads($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { reviewThreads(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }`;
 async function ask(query, variables) {
   const { data, errors = [] } = await call("/graphql", { query, variables });
   if (errors.some((one) => one.type === "RATE_LIMITED")) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
@@ -402,6 +404,15 @@ function pullOf(node, viewer, withheld) {
     withheld
   };
 }
+async function allThreads(id, threads) {
+  let all = threads;
+  for (let page = 1; page < 10 && all.pageInfo.hasNextPage; page += 1) {
+    const next = (await ask(THREADS, { id, after: all.pageInfo.endCursor }).catch(() => void 0))?.data.node?.reviewThreads;
+    if (next === void 0 || next === null) break;
+    all = { ...next, nodes: [...all.nodes ?? [], ...next.nodes ?? []] };
+  }
+  return all;
+}
 async function openPulls(repository, wait = 3e3) {
   const [owner, name] = repository.split("/");
   const found = /* @__PURE__ */ new Map();
@@ -426,6 +437,8 @@ async function openPulls(repository, wait = 3e3) {
     after = pullRequests.pageInfo.endCursor;
     if (!pullRequests.pageInfo.hasNextPage || after === null || found.size >= MOST.pulls) break;
   }
+  const long = [...found.values()].filter(({ node }) => node.reviewThreads?.pageInfo.hasNextPage === true);
+  await mapLimit(long, 4, async ({ node, withheld }) => void found.set(node.number, { node: { ...node, reviewThreads: await allThreads(node.id, node.reviewThreads) }, withheld }));
   const unsure = [...found.values()].filter(({ node }) => node.mergeable === "UNKNOWN").map(({ node }) => node.id);
   if (unsure.length > 0) {
     await new Promise((done) => setTimeout(done, wait));

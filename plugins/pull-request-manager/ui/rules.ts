@@ -318,6 +318,7 @@ export function standing(pull: Pull, main: string, all: readonly Pick<Pull, "n" 
   if (pull.changesBy.length > 0 || pull.decision === "changes") need("changes", pull.changesBy.length > 0 ? `${names(pull.changesBy)} asked for changes` : "Changes were asked for", page("#partial-pull-merging"));
   if (pull.decision === "needed") need("approval", "Needs an approval", page("/files"));
   if (pull.threads > 0) need("threads", `${pull.threads}${pull.threadsMore ? "+" : ""} unresolved ${pull.threads === 1 && !pull.threadsMore ? "comment" : "comments"}`, page("/files"));
+  else if (pull.threadsMore) need("threads", "Has more comments than could be read: check that all are resolved", page("/files"));
   if (pull.base !== main) {
     const under = all.find((one) => one.branch === pull.base && !one.fork && one.n !== pull.n);
     if (under === undefined) notes.push(`Merges into ${pull.base}, not ${main}.`);
