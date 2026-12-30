@@ -346,6 +346,28 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
 
   // --- Debug endpoints (gated; see debug-routes.ts) ---
   debug_storage: [entry("GET", "/debug/storage", () => ({ kind: "debug_storage" }))],
+  debug_list_stored: [entry("GET", "/debug/resources", () => ({ kind: "debug_list_stored" }))],
+  debug_list_stored_records: [
+    entry("GET", "/debug/resources/:flowKind/:ref/items", (p) => ({
+      kind: "debug_list_stored_records",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
+  debug_get_stored_record: [
+    entry("GET", "/debug/resources/:flowKind/:ref/record", (p) => ({
+      kind: "debug_get_stored_record",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
+  debug_get_stored_content: [
+    entry("GET", "/debug/resources/:flowKind/:ref/content", (p) => ({
+      kind: "debug_get_stored_content",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
   debug_list_resources: [
     entry("GET", "/sessions/:sessionId/debug/resources", (p) => ({
       kind: "debug_list_resources",
