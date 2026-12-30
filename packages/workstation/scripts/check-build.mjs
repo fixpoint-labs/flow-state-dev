@@ -23,7 +23,7 @@ const fills = ["sidebar-fills", "coder-fills", "devtool-fills"].flatMap((folder)
   }
   return readdirSync(sources).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts")).map((file) => `dist/src/${folder}/${file.replace(/\.ts$/, ".js")}`);
 });
-const required = ["dist-client/index.html", "dist-client/devtool.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", ...fills];
+const required = ["dist-client/index.html", "dist-client/devtool.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "dist/plugin-ui/index.js", "workforce", ...fills];
 const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   console.error(`@flow-state-dev/workstation: refusing to publish without its build.\n  missing: ${missing.join(", ")}\n  build it: pnpm --filter @flow-state-dev/workstation build`);
