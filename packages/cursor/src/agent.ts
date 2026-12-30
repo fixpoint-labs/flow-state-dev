@@ -66,7 +66,7 @@ import {
 import { ATTACHMENT_IMAGE_TYPES, type AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { randomUUID } from "node:crypto";
 import type { DeclaredResourceEntry } from "@flow-state-dev/core/types";
-import type { UsesSlot } from "@flow-state-dev/core";
+import type { UsesSlot, utility } from "@flow-state-dev/core";
 import {
   createDefaultResolveCursorClient,
   readInstalledCursorSdkVersion,
@@ -75,6 +75,7 @@ import { createChildProcessResolveCursorClient } from "./child-runtime";
 import { closeOpenText, createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit";
 import { addUsage, normalizeUsage, translateCursorMessage } from "./translate";
 import { estimateCursorCost } from "./cost";
+import { assertCheckable, checkCursorReads, type CheckedCursorRun } from "./outside-text";
 import { cursorWorkingDirectory } from "./workspace-alias";
 import { CURSOR_ACCESS, cursorCreateOptionsFor, cursorSendOptionsFor } from "./access";
 import {
@@ -289,6 +290,22 @@ export interface CursorAgentOptions {
    * `resolveCursorClient`, which would bypass the separate process.
    */
   env?: Record<string, string>;
+  // FIX-3453.
+  /**
+   * Check what the run's commands and MCP tools bring from outside
+   * (`utility.outsideTextCheck`): a flagged text reaches Cursor with a warning
+   * beside it, and the conversation gets an `outside-text` line. Cursor's own
+   * web search and web fetch start no hook and are not checked.
+   *
+   * It works through a hook Cursor loads from a private home folder under
+   * `~/.flow-state`, which only Cursor's own process sees: a repository's hooks
+   * and the user's stay off. So it needs {@link env}, and is refused beside
+   * `agent.local.settingSources` with `"user"` or `"all"`, or without
+   * `agent.local.sandboxOptions: { enabled: false }`. When Cursor doesn't load
+   * the hook, the run goes on and the user is told nothing is checked. A
+   * read-only run has nothing to check and is left as it is.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /**
    * Host hook resolving the Cursor client. Default: lazy SDK import, or the
    * child process when {@link CursorAgentOptions.env} is set. Not allowed
@@ -446,6 +463,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
     recordPlan = false,
     recordPullRequests = true,
     env,
+    outsideText,
     uses,
     name = "cursor-agent",
   } = options;
@@ -460,12 +478,16 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       `cursorAgent: \`model\` and \`${agentOptions?.model !== undefined ? "agent" : "send"}.model\` cannot be set together — each names the model a run uses. Drop one.`,
     );
   }
+  if (outsideText !== undefined) assertCheckable(agentOptions, env);
   if (env !== undefined) assertFenceable(agentOptions, sendOptions, options.resolveCursorClient);
-  const resolveCursorClient =
-    env !== undefined
+  // The run's own environment, copied here so nothing a caller adds later reaches it.
+  const ownEnv = env === undefined ? undefined : ownStrings(env);
+  const resolveFor = (checked: CheckedCursorRun | undefined): ResolveCursorClient =>
+    ownEnv !== undefined
       ? createChildProcessResolveCursorClient({
-          env: ownStrings(env),
+          env: { ...ownEnv, ...checked?.env },
           sdkModule: (options as InternalTestSeams)[INTERNAL_CHILD_SDK_MODULE],
+          home: checked?.home,
         })
       : (options.resolveCursorClient ?? createDefaultResolveCursorClient());
 
@@ -504,11 +526,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       // the turn rather than running it without the file.
       // A document goes as its text after the prompt: the SDK takes no documents (FIX-2520 D1).
       const turnFiles = await readHarnessTurnFiles("Cursor", ctx, CURSOR_ACCEPTS, input.attachments);
-      const text = promptWithTurnText(prompt, turnFiles);
-      const message =
-        turnFiles.files.length === 0
-          ? text
-          : { text, images: turnFiles.files.map((file) => ({ data: file.base64(), mimeType: file.mediaType })) };
+      const turnText = promptWithTurnText(prompt, turnFiles);
       if (recordPullRequests) startPullRequestRecorder(ctx);
 
       const emitState = createEmitState();
@@ -526,6 +544,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
       let spent: RunSpent | undefined;
       // Set once this invocation holds the agent's claim; called on every exit.
       let releaseClaim: (() => void) | null = null;
+      let checked: CheckedCursorRun | undefined;
 
       try {
         // Resolved once, before the agent is opened, beside its directory and conversation.
@@ -537,6 +556,13 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
           throw new CursorAgentRunError("Cursor can't hold a contained run: its file tool writes outside the place, under /tmp, whatever its sandbox says. Nothing ran.");
         }
         level = fed;
+        // FIX-3453: a read-only run has no command, MCP or web tool, so nothing to check.
+        if (outsideText !== undefined && level !== "read-only") checked = await checkCursorReads(outsideText, ownEnv!, ctx);
+        const text = checked?.told === undefined ? turnText : `${turnText}\n\n${checked.told}`;
+        const message =
+          turnFiles.files.length === 0
+            ? text
+            : { text, images: turnFiles.files.map((file) => ({ data: file.base64(), mimeType: file.mediaType })) };
         agent = await openAgent({
           ctx,
           resolveCwd,
@@ -544,7 +570,8 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
           onSession,
           agentOptions: runModel === undefined ? agentOptions : { ...agentOptions, model: runModel },
           level,
-          resolveCursorClient,
+          loadsHook: checked?.home !== undefined,
+          resolveCursorClient: resolveFor(checked),
         });
         sessionId = agent.agentId;
         // Opened once the agent is known: the plan is the agent's conversation's.
@@ -570,7 +597,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         spent = runSpent;
         runSpent.report();
         steering = offerSteer(run, ctx, onSteerable);
-        const mirrored = await mirrorRun(run, ctx, emitState, name, writePlan, spent, onActivity, onEvent);
+        const mirrored = await mirrorRun(run, ctx, emitState, name, writePlan, spent, onActivity, onEvent, checked);
         const settled = await settleRun(run, mirrored, ctx.signal);
         runSpent.usage = settled.usage;
         // The settled model wins over the configured or streamed one, as on the handle.
@@ -611,6 +638,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         // an estimate and its billing unknown.
         spent?.report();
         closeQuietly(agent);
+        checked?.close();
         // After the close: the next turn on the agent starts once this run's runtime is let go.
         releaseClaim?.();
       }
@@ -813,6 +841,8 @@ async function openAgent(args: {
   onSession: HarnessSessionHook | undefined;
   agentOptions: CursorCreateOptions | undefined;
   level: "read-only" | "full" | undefined;
+  /** Whether the run loads the settings under the home it is told, where the check's hook is. */
+  loadsHook: boolean;
   resolveCursorClient: ResolveCursorClient;
 }): Promise<CursorAgentLike> {
   const workingDirectory = args.resolveCwd === undefined ? undefined : await args.resolveCwd(args.ctx);
@@ -825,7 +855,9 @@ async function openAgent(args: {
   // A deep directory reaches the SDK through a short link: Cursor names its
   // state directory after the whole path, and a long one does not fit.
   const sdkDirectory = workingDirectory === undefined ? undefined : await cursorWorkingDirectory(workingDirectory);
-  const createOptions = cursorCreateOptionsFor(args.level, mergeCreateOptions(args.agentOptions, sdkDirectory));
+  const merged = mergeCreateOptions(args.agentOptions, sdkDirectory);
+  if (args.loadsHook) merged.local = { ...merged.local, settingSources: [...(merged.local?.settingSources ?? []), "user"] };
+  const createOptions = cursorCreateOptionsFor(args.level, merged);
   const agent =
     resumeId === null ? await client.create(createOptions) : await resumeAgent(client, resumeId, createOptions);
 
@@ -928,6 +960,7 @@ async function mirrorRun(
   spent: RunSpent,
   onActivity: HarnessActivityHook | undefined,
   onEvent: HarnessEventHook | undefined,
+  checked: CheckedCursorRun | undefined,
 ): Promise<MirrorFacts> {
   const stream = run.stream();
   const iterator = stream[Symbol.asyncIterator]();
@@ -965,6 +998,7 @@ async function mirrorRun(
           // Awaited on purpose: a write left in flight could land after the next list's.
           await writePlan?.(event.items);
         }
+        if (event.kind === "tool_result") checked?.onToolResult();
         if (event.kind === "tool_call" || event.kind === "reasoning") reportHarnessActivity(onActivity, event, ctx);
         await emitTranslatedEvent(event, ctx, emitState, blockName);
       }

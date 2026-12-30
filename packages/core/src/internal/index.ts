@@ -307,3 +307,11 @@ export type { ModelStall, ModelStallLimit } from "../errors/model-stall";
  * `provider_unavailable_error` through it.
  */
 export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
+
+// FIX-3453.
+/**
+ * What a coding agent's own tool brought from outside: which tools count, the
+ * line beside it, and the line at the start of a task about what nothing
+ * checks. For the Claude Code, Codex and Cursor packages and the harness manager.
+ */
+export { ALL_OWN_READS, outsideSourceOf, uncheckedReadsLine, warnBesideTool } from "../utility/outside-tool-text";
