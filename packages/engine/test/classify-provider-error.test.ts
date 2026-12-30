@@ -309,8 +309,8 @@ describe("a provider that refused every try the SDK made", () => {
   }
 
   /** What a provider answers with. `retry-after-ms` keeps the SDK's two waits short. */
-  const refused = (statusCode: number | undefined, message: string) => () =>
-    new APICallError({ message, url: "https://provider.example", requestBodyValues: {}, statusCode, responseHeaders: { "retry-after-ms": "1" }, isRetryable: true });
+  const refused = (statusCode: number | undefined, message: string, responseBody?: string) => () =>
+    new APICallError({ message, url: "https://provider.example", requestBodyValues: {}, statusCode, responseHeaders: { "retry-after-ms": "1" }, responseBody, isRetryable: true });
 
   it.each([
     ["a rate limit", refused(429, "Slow down"), "rate_limit_error"],
@@ -320,5 +320,14 @@ describe("a provider that refused every try the SDK made", () => {
   ])("names %s on the failed turn, streamed or not", async (_name, refusal, code) => {
     expect(await turnError(refusal, true)).toEqual({ calls: { doStream: 3, doGenerate: 0 }, code, retryable: true });
     expect(await turnError(refusal, false)).toEqual({ calls: { doStream: 0, doGenerate: 3 }, code, retryable: true });
+  });
+
+  // OpenAI answers an account with no budget left with a 429 too. Another turn
+  // can't be paid for either, so it must not be offered or queued again.
+  it("doesn't call an account out of budget a rate limit, though its status is one", async () => {
+    const spent = refused(429, "You exceeded your current quota", JSON.stringify({ error: { code: "insufficient_quota", type: "insufficient_quota" } }));
+    for (const streamed of [true, false]) {
+      expect(await turnError(spent, streamed)).toMatchObject({ code: "execution_error", retryable: false });
+    }
   });
 });

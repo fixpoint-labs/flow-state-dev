@@ -79,14 +79,16 @@ function providerErrorKind(error: unknown): ProviderErrorKind | undefined {
   if (!isAiSdkError(error)) return undefined;
 
   const statusCode = getStatusCode(error);
-  if (statusCode === 429) return "rate_limit";
+  const busy = moveOnFor(error)?.kind === "busy";
+  // An account out of budget answers 429 as well, and asking again can't help it.
+  if (statusCode === 429) return busy ? "rate_limit" : undefined;
   // Context length is a 4xx that won't change on retry; check it before the
   // generic timeout/outage branches so a 400 isn't misread.
   if (contextLengthErrorFrom(error) !== undefined) return "context_length";
   if (statusCode === 408 || statusCode === 504 || TIMEOUT_PATTERN.test(stripAnsi(error.message))) {
     return "timeout";
   }
-  return moveOnFor(error)?.kind === "busy" ? "unavailable" : undefined;
+  return busy ? "unavailable" : undefined;
 }
 
 /**

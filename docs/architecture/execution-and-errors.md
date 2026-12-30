@@ -80,7 +80,7 @@ type FlowError = Error & {
 | `ValidationError` | No | Schema validation failure |
 | `NetworkError` | Yes | Network connectivity issues |
 | `TimeoutError` | Yes | Operation exceeded timeout |
-| `RateLimitError` | Yes | Provider rate limit hit |
+| `RateLimitError` | Yes | Provider rate limit hit. An account out of budget isn't one, though its status is 429 too: it stays a plain `execution_error`, not retryable |
 | `ModelError` | Yes | Model provider error |
 | `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it. Core's: the generator raises it at the model call (`firstModelCall` says whether a step or tool had run), so a flow can `.rescue` it by class; `historySummary`'s `answering` compacts and answers once more. The engine's classifier reports the same class for a raw provider error |
 | `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure, no connection, a connection lost mid-answer) |
