@@ -1,5 +1,5 @@
 /**
- * The `follow-ups` example plugin in the real Teammates host: what is packed, how notes become promises
+ * The `follow-ups` example plugin in the real Workstation host: what is packed, how notes become promises
  * and later notes close them, and what is refused. Its screens: `example-follow-ups-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it } from "vitest";

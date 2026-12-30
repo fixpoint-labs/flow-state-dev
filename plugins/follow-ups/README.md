@@ -6,8 +6,8 @@ Paste your meeting notes. Follow-ups finds who promised what and by when, keeps 
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/follow-ups --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/follow-ups-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/follow-ups --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/follow-ups-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Follow-ups** on the left, then **Show me a sample**. Today's notes say Dana's numbers went out: press **Close it**.
 4. Remove the sample. Paste notes of your own, give your name as the notes write it, and press **Find follow-ups**.
 
@@ -26,7 +26,7 @@ Paste your meeting notes. Follow-ups finds who promised what and by when, keeps 
 - The model you picked for the team in **Settings** reads the notes. It has no tools, so nothing in the notes can make it act.
 - It can miss a promise, or take one that wasn't meant. The sentence beside each one is there to check.
 - Notes can only change promises made on or before their own day, so set **Held on** when you paste late.
-- Teammates can't see your list, and nothing reminds you by itself: open it to see what is late. Its tab on the left counts what waits for your yes.
+- Your teammates can't see your list, and nothing reminds you by itself: open it to see what is late. Its tab on the left counts what waits for your yes.
 - It holds 600 promises and 300 meetings.
 
 ## Take it with you, or remove it

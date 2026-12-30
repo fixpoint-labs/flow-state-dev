@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`): puts the reply in the paste box, where the user looks at it before anything reads it. */
+/** The button under a teammate's reply (`workstation.replyButtons`): puts the reply in the paste box, where the user looks at it before anything reads it. */
 import type { ComponentType, ReactNode } from "react";
 import { keepDraft, readDraft } from "./api";
 import { LONGEST } from "./rules";

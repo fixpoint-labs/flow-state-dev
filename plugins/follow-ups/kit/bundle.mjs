@@ -696,14 +696,14 @@ var createFlow = () => defineFlow({
 })({ id: "follow-ups" });
 
 // ../../plugins/follow-ups/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "follow-ups",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "follow-ups": { title: "Follow-ups", icon: "list-checks", waiting: "follow-ups/waiting", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { "follow-ups": { title: "Follow-ups", icon: "list-checks", waiting: "follow-ups/waiting", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

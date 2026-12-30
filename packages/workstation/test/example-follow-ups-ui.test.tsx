@@ -23,7 +23,7 @@ const press = async (name: string | RegExp) => fireEvent.click(await button(name
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
 async function open(model = reader([]), windows = 1) {
   const [app, Page] = await Promise.all([openedFollowUps(model), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
-  // As Teammates draws it: which promise is open is held outside the page.
+  // As Workstation draws it: which promise is open is held outside the page.
   function Opened() {
     const [item, setItem] = useState<string>();
     return <Page item={item} openPage={(_page, next) => setItem(next)} />;
