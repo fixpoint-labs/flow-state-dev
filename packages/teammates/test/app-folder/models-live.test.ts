@@ -12,7 +12,7 @@ import { appContextView } from "../../flows/lab-context-ref.mts";
 import { teammates } from "../../kit.mts";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { teammatesApp } from "../../server/app.ts";
-import { SHIPPED_MODELS } from "../../server/model-list.ts";
+import { canReply, startingModels } from "../../server/model-list.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 beforeEach(() => {
@@ -46,7 +46,7 @@ it("gives a teammate a model saved a moment ago, and refuses one taken off the l
 
   expect((await give("openai/new")).error?.message).toContain("isn't a model this app runs workers on");
   expect((await save(["openai/new"])).status).toBe("completed");
-  const shipped = SHIPPED_MODELS.map(({ id }) => id);
+  const shipped = startingModels(undefined).filter(canReply);
   expect(await offered()).toEqual(["openai/team", ...shipped, "openai/new"]);
   expect((await give("openai/new")).status).toBe("completed");
   expect((await client.view(rosterView, {})).value!.find(({ id }) => id === "teammates.writer")!.settings.model).toBe("openai/new");
@@ -63,7 +63,7 @@ it("gives a teammate a model saved a moment ago, and refuses one taken off the l
   expect((await client.view(adminSettingsView, {} as never)).value as { changed: boolean }).toMatchObject({ changed: false });
   await run("app-admin-guarded", "saveSettings", { scope: "folder", value: { ...saved } });
 
-  // Saved through the settings flow, which asks for no start secret, it waits for a restart, which does.
+  // Saved through the settings flow, it waits for a restart, start secret or not.
   expect((await save(["openai/new"], [], "app-admin")).status).toBe("completed");
   expect(await offered()).toEqual(["openai/team", ...shipped.slice(1)]);
 }, 60_000);

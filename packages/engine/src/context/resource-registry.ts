@@ -22,6 +22,7 @@ import type {
   ResourceCollectionConfig,
   ResourceCollectionRef,
   DeclaredResourceIndex,
+  ResourceFile,
   ResourceFindPage,
   ResourceFoundPage,
   ResourceIndexValue,
@@ -46,7 +47,7 @@ import {
 import type { ResourceLoadRecord } from "@flow-state-dev/core/items";
 import { OWNER_RESOURCE_REFUSAL, ownerKeyAdmits, ownerWritesRefusalForKey } from "../resources/owner-private";
 import { cloneValue, resolveClientData, errorText } from "@flow-state-dev/core/helpers";
-import { isTraceObservabilityEnabled } from "@flow-state-dev/core/internal";
+import { isTraceObservabilityEnabled, RESOURCE_FILE_SEAM } from "@flow-state-dev/core/internal";
 import { createResourceEdgeApi } from "@flow-state-dev/core/graph";
 import type {
   ContentScopeType,
@@ -82,6 +83,7 @@ import {
 } from "@flow-state-dev/core/resource-template";
 import { loadResourceTemplate } from "../resource-template-loader";
 import { buildProjectedResourceRef } from "../resources/projected-ref";
+import { contentFileOf, contentTextOf } from "../resources/resource-content";
 
 function asJsonValue(value: unknown): JsonValue {
   if (
@@ -319,7 +321,7 @@ function applyPush(
  * untouched basis into a different object, and then:
  *
  *  - the driver no longer sees a deep-equal no-op, so it persists the rewritten
- *    row and bumps the version — and only afterwards does `runDeltaWrite` throw
+ *    row and bumps the version — and only afterwards does `stateVerbs` throw
  *    the refusal. The call reports "refused" while the stored value moved.
  *  - or the parse REJECTS the cached row and throws from inside the mutator,
  *    which `runResourceCAS` calls unguarded — terminal before any conflict is
@@ -644,7 +646,7 @@ export function resolveStringContentTemplates(
  * execution context.
  */
 export async function loadDeclaredScopeContent(
-  content: ContentStore,
+  content: Pick<ContentStore, "get" | "getByPrefix">,
   scopeType: StorageScopeType,
   scopeId: string,
   configs: Record<string, ResourceConfig | ResourceCollectionConfig>
@@ -918,6 +920,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     persistResourceContentKey: (key: string, content: string) => Promise<void>;
     /** Remove a single resource's content body: durable per-key delete plus in-place live-cache delete. */
     deleteResourceContentKey: (key: string) => Promise<void>;
+    // FIX-367.
+    /** Replace a single resource's content with a file, as {@link persistResourceContentKey} does with text. */
+    persistResourceFileKey: (key: string, file: ResourceFile) => Promise<void>;
+    /** The file a single resource's content is in the store now, or `undefined` when it isn't one. */
+    readResourceFileKey: (key: string) => Promise<ResourceFile | undefined>;
     // FIX-739.
     /**
      * Called after any resource mutation so the streaming layer can push change
@@ -997,7 +1004,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
 ): ResourceRegistry<TResources> {
   // An owner-writes row is readable by anyone the scope serves, so a reader
   // can hold a ref to another user's row and write through it. Every write
-  // this registry makes meets the store through these four callbacks, so the
+  // this registry makes meets the store through these callbacks, so the
   // owner rule is judged here, whichever handle, ref or eviction asked.
   const declaredConfigs = Object.values(unfencedOptions.configs ?? {});
   const refuseOwnerWrite = (key: string): void => {
@@ -1021,6 +1028,10 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     deleteResourceContentKey: async (key) => {
       refuseOwnerWrite(key);
       return unfencedOptions.deleteResourceContentKey(key);
+    },
+    persistResourceFileKey: async (key, file) => {
+      refuseOwnerWrite(key);
+      return unfencedOptions.persistResourceFileKey(key, file);
     },
   };
   // Null-prototype: keyed by author-supplied accessor names, and this is the
@@ -1147,6 +1158,40 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     );
   };
 
+  /**
+   * A stored-content ref's file verbs, one definition for a single resource and
+   * a collection instance. The bytes are never cached: `readFile` asks the
+   * store, so it answers with what the last run saved.
+   */
+  const fileVerbs = (
+    storageKey: string,
+    name: string,
+    config: Pick<ResourceConfig, "writable" | "contentTemplate" | "contentTemplateRef">
+  ) => ({
+    async writeFile(file: ResourceFile): Promise<void> {
+      if (config.writable === false) {
+        throw readOnlyRefusal(`Resource "${name}" content is read-only`);
+      }
+      if (config.contentTemplate !== undefined || config.contentTemplateRef !== undefined) {
+        throw new FlowError(`Resource "${name}" takes its content from a template, so it can't hold a file.`, {
+          code: "resource_content_templated",
+          retryable: false
+        });
+      }
+      await options.persistResourceFileKey(storageKey, file);
+      await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
+    },
+    async readFile(): Promise<ResourceFile> {
+      const file = await options.readResourceFileKey(storageKey);
+      if (file !== undefined) return file;
+      throw new FlowError(`Resource "${name}" holds no file. Read text with readContent().`, {
+        code: "resource_has_no_file",
+        retryable: false
+      });
+    },
+    [RESOURCE_FILE_SEAM]: () => contentFileOf(options.readResourceContent()[storageKey])
+  });
+
   // --- Namespace instance persistence helpers ---
   const persistNamespaceInstanceState = async (
     storageKey: string,
@@ -1180,13 +1225,60 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     storageKey: string
   ): Promise<boolean> => {
     const deleted = await options.deleteResourceKey(storageKey);
-    if (!deleted) return false;
+    // Its content too, whether or not this run loaded it, and with no row
+    // left: an earlier delete can have failed between the two.
+    await options.deleteResourceContentKey(storageKey);
+    return deleted;
+  };
 
-    // Also remove content if present
-    if (storageKey in options.readResourceContent()) {
-      await options.deleteResourceContentKey(storageKey);
-    }
-    return true;
+  /**
+   * The state-writing verbs of a handle, a single resource's or a collection
+   * item's. Each write waits its turn for the key, persists, and notifies only
+   * after its turn is over (see each handle's `notify`).
+   *
+   * The CAS driver hands `mutate` a clone of the state it is writing against,
+   * refreshed on every retry. So an in-place mutation neither changes
+   * `previousState`, the basis the write actually landed on, nor defeats the
+   * driver's no-op comparison. The delta verbs also throw the refusal
+   * {@link createDeltaMutator} holds back until that basis is confirmed.
+   */
+  const stateVerbs = (
+    storageKey: string,
+    readState: () => JsonObject,
+    persist: (
+      mutate: ResourceWriteMutator,
+      seed: JsonObject,
+      deferWriteError?: (error: FlowError) => void
+    ) => Promise<{ committed: boolean; previousState: JsonObject }>,
+    notify: (prev: JsonObject, post: JsonObject) => Promise<void>
+  ): Pick<ResourceRef<JsonObject>, "incState" | "pushState" | "patchState" | "setState" | "updateState"> => {
+    const write = async (
+      mutate: ResourceWriteMutator,
+      delta?: ReturnType<typeof createDeltaMutator>
+    ): Promise<void> => {
+      const { committed, previousState, post } = await serializeResourceWrite(storageKey, async () => ({
+        ...(await persist(mutate, readState(), delta?.deferWriteError)),
+        post: readState()
+      }));
+      const refused = delta?.refusal();
+      if (refused !== undefined) throw refused;
+      if (committed) await notify(previousState, post);
+    };
+    const writeDelta = (apply: (current: JsonObject) => DeltaOutcome): Promise<void> => {
+      const delta = createDeltaMutator(apply);
+      return write(delta.mutator, delta);
+    };
+    return {
+      incState: (increments) =>
+        writeDelta((current) =>
+          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
+        ),
+      pushState: (field, value) =>
+        writeDelta((current) => applyPush(current, storageKey, field, value as JsonValue)),
+      patchState: (updates) => write((current) => updateObjectState(current, updates)),
+      setState: (nextState) => write(() => nextState),
+      updateState: (updater) => write((current) => updater(current))
+    };
   };
 
   /**
@@ -1222,39 +1314,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       );
     };
 
-    /**
-     * The write wrapper for the delta verbs: same serialize → persist → notify
-     * shape as the three mutators below, plus the confirmed-basis refusal that
-     * {@link createDeltaMutator} defers to here.
-     *
-     * Deliberately not applied to `patchState` / `setState` / `updateState`:
-     * routing the new verbs through one helper is what keeps this factory from
-     * growing two more copies of the wrapper, and rewriting three working
-     * mutators is a change no behaviour here needs.
-     */
-    const runDeltaWrite = async (
-      apply: (current: JsonObject) => DeltaOutcome
-    ): Promise<void> => {
-      const { mutator, refusal, deferWriteError } = createDeltaMutator(apply);
-      let prev!: JsonObject;
-      let post!: JsonObject;
-      let committed = false;
-      await serializeResourceWrite(storageKey, async () => {
-        const seed = readState();
-        ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-          storageKey,
-          nsConfig,
-          mutator,
-          seed,
-          deferWriteError
-        ));
-        post = readState();
-      });
-      const refused = refusal();
-      if (refused !== undefined) throw refused;
-      if (committed) await notifyInstanceChange(prev, post);
-    };
-
     const ref: ResourceRef<JsonObject> = {
       path: storageKey,
       scope: options.scope,
@@ -1263,70 +1322,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       get state() {
         return readState();
       },
-      async incState(increments): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
-        );
-      },
-      async pushState(field, value): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyPush(current, storageKey, field, value as JsonValue)
-        );
-      },
-      async patchState(updates: Partial<JsonObject>): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            (current) => updateObjectState(current, updates),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
-      async setState(nextState: JsonObject): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            () => nextState,
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
-      async updateState(
-        updater: (state: JsonObject) => JsonObject | Promise<JsonObject>
-      ): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          // The driver hands the updater a clone of the state it is writing
-          // against — refreshed on every retry — so an in-place mutation can
-          // neither alias `prev` nor defeat the driver's no-op comparison, and
-          // `prev` comes back as the basis the write actually landed on.
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            (current) => updater(current),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
+      ...stateVerbs(
+        storageKey,
+        readState,
+        (mutate, seed, deferWriteError) =>
+          persistNamespaceInstanceState(storageKey, nsConfig, mutate, seed, deferWriteError),
+        notifyInstanceChange
+      ),
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, ref, key, compute);
       },
@@ -1339,8 +1341,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           if (!resolver) return null;
           return resolver(nsConfig.contentTemplateRef);
         }
-        const content = options.readResourceContent()[storageKey];
-        return typeof content === "string" ? content : null;
+        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
       },
       async readContent(): Promise<string | null> {
         if (isResourceTemplate(nsConfig.contentTemplate)) {
@@ -1358,8 +1359,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           const template = parseResourceTemplate(rawTemplate);
           return renderResourceTemplate(template, readState());
         }
-        const raw = options.readResourceContent()[storageKey];
-        return typeof raw === "string" ? raw : null;
+        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
       },
       async writeContent(content: string): Promise<void> {
         if (nsConfig.writable === false) {
@@ -1372,7 +1372,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         // marker, which the reactive dispatcher maps to `reactTo.contentUpdated`
         // (FIX-843). Persist runs first, so the reaction reads the fresh body.
         await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
-      }
+      },
+      ...fileVerbs(storageKey, storageKey, nsConfig)
     };
 
     // Attach the typed-edge API when the collection declared an `edges` slot,
@@ -1793,7 +1794,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
                 options.readResources(),
                 evictionNeeded,
                 lruAccess,
-                options.deleteResourceKey,
+                deleteNamespaceInstance,
                 hookCtx,
                 options.onResourceChanged
               );
@@ -2190,34 +2191,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       );
     };
 
-    /**
-     * The write wrapper for the delta verbs — the single-resource twin of the
-     * collection-instance `runDeltaWrite`. Same reason for not applying it to
-     * the three existing mutators.
-     */
-    const runDeltaWrite = async (
-      apply: (current: JsonObject) => DeltaOutcome
-    ): Promise<void> => {
-      const { mutator, refusal, deferWriteError } = createDeltaMutator(apply);
-      let prev!: JsonObject;
-      let post!: JsonObject;
-      let committed = false;
-      await serializeResourceWrite(storageKey, async () => {
-        const seed = readState();
-        ({ committed, previousState: prev } = await persistResourceState(
-          storageKey,
-          config,
-          mutator,
-          seed,
-          deferWriteError
-        ));
-        post = readState();
-      });
-      const refused = refusal();
-      if (refused !== undefined) throw refused;
-      if (committed) await notifySingleChange(prev, post);
-    };
-
     handles[resourceName] = {
       path: storageKey,
       scope: options.scope,
@@ -2226,72 +2199,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       get state() {
         return readState();
       },
-      async incState(increments): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
-        );
-      },
-      async pushState(field, value): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyPush(current, storageKey, field, value as JsonValue)
-        );
-      },
-      async patchState(updates: Partial<JsonObject>): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            (current) => updateObjectState(current, updates),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
-      async setState(nextState: JsonObject): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            () => nextState,
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
-      async updateState(
-        updater: (
-          state: JsonObject
-        ) => JsonObject | Promise<JsonObject>
-      ): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          // The driver hands the updater a clone of the state it is writing
-          // against — refreshed on every retry — so an in-place mutation can
-          // neither alias `prev` nor defeat the driver's no-op comparison, and
-          // `prev` comes back as the basis the write actually landed on.
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            (current) => updater(current),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
+      ...stateVerbs(
+        storageKey,
+        readState,
+        (mutate, seed, deferWriteError) =>
+          persistResourceState(storageKey, config, mutate, seed, deferWriteError),
+        notifySingleChange
+      ),
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, handles[resourceName] as ResourceRef<JsonObject>, key, compute);
       },
@@ -2304,8 +2218,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           if (!resolver) return null;
           return resolver(config.contentTemplateRef);
         }
-        const content = options.readResourceContent()[storageKey];
-        return typeof content === "string" ? content : null;
+        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
       },
       async readContent(): Promise<string | null> {
         if (isResourceTemplate(config.contentTemplate)) {
@@ -2323,8 +2236,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           const template = parseResourceTemplate(rawTemplate);
           return renderResourceTemplate(template, readState());
         }
-        const raw = options.readResourceContent()[storageKey];
-        if (typeof raw !== "string") {
+        const raw = contentTextOf(options.readResourceContent()[storageKey]);
+        if (raw === undefined) {
           return null;
         }
 
@@ -2346,7 +2259,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         // (FIX-843). Persist runs first, so the reaction reads the fresh body.
         // Mirrors the collection-instance content path (FIX-756 parity).
         await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
-      }
+      },
+      ...fileVerbs(storageKey, resourceName, config)
     };
 
     // Attach the typed-edge API when the resource declared an `edges` slot.
@@ -2397,7 +2311,7 @@ async function evictInstance(
   resources: Record<string, JsonObject>,
   policy: "lru" | "oldest",
   lruAccess: Map<string, number>,
-  deleteResourceKey: (key: string) => Promise<boolean>,
+  deleteInstance: (key: string) => Promise<boolean>,
   hookCtx: (storageKey: string) => CollectionHookContext,
   // FIX-751: fired after the per-key delete with `evicted: true` so a reactive
   // `deleted` binding can distinguish a capacity eviction from an explicit
@@ -2432,12 +2346,12 @@ async function evictInstance(
   // payload can carry it as `prevState`.
   const evictedPrevState = cloneValue(resources[evictKey] as JsonObject) as JsonObject;
 
-  // Per-key delete: removes evictKey from the durable store and the live cache
-  // in place, leaving sibling instances untouched. The eviction target is
+  // Per-key delete: removes evictKey and its content from the durable store and
+  // the live cache in place, leaving sibling instances untouched. The eviction target is
   // chosen from this context's cache, so the delete is version-conditional and
   // terminal on conflict — an eviction decided from a stale snapshot must not
   // tombstone the generation that replaced it.
-  const deleted = await deleteResourceKey(evictKey);
+  const deleted = await deleteInstance(evictKey);
   if (!deleted) return;
   lruAccess.delete(evictKey);
 

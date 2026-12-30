@@ -84,7 +84,7 @@ describe("the delegates view", () => {
   it("refuses another user's conversation, as the delegate actions do", async () => {
     const host = bootHost();
     const id = await host.conversation("alice", "desk");
-    await expect(fsdOf(host, "bob").view(delegatesViewRef("coordinator"), {}, { sessionId: id })).rejects.toThrow(/403|another user|not found|404/i);
+    await expect(fsdOf(host, "bob").view(delegatesViewRef("coordinator"), {}, { sessionId: id })).rejects.toMatchObject({ status: 404 });
     // The action refuses Bob's read the same way, at the session's binding.
     await expect(host.act("bob", id, "listDelegates", {})).rejects.toThrow(/belongs to another user/);
     // And Alice's own read still answers: the refusal is Bob's, not the view's.

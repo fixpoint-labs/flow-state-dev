@@ -6,6 +6,7 @@
  * depending on a seventh fails loudly instead of quietly exercising a stub.
  */
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
+import { RESOURCE_FILE_SEAM } from "@flow-state-dev/core/internal";
 import type { ProjectedEntryState } from "../src/types";
 
 export interface FakeCollection extends ResourceCollectionRef<ProjectedEntryState> {
@@ -13,6 +14,8 @@ export interface FakeCollection extends ResourceCollectionRef<ProjectedEntryStat
   contents(): Record<string, string>;
   /** Write as somebody who is not the projection — a concurrent run, an action block. */
   setExternal(key: string, content: string): void;
+  /** Save a file as somebody who is not the projection: an entry whose content is no text. */
+  setFile(key: string, mediaType: string): void;
   /** Remove as somebody who is not the projection. */
   removeExternal(key: string): void;
   /**
@@ -42,6 +45,7 @@ export function createFakeCollection(
   seed: Record<string, string> = {},
 ): FakeCollection {
   const content = new Map<string, string>(Object.entries(seed));
+  const files = new Map<string, string>();
   const state = new Map<string, ProjectedEntryState>(
     Object.keys(seed).map((key) => [
       key,
@@ -62,12 +66,14 @@ export function createFakeCollection(
     get state() {
       return state.get(key)!;
     },
+    [RESOURCE_FILE_SEAM]: () => (files.has(key) ? { mediaType: files.get(key)!, size: 1 } : undefined),
     async readContent() {
       reads.push(key);
       return content.get(key) ?? null;
     },
     async writeContent(next: string) {
       if (writeFailure !== undefined) throw new Error(writeFailure);
+      files.delete(key);
       content.set(key, next);
     },
     async patchState(patch: Partial<ProjectedEntryState>) {
@@ -105,6 +111,7 @@ export function createFakeCollection(
     async delete(key: string | Record<string, string>) {
       const k = String(key);
       content.delete(k);
+      files.delete(k);
       state.delete(k);
     },
     contents: () => Object.fromEntries(content),
@@ -117,6 +124,11 @@ export function createFakeCollection(
         hash: "external",
         updatedAt: new Date().toISOString(),
       });
+    },
+    setFile: (key: string, mediaType: string) => {
+      content.delete(key);
+      files.set(key, mediaType);
+      state.set(key, { path: key, hash: "external", updatedAt: new Date().toISOString() });
     },
     removeExternal: (key: string) => {
       content.delete(key);

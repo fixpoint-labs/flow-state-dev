@@ -5,7 +5,8 @@
  * under the one job it does: *Direct API* (model calls, its rows the order accounts are tried in),
  * *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
  * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
- * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
+ * variable. A key is shown as set or not, where from, by its last four characters and with the tokens
+ * you used of it, never its whole value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
  * the kit's sign-in it also offers Sign out. Its Plugins section is the app kit's `PluginManager`, over
@@ -14,20 +15,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
 import { APP_ADMIN_KEYS_PATH, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
+import { tokenCount } from "@flow-state-dev/ui/components/spend.tsx";
+import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
-import { BACKUP_MODEL_ID, DEFAULT_MODEL, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
+import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
+import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
-import { BackupModels, EnabledModels, ModelSelect } from "./ModelFields";
+import { BackupModels, EnabledModels, ModelSelect, ROUTE_LABELS } from "./ModelFields";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -42,17 +45,21 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 const NO_MODELS = "\n";
 const modelsText = (value: unknown) => (Array.isArray(value) ? value.join("\n") || NO_MODELS : "");
 const modelsOf = (input: string) => input.split("\n").filter((id) => id !== "");
+/** `routeFirst` as text, one `model account` per line. */
+const routesText = (value: unknown) => (isRecord(value) ? Object.entries(value).map((entry) => entry.join(" ")).join("\n") : "");
+const routesOf = (input: string) => (input === "" ? "" : (Object.fromEntries(input.split("\n").map((line) => line.split(" "))) as Record<string, string>));
 const writeModels = (input: string) => (input === "" ? "" : modelsOf(input));
 
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
-  // Read, never written here: the list the next two change.
+  // Read, never written here: the list the next three change.
   models: { label: "Models", hint: "", read: (v: Saved) => modelsText(v.models), write: writeModels },
-  // Both drawn as one list (`EnabledModels`), under the first one's label.
-  modelsOff: { label: "Enabled models", hint: "Every model choice offers these: on this screen, and when you hire or edit a teammate.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
+  // All three drawn as one list (`EnabledModels`), under the first one's label.
+  modelsOff: { label: "Enabled models", hint: "The only models that run. One that is off is offered nowhere, and refused if a plugin or a teammate saved with it asks for it. Each is asked of the accounts in the Direct API order, unless you choose who to try first.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
   modelsAdded: { label: "Added models", hint: "", read: (v: Saved) => modelsText(v.modelsAdded), write: writeModels },
+  routeFirst: { label: "Try first", hint: "", read: (v: Saved) => routesText(v.routeFirst), write: routesOf },
   // Drawn as the Direct API section's rows (`RouteOrder`).
   routeOrder: { label: "Order", hint: "", read: (v: Saved) => listText(v.routeOrder), write: lines },
   backupModels: { label: "Backup models", hint: "They answer, in this order, when no account above can serve the model asked for.", read: (v: Saved) => modelsText(v.backupModels), write: writeModels },
@@ -79,7 +86,7 @@ interface Group {
   readonly description: ReactNode;
   readonly fields: readonly FieldName[];
 }
-const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded"] };
+const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded", "routeFirst"] };
 const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"] } as const;
 const GROUPS: readonly Group[] = [
   {
@@ -103,7 +110,7 @@ export function SettingsScreen() {
     if (pluginsWanted !== undefined) clearPluginsRequest();
   }, [pluginsWanted]);
   // `plugins=open` brings the section into view once, when it first draws; later renders and the
-  // view's polls leave the person's scrolling alone.
+  // view's polls leave the user's scrolling alone.
   const scrolledToPlugins = useRef(false);
   const pluginsSection = useCallback(
     (section: HTMLElement | null) => {
@@ -123,12 +130,14 @@ export function SettingsScreen() {
         <p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>
       ) : (
         <>
-          <SettingsGroup {...group(TEAM)} />
           <Accounts coding={context.coding.on} onSaved={settings.refresh}>
             {(accounts) => (
-              <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
-                {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
-              </SettingsGroup>
+              <>
+                <SettingsGroup {...group(TEAM)} keysSet={accounts.keysSet} />
+                <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
+                  {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
+                </SettingsGroup>
+              </>
             )}
           </Accounts>
           {GROUPS.map((each) => (
@@ -152,7 +161,7 @@ interface OrderDraft {
 }
 
 /** One group of settings, saved together. `children` draws the group's `routeOrder` over its form, since each key's row is a form of its own. */
-function SettingsGroup({ group, saved: folder, inherited, context, onSaved, children }: { group: Group; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
+function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keysSet, children }: { group: Group; /** The names of the keys that are set, once read: the Team group's models say which they lack. */ keysSet?: ReadonlySet<string>; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
   const saveSettings = useSaveSettings();
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
@@ -182,14 +191,17 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
   const added = modelsOf(standing("modelsAdded"));
   const models = standing("models");
   const starting = startingModels(models === "" ? undefined : modelsOf(models));
-  const enabled = enabledModels({ model: teamModel, models: starting, off, added });
+  const inheritedFirst = isRecord(inherited.routeFirst) ? (inherited.routeFirst as Record<string, string>) : {};
+  // The user settings' choices stay under the folder's, as the server merges them.
+  const first = { ...inheritedFirst, ...(routesOf(draft.routeFirst ?? "") || {}) };
+  const enabled = enabledModels({ model: teamModel, models: starting, off, added }).filter(canReply);
   /** A list of models as the draft holds it: emptied, it is saved empty only where the user settings' would come back. */
   const listDraft = (name: "modelsOff" | "modelsAdded" | "backupModels", ids: readonly string[]) => ids.join("\n") || (modelsOf(FIELDS[name].read(inherited)).length > 0 ? NO_MODELS : "");
 
   /** A team's model on neither list is enabled only by being it, so picking another keeps the one it replaces in the list. */
   const pickTeamModel = (model: string) => {
     const listed = namesModel([...starting, ...added], teamModel);
-    setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, teamModel]) }) }));
+    setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, modelKey(teamModel)]) }) }));
   };
 
   const submit = async (event: FormEvent) => {
@@ -216,6 +228,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
 
   // The order a folder that saved none runs on: the user settings', else Teammates' own.
   const unsavedOrder = Array.isArray(inherited.routeOrder) ? (inherited.routeOrder as string[]) : [...ROUTES];
+  const savedOrder = Array.isArray(folder.routeOrder) ? (folder.routeOrder as string[]) : unsavedOrder;
   const order: OrderDraft = {
     order: draft.routeOrder ? draft.routeOrder.split("\n") : unsavedOrder,
     ...(busy ? {} : { onOrder: (next) => setDraft((before) => ({ ...before, routeOrder: saved.routeOrder === "" && next.join() === unsavedOrder.join() ? "" : next.join("\n") })) }),
@@ -224,7 +237,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
     <ScreenSection title={group.title} description={group.description}>
       {children?.(order)}
       <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
-        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded").map((name) => {
+        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded" && name !== "routeFirst").map((name) => {
           const spec = FIELDS[name];
           const pin = pinned.get(name);
           const variable = pin?.variable;
@@ -239,9 +252,9 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
               <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-2">{spec.label}</span>
                 {name === "modelsOff" ? (
-                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }) }))} />
+                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
                 ) : (
-                  <BackupModels {...models} enabled={enabled.filter((id) => BACKUP_MODEL_ID.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
+                  <BackupModels {...models} enabled={enabled.filter((id) => MODEL_NAME.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
                 )}
                 <span className="text-xs text-text-3">{hint}</span>
               </div>
@@ -315,20 +328,60 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 /** Each coding agent's own key, by the agent it belongs to. */
 const HARNESS_OF_KEY: Readonly<Record<string, string>> = { CLAUDE_CODE_API_KEY: "claude-code", CODEX_API_KEY: "codex", CURSOR_API_KEY: "cursor" };
 
+/** Who a model call made with each key is asked of, as a usage record names them. */
+const PROVIDER_OF_KEY: Readonly<Record<string, string>> = { OPENAI_API_KEY: "openai", ANTHROPIC_API_KEY: "anthropic", GOOGLE_GENERATIVE_AI_API_KEY: "google", AI_GATEWAY_API_KEY: "vercel", OPENROUTER_API_KEY: "openrouter" };
+
+/** How far back the tokens beside each key go, in UTC days ending today. */
+const USAGE_DAYS = 30;
+
+/** What each account was used for, as the usage view answers it. */
+type AccountUsage = NonNullable<ReturnType<typeof useView<typeof workerUsageView>>["value"]>["accounts"][number];
+
+const tokensOf = (used: readonly AccountUsage[]) => used.reduce((sum, { tokens }) => sum + tokens.input + tokens.output, 0);
+/** `used` in words. Runs that reported no tokens are said, so an unknown count never reads as none. */
+const usedText = (used: readonly AccountUsage[]) => {
+  const tokens = tokensOf(used);
+  const unreported = used.some((each) => each.unreported > 0);
+  return tokens === 0 && unreported ? "tokens not reported" : `${tokenCount(tokens)} tokens${unreported ? ", some runs not reported" : ""}`;
+};
+
+/**
+ * What one key's row says was used: `now`, by the key set today (or a coding agent's sign-in when none
+ * is), and `earlier`, one line per other key or sign-in that was used in the period.
+ */
+function usageOf(entry: ListedKey, accounts: readonly AccountUsage[]): { now: string; earlier: string[] } {
+  const harness = HARNESS_OF_KEY[entry.name];
+  const provider = PROVIDER_OF_KEY[entry.name];
+  const mine = accounts.filter((each) => (harness === undefined ? each.harness === null && provider !== undefined && each.provider === provider : each.harness === harness));
+  /** A coding agent's runs with no key named: on its sign-in, unless it said they were billed to a key. */
+  const signedIn = (each: AccountUsage) => harness !== undefined && each.key === null && each.billing !== "api-key";
+  const current = (each: AccountUsage) => each.key === entry.ending && (entry.from === null ? signedIn(each) : !signedIn(each));
+  const now = mine.filter(current);
+  const named = entry.ending === null ? "" : `…${entry.ending}`;
+  const paidBy = (each: AccountUsage) => (each.key !== null ? `…${each.key}, another key` : signedIn(each) ? "Its sign-in" : "Key not known");
+  const others = mine.filter((each) => !current(each));
+  const earlier = [...new Set(others.map(paidBy))].map((by) => `${by} · ${usedText(others.filter((each) => paidBy(each) === by))}`);
+  const counted = now.length > 0 ? usedText(now) : entry.from !== null ? "0 tokens" : "";
+  return { now: [named, counted].filter(Boolean).join(" · "), earlier };
+}
+
 /** Draws the key rows of one account in the order, or says why it has none. */
 type KeyEntries = (route: string) => ReactNode;
 
 /**
- * The install's keys, each under the one job it does: `children` draws the Direct API section, which
- * holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
+ * The install's keys, each under the one job it does: `children` draws the Team section, whose
+ * models say which key they lack, and the Direct API section, which holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
  */
-function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries }) => ReactNode }) {
+function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined }) => ReactNode }) {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   // Coding off serves no such view.
   const agents = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: coding }).value;
   const answer = read.value as KeysAnswer | undefined;
   const file = answer?.keyFile;
+  // Undefined until read, so a key shows no count rather than none used.
+  const used = useView(workerUsageView, { days: USAGE_DAYS }, { client, pollIntervalMs }).value?.accounts;
+  const unknown = used?.filter((each) => each.harness === null && each.provider === null && tokensOf([each]) > 0) ?? [];
   const changed = () => {
     read.refresh();
     onSaved();
@@ -339,7 +392,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     ) : (
       <ul className="flex flex-col divide-y divide-border">
         {answer.keys.filter((key) => wanted(key.name)).map((key) => (
-          <KeyRow key={key.name} entry={key} {...more?.(key)} onSaved={changed} />
+          <KeyRow key={key.name} entry={key} {...more?.(key)} {...(used === undefined || routeOfKey(key.name) === undefined && !(key.name in HARNESS_OF_KEY) ? {} : { usage: usageOf(key, used) })} onSaved={changed} />
         ))}
       </ul>
     );
@@ -357,12 +410,13 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
       {children({
         description: (
           <>
-            The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Teammates never shows a key once it is saved.
+            The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Teammates shows only the last four characters of a saved key. Beside each is what you used of it in the last {USAGE_DAYS} days.{unknown.length === 0 ? null : ` Another ${usedText(unknown)} can't be placed on a key: they were used before Teammates kept count by key, or in a run that was cut off.`}
           </>
         ),
         keyEntries: (route) => entries((name) => routeOfKey(name) === route),
+        keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
       })}
-      <ScreenSection title="Harnesses" description="The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API.">
+      <ScreenSection title="Harnesses" description={`The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API. Beside each is what you used of it in the last ${USAGE_DAYS} days.`}>
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
       </ScreenSection>
       <ScreenSection title="Other services" description="Keys that no model call uses.">
@@ -371,9 +425,6 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     </>
   );
 }
-
-/** What the screen calls each account in the order. */
-const ROUTE_LABELS: Readonly<Record<string, string>> = { direct: "Your own keys", openrouter: "OpenRouter", vercel: "Vercel AI Gateway" };
 
 /**
  * The accounts model calls go to, in the order they are tried, each with its keys. Drag one by its
@@ -464,8 +515,8 @@ const KEY_STATUS: Readonly<Record<NonNullable<ListedKey["from"]> | "none", { tex
   none: { text: "Not set", editable: true },
 };
 
-/** One key: whether it is set, and its Add, Replace and Remove. `signIn` says what is used while no key is set; `note`, what to do about it. */
-function KeyRow({ entry, signIn, note, onSaved }: { entry: ListedKey; signIn?: string; note?: string; onSaved: () => void }) {
+/** One key: whether it is set, what it was used for, and its Add, Replace and Remove. `signIn` says what is used while no key is set; `note`, what to do about it. */
+function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedKey; signIn?: string; note?: string; usage?: ReturnType<typeof usageOf>; onSaved: () => void }) {
   const { connection } = useAppClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -493,6 +544,16 @@ function KeyRow({ entry, signIn, note, onSaved }: { entry: ListedKey; signIn?: s
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{label}</p>
           <p className="font-mono text-xs text-text-3">{entry.name}</p>
+          {usage === undefined || usage.now === "" ? null : (
+            <span data-key-usage="now" className="block text-xs text-text-2">
+              {usage.now}
+            </span>
+          )}
+          {usage?.earlier.map((line) => (
+            <span key={line} data-key-usage="other" className="block text-xs text-text-3">
+              {line}
+            </span>
+          ))}
         </div>
         <span data-key-status={entry.from ?? "none"} className={cn("rounded-full px-2 py-0.5 text-xs", entry.from === null ? "bg-accent text-text-2" : "bg-success-soft text-success-text")}>
           {(entry.from === null ? signIn : undefined) ?? status.text}

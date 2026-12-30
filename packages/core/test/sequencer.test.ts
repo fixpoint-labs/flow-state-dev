@@ -1151,6 +1151,25 @@ describe("sequencer builder", () => {
       expect(maxConcurrent).toBeLessThanOrEqual(2);
     });
 
+    it("starts no further block once one has won", async () => {
+      let late = 0;
+      const lateBlock = handler({
+        name: "late",
+        inputSchema: z.number(),
+        outputSchema: z.number(),
+        execute: (v) => {
+          late += 1;
+          return v;
+        },
+      });
+
+      const seq = sequencer({ name: "race-queue", inputSchema: z.number() })
+        .race([addHandler("first", 1), lateBlock], { maxConcurrency: 1 });
+
+      await expect(runForTest(seq, 1, createMockContext())).resolves.toBe(2);
+      expect(late).toBe(0);
+    });
+
     it("collects resources from all race blocks", () => {
       const resource = defineResource({
         ref: "myResource",

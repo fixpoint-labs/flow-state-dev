@@ -49,6 +49,7 @@ import { generateId } from "../utils/generate-id";
 import { sessionBlobOwner } from "../blobs/attachments";
 import { findResourceConfig, isCollectionConfig } from "../resources/internal";
 import { ownerKeyAdmits } from "../resources/owner-private";
+import { resourceContentWriter } from "../resources/resource-content";
 import {
   resolveResourceIsolation,
   resolveResourceScopeId,
@@ -168,7 +169,7 @@ export type BirthFlow = Pick<FlowInstance, "kind" | "id" | "session" | "resource
 };
 
 /** The stores a session's birth touches. */
-export type SessionBirthStores = Pick<StoreRegistry, "session" | "resourceState" | "blobs">;
+export type SessionBirthStores = Pick<StoreRegistry, "session" | "resourceState" | "content" | "blobs">;
 
 /**
  * Thrown when a create is refused: the flow's create check said no, the
@@ -421,7 +422,14 @@ export async function birthSession(
     incarnationToken: generateId("inc")
   };
   const created = await stores.session.set(storageKey, record, "absent");
-  if (created.ok) return { born: true, record };
+  if (created.ok) {
+    // FIX-367. A file a run of the dead session saved after its delete. No read
+    // answers with one (its reference carries the dead session's token), so
+    // this only frees the space: after the create, which proves whose the
+    // others are, and never a reason to refuse a session that exists.
+    await resourceContentWriter(stores).dropEarlierSessionFiles(storageKey, record.incarnationToken!).catch(() => undefined);
+    return { born: true, record };
+  }
   return { born: false, raced: true, record: created.conflict.currentValue };
 }
 

@@ -99,6 +99,11 @@ export {
 } from "../types/user-attachment-seam";
 export type { NewUserFile, UserAttachmentSeam } from "../types/user-attachment-seam";
 
+// FIX-367.
+/** The resource file seam: what file a resource's content is, without its bytes. */
+export { RESOURCE_FILE_SEAM, resourceFileInfo } from "../types/resource-file-seam";
+export type { ResourceFileInfo } from "../types/resource-file-seam";
+
 /** The dispatch seam: the runtime's dispatch operation, under a symbol slot. */
 export { DISPATCH_SEAM, NoDispatchSeamError, dispatchThroughSeam } from "../types/dispatch";
 export type { DispatchSeam } from "../types/dispatch";
@@ -113,10 +118,12 @@ export {
   onRequestEnded,
   readRequestSpend,
   readRequestTotalSpend,
+  requestSpendByAccount,
   requestSpendSources,
 } from "../types/request-end";
 export type {
   BackgroundFailure,
+  RequestAccountSpend,
   RequestEndHook,
   RequestEndHookOptions,
   RequestEndSeam,
@@ -125,9 +132,14 @@ export type {
   RequestEnding,
   RequestSpend,
   RequestSpendSeam,
+  RequestSpendAccountSource,
   RequestSpendSource,
   SessionRequestEndHook,
 } from "../types/request-end";
+
+// FIX-3430.
+/** The last four characters of a key, the only part of one ever kept. */
+export { keyEnding } from "../models/model-account";
 
 // FIX-2129.
 /** How the running request resumed: read where a resumed request is admitted. */
@@ -177,6 +189,7 @@ export { walkBlockGraph } from "../helpers/block-graph";
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
 export { cacheTokensOf } from "../helpers/cache-tokens";
+export { runRecordingModelResult } from "../blocks/internal/record-model-result";
 /** The in-memory tool-result cache store a task board binds for its run. */
 export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
