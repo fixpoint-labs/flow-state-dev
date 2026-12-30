@@ -374,7 +374,7 @@ textarea.gd-field-text {
   font-weight: 600;
 }
 /* Their fields say the same. */
-:is([data-part="next"], [data-part="notes"]) > h3 {
+.gd-page :is([data-part="next"], [data-part="notes"]) > h3 {
   display: none;
 }
 
@@ -949,7 +949,7 @@ button.gd-chip {
   .gd-tabs :is([data-for="next"], [data-for="notes"]) {
     display: none;
   }
-  :is([data-part="document"], [data-part="numbers"]) > h3 {
+  .gd-page :is([data-part="document"], [data-part="numbers"]) > h3 {
     display: none;
   }
   .gd-bench[data-tab="document"] > [data-part="document"],

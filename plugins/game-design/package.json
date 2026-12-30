@@ -1,6 +1,6 @@
 {
   "name": "game-design",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Turn an idea into a small playable prototype, tune its numbers while it runs, and compare versions side by side",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
