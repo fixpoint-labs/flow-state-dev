@@ -418,6 +418,9 @@ interface ServiceMessage {
   // FIX-3008.
   /** A close heard on a subscription that names what it closes: the mark the message carries. */
   readonly closes?: WorkerMessageResourceState["closes"];
+  // FIX-3452.
+  /** What the check found in the text it delivers. */
+  readonly outsideText?: WorkerMessageResourceState["outsideText"];
   // FIX-2630 D2.
   /** A published event's publishing turn: the message lands in its chain, one hop past it, instead of the delivering run's. */
   readonly after?: HopAt;
@@ -452,7 +455,8 @@ export async function sendServiceMessage(
       destination: { sessionId: message.to.sessionId, flow: message.to.flow, ...(message.to.state === undefined ? {} : { state: message.to.state }) },
       addressed: { addressedBy: "session" as const },
       ...(message.forward === undefined ? {} : { forward: message.forward }),
-      ...(message.closes === undefined ? {} : { closes: message.closes })
+      ...(message.closes === undefined ? {} : { closes: message.closes }),
+      ...(message.outsideText === undefined ? {} : { outsideText: message.outsideText })
     }
   );
 }
@@ -516,6 +520,8 @@ interface Resolved {
   readonly forward?: WorkerMessageResourceState["forward"];
   /** What a subscription's close ends: the mark the message carries. */
   readonly closes?: WorkerMessageResourceState["closes"];
+  /** What the check found in a service's text: the mark the message carries. */
+  readonly outsideText?: WorkerMessageResourceState["outsideText"];
   /** The message board it goes on, checked: the sender is on it. */
   readonly messageBoardId?: string;
 }
@@ -547,6 +553,7 @@ async function sendTo(
     ...resolved.addressed,
     ...(resolved.forward === undefined ? {} : { forward: resolved.forward }),
     ...(resolved.closes === undefined ? {} : { closes: resolved.closes }),
+    ...(resolved.outsideText === undefined ? {} : { outsideText: resolved.outsideText }),
     text: input.text,
     ...(resolved.messageBoardId === undefined ? {} : { messageBoardId: resolved.messageBoardId }),
     exchange: resolved.exchange ?? id,
