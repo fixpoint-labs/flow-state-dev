@@ -27,8 +27,8 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 
 - An app runs in a closed box: it can't see Workstation or your other artifacts, and nothing loads from the web. A link you press in one shows where it leads, and opens in your browser when you say so. What it stores is forgotten when it restarts, and pop-up messages and downloads don’t work in it. An app stuck in an endless loop can still freeze the window; reload, and it stays paused until you say so.
 - One gap is left in the box. A browser may look up the name of a site before the box refuses to go there, so hostile code could pass on a few letters that way.
-- It holds 300 artifacts, the newest 30 versions of each, and 200,000 characters a version. Maker works on up to 60,000 characters.
-- It holds 30 templates, each from an artifact of up to 60,000 characters. A template keeps its own copy, so deleting the artifact doesn’t harm it. When Chief of Staff picks a template whose model you turned off in Settings but still have a key for, it is made on that model.
+- It holds 300 artifacts, the newest 30 versions of each, and 200,000 characters a version. Maker can read and change any of it: in a long one it goes to the part that matters and writes only what changes.
+- It holds 30 templates. A template keeps its own copy, so deleting the artifact doesn’t harm it. When Chief of Staff picks a template whose model you turned off in Settings but still have a key for, it is made on that model.
 - A diagram in a document written as Mermaid is kept as its source. Ask Maker to draw it instead.
 - A game made in the Game Design plugin can be kept too: export it as a web page there and add the file here.
 - Artifacts belong to one user, on the machine Workstation runs on.

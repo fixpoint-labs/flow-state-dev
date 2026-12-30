@@ -54,8 +54,8 @@ export interface Listed {
   readonly replies: readonly string[];
 }
 
-/** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. `maker` is the longest content Maker may read or write. */
-export const LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 200_000, maker: 60_000 } as const;
+/** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. */
+export const LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 200_000 } as const;
 
 /** Why a change was refused, in words for the user or a teammate. `gone`: what it was about was deleted. */
 export class Refused extends Error {

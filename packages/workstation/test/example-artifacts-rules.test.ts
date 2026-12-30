@@ -1,7 +1,8 @@
 /** The `artifacts` plugin's pure rules: what in a reply is worth keeping, how a document is read, what a comparison says, and the box an app runs in. */
 import { describe, expect, it } from "vitest";
 import { compare, shared, summary } from "../../../plugins/artifacts/ui/compare";
-import { boxed, SANDBOX } from "../../../plugins/artifacts/ui/frame";
+import { partFrom, PARTS, spotAtLine, spotsOf, withChanges } from "../../../plugins/artifacts/kit/parts";
+import { boxed, heard, SANDBOX } from "../../../plugins/artifacts/ui/frame";
 import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
 import { gist, inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
@@ -158,7 +159,47 @@ describe("comparing", () => {
   });
 });
 
+describe("working on a long artifact in parts", () => {
+  it("reads all of it, once, in parts that end with a line", () => {
+    const text = Array.from({ length: 9_000 }, (_, at) => `line ${at} 😀`).join("\n");
+    let from = 0;
+    let all = "";
+    for (let next: number | undefined = 1; next !== undefined; ) {
+      const one = partFrom(text, from);
+      expect(one.part.length).toBeLessThanOrEqual(PARTS.read);
+      if (one.next !== undefined) expect(one.part.endsWith("\n")).toBe(true);
+      all += one.part;
+      next = one.next;
+      from = next ?? 0;
+    }
+    expect(all).toBe(text);
+    // One endless line is cut too, but never through an emoji.
+    const { part, next } = partFrom(`a${"😀".repeat(PARTS.read)}`, 1);
+    expect([part.length, next]).toEqual([PARTS.read - 1, PARTS.read]);
+    expect(() => partFrom("abc", 4)).toThrow("nothing starts at 4");
+  });
+  it("finds words and lines, and says how many there are when not all are shown", () => {
+    expect(spotsOf("a\nbc\nbc", "bc")).toEqual({ of: 2, spots: [{ from: 3, line: 2, around: "a\nbc\nbc" }, { from: 6, line: 3, around: "a\nbc\nbc" }] });
+    const many = spotsOf("x\n".repeat(50), "x");
+    expect([many.of, many.spots.length]).toEqual([50, PARTS.places]);
+    expect(spotAtLine("a\nbc\nd", 2)).toMatchObject({ from: 3, line: 2 });
+    expect(() => spotAtLine("a\nb", 3)).toThrow("2 lines");
+  });
+  it("replaces only what stands in one place, whatever is written there", () => {
+    expect(withChanges("a b c", [{ find: "b", replace: "$& $1" }, { find: "c", replace: "" }])).toBe("a $& $1 ");
+    expect(withChanges("a\nb", [{ find: "a\r\nb", replace: "c\r\nd" }])).toBe("c\nd");
+    expect(() => withChanges("aaa", [{ find: "aa", replace: "b" }])).toThrow("more than once");
+    for (const wrong of [[], [{ find: "", replace: "b" }], [{ find: "z", replace: "b" }]]) expect(() => withChanges("a", wrong)).toThrow();
+  });
+});
+
 describe("the box an app runs in", () => {
+  it("says on which line of the app its error is, without the lines the box adds", () => {
+    const inner = {};
+    const from = (line: unknown) => heard({ source: inner, data: { app: "error", text: "Oops", line } } as never, { contentWindow: { 0: inner, length: 1 } } as never);
+    const added = boxed("APP").split("srcdoc=")[1]!.split("APP")[0]!.split("\n").length;
+    expect([from(added), from(added + 6), from(0), from("x")]).toEqual([{ error: "Oops", line: 1 }, { error: "Oops", line: 7 }, { error: "Oops" }, { error: "Oops" }]);
+  });
   it("gives the app neither the page's origin nor a way out", () => {
     expect(SANDBOX).not.toMatch(/same-origin|popups|top-navigation|modals|downloads/);
     const box = boxed('<p title="&quot;">hi</p>');

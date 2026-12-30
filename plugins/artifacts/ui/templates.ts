@@ -1,5 +1,5 @@
 /** What a template is: how an artifact the user likes is made, kept apart from what it is about, and the model that made it. Pure rules, one copy for the screens and the server. */
-import { LIMITS, oneLine, Refused } from "./rules";
+import { oneLine, Refused } from "./rules";
 
 export interface Template {
   readonly id: string;
@@ -50,10 +50,6 @@ export function changeTemplate(all: readonly Template[], id: string, words: Temp
   if (all.some((other) => other.id !== id && other.name.toLowerCase() === words.name.toLowerCase())) throw new Refused(`There is a template called “${words.name}” already. Give this one another name.`);
   return all.map((one) => (one === was ? { ...was, ...words } : one));
 }
-
-/** Why something can't become a template, or nothing. */
-export const tooLong = (size: number): string | undefined =>
-  size > LIMITS.maker ? `It is ${size.toLocaleString("en")} characters long, and a template holds ${LIMITS.maker.toLocaleString("en")} at most.` : undefined;
 
 /** Which model answered, as the framework records it on what a model wrote. */
 export interface Answered {

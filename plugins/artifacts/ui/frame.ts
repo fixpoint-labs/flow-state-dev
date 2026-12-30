@@ -49,7 +49,7 @@ addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.
 addEventListener("submit",function(e){if(!e.defaultPrevented){e.preventDefault();if(e.target.getAttribute("action"))tell({app:"blocked",what:str(e.target.action)})}});
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
 addEventListener("securitypolicyviolation",function(e){tell({app:"blocked",what:str(e.blockedURI)})});
-addEventListener("error",function(e){if(e.message)tell({app:"error",text:str(e.message)})});
+addEventListener("error",function(e){if(e.message)tell({app:"error",text:str(e.message),line:e.filename==="about:srcdoc"?e.lineno:0})});
 addEventListener("unhandledrejection",function(e){tell({app:"error",text:str(e.reason&&e.reason.message||e.reason)})});
 })()</script>`;
 
@@ -64,22 +64,30 @@ if(Real)window.Worker=function(u,o){var w=new Real(u,o);made.push(w);if(over)w.t
 later(function(){over=true;made.forEach(function(w){w.terminate()});document.getAnimations().forEach(function(a){a.pause()})},2000);
 })()</script>`;
 
+/** What stands before the app's own code in its page. */
+const before = (still: boolean) => `<!doctype html>${policy}${PRELUDE}${still ? STILL : ""}`;
+/** The lines a running app's page has before the app's own first one, which its errors count too. */
+const LINES_BEFORE = before(false).split("\n").length - 1;
+
 /** The document of the outer frame, with the app inside. `still` for a picture of it. */
 export function boxed(html: string, still = false): string {
   // A doctype of the app's own after the prelude is ignored, so the page is never drawn in quirks mode.
   // A shadow tree written in the page itself is made by the browser, out of the prelude's sight, and could hide a frame.
-  const inner = `<!doctype html>${policy}${PRELUDE}${still ? STILL : ""}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
+  const inner = `${before(still)}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
   return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="App" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
 }
 
 /** What an app's own frame said, or nothing when the message came from anywhere else. Its words are the app's: short, and never more than words. */
-export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | { link: string } | { cannot: "question" | "download" } | undefined {
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string; line?: number } | { blocked: string } | { link: string } | { cannot: "question" | "download" } | undefined {
   const outer = frame?.contentWindow;
   // Asking a closed frame for a child it doesn't have yet throws.
   if (!outer?.length || event.source !== outer[0]) return undefined;
-  const said = event.data as { app?: unknown; text?: unknown; what?: unknown } | null;
+  const said = event.data as { app?: unknown; text?: unknown; line?: unknown; what?: unknown } | null;
   if (said?.app === "escape") return { escape: true };
-  if (said?.app === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160) };
+  if (said?.app === "error") {
+    const line = Math.floor(Number(said.line)) - LINES_BEFORE;
+    return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160), ...(line > 0 && Number.isSafeInteger(line) ? { line } : {}) };
+  }
   if (said?.app === "cannot") return { cannot: said.what === "download" ? "download" : "question" };
   if (said?.app === "link") return { link: webAddress(String(said.what)) };
   if (said?.app === "blocked") return { blocked: hostIn(String(said.what)) };
