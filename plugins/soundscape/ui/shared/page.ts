@@ -19,14 +19,14 @@ const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)
 /** A thrown value in words. */
 export function errorText(error: unknown): string {
   const text = error instanceof Error && error.message !== "" ? error.message : String(error);
-  return UNREACHABLE.test(text) ? "Teammates isn't answering. Try again in a moment." : text;
+  return UNREACHABLE.test(text) ? "Workstation isn't answering. Try again in a moment." : text;
 }
 
 /** The view `name` of flow `flow`, kept current. `failure` is set while the last read failed; `value` keeps the last answer. */
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}) {
   const client = usePageClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: 2_000 });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Teammates isn't answering.") : undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Workstation isn't answering.") : undefined, refresh };
 }
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
@@ -42,7 +42,7 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Workstation may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;

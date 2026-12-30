@@ -29,7 +29,7 @@ export interface Voice {
   readonly teammate?: string;
 }
 
-/** The parts of Teammates' `inbox` view used here. */
+/** The parts of Workstation's `inbox` view used here. */
 export interface Inbox {
   readonly items: readonly {
     readonly id: string;

@@ -21,7 +21,7 @@ export interface Heard {
   readonly sample: "working" | "stuck" | "answered" | undefined;
   readonly leftOut: readonly string[];
   readonly problem: string | undefined;
-  /** Teammates stopped answering, so what the team is doing isn't known. */
+  /** Workstation stopped answering, so what the team is doing isn't known. */
   readonly lost: boolean;
   /** Answered or finished work the picture still holds for a moment, so its last note and chime have a place. */
   readonly staying: readonly Voice[];

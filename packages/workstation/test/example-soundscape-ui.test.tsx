@@ -374,7 +374,7 @@ describe("soundscape screens", () => {
     expect(await button("Listen")).toBeTruthy();
   }, 30_000);
 
-  it("rests and says so while Teammates doesn't answer, and stops when the plugin is gone", async () => {
+  it("rests and says so while Workstation doesn't answer, and stops when the plugin is gone", async () => {
     const { app, draw } = await open();
     let down = false;
     const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("down")) : app.fetcher(input, init));

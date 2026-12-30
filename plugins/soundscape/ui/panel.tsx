@@ -1,4 +1,4 @@
-/** The tab in the panel beside the conversation: Listen, what is under way in a picture and in words, and what happened (`teammates.panelTabs`). It is about the whole team, whoever's panel it is in.. */
+/** The tab in the panel beside the conversation: Listen, what is under way in a picture and in words, and what happened (`workstation.panelTabs`). It is about the whole team, whoever's panel it is in.. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { answer, answerWith, type Reply } from "./answer";
 import { usePlayer } from "./feed";
@@ -58,7 +58,7 @@ export default function SoundscapePanel(links: Links) {
         </SampleNote>
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      {lost ? <Problem>Teammates isn't answering. The sound rests until it's back.</Problem> : null}
+      {lost ? <Problem>Workstation isn't answering. The sound rests until it's back.</Problem> : null}
       {playing || sample !== undefined ? null : <p className="ss-lead">Hear when work finishes or needs you, without watching the screen.</p>}
       <div className="ss-controls">
         {playing ? (
@@ -174,7 +174,7 @@ function useNow() {
   return now;
 }
 
-/** What opens a voice's task or teammate, where Teammates offers it. */
+/** What opens a voice's task or teammate, where Workstation offers it. */
 const opens = (voice: Voice, { openTask, openTeammate }: Links) => (voice.task && openTask ? () => openTask(voice.task!) : voice.teammate && openTeammate ? () => openTeammate(voice.teammate!) : undefined);
 
 function What({ voice, words = voice.what, links }: { voice: Voice; words?: string; links: Links }) {

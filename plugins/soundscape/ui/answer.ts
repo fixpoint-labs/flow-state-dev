@@ -1,4 +1,4 @@
-/** Answering what holds a piece of work, where Teammates' own Inbox sends it. */
+/** Answering what holds a piece of work, where Workstation's own Inbox sends it. */
 import { ClientHttpError, type Client } from "@flow-state-dev/client";
 import type { Question } from "./work";
 
@@ -11,7 +11,7 @@ export function answerWith({ source, kind }: Question): "words" | "yes or no" | 
   return kind === "question" && source.kind === "task" ? "words" : undefined;
 }
 
-/** Send `reply`. Throws the refusal in Teammates' own words. */
+/** Send `reply`. Throws the refusal in Workstation's own words. */
 export async function answer(client: Client, question: Question, reply: Reply): Promise<void> {
   const source = question.source!;
   const flow = client.flow(source.flowId!);
@@ -26,7 +26,7 @@ export async function answer(client: Client, question: Question, reply: Reply): 
     const output = done.output as { ok?: boolean; error?: string } | undefined;
     if (done.status !== "completed" || output?.ok === false) throw new Error(output?.error ?? done.error?.message ?? "That answer wasn't taken. Try again.");
   } catch (error) {
-    if (error instanceof ClientHttpError && error.status === 0) throw new Error("Teammates didn't confirm that answer. Look again before you send it twice.");
+    if (error instanceof ClientHttpError && error.status === 0) throw new Error("Workstation didn't confirm that answer. Look again before you send it twice.");
     const body = error instanceof ClientHttpError ? (error.body as { error?: unknown; message?: unknown } | null) : null;
     const said = [body?.error, body?.message].find((words): words is string => typeof words === "string" && words !== "");
     throw said === undefined ? error : new Error(said);

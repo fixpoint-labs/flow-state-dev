@@ -6,7 +6,7 @@ import { useLive, usePageClient } from "./shared/page";
 import { readWork, type Inbox, type Talk, type Teammate, type Voice } from "./work";
 
 const TEAM = "workforce-roster";
-/** Teammates restarting is no news; longer than this is. */
+/** Workstation restarting is no news; longer than this is. */
 const LOST_MS = 5_000;
 /** How often what is only a matter of time, an old failure, is looked at again. */
 const AGAIN_MS = 300_000;

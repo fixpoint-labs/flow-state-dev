@@ -1,4 +1,4 @@
-/** The sidebar row: what it hears now, and a button that starts and stops it (`teammates.sectionItems`). It also keeps the player fed, as it is always on the page. */
+/** The sidebar row: what it hears now, and a button that starts and stops it (`workstation.sectionItems`). It also keeps the player fed, as it is always on the page. */
 import { Glyph, PAUSE, PLAY } from "./glyph";
 import { Feed, usePlayer } from "./feed";
 import { player, type Heard } from "./player";
@@ -9,7 +9,7 @@ import "./soundscape.css";
 function line({ playing, elsewhere, muted, sample, lost, work }: Heard): string {
   if (!playing) return elsewhere ? "Listening in another window" : "Off";
   if (sample !== undefined) return "Playing the sample";
-  if (lost) return "Waiting for Teammates";
+  if (lost) return "Waiting for Workstation";
   if (work === undefined) return "Starting";
   const now = work.voices.length === 0 ? undefined : inWords(work.voices);
   return muted ? ["Muted", now].filter(Boolean).join(" · ") : (now ?? "Listening");
