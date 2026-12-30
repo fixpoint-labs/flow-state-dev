@@ -6,9 +6,9 @@
  *   `data-state`). A switch, Remove or turn-on only joins the batch in the bar at the top
  *   (`[data-plugin-waiting]`); *Review and restart* opens the app kit's approval
  *   (`[data-plugin-approval]`), whose *Approve and restart* makes them.
- * - *Install plugin* opens a dialog: a pack picked there is staged and previewed
- *   (`[data-change-kind="install"]`, its tree's `[data-hash]`), and *Install and restart*
- *   (`[data-approve]`) applies it with any change waiting.
+ * - *Install plugin* opens a dialog: a pack picked there is staged and shown in the same approval,
+ *   after any change waiting (`[data-change-kind="install"]`, its tree's `[data-hash]`), and its
+ *   *Approve and restart* (`[data-approve]`) makes them all.
  * - Settings shows one section at a time; one *Save changes* saves every section's changes.
  */
 import type { Locator, Page } from "playwright";
@@ -37,10 +37,7 @@ export async function openInstall(page: Page): Promise<Locator> {
   return dialog;
 }
 
-/**
- * Pick pack `file` in the install dialog and wait for its preview. Every file of the tree is shown
- * before its text is read. Throws with the page's own words when it refuses the pack.
- */
+/** Pick pack `file` in the install dialog and wait for its install in the approval. Throws with the page's own words when it refuses the pack. */
 export async function pickPack(page: Page, file: string): Promise<{ install: Locator; hash: string; text: string }> {
   const dialog = await openInstall(page);
   await dialog.getByLabel("Plugin pack").setInputFiles(file);
@@ -48,8 +45,6 @@ export async function pickPack(page: Page, file: string): Promise<{ install: Loc
   const problem = pluginProblem(page);
   await install.or(problem).first().waitFor({ timeout: 60_000 });
   if ((await install.count()) === 0) throw new Error(`the page refused the pack ${file}: ${await problem.first().innerText()}`);
-  const more = install.locator("[data-more-files]");
-  if ((await more.count()) > 0) await more.click();
   return { install, hash: (await install.locator("[data-hash]").first().getAttribute("data-hash")) ?? "", text: await install.innerText() };
 }
 
@@ -71,8 +66,8 @@ export async function onPluginRow(page: Page, name: string, label: string): Prom
 }
 
 /**
- * Approve what waits: the install dialog's *Install and restart* when it is open (it makes the
- * batch's other changes too), else the review's *Approve and restart*, opening it from the bar when
+ * Approve what waits: the install dialog's approval when it is open (it makes the batch's other
+ * changes too), else the review's *Approve and restart*, opening it from the bar when
  * it isn't open yet.
  */
 export async function approvePlugins(page: Page): Promise<void> {

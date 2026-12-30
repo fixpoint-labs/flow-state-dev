@@ -8,7 +8,8 @@
  * Nothing changes on a click. A switch, a Remove or a turn-on joins one batch, which the bar at the
  * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
  * `usePluginChanges` (one stage, one Apply), then Workstation's restart. *Install plugin* opens
- * `InstallPluginDialog`, which shows a staged pack's or git address's tree before its own Apply.
+ * `InstallPluginDialog`, which shows a staged pack's or git address's tree in the same approval,
+ * after the changes waiting, and makes them together.
  */
 import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -113,6 +114,8 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   };
 
   /** `change` joins the batch, in place of any already there for that plugin. */
+  // The batch holds only turn-ons, turn-offs and removes: an install is staged in the install dialog,
+  // which approves it after them (`[...batch, install]`), so a plugin's new change replaces its old one.
   const queue = (change: PluginChange) => setBatch((before) => [...before.filter((other) => other.scope !== change.scope || other.name !== change.name), change]);
   const unqueue = (listed: Listed) => setBatch((before) => before.filter((other) => other.scope !== listed.scope || other.name !== listed.name));
   const shown = (listed: Listed) => ({ scope: listed.scope, name: listed.name, ...(listed.icon === undefined ? {} : { icon: listed.icon }), ...(listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading }) });
@@ -244,6 +247,8 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
           </div>
           {open === undefined ? null : (
             <PluginPanel
+              // One panel per plugin: a field typed for one never carries into the next one picked.
+              key={idOf(open)}
               listed={open}
               plugins={plugins}
               adds={addsOf(open.name)}
@@ -295,7 +300,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
           busy={busy}
           problem={problem}
           onBusy={busyWhile}
-          onApprove={(install) => void approve([...batch, install]).then((ended) => ended.left.length === 0 && setInstalling(false))}
+          onApprove={(changes) => void approve(changes).then((ended) => ended.left.length === 0 && setInstalling(false))}
         />
       ) : null}
     </main>

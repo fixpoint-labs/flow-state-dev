@@ -4,7 +4,8 @@
  * task's popup is open, `&session=<id>&task=<id>`: the conversation the task
  * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
  * apps) and the task. A message's popup is not in the address.
- * `?screen=` names a screen open in the conversation's place: `settings` or `plugins`.
+ * `?screen=` names a screen open in the conversation's place: `settings` or `plugins`; with
+ * `settings`, `&section=` names the section open on it (`team` when it names none).
  * `?page=<key>`, with `&item=<id>` when it was opened on one thing, names a plugin's page open there.
  * `&tab=<key>`, beside the teammate, names the tab open over its conversation, a plugin's or `conversation`, and `&item=<id>`
  * then what that tab was opened on.
@@ -66,12 +67,25 @@ export function writeAddress(address: Address, how: AddressWrite): void {
   set(PAGE, address.page);
   set(TAB, address.tab);
   set(ITEM, address.item);
+  // Settings keeps its own section in the address (`writeSettingsSection`); any other place drops it.
+  if (address.screen !== "settings") url.searchParams.delete(SECTION);
   if (url.href === window.location.href) return;
   if (how === "push") window.history.pushState(null, "", url);
   else window.history.replaceState(window.history.state, "", url);
 }
 
 const PLUGINS = "plugins";
+const SECTION = "section";
+
+/** The Settings section the address names, read once. Pure: a state initializer can read it. */
+export const settingsSection = (): string | undefined => param(new URLSearchParams(window.location.search), SECTION);
+
+/** Put the open Settings section in the address, in place: a reload or a link opens it again, with no Back step. */
+export function writeSettingsSection(section: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set(SECTION, section);
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+}
 
 /**
  * Whether the address requests the Plugins screen open at the staged preview (`plugins=preview`),

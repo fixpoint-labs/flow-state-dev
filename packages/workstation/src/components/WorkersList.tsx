@@ -16,6 +16,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
+import { Toggle } from "./Toggle";
 import { PluginTeammatesSection, SidebarBodiesContext, WorkersSection, type SidebarBodies } from "./sidebar-bodies";
 import { SidebarSection } from "./SidebarSection";
 import { PluginSidebars, SidebarSections } from "./SidebarSections";
@@ -369,19 +370,7 @@ export function WorkersList({
             <div className="flex flex-col gap-1.5" data-notify-nudge={nudge ? "" : undefined}>
               <label className="flex items-center justify-between gap-2">
                 <span>Notify me when tasks finish</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={notify.on}
-                  disabled={!supported()}
-                  onClick={() => void notify.toggle()}
-                  className={cn(
-                    "relative h-[18px] w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    notify.on ? "border-brand bg-brand" : "border-border-strong bg-accent",
-                  )}
-                >
-                  <span aria-hidden className={cn("absolute top-1/2 size-3 -translate-y-1/2 rounded-full transition-all", notify.on ? "left-[15px] bg-brand-foreground" : "left-0.5 bg-text-3")} />
-                </button>
+                <Toggle on={notify.on} label="Notify me when tasks finish" disabled={!supported()} onChange={() => void notify.toggle()} />
               </label>
               {nudge ? (
                 <span className="flex items-baseline gap-1.5 text-text-2">

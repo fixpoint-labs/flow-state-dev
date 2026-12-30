@@ -36,6 +36,8 @@ const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   cleanup();
+  // The open section is kept in the page's address; each case starts from none.
+  window.history.replaceState(null, "", "/");
   for (const step of cleanups.splice(0).reverse()) await step();
 });
 
@@ -157,6 +159,21 @@ describe("the Settings screen", () => {
     await drawn(<SettingsScreen />);
     await screen.findByLabelText("Team name", undefined, LOAD);
     expect(screen.queryByRole("button", { name: /^Plugins/ })).toBeNull();
+  });
+
+  // A reload (Restart's included) or a link lands on the section that was open, not back on Team.
+  it("opens on the section the address names, and keeps the one picked in the address", async () => {
+    window.history.replaceState(null, "", "/?screen=settings&section=accounts");
+    try {
+      await drawn(<SettingsScreen />);
+      expect(await screen.findByRole("region", { name: "Harnesses" }, LOAD)).toBeTruthy();
+      expect(screen.queryByLabelText("Team name")).toBeNull();
+      await openSection("Coding");
+      expect(new URLSearchParams(window.location.search).get("section")).toBe("coding");
+      expect(new URLSearchParams(window.location.search).get("screen")).toBe("settings");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("applies a changed list of models at once on a page that holds the start secret, and waits for a restart on one that doesn't", async () => {

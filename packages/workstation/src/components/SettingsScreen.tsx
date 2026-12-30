@@ -28,6 +28,7 @@ import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
 import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
+import { settingsSection, writeSettingsSection } from "../lib/address";
 import { moved } from "../lib/moved";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
@@ -170,7 +171,8 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
 }) {
   const saveSettings = useSaveSettings();
   const accounts = useAccounts(context.coding.on, onSaved);
-  const [open, setOpen] = useState<SectionKey>("team");
+  // The address's section, so a reload (Restart's included) or a link opens on it; else Team.
+  const [open, setOpen] = useState<SectionKey>(() => SECTIONS.find((section) => section.key === settingsSection())?.key ?? "team");
   const saved = useMemo(() => readAll(folder), [folder]);
   const [draft, setDraft] = useState(saved);
   // A save, here or anywhere, lands in the fields it changed; an edit to any other field stays.
@@ -415,7 +417,10 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
               type="button"
               aria-current={on ? "true" : undefined}
               data-section={section.key}
-              onClick={() => setOpen(section.key)}
+              onClick={() => {
+                setOpen(section.key);
+                writeSettingsSection(section.key);
+              }}
               className={cn("flex items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 text-left text-sm text-text-2 hover:bg-accent hover:text-foreground", on && "border-border bg-card text-foreground shadow-(--shadow-card)")}
             >
               <Icon aria-hidden className="size-4 shrink-0" />

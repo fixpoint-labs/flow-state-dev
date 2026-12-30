@@ -121,11 +121,13 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
   // Read once, and only when a row needs it, so a list costs one read of each manifest. The same read
   // gives each row its version, the plugins it needs and its enable.
   let installed: InstalledPlugin[] | undefined;
+  let byPlugin: Map<string, InstalledPlugin> | undefined;
   for (const [at, plugin] of listed.entries()) {
     if (plugin.state === "untrusted") continue;
     installed ??= await installedPlugins(from, "folder");
     const { stopsLoading, offers } = await removalOffer(from, plugin.scope, plugin.name, installed);
-    const self = installed.find((each) => each.name === plugin.name && each.scope === plugin.scope);
+    byPlugin ??= new Map(installed.map((each) => [`${each.scope}/${each.name}`, each]));
+    const self = byPlugin.get(`${plugin.scope}/${plugin.name}`);
     const needs = self?.manifest === undefined ? [] : pluginNeeds(self.manifest).map((need) => need.name);
     const enabled = self?.enabled === undefined ? undefined : { hash: self.enabled.hash, ...(self.enabled.source === undefined ? {} : { source: self.enabled.source }) };
     listed[at] = {

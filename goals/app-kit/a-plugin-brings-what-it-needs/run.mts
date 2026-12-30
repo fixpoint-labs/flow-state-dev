@@ -534,8 +534,7 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     equal("card", Object.keys(hashes).sort(), ["board", "notes-extra", "tally"], "the trees the page's approval shows");
     for (const name of over("card · page trees fetched", Object.keys(fetched))) check("card", hashes[name] === fetched[name], `the page showed ${name} at ${hashes[name]}, its fetched tree hashes to ${fetched[name]}`);
     check("folder", (await page.locator("[data-waiting]").count()) === 0, "the page lists base as waiting though it is installed and on");
-    const scripts = approval.locator('[data-scripts-switch="notes-extra"]').getByRole("switch");
-    if ((await scripts.getAttribute("aria-checked", { timeout: 15_000 })) !== "true") await scripts.click();
+    await approval.locator('[data-scripts-switch="notes-extra"] input[type="checkbox"]').check({ timeout: 15_000 });
     const starts = served.starts();
     await approvePlugins(page);
     const answers = () => fetch(`${served.origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
