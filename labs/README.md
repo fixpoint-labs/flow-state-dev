@@ -18,12 +18,10 @@ Where the three top-level app folders sit:
 
 | Directory | Purpose |
 |-----------|---------|
-| [`claude-code-style/`](claude-code-style) | A Claude Code-style app on the workforce package: sessions on the left, the main thread in the center, background tasks on the right. Built from configuration, React UI and small flows only. Session mode runs on the real packages with a real model; threads mode waits on its wiring. |
-| [`design-system/`](design-system) | The light and dark theme Shift Manager loads over FSD's component tokens. Values only, no components; a check keeps its values out of FSD's own packages. |
+| [`design-system/`](design-system) | The brand's look as CSS values: the light and dark themes an app loads over FSD's component tokens. Values only, no components; a check keeps its values out of FSD's own packages. |
 | [`knowledge-hub/`](knowledge-hub) | Incubation for the Knowledge Hub (FIX-882–884): typed capture into working-memory staging, a cron sweeper/manager that routes staged items into long-term OKF memory, and a personal workforce roster. The capture layer exists — `logActivity` into a user-scoped inbox with a deterministic mailroom pass (883/884 pending). The finished simple-wiki predecessor moved to [`examples/knowledge-base`](../examples/knowledge-base). |
 
-Shift Manager, the app a Workforce team is worked through, is published as
-[`@flow-state-dev/shift-manager`](../packages/shift-manager), and Workstation as
+Workstation, the app a Workforce team is worked through, is published as
 [`@flow-state-dev/workstation`](../packages/workstation).
 
 Trading Desk now lives at https://github.com/fixpoint-labs/trading-desk.

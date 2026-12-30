@@ -15,7 +15,7 @@
  *                   decodes a file's `data`, across apps/, labs/ and every
  *                   package's sources and registry.
  *   er-6            No `clipboardData`, `dataTransfer` or `onDrop` in apps/,
- *                   labs/ or packages/shift-manager outside the registry's
+ *                   labs/ outside the registry's
  *                   copies; and each host's copies of the composer pieces are
  *                   the registry's, byte for byte (a stale copy is a fork).
  *   ephemeral-disk  A host whose disk doesn't last (the Vercel adapter with
@@ -25,7 +25,7 @@
  *                   message's session is deleted (`seams.mts`).
  *   seam-task-delete Deleting a task: its file's read is 404, a sibling's
  *                   files stay. **Blocked**: nothing deletes a task (no
- *                   Shift Manager control, no board action).
+ *                   app's control, no board action).
  *   seam-steer      A steer with a file becomes the next turn (`seams.mts`).
  *
  * Each sweep is a goal-DSL leg named by the sweep. A seam walk's finding is
@@ -216,7 +216,7 @@ function er6(tell: { over<T>(name: string, values: readonly T[], o?: { emptyIs?:
   const failures: string[] = [];
   // Handlers outside the copies: a file in a copy folder that has a registry source is the registry's.
   const isCopy = (file: string) => COPY_DIRS.some((dir) => file.startsWith(`${dir}/`) && existsSync(join(REGISTRY_SOURCE_DIR, file.slice(dir.length + 1))));
-  const files = tell.over("er-6 · app source files read", [...sourceFiles("apps"), ...sourceFiles("labs"), ...sourceFiles("packages/shift-manager/src")]);
+  const files = tell.over("er-6 · app source files read", [...sourceFiles("apps"), ...sourceFiles("labs")]);
   const handlers: string[] = [];
   for (const file of files.filter((f) => !isCopy(f))) {
     for (const { n, line } of codeLines(file)) {
@@ -266,10 +266,10 @@ async function ephemeralDisk(): Promise<Found> {
 
 /** The one seam the code can't walk: nothing deletes a task. Read off the code, so the day a delete lands this goes red and is written. */
 function taskDelete(): Found {
-  const where = ["packages/orchestration/src", "packages/shift-manager/src", "packages/workforce/src"];
+  const where = ["packages/orchestration/src", "packages/workforce/src"];
   const deletes = where.flatMap((dir) => sourceFiles(dir)).filter((file) => codeLines(file).some(({ line }) => /\bdeleteTask\b|\bremoveTask\b|"Delete task"/.test(line)));
   return deletes.length === 0
-    ? { failures: ["blocked: nothing deletes a task (no deleteTask on the board, no Delete in Shift Manager), so \"deletes it: the file's read is 404\" and \"a sibling's files stay\" can't be walked; filed as a follow-up"], evidence: "" }
+    ? { failures: ["blocked: nothing deletes a task (no deleteTask on the board, no Delete in an app), so \"deletes it: the file's read is 404\" and \"a sibling's files stay\" can't be walked; filed as a follow-up"], evidence: "" }
     : { failures: [`a task delete now exists (${deletes.join(", ")}): write this walk`], evidence: "" };
 }
 

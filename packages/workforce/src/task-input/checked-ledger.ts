@@ -48,6 +48,8 @@ export interface InputLookup {
   noProject(assignee: string): string;
   /** The board's own rewrite of an input before the parse; none leaves it. */
   rewrite?(input: TaskInputRecord): TaskInputRecord;
+  /** The write is a worker's own turn's, so what its flow has the user confirm waits on their yes. */
+  readonly byWorker?: boolean;
 }
 
 /**
@@ -73,7 +75,8 @@ export async function checkFiledInput(
     sent,
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, anchor),
-    noProject: () => lookup.noProject(assignee)
+    noProject: () => lookup.noProject(assignee),
+    ...(lookup.byWorker === true ? { byWorker: { ...(anchor === undefined ? {} : { after: anchor }) } } : {})
   });
 }
 
@@ -185,8 +188,17 @@ async function decidedPatch(lookup: InputLookup, ctx: BlockContext, task: Task, 
     ...(kept === undefined ? {} : { kept }),
     ...(lookup.rewrite === undefined ? {} : { rewrite: (input: TaskInputRecord) => lookup.rewrite!(input) }),
     hasProject: (input) => lookup.hasProject(input, task),
-    noProject: () => lookup.noProject(worker.id)
+    noProject: () => lookup.noProject(worker.id),
+    ...(lookup.byWorker === true ? { byWorker: { after: task } } : {})
   });
+  // An edit opens no question on a task, so one that would need the user's yes is a filing of its own.
+  if (checked.confirm !== undefined) {
+    throw new TaskWriteRefusedError(
+      "needs_a_yes",
+      `this change needs the user's yes: ${checked.confirm} An edit can't ask for it. File a new task with that input, which waits for their yes, and cancel this one. Nothing was changed.`,
+      task.id
+    );
+  }
   return { ...patch, input: checked.input, metadata: { ...(patch.metadata ?? {}), [FILLED_FOR]: checked.filledFor }, ifRevision };
 }
 

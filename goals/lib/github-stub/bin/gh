@@ -15,7 +15,8 @@
  *   `match` is in the call or the working folder and the run did its work there
  *   (`SCRIPTED-RUN.md`): a run that opened one itself.
  * - `gh api repos/{owner}/{repo}/pulls/N`: one pull request's state (`open`,
- *   `merged`, `closed`), or a failure while `fail` is set.
+ *   `merged`, `closed`) and `author`, or a failure while `fail` is set.
+ * - `gh api user`: the signed-in `login`, when the state names one.
  *
  * Every link is `https://github.com/acme/app/pull/N`. Anything else fails, naming the call.
  */
@@ -63,6 +64,7 @@ const record = (n, pr) => ({
   number: Number(n),
   html_url: url(n),
   title: pr.title ?? `Pull request ${n}`,
+  user: pr.author === undefined ? null : { login: pr.author },
   state: pr.state === "open" ? "open" : "closed",
   draft: false,
   merged: pr.state === "merged",
@@ -71,6 +73,7 @@ const record = (n, pr) => ({
   head: { ref: pr.branch ?? "branch", sha: "0000000", repo: { full_name: "acme/app" } },
   base: { repo: { full_name: "acme/app" } },
 });
+if (call === "user" && state.login !== undefined) answer({ login: state.login });
 if (call.includes("/pulls?")) {
   const worked = fs.existsSync(path.join(process.cwd(), "SCRIPTED-RUN.md"));
   const head = /[?&]head=([^&]+)/.exec(decodeURIComponent(call))?.[1] ?? "";

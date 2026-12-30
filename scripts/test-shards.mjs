@@ -21,7 +21,6 @@ import { workspaceManifests } from "./workspace-members.mjs";
 const NAMED_SHARDS = [
   [
     "@flow-state-dev/fsdev", // 101
-    "@flow-state-dev/shift-manager", // 69
     "@flow-state-dev/testbed", // 36
   ],
   [

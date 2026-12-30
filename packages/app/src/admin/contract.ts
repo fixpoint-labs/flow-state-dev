@@ -161,7 +161,7 @@ const rolledBackFile = z.object({
   settings: z.array(z.string()).nullable(),
   /**
    * When the text put back was copied: as the failed restart began, or, when settings were all
-   * that had changed, at the last start that worked.
+   * that had changed, at the last start that worked or the last save that applied with no restart since.
    */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */

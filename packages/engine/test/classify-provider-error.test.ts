@@ -5,6 +5,7 @@ import {
   TimeoutError
 } from "../src/errors/flow-error";
 import { ContextLengthError, FlowError } from "@flow-state-dev/core";
+import { cutOffAnswerError } from "@flow-state-dev/core/internal";
 import { normalizeError } from "../src/errors/normalize-error";
 
 /**
@@ -207,5 +208,73 @@ describe("a model call that stalled past a limit (FIX-861)", () => {
     // `AbortSignal.timeout` raises a TimeoutError of the same name: it is not a model-call limit.
     const error = new Error("fetch failed", { cause: new DOMException("The operation timed out.", "TimeoutError") });
     expect(normalizeError(error).code).toBe("execution_error");
+  });
+});
+
+describe("a provider error reported while a reply streams", () => {
+  // The AI SDK adapter wraps an error part as a `ModelStreamError` whose
+  // cause is the provider's error, so it is classified by that cause.
+  function midAnswer(cause: Error): Error {
+    const wrapped = new Error(`Model provider error: ${cause.message}`, { cause });
+    wrapped.name = "ModelStreamError";
+    return wrapped;
+  }
+
+  it("classifies a 529 by its cause: provider_unavailable_error, retryable", () => {
+    const error = midAnswer(makeApiCallError(529, "Overloaded"));
+    const normalized = normalizeError(error);
+
+    expect(normalized).toBeInstanceOf(ProviderUnavailableError);
+    expect(normalized.code).toBe("provider_unavailable_error");
+    expect(normalized.retryable).toBe(true);
+    expect(normalized.message).toBe("Model provider error: Overloaded");
+    expect(normalized.cause).toBe(error);
+  });
+
+  it("classifies a 429 by its cause as rate_limit_error", () => {
+    expect(normalizeError(midAnswer(makeApiCallError(429, "Slow down"))).code).toBe("rate_limit_error");
+  });
+
+  it("leaves a wrapped error that is not the provider's on the generic path", () => {
+    expect(normalizeError(midAnswer(new Error("boom"))).code).toBe("execution_error");
+  });
+
+  it("reads a fallback list whose every model failed this way", () => {
+    const error = new AggregateError(
+      [midAnswer(makeApiCallError(503, "Unavailable")), makeApiCallError(502, "Bad gateway")],
+      'All models in group "g" failed'
+    );
+    const normalized = normalizeError(error);
+    expect(normalized.code).toBe("provider_unavailable_error");
+    expect(normalized.cause).toBe(error);
+  });
+
+  it("leaves a fallback list whose models failed in different ways on the generic path, in either order", () => {
+    const overflow = makeApiCallError(400, "This model's maximum context length is 8192 tokens");
+    const unavailable = makeApiCallError(503, "Unavailable");
+    for (const errors of [[overflow, unavailable], [unavailable, overflow]]) {
+      expect(normalizeError(new AggregateError(errors, 'All models in group "g" failed')).code).toBe("execution_error");
+    }
+  });
+
+  it("leaves a fallback list with an unclassified failure on the generic path", () => {
+    const error = new AggregateError(
+      [midAnswer(makeApiCallError(503, "Unavailable")), new Error("boom")],
+      'All models in group "g" failed'
+    );
+    expect(normalizeError(error).code).toBe("execution_error");
+  });
+});
+
+describe("a cut-off answer", () => {
+  it("gives the turn provider_unavailable_error with the cut-off named, retryable", () => {
+    const cutOff = cutOffAnswerError();
+    const error = new Error(cutOff.message, { cause: cutOff });
+    error.name = "ModelStreamError";
+    const normalized = normalizeError(error);
+
+    expect(normalized).toBeInstanceOf(ProviderUnavailableError);
+    expect(normalized.retryable).toBe(true);
+    expect(normalized.message).toBe("The provider stopped the answer before it finished (finish reason: interrupted).");
   });
 });

@@ -7,7 +7,9 @@
  *
  * - **The filer's fields.** `mode`, one of the app's registered modes;
  *   `issue`, the tracker issue the task works on; `pullRequest`, an open pull
- *   request to work on instead of a new branch; and `model`, one of the
+ *   request to work on instead of a new branch; `workIn` and `landOn`, where
+ *   it works and where its commits go, in an app that lets a task choose
+ *   (its `destination`); and `model`, one of the
  *   coder's own harness's models to run on instead of its default. With no
  *   `mode`, the app's `defaultMode` is written in at filing, then the mode is
  *   checked against the registered set (its own keys only, so `constructor`
@@ -22,6 +24,10 @@
  *   dropped.
  * - **`harnessFeature`**, the marker a task named feature work with before
  *   modes, is refused on any write.
+ * - **A wider place waits for the user's yes.** A task a teammate files into the
+ *   user's current branch, onto a pull request where the default keeps work
+ *   local, or onto a pull request the app's account didn't open, starts once
+ *   the user approves it. One the user files starts as filed.
  * - **Only a task this check stamped runs** ({@link trustedCodingInput}): one
  *   stored under an earlier shape is refused at its claim, by name.
  */
@@ -30,12 +36,14 @@ import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@fl
 import { stampMatches } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel, type HarnessModelInfo } from "@flow-state-dev/core/harness";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
 import { unlistedModel, variantParams } from "./model-check";
+import { landOnSchema, widerPlace, workDestinationProblem, workInSchema, type WorkDestination } from "../work-destination";
 
 /** What a filer may not set on a coding task: a mode's own done check and workspace. */
 const SERVER_OWNED = ["doneWhen", "workspace"] as const;
@@ -69,6 +77,19 @@ export const codingTaskInputSchema = z
         "The number of an open pull request to work on, when the change belongs on it: the work starts from its branch and is pushed there, " +
           "and no second pull request is opened. Leave it out for new work, and for a follow-up, which stays where its task works.",
       ),
+    workIn: workInSchema
+      .optional()
+      .describe(
+        'Where the work happens: "worktree", a checkout and branch of its own, or "current-branch", the user\'s own checkout on the branch they have ' +
+          "checked out, where the commits stay. One task at a time works there, and none starts over uncommitted changes. " +
+          "Leave it out for the repository's default. A follow-up works where its task did.",
+      ),
+    landOn: landOnSchema
+      .optional()
+      .describe(
+        'Where a worktree\'s commits go when the work is done: "pull-request", a new one opened for the user, or "local-branch", which stays on this ' +
+          "machine. For an open pull request, name it in pullRequest instead. Leave it out for the repository's default. A follow-up lands where its task did.",
+      ),
     model: harnessModelSchema
       .optional()
       .describe(
@@ -92,6 +113,13 @@ export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boo
   return harness?.access === "read-only";
 }
 
+/**
+ * What a filer is offered: `workIn` and `landOn` only where a task may choose them, so no model reads
+ * of a choice its app refuses. Sent anyway, they pass through here and are refused by name.
+ */
+const offeredSchema = (choosesDestination: boolean) =>
+  (choosesDestination ? codingTaskInputSchema : codingTaskInputSchema.omit({ workIn: true, landOn: true })) as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>;
+
 const nothingFiled = "Nothing was filed.";
 
 /**
@@ -113,11 +141,11 @@ export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): Task
 
 /**
  * The coder flow's declaration as the stamp names it, with and without a
- * required project: its fingerprint is the schema, the server-owned names and
+ * required project, and a destination to choose: its fingerprint is the schema, the server-owned names and
  * the project rule, never the app's modes or hooks.
  */
-const STAMPED_AS = (["required", "optional"] as const).map((project) =>
-  taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, { serverOwned: SERVER_OWNED, project }),
+const STAMPED_AS = (["required", "optional"] as const).flatMap((project) =>
+  [true, false].map((choosesDestination) => taskInputSchema(offeredSchema(choosesDestination), { serverOwned: SERVER_OWNED, project })),
 );
 
 /**
@@ -187,6 +215,13 @@ export interface CodingTaskInputOptions {
   readonly modes: ResolvedModes;
   /** The harnesses the kit was filled with, by id: a task's `model` is checked against its coder's. */
   readonly harnesses: Readonly<Record<string, Harness>>;
+  /** Where tasks work and land by default; absent, a task can't choose either. */
+  readonly destination?: WorkDestination;
+  /**
+   * Whether the account this app pushes as opened pull request `number`, for a task in `mode`.
+   * Absent, or when it can't tell, a teammate's task on a pull request waits for the user's yes.
+   */
+  readonly openedPullRequest?: (ctx: BlockContext, mode: string, number: number) => Promise<boolean>;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
 }
@@ -196,7 +231,7 @@ export interface CodingTaskInputOptions {
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
   const { modes: resolved, harnesses } = options;
-  return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
+  return taskInputSchema(offeredSchema(options.destination !== undefined), {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
       for (const [field, instead] of Object.entries(REFUSED_FIELDS)) {
@@ -210,6 +245,8 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       if (checked.issue !== undefined && !isTrackerIssue(checked.issue)) {
         throw new TaskWriteRefusedError("issue_malformed", `issue ${JSON.stringify(checked.issue)} isn't a tracker issue. ${TRACKER_ISSUE_REFUSED} ${nothingFiled}`);
       }
+      const destination = workDestinationProblem(checked as CodingTaskInput, options.destination);
+      if (destination !== undefined) throw new TaskWriteRefusedError(destination.code, `${destination.text} ${nothingFiled}`);
       const { model } = checked as CodingTaskInput;
       const id = harnessOfWorker(worker.config, Object.keys(harnesses));
       const harness = id === undefined ? undefined : harnesses[id];
@@ -221,6 +258,17 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
         );
       }
       return checked;
+    },
+    confirm: async (input, { ctx }) => {
+      const { pullRequest } = input as CodingTaskInput;
+      const wider = widerPlace(input as CodingTaskInput, options.destination);
+      if (wider === "current-branch") return "This task would work in your current branch and leave its commits there. Start it?";
+      if (wider === "pull-request") {
+        return `This task would ${pullRequest === undefined ? "open a pull request" : `push its commits to pull request #${pullRequest}`}, and your tasks don't by default. Start it?`;
+      }
+      if (options.destination === undefined || pullRequest === undefined) return undefined;
+      const yours = await options.openedPullRequest?.(ctx, modeIn(input, resolved), pullRequest).catch(() => false);
+      return yours === true ? undefined : `This task would push its commits to pull request #${pullRequest}, which this app can't tell is yours. Start it?`;
     },
     ...(options.project === true ? { project: "required" as const } : {}),
   });
