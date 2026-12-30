@@ -14,7 +14,7 @@ export function partialRef<TState extends JsonObject>(
   let state = initial
   const ref: Omit<
     ResourceRef<TState>,
-    'path' | 'uri' | 'incState' | 'pushState' | 'getOrPatchState' | 'readContentRaw'
+    'path' | 'uri' | 'incState' | 'pushState' | 'getOrPatchState' | 'readContentRaw' | 'writeFile' | 'readFile'
   > & { name: string } = {
     name,
     scope,

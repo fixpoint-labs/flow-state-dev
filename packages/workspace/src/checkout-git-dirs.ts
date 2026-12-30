@@ -13,7 +13,7 @@
  * - The worktree's own administrative directory.
  * - `objects`: content-addressed and append-only, so writing it moves no ref.
  * - The FOLDER holding the run's branch under `refs/heads` (and its reflogs):
- *   `teammates/` for `teammates/abc123`. Git takes a ref's lock as a sibling
+ *   `workstation/` for `workstation/abc123`. Git takes a ref's lock as a sibling
  *   file (`<branch>.lock`), so naming the branch's file alone fails every
  *   commit. A branch with no folder (`main`) gets none: its folder is
  *   `refs/heads`, every branch the repository has.
@@ -180,7 +180,7 @@ export interface CheckoutGitDirsRequest {
   repository: string;
   /** The run's checkout (a place's `cwd`). */
   checkout: string;
-  /** The run's branch as the host named it (`teammates/abc123`), never as read from the checkout. */
+  /** The run's branch as the host named it (`workstation/abc123`), never as read from the checkout. */
   branch: string;
 }
 

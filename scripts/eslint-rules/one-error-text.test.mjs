@@ -70,8 +70,8 @@ describe("fsd/one-error-text", () => {
   it("through the repo's config, reports a copy in a package, an app, a lab, a goal, an example and a test", async () => {
     for (const at of [
       "packages/engine/src/copy.ts",
-      "apps/kitchen-sink/lib/copy.ts",
-      "packages/teammates/src/copy.tsx",
+      "apps/testbed/lib/copy.ts",
+      "packages/workstation/src/copy.tsx",
       "goals/task-board/copy.mts",
       "examples/hello-chat/copy.ts",
       "packages/workforce/test/copy.test.ts",
@@ -85,7 +85,7 @@ describe("fsd/one-error-text", () => {
   it("through the repo's config, allows the helper's own file and the registry copied into adopters' apps", async () => {
     assert.equal((await lintAt(ERROR_TEXT_HOME, COPY)).length, 0);
     assert.equal((await lintAt("packages/ui/registry/components/copy.tsx", COPY)).length, 0);
-    assert.equal((await lintAt("apps/kitchen-sink/components/flow-state/copy.tsx", COPY)).length, 0);
+    assert.equal((await lintAt("apps/testbed/components/flow-state/copy.tsx", COPY)).length, 0);
   });
 
   it("through the repo's config, allows the standalone scripts spawned by path", async () => {

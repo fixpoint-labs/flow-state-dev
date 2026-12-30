@@ -3,7 +3,7 @@
  *
  * Driven over temp folders holding a fresh copy of the registry, so each case
  * starts from "the copies are the registry" and breaks exactly one thing. The
- * app that runs it on its real folder (kitchen-sink today) pins its own count
+ * app that runs it on its real folder (testbed today) pins its own count
  * and scope; this pins what the comparison sees.
  */
 import { appendFileSync, cpSync, existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";

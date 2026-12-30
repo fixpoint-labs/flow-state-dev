@@ -281,7 +281,7 @@ describe("FlowNavigator · the published props are an allow-list (V5, BR-3, BR-2
 
 describe("FlowNavigator · the rail at 256px, fully expanded (V6, BR-27)", () => {
   // Where the three levels' labels land is measured on the rendered page, in
-  // the kitchen-sink end-to-end suite: this DOM has no layout, and comparing
+  // the testbed end-to-end suite: this DOM has no layout, and comparing
   // padding values passes on a rail whose labels land in the wrong column.
   it("stays inside exactly one scroll container", async () => {
     const server = fakeServer(

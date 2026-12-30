@@ -1,5 +1,5 @@
 /**
- * The host this goal serves: Teammates' own `openTeammates` on its own team, its GitHub at the
+ * The host this goal serves: Workstation's own `openWorkstation` on its own team, its GitHub at the
  * scripted one, with two scripted parts.
  *
  * - **The harness**, `goal-coder`, opens its pull requests itself, with `gh pr create`, as the coding
@@ -7,7 +7,7 @@
  *   coding agent does, and answers the first of two things it finds on the commit it is on: a review
  *   thread, or a red check. It starts nothing by itself, so a wake that never comes is a fix never
  *   made; that the words reached the task is the run's own check, on the task's steers.
- * - **The reviewer**, Teammates' `pullRequestReview`, posts one review on the head it reads, as the
+ * - **The reviewer**, Workstation's `pullRequestReview`, posts one review on the head it reads, as the
  *   operator. The pull request's title says how many of its reviews leave a thread.
  *
  * Requests are taken as the user their `x-user` header names.
@@ -20,9 +20,9 @@ import { gitHubAccountEnv, harnessItemProvenance, harnessRunHandleSchema, harnes
 import type { Harness, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { serve } from "@flow-state-dev/node";
 import { actOutputSchema, milestoneInputSchema } from "@flow-state-dev/workstreams";
-import { openTeammates } from "../../../packages/teammates/host.mts";
-import { UTILITY_MODEL } from "../../../packages/teammates/server/work-models.ts";
-import { signedInUser } from "../../teammates-lab/lab.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
+import { UTILITY_MODEL } from "../../../packages/workstation/server/work-models.ts";
+import { signedInUser } from "../../workstation-lab/lab.mts";
 
 const need = (key: string): string => {
   const value = process.env[key];
@@ -138,8 +138,8 @@ const reviewer = handler({
   },
 });
 
-const state = await openTeammates({
-  store: join(DATA, "teammates.sqlite"),
+const state = await openWorkstation({
+  store: join(DATA, "workstation.sqlite"),
   dataRoot: DATA,
   runsRoot: join(DATA, "runs"),
   workdir: need("GOAL_WORKDIR"),

@@ -93,7 +93,8 @@ export function StreamingIndicator({
     >
       <span className="inline-block size-2 shrink-0 rounded-full bg-current animate-pulse" />
       <span className="min-w-0 truncate" title={label}>
-        {isFinishing ? label : <Shimmer as="span" className="inline" duration={1}>{label}</Shimmer>}
+        {/* Cut at the edge itself, so the shimmer sweeps the words that show, not a long label's hidden rest. */}
+        {isFinishing ? label : <Shimmer as="span" className="block truncate">{label}</Shimmer>}
       </span>
       {since !== undefined && <RunTimer since={since} />}
     </div>

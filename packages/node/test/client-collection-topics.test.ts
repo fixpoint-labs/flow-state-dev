@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { createMockModelResolver } from "@flow-state-dev/testing";
-import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { createClient } from "@flow-state-dev/client";
 import { z } from "zod";
 import { serve, type ServeHandle } from "../src/serve";
@@ -23,6 +23,20 @@ const files = defineResourceCollection({
   client: { content: { read: true, create: true, update: true, delete: true }, state: { read: true } },
 });
 
+const cover = defineResource({ scope: "session", stateSchema: z.object({}), client: { content: { read: true } } });
+
+/** Saves a file on the item `topic` names, or on the single resource. */
+const save = handler({
+  name: "save",
+  inputSchema: z.object({ topic: z.string().optional(), bytes: z.array(z.number()) }),
+  resources: { files, cover },
+  execute: async ({ topic, bytes }, ctx) => {
+    const ref = topic === undefined ? ctx.resources.cover : await ctx.resources.files.get(topic);
+    await ref.writeFile({ bytes: new Uint8Array(bytes), mediaType: "image/png" });
+    return { ok: true };
+  },
+});
+
 const filesFlow = defineFlow({
   kind: "files",
   actions: {
@@ -30,6 +44,7 @@ const filesFlow = defineFlow({
       inputSchema: z.object({}),
       block: handler({ name: "noop", resources: { files }, execute: () => ({ ok: true }) }),
     },
+    save: { block: save },
   },
 })();
 
@@ -73,5 +88,26 @@ describe("a client's collection item reads", () => {
       const read = await client.resources.getCollectionResourceContent("s_1", "files", topic);
       expect(read).toMatchObject({ content: `body of ${topic}` });
     }
+  });
+
+  it("reads the file an item's content is, as a Blob of its type, whatever the topic", async () => {
+    const client = await hostWithItems();
+    const bytes = new Uint8Array([0x89, 0x50, 0xff, 0]);
+    for (const topic of TOPICS) {
+      const saved = await client.flow("files").send("save", { topic, bytes: [...bytes] }, { sessionId: "s_1" });
+      await saved.result();
+      const file = await client.resources.getCollectionResourceFile("s_1", "files", topic);
+      expect(file.type).toBe("image/png");
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+      const read = await client.resources.getCollectionResourceContent("s_1", "files", topic);
+      expect(read).toMatchObject({ content: null, file: { mediaType: "image/png", size: 4 } });
+    }
+    await (await client.flow("files").send("save", { bytes: [...bytes] }, { sessionId: "s_1" })).result();
+    expect((await client.resources.getResourceFile("s_1", "cover")).size).toBe(4);
+  });
+
+  it("rejects a file read of an item whose content is text", async () => {
+    const client = await hostWithItems();
+    await expect(client.resources.getCollectionResourceFile("s_1", "files", "a")).rejects.toMatchObject({ status: 404 });
   });
 });

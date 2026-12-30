@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { runTopic } from "../src";
+import { codingBrief, runTopic } from "../src";
 import { runTaskBoardSegment, taskIssueSegment } from "../src/workspace";
 import { CONVERSATIONS, FIXED_BOARD, PHASE, claimHost, cleanUpHosts, messageOf } from "./claim-host";
 
@@ -95,18 +95,18 @@ describe("a manager reading its board from the claim", () => {
     await plain.runAttempt(CONVERSATIONS, "t1", "conv-a");
     const derived = (await plain.record(topic))!.branch!;
 
-    const lab = claimHost({ mode: "claim", manager: { branchPrefix: "teammates/" } });
+    const lab = claimHost({ mode: "claim", manager: { branchPrefix: "workstation/" } });
     await lab.seed(seed);
     const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     const branch = (await lab.record(topic))!.branch!;
-    expect(branch).toBe(`teammates/${derived.slice("fsd/".length)}`);
-    expect(basename(lab.seen[0]!.cwd)).toBe(branch.slice("teammates/".length));
+    expect(branch).toBe(`workstation/${derived.slice("fsd/".length)}`);
+    expect(basename(lab.seen[0]!.cwd)).toBe(branch.slice("workstation/".length));
     expect(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: lab.seen[0]!.cwd, encoding: "utf8" }).trim()).toBe(branch);
   }, 60_000);
 
   it("refuses at construction a prefix that can't lead a branch", () => {
-    for (const bad of ["teammates", "Teammates/", "a b/", "../x/", "a//", `${"x".repeat(40)}/`]) {
+    for (const bad of ["workstation", "Workstation/", "a b/", "../x/", "a//", `${"x".repeat(40)}/`]) {
       expect(() => claimHost({ mode: "claim", manager: { branchPrefix: bad } }), bad).toThrow(/branchPrefix/);
     }
   });
@@ -330,6 +330,78 @@ describe("a follow-up of a finished coding task", () => {
     expect(followUp.output).toMatchObject({ landed: { kind: "pull-request", number: 42, existing: true } });
     expect(landings).toHaveLength(1);
     expect(await lab.record(topic)).toMatchObject({ taskId: "t-more", landedPullRequests: [KEY] });
+  }, 60_000);
+
+  // Without its branch, a task told to finish a pull request starts from main and opens a second one beside it.
+  it("starts a task that names an open pull request at that pull request's head, and tells the run", async () => {
+    const BRANCH = "workstation/earlier-work";
+    const asked: Array<number | null | undefined> = [];
+    const started: number[] = [];
+    let repo = "";
+    const lab = claimHost({
+      mode: "claim",
+      durable: true,
+      upstream: true,
+      manager: {
+        reviewChanges: true,
+        pullRequestOf: (input: unknown) => (input as { pullRequest?: number } | undefined)?.pullRequest,
+        mode: {
+          name: PHASE,
+          instructions: async (run: Parameters<typeof codingBrief>[0]) => codingBrief(run, {}),
+          doneWhen: { check: () => true },
+        },
+      },
+      script: [{ commits: 1 }, {}],
+      workspace: (host) => ({
+        ...host,
+        pullRequestStart: async (at, number) => {
+          repo = at;
+          started.push(number);
+          const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=me@example.test", "-c", "user.name=Me", ...args], { cwd: at, encoding: "utf8" }).trim();
+          // The pull request's branch, still checked out in the person's repository.
+          git("checkout", "-q", "-b", BRANCH);
+          git("commit", "-q", "--allow-empty", "-m", "earlier work");
+          git("push", "-q", "origin", BRANCH);
+          return { number, url: "https://github.com/acme/widgets/pull/42", branch: BRANCH, baseRef: `origin/${BRANCH}` };
+        },
+        landWays: async (target) => {
+          asked.push(target.pullRequest);
+          return [];
+        },
+      }),
+    });
+    const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
+    const topic = runTopic(runTaskBoardSegment(CONVERSATIONS, "conv-a"), "t-root", PHASE);
+    await lab.seed({ ...at, id: "t-root", goal: "finish #42", input: { pullRequest: 42 } });
+    await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a");
+
+    const head = execFileSync("git", ["rev-parse", BRANCH], { cwd: repo, encoding: "utf8" }).trim();
+    const record = await lab.record(topic);
+    expect(record).toMatchObject({ baseRef: `origin/${BRANCH}`, baseCommit: head, pullRequest: { number: 42, branch: BRANCH } });
+    // A branch of its own: the pull request's is checked out elsewhere, which git allows once.
+    expect(record!.branch).not.toBe(BRANCH);
+    expect(lab.seen[0]!.prompt).toContain("This task works on pull request #42");
+    expect(lab.seen[0]!.prompt).toContain(`git push origin HEAD:${BRANCH}`);
+    // The landing is told, so it pushes there instead of opening another.
+    expect(asked).toEqual([42]);
+    expect(started).toEqual([42]);
+  }, 60_000);
+
+  it("refuses a follow-up that names another pull request than its task's run works on", async () => {
+    const lab = claimHost({
+      mode: "claim",
+      manager: { pullRequestOf: (input: unknown) => (input as { pullRequest?: number } | undefined)?.pullRequest },
+      script: [{}, {}],
+    });
+    const at = { ledgerId: CONVERSATIONS, partition: "conv-a" };
+    await lab.seed({ ...at, id: "t-root", goal: "add the feature", input: {} });
+    expect((await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a")).result.error).toBeUndefined();
+    await lab.seed({ ...at, id: "t-more", goal: "finish #42", input: { pullRequest: 42 }, followUpOf: "t-root" });
+    await lab.runAttempt(CONVERSATIONS, "t-more", "conv-a");
+    const refused = await lab.row(CONVERSATIONS, "t-more", "conv-a");
+    expect(refused.status).toBe("failed");
+    expect(JSON.stringify(refused)).toContain("can't work on pull request #42");
+    expect(lab.seen).toHaveLength(1);
   }, 60_000);
 
   // A follow-up continues its root's checkout and coding session, so the two must never run at once. A board's

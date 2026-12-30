@@ -1,15 +1,15 @@
 /**
- * Goal check: Teammates and Shift Manager draw a conversation's lines from
+ * Goal check: Workstation and Shift Manager draw a conversation's lines from
  * the UI registry's items, configured by each app's own line context, and
  * keep what is their own. See goal.md.
  *
- * One scripted Lab (`lab.config.mts`, the Teammates host with only the model
- * scripted), served twice on fresh stores: by Teammates (`fsdev dev
+ * One scripted Lab (`lab.config.mts`, the Workstation host with only the model
+ * scripted), served twice on fresh stores: by Workstation (`fsdev dev
  * --config`) and by Shift Manager's command (`--config`). Each leg plays the
  * same conversation with Chief of Staff through the public client, then opens
  * it in Chromium and reads the lines on the page:
  *
- *   t  Teammates: failed with Retry, stopped, sent, received, the live task
+ *   t  Workstation: failed with Retry, stopped, sent, received, the live task
  *      card and its result, steps; the avatars on the lines; a sent line and a
  *      result line open their popups
  *   s  Shift Manager: failed with Retry, stopped, sent, received, task,
@@ -41,7 +41,7 @@ import { ANSWER, ASK, CHIEF, CHIEF_NAME } from "./ids.mts";
 
 const SCRATCH = goalTmpDir("configured-lines");
 const CONFIG = repoPath("goals", "workforce-apps", "configured-lines", "lab.config.mts");
-const TEAMMATES = repoPath("labs", "teammates");
+const WORKSTATION = repoPath("packages", "workstation");
 const USER = "you";
 const NO_MODEL = { AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "" };
 const NODE_ENV_AT_LOAD = process.env.NODE_ENV;
@@ -50,16 +50,16 @@ const say = (s: string) => console.error(`[configured-lines] ${s}`);
 // ---- the checks, and what the control must fail ------------------------------
 
 const CHECKS = {
-  "t:failed": "Teammates: a failed turn is its line, with Retry",
-  "t:stopped": "Teammates: a stopped turn is its line",
-  "t:sent": "Teammates: a message Chief of Staff sent is its line",
-  "t:received": "Teammates: researcher's answer is its line",
-  "t:task": "Teammates: the filed task is its live card, read from the board once it ended",
-  "t:result": "Teammates: the task's ending is its line",
-  "t:steps": "Teammates: a tool call is a steps line",
-  "t:avatar": "Teammates: the lines between workers carry each worker's avatar",
-  "t:opens-sent": "Teammates: a sent line opens its exchange in a popup",
-  "t:opens-result": "Teammates: a result line opens its task in a popup",
+  "t:failed": "Workstation: a failed turn is its line, with Retry",
+  "t:stopped": "Workstation: a stopped turn is its line",
+  "t:sent": "Workstation: a message Chief of Staff sent is its line",
+  "t:received": "Workstation: researcher's answer is its line",
+  "t:task": "Workstation: the filed task is its live card, read from the board once it ended",
+  "t:result": "Workstation: the task's ending is its line",
+  "t:steps": "Workstation: a tool call is a steps line",
+  "t:avatar": "Workstation: the lines between workers carry each worker's avatar",
+  "t:opens-sent": "Workstation: a sent line opens its exchange in a popup",
+  "t:opens-result": "Workstation: a result line opens its task in a popup",
   "s:failed": "Shift Manager: a failed turn is its line, with Retry",
   "s:stopped": "Shift Manager: a stopped turn is its line",
   "s:sent": "Shift Manager: a message Chief of Staff sent is its line",
@@ -71,11 +71,11 @@ const CHECKS = {
 } as const;
 type CheckId = keyof typeof CHECKS;
 
-type AppPatch = Patch & { app: "teammates" | "shift-manager" };
+type AppPatch = Patch & { app: "workstation" | "shift-manager" };
 const CONTROLS: Record<string, { patches: AppPatch[]; fails: CheckId[] }> = {
   "no-line-context": {
     patches: [
-      { app: "teammates", file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={screenOfLines}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
+      { app: "workstation", file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={screenOfLines}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
       { app: "shift-manager", file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={lineActions}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
     ],
     fails: ["t:failed", "t:avatar", "t:opens-sent", "t:opens-result", "s:failed"],
@@ -134,8 +134,8 @@ async function playConversation(origin: string): Promise<string> {
   };
 
   await settle(ASK.message);
-  await until(items, (l) => has("workforce:received")(l) && said("Thanks, noted.")(l), 60_000, `researcher's answer ("${ANSWER}") never landed and was answered`);
   await settle(ASK.file);
+  await until(items, (l) => has("workforce:received")(l) && said("Thanks, noted.")(l), 60_000, `researcher's news from its task ("${ANSWER}") never landed and was answered`);
   await until(items, has("workforce:result"), 120_000, "the task never ended").catch(async (error: Error) => {
     const seen = (await items()).map((i) => (i.type === "data" ? `data:${i.dataType}` : i.type === "message" ? `${i.role}:${i.content?.map((c) => c.text).join("").slice(0, 80)}` : i.type));
     throw new Error(`${error.message}; the conversation holds ${seen.join(" | ")}`);
@@ -154,11 +154,11 @@ async function playConversation(origin: string): Promise<string> {
 
 // ---- builds ----------------------------------------------------------------------
 
-/** Teammates' pages built from a scratch copy of its source with `patches` applied. */
-function buildTeammatesCopy(patches: readonly Patch[]): { pages: string; diff: string[] } {
-  const root = join(SCRATCH, "teammates", "source");
-  cpSync(TEAMMATES, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
-  symlinkSync(join(TEAMMATES, "node_modules"), join(root, "node_modules"));
+/** Workstation's pages built from a scratch copy of its source with `patches` applied. */
+function buildWorkstationCopy(patches: readonly Patch[]): { pages: string; diff: string[] } {
+  const root = join(SCRATCH, "workstation", "source");
+  cpSync(WORKSTATION, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
+  symlinkSync(join(WORKSTATION, "node_modules"), join(root, "node_modules"));
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
   // Its Vite config imports the workspace's build-inputs script by a relative path.
@@ -169,17 +169,17 @@ function buildTeammatesCopy(patches: readonly Patch[]): { pages: string; diff: s
     const path = join(root, patch.file);
     const before = readFileSync(path, "utf8");
     const after = before.replace(patch.from, patch.to);
-    if (after === before) throw new Error(`setup [teammates]: ${patch.why}, but ${patch.file} has nothing to patch`);
+    if (after === before) throw new Error(`setup [workstation]: ${patch.why}, but ${patch.file} has nothing to patch`);
     writeFileSync(path, after);
-    diff.push(`teammates ${patch.file}: ${patch.why}`);
+    diff.push(`workstation ${patch.file}: ${patch.why}`);
   }
-  const pages = join(SCRATCH, "teammates", "pages");
-  const built = spawnSync(join(TEAMMATES, "node_modules", ".bin", "vite"), ["build", "--config", join(root, "vite.config.ts"), "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
+  const pages = join(SCRATCH, "workstation", "pages");
+  const built = spawnSync(join(WORKSTATION, "node_modules", ".bin", "vite"), ["build", "--config", join(root, "vite.config.ts"), "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, NODE_ENV: "production" },
   });
-  if (built.status !== 0) throw new Error(`setup [teammates]: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
+  if (built.status !== 0) throw new Error(`setup [workstation]: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
   return { pages, diff };
 }
 
@@ -203,15 +203,15 @@ function labEnv(leg: string): Record<string, string> {
   return { ...NO_MODEL, GOAL_STORE: join(dir, "lab.sqlite"), GOAL_USER: USER, GOAL_WORKDIR: workdir };
 }
 
-// ---- leg t: Teammates --------------------------------------------------------------
+// ---- leg t: Workstation --------------------------------------------------------------
 
-async function startTeammatesLab(pages: string, env: Record<string, string>): Promise<Host> {
+async function startWorkstationLab(pages: string, env: Record<string, string>): Promise<Host> {
   const port = 46_000 + randomInt(0, 9_000);
   return startHost({
-    name: "setup: Teammates",
+    name: "setup: Workstation",
     command: "npx",
     args: ["tsx", "../../packages/fsdev/bin/fsdev.ts", "dev", "--app", pages, "--config", CONFIG, "--port", String(port), "--no-open"],
-    cwd: TEAMMATES,
+    cwd: WORKSTATION,
     env: intentFreeEnv(process.env, { GOAL_CONTROL: "", ...env }),
     port,
   });
@@ -219,10 +219,11 @@ async function startTeammatesLab(pages: string, env: Record<string, string>): Pr
 
 const count = (page: Page, selector: string) => page.locator(selector).count();
 
-/** Whether clicking the first button matching `selector` opens a dialog, which Esc then closes. */
+/** Whether clicking the button that names a `selector` line opens a dialog, which Esc then closes. */
 async function opensPopup(page: Page, selector: string): Promise<string> {
-  const line = page.locator(`button${selector}`).first();
-  if ((await line.count()) === 0) return `no ${selector} line is a button`;
+  // The line's own words, not the button beside them that folds it.
+  const line = page.locator(`${selector} button[aria-label]:not([aria-expanded])`).first();
+  if ((await line.count()) === 0) return `no ${selector} line has a button to open it`;
   await line.click();
   const dialog = page.getByRole("dialog");
   const opened = await dialog.first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -233,7 +234,7 @@ async function opensPopup(page: Page, selector: string): Promise<string> {
 }
 
 async function legT(browser: Browser, pages: string, check: Check) {
-  const lab = await startTeammatesLab(pages, labEnv("t"));
+  const lab = await startWorkstationLab(pages, labEnv("t"));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     await playConversation(lab.origin);
@@ -294,12 +295,12 @@ async function legS(browser: Browser, pages: string, check: Check) {
 
 // ---- the run -----------------------------------------------------------------------
 
-await goal("workforce-apps › Teammates and Shift Manager draw configured lines", { model: "scripted" })
+await goal("workforce-apps › Workstation and Shift Manager draw configured lines", { model: "scripted" })
   // The patches land in the scratch copies the pages are built from: switches this file reads.
   .control("no-line-context", { mustFail: CONTROLS["no-line-context"]!.fails })
   .setup(async ({ control, evidence, defer }) => {
     say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
-    const tm = buildTeammatesCopy(patchesFor(control, "teammates"));
+    const tm = buildWorkstationCopy(patchesFor(control, "workstation"));
     const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
     restoreNodeEnv();
     const diff = [...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`)];
@@ -311,7 +312,7 @@ await goal("workforce-apps › Teammates and Shift Manager draw configured lines
     defer(() => browser.close());
     return { browser, tm, sm };
   })
-  .leg("t", "Teammates draws each line, its avatars and its popups", async (ctx) => {
+  .leg("t", "Workstation draws each line, its avatars and its popups", async (ctx) => {
     const { check, unreached } = checker(ctx);
     await legT(ctx.browser, ctx.tm.pages, check).catch((error: Error) => unreached("t", `setup: ${error.message.slice(0, 800)}`));
   })

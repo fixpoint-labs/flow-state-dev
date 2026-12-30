@@ -5,7 +5,7 @@
  *
  *  - The standalone `fsdev dev` shell, which reads/writes userId in
  *    localStorage and runs an interrupted-request sweep on mount.
- *  - Embedded hosts (e.g. kitchen-sink) where the host owns the userId,
+ *  - Embedded hosts (e.g. testbed) where the host owns the userId,
  *    no localStorage write happens, and the recovery sweep is skipped by
  *    default to avoid surprising side effects.
  *

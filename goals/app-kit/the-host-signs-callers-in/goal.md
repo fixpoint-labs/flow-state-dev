@@ -12,7 +12,7 @@
 - `c:fsdev-exit`, `c:fsdev-named`: `fsdev serve --host 0.0.0.0` on the default resolver exits 3 naming `"open"`, and binds nothing.
 - `c:bearer-401`, `c:bearer-200`: `fsdev serve --host 0.0.0.0` with a bearer-secret resolver binds; a flow call gets 401 without the token and 2xx, with its output, with it.
 - `d:no-option`, `d:refused`, `d:thin`: no source under `packages/` declares or passes `loopbackOnly`; `createAppCli({ loopbackOnly })` throws naming it and `<APP>_PASSWORD_HASH`; `packages/fsdev/src/commands/serve.ts` calls `runAppHost(` and imports nothing from `@flow-state-dev/node`.
-**Anti-game:** Reads exit codes, whether the port takes a TCP connection, and HTTP and WebSocket answers from outside the process, never the command's message alone for legs a and c. The fixture's sources import nothing from `@flow-state-dev/teammates` or `@flow-state-dev/fsdev` (checked).
+**Anti-game:** Reads exit codes, whether the port takes a TCP connection, and HTTP and WebSocket answers from outside the process, never the command's message alone for legs a and c. The fixture's sources import nothing from `@flow-state-dev/workstation` or `@flow-state-dev/fsdev` (checked).
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/app-kit/the-host-signs-callers-in/run.mts`
 **Controls:** patches the module as the code loads (`goals/lib/module-patch`), nothing written to the checkout.

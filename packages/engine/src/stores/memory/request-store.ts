@@ -23,7 +23,6 @@ import {
   matchesMembership,
   mergeItemsById,
   withHeldItems,
-  withRequestSourceDefault,
   withStoredAbortRequested
 } from "../shared";
 import { matchesOrgFilter, matchesTenantFilter, resolveRequestIncarnation } from "../scope-keys";
@@ -47,9 +46,7 @@ export class InMemoryRequestStore implements RequestStore {
 
   async get(id: string): Promise<RequestRecord | undefined> {
     const record = this.records.get(id);
-    return record === undefined
-      ? undefined
-      : withRequestSourceDefault(cloneValue(record));
+    return record === undefined ? undefined : cloneValue(record);
   }
 
   async set(
@@ -362,9 +359,7 @@ export class InMemoryRequestStore implements RequestStore {
     if (options?.orderBy !== "none") {
       filtered.sort((left, right) => compareRequestsForListing(left, right, options));
     }
-    return applyOffsetLimit(filtered, options).map((record) =>
-      withRequestSourceDefault(cloneValue(record))
-    );
+    return applyOffsetLimit(filtered, options).map((record) => cloneValue(record));
   }
 }
 

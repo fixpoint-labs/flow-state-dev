@@ -138,17 +138,29 @@ async function leaveAliceFolderBehind(replay: string): Promise<string> {
   return folder;
 }
 
-/** Every file under the run workspaces' root whose content is exactly `text`. */
-async function filesHolding(text: string): Promise<string[]> {
+/**
+ * Every file under the run workspaces' root whose content is exactly `text`,
+ * once the root holds only what `leaveAliceFolderBehind` left in `folder`. A
+ * request reads "completed" before its own folder is removed, so a read made
+ * right away can list a file that is gone when it opens it.
+ */
+async function filesHolding(text: string, folder: string): Promise<string[]> {
   const root = join(cwd, ".flow-state", "data", "app", "workspaces", "run");
-  const entries = await readdir(root, { recursive: true, withFileTypes: true });
-  const hits: string[] = [];
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const file = join(entry.parentPath, entry.name);
-    if ((await readFile(file, "utf8")).trim() === text) hits.push(file);
-  }
-  return hits;
+  return waitFor(async () => {
+    const hits: string[] = [];
+    try {
+      for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        if (!entry.parentPath.startsWith(folder)) return undefined;
+        const file = join(entry.parentPath, entry.name);
+        if ((await readFile(file, "utf8")).trim() === text) hits.push(file);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+    return hits;
+  }, "the other runs' folders to be removed");
 }
 
 describe("a run workspace, when another user sends the same request id", () => {
@@ -166,7 +178,7 @@ describe("a run workspace, when another user sends the same request id", () => {
     expect(b.text).not.toContain(`BOB_SAW:${SECRET}`);
 
     // Bob's request ending removed his folder and left Alice's alone.
-    expect(await filesHolding(SECRET)).toHaveLength(1);
+    expect(await filesHolding(SECRET, folder)).toHaveLength(1);
 
     // Alice retrying her own request, still on record, is the same request
     // and finds the file in her folder; its end then removes that folder.
@@ -185,7 +197,7 @@ describe("a run workspace, when another user sends the same request id", () => {
 
     const a = await run(alice, "s_alice", ALICE_WRITES);
     expect(a.text).toContain(`"stdout":"${SECRET}`);
-    await leaveAliceFolderBehind(a.text);
+    const folder = await leaveAliceFolderBehind(a.text);
 
     // Real retention, over HTTP: each later request Alice completes in her
     // session evicts her older completed ones. Poll until her first id is
@@ -204,6 +216,6 @@ describe("a run workspace, when another user sends the same request id", () => {
     expect(b.text).not.toContain(`BOB_SAW:${SECRET}`);
 
     // Bob's write landed in his own workspace: Alice's note is intact.
-    expect(await filesHolding(SECRET)).toHaveLength(1);
+    expect(await filesHolding(SECRET, folder)).toHaveLength(1);
   });
 });

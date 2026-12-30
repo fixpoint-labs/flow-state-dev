@@ -96,6 +96,7 @@ type KeyedResourceStore<V> = {
     scopeId: string,
     keyPrefix: string
   ): Promise<Record<string, V>>;
+  sizes?(scopeType: ContentScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
   deleteAll(scopeType: ContentScopeType, scopeId: string): Promise<void>;
 };
 
@@ -190,6 +191,17 @@ function runKeyedResourceStoreConformance<V>(options: ConformanceOptions<V>): vo
         await assertPrefixCorpus(
           (scopeType, scopeId, key, i) => store.set(scopeType, scopeId, key, makeValue(i)),
           (prefix) => store.getByPrefix("session", "s1", prefix)
+        );
+      });
+    });
+
+    it("sizes, where the store has it, answers exactly the keys getByPrefix does", async () => {
+      await withStore(async (store) => {
+        if (store.sizes === undefined) return;
+        const sizes = store.sizes.bind(store);
+        await assertPrefixCorpus(
+          (scopeType, scopeId, key, i) => store.set(scopeType, scopeId, key, makeValue(i)),
+          (prefix) => sizes("session", "s1", prefix)
         );
       });
     });
@@ -378,6 +390,27 @@ export function createResourceStateStoreConformanceTests(
           },
           (prefix) => store.getByPrefix("session", "s1", prefix)
         );
+      });
+    });
+
+    it("sizes, where the store has it, answers getByPrefix's live keys and grows with the state", async () => {
+      await withStore(async (store) => {
+        if (store.sizes === undefined) return;
+        const sizes = store.sizes.bind(store);
+        await assertPrefixCorpus(
+          async (scopeType, scopeId, key, i) => {
+            await store.set(scopeType, scopeId, key, makeState(i), "any");
+          },
+          (prefix) => sizes("session", "s1", prefix)
+        );
+        await store.set("session", "s3", "short", { text: "é" }, "any");
+        await store.set("session", "s3", "long", { text: "é".repeat(5000) }, "any");
+        await store.set("session", "s3", "gone", { text: "x" }, "any");
+        await store.delete("session", "s3", "gone", "any");
+        const found = await sizes("session", "s3", "");
+        expect(Object.keys(found).sort()).toEqual(["long", "short"]);
+        // Bytes, not characters: `é` is two.
+        expect(found.long! - found.short!).toBe(2 * 4999);
       });
     });
 
