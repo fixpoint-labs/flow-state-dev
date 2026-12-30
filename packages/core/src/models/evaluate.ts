@@ -32,6 +32,7 @@ import type {
 import type { GeneratorModelUsage } from "../types/model";
 import { evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
 import { modelStallError, modelStallReason } from "../errors/model-stall";
+import { withDeadline } from "../helpers/with-timeout";
 
 type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
 
@@ -111,14 +112,26 @@ function toFsdAnswer(raw: Record<string, unknown>, confidence: unknown): Evaluat
  * partial answer set.
  */
 export async function runEvaluation(options: RunEvaluationOptions): Promise<EvaluationCallResult> {
-  const result = await withStepLimit(options.stepMs, options.signal, (abortSignal) =>
-    experimental_decide({
-      model: options.model as unknown as SdkEvaluationModel,
-      state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
-      questions: options.questions,
-      maxRetries: 0,
-      abortSignal,
-    })
+  // At `stepMs` the provider's signal aborts and the call fails with the named
+  // stall, whether or not the provider heeds the abort. A person's stop ends the
+  // call at once with the stop's reason and is never read as a stall.
+  const stepMs = options.stepMs;
+  const result = await withDeadline(
+    (abortSignal) =>
+      experimental_decide({
+        model: options.model as unknown as SdkEvaluationModel,
+        state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
+        questions: options.questions,
+        maxRetries: 0,
+        abortSignal,
+      }),
+    {
+      signal: options.signal,
+      timeoutMs: stepMs,
+      label: "evaluation",
+      onTimeout: () =>
+        modelStallError({ limit: "stepMs", ms: stepMs! }, modelStallReason("stepMs", stepMs!), "ModelCallError"),
+    }
   ).catch((error: unknown) => {
     if (!options.signal?.aborted) reportEvaluationFailure(options.model, error);
     throw error;
@@ -160,48 +173,4 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
   if (gateway !== undefined) identity.gateway = gateway;
 
   return { answers, usage, identity };
-}
-
-/**
- * Runs `call` with the request's signal, or, with `stepMs`, with a signal that
- * also aborts once `stepMs` has passed. The call then fails with the named
- * stall error at that moment, whether or not the provider heeds the abort. A
- * person's stop ends the call at once, with the stop's reason, and is never
- * read as a stall.
- */
-async function withStepLimit<T>(
-  stepMs: number | undefined,
-  signal: AbortSignal | undefined,
-  call: (signal: AbortSignal | undefined) => Promise<T>
-): Promise<T> {
-  if (stepMs === undefined) return call(signal);
-  const limit = new AbortController();
-  const stall = { limit: "stepMs", ms: stepMs } as const;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const reason = modelStallReason("stepMs", stepMs);
-      limit.abort(reason);
-      reject(modelStallError(stall, reason, "ModelCallError"));
-    }, stepMs);
-  });
-  // A person's stop ends the wait at once too, so a provider that ignores the
-  // abort does not hold the stop until the limit fires and reads as a stall.
-  let onStop: (() => void) | undefined;
-  const stopped = new Promise<never>((_, reject) => {
-    if (signal === undefined) return;
-    onStop = () => reject(signal.reason);
-    if (signal.aborted) onStop();
-    else signal.addEventListener("abort", onStop, { once: true });
-  });
-  try {
-    return await Promise.race([
-      call(signal === undefined ? limit.signal : AbortSignal.any([signal, limit.signal])),
-      timedOut,
-      stopped,
-    ]);
-  } finally {
-    clearTimeout(timer);
-    if (onStop) signal?.removeEventListener("abort", onStop);
-  }
 }

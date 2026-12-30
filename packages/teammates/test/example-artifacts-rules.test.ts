@@ -2,11 +2,53 @@
 import { describe, expect, it } from "vitest";
 import { compare, shared, summary } from "../../../plugins/artifacts/ui/compare";
 import { boxed, SANDBOX } from "../../../plugins/artifacts/ui/frame";
-import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
+import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
+import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
+import { gist, inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
 import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, readable, around, titled, whichOf, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
 const APP = "<!doctype html><title>Tip splitter</title><button>Split</button><script>1</script>";
+
+describe("files that work without Teammates", () => {
+  it("adds what an app leaves out to open from a folder, and nothing it has", () => {
+    expect(standalone("<title>Café</title><p>é</p>", "Other")).toBe('<!doctype html>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Café</title><p>é</p>');
+    expect(standalone('<!DOCTYPE html><html lang="fr"><head><title>A</title><meta name="viewport" content="x"></head></html>', "B")).toBe('<!doctype html>\n<html lang="fr"><head>\n<meta charset="utf-8">\n<title>A</title><meta name="viewport" content="x"></head></html>');
+    const whole = '<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="x"><title>A</title></head></html>';
+    expect(standalone(whole, "B").replace(/\s/g, "")).toBe(whole.replace(/\s/g, ""));
+    // Neither the title in a script nor the one of an icon names the page.
+    expect(standalone("<svg><title>Icon</title></svg><script>'<title>'</script>", "Tips & more")).toContain("<title>Tips &amp; more</title>");
+  });
+  it("writes a document for Word, with its lists, links and tables", () => {
+    const parts = wordParts("# Plan\n\n**Bold** & [site](https://example.com/?a=1&b=2) [bad](javascript:x)\n\n3. Third\n   - Inside\n\n| A | B |\n|---|--:|\n| 1 | 2 |");
+    const page = parts["word/document.xml"]!;
+    expect(page).toContain('<w:pStyle w:val="Heading1"/>');
+    expect(page).toContain('<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Bold</w:t>');
+    expect(page).toContain('<w:ilvl w:val="0"/><w:numId w:val="2"/>');
+    expect(page).toContain('<w:ilvl w:val="1"/><w:numId w:val="1"/>');
+    expect(page.match(/<w:tr>/g)).toHaveLength(2);
+    expect(parts["word/numbering.xml"]).toContain('<w:startOverride w:val="3"/>');
+    expect(parts["word/_rels/document.xml.rels"]).toContain('Target="https://example.com/?a=1&amp;b=2"');
+    expect(Object.values(parts).join("")).not.toContain("javascript:");
+  });
+  it("packs files into a zip others can read", () => {
+    const zip = zipped({ "a.txt": "123456789" });
+    // The checksum every CRC-32 is tried with.
+    expect(new DataView(zip.buffer).getUint32(14, true)).toBe(0xcbf43926);
+    expect(new TextDecoder().decode(zip.slice(35, 44))).toBe("123456789");
+  });
+});
+
+describe("a reply in one line", () => {
+  it("says the first sentence without its marks, and that there is more", () => {
+    expect(gist("I added **search** (now version 3). It ranks pages.\n\n- **Search:** at the top\n- Not tested")).toEqual({ line: "I added search (now version 3).", more: true });
+    expect(gist(`${"word ".repeat(60)}end`).line).toMatch(/^(word )+word…$/);
+  });
+  it("leaves a short one whole", () => {
+    expect(gist("Moved it by a week. Check the date.")).toEqual({ line: "Moved it by a week. Check the date.", more: false });
+    expect(gist("")).toEqual({ line: "", more: false });
+  });
+});
 
 describe("what a reply offers to keep", () => {
   it("keeps the app or drawing a reply is about, without the words around it", () => {
@@ -149,5 +191,31 @@ describe("searching", () => {
   it("finds the words a page shows, not the code that draws it", () => {
     const page = readable("app", "<style>.price{}</style><p>Costs $9 a month</p><script>price()</script>");
     expect([around(page, "price"), around(page, "costs")]).toEqual([undefined, "Costs $9 a month"]);
+  });
+});
+
+describe("templates", () => {
+  it("names a model as it can be asked for again", () => {
+    expect(modelOf({ actual: "gemini-helium", requested: "google/gemini-helium" })).toBe("google/gemini-helium");
+    // Asked for by purpose, or another one stepped in: only the one that answered says who made it.
+    expect(modelOf({ actual: "gpt-6-luna", requested: "intent/chat" })).toBe("gpt-6-luna");
+    expect(modelOf({ actual: "gpt-6-luna", requested: "google/gemini-helium", fellBackFrom: [{}] })).toBe("gpt-6-luna");
+    expect(modelOf(undefined)).toBe("");
+  });
+
+  it("knows one model under its several spellings, and not two as one", () => {
+    expect(isSameModel("vercel:anthropic/claude-opus-5.6", "claude-opus-5-6-20261001")).toBe(true);
+    expect(isSameModel("google/gemini-helium", "gemini-helium")).toBe(true);
+    expect(isSameModel("openai/gpt-6-luna", "openai/gpt-6-luna-mini")).toBe(false);
+  });
+
+  it("asks for what teammates choose by, and keeps names apart", () => {
+    const words = { name: "Diagram", use: "Parts", guide: "", model: "" };
+    expect(() => worded({ ...words, name: "  " })).toThrow(/name/);
+    expect(() => worded({ ...words, use: "" })).toThrow(/when to use it/);
+    const one = { ...words, id: "t-1", kind: "app", key: "c-1", at: 0 };
+    expect(() => addTemplate([one], { ...one, id: "t-2", name: "diagram" })).toThrow(/already/);
+    expect(() => changeTemplate([one, { ...one, id: "t-2", name: "Map" }], "t-2", words)).toThrow(/already/);
+    expect(changeTemplate([one], "t-1", { ...words, use: "Whole" })).toEqual([{ ...one, use: "Whole" }]);
   });
 });

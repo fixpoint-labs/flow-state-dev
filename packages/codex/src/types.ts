@@ -211,7 +211,8 @@ export interface CodexThreadOptions {
  * The SDK's `CodexOptions`, forwarded verbatim to the client constructor.
  *
  * Leave `env` unset and the CLI process inherits the server's **entire**
- * `process.env`, every secret in it included. Setting it REPLACES that
+ * `process.env`, every secret in it included but the keys for direct model
+ * calls (core's `DIRECT_API_KEY_NAMES`), which no value here hands over. Setting it REPLACES that
  * environment rather than adding to it — the SDK's own rule. To pass only
  * named variables, use `harnessEnv` from `@flow-state-dev/core/harness`, exactly as
  * for the Claude Code adapter's `env`.

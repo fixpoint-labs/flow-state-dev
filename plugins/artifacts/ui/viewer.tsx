@@ -1,6 +1,6 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAKER, useAct, useContent, useMaker, useNames, useOne, useOther, useWords } from "./api";
+import { MAKER, useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
@@ -8,13 +8,16 @@ import { CompareView, type Pair } from "./compare-view";
 import { boardPage } from "./design";
 import { svgFile } from "./drawing-view";
 import { dropDraft, Edit, readDraft, type Draft } from "./edit";
-import { copyFormatted, copyText, download, downloadPng, print } from "./export";
+import { copyFormatted, copyText, download, downloadPng, htmlOf, printDesign, printDocument, printDrawing } from "./export";
+import { standalone, webPage, wordFile } from "./files";
 import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
 import { errorText, useRun, type Links } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
-import { History, Join, Rename } from "./viewer-parts";
+import { SaveTemplate } from "./template-view";
+import { shortModel, tooLong } from "./templates";
+import { Full, History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
 
@@ -55,13 +58,13 @@ export function Viewer({ id, ...props }: ViewerProps) {
   return <Opened {...props} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />;
 }
 
-type Panel = "rename" | "join" | "delete";
+type Panel = "template" | "rename" | "join" | "delete";
 
-function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
+function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openTask, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
-  const { order, send, forget, stop } = useMaker(artifact.id);
+  const { order, standing, send, stop } = useMaker(artifact.id);
   const newest = latest(artifact);
   const kind = kinds.find((one) => one.id === artifact.kind);
 
@@ -73,16 +76,21 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const [draft, setDraft] = useWords(artifact.id);
   /** Goes up each time something writes in the request, to bring the keyboard there. */
   const [start, setStart] = useState(0);
+  /** The artifact alone, over the whole window. */
+  const [full, setFull] = useState(false);
   const [editing, setEditing] = useState<Draft & { content: string }>();
   const [kept, setKept] = useState(() => readDraft(artifact.id));
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element>(null);
   const [trouble, setTrouble] = useState<{ key: string; text: string }>();
+  /** Where the link leads that was pressed last in the app. */
+  const [link, setLink] = useState<{ key: string; address: string }>();
   const body = useRef<HTMLDivElement>(null);
 
   const version = artifact.versions.find((one) => one.n === (editing?.from ?? picked)) ?? newest;
   const gone = editing === undefined && picked !== undefined && version.n !== picked;
   const { text: content, failed, retry } = useContent(version.key);
+  const madeWith = useMadeWith(artifact.id, version);
   const openReview = useOther(REVIEW, openPage);
   const canReview = openReview !== undefined && artifact.kind === "document";
   const review = useRun(REVIEW);
@@ -129,6 +137,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     setKept(readDraft(artifact.id));
   };
   const ask = (text: string) => {
+    setFull(false);
     setDraft(text);
     setStart((n) => n + 1);
   };
@@ -155,33 +164,53 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const drawn = () => body.current?.querySelector("[data-document]") ?? undefined;
   const name = (extension: string) => fileName(artifact.title, version.n, extension);
   const ways = (text: string): Choice[] => {
-    const extension = kind?.extension ?? "txt";
-    const file: Choice = { label: `Download .${extension}`, run: () => download(name(extension), artifact.kind === "drawing" ? svgFile(text) : text, kind?.mime ?? "text/plain") };
-    if (artifact.kind === "design")
-      return [{ label: "Download all screens on a page", run: () => download(name("html"), boardPage(text, artifact.title), "text/html") }, { ...file, label: "Download source" }, { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") }];
-    if (artifact.kind === "document")
-      return [
-        { label: "Copy with formatting", run: () => void run(() => copyFormatted(drawn()!, text), "Copied. Paste it into a document or a mail.") },
-        { label: "Copy as Markdown", run: () => void run(() => copyText(text), "Copied.") },
-        file,
-        { label: "Print or save as PDF", run: () => print(drawn()!, artifact.title) },
-      ];
-    return [
-      { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") },
-      file,
-      ...(artifact.kind === "drawing" ? [{ label: "Download .png", run: () => void run(() => downloadPng(name("png"), text)) }] : []),
-    ];
+    const save = (extension: string, content: () => BlobPart, mime: string) => () => {
+      download(name(extension), content(), mime);
+      setSaid({ text: `Downloaded ${name(extension)}.` });
+    };
+    const source = (label: string, hint: string): Choice => ({ label, hint, run: save(kind?.extension ?? "txt", () => text, kind?.mime ?? "text/plain") });
+    const copy: Choice = { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") };
+    const pdf = (work: () => Promise<void>, hint = ""): Choice => ({ label: "PDF", hint: `${hint}Choose “Save as PDF” in the print window.`, run: () => void run(work) });
+    switch (artifact.kind) {
+      case "document":
+        return [
+          pdf(() => printDocument(drawn()!, artifact.title)),
+          { label: "Word", hint: "A .docx to go on writing in.", run: save("docx", () => wordFile(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document") },
+          { label: "Web page", hint: "One .html file for any browser.", run: save("html", () => webPage(htmlOf(drawn()!), artifact.title), "text/html") },
+          source("Markdown", "The .md it is written in."),
+          { label: "Copy with formatting", run: () => void run(() => copyFormatted(drawn()!, text), "Copied. Paste it into a document or a mail.") },
+          { label: "Copy as Markdown", run: copy.run },
+        ];
+      case "app":
+        return [{ label: "Runnable app", hint: "One .html file. Open it in any browser.", run: save("html", () => standalone(text, artifact.title), "text/html") }, copy];
+      case "design":
+        return [
+          pdf(() => printDesign(text, artifact.title), "A page for each screen. "),
+          { label: "Web page", hint: "All screens in one .html file.", run: save("html", () => boardPage(text, artifact.title), "text/html") },
+          { label: "Source", hint: "The .html it is written in, to build from.", run: () => download(name("source.html"), text, "text/html") },
+          copy,
+        ];
+      case "drawing":
+        return [
+          pdf(() => printDrawing(text, artifact.title)),
+          { label: "PNG", hint: "A picture for slides and documents.", run: () => void run(() => downloadPng(name("png"), text), `Downloaded ${name("png")}.`) },
+          { label: "SVG", hint: "To edit in a drawing tool.", run: save("svg", () => svgFile(text), "image/svg+xml") },
+          copy,
+        ];
+      default:
+        return [source(`.${kind?.extension ?? "txt"} file`, "As it is written."), copy];
+    }
   };
 
   // What Maker saved since it was asked. The user, or another teammate, may have saved something too.
-  const made = order?.state !== "done" || order.from === undefined ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === order.sessionId).at(-1);
+  const made = order?.from === undefined || standing?.state !== "done" ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === standing.ran).at(-1);
   const others = made !== undefined && artifact.versions.some((one) => one.n > order!.newest! && one.n < made.n && one.session !== made.session);
   const came = made === undefined ? undefined : { from: others ? artifact.versions[artifact.versions.indexOf(made) - 1]!.n : order!.from!, to: made.n };
   /** Maker answered without saving anything, so with a question or a reason. */
-  const answered = order?.state === "done" && made === undefined;
+  const answered = standing?.state === "done" && made === undefined;
 
   const change = (text: string) =>
-    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { session: answered ? order.sessionId : version.session, from: version.n, newest: newest.n }).then(() => {
+    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { ran: answered ? standing.ran : version.session, from: version.n, newest: newest.n }).then(() => {
       setPicked(undefined);
       setPair(undefined);
     });
@@ -208,8 +237,27 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       )}
     </div>
   ) : (
-    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
+    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
   );
+  const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
+    <div className="af-note" role="status">
+      <span>{link.address === "" ? "That link doesn’t lead to a web page." : <>This link leads to <span className="af-address">{link.address}</span></>}</span>
+      {link.address === "" ? null : (
+        <a className="af-btn" href={link.address} target="_blank" rel="noopener noreferrer" onClick={() => setLink(undefined)}>
+          Open it
+        </a>
+      )}
+      <Button look="quiet" onClick={() => setLink(undefined)}>
+        Close
+      </Button>
+    </div>
+  ) : problem === undefined ? null : (
+    <div className="af-note" data-tone="problem" role="status">
+      <span>{problem}</span>
+      {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
+    </div>
+  );
+  const escape = full ? () => setFull(false) : onClose;
   const work = (
     <>
       {back}
@@ -224,6 +272,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             <time dateTime={new Date(version.at).toISOString()} title={exactly(version.at)}>
               {when(version.at)}
             </time>
+            {madeWith === undefined || madeWith === "" ? "" : `, with ${shortModel(madeWith)}`}
           </p>
         </div>
       </header>
@@ -271,17 +320,20 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           </Button>
         ) : null}
         <Menu label="Export" disabled={content === undefined || editing !== undefined || pair !== undefined} choices={content === undefined ? [] : ways(content)} />
+        <Button disabled={content === undefined || editing !== undefined} onClick={() => setFull(true)}>
+          Full window
+        </Button>
         {artifact.sample ? null : (
           <Button look="quiet" className="af-jump" onClick={() => setStart((n) => n + 1)}>
             Ask for a change
           </Button>
         )}
-        {artifact.sample ? null : <Menu label="More" choices={[{ label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
+        {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: tooLong(content.length) ?? "To make another that looks and works like it.", run: () => (tooLong(content.length) === undefined ? openPanel("template") : setSaid({ text: tooLong(content.length)!, bad: true })) }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
-      {order === undefined || artifact.sample ? null : (
-        <Progress order={order} onForget={forget} onStop={stop} onAgain={ask}>
+      {order === undefined || standing === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
+        <Progress order={order} standing={standing} saved={came !== undefined} onStop={stop} onAgain={ask} onOpen={openTask && (() => openTask(order))}>
           {came === undefined ? null : (
             <Button look="primary" onClick={() => compareWith(came)}>
               See what changed
@@ -314,6 +366,20 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             Version {picked} isn’t kept any more. This is version {newest.n}, the newest.
           </span>
         </div>
+      ) : null}
+      {panel === "template" ? (
+        <SaveTemplate
+          key={version.key}
+          artifact={artifact}
+          version={version}
+          madeWith={madeWith}
+          onClose={closePanel}
+          onSaved={(id) => {
+            closePanel();
+            if (onOpen === undefined) setSaid({ text: "Saved. Your templates are in Artifacts." });
+            else onOpen(id);
+          }}
+        />
       ) : null}
       {panel === "rename" ? <Rename title={artifact.title} onClose={closePanel} onSave={(title) => run(() => act("rename", { id: artifact.id, title }))} /> : null}
       {panel === "join" ? (
@@ -374,43 +440,41 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </p>
       )}
 
-      {problem === undefined || pair !== undefined || editing !== undefined ? null : (
-        <div className="af-note" data-tone="problem" role="status">
-          <span>{problem}</span>
-          {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
-        </div>
-      )}
+      {full ? null : notice}
 
-      <div ref={body} className="af-body">
-        {editing !== undefined ? (
-          <Edit
-            id={artifact.id}
-            draft={editing}
-            content={editing.content}
-            newest={newest.n}
-            preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={onClose} />}
-            onClose={() => {
-              stopEditing();
-              toHeading();
-            }}
-            onSave={(text, note) => run(() => act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" }), "Saved as a new version.").then((done) => {
-              if (done) setPicked(undefined);
-              return done;
-            })}
-          />
-        ) : pair !== undefined ? (
-          <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={onClose} />
-        ) : failed !== undefined ? (
-          <Problem onRetry={retry}>{failed}</Problem>
-        ) : content === undefined ? (
-          <Loading />
-        ) : (
-          <>
-            {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
-            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={onClose} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
-          </>
-        )}
-      </div>
+      <Full full={full} title={artifact.title} onExit={() => setFull(false)}>
+        {full ? notice : null}
+        <div ref={body} className="af-body">
+          {editing !== undefined ? (
+            <Edit
+              id={artifact.id}
+              draft={editing}
+              content={editing.content}
+              newest={newest.n}
+              preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={escape} />}
+              onClose={() => {
+                stopEditing();
+                toHeading();
+              }}
+              onSave={(text, note) => run(() => act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" }), "Saved as a new version.").then((done) => {
+                if (done) setPicked(undefined);
+                return done;
+              })}
+            />
+          ) : pair !== undefined ? (
+            <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={escape} />
+          ) : failed !== undefined ? (
+            <Problem onRetry={retry}>{failed}</Problem>
+          ) : content === undefined ? (
+            <Loading />
+          ) : (
+            <>
+              {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onLink={(address) => setLink({ key: version.key, address })} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+            </>
+          )}
+        </div>
+      </Full>
       <Announce>{came !== undefined ? `Version ${came.to} is here.` : ""}</Announce>
     </>
   );
@@ -443,6 +507,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     </FullWindow>
   );
 }
+
+/** After this long, in milliseconds, a change Maker saved is no news. The list of versions still tells what it was. */
+const OLD = 24 * 60 * 60 * 1_000;
 
 const HINTS: Record<string, string> = {
   document: "Cut it to one page and make the opening plainer",

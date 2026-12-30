@@ -17,7 +17,7 @@
  * an abort that rejects, a non-zero exit that throws — are all facts about the
  * SDK, not about this package.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,6 +87,24 @@ describe("the installed SDK against the pinned wire", () => {
       usage: { inputTokens: 1200, outputTokens: 300 },
     });
     expect(handle.cost).toMatchObject({ basis: "estimated" });
+  });
+
+  // The server's OpenAI key pays for direct model calls; a coding run on it bills an account nobody chose for coding.
+  it.each([
+    ["the host names it", (options: CodexClientOptions) => ({ ...options, env: { ...options.env, OPENAI_API_KEY: "sk-direct" } })],
+    ["the run inherits the server's environment", ({ env: _env, ...options }: CodexClientOptions) => options],
+  ])("never hands Codex a key for direct model calls, though %s", async (_, given) => {
+    const options = client("ok");
+    vi.stubEnv("OPENAI_API_KEY", "sk-direct");
+    vi.stubEnv("FAKE_CODEX_LOG", LOG);
+    try {
+      const block = codexAgent({ client: given(options), cwd: () => "/tmp", thread: { skipGitRepoCheck: true } });
+      expect((await testBlock(block, { input: { prompt: "go" } })).error).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(log()).toContain("ENV OPENAI_API_KEY=<unset>");
+    expect(log()).toContain("ENV CODEX_API_KEY=sk-test");
   });
 
   it("puts `resume <id>` on the argv after every option, and hands the id back on the handle", async () => {

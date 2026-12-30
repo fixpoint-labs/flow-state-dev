@@ -39,6 +39,8 @@ const coding = (id: string, harness: string, fields: Partial<CodingBoardTask> = 
 
 /** The board's action a POST sent, and its input. */
 const actionOf = (posted: Posted) => ({ action: posted.path.split("/").at(-1)!, input: posted.body.input as Record<string, any> });
+/** What the screen posted to the board: all but the page's start-up pull-request refresh (harness-manager's). */
+const boardPosts = (posts: readonly Posted[]) => posts.filter((posted) => !posted.path.startsWith("/api/flows/harnesses/"));
 
 /** The lab on a stand-in board that holds `rows` and answers each action as the board would. */
 function onBoard(rows: CodingBoardTask[]) {
@@ -115,7 +117,7 @@ describe("a coding task's popup has its buttons", () => {
     fireEvent.keyDown(within(steer).getByLabelText("Steer this task"), { key: "Enter" });
     expect((await within(popup).findByTestId("task-action-outcome")).textContent).toBe("Sent to the task.");
     expect(server.posts.map(actionOf)).toContainEqual({ action: "updateTask_tasks", input: { id: "t1", message: "Keep the old wording." } });
-    expect(server.posts.every((posted) => posted.path.startsWith(`/api/flows/agent/${encodeURIComponent(BOARD)}/actions/`))).toBe(true);
+    expect(boardPosts(server.posts).every((posted) => posted.path.startsWith(`/api/flows/agent/${encodeURIComponent(BOARD)}/actions/`))).toBe(true);
 
     // Esc closes the menu and its confirm, never the popup under them.
     fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
@@ -195,7 +197,7 @@ describe("a coding task's popup has its buttons", () => {
 
     fireEvent.click(await within(popup).findByRole("button", { name: "Re-run on Claude Code" }));
     expect((await within(popup).findByTestId("task-action-outcome")).textContent).toBe("Filed again on Claude Code.");
-    const sent = server.posts.map(actionOf);
+    const sent = boardPosts(server.posts).map(actionOf);
     // The brief is read whole first; then the task is filed again, a line naming the task it re-runs added.
     expect(sent.map((s) => s.action)).toEqual(["getTask_tasks", "createTask_tasks"]);
     const filed = sent[1]!.input;

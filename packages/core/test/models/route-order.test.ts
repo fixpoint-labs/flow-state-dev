@@ -1,6 +1,6 @@
 /**
- * `routeOrder` and `backupModels`: the same model at the next account, then
- * another model. Every account is a hand-built instance that records its calls.
+ * `routeOrder`, `routeFirst`, `backupModels` and `allow`: which models may be
+ * called, the same model at the next account, then another model. Every account is a hand-built instance that records its calls.
  */
 import { APICallError } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
@@ -9,6 +9,9 @@ import { createModelResolver, type CreateModelResolverOptions } from "../../src/
 import { boolean, evaluator } from "../../src/blocks/evaluator";
 import { generator } from "../../src/blocks/generator";
 import { createMockContext, runForTest } from "../helpers";
+
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
 
 const SONNET = "anthropic/claude-sonnet-5-6";
 const messages = [{ role: "user", content: "hi" }];
@@ -241,6 +244,142 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     const jevOn = (routeOrder: string[]) => createModelResolver({ env: {}, routeOrder, gateways }).resolveEvaluationModel!("typesafe-ai/jev");
     expect(await jevOn(["direct", "openrouter", "vercel"])).toMatchObject({ provider: "openrouter", modelId: "~typesafe/jev-latest" });
     expect(await jevOn(["direct", "vercel", "openrouter"])).toMatchObject({ provider: "vercel", modelId: "typesafe-ai/jev" });
+  });
+
+  describe("routeFirst", () => {
+    const first = { routeFirst: { [dotted("anthropic/claude-sonnet-5-6")]: "openrouter" } };
+
+    it("starts one model at its own account, in either spelling, and leaves the others where the order says", async () => {
+      const { calls, options } = accounts();
+      const resolver = createModelResolver({ ...options, ...first });
+      for (const model of [SONNET, dotted("anthropic/claude-sonnet-5-6"), "anthropic/claude-opus-5-5"]) await resolver(model).generate({ messages });
+      expect(calls).toEqual(["openrouter anthropic/claude-sonnet-5.6", "openrouter anthropic/claude-sonnet-5.6", "anthropic claude-opus-5-5"]);
+    });
+
+    // A folder's settings are laid over the user's, and the two can spell one model two ways.
+    it("takes the last of two spellings", async () => {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeFirst: { ...first.routeFirst, [SONNET]: "vercel" } })(SONNET).generate({ messages });
+      expect(calls).toEqual(["vercel anthropic/claude-sonnet-5.6"]);
+    });
+
+    it("goes on through the rest of the order when that account is spent, asking it once", async () => {
+      const { calls, down, options } = accounts();
+      for (const account of ["openrouter", "anthropic"]) down.set(account, { statusCode: 402 });
+      const result = await createModelResolver({ ...options, ...first })(SONNET).generate({ messages });
+      expect(calls).toEqual(["openrouter anthropic/claude-sonnet-5.6", "anthropic claude-sonnet-5-6", "vercel anthropic/claude-sonnet-5.6"]);
+      expect(result.resolvedIdentity?.fellBackFrom?.map((f) => f.via)).toEqual(["openrouter", "direct"]);
+    });
+
+    it("stops at that account on a bad request, as the order does", async () => {
+      const { calls, down, options } = accounts();
+      down.set("openrouter", { statusCode: 400 });
+      await expect(createModelResolver({ ...options, ...first })(SONNET).generate({ messages })).rejects.toThrow("refused");
+      expect(calls).toHaveLength(1);
+    });
+
+    // Taking an account out of the order is how you say never to spend there.
+    it("never asks an account the order leaves out", async () => {
+      const { calls, down, options } = accounts();
+      down.set("anthropic", { statusCode: 402 });
+      await createModelResolver({ ...options, ...first, routeOrder: ["direct", "vercel"] })(SONNET).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6", "vercel anthropic/claude-sonnet-5.6"]);
+    });
+
+    it("applies to a backup model and to an evaluator's", async () => {
+      const { calls, down, options } = accounts();
+      for (const account of ["anthropic", "openrouter anthropic/claude-sonnet-5.6", "vercel"]) down.set(account, { statusCode: 404 });
+      await createModelResolver({ ...options, backupModels: ["openai/gpt-6.1-sol"], routeFirst: { "openai/gpt-6.1-sol": "openrouter" } })(SONNET).generate({ messages });
+      expect(calls.at(-1)).toBe("openrouter openai/gpt-6.1-sol");
+
+      const evaluates = (provider: string) => ({ evaluationModel: (modelId: string) => ({ specificationVersion: "v4", provider, modelId, supportedQuestionTypes: ["boolean"], doEvaluate: async () => ({}) }) });
+      const gateways = { openrouter: evaluates("openrouter"), vercel: evaluates("vercel") } as unknown as CreateModelResolverOptions["gateways"];
+      const resolver = createModelResolver({ env: {}, gateways, routeFirst: { "typesafe-ai/jev": "vercel" } });
+      expect(await resolver.resolveEvaluationModel!("typesafe-ai/jev")).toMatchObject({ provider: "vercel" });
+    });
+
+    it("refuses a route it doesn't know, and a name that isn't a model's", () => {
+      expect(() => createModelResolver({ env: {}, routeFirst: { [SONNET]: "acme" } })).toThrow('"acme"');
+      expect(() => createModelResolver({ env: {}, routeFirst: { [`openrouter:${SONNET}`]: "vercel" } })).toThrow("maker/model");
+    });
+  });
+
+  // An app turns a model off so that nothing spends on it: hiding it from a list isn't enough.
+  describe("allow", () => {
+    const LUNA = "openai/gpt-6-luna";
+
+    it("set alone, turns the default order on: a spent account moves on", async () => {
+      const { calls, down, options } = accounts();
+      down.set("anthropic", { statusCode: 402 });
+      await createModelResolver({ ...options, routeOrder: undefined, allow: [SONNET] })(SONNET).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6", "openrouter anthropic/claude-sonnet-5.6"]);
+    });
+
+    it.each([
+      ["by its name", (r: ReturnType<typeof createModelResolver>) => r(LUNA)],
+      ["on a named account", (r: ReturnType<typeof createModelResolver>) => r(`openrouter:${LUNA}`)],
+      ["with its maker's key named", (r: ReturnType<typeof createModelResolver>) => r("openai:gpt-6-luna")],
+      ["by an intent with no other model", (r: ReturnType<typeof createModelResolver>) => r("intent/small")],
+      ["in a list with no other model", (r: ReturnType<typeof createModelResolver>) => r.resolveList!([LUNA, "intent/small"])],
+    ])("refuses a model it leaves out, asked for %s, and names it", (_, ask) => {
+      const { calls, options } = accounts();
+      const resolver = createModelResolver({ ...options, allow: [SONNET], defaultModel: SONNET, intents: { small: [LUNA] } });
+      expect(() => ask(resolver)).toThrow(/gpt-6-luna.* not allowed in this app/);
+      expect(calls).toEqual([]);
+    });
+
+    it("refuses one for an evaluator, and as the default model", async () => {
+      const { options } = accounts();
+      const resolver = createModelResolver({ ...options, allow: [SONNET], defaultModel: LUNA, intents: { chat: [] } });
+      await expect(resolver.resolveEvaluationModel!("typesafe-ai/jev")).rejects.toThrow(/typesafe-ai\/jev.*not allowed/);
+      expect(() => resolver("intent/chat")).toThrow(/gpt-6-luna.*not allowed/);
+    });
+
+    it("takes either spelling of a version", async () => {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, allow: [dotted("anthropic/claude-sonnet-5-6")] })(SONNET).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    });
+
+    it("passes over one in a list for the next, and the answer says so", async () => {
+      const { calls, options } = accounts();
+      const result = await createModelResolver({ ...options, allow: [SONNET] }).resolveList!([LUNA, SONNET]).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+      expect(result.resolvedIdentity?.fellBackFrom).toEqual([{ model: LUNA, reason: "not allowed in this app" }]);
+    });
+
+    // Settings changes the list while the app runs: a model kept from an earlier call must not outlive its place on it.
+    it("asks a function at each call, so a change applies to a model already used, an intent and an evaluator", async () => {
+      const { calls, down, options } = accounts();
+      let list = [SONNET, LUNA];
+      const resolver = createModelResolver({ ...options, allow: () => list, backupModels: [LUNA], defaultModel: SONNET, intents: { small: [LUNA, SONNET] } });
+      await resolver(LUNA).generate({ messages });
+      await resolver("intent/small").generate({ messages });
+      expect(calls.splice(0)).toEqual(["openai gpt-6-luna", "openai gpt-6-luna"]);
+
+      list = [SONNET];
+      expect(() => resolver(LUNA)).toThrow(/gpt-6-luna.*not allowed/);
+      expect(() => resolver.resolveList!([LUNA])).toThrow(/gpt-6-luna.*not allowed/);
+      await expect(resolver.resolveEvaluationModel!(LUNA)).rejects.toThrow(/gpt-6-luna.*not allowed/);
+      expect(resolver.resolveId!("intent/small")).toBe(SONNET);
+      await resolver("intent/small").generate({ messages });
+      expect(calls.splice(0)).toEqual(["anthropic claude-sonnet-5-6"]);
+      down.set("anthropic", { statusCode: 402 }).set("openrouter", { statusCode: 402 }).set("vercel", { statusCode: 402 });
+      await expect(resolver(SONNET).generate({ messages })).rejects.toThrow(/gpt-6-luna: not allowed/);
+      expect(calls.splice(0).filter((call) => call.includes("luna"))).toEqual([]);
+
+      list = [SONNET, LUNA];
+      await resolver(LUNA).generate({ messages });
+      expect(calls).toEqual(["openai gpt-6-luna"]);
+    });
+
+    it("never calls a backup it leaves out, and names it when the call fails", async () => {
+      const { calls, down, options } = accounts();
+      down.set("anthropic", { statusCode: 402 });
+      const resolver = createModelResolver({ ...options, routeOrder: ["direct"], allow: [SONNET], backupModels: [LUNA] });
+      await expect(resolver(SONNET).generate({ messages })).rejects.toThrow(/gpt-6-luna: not allowed in this app/);
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    });
   });
 
   it("refuses an order that names no route, one twice, or an intent as a backup", () => {

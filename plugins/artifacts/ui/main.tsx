@@ -2,10 +2,16 @@
 import { useCallback, useState } from "react";
 import { useAct, useList } from "./api";
 import { ListView } from "./list-view";
+import { TemplateView } from "./template-view";
+import { isTemplate } from "./templates";
 import { Viewer } from "./viewer";
 import { errorText, type Links } from "./shared/page";
-import { Loading, Problem } from "./shared/parts";
+import { Button, Loading, Problem } from "./shared/parts";
 import "./artifacts.css";
+
+/** In the address in place of an artifact's id: the list, with the form for something new open. With a template's id behind it, `new-t-1`, that one is chosen. */
+const NEW = "new";
+const newFrom = (template: string) => `${NEW}-${template}`;
 
 /** What is opened starts at its beginning, wherever the list was scrolled to. */
 const toTop = (node: HTMLElement | null) => {
@@ -26,23 +32,36 @@ export function Artifacts({ open, onOpen, ...links }: Links & { open?: string; o
       setProblem(errorText(error));
     }
   };
+  const asking = open === NEW || open?.startsWith(newFrom("")) === true;
+  const back = () => {
+    refresh();
+    onOpen();
+  };
   return (
     <div className="af-root" ref={top} key={open ?? ""}>
-      {open !== undefined ? (
+      {open !== undefined && isTemplate(open) ? (
+        <TemplateView
+          id={open}
+          onUse={() => onOpen(newFrom(open))}
+          onGone={back}
+          back={
+            <Button look="quiet" className="af-back" onClick={back}>
+              ‹ All artifacts
+            </Button>
+          }
+        />
+      ) : open !== undefined && !asking ? (
         <Viewer
           {...links}
           id={open}
           onOpen={onOpen}
-          onBack={() => {
-            refresh();
-            onOpen();
-          }}
+          onBack={back}
         />
       ) : (
         <>
           {problem === undefined ? null : <Problem>{problem}</Problem>}
           {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
-          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
+          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} asking={asking} from={asking ? open!.slice(newFrom("").length) : ""} openTask={links.openTask} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
         </>
       )}
     </div>

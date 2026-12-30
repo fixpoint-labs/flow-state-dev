@@ -19,6 +19,8 @@ export interface Version {
   readonly session: string;
   /** The reply it was kept from, or "". */
   readonly reply: string;
+  /** The model that wrote it, where a teammate saved it. */
+  readonly model?: string;
 }
 export interface Artifact {
   readonly id: string;
@@ -53,8 +55,15 @@ export interface Listed {
 /** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. `maker` is the longest content Maker may read or write. */
 export const LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 200_000, maker: 60_000 } as const;
 
-/** Why a change was refused, in words for the user or a teammate. */
-export class Refused extends Error {}
+/** Why a change was refused, in words for the user or a teammate. `gone`: what it was about was deleted. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly code?: "gone",
+  ) {
+    super(message);
+  }
+}
 
 /** `text` on one line, cut to `most` characters. */
 export const oneLine = (text: string, most: number): string => {
@@ -71,7 +80,7 @@ export const titled = (text: string): string => {
 export const latest = (artifact: Artifact): Version => artifact.versions.at(-1)!;
 export const find = (library: Library, id: string): Artifact => {
   const found = library.artifacts.find((one) => one.id === id);
-  if (found === undefined) throw new Refused("That artifact isn't there any more.");
+  if (found === undefined) throw new Refused("That artifact isn't there any more.", "gone");
   return found;
 };
 export const listed = ({ id, title, kind, sample, versions }: Artifact): Listed => {

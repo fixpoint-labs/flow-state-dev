@@ -28,7 +28,7 @@ const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quo
  *   app restarts.
  * - A sandboxed frame may not use the clipboard, so copying goes the old way, which works on a press.
  * - Pop-up questions and downloads do nothing in here, which it says instead of leaving a dead button.
- * - A link within the page would load the host's address, so it scrolls instead. A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped and said.
+ * - A link within the page would load the host's address, so it scrolls instead. A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped. The user is shown where the link goes and may open it.
  * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
  */
 const PRELUDE = `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
@@ -44,7 +44,7 @@ try{Object.defineProperty(navigator,"clipboard",{value:{writeText:copy},configur
 ["alert","confirm","prompt"].forEach(function(n){window[n]=function(){tell({app:"cannot",what:"question"});return n==="confirm"?false:n==="prompt"?null:undefined}});
 var press=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.isConnected)return press.call(this);follow(this)&&press.call(this)};
 function follow(a){var to=a.getAttribute("href")||"";if(/^\\s*javascript:/i.test(to))return true;if(/^\\s*#/.test(to)){location.hash=to.trim();return false}
-if(a.hasAttribute("download")||/^\\s*(blob|data):/i.test(to))tell({app:"cannot",what:"download"});else tell({app:"blocked",what:str(a.href)});return false}
+if(a.hasAttribute("download")||/^\\s*(blob|data):/i.test(to))tell({app:"cannot",what:"download"});else tell({app:"link",what:str(a.href)});return false}
 addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!e.defaultPrevented&&!follow(a))e.preventDefault()});
 addEventListener("submit",function(e){if(!e.defaultPrevented){e.preventDefault();if(e.target.getAttribute("action"))tell({app:"blocked",what:str(e.target.action)})}});
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
@@ -62,7 +62,7 @@ export function boxed(html: string): string {
 }
 
 /** What an app's own frame said, or nothing when the message came from anywhere else. Its words are the app's: short, and never more than words. */
-export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | { cannot: "question" | "download" } | undefined {
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | { link: string } | { cannot: "question" | "download" } | undefined {
   const outer = frame?.contentWindow;
   // Asking a closed frame for a child it doesn't have yet throws.
   if (!outer?.length || event.source !== outer[0]) return undefined;
@@ -70,8 +70,18 @@ export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { e
   if (said?.app === "escape") return { escape: true };
   if (said?.app === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160) };
   if (said?.app === "cannot") return { cannot: said.what === "download" ? "download" : "question" };
+  if (said?.app === "link") return { link: webAddress(String(said.what)) };
   if (said?.app === "blocked") return { blocked: hostIn(String(said.what)) };
   return undefined;
+}
+/** An address a browser tab may be opened at, all of it, or "". Any code in the app can say one, so only the web's own kinds count. */
+function webAddress(address: string): string {
+  try {
+    const { protocol, href, username } = new URL(address);
+    return /^https?:$/.test(protocol) && username === "" && href.length <= 2_000 ? href : "";
+  } catch {
+    return "";
+  }
 }
 /** The site in an address, which is all of it worth showing. */
 function hostIn(address: string): string {

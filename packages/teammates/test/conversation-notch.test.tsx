@@ -144,11 +144,11 @@ describe("the coders in a teammate's notch", () => {
     expect(within(notch()).queryByTestId("context-coder")).toBeNull();
   });
 
-  it("says a preferred coder that can't run here can't, and takes you to how to fix it", async () => {
+  it("says a preferred coder that can't run here can't, and one press shows how to fix it", async () => {
     await drawWith({ preferredCoder: CODEX });
     open("Lead");
-    fireEvent.click(await within(notch()).findByRole("button", { name: "Sign in →" }));
-    expect(document.activeElement?.closest("[data-coder]")?.getAttribute("data-coder")).toBe(CODEX);
+    fireEvent.click(await within(await within(notch()).findByTestId("context-coder")).findByRole("button", { name: "How to fix" }));
+    expect((await screen.findByRole("dialog", { name: "How to fix Codex" })).textContent).not.toBe("");
   });
 
   it("says nothing of coding for a teammate with no coders until opened, then that it can't hand work to the agents here", async () => {

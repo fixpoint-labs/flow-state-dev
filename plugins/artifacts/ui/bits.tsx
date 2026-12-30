@@ -62,6 +62,8 @@ export function useEscape(on: boolean, run: () => void) {
 
 export interface Choice {
   readonly label: string;
+  /** What it gives, in a few words under the label. */
+  readonly hint?: string;
   readonly run: () => void;
   readonly danger?: boolean;
 }
@@ -138,6 +140,7 @@ export function Menu({ label, choices, disabled }: { label: string; choices: rea
               }}
             >
               {choice.label}
+              {choice.hint === undefined ? null : <small>{choice.hint}</small>}
             </button>
           ))}
         </div>

@@ -2,12 +2,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient, viewRef } from "@flow-state-dev/client";
-import { defineKit } from "@flow-state-dev/core";
+import { defineFlow, defineKit, dispatcher } from "@flow-state-dev/core";
+import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
+import { z } from "zod";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Artifact, Listed } from "../../../plugins/artifacts/ui/rules";
+import { modelBehind, type Template } from "../../../plugins/artifacts/ui/templates";
 import { openTeammates } from "../host.mts";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
@@ -16,10 +19,28 @@ const SLUG = "artifacts";
 const KIT = "../../../plugins/artifacts/kit/index.ts";
 const STORE = "../../../plugins/artifacts/kit/store.ts";
 const MAKER = "artifacts.maker";
-const TOOLS = ["listArtifacts", "readArtifact", "saveArtifact"];
+const TOOLS = ["listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
 
-afterEach(closePlugins);
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+
+/** Models that answer by name, and say who they are: `play` gets the model's id, the tools and the prompt of each call. */
+function modelsBy(play: (id: string, tools: readonly string[], prompt: string) => GeneratorModelResult): ModelResolver {
+  const of = (id: string): GeneratorModel => {
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => ({
+      ...play(id, (options.tools ?? []).map((tool) => tool.name), options.messages.map((one: { content?: unknown }) => (typeof one.content === "string" ? one.content : JSON.stringify(one.content))).join("\n")),
+      // As a provider answers: under a name of its own.
+      resolvedIdentity: { actual: id.split("/").at(-1)!, requested: id },
+    });
+    return { modelId: id, generate: step, generateStep: step } as GeneratorModel;
+  };
+  return Object.assign((id: string) => of(id), { resolveId: (id: string) => id }) as ModelResolver;
+}
+const HELIUM = "google/gemini-helium";
+const WORDS = { name: "Interactive diagram", use: "Showing how parts fit together", guide: "Boxes in lanes, with an inspector on the right." };
 
 function using(app: Pick<OpenedPlugin, "client">, user = "alice") {
   const client = app.client(user);
@@ -33,6 +54,7 @@ function using(app: Pick<OpenedPlugin, "client">, user = "alice") {
   const one = async (id: string) => (await view<{ artifact: Artifact | null }>("one", { id })).artifact;
   return {
     act,
+    view,
     one,
     list: async () => (await view<{ artifacts: Listed[] }>("list")).artifacts,
     content: async (id: string, n: number) => (await view<{ text: string | null }>("content", { key: (await one(id))!.versions.find((version) => version.n === n)!.key })).text,
@@ -168,9 +190,97 @@ describe("artifacts plugin", () => {
     expect((await app.client().view(viewRef(SLUG, "search"), { words: "OWN line" } as never)).value).toEqual({ places: { [id!]: "# B My own line" } });
   });
 
+  it("makes a new artifact from a template on the model that made the original, and tells the lead teammate which there are", async () => {
+    vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "made-up");
+    vi.stubEnv("OPENAI_API_KEY", "made-up");
+    const calls: { id: string; tools: readonly string[]; prompt: string }[] = [];
+    let next: GeneratorModelResult[] = [];
+    let drawing = "```html\n<p>Payments</p>\n```";
+    const written = () => calls.filter((call) => call.tools.length === 0 && call.prompt.includes("You make a new app"));
+    const app = await openPlugin(SLUG, {
+      model: modelsBy((id, tools, prompt) => {
+        calls.push({ id, tools, prompt });
+        if (tools.length > 0) return next.shift() ?? say("Done.");
+        return prompt.includes("You make a new app") ? say(drawing) : say('{"items":[]}');
+      }),
+    });
+    const { act, list, one, save, view } = using(app);
+    const templates = async () => (await view<{ templates: Template[] }>("templates")).templates;
+
+    // What Maker saves carries the model Maker ran on.
+    next = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "app", title: "Orders", note: "", content: "<p>Orders</p>" }), say("Made it.")];
+    const drawnIn = await turn(app, MAKER, "Draw the orders");
+    const [orders] = await list();
+    const madeOn = (await one(orders!.id))!.versions[0]!.model;
+    expect(madeOn).toBe(calls.find((call) => call.tools.includes("saveArtifact"))!.id);
+
+    // For a version from before that was kept, the conversation it was saved in still tells.
+    const { items } = await app.client().sessions.state(drawnIn, { includeItems: true, itemTypes: ["message", "tool_output"] });
+    expect(modelBehind(items as never, { id: orders!.id, n: 1, reply: "" })).toBe(madeOn);
+    expect(modelBehind(items as never, { id: orders!.id, n: 2, reply: "" })).toBe("");
+
+    // Before there is a template, the lead hears of none.
+    await turn(app, "teammates.chief-of-staff", "Hi");
+    expect(calls.some((call) => call.prompt.includes("Use template <id>"))).toBe(false);
+
+    const { id } = await act("saveTemplate", { artifact: orders!.id, version: 1, ...WORDS, model: HELIUM });
+    expect(await templates()).toMatchObject([{ id, kind: "app", model: HELIUM, name: "Interactive diagram" }]);
+    calls.length = 0;
+    await turn(app, "teammates.chief-of-staff", "Explain payments");
+    const lead = calls.find((call) => call.tools.includes("createTask"))!;
+    expect(lead.prompt).toContain(id!);
+    expect(lead.prompt).toContain("Showing how parts fit together");
+    expect(lead.tools.filter((tool) => TOOLS.includes(tool))).toEqual([]);
+    calls.length = 0;
+    await turn(app, "teammates.writer", "Hi");
+    expect(calls.some((call) => call.prompt.includes("Interactive diagram"))).toBe(false);
+
+    // It outlives the artifact it was taken from.
+    await act("remove", { id: orders!.id });
+    const make = { template: id, title: "Payments", brief: "How a payment moves.", ownModel: false };
+    calls.length = 0;
+    next = [callTool("readTemplate", { template: id }), callTool("makeFromTemplate", make), say("Made it.")];
+    const session = await turn(app, MAKER, `Use template ${id}. Explain payments.`);
+    expect(written()).toMatchObject([{ id: HELIUM }]);
+    for (const part of ["<p>Orders</p>", "How a payment moves.", "inspector on the right"]) expect(written()[0]!.prompt).toContain(part);
+    const [payments] = await list();
+    expect(payments).toMatchObject({ title: "Payments", kind: "app", by: MAKER, sessions: [session] });
+    expect((await one(payments!.id))!.versions[0]!.model).toBe(HELIUM);
+    expect((await view<{ text: string }>("content", { key: (await one(payments!.id))!.versions[0]!.key })).text).toBe("<p>Payments</p>");
+
+    // On Maker's own model, when the user says so.
+    calls.length = 0;
+    next = [callTool("makeFromTemplate", { ...make, ownModel: true }), say("Made it.")];
+    await turn(app, MAKER, "On your own model");
+    expect(written().map((call) => call.id)).toEqual([madeOn]);
+
+    // An app that stops in the middle doesn't work, so it isn't kept.
+    drawing = "<!doctype html><p>Payments</p><script>const steps = [1, 2";
+    next = [callTool("makeFromTemplate", make), say("It was cut off.")];
+    await turn(app, MAKER, "A big one");
+    expect(calls.some((call) => call.prompt.includes("gemini-helium stopped after 57 characters, before the end"))).toBe(true);
+    expect(await list()).toHaveLength(2);
+
+    // Without a key for its model nothing is made, and Maker is told to leave the choice to the user.
+    for (const key of ["GOOGLE_GENERATIVE_AI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(key, "");
+    calls.length = 0;
+    next = [callTool("makeFromTemplate", make), say("It can't.")];
+    await turn(app, MAKER, "Again");
+    expect(written()).toEqual([]);
+    expect(calls.some((call) => call.prompt.includes("Not made. This template is made with google/gemini-helium, which can't be used now"))).toBe(true);
+    expect(await list()).toHaveLength(2);
+
+    expect((await act("saveTemplate", { artifact: payments!.id, version: 1, ...WORDS, model: "" })).said).toContain("already");
+    expect(await act("changeTemplate", { id, ...WORDS, name: "Diagram", model: "" })).toMatchObject({ ok: true });
+    expect(await templates()).toMatchObject([{ name: "Diagram", model: "" }]);
+    await act("removeTemplate", { id });
+    expect(await templates()).toEqual([]);
+    expect((await save("# One")).ok).toBe(true);
+  });
+
   it("builds every screen it adds", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["pages", "artifacts"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
+    for (const [slot, key] of [["pages", "artifacts"], ["sidebars", "artifacts"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill?.url).toBeDefined();
       expect(fill!.error).toBeUndefined();
@@ -182,11 +292,15 @@ describe("artifacts plugin", () => {
     const entry = join(root, "table.tsx");
     writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
     const { default: artifacts } = (await import(/* @vite-ignore */ KIT)) as { default: ReturnType<typeof defineKit> };
+    // A server that saves with no page open, as one on a schedule does.
+    const report = z.object({ title: z.string(), content: z.string(), artifact: z.string().optional() });
+    const keep = dispatcher({ name: "keep", flowKind: "artifacts", action: "save", inputSchema: report, session: { key: () => "report" }, payload: (input) => ({ kind: "app", note: "", by: "", ...input }), wait: true });
+    const reports = defineFlow({ kind: "reports", actions: { keep: { inputSchema: report, block: keep, durable: true } } })({ id: "reports" });
     const table = defineKit({
       name: "tables",
       requires: [{ kitName: "artifacts", slots: { kinds: "artifacts.kinds", beside: "artifacts.beside" } }],
       contributes: () => ({ "artifacts.kinds": { table: { title: "Table", extension: "csv", mime: "text/csv", about: "Comma-separated values, one record a line.", entry } }, "artifacts.beside": { sums: { title: "Sums", kind: "table", entry } } }),
-      install: () => ({ flows: [] }),
+      install: () => ({ flows: [reports as never] }),
     });
     const app = await openTeammates({ store: join(root, "teammates.sqlite"), model: "openai/gpt-6-luna", userId: "alice", workdir: root, runsRoot: join(root, "runs"), modelResolver: scriptedModel([]).resolver, kits: [artifacts({}), table({})] });
     try {
@@ -200,6 +314,18 @@ describe("artifacts plugin", () => {
       const fills = (await client.view(viewRef("app-ui", "fills"), { slot: "artifacts.kinds" } as never)).value;
       expect(fills).toMatchObject([{ key: "table", title: "Table", url: expect.any(String), fields: { extension: "csv" } }]);
       expect((await client.view(viewRef("app-ui", "fills"), { slot: "artifacts.beside" } as never)).value).toMatchObject([{ key: "sums", title: "Sums", url: expect.any(String), fields: { kind: "table" } }]);
+
+      const written = async (input: z.infer<typeof report>) => {
+        const sent = await client.flow("reports").send("keep", input, { sessionId: `test-${Math.random()}` });
+        const done = await sent.result({ pollMs: 50 });
+        return (done.output as { status: string; output: Answer } | undefined) ?? done;
+      };
+      const first = (await written({ title: "Week 52", content: "<p>12 merged</p>" })) as { output: Answer };
+      expect(first).toMatchObject({ status: "completed", output: { ok: true, version: 1 } });
+      const report2 = { title: "", content: "<p>13 merged</p>", artifact: first.output.id! };
+      expect(await written(report2)).toMatchObject({ output: { ok: true, version: 2 } });
+      await using({ client: () => client }).act("remove", { id: first.output.id });
+      expect(await written(report2)).toMatchObject({ output: { ok: false, code: "gone" } });
     } finally {
       await (app as unknown as { dispose?: () => Promise<void> }).dispose?.();
       rmSync(root, { recursive: true, force: true });

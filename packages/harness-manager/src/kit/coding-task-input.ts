@@ -6,7 +6,8 @@
  * and a judgment turn's filing all reach the one check.
  *
  * - **The filer's fields.** `mode`, one of the app's registered modes;
- *   `issue`, the tracker issue the task works on; and `model`, one of the
+ *   `issue`, the tracker issue the task works on; `pullRequest`, an open pull
+ *   request to work on instead of a new branch; and `model`, one of the
  *   coder's own harness's models to run on instead of its default. With no
  *   `mode`, the app's `defaultMode` is written in at filing, then the mode is
  *   checked against the registered set (its own keys only, so `constructor`
@@ -59,6 +60,15 @@ export const codingTaskInputSchema = z
       .string()
       .optional()
       .describe("The tracker issue the task works on, such as ENG-142. A mode that needs one refuses a task without it."),
+    pullRequest: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "The number of an open pull request to work on, when the change belongs on it: the work starts from its branch and is pushed there, " +
+          "and no second pull request is opened. Leave it out for new work, and for a follow-up, which stays where its task works.",
+      ),
     model: harnessModelSchema
       .optional()
       .describe(
@@ -97,7 +107,7 @@ export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): Task
   if (stamped) return raw;
   throw new TaskWriteRefusedError(
     "task_outdated",
-    "this task was filed before a coding task took its agent from the coder it is assigned to, so what it asked for can't be read. File it again, to the coder you want. Nothing ran.",
+    "this task was filed before what a coding task takes last changed, so what it asked for can't be read. File it again, to the coder you want. Nothing ran.",
   );
 }
 
