@@ -74,7 +74,7 @@ function Naming({ step, onDone }: { step: Step; onDone: (name: string | undefine
   const [name, setName] = useState(step.who);
   const cancel = useRef(onDone);
   cancel.current = onDone;
-  // On the window, before Teammates hears it: Escape means other things there.
+  // On the window, before Workstation hears it: Escape means other things there.
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;

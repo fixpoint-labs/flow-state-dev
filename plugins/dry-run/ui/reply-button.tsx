@@ -1,4 +1,4 @@
-/** "Check this plan", under a teammate's reply that holds one (`teammates.replyButtons`). It fills the form in; the user starts it. */
+/** "Check this plan", under a teammate's reply that holds one (`workstation.replyButtons`). It fills the form in; the user starts it. */
 import type { ComponentType, ReactNode } from "react";
 import { DRAFT, WRITING } from "./api";
 import type { Links } from "./shared/page";

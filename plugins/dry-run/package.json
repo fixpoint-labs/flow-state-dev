@@ -1,6 +1,6 @@
 {
   "name": "dry-run",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Checks a plan for the approvals, permits, hand-overs and checks it's missing, and puts them where they belong.",
   "files": ["kit", "ui", "README.md", "icon.svg"],

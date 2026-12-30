@@ -24,7 +24,7 @@ export function Planner({ openTeammate }: Links) {
   const back = () => setWriting(writing);
   return (
     <div className="dr-root">
-      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn't answering." : "Your plan didn't load."}</Problem>}
+      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn't answering." : "Your plan didn't load."}</Problem>}
       {!held.loaded ? (
         held.failed === undefined ? (
           <Loading label="Loading your plan" />

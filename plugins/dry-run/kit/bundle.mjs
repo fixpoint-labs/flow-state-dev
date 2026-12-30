@@ -385,14 +385,14 @@ var createFlow = () => defineFlow({
 })({ id: "dry-run" });
 
 // ../../plugins/dry-run/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "dry-run",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "dry-run": { title: "Dry Run", icon: "circle-help", waiting: "dry-run/waiting", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { "dry-run": { title: "Dry Run", icon: "circle-help", waiting: "dry-run/waiting", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });
