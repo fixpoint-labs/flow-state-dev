@@ -1,12 +1,12 @@
 /**
  * Goal check — a workforce's code comes from files alone.
  *
- * Three legs. Leg a builds kitchen-sink with one planted block; legs d and e
+ * Three legs. Leg a builds testbed with one planted block; legs d and e
  * run a fixture host that carries a custom worker kind and reaches it through
  * a `workforce.gen.ts` that `fsdev gen` wrote, and through nothing else.
  *
  *   a  the APP'S BUILD. A block file named with a fresh token is planted in
- *      kitchen-sink's `workforce/blocks/`; the app's own `fsdev gen`, the
+ *      testbed's `workforce/blocks/`; the app's own `fsdev gen`, the
  *      workspace packages' build and `next build` run, and the token must be
  *      in compiled chunks under `.next`, beside the hand-wired flows as the
  *      probe's positive control. The plant and `workforce.gen.ts` are restored
@@ -27,7 +27,7 @@
  *      worker must still answer with its own file's desk, which it can only do
  *      if the generated module's static imports were carried into the bundle.
  *
- * Legs b and c ran on kitchen-sink's `escalate` tool block, which was removed
+ * Legs b and c ran on testbed's `escalate` tool block, which was removed
  * with the escalation feature (FIX-1792); with no workforce code in the app
  * they have nothing to grade. The letters stay so the verdict log reads
  * straight.
@@ -36,7 +36,7 @@
  *
  * Run:      pnpm tsx goals/workforce-conventions/code-comes-from-files-alone/run.mts
  * Controls: GOAL_CONTROL=shared-settings (this runner hires both fixture workers on the first worker's settings: must FAIL at d, and nothing else)
- *           GOAL_CONTROL=stripped-import (the planted block's import is removed from kitchen-sink's generated module before next build: must FAIL at a, and nothing else)
+ *           GOAL_CONTROL=stripped-import (the planted block's import is removed from testbed's generated module before next build: must FAIL at a, and nothing else)
  *           GOAL_CONTROL=runtime-scan (the bundle's host finds kinds by scanning flows/workers/ at run time: must FAIL at e, and nothing else)
  */
 import { execFileSync } from "node:child_process";
@@ -133,11 +133,11 @@ function declaredDesk(seatId: string): string {
 
 
 // ---- the app, for leg (a) ----------------------------------------------------
-const KITCHEN_SINK = join(REPO_ROOT, "apps", "kitchen-sink");
-const NEXT_DIR = join(KITCHEN_SINK, ".next");
-const APP_GEN = join(KITCHEN_SINK, "workforce", "workforce.gen.ts");
-const APP_BLOCKS = join(KITCHEN_SINK, "workforce", "blocks");
-/** Flows kitchen-sink wires by hand: the probe must find these, or a 0 for the block means nothing. */
+const TESTBED = join(REPO_ROOT, "apps", "testbed");
+const NEXT_DIR = join(TESTBED, ".next");
+const APP_GEN = join(TESTBED, "workforce", "workforce.gen.ts");
+const APP_BLOCKS = join(TESTBED, "workforce", "blocks");
+/** Flows testbed wires by hand: the probe must find these, or a 0 for the block means nothing. */
 const HAND_WIRED = ["chat-agent", "rich-text-component", "weekly-digest"];
 
 /** Every file under `dir`, skipping the trees named by `skip`. */
@@ -172,7 +172,7 @@ function chunksNaming(token: string): number {
 const memo: { roster?: { workers: readonly WorkerManifest[] } } = {};
 
 await goal("workforce-conventions › code comes from files alone", { model: "n/a" })
-  // Read by this runner: after `fsdev gen` writes the planted block onto kitchen-sink's generated
+  // Read by this runner: after `fsdev gen` writes the planted block onto testbed's generated
   // module, its import and entry are stripped before `next build` runs.
   .control("stripped-import", { mustFail: ["a:chunks"], alsoRed: restOf("a", ["a:chunks"]) })
   // Read by this runner: both fixture workers are hired on the first worker's settings.
@@ -180,8 +180,8 @@ await goal("workforce-conventions › code comes from files alone", { model: "n/
   // Read by this runner: the bundle's host finds its kinds by scanning a folder at run time
   // instead of through the generated module's static imports.
   .control("runtime-scan", { mustFail: ["e:bundled", "e:answers"], alsoRed: restOf("e", ["e:bundled", "e:answers"]) })
-  .leg("a", "a block planted in kitchen-sink's workforce/blocks/ is in compiled chunks of the app's own build", async ({ control: controlName, fail, evidence }) => {
-    // A block file is dropped into kitchen-sink's `workforce/blocks/` and the
+  .leg("a", "a block planted in testbed's workforce/blocks/ is in compiled chunks of the app's own build", async ({ control: controlName, fail, evidence }) => {
+    // A block file is dropped into testbed's `workforce/blocks/` and the
     // app's own build runs: `fsdev gen` puts it on the generated module, and
     // `next build` bundles the app from its real entry points. The block's
     // fresh name must then be in compiled chunks, which it can only be if the
@@ -219,9 +219,9 @@ await goal("workforce-conventions › code comes from files alone", { model: "n/
           ``,
         ].join("\n"),
       );
-      execFileSync("pnpm", ["fsdev", "gen"], { cwd: KITCHEN_SINK, stdio: "pipe" });
+      execFileSync("pnpm", ["fsdev", "gen"], { cwd: TESTBED, stdio: "pipe" });
       if (!readFileSync(APP_GEN, "utf8").includes(`./blocks/${token}`)) {
-        fail("gen", `fsdev gen did not put the planted block on kitchen-sink's workforce.gen.ts`);
+        fail("gen", `fsdev gen did not put the planted block on testbed's workforce.gen.ts`);
       }
       if (controlName === "stripped-import") {
         const gen = readFileSync(APP_GEN, "utf8")
@@ -238,7 +238,7 @@ await goal("workforce-conventions › code comes from files alone", { model: "n/
       execFileSync("pnpm", ["packages:build"], { cwd: REPO_ROOT, stdio: "pipe" });
       // Built here rather than assumed, so the leg cannot pass against a `.next`
       // left by an earlier build.
-      execFileSync("pnpm", ["exec", "next", "build"], { cwd: KITCHEN_SINK, stdio: "pipe" });
+      execFileSync("pnpm", ["exec", "next", "build"], { cwd: TESTBED, stdio: "pipe" });
       const control = HAND_WIRED.map((flow) => [flow, chunksNaming(flow)] as const);
       const blind = control.filter(([, count]) => count === 0).map(([flow]) => flow);
       if (blind.length > 0) {
@@ -248,7 +248,7 @@ await goal("workforce-conventions › code comes from files alone", { model: "n/
         if (count === 0) {
           fail("chunks", `the planted block's name "${token}" appears in 0 compiled chunks under .next: the generated module's imports never reached the app's bundle`);
         }
-        evidence(`kitchen-sink's own build, compiled chunks naming each: ${[...control, ["planted block", count] as const].map(([name, n]) => `${name}=${n}`).join(", ")}`);
+        evidence(`testbed's own build, compiled chunks naming each: ${[...control, ["planted block", count] as const].map(([name, n]) => `${name}=${n}`).join(", ")}`);
       }
     } catch (err) {
       const e = err as { stdout?: Buffer; stderr?: Buffer; message?: string };

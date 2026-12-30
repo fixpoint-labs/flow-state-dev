@@ -45,7 +45,7 @@ the first turn ended. A task that settled while the turn ran with no card inside
 mechanism failing, and is graded at once.
 
 **Model:** real — `openai/gpt-5.4` (the lab's default; `gpt-5.4-mini` ends its turn before a quick
-task settles), through the AI Gateway. Claude Code needs `ANTHROPIC_API_KEY`.
+task settles), through the AI Gateway. Claude Code needs `CLAUDE_CODE_API_KEY`.
 
 **Run:** `pnpm tsx goals/claude-code-style-lab/session-mode-script/run.mts`
 

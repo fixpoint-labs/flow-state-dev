@@ -13,7 +13,7 @@ One exception: a lab that finishes its incubation can be preserved here as a **f
 | `guides/index-time-facets/` | Classify each ticket once when it's written, then search the stored answers with no model call. | [Find by facets](https://flow-state.dev/docs/resources/searching#find-by-facets) |
 | `guides/research-team/` | Analysts in parallel and a synthesizer, as a static board and as a runtime fan-out. No API key. | [Building a research team](https://flow-state.dev/guides/building-a-research-team) |
 | `guides/routing-with-evaluators/` | Support-ticket triage on `evaluator` blocks and a `cascadingRouter` tree. | [Routing with evaluators](https://flow-state.dev/guides/routing-with-evaluators) |
-| `plugins/decision-log/` | Example Teammates plugin: adds an Archivist worker, decision-tracking tools, shared user-scoped storage, and a right-panel tab and sheets. | — |
+| `plugins/decision-log/` | Example Workstation plugin: adds an Archivist worker, decision-tracking tools, shared user-scoped storage, and a right-panel tab and sheets. | — |
 
 Trading Desk now lives at https://github.com/fixpoint-labs/trading-desk. The knowledge base made the reverse trip: it finished incubating in `labs/` and landed here as a frozen reference.
 
@@ -33,11 +33,12 @@ npm install
 
 The `sed` line rewrites each `workspace:*` to `latest`. Skip it and `npm install` stops with an
 error naming `workspace:`. Then follow the example's README: `npm run typecheck`, `npm test`, and
-its `npx fsdev run …` lines all work from the copy. Starting from an empty folder instead? Follow
+its `npx fsdev run …` lines all work from the copy. A plugin under `plugins/` isn't an app: you install it
+into Workstation, as its README says. Starting from an empty folder instead? Follow
 the [quick start](https://flow-state.dev/docs/getting-started/quick-start).
 
 ## apps vs. examples vs. labs
 
-- **apps/** — framework reference applications and infrastructure (the devtool, the docs site, kitchen-sink). Built to exercise or demonstrate the framework itself.
+- **apps/** — framework reference applications and infrastructure (the devtool, the docs site, testbed). Built to exercise or demonstrate the framework itself.
 - **examples/** — minimal, pedagogical. One flow, one concept, no production concerns.
 - **labs/** — applications built for real-world use: real data, durable state, domain requirements. Past a teaching snippet, not yet a shipped product.

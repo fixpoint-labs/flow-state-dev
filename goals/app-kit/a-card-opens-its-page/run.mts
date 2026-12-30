@@ -2,9 +2,9 @@
  * Goal: a card a plugin's tool puts in a conversation opens the plugin's page on that card's record.
  * See goal.md.
  *
- * Model-free (scripted), real host, real browser. Teammates' pages are built once from a copy of the
+ * Model-free (scripted), real host, real browser. Workstation's pages are built once from a copy of the
  * package's source, knowing no plugin (a control's patch lands only in that copy, and is printed).
- * The host is Teammates' own served by `fsdev dev` over those pages, with the plugin
+ * The host is Workstation's own served by `fsdev dev` over those pages, with the plugin
  * `fixtures/lab.config.mts` installs.
  *
  * Signals:
@@ -21,19 +21,19 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ITEM_ONLY: PagePatch[] = [{ file: "src/components/fill-links.tsx", from: "<RendererPropsProvider value={value as unknown as Readonly<Record<string, unknown>>}>", to: "<RendererPropsProvider value={{}}>", why: "a card is handed its item and nothing else" }];
 
 await goal("app-kit › a card opens its page", { model: "n/a", issue: "FIX-3413" })
   .control("item-only", { mustFail: ["a:open"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "item-only" ? ITEM_ONLY : [], say);
+    const pages = buildWorkstationPages(scratch, control === "item-only" ? ITEM_ONLY : [], say);
     const folder = join(scratch, "folder");
-    const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
+    const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
     const served = await host({
-      name: "Teammates",
+      name: "Workstation",
       command: repoPath("node_modules", ".bin", "tsx"),
       args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
       cwd: folder,

@@ -9,7 +9,6 @@
  * build time. Conflict detection across flows still lives in the cross-flow
  * schema registry path.
  */
-import { AUTHORED_TOOLS, generator, type GeneratorConfig } from "../blocks/generator";
 import { mergeDeclaredResources } from "../blocks/internal/build-block";
 import { rejectToolObservers } from "./retired-tool-observers";
 import { isBlockDefinition } from "../blocks/internal/utils";
@@ -37,7 +36,6 @@ import type {
   RequestConfig,
   ScopeClientConfig,
   SessionConfig,
-  ToolsConfig,
   TypedEntries,
   UserConfig,
 } from "../types/flow";
@@ -46,9 +44,9 @@ import type { ViewDefinition } from "../types/view";
 import { isDefinedResourceCollection } from "../types/resource-collection";
 import { isCollectionConfig, resourceStorageKeys } from "../types/storage-identity";
 import { matchesPattern, patternsOverlap } from "../types/collection-patterns";
-import { validateSchedulesConfig, type ScheduleConfig, type SchedulesConfig } from "../types/schedules";
+import { validateSchedulesConfig, type SchedulesConfig } from "../types/schedules";
 import { validateConcurrencyConfig } from "../types/concurrency";
-import { validateWebhookConfig, type WebhookConfig, type WebhookEventBinding } from "../types/webhooks";
+import { validateWebhookConfig, type WebhookConfig } from "../types/webhooks";
 import { hasZodObjectCatchall, introspectStateKeys, isZodObject } from "../helpers/zod-introspect";
 import { carriedHookBlocks, walkBlockGraph } from "../helpers/block-graph";
 import { isRequestPointFill, resolveHookFills } from "../hooks/resolve";
@@ -432,74 +430,6 @@ function resolveInstanceId(
   return suppliedId ?? flowKind;
 }
 
-function mergeToolsConfig(base: ToolsConfig | undefined, override: ToolsConfig | undefined): ToolsConfig | undefined {
-  if (base === undefined && override === undefined) {
-    return undefined;
-  }
-
-  const defaults =
-    base?.defaults === undefined
-      ? override?.defaults
-      : override?.defaults === undefined
-        ? base.defaults
-        : {
-            ...base.defaults,
-            ...override.defaults
-          };
-
-  return { defaults };
-}
-
-function withFlowTools(
-  block: BlockDefinition,
-  flowTools: ToolsConfig | undefined
-): BlockDefinition {
-  if (flowTools === undefined || block.kind !== "generator") {
-    return block;
-  }
-
-  const generatorConfig = block.config as unknown as GeneratorConfig;
-  const mergedTools = mergeToolsConfig(flowTools, generatorConfig.flowTools);
-  // Hand back the authored slot, not the built `tools` or `staticTools`: when
-  // `uses` is present the built slot is a resolver (mixins would apply
-  // twice), and `staticTools` is the walk list, which also holds mixin
-  // tools and drops an authored function.
-  const rebuilt = generator({
-    ...generatorConfig,
-    tools: Object.hasOwn(generatorConfig, AUTHORED_TOOLS)
-      ? (generatorConfig as unknown as Record<symbol, GeneratorConfig["tools"]>)[AUTHORED_TOOLS]
-      : generatorConfig.tools,
-    flowTools: mergedTools
-  });
-
-  // Carry definition-only metadata across the rebuild (FIX-982).
-  //
-  // `declaredResources` needs no forwarding here and is a misleading guide:
-  // `generator()` recomputes it from the config it is handed, so it survives on
-  // its own. Bindings have no config half — a board reaches a generator only by
-  // way of a rescue handler, and that lands on the built definition. Rebuilding
-  // without carrying them means a flow silently loses a route the moment it
-  // declares `tools`, and only for the boards behind a generator's failure path.
-  return rebuilt;
-}
-
-/**
- * Apply flow-level `tools` to each block of an `internal` or `task` entry map,
- * the same way `normalizeActions` does for caller actions. A no-op when the flow
- * declares no tools or no entries.
- */
-function withFlowToolsEntries<TEntry extends InternalEntry | TaskEntry>(
-  entries: Record<string, TEntry> | undefined,
-  flowTools: ToolsConfig | undefined
-): Record<string, TEntry> | undefined {
-  if (entries === undefined || flowTools === undefined) return entries;
-  const result: Record<string, TEntry> = {};
-  for (const [name, entry] of Object.entries(entries)) {
-    result[name] = { ...entry, block: withFlowTools(entry.block, flowTools) };
-  }
-  return result;
-}
-
 /**
  * Warn, once per flow kind and action and in dev only, about each caller
  * action whose block is a generator with no `itemVisibility`: it emits no
@@ -529,77 +459,19 @@ function warnSilentGeneratorActions(kind: string, actions: AnyActions): void {
 }
 
 /**
- * The definition's caller actions as `{ block, ... }` entries, each with the
- * flow's `tools` applied and its description resolved (its own, else its
- * block's).
+ * The definition's caller actions as `{ block, ... }` entries, each with its
+ * description resolved (its own, else its block's).
  */
-function normalizeActions(
-  actions: Record<string, ActionEntry>,
-  flowTools: ToolsConfig | undefined
-): AnyActions {
+function normalizeActions(actions: Record<string, ActionEntry>): AnyActions {
   // `?? {}`: a definition built without `actions` (some hosts mint one) spread
   // to an empty map before entries were normalized, and still does.
   const normalized: AnyActions = toEntries<ActionConfig>(actions ?? {});
 
   for (const [actionName, action] of Object.entries(normalized)) {
-    normalized[actionName] = withResolvedDescription({
-      ...action,
-      block: withFlowTools(action.block, flowTools)
-    });
+    normalized[actionName] = withResolvedDescription(action);
   }
 
   return normalized;
-}
-
-/**
- * Apply the flow's `tools` config to every webhook handler block, mirroring
- * `normalizeActions` for caller actions. A webhook binding is an action in webhook
- * form, so a generator handler must see the flow-level `tools` (tool
- * timeout and retry defaults) exactly as it would as a caller action. `withFlowTools` only
- * rewrites a root generator block (a no-op otherwise), so non-generator
- * handlers pass through. Returns the input unchanged when the flow declares no
- * webhooks or no flow-level tools — those flows are wholly unaffected (same
- * object identity). Assumes `validateWebhookConfig` already ran, so every
- * binding has a real `block`.
- */
-function withFlowToolsWebhooks(
-  webhooks: WebhookConfig | undefined,
-  flowTools: ToolsConfig | undefined
-): WebhookConfig | undefined {
-  if (webhooks === undefined || flowTools === undefined) return webhooks;
-  const result: WebhookConfig = {};
-  for (const [provider, sub] of Object.entries(webhooks)) {
-    // A service route runs no handler block of the flow's own.
-    if (sub.on === undefined) {
-      result[provider] = sub;
-      continue;
-    }
-    const on: Record<string, WebhookEventBinding> = {};
-    for (const [eventKey, binding] of Object.entries(sub.on)) {
-      on[eventKey] = { ...binding, block: withFlowTools(binding.block, flowTools) };
-    }
-    result[provider] = { ...sub, on };
-  }
-  return result;
-}
-
-/**
- * Apply the flow's `tools` config to every static schedule handler block,
- * mirroring `withFlowToolsWebhooks`. Dynamic schedules (`resolve`) produce
- * their block at dispatch time and are not rewritten here — consistent with
- * the dynamic path's other limitations. No-op when the flow declares no static
- * schedules or no tools. Assumes `validateSchedulesConfig` already ran.
- */
-function withFlowToolsSchedules(
-  schedules: SchedulesConfig | undefined,
-  flowTools: ToolsConfig | undefined
-): SchedulesConfig | undefined {
-  if (schedules?.static === undefined || flowTools === undefined) return schedules;
-  const staticEntries: Record<string, ScheduleConfig> = {};
-  for (const [id, schedule] of Object.entries(schedules.static)) {
-    staticEntries[id] = { ...schedule, block: withFlowTools(schedule.block, flowTools) };
-  }
-  return { ...schedules, static: staticEntries };
 }
 
 /**
@@ -1349,7 +1221,7 @@ function normalizeFlowConfig(
   const requireUser = authentication?.requireUser ?? true;
 
   rejectToolObservers(tools, `Flow "${kind}"`, "tools");
-  const actions = normalizeActions(definition.actions, tools);
+  const actions = normalizeActions(definition.actions);
   warnSilentGeneratorActions(kind, actions);
 
   validateScopeClientConfig(kind, "session", session as ScopeWithClient | undefined);
@@ -1362,30 +1234,22 @@ function normalizeFlowConfig(
   // Validate transport configs before any aggregation walks their blocks: an
   // event binding's handler block participates in resource
   // collection, so a malformed binding must be rejected here with a clear
-  // message rather than crashing the aggregation (or the tools wrap below).
+  // message rather than crashing the aggregation.
   //
   // Reading `definition.*` is complete, not a gap — see
   // `rejectNonInstanceOptions`.
   validateWebhookConfig(kind, definition.webhooks);
   validateSchedulesConfig(kind, definition.schedules);
 
-  // Apply flow-level `tools` to each event handler block the same way
-  // `normalizeActions` does for caller actions, so an event generator handler runs
-  // identically to its caller-action twin. Runs after validation (which
-  // guarantees a real `block`); a no-op when the flow declares no tools.
-  const webhooks = withFlowToolsWebhooks(definition.webhooks, tools);
-  const schedules = withFlowToolsSchedules(definition.schedules, tools);
+  const { webhooks, schedules } = definition;
 
   // The two entry maps a caller cannot name. Validated before any aggregation
-  // walks their blocks, like the transport maps above; both get the flow's
-  // `tools` like a caller action does. A task entry is then put behind its
-  // board's claim gate by the address walk below, so the map the instance
-  // carries is not the map the author wrote.
-  const declaredInternal = typedEntries(kind, "internal", definition.internal);
-  const declaredTaskEntries = typedEntries(kind, "task", definition.task);
-  validateEntryMaps(kind, declaredInternal, declaredTaskEntries);
-  const internal = withFlowToolsEntries(declaredInternal, tools);
-  const declaredTasks = withFlowToolsEntries(declaredTaskEntries, tools);
+  // walks their blocks, like the transport maps above. A task entry is then put
+  // behind its board's claim gate by the address walk below, so the map the
+  // instance carries is not the map the author wrote.
+  const internal = typedEntries(kind, "internal", definition.internal);
+  const declaredTasks = typedEntries(kind, "task", definition.task);
+  validateEntryMaps(kind, internal, declaredTasks);
   rejectReads(kind, definition);
   // A view's block is a root like an action's: its resources register on the
   // flow, and a dispatcher it reaches is checked. It never dispatches (its
@@ -1402,7 +1266,7 @@ function normalizeFlowConfig(
   validateLifecycleHooks(
     kind,
     request,
-    actionCores(actions, declaredInternal, declaredTaskEntries, definition.webhooks, definition.schedules)
+    actionCores(actions, internal, declaredTasks, webhooks, schedules)
   );
   // The request and action lifecycle fills, resolved here; the runtime reads
   // only this. Off the entries as authored: a task entry rebuilt behind its
@@ -1417,7 +1281,7 @@ function normalizeFlowConfig(
   const kitFillBlocks = kitFills.map((fill) => fill.block);
   const lifecycleFills = resolveLifecycleFills(
     request as { hooks?: RequestHooksConfig } | undefined,
-    actionCores(actions, declaredInternal, declaredTaskEntries, webhooks, schedules),
+    actionCores(actions, internal, declaredTasks, webhooks, schedules),
     kitRequestFills
   );
 

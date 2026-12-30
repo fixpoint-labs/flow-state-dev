@@ -98,6 +98,9 @@ export function assertPlaceAndHeld(record: { place?: unknown; held?: unknown } |
   }
 }
 
+/** The pull request a run was started on (`WorkspaceHost.pullRequestStart`). */
+export const startedPullRequestSchema = z.object({ number: z.number(), url: z.string(), branch: z.string(), baseRef: z.string() });
+
 /**
  * One issue-phase's run record. Every field is `.nullable().default(null)` so
  * the **attempt-scoped** half can be cleared to `null` rather than omitted:
@@ -146,6 +149,12 @@ export const runRecordStateSchema = z.object({
    * over. `null` reads as none.
    */
   landedPullRequests: z.array(z.string()).nullable().default(null),
+  /**
+   * The open pull request the run was started on, as its task's `input` named
+   * it: the run's branch was cut from its head, and its work lands there.
+   * Kept across the chain; `null` for a run cut from its source's base.
+   */
+  pullRequest: startedPullRequestSchema.nullable().default(null),
   /**
    * The output the turn that held the task on its pull requests would have
    * settled with, on that attempt: what a wake that finds them
@@ -575,6 +584,8 @@ export async function openRunRecord(
     runKey?: string;
     requestIds?: string[];
     landedPullRequests?: string[];
+    /** The pull request the run is started on, if any. */
+    pullRequest?: z.infer<typeof startedPullRequestSchema> | null;
     /** The run settings this attempt runs with, which the task's later attempts and its chain's next task read. */
     frozen?: FrozenRunSettings;
     /** The models the chain's tasks froze so far, kept beside this one's. */
@@ -606,6 +617,7 @@ export async function openRunRecord(
       ...(opened.run !== undefined ? { runs: opened.run, runKey: opened.runKey ?? null } : {}),
       ...(opened.requestIds !== undefined ? { requestIds: opened.requestIds } : {}),
       ...(opened.landedPullRequests !== undefined ? { landedPullRequests: opened.landedPullRequests } : {}),
+      ...(opened.pullRequest !== undefined ? { pullRequest: opened.pullRequest } : {}),
       outcome: "running",
     },
     true,

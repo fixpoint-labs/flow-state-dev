@@ -5,6 +5,9 @@ import {
   parseModelString,
 } from "../../src/models/providerDetection";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 describe("parseModelString", () => {
   it("parses provider/model format", () => {
     expect(parseModelString("anthropic/claude-haiku")).toEqual({
@@ -233,6 +236,26 @@ describe("describeModelRoute", () => {
     expect(describeModelRoute("openrouter:openai/gpt-6-sol", { OPENROUTER_API_KEY: "secret" })).toEqual({ available: true, via: "OpenRouter" });
     expect(describeModelRoute("openrouter:openai/gpt-6-sol", { AI_GATEWAY_API_KEY: "g" })).toEqual({ available: false, reason: "OPENROUTER_API_KEY is not set" });
     expect(JSON.stringify(describeModelRoute("openrouter:x/y", { OPENROUTER_API_KEY: "secret" }))).not.toContain("secret");
+  });
+
+  it("follows the app's own order when it has one", () => {
+    const env = { AI_GATEWAY_API_KEY: "g", OPENROUTER_API_KEY: "o" };
+    const order = ["direct", "openrouter", "vercel"];
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: order })).toEqual({ available: true, via: "OpenRouter" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", { ...env, ANTHROPIC_API_KEY: "a" }, { routeOrder: order })).toEqual({ available: true, via: "anthropic key" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: ["direct"] })).toMatchObject({ available: false });
+  });
+
+  // Settings and hire read this: it must name the account the call will really start on.
+  it("follows a model's own first account, and says a model the app doesn't allow goes nowhere", () => {
+    const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" };
+    const app = { routeOrder: ["direct", "openrouter"], routeFirst: { [dotted("anthropic/claude-opus-5-5")]: "openrouter" } };
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, app)).toEqual({ available: true, via: "OpenRouter" });
+    expect(describeModelRoute("anthropic/claude-sonnet-5-6", env, app)).toEqual({ available: true, via: "anthropic key" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { ...app, routeOrder: ["direct"] })).toEqual({ available: true, via: "anthropic key" });
+    for (const off of ["openai/gpt-6-luna", "openrouter:openai/gpt-6-luna"]) {
+      expect(describeModelRoute(off, env, { allow: ["anthropic/claude-opus-5-5"] })).toEqual({ available: false, reason: "not allowed in this app" });
+    }
   });
 
   it("reports a malformed string instead of throwing", () => {

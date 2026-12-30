@@ -31,9 +31,12 @@ import type {
   ClientFetch,
   CollectionResourceState,
   CollectionListPage,
+  DebugCollectionResource,
   DebugCollectionResourcesResponse,
   DebugResourcesResponse,
   DebugStorageResponse,
+  DebugStoredRecordsResponse,
+  DebugStoredResourcesResponse,
   DebugSuspensionsResponse,
   ExecuteActionRequestBody,
   ExecuteActionResponse,
@@ -218,7 +221,10 @@ export type UpdateSessionMetadataOptions = {
 export type ResourceContentResponse = {
   ref: string;
   topic?: string;
-  content: string;
+  /** The text, or `null` when there is none, as when the content is a file. */
+  content: string | null;
+  /** The file the content is, without its bytes. Read those with `getResourceFile` or `getCollectionResourceFile`. */
+  file?: { mediaType: string; filename?: string; size: number };
 };
 
 /** A new resource in a collection. */
@@ -564,6 +570,10 @@ export interface SessionsApi {
 export interface ResourcesApi {
   getResourceContent(sessionId: string, ref: string): Promise<ResourceContentResponse>;
   getCollectionResourceContent(sessionId: string, ref: string, topic: string): Promise<ResourceContentResponse>;
+  /** The file a resource's content is, as a `Blob` of its media type. Rejects with status 404 when the content is text or there is none. */
+  getResourceFile(sessionId: string, ref: string): Promise<Blob>;
+  /** {@link ResourcesApi.getResourceFile} for one item of a collection. */
+  getCollectionResourceFile(sessionId: string, ref: string, topic: string): Promise<Blob>;
   createCollectionResource(sessionId: string, ref: string, options: CreateCollectionResourceOptions): Promise<{ topic: string }>;
   updateResourceContent(
     sessionId: string,
@@ -603,6 +613,14 @@ export interface Client {
   debug: {
     /** How much space the host's store takes, or `storage: null` when it can't measure itself. */
     storage(): Promise<DebugStorageResponse>;
+    /** Every user and org resource stored for the caller, across all flows, by count and size, and the records no flow declares any more. */
+    listStored(): Promise<DebugStoredResourcesResponse>;
+    /** A page of one stored resource's records by name and size, addressed by its entry's `flow` and `ref`. `topic` keeps names that contain it, in any case. */
+    listStoredRecords(flow: string, ref: string, options?: ListDebugCollectionResourcesOptions): Promise<DebugStoredRecordsResponse>;
+    /** One stored record, by its `storageKey`: its state, and its text by size only. */
+    fetchStoredRecord(flow: string, ref: string, storageKey: string): Promise<DebugCollectionResource>;
+    /** The text of one stored record, by its `storageKey`. */
+    fetchStoredContent(flow: string, ref: string, storageKey: string): Promise<string>;
   };
   /**
    * One user or org resource or collection, by its definition: read by scope
@@ -795,6 +813,9 @@ export function createClient(options: CreateClientOptions): Client {
     getResourceContent: (sessionId, ref) => t.json(`${resourcePath(sessionId, ref)}/content`),
     getCollectionResourceContent: (sessionId, ref, topic) =>
       t.json(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/content`),
+    getResourceFile: async (sessionId, ref) => (await t.raw(`${resourcePath(sessionId, ref)}/file`)).blob(),
+    getCollectionResourceFile: async (sessionId, ref, topic) =>
+      (await t.raw(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/file`)).blob(),
     createCollectionResource: (sessionId, ref, item) =>
       t.json(resourcePath(sessionId, ref), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(item) }),
     updateResourceContent: async (sessionId, ref, topic, update) => {
@@ -820,6 +841,9 @@ export function createClient(options: CreateClientOptions): Client {
   const capabilities = (): Promise<FlowCapabilities> => t.json<FlowCapabilities>("/api/flows/capabilities");
   const push = createPushHub({ transport: t, userId, capabilities });
 
+  const storedPath = (flow: string, ref: string): string =>
+    `/api/flows/debug/resources/${seg(requireValue(flow, "flow"))}/${seg(requireValue(ref, "ref"))}`;
+
   const client: Client = {
     userId,
     flows: async () => (await t.json<{ flows: FlowListEntry[] }>("/api/flows")).flows,
@@ -828,7 +852,19 @@ export function createClient(options: CreateClientOptions): Client {
     sessions,
     resources,
     debug: {
-      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage")
+      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage"),
+      listStored: () => t.json<DebugStoredResourcesResponse>("/api/flows/debug/resources", undefined, { userId }),
+      listStoredRecords: (flow, ref, listOptions) =>
+        t.json<DebugStoredRecordsResponse>(`${storedPath(flow, ref)}/items`, undefined, {
+          userId,
+          limit: listOptions?.limit,
+          cursor: listOptions?.cursor ?? undefined,
+          topic: listOptions?.topic
+        }),
+      fetchStoredRecord: (flow, ref, storageKey) =>
+        t.json<DebugCollectionResource>(`${storedPath(flow, ref)}/record`, undefined, { userId, key: storageKey }),
+      fetchStoredContent: async (flow, ref, storageKey) =>
+        (await t.raw(`${storedPath(flow, ref)}/content`, undefined, { userId, key: storageKey })).text()
     },
     resource: (def, resourceOptions) =>
       scopeResourceHandle(

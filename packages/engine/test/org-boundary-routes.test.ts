@@ -144,6 +144,7 @@ async function seedRequest(
     flowKind: init.flowKind,
     flowId: init.flowId ?? init.flowKind,
     actionName: "run",
+    source: "http",
     userId: init.userId,
     ...(init.orgId === undefined ? {} : { orgId: init.orgId }),
     ...(init.sessionId === undefined ? {} : { sessionId: init.sessionId }),

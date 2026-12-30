@@ -4,7 +4,7 @@
  * session that recorded it, which tells the task only what GitHub can't. Legs, signal and the
  * control are in goal.md.
  *
- * Teammates' own host (`host.mts`) over HTTP, with a scripted harness and reviewer, against a
+ * Workstation's own host (`host.mts`) over HTTP, with a scripted harness and reviewer, against a
  * scripted GitHub (`scripted-github.mts`) it hears by its own poll. The one change to the host is
  * the poll's interval: a minute, not five.
  *
@@ -19,7 +19,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { WORKSTREAM_FLOW, WORKSTREAM_PROGRESS_PATTERN, type WorkstreamProgress } from "@flow-state-dev/workstreams";
 import { goal, here, type LegContext } from "../../lib/goal.mts";
 import { assertPatched, freePort, intentFreeEnv, loadFixture, modulePatchEnv, REPO_ROOT, repoPath, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
-import { itemsOf, signedInClient } from "../../teammates-lab/lab.mts";
+import { itemsOf, signedInClient } from "../../workstation-lab/lab.mts";
 import { scriptedGitHub, type ScriptedGitHub } from "./scripted-github.mts";
 
 const fixture = loadFixture<{ checks: [string, string]; filer: string; coder: string; owner: string; member: string; thread: string }>(import.meta.url);
@@ -100,7 +100,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   await until(() => child.exitCode !== null || fetch(`${origin}/api/flows`).then((r) => r.ok, () => false), (up) => up, { ms: 120_000 });
   if (child.exitCode !== null || !log.includes("ready on")) throw new Error(`setup: the host didn't start; log tail:\n${log.slice(-3000)}`);
   assertPatched(MINUTE_POLL, REPO_ROOT, mark);
-  say(`Teammates on ${origin}, GitHub on ${gh.api}; scratch ${scratch}`);
+  say(`Workstation on ${origin}, GitHub on ${gh.api}; scratch ${scratch}`);
 
   const alice = signedInClient(fixture.owner, origin);
 
@@ -132,7 +132,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
     return { task: filed.taskId as string, token };
   };
 
-  // A Teammates coding run that committed stops until its owner accepts it, though its pull request
+  // A Workstation coding run that committed stops until its owner accepts it, though its pull request
   // is open; what GitHub says waits behind that stop. So the owner accepts each, as the Inbox does.
   const inbox = createInboxClient(alice);
   const answered = new Set<string>();

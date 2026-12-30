@@ -1,7 +1,7 @@
 // FIX-2873.
 /**
  * One stored list decides whose comments a coding run acts on, wired as
- * Teammates wires it: `githubTrustedReviewers({ operator })`, its follow on
+ * Workstation wires it: `githubTrustedReviewers({ operator })`, its follow on
  * the run's pull request, and `operatorGitHub({ reviewers })` declaring its
  * list screen, through the real routing and delivery, beside an ordinary
  * subscription that has no list screen.
@@ -60,7 +60,7 @@ afterAll(async () => {
   await new Promise((resolve) => api.close(resolve));
 });
 
-/** The reviewers as Teammates builds them, or under `empty-falls-back` with the fallback the decision rejects planted. */
+/** The reviewers as Workstation builds them, or under `empty-falls-back` with the fallback the decision rejects planted. */
 function reviewersOf(setting: string, plant?: Plant): GitHubTrustedReviewers {
   const reviewers = githubTrustedReviewers({ operator: "alice", judgeModel: "test/judge", holders: ["eng.lead"], env: { GITHUB_REVIEWERS: setting } });
   if (plant !== "empty-falls-back") return reviewers;
@@ -71,8 +71,8 @@ function reviewersOf(setting: string, plant?: Plant): GitHubTrustedReviewers {
   return { ...reviewers, read };
 }
 
-/** A host on Teammates' wiring: the follow, the provider's list screen, and the service with no `trustedBots` from the list. */
-function teammatesHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
+/** A host on Workstation's wiring: the follow, the provider's list screen, and the service with no `trustedBots` from the list. */
+function workstationHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
   const operator = operatorGitHub({ operator: "alice", token: "operator-token", apiUrl, reviewers });
   // The harness's provider (read access, `self`) with the screens `operatorGitHub` declares.
   const provider = { ...github, screens: operator.screens! };
@@ -87,7 +87,7 @@ function teammatesHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
   });
 }
 
-type Host = ReturnType<typeof teammatesHost>;
+type Host = ReturnType<typeof workstationHost>;
 
 /** Save the list as the tool's write leaves it: the stored row the document reads from then on. */
 async function save(host: Host, logins: string[]) {
@@ -103,9 +103,9 @@ function comment(id: string, role: "member" | "collaborator" | "outsider" | "bot
   return { text, event: event({ kind: "comment", threads: ["github:acme/api", `github:acme/api#${pr}`], text, sender: { id, name: id, role } }) };
 }
 
-describe("one stored list, on Teammates' wiring", () => {
+describe("one stored list, on Workstation's wiring", () => {
   it("defaults from GITHUB_REVIEWERS until saved; a save, even an empty one, wins on the next comment", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       const opened = await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -152,7 +152,7 @@ describe("one stored list, on Teammates' wiring", () => {
   });
 
   it("follows the run's pull request with the list screen first, outsiders taken, and bots handed to the list screen", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -209,7 +209,7 @@ function checkRun(conclusion: string, app = "github-actions") {
 // comments stay unheard.
 describe("CI on the run's pull request", () => {
   it("delivers a failed check from any app with only its identity and outcome; drops passing checks", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -253,7 +253,7 @@ const hears = async (host: Host, session: string, said: ReturnType<typeof commen
 describe("controls: each planted regression breaks its signal", () => {
   /** A run following #412 and an ordinary subscription on #413, on the wiring with `plant`. */
   async function planted(plant: Plant, body: (host: Host, run: string, ordinary: string) => Promise<void>) {
-    const host = teammatesHost(reviewersOf(SETTING, plant), plant);
+    const host = workstationHost(reviewersOf(SETTING, plant), plant);
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
@@ -283,7 +283,7 @@ describe("controls: each planted regression breaks its signal", () => {
   });
 });
 
-// Teammates' follows saved before the one list carry a fixed `allow` screen of their own and
+// Workstation's follows saved before the one list carry a fixed `allow` screen of their own and
 // no list screen, so the list never runs on them. A follow of that shape must not keep hearing a
 // user the operator has since removed from the list, nor skip the write check. A follow a host makes
 // today with the same screens is a supported shape, and must still be heard as it lists.
@@ -291,7 +291,7 @@ describe("the list's one source", () => {
   // The tool commits the list to the document's state, then writes the body as a copy. A crash
   // between the two must not leave the screen on the older body.
   it("screens with the committed state when the body write after it never landed", async () => {
-    const host = teammatesHost(reviewersOf(SETTING));
+    const host = workstationHost(reviewersOf(SETTING));
     try {
       const run = await host.follower("alice");
       await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");

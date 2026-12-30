@@ -5,7 +5,7 @@
  *
  * It also carries the warm goal's signal (an approved resume completes with the
  * request and note), as leg (b), and proves it across a process restart:
- *   Process A: dispatch kitchen-sink's `requestApproval` against an on-disk store
+ *   Process A: dispatch testbed's `requestApproval` against an on-disk store
  *              → suspends at the gate; the suspension is persisted to disk.
  *   Process B: a FRESH runtime over the SAME on-disk store dir (the cold restart)
  *              → loads the prior runtime's suspension (asserts it's still pending),
@@ -17,7 +17,7 @@
  * Anti-game). `requestApproval` has no LLM, so no model credential is needed.
  *
  * The two processes are `harness-suspend.mts` and `harness-resume.mts`, each run
- * with cwd = apps/kitchen-sink (only there do `@/*` and `@flow-state-dev/*` both
+ * with cwd = apps/testbed (only there do `@/*` and `@flow-state-dev/*` both
  * resolve), sharing one throwaway on-disk store directory. This file owns the
  * grading and the cleanup.
  *
@@ -28,7 +28,7 @@
  */
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { KITCHEN_SINK, loadFixture, runHarness } from "../../lib/index.mts";
+import { TESTBED, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ request: string; note: string }>(import.meta.url, "approval.json");
@@ -65,7 +65,7 @@ await goal("suspension › it resumes after a cold restart", { model: "n/a", iss
 
     // Process A — suspend, persisted to disk.
     const a = runHarness<SuspendObservation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness-suspend.mts", import.meta.url),
       env: baseEnv,
     });
@@ -73,7 +73,7 @@ await goal("suspension › it resumes after a cold restart", { model: "n/a", iss
 
     // Process B — cold restart: a fresh runtime over the persisted store dir.
     const b = runHarness<ResumeObservation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness-resume.mts", import.meta.url),
       env: {
         ...baseEnv,

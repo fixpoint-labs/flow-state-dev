@@ -113,7 +113,7 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
   })
   .it("the app is built on the kit alone", ({ check }) => {
     for (const file of readdirSync(APP_DIR).filter((f) => /\.(m?ts|mjs)$/.test(f))) {
-      check("anti-game", !/@flow-state-dev\/(teammates|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Teammates or fsdev`);
+      check("anti-game", !/@flow-state-dev\/(workstation|fsdev)/.test(readFileSync(join(APP_DIR, file), "utf8")), `${file} imports Workstation or fsdev`);
     }
   })
   .leg("a", "init with no terminal and no --trust writes the folder and leaves it untrusted", ({ app, home, root, check, evidence }) => {

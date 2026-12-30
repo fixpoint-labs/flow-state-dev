@@ -18,7 +18,7 @@ function writeSetup(command) {
     settings = JSON.parse(readFileSync(file, "utf8"));
   } catch {
   }
-  settings.teammates = { ...settings.teammates, setup: command };
+  settings.workstation = { ...settings.workstation, setup: command };
   write(file, `${JSON.stringify(settings, null, 2)}
 `);
 }

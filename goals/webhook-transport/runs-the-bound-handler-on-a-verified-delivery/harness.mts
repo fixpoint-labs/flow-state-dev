@@ -1,5 +1,5 @@
 /**
- * Real-path driver for the webhook goal check. Copied into `apps/kitchen-sink`
+ * Real-path driver for the webhook goal check. Copied into `apps/testbed`
  * and run there as a real ESM file by run.mts
  * (via `runHarness`) so `@flow-state-dev/*` and `zod` resolve from
  * the app's node_modules — goals/ is not a package.

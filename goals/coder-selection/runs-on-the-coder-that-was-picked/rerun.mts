@@ -15,9 +15,9 @@ import { REPO_ROOT, runGoal } from "../../lib/index.mts";
 const GOALS = [
   "harness-manager/a-task-runs-on-its-own-coder",
   "shift-manager/its-coder-is-the-shared-flow",
-  "teammates-lab/coding-goes-to-the-coder-you-asked-for",
+  "workstation-lab/coding-goes-to-the-coder-you-asked-for",
   "workforce/a-task-fits-its-flow",
-  "teammates-lab/routes-only-to-ready-harnesses",
+  "workstation-lab/routes-only-to-ready-harnesses",
   "devforce-lab/it-codes-in-the-projects-repository",
   "devforce-lab/it-names-the-project-a-coders-task-works-in",
   "devforce-lab/it-works-out-the-coder-and-project-itself",
