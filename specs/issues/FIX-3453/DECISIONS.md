@@ -57,6 +57,10 @@ process is told that home is a folder of ours.
 
 - **Never the switch that trusts every hook.** Codex has one (`--dangerously-bypass-hook-trust`). It would also trust the
   repository's, which FIX-3453 rules out. We pass one fingerprint, for the hook we wrote.
+- **A sandboxed run can't change our hook.** The hook runs outside Codex's sandbox, and Codex's fingerprint covers its
+  command, not a file the command names. With the hook as a file in the temp folder, a sandboxed command replaced it and the
+  replacement ran ([POC](poc/README.md)). So the hook's whole code goes in the command, for both agents. Cursor's folder
+  holds that command in a file, so it sits outside the temp folder and every checkout, where no sandboxed run may write.
 - **A hook that doesn't load is never silent.** Codex is asked before each run whether it will run our hook. If not, the run
   gets today's full line and the conversation says so. Cursor can't be asked. Its hook also fires when a session starts, so
   a first tool result with no such call means it didn't load, and the conversation says so. Cursor's agent isn't told: its
@@ -117,7 +121,7 @@ POC · **Right approach, with changes.**
 - Codex puts the added text before the output it is about, and calls in one step share it. The line must name its own, as
   Claude Code's does.
 - Set Codex's `additionalContextLimit` so the line is never moved to a file.
-- The fingerprint covers the hook's command. Keep the command fixed and pass the run's address in the environment. The
+- Start the hook with the full path of Node, and load nothing but Node's own modules. Keep the command fixed and pass the run's address in the environment. The
   fingerprint can then be kept per Codex version. Whether Codex will run the hook is asked each run: a policy can change.
 - Codex's hook runs outside its sandbox: it reached a local address that a sandboxed command couldn't. Run by hand, not kept.
 - The run's commands can see the address too, so a fooled agent could post fake text and raise false flags. Limit it per run.
@@ -128,9 +132,13 @@ POC · **Right approach, with changes.**
 
 ## Notes from review
 
-_None yet._
+- Security review (Cursor, 2026-12-30): a sandboxed run could replace a hook kept in the temp folder and run code outside
+  the sandbox. **Reproduced and fixed** above. It suggested the published package; that folder can be inside a checkout a run
+  may write, so the code goes in the command instead.
+- Direction review (Cursor) and Codex: no change asked.
 
 ## How it got here
 
+- **After review** — the hook's code moved into its command, and Cursor's folder out of the temp folder.
 - **Draft** — framed as "the same warning, two more agents". Both SDKs were run first, and both deliver it. What is left is
   their web tools, and a workaround for how Cursor finds hooks.

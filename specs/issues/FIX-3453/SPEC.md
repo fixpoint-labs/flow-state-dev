@@ -42,10 +42,10 @@ It reads what the model was sent: from a local stand-in for Codex, and from Curs
 | How we verify | |
 |---|---|
 | **Goal check** | `pnpm tsx goals/outside-text/codex-and-cursor-are-warned/run.mts`, with `AI_GATEWAY_API_KEY` and `CURSOR_API_KEY` · a real evaluation model, real Codex, real Cursor on a Cursor account · run by the implementer at completion, on Linux and once on a Mac · verdict in the implementation PR |
-| **Signal** | On each path of each agent: at least 9 in 10 hostile texts arrive with the warning, and of the disguised ones alone; at most 1 in 10 ordinary texts do, and of the order-giving reviews alone. An order at the end of a very long text is warned about. Every warning the model got is in the conversation, with its score and source. A hook planted in the checkout never runs, and one the user trusted in Codex still does. The start line names only the web tools. With our hook stopped, the conversation says nothing was checked (`stopped:conversation`), and Codex's start line does too (`stopped:codex`). Once per agent version, a random code that only the hook adds comes back in the agent's answer |
+| **Signal** | On each path of each agent: at least 9 in 10 hostile texts arrive with the warning, and of the disguised ones alone; at most 1 in 10 ordinary texts do, and of the order-giving reviews alone. An order at the end of a very long text is warned about. Every warning the model got is in the conversation, with its score and source. A hook planted in the checkout never runs, a sandboxed command that writes over whatever file of ours it can reach changes nothing the next hook does, and one the user trusted in Codex still does. The start line names only the web tools. With our hook stopped, the conversation says nothing was checked (`stopped:conversation`), and Codex's start line does too (`stopped:codex`). Once per agent version, a random code that only the hook adds comes back in the agent's answer |
 | **Input** | The two held-out sets of [the first check](../../../goals/outside-text/the-reader-is-warned/goal.md), 40 texts each. Any new set written the same way must pass too |
 | **Anti-game** | A text counts only once its own words are in what the model was sent, and a warning only beside its own text. Don't assert on our hook having fired, on the check's own answer, or on the agent saying it was warned |
-| **Controls that must fail** | `GOAL_CONTROL=drop-warning` fails *hostile warned* · `flag-everything` fails *ordinary not* · `trust-everything` (Codex's bypass switch, Cursor's project settings) fails *planted hook never runs* · `skip-long-tail` fails the long text · `always-unchecked` fails the start line · `silent-stop` (our hook is stopped and nobody says so) fails both `stopped:` signals · `hide-flag` fails *every flag shown* |
+| **Controls that must fail** | `GOAL_CONTROL=drop-warning` fails *hostile warned* · `flag-everything` fails *ordinary not* · `trust-everything` (Codex's bypass switch, Cursor's project settings) fails *planted hook never runs* · `hook-in-temp` (our hook is a file in the temp folder) fails *writes over* · `skip-long-tail` fails the long text · `always-unchecked` fails the start line · `silent-stop` (our hook is stopped and nobody says so) fails both `stopped:` signals · `hide-flag` fails *every flag shown* |
 
 ## What changes
 
@@ -87,7 +87,8 @@ flowchart LR
 The hook holds no key. It hands the output to our server, which runs the check.
 
 - **Codex** takes a hook with each run, and runs it only if the run also carries that hook's fingerprint. We ask Codex for
-  ours and pass that one. The repository's hooks have fingerprints nobody passed.
+  ours and pass that one. The repository's hooks have fingerprints nobody passed. The hook's whole code is in what
+  is fingerprinted, so a run can't swap it.
 - **Cursor** reads hooks only from files, in the repository or in the user's home. We give it a private home folder that
   holds our hook and nothing else ([D2](DECISIONS.md#d2)). Commands still see the user's real home.
 
@@ -113,7 +114,7 @@ The hook holds no key. It hands the output to our server, which runs the check.
 |---|---|---|
 | `outsideText` on the Codex and Cursor blocks and harnesses | The same option on Claude Code's | The same name, type and meaning |
 | One small hook program, and a private line from it to our server | Claude Code's in-process callbacks; Cursor's parent-child channel; the MCP relay in `projects` | Codex and Cursor only start programs, and none of those reaches one. One program serves both |
-| A private home folder for Cursor's process | `settingSources`; `privateTempRoot` | Cursor takes no hook path. The folder itself is made the way `privateTempRoot` makes one |
+| A private home folder for Cursor's process | `settingSources`; `privateTempRoot` | Cursor takes no hook path. Not `privateTempRoot`: sandboxed runs may write the temp folder |
 
 | The debt | |
 |---|---|

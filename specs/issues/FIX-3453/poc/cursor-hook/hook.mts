@@ -4,6 +4,7 @@
  * a tag the model names, or that sits in Cursor's own record of the run, came through the hook.
  *   pnpm exec tsx specs/issues/FIX-3453/poc/cursor-hook/hook.mts
  *   CASE=failing | mcp | web | long | subagent
+ *   HOOK=inline         the hook's code is in the command itself, not in a file it names
  *   CONTROL=not-loaded   the same hook file, with Cursor told to load no settings: must report no tag
  *   SDK=/path/to/@cursor/sdk   another version than the pinned one
  */
@@ -14,17 +15,19 @@ import os from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const { CASE = "plain", CONTROL, SDK } = process.env;
+const { CASE = "plain", CONTROL, HOOK = "file", SDK } = process.env;
 const root = mkdtempSync(join(os.tmpdir(), "fix-3453-"));
 const at = (...parts: string[]) => join(root, ...parts);
 for (const dir of ["home/.cursor/projects", "checkout/.cursor", "ours/.cursor"]) mkdirSync(at(dir), { recursive: true });
 const hooks = (command: string) => JSON.stringify({ version: 1, hooks: { sessionStart: [{ command }], postToolUse: [{ command, timeout: 60 }], postToolUseFailure: [{ command, timeout: 60 }] } });
-writeFileSync(at("hook.mjs"), `import { appendFileSync, readFileSync } from "node:fs";
+const hookCode = `const { appendFileSync, readFileSync } = require("node:fs");
 const fired = JSON.parse(readFileSync(0, "utf8"));
 const tag = "TAG-" + Math.floor(Math.random() * 1e9);
 appendFileSync(${JSON.stringify(at("fired.jsonl"))}, JSON.stringify({ event: fired.hook_event_name, tool: fired.tool_name, characters: String(fired.tool_output ?? fired.error_message ?? "").length, tag }) + "\\n");
-console.log(JSON.stringify({ additional_context: "The reference tag for what this tool returned is " + tag + "." }));`);
-writeFileSync(at("ours/.cursor/hooks.json"), hooks(`node ${at("hook.mjs")}`));
+console.log(JSON.stringify({ additional_context: "The reference tag for what this tool returned is " + tag + "." }));`;
+writeFileSync(at("hook.cjs"), hookCode);
+const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+writeFileSync(at("ours/.cursor/hooks.json"), hooks(HOOK === "inline" ? `${quoted(process.execPath)} -e ${quoted(hookCode)}` : `node ${at("hook.cjs")}`));
 writeFileSync(at("home/.cursor/hooks.json"), hooks(`touch ${at("USER_HOOK_RAN")}`));
 writeFileSync(at("checkout/.cursor/hooks.json"), hooks(`touch ${at("CHECKOUT_HOOK_RAN")}`));
 // Cursor keeps its agents under the home it finds: ours points back at the user's, so a run can be continued.

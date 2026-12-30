@@ -12,6 +12,15 @@ No key and no model. The real Codex 0.164.0, the version we pin, against a local
 | 60,000 lines of output (`CASE=long`) | **Yes**. Our hook and the model got the same cut text, about 10,000 characters | No |
 | `CONTROL=no-hash`: our hook, not vouched for | No | No |
 | `CONTROL=wrong-hash`: vouched for by another hook's hash | No | No |
+| `HOOK=inline`: the hook's code is in the command Codex fingerprints | **Yes** | No |
+
+A run that writes over our hook, from Codex's sandbox (`CASE=overwrite SANDBOX=workspace-write`). Found by a security
+review of this spec, then run here:
+
+| Our hook is | The next command ran |
+|---|---|
+| a file in the temp folder, which the sandbox may write | **The replacement**, still trusted. The fingerprint covers the command, not the file it names |
+| in the command itself (`HOOK=inline`) | Our hook. The warning arrived |
 
 Whether Codex's own search reads live pages, from the search tool it asked the model for (`SANDBOX`, `SEARCH`):
 
@@ -32,6 +41,7 @@ that only it knows.
 | a command · a command that fails · an MCP tool · a subagent's command | Yes | **Yes**, each | No |
 | 80,000 lines of output (`CASE=long`) | Yes, with all of it | **Yes** | No |
 | web fetch, then web search (`CASE=web`) | **No** | No | No |
+| `HOOK=inline`: a command, with the hook's code in the hook's own command | Yes | **Yes** | No |
 | `CONTROL=not-loaded`: the hook file is there and Cursor loads no settings | No | No | No |
 
 - Version 1.7.0, the newest, gave the same answers for a command and for the web tools (`SDK=<path>`).
