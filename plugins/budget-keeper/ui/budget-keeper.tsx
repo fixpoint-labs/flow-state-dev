@@ -1,18 +1,18 @@
 /** Budget Keeper's screen: what the team costs, its models, and comparisons. A labelled sample while nobody has worked yet. */
 import { useState } from "react";
+import { Button, Loading, Problem, Screen, Welcome, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { type Books, type Trying, useBooks, useKept, useSampleBooks } from "./api";
 import { Blind } from "./blind";
 import { Models } from "./models";
 import { Overview } from "./overview";
-import type { Links } from "./shared/page";
-import { Button, Loading, Problem, Welcome } from "./shared/parts";
 import "./budget-keeper.css";
 
 /** What is open: `MODELS`, a comparison by its id, a teammate to start one for, or nothing for the costs. */
 const MODELS = "models";
 type Opened = { readonly item?: string; readonly onOpen: (item?: string) => void };
 
-export function BudgetKeeper({ openTask, ...opened }: Links & Opened) {
+export function BudgetKeeper({ openTask, ...opened }: Pick<WorkstationLinks, "openTask"> & Opened) {
   const { books, failed, refresh } = useBooks();
   const [hidden, setHidden] = useKept("budget-keeper.sample", "shown");
   const [peek, setPeek] = useState(false);
@@ -28,7 +28,7 @@ export function BudgetKeeper({ openTask, ...opened }: Links & Opened) {
   };
   const sample = !early && (peek || (fresh && hidden === "shown"));
   return (
-    <div className="bk-root">
+    <Screen accent="mint" className="bk-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{books === undefined ? "The numbers didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {books === undefined ? (
         failed === undefined ? (
@@ -39,14 +39,14 @@ export function BudgetKeeper({ openTask, ...opened }: Links & Opened) {
       ) : fresh && !early ? (
         <>
           <Views item={opened.item} onOpen={opened.onOpen} />
-          <Welcome title="See what each teammate costs" actions={<Button onClick={() => setPeek(true)}>Show me a sample</Button>}>
+          <Welcome icon={<PluginIcon size={64} />} title="See what each teammate costs" actions={<Button onClick={() => setPeek(true)}>Show me a sample</Button>}>
             Nobody has worked in the last days. Give a teammate something to do, and its cost shows up here by itself.
           </Welcome>
         </>
       ) : (
         <Screens books={books} openTask={openTask} onSample={() => setPeek(true)} item={item} onOpen={onOpen} />
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -82,7 +82,7 @@ function Views({ item, onOpen }: Opened) {
 }
 
 /** The costs or the models, or a comparison over them. An `item` that isn't known here, such as an old link's, shows the costs. */
-function Screens({ books, openTask, onSample, item, onOpen }: { books: Books; openTask?: Links["openTask"]; onSample?: () => void } & Opened) {
+function Screens({ books, openTask, onSample, item, onOpen }: { books: Books; openTask?: WorkstationLinks["openTask"]; onSample?: () => void } & Opened) {
   // What was pressed to open `item`: more than the item says, and known before the record has it.
   const [pressed, setPressed] = useState<Trying>();
   // Coming back puts the keyboard on the total, not at the top of the page.

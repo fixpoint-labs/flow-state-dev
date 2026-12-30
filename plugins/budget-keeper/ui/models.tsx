@@ -1,10 +1,10 @@
 /** Every model the team is set up with: what each is used for, how well it scores at a kind of work, what it costs, and where another would fit better. */
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { type Books, type Configured, type Teammate, type Trying, useCatalog, useKept } from "./api";
 import { factsOf, type Facts, fitLine, fitsFor, leads, outsideFits, SOURCES, USUAL, type Weighing, type Work, WORKS, workOf } from "./fit";
 import { Chevron, listPrice, Moved, type Move } from "./overview";
 import { costAt, heldUp, inForce, longNote, modelName, money, percent, sameModel, tokenCount, type Tokens, tokensOf, verdictOf, whyNot } from "./rules";
-import { Button, Problem } from "./shared/parts";
 
 const OUTSIDE = 3;
 const day = (at: number | string) => new Date(typeof at === "string" ? `${at}T12:00:00Z` : at).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
@@ -72,7 +72,7 @@ export function Models({ books, onTry }: { books: Books; onTry: (trying: Trying)
         <div className="bk-toolbar bk-work">
           <label className="bk-inline">
             Kind of work
-            <select className="bk-field" value={work.id} onChange={(event) => setChosen(event.target.value)}>
+            <select className="wsp-field" value={work.id} onChange={(event) => setChosen(event.target.value)}>
               {(Object.keys(SOURCES) as (keyof typeof SOURCES)[]).map((from) => (
                 <optgroup key={from} label={SOURCES[from].name}>
                   {WORKS.filter((one) => one.from === from).map((one) => (
@@ -199,7 +199,7 @@ function Rated({ one, users, most, month, books, facts, known, work, best, busy,
               <i aria-hidden>
                 <i style={{ width: `${most(one.score) * 100}%` }} />
               </i>
-              <span className="bk-hidden">{work.label} </span>
+              <span className="wsp-hidden">{work.label} </span>
               <b>{one.score}</b>
             </>
           )}
@@ -288,7 +288,7 @@ function TryFor({ model, team, books, busy, move, onCompare }: { model: string; 
       ) : (
         <label className="bk-inline">
           For
-          <select className="bk-field" value={one.id} onChange={(event) => setPicked(event.target.value)}>
+          <select className="wsp-field" value={one.id} onChange={(event) => setPicked(event.target.value)}>
             {team.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}

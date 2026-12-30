@@ -11,7 +11,7 @@
 }
 .bk-overview,
 .bk-blind {
-  animation: bk-appear var(--move) both;
+  animation: wsp-appear var(--move) both;
 }
 .bk-root h2 {
   font-size: 24px;
@@ -182,7 +182,7 @@ section > .bk-toolbar {
   flex-wrap: wrap;
   margin-bottom: var(--s3);
 }
-.bk-root .bk-inline select.bk-field {
+.bk-root .bk-inline select.wsp-field {
   width: auto;
   max-width: 100%;
 }
@@ -301,7 +301,7 @@ section > .bk-toolbar {
 }
 /* Quiet buttons at an edge line their words up with it. */
 .bk-end,
-.bk-sample > .bk-btn {
+.bk-sample > .wsp-btn {
   margin-right: calc(-1 * var(--s3));
 }
 .bk-grow {
@@ -325,7 +325,7 @@ section > .bk-toolbar {
   align-items: center;
   gap: 6px;
 }
-.bk-inline .bk-field {
+.bk-inline .wsp-field {
   width: 96px;
 }
 .bk-setbudget {
@@ -496,7 +496,7 @@ details[open] > summary > .bk-chevron {
 }
 .bk-inside {
   padding: 0 var(--s2) var(--s4) var(--s4);
-  animation: bk-appear var(--move) both;
+  animation: wsp-appear var(--move) both;
 }
 .bk-root table {
   width: 100%;
@@ -574,14 +574,14 @@ details[open] > summary > .bk-chevron {
   width: 1%;
   white-space: nowrap;
 }
-.bk-prices td .bk-field {
+.bk-prices td .wsp-field {
   width: 72px;
   text-align: right;
 }
 .bk-prices td.bk-actions {
   display: table-cell;
 }
-.bk-prices > .bk-btn {
+.bk-prices > .wsp-btn {
   margin-top: var(--s3);
 }
 
@@ -593,7 +593,7 @@ details[open] > summary > .bk-chevron {
 .bk-setup > p {
   max-width: 60ch;
 }
-.bk-setup > .bk-btn {
+.bk-setup > .wsp-btn {
   align-self: flex-start;
 }
 .bk-models {
@@ -843,13 +843,13 @@ details[open] > summary > .bk-chevron {
     -webkit-line-clamp: 2;
     white-space: normal;
   }
-  .bk-prices td .bk-field {
+  .bk-prices td .wsp-field {
     width: 54px;
   }
   .bk-prices td.bk-actions {
     white-space: normal;
   }
-  .bk-prices td .bk-btn {
+  .bk-prices td .wsp-btn {
     padding-inline: 6px;
   }
   .bk-tabs button {

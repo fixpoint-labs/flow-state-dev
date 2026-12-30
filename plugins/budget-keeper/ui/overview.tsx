@@ -1,9 +1,8 @@
 /** Who costs what: the total, the budget, every teammate, the cheaper models each could run on, the costliest tasks and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import type { Books, Task, Trying } from "./api";
 import { amountOf, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
-import type { Links } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 /** Each period: its tab, how a total for it reads, how a saving does, and nothing in it. */
 const PERIODS: Readonly<Record<Period, { readonly label: string; readonly total: string; readonly saved: string; readonly none: string }>> = {
@@ -32,7 +31,7 @@ export const toolName = (id: string) =>
     .join(" ");
 const sourceName = (source: Pick<SourceCost, "id" | "kind">) => (source.kind === "harness" ? toolName(source.id) : modelName(source.id));
 
-export function Overview({ books, openTask, onTry, onSample, back }: { books: Books; openTask?: Links["openTask"]; onTry: (trying: Trying) => void; onSample?: () => void; back: boolean }) {
+export function Overview({ books, openTask, onTry, onSample, back }: { books: Books; openTask?: WorkstationLinks["openTask"]; onTry: (trying: Trying) => void; onSample?: () => void; back: boolean }) {
   const { shown, prices, usage } = books;
   const [period, setPeriod] = useState<Period>(() => (usage.month.length === 0 ? "week" : "month"));
   const [problem, setProblem] = useState<string>();
@@ -336,7 +335,7 @@ function CostEntry({ cost, name, books, options, onTry, period }: { cost: Cost; 
         </span>
         <span className="bk-num bk-wide">
           {tokenCount(tokensOf(cost))}
-          <span className="bk-hidden"> tokens,</span>
+          <span className="wsp-hidden"> tokens,</span>
         </span>
         <span className="bk-share bk-num">
           <i aria-hidden>
@@ -405,7 +404,7 @@ export const Chevron = () => (
   </svg>
 );
 
-function Tasks({ books, period, openTask }: { books: Books; period: Period; openTask?: Links["openTask"] }) {
+function Tasks({ books, period, openTask }: { books: Books; period: Period; openTask?: WorkstationLinks["openTask"] }) {
   const { from, to } = spanOf(period, Date.now());
   const movedAt = (task: Task) => task.completedAt ?? task.updatedAt ?? 0;
   const day = period === "today" || period === "yesterday";
@@ -531,7 +530,7 @@ function Budget({ books, act, busy }: { books: Books; act: Act; busy: boolean })
       <form className="bk-budget" onSubmit={save}>
         <label className="bk-inline">
           Monthly budget, $
-          <input className="bk-field" inputMode="decimal" autoFocus value={typing} onChange={(event) => setTyping(event.target.value)} placeholder="20" />
+          <input className="wsp-field" inputMode="decimal" autoFocus value={typing} onChange={(event) => setTyping(event.target.value)} placeholder="20" />
         </label>
         <Button type="submit" disabled={busy || wrong}>
           Save
@@ -606,7 +605,7 @@ function PriceList({ books, act, busy }: { books: Books; act: Act; busy: string 
             <th scope="col">Read</th>
             <th scope="col">Written</th>
             <th scope="col">
-              <span className="bk-hidden">Change</span>
+              <span className="wsp-hidden">Change</span>
             </th>
           </tr>
         </thead>
@@ -652,7 +651,7 @@ function PriceEntry({ model, found, books, act, busy }: { model: string; found: 
   const save = () => void act("price", () => books.edit({ do: "price", model, price: good ? [read, written] : null })).then((made) => made && setTyped(undefined));
   const field = (at: 0 | 1, label: string) => (
     <input
-      className="bk-field"
+      className="wsp-field"
       inputMode="decimal"
       autoFocus={at === 0}
       aria-label={`${label} with ${name}, dollars for a million tokens`}

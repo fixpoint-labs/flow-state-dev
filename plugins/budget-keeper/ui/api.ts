@@ -1,11 +1,12 @@
 /** What the screens read and change: the user's own numbers from Workstation and the plugin's record, or the sample, which only the page has. Both have one shape. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { type Catalog, STALE } from "./fit";
 import { LISTED } from "./listed";
 import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type Period, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, type Usage, usageOver } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
 export interface Teammate {
   readonly id: string;
@@ -132,7 +133,7 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 /** The plugin's own record and the prices in use. */
 function useRecord() {
   const show = useLive<Shown>("budget-keeper", "show");
-  const fetched = useLive<{ list: PriceList | null }>("budget-keeper", "prices", {}, 30_000);
+  const fetched = useLive<{ list: PriceList | null }>("budget-keeper", "prices", {}, { every: 30_000 });
   const [answered, setAnswered] = useState<Shown>();
   // The newer of the last read and the last answer: a read that started before a change can land after it.
   const shown = answered !== undefined && (show.value === undefined || answered.version > show.value.version) ? answered : show.value;
@@ -144,25 +145,24 @@ function useRecord() {
 
 /** The user's own numbers. `books` is undefined until everything it needs was read once. */
 export function useBooks(): { readonly books: Books | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun("budget-keeper");
   const runRoster = useRun(ROSTER);
   const record = useRecord();
   const { shown, setAnswered, list, prices } = record;
-  const roster = useLive<Listed[]>(ROSTER, "roster", {}, 5_000);
-  const context = useLive<Context>("lab-context", "context", {}, 30_000);
+  const roster = useLive<Listed[]>(ROSTER, "roster", {}, { every: 5_000 });
+  const context = useLive<Context>("lab-context", "context", {}, { every: 30_000 });
   // Only the person who runs Workstation may read these. Without them the page still has the team's list.
-  const settings = useLive<Settings>("app-admin", "settings", {}, 30_000);
-  const daily = useLive<{ days: DayUsage[] }>("budget-keeper", "days", { days: Math.max(daysThisMonth(Date.now()), 7) }, 5_000);
-  const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, 5_000);
+  const settings = useLive<Settings>("app-admin", "settings", {}, { every: 30_000 });
+  const daily = useLive<{ days: DayUsage[] }>("budget-keeper", "days", { days: Math.max(daysThisMonth(Date.now()), 7) }, { every: 5_000 });
+  const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, { every: 5_000 });
   const refresh = () => [record, roster, context, daily, inbox].forEach((one) => one.refresh());
   const failed = record.failed ?? roster.failed ?? context.failed ?? daily.failed ?? inbox.failed;
 
   const says = useCallback(
     async (action: string, input: Record<string, unknown>): Done => {
       try {
-        // Two models take seconds to write, so a try is asked after less often.
-        const done = await run<{ shown: Shown; refused?: string }>(action, input, action === "try" ? 500 : 100);
+        const done = await run<{ shown: Shown; refused?: string }>(action, input);
         setAnswered(done.shown);
         // A pick lets a comparison's cost into the days.
         daily.refresh();
@@ -258,7 +258,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
 /** What models can do. Read from the public list when the screen opens and the last read is over a day old, or on `again`. */
 export function useCatalog() {
   const run = useRun("budget-keeper");
-  const kept = useLive<{ catalog: Catalog | null }>("budget-keeper", "catalog", {}, 60_000);
+  const kept = useLive<{ catalog: Catalog | null }>("budget-keeper", "catalog", {}, { every: 60_000 });
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const asked = useRef(false);

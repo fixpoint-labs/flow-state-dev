@@ -9,7 +9,7 @@ Use it once a week or before a bill arrives: read the total and where the month 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/budget-keeper --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.4.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.5.0.fsd-plugin`, approve it and restart.
 3. Open **Budget Keeper** from the left rail. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 

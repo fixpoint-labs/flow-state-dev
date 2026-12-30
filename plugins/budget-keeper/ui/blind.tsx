@@ -1,9 +1,9 @@
 /** A comparison: one job, two answers with no names on them, your pick, and then what each cost. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Announce, Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { type Books, type Trying, useKept } from "./api";
 import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, longNote, modelName, percent, type Period, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf, whyNot } from "./rules";
 import { SAMPLE_JOB } from "./sample";
-import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
 
 export function Blind({ books, trying, onTry, onClose }: { books: Books; trying: Trying; onTry: (trying: Trying) => void; onClose: () => void }) {
@@ -144,7 +144,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
         <span aria-hidden>vs</span>
         <label>
           <span className="bk-dim">Instead</span>
-          <select className="bk-field" value={chosen?.model} onChange={(event) => setModel(event.target.value)}>
+          <select className="wsp-field" value={chosen?.model} onChange={(event) => setModel(event.target.value)}>
             {options.map((one) => (
               <option key={one.model} value={one.model}>
                 {modelName(one.model)}{one.saves > 0 ? `, ${percent(one.saves)} cheaper` : ""}
@@ -167,7 +167,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
               ))}
             </div>
           )}
-          <textarea id="bk-job" className="bk-field" rows={4} aria-invalid={long || undefined} aria-describedby={long ? "bk-long" : undefined} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Pick one above, or write your own. Paste in any text it needs." />
+          <textarea id="bk-job" className="wsp-field" rows={4} aria-invalid={long || undefined} aria-describedby={long ? "bk-long" : undefined} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Pick one above, or write your own. Paste in any text it needs." />
           {long ? (
             <p id="bk-long" role="alert" className="bk-wrong">
               This job has {job.trim().length.toLocaleString("en-US")} characters, and a comparison takes up to {LONGEST.job.toLocaleString("en-US")}. Shorten it to run it.
