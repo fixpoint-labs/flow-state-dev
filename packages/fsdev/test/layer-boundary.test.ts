@@ -2,7 +2,7 @@
  * The layer line between fsdev and Workforce.
  *
  * fsdev's app hook, its generator hook and `@flow-state-dev/node`'s page
- * options are generic. An app that sits beside them (Shift Manager is one)
+ * options are generic. An app that sits beside them (Workstation is one)
  * plugs its policy in as page meta, and Workforce supplies `fsdev gen`'s
  * generator as a dependency of the app; none of these modules imports
  * Workforce or that app, or names their concepts.
@@ -34,10 +34,10 @@ const HOOK_MODULES = [
   "node/src/devtool-config-injection.ts",
 ];
 
-const FORBIDDEN_IMPORT = /from\s+["']@flow-state-dev\/(workforce|shift-manager)(\/[^"']*)?["']|import\(\s*["']@flow-state-dev\/(workforce|shift-manager)/;
-const FORBIDDEN_WORD = /\b(teams?|workers?|rosters?|shifts?|workers?|workforce|shift[- ]manager)\b/i;
+const FORBIDDEN_IMPORT = /from\s+["']@flow-state-dev\/(workforce|workstation)(\/[^"']*)?["']|import\(\s*["']@flow-state-dev\/(workforce|workstation)/;
+const FORBIDDEN_WORD = /\b(teams?|workers?|rosters?|shifts?|workers?|workforce)\b/i;
 
-/** Each line of `source` that imports Workforce or Shift Manager, or names their concepts. */
+/** Each line of `source` that imports Workforce or Workstation, or names their concepts. */
 function layerViolations(source: string): string[] {
   return source
     .split("\n")
@@ -47,7 +47,7 @@ function layerViolations(source: string): string[] {
 }
 
 describe("app hook layer line", () => {
-  it.each(HOOK_MODULES)("%s imports no Workforce or Shift Manager module and names none of their concepts", (file) => {
+  it.each(HOOK_MODULES)("%s imports no Workforce or Workstation module and names none of their concepts", (file) => {
     const source = readFileSync(resolve(packages, file), "utf8");
     expect(layerViolations(source)).toEqual([]);
   });
@@ -55,7 +55,7 @@ describe("app hook layer line", () => {
   it("flags a planted import and a planted word", () => {
     const source = readFileSync(resolve(packages, "fsdev/src/commands/dev.ts"), "utf8");
     expect(layerViolations(`${source}\nimport { defineAgentWorkerFlow } from "@flow-state-dev/workforce";\n`)).toHaveLength(1);
-    expect(layerViolations(`${source}\nconst x = await import("@flow-state-dev/shift-manager");\n`)).toHaveLength(1);
+    expect(layerViolations(`${source}\nconst x = await import("@flow-state-dev/workstation");\n`)).toHaveLength(1);
     expect(layerViolations(`${source}\n// pick the team's roster\n`)).toHaveLength(1);
   });
 });
@@ -132,7 +132,7 @@ describe("fsdev and Layer 2", () => {
   it("finds Workforce and what is built on it", () => {
     // Guards the scans below against passing on an empty set.
     expect(banned).toContain("@flow-state-dev/workforce");
-    expect(banned).toContain("@flow-state-dev/shift-manager");
+    expect(banned).toContain("@flow-state-dev/workstation");
   });
 
   it("names no Layer 2 package in fsdev's manifest", () => {
@@ -151,7 +151,7 @@ describe("fsdev and Layer 2", () => {
   it("flags a planted import of each kind", () => {
     const source = readFileSync(resolve(packages, "fsdev/src/commands/gen.ts"), "utf8");
     expect(importsOf(`${source}\nimport { x } from "@flow-state-dev/workforce/codegen";\n`, banned)).toHaveLength(1);
-    expect(importsOf(`${source}\nconst m = await import("@flow-state-dev/shift-manager");\n`, banned)).toHaveLength(1);
+    expect(importsOf(`${source}\nconst m = await import("@flow-state-dev/workstation");\n`, banned)).toHaveLength(1);
     expect(importsOf(`${source}\nimport type { Y } from "@flow-state-dev/workforce";\n`, banned)).toHaveLength(1);
   });
 });

@@ -382,13 +382,6 @@ export const CHECKS = [
     run: (project) => runFixture(project, "serve-devtool.mjs", "devtool"),
   },
   {
-    // What someone who installs Shift Manager runs: its command over a Lab of
-    // their own. Also reads the installed package's contents, since a tarball
-    // missing its pages still packs and imports.
-    name: "Shift Manager's installed command serves its pages and a Lab",
-    run: (project) => runFixture(project, "shift-manager.mjs", "shift-manager"),
-  },
-  {
     // Legs b and c: every hole's case, asked for over HTTP as the second user,
     // against the installed copies rather than the repository's `src`.
     name: "the two-users-one-tenant suite passes against the installed copies",

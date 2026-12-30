@@ -1,6 +1,6 @@
 /**
- * Leg e on Shift Manager's DevTeam install, served by Shift Manager's own
- * command over a fresh store, with its Shift Coordinator on the real model its
+ * Leg e on the DevTeam install, served by
+ * `fsdev dev` over a fresh store, with its Shift Coordinator on the real model its
  * `WORKER.md` names. It only acts and waits; `run.mts` grades from the store.
  *
  * Every change goes through the app: the roster flow's `hire`, the

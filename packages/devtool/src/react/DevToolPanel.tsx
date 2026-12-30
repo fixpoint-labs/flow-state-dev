@@ -95,6 +95,8 @@ export type DevToolPanelProps = {
    * `readSessionAddress`). The server's ownership check still decides.
    */
   openSessionId?: string;
+  /** The theme the panel opens in until the viewer picks one in its header. Default `"night"`. */
+  defaultTheme?: DevtoolTheme;
 };
 
 export function DevToolPanel({
@@ -105,6 +107,7 @@ export function DevToolPanel({
   userIdControl = "internal",
   className,
   openSessionId,
+  defaultTheme,
 }: DevToolPanelProps) {
   const initialConfig = useMemo(() => ({ userId, bearerToken }), [userId, bearerToken]);
 
@@ -123,14 +126,14 @@ export function DevToolPanel({
           keyed on the visit — see `workspaceKey`. Debug toggles are the
           operator's preference and outlive every switch, so they stay out here.
         */}
-        <PanelContent className={className} />
+        <PanelContent className={className} defaultTheme={defaultTheme} />
       </DebugProvider>
     </DevToolProvider>
   );
 }
 
-function PanelContent({ className }: { className?: string }) {
-  const [theme, setTheme] = useDevtoolTheme();
+function PanelContent({ className, defaultTheme }: { className?: string; defaultTheme?: DevtoolTheme }) {
+  const [theme, setTheme] = useDevtoolTheme(defaultTheme);
   const {
     config,
     activeFlow,
@@ -144,6 +147,11 @@ function PanelContent({ className }: { className?: string }) {
   const [navExpanded, setNavExpanded] = useState(true);
   const [navWidth, setNavWidth] = useState(NAV_EXPANDED_WIDTH);
   const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH);
+  // In a page narrower than the three columns, as inside another app, the detail column opens narrower, so the stream
+  // isn't squeezed. Once mounted, not in the first render: a server-rendered page doesn't know the width.
+  useEffect(() => {
+    setDetailWidth(Math.min(DETAIL_DEFAULT_WIDTH, Math.max(DETAIL_MIN_WIDTH, window.innerWidth - MAIN_MIN_WIDTH - NAV_EXPANDED_WIDTH)));
+  }, []);
 
   // The session under the selected instance, and nothing else. The panel used
   // to fold in a second, locally-restored "sticky" session, which meant the

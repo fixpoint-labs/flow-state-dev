@@ -26,7 +26,6 @@
     { "slug": "claude-code", "file": "packages/claude-code/src/sdk/account-probe.ts", "name": "checkClaudeCodeReadiness", "kind": "function" },
     { "slug": "codex", "file": "packages/codex/src/account-probe.ts", "name": "checkCodexReadiness", "kind": "function" },
     { "slug": "cursor", "file": "packages/cursor/src/sign-in.ts", "name": "checkCursorReadiness", "kind": "function" },
-    { "slug": "shift-manager", "file": "packages/shift-manager/cli/index.ts", "name": "getAssetPath", "kind": "function" },
     { "slug": "voice-openai", "file": "packages/voice-openai/src/openai-voice-provider.ts", "name": "OpenAIVoiceProviderOptions", "kind": "interface" }
   ]
 }

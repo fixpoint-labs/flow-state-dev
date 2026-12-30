@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import type { SuspensionItem } from "@flow-state-dev/core/items";
 import type { SuspensionStatus } from "@flow-state-dev/core/types";
 import { resolveApprovalOutcome, useSuspensionResolver } from "@flow-state-dev/react";
@@ -125,6 +126,21 @@ export type LandedWork =
   | { kind: "in-base"; base: string; commit: string };
 
 /**
+ * `children`, linked when `url` is a pull request's address and plain text when it isn't: an agent
+ * can write the output an address comes from. One that isn't on github.com names its host.
+ */
+function PullRequestLink({ url, children }: { url: string; children: ReactNode }) {
+  const pr = pullRequestRefFromUrl(url);
+  if (pr === null) return <span className="font-semibold">{children}</span>;
+  return (
+    <a href={pr.url} target="_blank" rel="noreferrer" className="font-semibold underline">
+      {children}
+      {pr.host === "github.com" ? null : ` on ${pr.host}`}
+    </a>
+  );
+}
+
+/**
  * Where an accepted run's work went, and what comes next: the pull request's
  * link, the branch and commit it was merged at in your checkout, or the base
  * it reached outside the review. A pull request that has since merged or
@@ -136,9 +152,7 @@ export function LandedOutcome({ landed }: { landed: LandedWork }) {
       {landed.kind === "pull-request" ? (
         <>
           Opened{" "}
-          <a href={landed.url} target="_blank" rel="noreferrer" className="font-semibold underline">
-            pull request #{landed.number}
-          </a>{" "}
+          <PullRequestLink url={landed.url}>pull request #{landed.number}</PullRequestLink>{" "}
           into <code className="font-mono">{landed.base}</code>.{" "}
           {landed.state === "merged" ? "It has merged." : landed.state === "closed" ? "It was closed without merging." : "Next: review and merge it."}
         </>
@@ -343,9 +357,9 @@ export function ReviewHold({
           {(review.pullRequests?.length ?? 0) > 0 ? (
             <p className="mt-1 flex flex-wrap gap-x-2 text-xs" data-review-pull-requests>
               {(review.pullRequests ?? []).map((pr) => (
-                <a key={pr.url} href={pr.url} target="_blank" rel="noreferrer" className="font-semibold underline">
+                <PullRequestLink key={pr.url} url={pr.url}>
                   Pull request #{pr.number}
-                </a>
+                </PullRequestLink>
               ))}
             </p>
           ) : null}
