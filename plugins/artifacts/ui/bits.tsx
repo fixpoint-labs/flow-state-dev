@@ -32,7 +32,7 @@ export function when(at: number, now = Date.now()): string {
 /** The exact time, for a tooltip. */
 export const exactly = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-/** Puts the keyboard on `find`'s element when it is nowhere in particular: on the page, or on the region around it that Teammates picks. It picks a frame or two after a page is drawn, so this waits longer. */
+/** Puts the keyboard on `find`'s element when it is nowhere in particular: on the page, or on the region around it that Workstation picks. It picks a frame or two after a page is drawn, so this waits longer. */
 export const settleOn = (find: () => HTMLElement | null | undefined) =>
   setTimeout(() => {
     const node = find();

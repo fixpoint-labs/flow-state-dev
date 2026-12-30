@@ -1,7 +1,7 @@
 /**
  * End-to-end: `createFlowState({ durable: true })` builds a working durability
  * provider from its own resolved stores, so a durable action with `ctx.suspend()`
- * suspends and then resumes — the wiring kitchen-sink relies on for its HITL
+ * suspends and then resumes — the wiring testbed relies on for its HITL
  * approval gate.
  */
 import { defineFlow, handler, sequencer } from "@flow-state-dev/core";

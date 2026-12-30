@@ -1,0 +1,67 @@
+<svg viewBox="0 0 940 300" role="img" aria-label="What changes for a model in a fallback list that keeps failing with a retryable error. Three rows, one per path: generate, stream with the error before output, and stream with the error mid-answer. Today, with the default two attempts per model, the model gets 6 calls on generate, 3 on stream before output and 2 mid-answer, and a third attempt changes only the generate count, to 9. After, it gets exactly maxAttemptsPerModel calls on every path: 2 by default, 3 when set to 3. Mid-answer, each new call first clears the half answer, so the person sees one answer."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="300"/>
+  <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+  <text class="t-lbl" x="32" y="32">CALLS ONE FAILING MODEL GETS IN A LIST</text>
+  <text class="t-q" x="32" y="52">maxAttemptsPerModel becomes the whole count, on every path</text>
+  <rect class="lost" x="300" y="76" width="292" height="40" rx="5"/>
+  <text class="t-tag c-mute" x="316" y="92">TODAY</text>
+  <text class="t-s" x="316" y="108">setting 2</text>
+  <text class="t-s" x="400" y="108">setting 3</text>
+  <rect class="chosen" x="608" y="76" width="316" height="40" rx="5"/>
+  <text class="t-tag c-code" x="624" y="92">AFTER</text>
+  <text class="t-s" x="624" y="108">setting 2</text>
+  <text class="t-s" x="708" y="108">setting 3</text>
+  <text class="t-lbl" x="32" y="150">GENERATE</text>
+  <text class="t-h c-lost" x="316" y="151">6</text>
+  <text class="t-h c-lost" x="400" y="151">9</text>
+  <text class="t-h c-code" x="624" y="151">2</text>
+  <text class="t-h c-code" x="708" y="151">3</text>
+  <line class="row" x1="16" y1="168" x2="924" y2="168"/>
+  <text class="t-lbl" x="32" y="194">STREAM · BEFORE OUTPUT</text>
+  <text class="t-h c-lost" x="316" y="195">3</text>
+  <text class="t-h c-lost" x="400" y="195">3</text>
+  <text class="t-h c-code" x="624" y="195">2</text>
+  <text class="t-h c-code" x="708" y="195">3</text>
+  <line class="row" x1="16" y1="212" x2="924" y2="212"/>
+  <text class="t-lbl" x="32" y="238">STREAM · MID-ANSWER</text>
+  <text class="t-h c-lost" x="316" y="239">2</text>
+  <text class="t-h c-lost" x="400" y="239">2</text>
+  <text class="t-h c-code" x="624" y="239">2</text>
+  <text class="t-h c-code" x="708" y="239">3</text>
+  <text class="t-s" x="770" y="239">half answer cleared first</text>
+  <line class="row" x1="16" y1="256" x2="924" y2="256"/>
+  <rect class="foot" x="16" y="270" width="908" height="22" rx="4"/>
+  <text class="t-s" x="32" y="285">Today the SDK retries twice under each list attempt on generate and before output, and the adapter retries once mid-answer. After, the list makes every call.</text>
+</svg>

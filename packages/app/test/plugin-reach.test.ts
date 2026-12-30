@@ -106,7 +106,7 @@ describe("checkPluginReach", () => {
     expect(await refusalOf(`export const blob = "${"QUJD".repeat(150)}";`)).toEqual(["1 holds a 600-character encoded string"]);
     expect(await refusalOf(`import vm from "node:vm";\nexport const run = (c: string) => vm.runInThisContext(c);`)).toEqual(["1 imports node:vm, which runs code from a string"]);
     expect(await refusalOf(`export const F = ({}).constructor.constructor("return 1");`)).toEqual(["1 reaches .constructor, which can run code from a string"]);
-    expect(await refusalOf(`import left from "left-pad";\nexport default left;`)).toEqual([`1 imports the package "left-pad", whose code Teammates can't read`]);
+    expect(await refusalOf(`import left from "left-pad";\nexport default left;`)).toEqual([`1 imports the package "left-pad", whose code Workstation can't read`]);
   });
 
   it("refuses a capability used other than by calling it or reading its members, so an alias can't hide its reach", async () => {

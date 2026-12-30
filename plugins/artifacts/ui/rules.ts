@@ -46,6 +46,8 @@ export interface Listed {
   readonly by: string;
   readonly n: number;
   readonly at: number;
+  /** What that version's content is stored by. */
+  readonly key: string;
   /** Every conversation its versions came from. */
   readonly sessions: readonly string[];
   /** Every reply kept in it. */
@@ -84,9 +86,9 @@ export const find = (library: Library, id: string): Artifact => {
   return found;
 };
 export const listed = ({ id, title, kind, sample, versions }: Artifact): Listed => {
-  const { by, n, at } = versions.at(-1)!;
+  const { by, n, at, key } = versions.at(-1)!;
   const given = (of: (one: Version) => string) => [...new Set(versions.map(of).filter((one) => one !== ""))];
-  return { id, title, kind, sample, by, n, at, sessions: given((one) => one.session), replies: given((one) => one.reply) };
+  return { id, title, kind, sample, by, n, at, key, sessions: given((one) => one.session), replies: given((one) => one.reply) };
 };
 
 const put = (library: Library, artifact: Artifact): Library => ({ artifacts: library.artifacts.map((one) => (one.id === artifact.id ? artifact : one)) });

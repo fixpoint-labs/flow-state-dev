@@ -198,9 +198,9 @@ describe("a running coding task says how it's doing", () => {
       expect((await h.row()).statusNote).toBe("Editing src/a.ts");
 
       finish.open();
-      // The run's ending speaks now: the note stays as the last thing it did, its completion check, beside its status.
+      // The run ended: its note said what the run was doing, so it goes with it, and no screen shows "Checking the work…" on a finished task.
       const done = await h.until((t) => t.status === "done", "the run to complete");
-      expect(done.statusNote).toBe("Checking the work…");
+      expect(done.statusNote).toBeUndefined();
     } finally {
       // A failed check must not leave the run waiting, or the flow state never closes.
       finish.open();
@@ -235,9 +235,11 @@ describe("a running coding task says how it's doing", () => {
     try {
       await h.act("seed");
       await h.act("drain");
+      // `quiet`: nothing made up for the run, only the manager's own phases.
+      await h.until((t) => t.statusNote === "Checking the work…", "the completion check's phase note");
       const done = await h.until((t) => t.status === "done", "the run to complete");
-      // `quiet`: nothing made up for the run, only the manager's own last phase.
-      expect(done.statusNote).toBe("Checking the work…");
+      // Ended: the phase note goes with the run.
+      expect(done.statusNote).toBeUndefined();
     } finally {
       await h.dispose();
     }
@@ -288,7 +290,7 @@ describe("a run whose worktree another holder's lock still names", () => {
       expect(waiting).toMatchObject({ status: "running", statusNote: "Waiting for the worktree, held by FIX-1--implement#1" });
       releaseLock(holder!);
       const done = await h.until((t) => t.status === "done", "the run to complete");
-      expect(done.statusNote).toBe("Checking the work…");
+      expect(done.statusNote).toBeUndefined();
     } finally {
       if (holder !== undefined) releaseLock(holder);
       await h.dispose();

@@ -22,7 +22,7 @@ const scaleIn = (space: number, width: number, count: number): number => {
 };
 
 /** How wide the element this goes on is. Never nothing, which no scale could be made from. */
-function useSpace() {
+export function useSpace() {
   const [space, setSpace] = useState(800);
   const measure = useCallback((node: HTMLElement | null) => {
     if (node === null) return;
@@ -36,7 +36,7 @@ function useSpace() {
 }
 
 /** One screen as a page of its size, drawn smaller. It is a picture: nothing in it can be pressed. */
-function Frame({ design, screen, size, scale, title }: { design: Design; screen: Screen; size: Size; scale: number; title: string }) {
+export function Frame({ design, screen, size, scale, title }: { design: Design; screen: Screen; size: Size; scale: number; title: string }) {
   const page = useMemo(() => pageOf(design, screen), [design, screen]);
   const [height, setHeight] = useState(size.height);
   return (

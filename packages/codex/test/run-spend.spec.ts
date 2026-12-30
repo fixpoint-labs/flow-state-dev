@@ -45,13 +45,13 @@ async function runReporting(block: ReturnType<typeof codexAgent>) {
   return { reported, outcome, settled: settledOf(reported) };
 }
 
-/** The run's last report (the one that stands), its run id checked and dropped. */
+/** The run's last report (the one that stands), its run id checked, and the run id, model and key dropped. */
 function settledOf(reported: HarnessRunSpend[]) {
   const last = reported.at(-1);
   if (last === undefined) return [];
   expect(new Set(reported.map((r) => r.runId)).size).toBe(1);
   expect(typeof last.runId).toBe("string");
-  const { runId: _runId, model: _model, ...rest } = last;
+  const { runId: _runId, model: _model, key: _key, ...rest } = last;
   return [rest];
 }
 
@@ -77,6 +77,16 @@ describe("codexAgent reports its run's spend", () => {
     const { settled: reported } = await runReporting(block);
 
     expect(reported).toEqual([{ harness: "codex", inputTokens: 1000, outputTokens: 200, costUsd: null, billing: null }]);
+  });
+
+  // FIX-3430: the CLI uses a key in its environment over a saved sign-in.
+  it("names the key the run uses by its last four characters, given to the client or in the run's environment", async () => {
+    const run = async (client: CodexAgentOptions["client"]) =>
+      (await runReporting(codexAgent({ ...GATE_OFF, resolveCodexClient: scripted(COMPLETED) as never, client }))).reported.at(-1)?.key;
+
+    expect(await run({ apiKey: "sk-codex-client-aaaa" })).toBe("aaaa");
+    expect(await run({ env: { CODEX_API_KEY: "sk-codex-env-bbbb" } })).toBe("bbbb");
+    expect(await run({ env: {} })).toBeNull();
   });
 
   it("reports a run whose stream failed before any usage as one run with nothing reported", async () => {

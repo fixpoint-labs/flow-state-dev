@@ -53,11 +53,22 @@ addEventListener("error",function(e){if(e.message)tell({app:"error",text:str(e.m
 addEventListener("unhandledrejection",function(e){tell({app:"error",text:str(e.reason&&e.reason.message||e.reason)})});
 })()</script>`;
 
-/** The document of the outer frame, with the app inside. */
-export function boxed(html: string): string {
+/**
+ * For a picture of an app, after the prelude: two seconds in, its timers, frames, animations and
+ * workers stop, so a page of them stays quick. It never takes the keyboard or makes a sound.
+ */
+const STILL = `<script>(function(){var over=false,none=function(){},made=[],later=setTimeout,Real=window.Worker;
+HTMLElement.prototype.focus=SVGElement.prototype.focus=none;HTMLMediaElement.prototype.play=function(){return Promise.resolve()};
+["setTimeout","setInterval","requestAnimationFrame"].forEach(function(n){var own=window[n];window[n]=function(f){var rest=[].slice.call(arguments,1);return over?0:own.apply(window,[typeof f==="function"?function(){if(!over)return f.apply(this,arguments)}:none].concat(rest))}});
+if(Real)window.Worker=function(u,o){var w=new Real(u,o);made.push(w);if(over)w.terminate();return w};
+later(function(){over=true;made.forEach(function(w){w.terminate()});document.getAnimations().forEach(function(a){a.pause()})},2000);
+})()</script>`;
+
+/** The document of the outer frame, with the app inside. `still` for a picture of it. */
+export function boxed(html: string, still = false): string {
   // A doctype of the app's own after the prelude is ignored, so the page is never drawn in quirks mode.
   // A shadow tree written in the page itself is made by the browser, out of the prelude's sight, and could hide a frame.
-  const inner = `<!doctype html>${policy}${PRELUDE}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
+  const inner = `<!doctype html>${policy}${PRELUDE}${still ? STILL : ""}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
   return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="App" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
 }
 

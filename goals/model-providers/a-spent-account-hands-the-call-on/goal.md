@@ -20,7 +20,7 @@
 **Run:** from the repository root, `node --import tsx goals/model-providers/a-spent-account-hands-the-call-on/run.mts` (about 10 seconds). Not from `goals/`: its `tsconfig.json` points `@ai-sdk/gateway` at a type file, which tsx then tries to run. Plain `node` keeps `NODE_PATH` unset.
 **Controls:** `GOAL_CONTROL=any-403-moves` treats every 403 as a spent account and must fail `refused:policy:one-call`. `GOAL_CONTROL=first-provider-only` never moves on and must fail `limit:nonce`.
 
-Settings and the line on the turn are Teammates' half.
+Settings and the line on the turn are Workstation's half.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

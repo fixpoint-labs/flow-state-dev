@@ -15,7 +15,7 @@
  *   the key as `CLAUDE_CODE_API_KEY`, which every app's Claude Code pass-list
  *   hands its runs, and no gateway key, so nothing reaches the gateway
  *   unnoticed. Claude Code runs on Haiku through the project's own settings
- *   ({@link claudeCodeSettings}) or, in Kitchen Sink, the session's model.
+ *   ({@link claudeCodeSettings}) or, in Testbed, the session's model.
  *
  * Each sheet result is stamped with {@link ClosureModel}, and the verdict
  * refuses a pass whose sheets mix models (`asks.mts` → `sheetModelProblems`).

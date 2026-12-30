@@ -2,7 +2,7 @@
  * A finished task's result reaches the filer as the result of the task it
  * filed, never as the user's turn, and whole (FIX-2345).
  *
- * A lead worker in the Teammates lab filed a task for its researcher; the
+ * A lead worker in the Workstation lab filed a task for its researcher; the
  * ending woke its turn with orchestration's `noticeText` as the message: a
  * user-role turn, its output summary cut at 500 characters with "…". The
  * model took it for something the user pasted, and worked from the cut text.
@@ -80,7 +80,7 @@ describe("a turn a task's ending wakes reads the result as its getTask read (FIX
     }
   });
 
-  it("the agent flow's turn, as the Teammates lab's lead runs: the same read", async () => {
+  it("the agent flow's turn, as the Workstation lab's lead runs: the same read", async () => {
     const tail = `END-${Math.random().toString(36).slice(2, 8)}`;
     let filed = false;
     const agentAnswer = mockGenerator({

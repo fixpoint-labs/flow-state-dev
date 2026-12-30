@@ -144,7 +144,7 @@ type Decision =
  * Each dependency installs in `scope`, unless a plugin in the user scope needs it: then in the user
  * scope, the only one that plugin's start reads.
  *
- * @param pluginsDirs The `plugins/` folder of each scope, where each fetched dependency installs.
+ * @param pluginsDir The `plugins/` folder of a scope, where a fetched dependency installs.
  * @param installed The plugins in the scopes the dependent's start reads: for a user-scope add,
  *   the user scope's; for a folder-scope add, both.
  * @throws Error naming the plugins and ranges that share no version, the plugins in a loop, a
@@ -154,7 +154,7 @@ type Decision =
 export async function resolveDependencies(
   top: PluginManifest,
   scope: "user" | "folder",
-  pluginsDirs: Readonly<Record<"user" | "folder", string>>,
+  pluginsDir: (scope: "user" | "folder") => string,
   installed: readonly InstalledPlugin[],
   fetchers: DependencyFetchers,
 ): Promise<ResolvedDependencies> {
@@ -167,7 +167,7 @@ export async function resolveDependencies(
     if (range === undefined || validRange(range) === null || satisfies(top.version, range)) continue;
     throw new Error(`plugin "${top.name}" ${top.version} would replace the copy installed plugin "${plugin.name}" loads with: "${plugin.name}" needs ${range}. Nothing was added.`);
   }
-  const add: Resolution = { top, scope, pluginsDirs, counted, fetchers, cloned: new Map() };
+  const add: Resolution = { top, scope, pluginsDir, counted, fetchers, cloned: new Map() };
   let previous = new Map<string, Decision>();
   let refusal: Error | undefined;
   for (let round = 0; ; round++) {
@@ -260,7 +260,7 @@ interface Want {
 interface Resolution {
   readonly top: PluginManifest;
   readonly scope: "user" | "folder";
-  readonly pluginsDirs: Readonly<Record<"user" | "folder", string>>;
+  readonly pluginsDir: (scope: "user" | "folder") => string;
   /** The plugins installed where the dependent's start reads them, less the one being added. */
   readonly counted: readonly InstalledPlugin[];
   readonly fetchers: DependencyFetchers;
@@ -293,7 +293,7 @@ async function decide(add: Resolution, dependency: PluginDependency, before: Dec
 
 /** The settled set: what to fetch, install and turn on, and the folder dependencies that wait. */
 async function plan(add: Resolution, wants: ReadonlyMap<string, Want>, decisions: ReadonlyMap<string, Decision>): Promise<ResolvedDependencies> {
-  const { top, pluginsDirs, fetchers } = add;
+  const { top, pluginsDir, fetchers } = add;
   // The plugins this add installs or turns on, with the plugin added: who pulls each dependency in.
   const members = new Set([
     top.name,
@@ -330,7 +330,7 @@ async function plan(add: Resolution, wants: ReadonlyMap<string, Want>, decisions
       version: fetched.manifest.version,
       via: decision.use,
       scope: want.scope,
-      path: join(pluginsDirs[want.scope], name),
+      path: join(pluginsDir(want.scope), name),
       tree: fetched.tree,
       files: fetched.files,
       hash: fetched.hash,

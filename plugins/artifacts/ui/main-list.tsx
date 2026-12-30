@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): everything kept, by kind, newest change first. What it opens is on the page. */
+/** The list beside the page (`workstation.sidebars`): everything kept, by kind, newest change first. What it opens is on the page. */
 import { useState } from "react";
 import { useMatches, useList, useTemplates, useWorking } from "./api";
 import { exactly, Sign, when } from "./bits";

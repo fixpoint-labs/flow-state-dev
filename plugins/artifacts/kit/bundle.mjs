@@ -31,9 +31,9 @@ var find = (library, id2) => {
   return found;
 };
 var listed = ({ id: id2, title, kind, sample: sample2, versions }) => {
-  const { by, n, at } = versions.at(-1);
+  const { by, n, at, key } = versions.at(-1);
   const given = (of) => [...new Set(versions.map(of).filter((one2) => one2 !== ""))];
-  return { id: id2, title, kind, sample: sample2, by, n, at, sessions: given((one2) => one2.session), replies: given((one2) => one2.reply) };
+  return { id: id2, title, kind, sample: sample2, by, n, at, key, sessions: given((one2) => one2.session), replies: given((one2) => one2.reply) };
 };
 var put = (library, artifact) => ({ artifacts: library.artifacts.map((one2) => one2.id === artifact.id ? artifact : one2) });
 var kept = (versions) => versions.slice(-LIMITS.versions);
@@ -661,7 +661,7 @@ var changing = (ctx, next) => answering(async () => {
 });
 var id = z3.string().min(1).max(100);
 var text = z3.string().max(400).default("");
-var listedSchema = z3.object({ id: z3.string(), title: z3.string(), kind: z3.string(), sample: z3.boolean(), by: z3.string(), n: z3.number(), at: z3.number(), sessions: z3.array(z3.string()), replies: z3.array(z3.string()) });
+var listedSchema = z3.object({ id: z3.string(), title: z3.string(), kind: z3.string(), sample: z3.boolean(), by: z3.string(), n: z3.number(), at: z3.number(), key: z3.string(), sessions: z3.array(z3.string()), replies: z3.array(z3.string()) });
 var list = defineView({
   scope: "user",
   description: "Every artifact in short, newest change first.",
@@ -928,20 +928,20 @@ ${forMaker(templatesIn(ctx))}`.trim() },
 });
 
 // ../../plugins/artifacts/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", panelTabs: "workstation.panelTabs", replyButtons: "workstation.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "artifacts",
   slots: { kinds: kindsSlot, beside: besideSlot },
-  requires: [TEAMMATES, WORKFORCE, CARDS],
+  requires: [WORKSTATION, WORKFORCE, CARDS],
   contributes: (input) => ({
     [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],
-    [TEAMMATES.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
+    [WORKSTATION.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
     [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }
   }),
   install: ({ slots }) => ({ flows: [createFlow(allKinds(slots.kinds))] })

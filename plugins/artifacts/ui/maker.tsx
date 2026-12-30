@@ -156,7 +156,7 @@ const clip = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` :
 const says = (one: Work) =>
   one.state === "failed" ? `Failed. ${one.said}` : one.state === "waiting" ? `Needs your answer. ${one.said}` : one.state === "queued" ? "Waiting to start" : "Working";
 
-/** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Teammates does: what Maker did, its question, and a way to try again. */
+/** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Workstation does: what Maker did, its question, and a way to try again. */
 export function Tasks({ openTask }: { openTask: Links["openTask"] }) {
   const [hidden, hide] = useHidden();
   const work = useWork().filter((one) => !hidden.has(one.taskId));

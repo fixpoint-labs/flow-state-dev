@@ -78,7 +78,7 @@ export function useAct() {
 
 /** Content already read. A version never changes, so once is enough. The last few, since one can be large. */
 const held = new Map<string, string>();
-const HELD = 12;
+const HELD = 40;
 /** One version's content. */
 export function useContent(key: string) {
   const client = usePageClient();
@@ -171,11 +171,11 @@ export function useNames(): (id: string) => string {
 
 /** Opens the page of another plugin, or nothing when it isn't installed or can't be opened from here. */
 export function useOther(slug: string, openPage: Links["openPage"]): ((item?: string) => void) | undefined {
-  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "teammates.pages" });
+  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "workstation.pages" });
   return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
 }
 
-// --- Work put to Maker. Each is a task of Teammates', so it goes on when the page closes, starts again after a restart, and opens where every task does.
+// --- Work put to Maker. Each is a task of Workstation's, so it goes on when the page closes, starts again after a restart, and opens where every task does.
 
 const ROSTER = "workforce-roster";
 /** The teammate whose tasks they are: it can hand work to everyone. Each stands in a conversation of its own, apart from the user's. */
@@ -335,7 +335,7 @@ async function onTasks(client: Client, sessionId: string, action: string, input:
     try {
       const done = await client.flow(flow).request(requestId).result({ pollMs: 150 });
       const output = (done.output ?? {}) as { ok?: boolean; error?: string; taskId?: string };
-      if (done.status !== "completed" || output.ok === false) throw new Refusal((done.error?.message ?? output.error ?? "Teammates didn’t take it. Try again.").replace(/^[a-z_]+: /, ""));
+      if (done.status !== "completed" || output.ok === false) throw new Refusal((done.error?.message ?? output.error ?? "Workstation didn’t take it. Try again.").replace(/^[a-z_]+: /, ""));
       return output;
     } catch (error) {
       if (error instanceof Refusal || Date.now() - sent > ARRIVING) throw error;

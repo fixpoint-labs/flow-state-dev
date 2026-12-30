@@ -1,4 +1,4 @@
-/** An artifact as a file that works without Teammates: an app or a document as a web page, and a document for Word. */
+/** An artifact as a file that works without Workstation: an app or a document as a web page, and a document for Word. */
 import { quoted } from "./design";
 import { inline, parse, safeLink, type Block, type Inline } from "./markdown";
 

@@ -1,5 +1,5 @@
 /**
- * The `decision-log` flow served alongside Teammates' own flows:
+ * The `decision-log` flow served alongside Workstation's own flows:
  * - `list` view (user-scoped): live read for the Decisions panel tab and the
  *   sheets. Automatically pushes updates when Archivist calls a tool.
  * - `record`, `update`, and `remove` actions: mutations called from the custom

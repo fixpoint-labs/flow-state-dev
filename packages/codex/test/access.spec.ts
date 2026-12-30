@@ -154,7 +154,7 @@ describe("a contained Codex run", () => {
   });
 
   it("writes its folder and its own git dirs only: no /tmp, no $TMPDIR, no directory the host added", async () => {
-    const client = await containedRun({ writableDirectories: () => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/teammates"] });
+    const client = await containedRun({ writableDirectories: () => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/workstation"] });
     expect(profileOf(client.asked[0]).entries).toEqual({
       ":root": "read",
       "/work/checkout": "write",
@@ -167,7 +167,7 @@ describe("a contained Codex run", () => {
       "/repo/.git/objects": "write",
       "/repo/.git/objects/info": "read",
       "/repo/.git/objects/pack": "read",
-      "/repo/.git/refs/heads/teammates": "write",
+      "/repo/.git/refs/heads/workstation": "write",
     });
   });
 

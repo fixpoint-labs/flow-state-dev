@@ -380,7 +380,7 @@ describe("FIX-843: content reactions", () => {
   });
 
   it("isolates a .sideChain()-wrapped content reaction failure — the content write still completes", async () => {
-    // The kitchen-sink artifact summarizer relies on this: a failing content
+    // The testbed artifact summarizer relies on this: a failing content
     // reaction wrapped in `.sideChain()` must not fail the writeContent that triggered
     // it. Mirrors the FIX-751 state-axis isolation test, on the content axis.
     let workerRan = false;

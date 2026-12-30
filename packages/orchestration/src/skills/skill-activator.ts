@@ -19,7 +19,7 @@
  * existing chain without disturbing downstream input shapes.
  *
  * Scope: skill activation only. Other classification dimensions (e.g. the
- * kitchen-sink thinking-style auto-router) live in their own pipelines and
+ * testbed thinking-style auto-router) live in their own pipelines and
  * compose alongside this one if a flow wants both.
  *
  * Tier 3 can instead run on an app-supplied evaluator block (`evaluator`,

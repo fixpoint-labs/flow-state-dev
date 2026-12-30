@@ -37,3 +37,10 @@ branch.
 **Control:** `GOAL_CONTROL=gitignore-guard`: the host writes no `info/exclude` line, and the only
 guard is a `data/.gitignore` of `*` in the checkout. Must FAIL `a:porcelain` and `b:porcelain`
 (the run deletes it and stages both files).
+
+## Verdict log
+| Date | Commit | Model | Verdict | Notes |
+|------|--------|-------|---------|-------|
+| 2026-12-23 | 963b5a73f7 | n/a | FAIL | `c:refused-worktree`, `c:refused-clone`: the runs were refused, but the status read lists only tasks in play, so the finished task was missing from it |
+| 2026-12-23 | 963b5a73f7 + this change | n/a | PASS | Every leg; both refused tasks read `failed` and name the `.flow-state/` paths |
+| 2026-12-23 | 963b5a73f7 + this change | n/a | control `gitignore-guard`: FAIL as required | a:porcelain, b:porcelain |

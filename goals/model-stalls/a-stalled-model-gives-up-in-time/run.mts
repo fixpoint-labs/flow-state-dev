@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KITCHEN_SINK, messageText, readCapture, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { TESTBED, messageText, readCapture, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
 import { answeringServer, stallingServer } from "./servers.mts";
 
@@ -65,7 +65,7 @@ function runTurn(scratch: string, env: Record<string, string>, leg: LegId): Prom
   const child = spawn(
     "pnpm",
     ["fsdev", "run", "stalls", action, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: KITCHEN_SINK, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
+    { cwd: TESTBED, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
   );
   return new Promise((resolve) => {
     let killed = false;

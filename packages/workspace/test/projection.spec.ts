@@ -229,6 +229,37 @@ describe("the delete pass walks what we own, not what we hydrated", () => {
   });
 });
 
+describe("an entry whose content is a file", () => {
+  it("is not laid down, and text written at its path is a conflict that names it, not a write over it", async () => {
+    const { collection, place, projection } = setup();
+    collection.setFile("shot.png", "image/png");
+    await projection.hydrate();
+    expect(await place.list(["artifacts"])).toEqual([]);
+
+    await place.write("artifacts/shot.png", "not a picture");
+    const expected = {
+      kind: "conflict",
+      path: "artifacts/shot.png",
+      base: null,
+      theirs: "file:image/png",
+      ours: hashContent("not a picture"),
+    };
+    expect((await projection.flush()).conflicts).toEqual([expected]);
+    expect(await projection.put("artifacts/shot.png", "not a picture")).toEqual(expected);
+    expect(collection.contents()).toEqual({});
+  });
+
+  it("is not deleted when the run removes text it replaced since", async () => {
+    const { collection, place, projection } = setup({ "shot.png": "a placeholder" });
+    await projection.hydrate();
+    collection.setFile("shot.png", "image/png");
+    place.remove("artifacts/shot.png");
+
+    expect((await projection.flush()).conflicts).toMatchObject([{ theirs: "file:image/png", ours: null }]);
+    expect(await collection.getOptional("shot.png")).toBeDefined();
+  });
+});
+
 describe("two runs over one collection", () => {
   it("disjoint paths both land and neither is contested", async () => {
     // §10's first goal, at the projection layer. A check coarser than the
