@@ -1,6 +1,6 @@
 /** A button that copies text, and says whether it did. */
 import { type ReactNode, useState } from "react";
-import { Announce, Button } from "./shared/parts";
+import { Announce, Button } from "@flow-state-dev/workstation/plugin-ui";
 
 export function Copy({ text, look, children }: { text: () => string; look?: "primary" | "quiet"; children: ReactNode }) {
   const [said, setSaid] = useState("");

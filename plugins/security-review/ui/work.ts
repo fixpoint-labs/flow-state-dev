@@ -1,8 +1,9 @@
 /** Giving a hole to a coder: who can change the project here, and a task filed for them. */
 import { useMemo } from "react";
 import type { Client } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import type { taskFor } from "./rules";
-import { conversationWith, useLive, useTeam } from "./shared/page";
 
 /** Coding tasks are started in this teammate's conversation. */
 const LEAD = "teammates.chief-of-staff";
@@ -16,7 +17,7 @@ const idsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? va
 export function useCoder(): Coder | undefined {
   const { value: context } = useLive<{ coding: { on: boolean } }>("lab-context", "context");
   const on = context?.coding.on === true;
-  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, on);
+  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, { enabled: on });
   const team = useTeam();
   return useMemo(() => {
     if (context === undefined || (on && (agents === undefined || team === undefined))) return undefined;
@@ -31,18 +32,18 @@ export function useCoder(): Coder | undefined {
   }, [context, on, agents, team]);
 }
 
-export type Task = { readonly id: string; readonly status: string; readonly ownerSessionId: string };
+export type Task = { readonly id: string; readonly status: string; readonly ownerSessionId: string; /** What it waits on the user for: a question, or a look at the finished change. */ readonly asks: readonly unknown[] };
 /** The tasks of the team, by id. */
 export function useTasks(on: boolean): ReadonlyMap<string, Task> {
-  const { value } = useLive<{ tasks: Task[] }>("workforce-roster", "inbox", { done: true }, on);
+  const { value } = useLive<{ tasks: Task[] }>("workforce-roster", "inbox", { done: true }, { enabled: on });
   return useMemo(() => new Map((value?.tasks ?? []).map((task) => [task.id, task])), [value]);
 }
 
 /** File `task` for `coder`. Resolves with its id. */
 export async function giveToCoder(client: Client, coder: Coder & { ready: true }, task: ReturnType<typeof taskFor>): Promise<string> {
-  const { flow, sessionId } = await conversationWith(client, LEAD);
+  const { id: sessionId, flowKind } = await createWorkforceClient(client).ensureWorkerSession({ worker: LEAD });
   const run = async (action: string, input: Record<string, unknown>) => {
-    const done = await (await client.flow(flow).send(action, input, { sessionId })).result({ pollMs: 200 });
+    const done = await (await client.flow(flowKind).send(action, input, { sessionId })).result({ pollMs: 200 });
     if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");
     return done.output as { ok?: boolean; taskId?: string; error?: string };
   };

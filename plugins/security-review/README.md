@@ -7,7 +7,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/security-review --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.2.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.4.0.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
@@ -18,7 +18,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 - **Says what it knows.** What a model finds is *Unconfirmed*. A second reading, by another model if you choose one, tries to knock it down. Three things confirm it: a live request that did the harm itself, an exact rule about keys, or you. When a request only shows that a page opens without a sign-in, or that another site may read an answer, you say whether that answer is private, and it asks again after a fix. A request to an address you typed in yourself never confirms anything, and nothing stays *Confirmed* once a test stops showing it.
 - **Tests your running app, if you want.** For four of the checks it can send a GET request to your own app on this computer. You give the address and see the exact request before you press **Send request**. The sign-in check also asks for one address that can't exist, to compare. The redirect check tries three other spellings of an address your app refuses.
 - **Points out private key files in git**, by their names. It doesn't open them, so you say whether they are real.
-- **Checks the fix.** Fix it yourself, give it to one of your coders, or copy the instructions to your own coding agent. Then test it. A test can say *Looks fixed*; only you can say *Fixed*, because no test tries every way around a fix. If the code that closed a hole changes later, it asks for another test.
+- **Checks the fix.** Fix it yourself, give it to one of your coders, or copy the instructions to your own coding agent. A coder’s change stays on a branch on your computer: a pull request would show a hole that is still open to everyone who can read the repository. Then test it. A test can say *Looks fixed*; only you can say *Fixed*, because no test tries every way around a fix. If the code that closed a hole changes later, it asks for another test.
 - **Reads only what changed** next time, and the files that use it.
 - **Lists every review** in the sidebar, up to the last 50. Open one to see what it found, and what is still open now.
 - **Compares two models**, if you choose a second one. Both read the same files on their own, and each is then asked about what only the other found. You see what both found, what one found alone, and where they disagree. As you test findings, the comparison shows which model was right.

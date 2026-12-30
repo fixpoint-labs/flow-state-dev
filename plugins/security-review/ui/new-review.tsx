@@ -1,9 +1,9 @@
 /** What a new review reads and which models read it, all on screen before the press that sends the code. */
 import { useId, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { Areas } from "./areas";
 import { isIn, type Models, MOST, reviewsOf, sameChoices, type Size } from "./rules";
-import { Button } from "./shared/parts";
 import { count, modelName, tokens } from "./words";
 
 /** The last choice, kept in this browser. Empty: the team's model, and no second one. */
@@ -96,7 +96,7 @@ export function NewReview({ held, first = false, onStarted }: { held: Held; firs
         <label htmlFor={`${name}-note`}>Special instructions, for this review only</label>
         <textarea
           id={`${name}-note`}
-          className="sr-field"
+          className="wsp-field"
           rows={3}
           maxLength={MOST.note}
           value={note}
@@ -119,14 +119,14 @@ export function NewReview({ held, first = false, onStarted }: { held: Held; firs
       <div className="sr-models">
         <label>
           Model
-          <select className="sr-field" value={choice.reader} onChange={(event) => choose({ reader: event.target.value })}>
+          <select className="wsp-field" value={choice.reader} onChange={(event) => choose({ reader: event.target.value })}>
             {team === null ? null : <option value="">{modelName(team.reader)}, the team’s model</option>}
             {options(team?.reader)}
           </select>
         </label>
         <label>
           Compare with
-          <select className="sr-field" value={choice.compare} onChange={(event) => choose({ compare: event.target.value })}>
+          <select className="wsp-field" value={choice.compare} onChange={(event) => choose({ compare: event.target.value })}>
             <option value="">No other model</option>
             {options(models.reader)}
           </select>

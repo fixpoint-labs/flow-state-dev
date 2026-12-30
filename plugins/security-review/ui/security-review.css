@@ -1,4 +1,4 @@
-/* Security Review's own parts. The shared look is in shared/shared.css. */
+/* Security Review's own parts. The shared look comes from Workstation. */
 .sr-root h4 {
   margin: 0;
 }
@@ -25,7 +25,7 @@
 }
 
 /* First screen */
-.sr-welcome-body .sr-new {
+.wsp-welcome-body .sr-new {
   padding: var(--s4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -203,10 +203,10 @@
 .sr-item[aria-current] .sr-state[data-state="confirmed"] {
   background: var(--card);
 }
-.sr-root .sr-field {
+.sr-root .wsp-field {
   border-color: var(--ink4);
 }
-.sr-btn[aria-disabled="true"] {
+.sr-root .wsp-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -482,7 +482,7 @@
   font-size: 13px;
   font-weight: 500;
 }
-.sr-app .sr-btn {
+.sr-app .wsp-btn {
   align-self: flex-start;
 }
 .sr-check {

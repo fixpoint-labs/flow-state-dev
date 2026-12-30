@@ -1,10 +1,10 @@
 /** The report as a document, to copy or save as Markdown. */
 import { useMemo, useState } from "react";
+import { Announce, Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { type Block, markdown, report } from "./report";
 import { Copy } from "./copy";
 import { Said } from "./said";
-import { Announce, Button } from "./shared/parts";
 
 export function ReportPage({ held }: { held: Held }) {
   const { register, standing, seen, project } = held;

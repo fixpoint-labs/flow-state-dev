@@ -1,15 +1,15 @@
 /** One finding: what state it is in and why, the one next step, its evidence, and its history. */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Announce, Button, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import type { Held } from "./api";
 import { appAddress, checkOf, type Finding, groupOf, guardOf, type Is, liveFor, LOOKS_FIXED_NOTE, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
 import { Copy } from "./copy";
 import { Said } from "./said";
-import { Announce, Button } from "./shared/parts";
-import { errorText, type Links, usePageClient } from "./shared/page";
 import { entryWords, foundWords, modelName, moment, SEVERITY_WORDS } from "./words";
 import { giveToCoder, useCoder, useTasks } from "./work";
 
-export function FindingPage({ held, finding, links, onBack, backTo = "All findings", onOpen }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined; backTo?: string; onOpen: (id: string) => void }) {
+export function FindingPage({ held, finding, links, onBack, backTo = "All findings", onOpen }: { held: Held; finding: Finding; links: WorkstationLinks; onBack: (() => void) | undefined; backTo?: string; onOpen: (id: string) => void }) {
   const { state, because, again } = held.standing.get(finding.id)!;
   const check = checkOf(finding.check);
   const seen = held.seen[finding.id];
@@ -47,7 +47,7 @@ export function FindingPage({ held, finding, links, onBack, backTo = "All findin
           </span>
           {state === "looksFixed" && again === null ? <span className="sr-quiet">{LOOKS_FIXED_NOTE}</span> : null}
           <label className="sr-pick">
-            <span className="sr-hidden">Severity</span>
+            <span className="wsp-hidden">Severity</span>
             <select value={finding.severity} onChange={(event) => void held.edit({ do: "severity", id: finding.id, severity: event.target.value as Severity })}>
               {SEVERITIES.map((one) => (
                 <option key={one} value={one}>
@@ -207,7 +207,7 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
         }}
       >
         <label htmlFor={`${finding.id}-why`}>{saying === "not" ? "Why isn’t it a problem? The report shows this, and later reviews won’t raise it again." : "Why is the risk acceptable? The report shows this."}</label>
-        <textarea id={`${finding.id}-why`} className="sr-field" rows={2} maxLength={MOST.why} autoFocus value={why} onChange={(event) => setWhy(event.target.value)} />
+        <textarea id={`${finding.id}-why`} className="wsp-field" rows={2} maxLength={MOST.why} autoFocus value={why} onChange={(event) => setWhy(event.target.value)} />
         <div>
           <Button type="submit" look="primary" disabled={why.trim() === ""}>
             {saying === "not" ? "Not a problem" : "Accept the risk"}
@@ -293,7 +293,7 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
           }}
         >
           <label htmlFor={`${finding.id}-app`}>Where does your app answer on this computer?</label>
-          <input id={`${finding.id}-app`} className="sr-field" placeholder="localhost:3000" autoComplete="off" spellCheck={false} value={address} onChange={(event) => setAddress(event.target.value)} aria-describedby={refused === undefined ? undefined : `${finding.id}-app-no`} aria-invalid={refused !== undefined || undefined} />
+          <input id={`${finding.id}-app`} className="wsp-field" placeholder="localhost:3000" autoComplete="off" spellCheck={false} value={address} onChange={(event) => setAddress(event.target.value)} aria-describedby={refused === undefined ? undefined : `${finding.id}-app-no`} aria-invalid={refused !== undefined || undefined} />
           <label className="sr-check">
             <input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} />
             This is my own app, running here for testing
@@ -333,12 +333,12 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
         <div className="sr-request-fields">
           <label>
             <span>Path</span>
-            <input className="sr-field" spellCheck={false} autoComplete="off" value={path} onChange={(event) => setPath(event.target.value)} />
+            <input className="wsp-field" spellCheck={false} autoComplete="off" value={path} onChange={(event) => setPath(event.target.value)} />
           </label>
           {needsParam ? (
             <label className="sr-param">
               <span>Parameter</span>
-              <input className="sr-field" spellCheck={false} autoComplete="off" value={param} onChange={(event) => setParam(event.target.value)} />
+              <input className="wsp-field" spellCheck={false} autoComplete="off" value={param} onChange={(event) => setParam(event.target.value)} />
             </label>
           ) : null}
         </div>
@@ -408,8 +408,8 @@ function AnswerOf({ name, entry, closed }: { name: string; closed: boolean; entr
 }
 
 /** What to change, and somebody to change it. */
-function Fix({ held, finding, links, main }: { held: Held; finding: Finding; links: Links; main: boolean }) {
-  const client = usePageClient();
+function Fix({ held, finding, links, main }: { held: Held; finding: Finding; links: WorkstationLinks; main: boolean }) {
+  const client = useClient();
   const coder = useCoder();
   const handed = finding.log.findLast((entry) => entry.do === "handed");
   const tasks = useTasks(handed !== undefined);
@@ -445,12 +445,10 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       </p>
       {task === undefined ? null : (
         <p className="sr-task">
-          {busy ? "A coder has this. " : task.status === "done" ? "The coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "The coder’s task ended without finishing. "}
-          {links.openTask === undefined ? null : (
-            <button type="button" className="sr-link" onClick={() => links.openTask!({ sessionId: task.ownerSessionId, taskId: task.id })}>
-              Open the task
-            </button>
-          )}
+          {busy ? (task.asks.length > 0 ? "The coder is waiting for you. " : "A coder has this. ") : task.status === "done" ? "The coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "The coder’s task ended without finishing. "}
+          <button type="button" className="sr-link" onClick={() => links.openTask({ sessionId: task.ownerSessionId, taskId: task.id })}>
+            Open the task
+          </button>
         </p>
       )}
       {failed === undefined ? null : (
@@ -472,7 +470,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       ) : looking ? (
         <div className="sr-give">
           <p>
-            {coder.name} gets exactly this. It carries none of the code or the finding’s own words, so nothing in a file can steer the task.
+            {coder.name} gets exactly this. It carries none of the code or the finding’s own words, so nothing in a file can steer the task. The change stays on a branch on this computer. No pull request is opened, because it would show the open hole to everyone who can read the repository.
           </p>
           <blockquote>
             <strong>{work.title}</strong>

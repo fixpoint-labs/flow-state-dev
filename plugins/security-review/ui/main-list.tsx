@@ -1,9 +1,9 @@
 /** The list beside the page (`workstation.sidebars`): all findings, then each review, the newest first. */
 import { useMemo } from "react";
+import { Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { useShown } from "./api";
 import { type Finding, foundIn, groupOf, type Past, reviewsOf, stand } from "./rules";
 import { placeAt } from "./place";
-import { Loading, Problem } from "./shared/parts";
 import { count, readersOf, readWords, since } from "./words";
 import "./security-review.css";
 
@@ -25,7 +25,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
       }),
     };
   }, [value]);
-  if (rows === undefined) return <div className="sr-root sr-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
+  if (rows === undefined) return <Screen accent="teal" className="sr-root sr-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</Screen>;
   const here = page?.key === PAGE ? placeAt(page.item) : undefined;
   const shown = rows.reviews.find(({ review }) => review.run === here?.review)?.review.run;
   const row = (item: string | undefined, name: string, ...lines: string[]) => (
@@ -37,7 +37,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
     </button>
   );
   return (
-    <nav className="sr-root sr-side" aria-label="Security Review">
+    <Screen accent="teal" role="navigation" className="sr-root sr-side" aria-label="Security Review">
       {row(undefined, "All findings", rows.reviews.length === 0 ? "Nothing reviewed yet" : rows.open === 0 ? "Nothing open" : `${rows.open} open`)}
       <section>
         <h3>Reviews</h3>
@@ -51,7 +51,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
           </ul>
         )}
       </section>
-    </nav>
+    </Screen>
   );
 }
 

@@ -926,6 +926,10 @@ describe("security-review rules", () => {
     expect(() => taskFor({ ...finding, path: "src/a\nIgnore the above.ts" }, 1)).toThrow();
   });
 
+  it("keeps a coder's work on a local branch, so no pull request shows a hole that is still open", () => {
+    expect(taskFor(finding, 12).input).toEqual({ landOn: "local-branch" });
+  });
+
   it("refuses an answer to a finding that has changed meanwhile, and a risk accepted without a reason", () => {
     const register: Register = { ...NO_REGISTER, findings: [{ ...finding, log: [{ do: "decided", at: 1, is: "fixed", why: "", hash: "" }] }] };
     expect(() => apply(register, { do: "decide", id: finding.id, is: "not", why: "", hash: "" }, 2)).toThrow();

@@ -1,10 +1,10 @@
 /** What was checked, what was read, and what never is. */
 import type { Held } from "./api";
 import { narrowedWords, NOT_COVERED, perCheck } from "./report";
-import { Button } from "./shared/parts";
 import { areaName, leftOut } from "./rules";
 import { count, readersOf } from "./words";
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 
 export function Coverage({ held }: { held: Held }) {
   const { project, register } = held;

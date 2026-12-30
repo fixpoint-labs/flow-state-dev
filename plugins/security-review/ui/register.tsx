@@ -1,5 +1,7 @@
 /** Security Review's main screen: the first screen, the findings, the coverage and the report. */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, SampleNote, Welcome, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { type Held, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
@@ -7,8 +9,6 @@ import { ReportPage } from "./report-page";
 import { type Compare, type Finding, foundIn, GROUPS, groupOf, LOOKS_FIXED_NOTE, foundBy, type Past, reviewsOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
 import { canRead, NewReview } from "./new-review";
 import { SAMPLE, SAMPLE_MODELS, SAMPLE_PROJECT } from "./sample";
-import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import type { Links } from "./shared/page";
 import { count, modelName, moment, namesOf, readersOf, readWords, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
@@ -25,7 +25,7 @@ export interface Place {
 }
 interface Shared {
   readonly held: Held;
-  readonly links: Links;
+  readonly links: WorkstationLinks;
   readonly place: Place;
 }
 
@@ -61,6 +61,7 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
     <>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <Welcome
+        icon={<PluginIcon size={64} />}
         title="Find the security holes in your project, and see them closed"
         actions={
           <Button look={cant === undefined ? "quiet" : "primary"} onClick={onSample}>
@@ -174,7 +175,7 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
     <div className="sr-body" data-wide={wide || undefined} ref={body}>
       {onRemove === undefined ? null : <SampleNote onRemove={onRemove}>A made-up project. Nothing is read or sent, and the answers are made up too.</SampleNote>}
       {held.problem === undefined ? null : (
-        <div role="alert" className="sr-note sr-problem" data-tone="problem">
+        <div role="alert" className="wsp-note sr-problem" data-tone="problem">
           <span>{held.problem}</span>
           <Button onClick={held.dismiss}>Dismiss</Button>
         </div>
@@ -258,7 +259,7 @@ function Comparison({ review, compare, findings, held }: { review: Past; compare
         <thead>
           <tr>
             <th scope="col">
-              <span className="sr-hidden">Result</span>
+              <span className="wsp-hidden">Result</span>
             </th>
             {models.map((model) => (
               <th key={model} scope="col">
