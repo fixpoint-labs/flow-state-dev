@@ -1,10 +1,9 @@
 /** The facts of a document: what needs a look, where the rest came from, and what the user can do about each. */
 import { type FormEvent, Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, Screen, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Document, type Facts, useEditions, useFacts, useNames } from "./api";
 import { cameIn, type Fact, inShort, type Kind, type Passage, placed, toReview, withSources } from "./facts";
 import { useMarks } from "./marks";
-import { errorText } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { clip, diff, linkTo, LONGEST, modelName, readable, siteOf, type Source } from "./text";
 import "./fact-stamp.css";
 
@@ -92,7 +91,7 @@ export function Panel({ document, content, drawn, ask, title }: PanelProps) {
   const counts = inShort(here);
 
   return (
-    <div className="fs-root fs-panel" ref={root}>
+    <Screen accent="rose" className="fs-root fs-panel" ref={root}>
       <header>
         {title ?? <h3>Facts</h3>}
         {facts.loading ? null : (
@@ -107,7 +106,7 @@ export function Panel({ document, content, drawn, ask, title }: PanelProps) {
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {facts.trouble === undefined || busy ? null : <Problem onRetry={() => void facts.check()}>{facts.trouble}</Problem>}
       {!facts.asks || busy || facts.nothing ? null : (
-        <div className="fs-note">
+        <div className="wsp-note">
           <span>This document has {left} sentences. Checking them takes a few minutes.</span>
           <Button onClick={() => void facts.check()}>Check them</Button>
         </div>
@@ -177,7 +176,7 @@ export function Panel({ document, content, drawn, ask, title }: PanelProps) {
         </div>
       )}
       {here.length === 0 || sheet.judge === null ? null : <p className="fs-quiet fs-small">{sheet.judge.same ? `${modelName(sheet.judge.model)} decides, and it may have written this too. For a second opinion, choose another model for “Small helper jobs” in Settings.` : `${modelName(sheet.judge.model)} decides, which didn’t write this.`}</p>}
-    </div>
+    </Screen>
   );
 }
 
@@ -301,7 +300,7 @@ function Details({ fact, words, document, saving, onCorrect, onKeep, onAsk }: Om
           }}
           onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), setNote(undefined))}
         >
-          <input className="fs-field" aria-label="What it rests on" placeholder="What it rests on, if you like" autoFocus maxLength={LONGEST.why} value={note} onChange={(event) => setNote(event.target.value)} />
+          <input className="wsp-field" aria-label="What it rests on" placeholder="What it rests on, if you like" autoFocus maxLength={LONGEST.why} value={note} onChange={(event) => setNote(event.target.value)} />
           <div className="fs-acts">
             <Button type="submit" look="primary" disabled={saving}>
               Keep it
@@ -336,8 +335,8 @@ function AddSource({ onAdd, onClose, saving }: { onAdd: (name: string, text: str
   };
   return (
     <form className="fs-form" aria-label="Add a source" onSubmit={(event) => void submit(event)} onKeyDown={(event) => event.key === "Escape" && (event.stopPropagation(), onClose())}>
-      <input className="fs-field" aria-label="What it is" placeholder="What it is, such as Call notes" autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-      <textarea className="fs-field" aria-label="Its text" rows={6} placeholder="Paste the notes, contract or numbers the document should agree with." value={text} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" aria-label="What it is" placeholder="What it is, such as Call notes" autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+      <textarea className="wsp-field" aria-label="Its text" rows={6} placeholder="Paste the notes, contract or numbers the document should agree with." value={text} onChange={(event) => setText(event.target.value)} />
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <input
         ref={file}

@@ -1,5 +1,6 @@
 /** The facts beside an open document, in the Artifacts plugin (`artifacts.beside`). */
 import type { RefObject } from "react";
+import { Screen } from "@flow-state-dev/workstation/plugin-ui";
 import type { Document } from "./api";
 import { Panel } from "./panel";
 
@@ -15,10 +16,10 @@ export default function Beside({ artifact, version, content, drawn, ask }: Besid
   // Facts follow the newest version. An older one is history.
   if (version !== artifact.versions.at(-1)!.n)
     return (
-      <div className="fs-root fs-panel">
+      <Screen accent="rose" className="fs-root fs-panel">
         <h3>Facts</h3>
         <p className="fs-quiet">They are tracked on the newest version.</p>
-      </div>
+      </Screen>
     );
   return <Panel key={artifact.id} document={artifact} content={content} drawn={drawn} ask={ask} />;
 }

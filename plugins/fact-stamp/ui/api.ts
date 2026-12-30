@@ -1,8 +1,9 @@
 /** What the panel reads and does: the sheet of a document, what its conversations opened and said, and its versions. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef, type Client } from "@flow-state-dev/client";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { due, EMPTY, MOST, type Edition, type Fact, putRight, type Sheet, somethingNew, working } from "./facts";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { diff, type Material, readable, siteOf } from "./text";
 
 /** A document as the Artifacts plugin keeps it: the part of it read here. */
@@ -99,7 +100,7 @@ function textOfVersion(client: Client, key: string): Promise<string | null> {
 }
 /** Every version of `document` with its text, newest first, once `wanted`. */
 export function useEditions(document: Document, wanted: boolean): readonly Edition[] | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const [editions, setEditions] = useState<readonly Edition[]>();
   const newest = document.versions.at(-1)!.key;
   useEffect(() => {
@@ -119,7 +120,7 @@ export function useEditions(document: Document, wanted: boolean): readonly Editi
 }
 /** The text of the newest version of `document`. */
 export function useNewest(document: Document | null | undefined): string | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const key = document?.versions.at(-1)!.key;
   const [read, setRead] = useState<{ key: string; text: string }>();
   useEffect(() => {
@@ -146,7 +147,7 @@ export function useNames(): (id: string) => string {
  * not looked at yet is checked by itself, one part at a time.
  */
 export function useFacts(document: Document, content: string) {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun("fact-stamp");
   const save = useRun("artifacts");
   const team = useTeam();

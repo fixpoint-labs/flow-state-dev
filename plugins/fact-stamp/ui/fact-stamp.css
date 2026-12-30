@@ -1,4 +1,4 @@
-/* Fact Stamp: the facts of a document, beside it. Shared parts are in shared/shared.css. */
+/* Fact Stamp: the facts of a document, beside it. The parts every plugin shares are Workstation’s (`plugin-ui`). */
 .fs-root {
   --fs-ok: #15803d;
   --fs-no: #c81e1e;
@@ -124,7 +124,7 @@
   gap: var(--s2);
   padding: 0 var(--s2) var(--s3) 32px;
   font-size: 13px;
-  animation: fs-appear var(--move) both;
+  animation: wsp-appear var(--move) both;
 }
 .fs-details figure,
 .fs-details blockquote {

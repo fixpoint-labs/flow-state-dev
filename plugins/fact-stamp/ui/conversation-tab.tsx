@@ -1,9 +1,8 @@
 /** The facts of the document a conversation is about, in the panel beside it (`workstation.panelTabs`). */
 import { useMemo, useState } from "react";
+import { Button, Loading, Problem, Screen, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { type Document, useNewest } from "./api";
 import { Panel } from "./panel";
-import { useLive } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 
 interface TabProps {
   readonly sessionId: string;
@@ -22,18 +21,18 @@ export default function ConversationTab({ sessionId, openPage }: TabProps) {
   const [picked, setPicked] = useState<string>();
   // The newest change first: the one being worked on.
   const chosen = documents?.find((one) => one.id === picked) ?? documents?.[0];
-  if (documents === undefined) return <div className="fs-root fs-tab">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
+  if (documents === undefined) return <Screen accent="rose" className="fs-root fs-tab">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</Screen>;
   if (chosen === undefined)
     return (
-      <div className="fs-root fs-tab">
+      <Screen accent="rose" className="fs-root fs-tab">
         <p className="fs-quiet">No document came out of this conversation yet. Once one is saved to Artifacts, its facts are listed here with the source of each.</p>
-      </div>
+      </Screen>
     );
   return (
-    <div className="fs-root fs-tab">
+    <Screen accent="rose" className="fs-root fs-tab">
       <div className="fs-acts">
         {documents.length === 1 ? null : (
-          <select className="fs-field" aria-label="Document" value={chosen.id} onChange={(event) => setPicked(event.target.value)}>
+          <select className="wsp-field" aria-label="Document" value={chosen.id} onChange={(event) => setPicked(event.target.value)}>
             {documents.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.title}
@@ -44,7 +43,7 @@ export default function ConversationTab({ sessionId, openPage }: TabProps) {
         <Button onClick={() => openPage("artifacts", chosen.id)}>Open the document</Button>
       </div>
       <Tracked key={chosen.id} id={chosen.id} title={chosen.title} />
-    </div>
+    </Screen>
   );
 }
 

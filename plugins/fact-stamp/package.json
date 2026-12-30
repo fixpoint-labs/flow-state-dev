@@ -1,6 +1,6 @@
 {
   "name": "fact-stamp",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Follows every fact in a document while you and a teammate write it: where each came from, and whether its source really says so.",
   "files": [
