@@ -13,6 +13,9 @@
  * session is deleted and another user's created under the id ("taken"), or the
  * guard found no session and one arrived before the handler's read
  * ("arrived").
+ *
+ * The same table holds each route to one more rule about its session: a
+ * session stored with no organization is refused.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -32,6 +35,8 @@ import {
 } from "../src/host";
 import type { RequestRecord, SessionRecord } from "../src/host";
 import type { StoreRegistry } from "../src";
+import { createMemoryBlobStore } from "../src/blobs/memory-blob-store";
+import { resourceContentWriter } from "../src/resources/resource-content";
 import { routeSubject } from "../src/routes/route-auth";
 import { listFlowRoutes, matchFlowRoute } from "../src/routes/router";
 import { resourceScopeIds, toIsolationFlow } from "../src/stores/scope-keys";
@@ -70,12 +75,21 @@ const doc = defineResource({
   client: { content: { read: true } }
 });
 
+/** Content that is a file. */
+const cover = defineResource({ scope: "session", stateSchema: z.object({}), client: { content: { read: true } } });
+
+/** `text` as a file, saved where the resource keeps it. */
+async function saveFile(stores: StoreRegistry, scopeType: "session" | "user", scopeId: string, key: string, text: string) {
+  const file = { bytes: new TextEncoder().encode(text), mediaType: "text/plain" };
+  await resourceContentWriter(stores).writeFile({ scopeType, scopeId, key }, file, { userId: "alice", orgId: ORG });
+}
+
 function build(authenticated: boolean) {
   const flow = defineFlow({
     kind: "guarded",
     actions: {
       run: {
-        block: handler({ name: "guarded-run", resources: { notes, doc, prefs }, execute: () => ({}) })
+        block: handler({ name: "guarded-run", resources: { notes, doc, prefs, cover }, execute: () => ({}) })
       }
     },
     ...(authenticated
@@ -91,7 +105,7 @@ function build(authenticated: boolean) {
   })();
   const registry = createFlowRegistry();
   registry.register(flow);
-  const stores = createInMemoryStores();
+  const stores: StoreRegistry = { ...createInMemoryStores(), blobs: createMemoryBlobStore() };
   const router = createFlowApiRouter({
     registry,
     stores,
@@ -183,6 +197,18 @@ const ROUTES: RouteCase[] = [
     name: "get_collection_item_content",
     method: "GET",
     path: ["sessions", SESSION, "resources", "notes", "n1", "content"],
+    okStatus: 200
+  },
+  {
+    name: "get_resource_file",
+    method: "GET",
+    path: ["sessions", SESSION, "resources", "cover", "file"],
+    okStatus: 200
+  },
+  {
+    name: "get_collection_item_file",
+    method: "GET",
+    path: ["sessions", SESSION, "resources", "notes", "pic", "file"],
     okStatus: 200
   },
   {
@@ -321,6 +347,9 @@ async function seed(router: ReturnType<typeof createFlowApiRouter>, stores: Stor
   expect(created.status).toBe(201);
   // The debug content read serves stored bytes, not doc's declared default.
   await stores.content.set("session", SESSION, "doc", "alice's doc");
+  await stores.resourceState.set("session", SESSION, "notes/pic", { title: "" }, "any");
+  await saveFile(stores, "session", SESSION, "notes/pic", "alice's picture");
+  await saveFile(stores, "session", SESSION, "cover", "alice's cover");
   // No session at the id, but the note stays under it, so a route that read
   // the session arriving there has an item to serve.
   if (owner === "none") await stores.session.delete(SESSION);
@@ -362,6 +391,7 @@ const LATE_ROUTES: (Pick<RouteCase, "name" | "path"> & { leak?: RegExp })[] = [
     name: "get_collection_item_content",
     path: ["sessions", SESSION, "resources", "prefs", "p1", "content"]
   },
+  { name: "get_collection_item_file", path: ["sessions", SESSION, "resources", "prefs", "p2", "file"] },
   {
     name: "debug_list_resources",
     path: ["sessions", SESSION, "debug", "resources"],
@@ -389,6 +419,8 @@ describe("a session route reads resources under the session it checked, not one 
       for (const id of resourceScopeIds({ userId: "mallory", orgId: ORG }, toIsolationFlow(flow), "user")) {
         await stores.resourceState.set("user", id, "prefs/p1", { title: "mallory's pref" }, "any");
         await stores.content.set("user", id, "prefs/p1", "mallory's pref");
+        await stores.resourceState.set("user", id, "prefs/p2", { title: "" }, "any");
+        await saveFile(stores, "user", id, "prefs/p2", "mallory's pref");
       }
       handIdToMallory(stores, 2);
 
@@ -470,6 +502,33 @@ describe("a session route acts only on the session the owner check admitted the 
         // every other route.
         await res.body?.cancel();
       }
+    });
+  }
+});
+
+/**
+ * Such a row predates organizations, and nothing says whose it is. The guard
+ * refuses it where some flow authenticates; where none does the guard reads
+ * nothing, so each route has to. The debug routes are a diagnostic, where a
+ * legacy row still lists.
+ */
+describe("a session stored with no organization is refused where nothing authenticates", () => {
+  for (const route of ROUTES.filter(({ name }) => !name.startsWith("debug_"))) {
+    it(`${route.name} answers migration-required and changes nothing`, async () => {
+      const { router, stores } = build(false);
+      await seed(router, stores, "alice");
+      const { orgId: _orgId, ...unattributed } = sessionOf("alice", Date.now() - 60_000);
+      await stores.session.set(SESSION, unattributed as SessionRecord, "any");
+      const notesBefore = await stores.resourceState.getAll("session", SESSION);
+      const contentBefore = await stores.content.getAll("session", SESSION);
+
+      const res = await call(router, route.method, route.path, route.body);
+
+      expect(await stores.resourceState.getAll("session", SESSION)).toEqual(notesBefore);
+      expect(await stores.content.getAll("session", SESSION)).toEqual(contentBefore);
+      expect(await stores.session.get(SESSION)).toMatchObject(unattributed);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "migration-required" });
     });
   }
 });

@@ -298,7 +298,7 @@ async function runLoopOnce(attempt: number): Promise<Observation> {
  * The pattern is built from its public subpath with the defaults a consumer
  * gets, plus `enableReplanning: true` so its LLM evaluator, the judge
  * `goalSeekLoop` gates on, is live. No app ships a plan-and-execute surface any
- * more (kitchen-sink's chat agent dropped its thinking style), so the pattern
+ * more (testbed's chat agent dropped its thinking style), so the pattern
  * runs directly through `runAction`, the way the primitive arm does.
  */
 async function runPlanAndExecuteArm(): Promise<string[]> {

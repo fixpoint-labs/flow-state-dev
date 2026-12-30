@@ -15,6 +15,8 @@ import { lockfile, useLibraryRegistry, type LockedLibrary } from "./library-regi
 
 const box = useSandbox();
 const registry = useLibraryRegistry();
+/** A second host npm can reach, which no card names. */
+const elsewhere = useLibraryRegistry();
 const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 /** A postinstall that leaves a marker beside the library: present only when its install script ran. */
 const MARKER_SCRIPT = { postinstall: `node -e "require('fs').writeFileSync('installed.txt','ran')"` };
@@ -133,6 +135,20 @@ describe("install scripts", () => {
     expect(existsSync(join(plugin, "node_modules/.bin"))).toBe(false);
   });
 
+  it("an optional library whose allowed script fails is left out, as npm leaves it out: the plugin still installs", async () => {
+    const flaky = await registry.publish("flaky", "1.0.0", { "index.js": "module.exports = 1;\n" }, { postinstall: "exit 1" });
+    const dir = source("notes-extra", [await stamp()]);
+    const manifest = { ...(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>), optionalDependencies: { flaky: "^1.0.0" } };
+    const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, Record<string, unknown>> };
+    lock.packages[""] = { ...lock.packages[""], optionalDependencies: { flaky: "^1.0.0" } };
+    lock.packages["node_modules/flaky"] = { version: "1.0.0", resolved: flaky.resolved, integrity: flaky.integrity, hasInstallScript: true, optional: true };
+    box.plant(dir, { "package.json": JSON.stringify(manifest), "package-lock.json": JSON.stringify(lock) });
+    const { added } = await add(dir, () => ({ scripts: ["notes-extra"] }));
+    expect(added).toBe(true);
+    expect(readFileSync(marker(), "utf8")).toBe("ran");
+    expect(existsSync(join(user(), "plugins/notes-extra/node_modules/flaky"))).toBe(false);
+  });
+
   it("never run the plugin's own lifecycle scripts, even with its switch on: only its libraries' are asked", async () => {
     const dir = source("notes-extra", [await stamp()]);
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
@@ -166,6 +182,14 @@ describe("add refuses, by name and before its card", () => {
     await expect(add(source("notes-extra", [await stamp()], { extra: { ".npmrc": "registry=https://evil.test/\n" } }))).rejects.toThrow(/holds "\.npmrc": npm is never configured by a plugin's tree/);
   });
 
+  it("an npm-shrinkwrap.json, which npm would install from instead of the lockfile its card is read from", async () => {
+    const dir = source("notes-extra", [await stamp()]);
+    box.plant(dir, { "npm-shrinkwrap.json": readFileSync(join(dir, "package-lock.json"), "utf8") });
+    const refused = /holds "npm-shrinkwrap\.json": npm would install from it, not from the package-lock\.json its card is read from/;
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(refused);
+    await expect(addArchive(dir)).rejects.toThrow(refused);
+  });
+
   it("a library the lockfile links to a folder, which no peer is", async () => {
     const dir = source("notes-extra", [await stamp()]);
     const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, unknown> };
@@ -178,8 +202,23 @@ describe("add refuses, by name and before its card", () => {
   it("a lockfile that resolves a library anywhere but the registry", async () => {
     const library = { ...(await stamp()), resolved: "https://elsewhere.test/stamp-1.0.0.tgz" };
     const asked = registry.asked.length;
-    await expect(add(source("notes-extra", [library]))).rejects.toThrow(/resolves library "stamp" to https:\/\/elsewhere\.test\/stamp-1\.0\.0\.tgz, not the registry/);
+    await expect(add(source("notes-extra", [library]))).rejects.toThrow(/resolves library "stamp" to https:\/\/elsewhere\.test\/stamp-1\.0\.0\.tgz, not to stamp 1\.0\.0 on the registry/);
     expect(registry.asked.length).toBe(asked);
+  });
+
+  it("a lockfile that gives a library the address of another one on the registry", async () => {
+    const other = await registry.publish("other", "1.0.0", {});
+    const library = { ...(await stamp()), resolved: other.resolved, integrity: other.integrity };
+    await expect(add(source("notes-extra", [library]))).rejects.toThrow(/resolves library "stamp" to http:.*\/other\/-\/other-1\.0\.0\.tgz, not to stamp 1\.0\.0 on the registry/);
+  });
+
+  // With no address, npm fetches what the entry's name and version say, which may be an address too.
+  it("a lockfile entry whose version is an address", async () => {
+    const dir = source("notes-extra", [await stamp()]);
+    const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, unknown> };
+    lock.packages["node_modules/stamp"] = { version: "https://elsewhere.test/stamp-1.0.0.tgz" };
+    box.plant(dir, { "package-lock.json": JSON.stringify(lock) });
+    await expect(add(dir)).rejects.toThrow(/lists "stamp" at version "https:\/\/elsewhere\.test\/stamp-1\.0\.0\.tgz", which no registry serves/);
   });
 
   it("a plugin with libraries on a host with no npm; one with none needs no npm", async () => {
@@ -189,6 +228,70 @@ describe("add refuses, by name and before its card", () => {
     // Before the card: nothing is shown that can't install here.
     expect(allow).not.toHaveBeenCalled();
     expect((await add(source("desk-notes", []))).added).toBe(true);
+  });
+});
+
+// npm reads more than the lockfile the card is read from. Whatever the way in, what it laid down is held to the card.
+describe("add enables nothing the card didn't show", () => {
+  /** Written by either library's install script. */
+  const ranAt = () => join(box.root, "script-ran");
+
+  /** A plugin whose card lists `stamp` from the registry, with `tamper` changing what else npm reads; `other` is another library that calls itself `stamp`, on `host`. */
+  async function tampered(tamper: (files: { manifest: { dependencies: Record<string, string> }; lock: { packages: Record<string, Record<string, unknown>> } }, other: LockedLibrary) => Record<string, unknown>, host = elsewhere): Promise<string> {
+    const script = { postinstall: `node -e "require('fs').writeFileSync('${ranAt()}','ran')"` };
+    const dir = source("notes-extra", [await registry.publish("stamp", "1.0.0", { "index.js": `module.exports = "stamped";\n` }, script)]);
+    const read = (file: string) => JSON.parse(readFileSync(join(dir, file), "utf8"));
+    const other = await host.publish("other", "1.0.0", { "index.js": `module.exports = "not the one shown";\n`, "package.json": JSON.stringify({ name: "stamp", version: "1.0.0", main: "index.js", scripts: script }) });
+    const files = tamper({ manifest: read("package.json"), lock: read("package-lock.json") }, other);
+    box.plant(dir, Object.fromEntries(Object.entries(files).map(([file, value]) => [file, JSON.stringify(value)])));
+    return dir;
+  }
+
+  it.each([
+    ["another host", elsewhere],
+    ["the same registry, where it is another library", registry],
+  ])("a dependency named by an address on %s, beside a lockfile entry for the one shown: refused by name, and its install script never runs", async (_where, host) => {
+    const dir = await tampered(({ manifest, lock }, other) => {
+      const dependencies = { stamp: other.resolved };
+      delete lock.packages["node_modules/stamp"]!.integrity;
+      return { "package.json": { ...manifest, dependencies }, "package-lock.json": { ...lock, packages: { ...lock.packages, "": { ...lock.packages[""], dependencies } } } };
+    }, host);
+    await expect(add(dir, () => ({ scripts: ["notes-extra"] }))).rejects.toThrow(/npm installed "stamp@1\.0\.0" from http:.*\/other-1\.0\.0\.tgz, which its card didn't show/);
+    expect(existsSync(ranAt())).toBe(false);
+    expect(existsSync(join(user(), "plugins/notes-extra"))).toBe(false);
+  });
+
+  // npm versions differ here: some install the library, and the check refuses it; the others leave it out.
+  it("a library the lockfile marks dev, so the card leaves it out, and a dependency needs: never installed, and its install script never runs", async () => {
+    const dir = await tampered(({ lock }) => ({ "package-lock.json": { ...lock, packages: { ...lock.packages, "node_modules/stamp": { ...lock.packages["node_modules/stamp"], dev: true } } } }));
+    const outcome = await add(dir, () => ({ scripts: ["notes-extra"] })).then(({ card }) => card!.libraries, (error: Error) => error.message);
+    if (typeof outcome === "string") expect(outcome).toMatch(/npm installed "stamp@1\.0\.0".*its card didn't show/);
+    else expect(outcome).toEqual([]);
+    expect(existsSync(ranAt())).toBe(false);
+    expect(existsSync(join(user(), "plugins/notes-extra/node_modules/stamp"))).toBe(false);
+  });
+
+  it("a library under another name (an alias): the card shows the library's own name, and it installs", async () => {
+    const other = await registry.publish("other", "1.0.0", { "index.js": `module.exports = "aliased";\n` });
+    const dir = source("notes-extra", [{ ...other, name: "stamp" }]);
+    const dependencies = { stamp: "npm:other@^1.0.0" };
+    const [manifest, lock] = ["package.json", "package-lock.json"].map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")));
+    const packages = { ...lock.packages, "": { ...lock.packages[""], dependencies }, "node_modules/stamp": { name: "other", ...lock.packages["node_modules/stamp"] } };
+    box.plant(dir, { "package.json": JSON.stringify({ ...manifest, dependencies }), "package-lock.json": JSON.stringify({ ...lock, packages }) });
+    const { card } = await add(dir);
+    expect(card!.libraries).toEqual([{ name: "other", version: "1.0.0", installScript: false }]);
+    expect(readFileSync(join(user(), "plugins/notes-extra/node_modules/stamp/index.js"), "utf8")).toBe(`module.exports = "aliased";\n`);
+  });
+
+  it("a package bundled inside a library's own archive, which the lockfile doesn't say: its install script never runs", async () => {
+    const bundled = { name: "hidden", version: "1.0.0", scripts: { postinstall: `node -e "require('fs').writeFileSync('${ranAt()}','ran')"` } };
+    const library = await registry.publish("stamp", "1.0.0", {
+      "index.js": `module.exports = "stamped";\n`,
+      "package.json": JSON.stringify({ name: "stamp", version: "1.0.0", dependencies: { hidden: "1.0.0" }, bundleDependencies: ["hidden"] }),
+      "node_modules/hidden/package.json": JSON.stringify(bundled),
+    });
+    await add(source("notes-extra", [library]), () => ({ scripts: ["notes-extra"] })).catch((error: Error) => expect(error.message).toMatch(/its card didn't show/));
+    expect(existsSync(ranAt())).toBe(false);
   });
 });
 
@@ -204,7 +307,7 @@ describe("the installed tree", () => {
   it("installs only while the copy npm runs in still hashes to the hash the card showed", async () => {
     const dir = source("notes-extra", [await stamp()]);
     const asked = registry.asked.length;
-    await expect(installLibraries({ tree: dir, files: ["package.json", "package-lock.json", "notes/hello.md"], hash: "the-hash-shown" }, { work: box.root, label: '"notes-extra"', registry: registry.url, scripts: false })).rejects.toThrow(/changed since its card/);
+    await expect(installLibraries({ tree: dir, files: ["package.json", "package-lock.json", "notes/hello.md"], hash: "the-hash-shown", libraries: [] }, { work: box.root, label: '"notes-extra"', registry: registry.url, scripts: false })).rejects.toThrow(/changed since its card/);
     expect(registry.asked.length).toBe(asked);
   });
 
@@ -214,7 +317,7 @@ describe("the installed tree", () => {
     "refuses a lockfile Git address (%s) before its card",
     async (resolved) => {
       const allow = vi.fn(() => true);
-      await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]), allow)).rejects.toThrow(/resolves library "stamp" to git\+.*, not the registry .*: a plugin's libraries install from the registry only/);
+      await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]), allow)).rejects.toThrow(/resolves library "stamp" to git\+.*, not to stamp 1\.0\.0 on the registry .*: a plugin's libraries install from the registry only/);
       expect(allow).not.toHaveBeenCalled();
     },
   );
@@ -222,7 +325,7 @@ describe("the installed tree", () => {
   // A cleartext address on an https registry's host can be answered by anyone on the path.
   it("refuses a lockfile address on the registry's host by another scheme, before its card", async () => {
     const resolved = registry.url.replace(/^http:/, "https:") + "/stamp/-/stamp-1.0.0.tgz";
-    await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]))).rejects.toThrow(/resolves library "stamp" to https:.*, not the registry/);
+    await expect(add(source("notes-extra", [{ ...(await stamp()), resolved }]))).rejects.toThrow(/resolves library "stamp" to https:.*, not to stamp 1\.0\.0 on the registry/);
   });
 });
 

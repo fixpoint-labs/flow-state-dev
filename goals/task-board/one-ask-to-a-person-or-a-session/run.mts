@@ -8,7 +8,7 @@
  * message board, neither long session gains the exchange, and the Inbox
  * gains nothing. See goal.md for the contract.
  *
- * Over the Teammates lab's HTTP API, one long conversation with the chief of
+ * Over the Workstation lab's HTTP API, one long conversation with the chief of
  * staff. Graded on the Inbox (Workforce's inbox view), the board and each
  * session's items, never on a prompt or a tool's return.
  *
@@ -33,7 +33,7 @@ import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMe
 import { loadFixture, pairBoard, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
-import { itemsOf, serveTeammatesFolder, teammatesFolder, type Fsd } from "../../teammates-lab/lab.mts";
+import { itemsOf, serveWorkstationFolder, workstationFolder, type Fsd } from "../../workstation-lab/lab.mts";
 
 const fixture = loadFixture<{
   lead: string;
@@ -155,13 +155,13 @@ await goal("task-board › one ask to a person or a session", { model: "the lab'
     evidence(`city ${city}, tone ${tone}, region ${region}, date ${day} ${month}`);
 
     // A control's patches reach the server through the environment it inherits.
-    const env = teammatesFolder(workdir, join(dir, "home"), { TEAMMATES_USER: USER });
+    const env = workstationFolder(workdir, join(dir, "home"), { WORKSTATION_USER: USER });
     // Committed, so the project source tools list it.
     execFileSync("git", ["-C", workdir, "add", "notes"]);
     execFileSync("git", ["-C", workdir, "-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "notes"]);
-    const lab = await serveTeammatesFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
+    const lab = await serveWorkstationFolder({ workdir, env, port: 46_000 + randomInt(0, 9_000), log: join(dir, "server.log") });
     defer(() => stopProcessGroup(lab.child));
-    if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
+    if (lab.exited !== undefined) throw new Error(`setup: Workstation exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
 
     const me = createClient({ userId: USER, baseUrl: lab.origin });
     const answers = createInboxClient(me);

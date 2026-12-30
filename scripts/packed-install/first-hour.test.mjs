@@ -156,7 +156,7 @@ test("an example README's fsdev run blocks are its runs; its other blocks are no
   assert.deepEqual(readmeRuns(readme), ["# seed\nnpx fsdev run a b -i '{}'"]);
 });
 
-test("every folder under examples/ with a package.json is an example, guides included, each with the steps it has", () => {
+test("every folder under examples/ with a package.json is an example, guides included and plugins not, each with the steps it has", () => {
   const root = mkdtempSync(join(tmpdir(), "fsd-first-hour-walk-"));
   try {
     const write = (dir, pkg, readme) => {
@@ -167,6 +167,7 @@ test("every folder under examples/ with a package.json is an example, guides inc
     write("app", { scripts: { build: "next build" } });
     write("guides/keyless", {}, "```bash\nnpx fsdev run k a -i '{}'\n```\n");
     mkdirSync(join(root, "guides", "no-package"));
+    write("plugins/a-plugin", { flowState: {} });
     assert.deepEqual(
       exampleCells(root, new Set(["keyless"])).map(({ name, dir, step }) => `${name} ${dir} ${step}`),
       [

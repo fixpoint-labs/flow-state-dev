@@ -535,6 +535,7 @@ export function evaluator<
       model: requestedModel,
       usage: result.usage,
       identity: result.identity,
+      account: result.account,
     });
 
     return { answers: result.answers } as EvaluatorOutput<TQuestions>;

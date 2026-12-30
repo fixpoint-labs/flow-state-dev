@@ -76,7 +76,7 @@ describe("the buttons follow the board status", () => {
     expect(board.retry).toHaveBeenCalledWith("t1");
   });
 
-  // A view that offers cancelling elsewhere (Teammates' header menu) draws the row without it, and nothing at all for
+  // A view that offers cancelling elsewhere (Workstation' header menu) draws the row without it, and nothing at all for
   // a running task with no other button, so no empty row sits in its foot.
   it("leaves Cancel off with cancel={false}: a held task keeps Release, a running one draws nothing", () => {
     const { rerender, container } = render(<TaskActions id="t1" status="waiting" held actions={calls()} cancel={false} />);

@@ -1,9 +1,9 @@
 /**
  * Real-path driver for the built-in-worker-kind goal check. Copied into
- * `apps/kitchen-sink` and run there as a real ESM file by run.mts (via
+ * `apps/testbed` and run there as a real ESM file by run.mts (via
  * `runHarness`), because `goals/` is not a package and cannot resolve
  * `@ai-sdk/gateway` — only an app's node_modules can. Nothing is added to
- * kitchen-sink; it is the working directory, not the subject.
+ * testbed; it is the working directory, not the subject.
  *
  * Drives the path a team adopting the framework would: point the workforce
  * kit at a folder of worker Markdown files with NO worker flows, so only the

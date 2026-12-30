@@ -35,7 +35,7 @@
  * pull-request record. It is a session resource, not session state, so a task
  * board still dispatches the block.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { handler } from "@flow-state-dev/core";
 import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
 import {
@@ -564,6 +564,7 @@ export function cursorAgent(options: CursorAgentOptions = {}) {
         const runSpent: RunSpent = {
           usage: null,
           model: runModel?.id ?? agentOptions?.model?.id ?? null,
+          key: keyEnding(agentOptions?.apiKey ?? (env ?? process.env).CURSOR_API_KEY),
           report: () => reportCursorSpend(ctx, spendRunId, runSpent),
         };
         spent = runSpent;
@@ -711,6 +712,8 @@ interface RunSpent {
   usage: CursorRunUsage | null;
   /** The model the run uses: the configured one, then the one the stream names. */
   model: string | null;
+  /** The last four characters of the key the run uses, or `null` on a sign-in. */
+  readonly key: string | null;
   report(): void;
 }
 
@@ -729,6 +732,7 @@ function reportCursorSpend(ctx: HarnessCallbackContext, runId: string, spent: Ru
     outputTokens: usage?.outputTokens ?? null,
     costUsd: null,
     billing: null,
+    key: spent.key,
   });
 }
 

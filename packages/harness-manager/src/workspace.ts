@@ -259,7 +259,7 @@ export interface RunLocation {
   bump?: number;
   /**
    * What the run's branch starts with ({@link branchFor}): the app's own, such
-   * as `teammates/`, else {@link DEFAULT_BRANCH_PREFIX}. A run found from its
+   * as `workstation/`, else {@link DEFAULT_BRANCH_PREFIX}. A run found from its
    * record keeps the prefix its branch was cut with. Not part of the run's
    * identity: two runs that differ only here are the same run.
    */
@@ -283,7 +283,7 @@ const BRANCH_PREFIX_PATTERN = /^(?:[a-z0-9]+(?:[-_][a-z0-9]+)*\/)+$/;
 
 /**
  * `prefix` when it can lead a run's branch: lower-case letters and digits,
- * single `-` or `_`, `/` between segments and at the end (`teammates/`), at
+ * single `-` or `_`, `/` between segments and at the end (`workstation/`), at
  * most 32 characters.
  *
  * @throws When it can't, naming the value.
@@ -292,7 +292,7 @@ export function assertBranchPrefix(prefix: string): string {
   if (prefix.length > MAX_BRANCH_PREFIX || !BRANCH_PREFIX_PATTERN.test(prefix)) {
     throw new Error(
       `[harness-manager] branchPrefix ${JSON.stringify(prefix)} can't lead a branch: use lower-case letters and ` +
-        `digits with single "-" or "_", end it with "/" (such as "teammates/"), and keep it to ${MAX_BRANCH_PREFIX} characters.`,
+        `digits with single "-" or "_", end it with "/" (such as "workstation/"), and keep it to ${MAX_BRANCH_PREFIX} characters.`,
     );
   }
   return prefix;
