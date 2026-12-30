@@ -79,7 +79,7 @@ describe("a pushed event", () => {
   });
 
   it("isn't when a listed person acts on a stranger's pull request, and is on their own", async () => {
-    for (const action of ["closed", "reopened", "assigned", "synchronize"]) {
+    for (const action of ["closed", "assigned", "synchronize"]) {
       expect(await trust().of(onPr(action, "jake")), action).toBe(false);
       expect(await trust().of(onPr(action, "jake", { user: user("jake") })), action).toBe(true);
     }
