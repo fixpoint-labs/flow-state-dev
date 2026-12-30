@@ -1,6 +1,6 @@
 /**
- * Read every page of one collection: the cursor loop the React panels, the
- * DevTool and the Shift Manager share, with its page ceiling and its
+ * Read every page of one collection: the cursor loop the React panels and
+ * the DevTool share, with its page ceiling and its
  * repeated-cursor check held here, once.
  */
 import type { CollectionListPage } from "../types";

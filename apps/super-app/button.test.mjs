@@ -129,18 +129,18 @@ describe("bodyCloseInjector (a page that arrives in pieces)", () => {
 
 describe("buttonScript", () => {
   it("opens the DevTool on this app, in a new tab so the app stays where it was", () => {
-    const script = buttonScript({ id: "shift-manager", title: "Shift Manager" });
-    assert.match(script, /\/devtool\/\?app=shift-manager/);
+    const script = buttonScript({ id: "testbed", title: "Testbed" });
+    assert.match(script, /\/devtool\/\?app=testbed/);
     assert.match(script, /target="_blank"|\.target="_blank"/);
     assert.match(script, /noopener/);
   });
 
   it("offers the hosted apps to switch to, from the live list, and knows which one this page is", () => {
-    const script = buttonScript({ id: "shift-manager", title: "Shift Manager" });
+    const script = buttonScript({ id: "testbed", title: "Testbed" });
     // Read from the list the proxy serves when the menu opens, so a stopped app shows as stopped.
     assert.match(script, /"list":"\/devtool\/apps\.json"/);
     // The page's own app id is carried, so the menu can mark it "here" rather than link to itself.
-    assert.match(script, /"id":"shift-manager"/);
+    assert.match(script, /"id":"testbed"/);
     assert.match(script, /fsd-super-switch/);
   });
 
@@ -187,7 +187,7 @@ describe("buttonScript", () => {
     const apps = [
       { id: "testbed", title: "Testbed", prefix: "/testbed", status: "running" },
       { id: "workstation", title: "Workstation", prefix: "/workstation", status: "running" },
-      { id: "shift-manager", title: "Shift Manager", prefix: "/shift-manager", status: "stopped" },
+      { id: "testbed", title: "Testbed", prefix: "/testbed", status: "stopped" },
     ];
 
     button.onclick();
@@ -200,9 +200,9 @@ describe("buttonScript", () => {
     assert.match(row("Testbed").textContent, /here$/);
     assert.equal(row("Workstation").tagName, "A");
     assert.equal(row("Workstation").href, "/workstation/");
-    assert.equal(row("Shift Manager").tagName, "DIV", "a stopped app isn't a link");
-    assert.equal(row("Shift Manager").attrs["aria-disabled"], "true");
-    assert.match(row("Shift Manager").textContent, /stopped$/);
+    assert.equal(row("Testbed").tagName, "DIV", "a stopped app isn't a link");
+    assert.equal(row("Testbed").attrs["aria-disabled"], "true");
+    assert.match(row("Testbed").textContent, /stopped$/);
     assert.equal(row("All apps").href, "/");
 
     dispatch("keydown", { key: "Escape" });

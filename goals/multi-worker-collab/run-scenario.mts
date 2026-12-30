@@ -29,12 +29,12 @@ import { join } from "node:path";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce";
 import { REPO_ROOT, intentFreeEnv, startHost, type Host } from "../lib/index.mts";
 import { allTaskRows, requests as storedRequests, type StoredTask } from "../coordinators/files-tasks-down-the-owners-chain/store.mts";
-import { LAB_DB_PATH, LAB_USER_ID, type LabTree } from "../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
-import type { PieceInput } from "../../packages/shift-manager/test/fixtures/multi-worker-collab/piece.mts";
-import { workLineSchema, type WorkLine } from "../../packages/shift-manager/test/fixtures/multi-worker-collab/workforce/flows/workers/worker.mts";
+import { LAB_DB_PATH, LAB_USER_ID, type LabTree } from "../lib/multi-worker-collab/host.mts";
+import type { PieceInput } from "../lib/multi-worker-collab/piece.mts";
+import { workLineSchema, type WorkLine } from "../lib/multi-worker-collab/workforce/flows/workers/worker.mts";
 
 /** The config `fsdev dev` is pointed at. */
-export const LAB_CONFIG = join(REPO_ROOT, "packages", "shift-manager", "test", "fixtures", "multi-worker-collab", "fsdev.config.mts");
+export const LAB_CONFIG = join(REPO_ROOT, "goals", "lib", "multi-worker-collab", "fsdev.config.mts");
 
 /** What a served lab hands back. */
 export interface ServedLab {

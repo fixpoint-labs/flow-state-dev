@@ -2,7 +2,7 @@
 
 **Issue:** FIX-1668 (check VG of the spec's Checks table). Converted onto a conversation's own board by FIX-1792 P2: the mailbox and its org-scoped board are gone.
 
-**Outcome:** Someone looking at a task on a board can open exactly the run working it, or the run that last worked it, and never another task's run or a guess. Each handed-over task carries `run: { sessionId, requestId, attempt }`, and that link reaches every read a board view uses: the conversation's task list (`listTasks`, what Shift Manager's task panel and a model read) and each run's own stream.
+**Outcome:** Someone looking at a task on a board can open exactly the run working it, or the run that last worked it, and never another task's run or a guess. Each handed-over task carries `run: { sessionId, requestId, attempt }`, and that link reaches every read a board view uses: the conversation's task list (`listTasks`, what a task panel and a model read) and each run's own stream.
 
 **Input:** `fixtures/workforce/`: one team `lab`. `lead` is the worker that files: its `WORKER.md` names `delegates: [lab.coder, lab.reviewer, lab.auditor]`, and that list is what gives its conversation the task tools and actions. `coder` and `reviewer` take tasks on one flow (`seat`), and `auditor` on a flow of its own (`audit`), each through Workforce's task entry (`workerTaskEntry`). Held out: the filer, its delegates and their flows all come off the tree. Rename the team or a worker, or move another delegate onto a flow of its own, and a correct build still passes.
 

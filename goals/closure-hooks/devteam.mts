@@ -14,8 +14,9 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { LAB_USERS } from "../../packages/shift-manager/teams/devteam/host.mts";
+import { LAB_USERS } from "../lib/devteam/host.mts";
 import { clientFor } from "../closure-smarter-agents/closure.mts";
+import { devteamDir } from "../lib/lab-server.mts";
 import { freePort, intentFreeEnv, sleep, startHost, type Host } from "../lib/index.mts";
 
 /** The EM, by its worker id. */
@@ -32,7 +33,7 @@ export type StoredItem = { type: string; data: Record<string, any> };
 
 export interface ServedDevteam {
   host: Host;
-  /** A fresh EM session, as Shift Manager opens one. */
+  /** A fresh EM session, as a person's page opens one. */
   emSession(): Promise<string>;
   /** Send `line` to the EM's `respond` in `sessionId`; resolves once that request ends. */
   say(sessionId: string, line: string): Promise<{ requestId: string; status: string }>;
@@ -72,7 +73,7 @@ export async function serveDevteam(options: {
     name: "setup: the devteam",
     command: join(root, "node_modules", ".bin", "tsx"),
     args: [join(root, "packages", "fsdev", "src", "bin.ts"), "serve", "--config", config, "--host", "127.0.0.1", "--port", String(port)],
-    cwd: join(root, "packages", "shift-manager", "teams", "devteam"),
+    cwd: devteamDir(root),
     // The EM's model ladder is its WORKER.md's, not the shell's.
     env: intentFreeEnv({ ...process.env, ...(options.env ?? {}) }, { CLOSURE_HOOKS_STORE: store }),
     port,
