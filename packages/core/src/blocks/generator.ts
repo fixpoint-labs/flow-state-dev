@@ -11,8 +11,10 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
+import { assertModelTimeout } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
 import { attemptUsageOf } from "../models/step-attempt";
+import { attemptAccountOf } from "../models/model-account";
 import type { AttachmentAccepts } from "../attachments";
 import type {
   BlockConfig,
@@ -33,6 +35,7 @@ import type { DeclaredResourceEntry } from "../types/block";
 import type {
   CachingConfig,
   GeneratorModel,
+  GeneratorModelTimeout,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
@@ -41,6 +44,7 @@ import type {
   GeneratorModelUsage,
   GeneratorSearchConfig,
   GeneratorStepResult,
+  ModelAccount,
   ModelIdentity,
   PrepareStepFn,
   ProviderTool
@@ -588,6 +592,17 @@ export interface GeneratorConfig<
    * placement via user-supplied provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
+  /**
+   * Limits on each model call, in milliseconds: how long the model may send
+   * nothing before its first output (`firstChunkMs`), between outputs
+   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
+   * defaults to 4 minutes; a key you set replaces only that key's default.
+   * A call that passes a limit fails with an error naming it, and a fallback
+   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
+   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
+   * needs its own `fetch`: Node's default one drops a silent call there.
+   */
+  timeout?: GeneratorModelTimeout | false;
   /** When true (default), auto-inject tool name+description pairs into the system context. */
   describeTools?: boolean;
 }
@@ -685,6 +700,9 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
   if (Array.isArray(modelValue)) {
     if (modelValue.length === 0) {
       throw new Error(`Generator "${blockName}" model array cannot be empty`);
+    }
+    if (ctx.resolveModel.resolveList !== undefined) {
+      return { modelId: modelValue[0], model: ctx.resolveModel.resolveList(modelValue, callOptions) };
     }
     const { createFallbackModel } = await import("../models/fallbackModel");
     const { extractProviderName } = await import("../models/providerDetection");
@@ -1157,6 +1175,7 @@ async function attemptCoercionRepair(
       usage: result.usage,
       providerMetadata: result.providerMetadata,
       identity: result.resolvedIdentity,
+      account: result.account,
     });
 
     // The coercion call returns plain text; run it through the deterministic
@@ -1399,6 +1418,7 @@ function reportStepSpend(
   usage: GeneratorModelUsage | undefined,
   providerMetadata: GeneratorModelResult["providerMetadata"],
   identity: ModelIdentity | undefined,
+  account: ModelAccount | undefined,
 ): void {
   if (usage === undefined) return;
   ctx._runtimeHooks?.onGeneratorModelResult?.({
@@ -1406,6 +1426,7 @@ function reportStepSpend(
     usage,
     providerMetadata,
     identity,
+    account,
     countsIn: "ledger",
   });
 }
@@ -2035,6 +2056,7 @@ async function runOwnedGenerateLoop(params: {
   prepareStep: PrepareStepFn | undefined;
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
+  timeout: GeneratorModelTimeout | false | undefined;
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
@@ -2104,6 +2126,7 @@ async function runOwnedGenerateLoop(params: {
       signal: ctx.signal,
       providerOptions: params.providerOptions,
       caching: params.caching,
+      timeout: params.timeout,
     });
     params.progress.pastFirstCall = true;
 
@@ -2118,7 +2141,7 @@ async function runOwnedGenerateLoop(params: {
       ctx._currentModelIdentity = identity;
     }
     usage = addGeneratorUsage(usage, step.usage);
-    reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity);
+    reportStepSpend(ctx, prep.stepModel, step.usage, step.providerMetadata, step.resolvedIdentity, step.account);
     if (step.sources !== undefined) {
       sources.push(...step.sources);
     }
@@ -2247,6 +2270,8 @@ function createStreamEmissionState(
     /** What the step had shown when it began: a `step_reset` rewinds to it. */
     stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0 },
     resolvedIdentity,
+    /** The account of the model that sent the last chunk. */
+    account: undefined as ModelAccount | undefined,
     finalResult: undefined as GeneratorModelResult | undefined,
   };
 }
@@ -2317,6 +2342,7 @@ async function handleGeneratorStreamChunk(
     s.resolvedIdentity = chunk.resolvedIdentity;
     ctx._currentModelIdentity = s.resolvedIdentity;
   }
+  if (chunk.account !== undefined) s.account = chunk.account;
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
       if (!s.reasoningOpen) {
@@ -2620,6 +2646,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     maxSteps,
     providerOptions: resolvedProviderOpts,
     caching: resolvedCaching,
+    timeout: config.timeout,
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
@@ -2632,7 +2659,8 @@ async function executeStreamingGeneration<TInput, TOutput>(
     model: model.modelId,
     usage: s.finalResult?.usage,
     providerMetadata: s.finalResult?.providerMetadata,
-    identity: s.resolvedIdentity
+    identity: s.resolvedIdentity,
+    account: s.account
   });
 
   return output as TOutput;
@@ -2767,12 +2795,13 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
         caching: resolvedCaching,
+        timeout: config.timeout,
       })) {
         let chunk = remapChunkToolNames(raw, toolset);
         if (chunk.type === "step_reset") {
           // The withdrawn attempt still spent what it reported.
           usage = addGeneratorUsage(usage, chunk.usage);
-          reportStepSpend(ctx, prep.stepModel, chunk.usage, undefined, s.resolvedIdentity);
+          reportStepSpend(ctx, prep.stepModel, chunk.usage, undefined, s.resolvedIdentity, chunk.account ?? s.account);
         }
         if (s.paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
           s.paragraphBreak = false;
@@ -2783,7 +2812,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
       }
     } catch (err) {
       // A step whose last attempt failed after reporting usage spent it too.
-      reportStepSpend(ctx, prep.stepModel, attemptUsageOf(err), undefined, s.resolvedIdentity);
+      reportStepSpend(ctx, prep.stepModel, attemptUsageOf(err), undefined, s.resolvedIdentity, attemptAccountOf(err) ?? s.account);
       throw err;
     }
 
@@ -2792,7 +2821,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     const stepFinal = (s as { finalResult: GeneratorModelResult | undefined }).finalResult;
     lastFinish = stepFinal;
     usage = addGeneratorUsage(usage, stepFinal?.usage);
-    reportStepSpend(ctx, prep.stepModel, stepFinal?.usage, stepFinal?.providerMetadata, s.resolvedIdentity);
+    reportStepSpend(ctx, prep.stepModel, stepFinal?.usage, stepFinal?.providerMetadata, s.resolvedIdentity, s.account);
 
     const calls = stepFinal?.toolCalls ?? [];
     // Provider-executed calls (web search etc.) ran server-side and are not
@@ -2923,6 +2952,7 @@ export function generator<
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
   rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
+  assertModelTimeout(config.timeout, `Generator "${String(config.name)}"`);
   const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
@@ -3041,10 +3071,6 @@ export function generator<
   // into a resolver: the definition-time walk reads it off `staticTools`,
   // with the tools a statically installed mixin contributes as an array.
   const authoredTools = normalizedConfig.tools;
-  // Kept beside the rewritten slot under a symbol (a config copy carries it), so
-  // a rebuild (a flow's tool defaults) can hand back what the author wrote
-  // rather than the walk list.
-  (normalizedConfig as unknown as Record<symbol, unknown>)[AUTHORED_TOOLS] = authoredTools;
 
   // -- Tools: single async resolver combining user tools + static caps + dynamic caps
   if (hasStaticTools || hasStaticControlTools || hasDynamic) {
@@ -3506,6 +3532,7 @@ export function generator<
               prepareStep: prepareStepFn,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               systemPrefixCount,
               progress,
             })
@@ -3521,6 +3548,7 @@ export function generator<
               maxSteps,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               prepareStep: prepareStepFn
             });
             })();
@@ -3538,6 +3566,7 @@ export function generator<
         usage: generation.usage,
         providerMetadata: generation.providerMetadata,
         identity: nonStreamingIdentity,
+        account: generation.account,
         // The owned loop's total is the trace row's: its steps already
         // reached the request's spend ledger. The legacy single call counts here.
         ...(model.generateStep !== undefined ? { countsIn: "trace" as const } : {})
@@ -3712,14 +3741,6 @@ export function generator<
 
   return definition;
 }
-
-/**
- * The `tools` slot as authored, before mixins turn it into a resolver.
- * Read by a rebuild that must keep the author's slot, never by the build walk.
- *
- * @internal
- */
-export const AUTHORED_TOOLS: unique symbol = Symbol("generator.authoredTools");
 
 /**
  * Every tool block knowable when the generator is built, for the flow's walk:

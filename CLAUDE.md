@@ -103,7 +103,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 3. `docs/contributing/architecture-reference.md` — Locked contracts quick reference
 4. `AGENTS.md` — Process protocol and code style rules
 
-**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for kitchen-sink in a browser only for UI-layer changes.
+**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for testbed in a browser only for UI-layer changes.
 
 **Read when relevant:**
 
@@ -154,7 +154,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@thought-fabric/core`              | Cognitive architecture primitives (attention, identity)                 |
 | `apps/devtool`                      | DevTool source app (builds into `@flow-state-dev/devtool`)              |
 | `apps/docs`                         | Documentation site (Docusaurus)                                         |
-| `apps/kitchen-sink`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
+| `apps/testbed`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
 | `apps/pattern-benchmark`            | Cross-pattern benchmark suite over a fixed task suite + model           |
 
 
@@ -271,7 +271,7 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 - Lifecycle hooks: past tense (`onStarted`, `onCompleted`, `onErrored`, `onFinished`)
 - Package boundary: `react` wraps `client` — no transport logic in react
 - Package boundary: `engine` never depends on `client` or `react`
-- Kitchen Sink is glue, not a feature home: `apps/kitchen-sink/CLAUDE.md` → "What belongs here, and what belongs in the framework".
+- Testbed is glue, not a feature home: `apps/testbed/CLAUDE.md` → "What belongs here, and what belongs in the framework".
 - Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or mixin) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
 - Collection key resolution: `collection.create("key")` auto-prepends the pattern prefix. `ref.name` returns the full storage key (e.g., `"artifacts/my-doc"`). Strip the prefix for bare keys.
 - Resource mutations emit `resource_change` SSE events via `onResourceChanged` in `createScopeResourceRegistry`. These are transient items — `useSession` checks for them before the transient filter.
@@ -344,7 +344,7 @@ Best practices have two altitudes. Full text lives in `docs/contributing/best-pr
 **Universal — the operational core, always apply, every task:**
 
 - **BP-003** Verification evidence is mandatory — every deliverable has an evidence path + pass criteria, and so does every claim the change rests on (scope counts, equivalence, runtime behaviour): execute or parse it, don't read it. **A report is a claim too** — "I fixed it", a status line, a summary of someone else's work — so re-derive it from the artifact, not from the list you worked off. The command is subject to tenet 7 in three shapes — aimed at a *neighbour* of the claim (its setup included), **never ran the check**, or **stated scope wider than the real one** (BP-003 has each). If you cannot say what would make this check fail, you have not verified anything: produce the red state where one exists, and where none does (parity work) show the check reaches the code it covers.
-- **BP-007** Concise API/file docs — file header + 100% of exported APIs documented; non-obvious helpers too.
+- **BP-007** Concise API/file docs — a short file header + a doc comment on every published export; internal exports and helpers only when the why is non-obvious, never restating the code.
 - **BP-022** Release notes via Changesets — **not required by default.** Add a `.changeset/*.md` only when a downstream consumer of a published package needs to know; private packages (labs, examples, apps, plugin, goals) never get one. Skipping needs no empty fragment, just a line in the PR. Pre-1.0: `patch`/`minor` only.
 - **BP-031** Never make auth/routing decisions from caller-controllable input — derive them from a trusted source (server-set identity, verified token, the framework's transport `source`), not `body`/`metadata`/query/headers.
 - **BP-034** Finish move/rename refactors — update provenance (headers, diagrams, doc anchors) and subpath re-exports, not just imports; a moved published export's old path goes, with no alias. A changed stored or config shape gets no dual-read: before 1.0 an old record is abandoned or refused by name, never migrated or tolerated; after 1.0 it gets a migration path. A dead config key is refused by name.

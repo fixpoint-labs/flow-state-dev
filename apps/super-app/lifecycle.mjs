@@ -13,7 +13,7 @@
  * A server step that records what it loaded (`serverInputs`, see
  * `record-server-inputs.mjs`) can be asked whether that code changed since it
  * started (`changed`). Only those apps can be restarted: an app without the
- * record has nothing to tell you it needs one, and Kitchen Sink's `next dev`
+ * record has nothing to tell you it needs one, and Testbed's `next dev`
  * reloads itself.
  *
  * Processes are started through the injected `spawn`, so the sequence can be

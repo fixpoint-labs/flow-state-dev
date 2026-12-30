@@ -31,7 +31,7 @@ export const TYPE_SCALE_SOURCE = {
   // A lab or app outside these paths that imports type.css adds its source here, or the rule never reads it.
   files: [
     "labs/*/src/**/*.{ts,tsx}",
-    "packages/teammates/src/**/*.{ts,tsx}",
+    "packages/workstation/src/**/*.{ts,tsx}",
     "packages/shift-manager/src/**/*.{ts,tsx}",
     "packages/ui/registry/components/**/*.{ts,tsx}",
   ],

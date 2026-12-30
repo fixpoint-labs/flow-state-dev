@@ -69,11 +69,11 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
     const app = createFlowState({
       flows: [flow("echo")],
       stores: { default: { primary: inMemoryStores() } },
-      resolvePrincipal: () => ({ userId: "devuser", orgId: "kitchen-sink" })
+      resolvePrincipal: () => ({ userId: "devuser", orgId: "testbed" })
     });
     await expect(app.resolveInProcessPrincipal(question("echo"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "devuser",
-      orgId: "kitchen-sink",
+      orgId: "testbed",
       from: "resolver"
     });
   });
@@ -82,7 +82,7 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
     const app = createFlowState({
       flows: [flow("own", { resolvePrincipal: () => ({ userId: "flow-user", orgId: "flow-org" }) })],
       stores: { default: { primary: inMemoryStores() } },
-      resolvePrincipal: () => ({ userId: "devuser", orgId: "kitchen-sink" })
+      resolvePrincipal: () => ({ userId: "devuser", orgId: "testbed" })
     });
     await expect(app.resolveInProcessPrincipal(question("own"))).resolves.toEqual({ resolvedBy: expect.any(String),
       userId: "flow-user",
@@ -133,7 +133,7 @@ describe("resolveInProcessPrincipal · the host's own answer", () => {
       flows: [flow("admin", {
                 resolvePrincipal: createBearerSecretPrincipalResolver({
                   secret: "s3cret",
-                  principal: { userId: "admin", orgId: "kitchen-sink" }
+                  principal: { userId: "admin", orgId: "testbed" }
                 })
               })],
       stores: { default: { primary: inMemoryStores() } }

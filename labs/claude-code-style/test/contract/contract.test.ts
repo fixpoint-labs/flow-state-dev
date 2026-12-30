@@ -3,7 +3,7 @@
  * The lab's contract: what the screen reads, through `src/app/`'s hooks
  * and calls, over the lab's own host (`host.mts`, in process, with only the
  * model scripted). A package change that alters what the hooks hand the
- * screen fails here. The Teammates lab runs the same scenarios on its own
+ * screen fails here. The Workstation lab runs the same scenarios on its own
  * adapter.
  *
  * A gap the lab will close is listed in `GAPS` with its issue: that

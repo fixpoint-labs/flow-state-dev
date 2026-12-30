@@ -98,8 +98,10 @@ export interface LabBoard {
 export interface SignalsLab {
   /** The lab's name, for notes and the scratch folder. */
   name: string;
-  /** The lab's installed copy of the registry's `task-signals`: every control is planted here. */
+  /** The lab's copy of the registry's `task-signals`: every control is planted here, but `task-clock` where `clock` names another place. */
   itemFile: string;
+  /** Where `task-clock` is planted when the lab's row draws a clock of its own rather than the item's. */
+  clock?: Plant;
   /** Build the lab's pages from its source as it stands. */
   build(): void;
   /**
@@ -129,10 +131,10 @@ const LEG_OF: Record<string, { leg: Leg; tag: string }> = {
 const RUN_CLOCK = "return run?.startedAt == null ? null : { kind: \"working\", text: `working · ${durationText(now - run.startedAt)}` };";
 const QUIET_RULE = "if (lapsed && options.stale !== true)";
 
-function controls(itemFile: string): Record<string, Plant[]> {
+function controls({ itemFile, clock }: Pick<SignalsLab, "itemFile" | "clock">): Record<string, Plant[]> {
   return {
     "task-clock": [
-      {
+      clock ?? {
         file: itemFile,
         from: RUN_CLOCK,
         to: "const first = (view.times as { startedAt?: number | null }).startedAt; return first == null ? null : { kind: \"working\", text: `working · ${durationText(now - first)}` };",
@@ -196,7 +198,7 @@ async function until<T>(check: () => Promise<T | undefined>, forMs: number, ever
 
 /** Add the legs, controls and setup to `declared`, the lab's goal, and run it on `lab`. */
 export async function runTaskSignals(declared: ReturnType<typeof goal>, lab: SignalsLab): Promise<never> {
-  const plants = controls(lab.itemFile);
+  const plants = controls(lab);
   const say = (s: string) => console.error(`[${lab.name} task-signals ${new Date().toISOString().slice(11, 19)}] ${s}`);
   for (const [name, { leg, tag }] of Object.entries(LEG_OF)) declared = declared.control(name, { legs: [leg], mustFail: [`${leg}:${tag}`] });
 

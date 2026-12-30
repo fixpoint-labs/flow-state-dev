@@ -5,7 +5,7 @@
  * usual check then reads on its own record.
  *
  * Why it matters: an app has words for its sessions that a model can use
- * without knowing ids (Teammates' `main:<worker>`, a worker's one
+ * without knowing ids (Workstation's `main:<worker>`, a worker's one
  * conversation with the user), so work the user should be part of can land
  * where they read it. The resolver only names an id: a name it doesn't know
  * is still refused, and nothing is sent.

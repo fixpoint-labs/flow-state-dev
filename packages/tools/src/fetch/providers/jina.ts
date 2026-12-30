@@ -15,6 +15,7 @@ export const jinaFetchAdapter: FetchProviderAdapter = {
     try {
       response = await globalThis.fetch(`https://r.jina.ai/${url}`, {
         headers,
+        signal: options.signal,
       });
     } catch (cause) {
       throw transportFetchError("jina", url, cause);
