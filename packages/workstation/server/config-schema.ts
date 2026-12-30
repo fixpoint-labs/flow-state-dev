@@ -82,6 +82,7 @@ export const configSchema = z
     codingLandOn: trustedOnly(workDestinationSchema.shape.landOn).optional().describe("Where a worktree task's commits go when it doesn't say: `pull-request`, opened when it finishes, or `local-branch`, which stays on this machine. Default `pull-request`."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
+    devtool: z.boolean().optional().describe("Whether the DevTool has a tab: every session, request, trace and resource of this server, and the actions it takes. Its Resources and Suspensions views, which read past what a page may see, open only where nobody but this machine reaches the server. Default off; a change applies on the next restart."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Workstation by writing plugins you apply. Default on; a change applies on the next restart."),
   })
   .strict();
