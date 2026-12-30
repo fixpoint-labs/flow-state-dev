@@ -256,6 +256,90 @@
   border-radius: var(--radius-lg);
   background: var(--card);
 }
+/* What is simply finished: a line each, on one sheet. */
+.of-section > ul[data-rows] {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.of-section > ul[data-rows] > li {
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+}
+.of-section > ul[data-rows] > li + li {
+  border-top: 1px solid var(--line);
+}
+.of-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+.of-row:hover,
+.of-row[aria-expanded="true"] {
+  color: var(--ink);
+}
+.of-row > strong {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.of-row[aria-expanded="true"] > strong {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.of-row > em {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--hlbg);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-style: normal;
+}
+.of-row > span {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: 12.5px;
+}
+.of-row > .of-glyph {
+  color: var(--ink3);
+  transition: transform var(--quick);
+}
+.of-row[aria-expanded="true"] > .of-glyph {
+  transform: rotate(180deg);
+}
+.of-short {
+  overflow: hidden;
+  margin: 0;
+  padding-right: 22px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.of-opened {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s2) 0;
+}
+.of-why {
+  font-size: 13px;
+}
 .of-card[data-tone="read"] {
   background: none;
 }
@@ -1119,6 +1203,10 @@
   flex-wrap: wrap;
   margin-left: auto;
 }
+.of-opened .of-right {
+  flex-basis: 100%;
+  margin-left: calc(-1 * var(--s3));
+}
 /* On a row of their own, their words line up with the text above. */
 @container (max-width: 560px) {
   .of-right {
@@ -1144,8 +1232,15 @@
   grid-template-columns: 1fr auto;
   gap: var(--s2);
 }
-.of-question form:has(button + button) {
-  grid-template-columns: 1fr auto auto;
+.of-question form {
+  display: flex;
+  flex-wrap: wrap;
+}
+.of-question form > .wsp-field {
+  flex: 1 1 100%;
+}
+.of-last {
+  margin-left: auto;
 }
 .of-talk .wsp-note {
   grid-column: 1 / -1;
@@ -1234,10 +1329,6 @@
 .of-asked > .wsp-btn,
 .of-long + .wsp-btn {
   margin-left: calc(-1 * var(--s3));
-}
-.of-who > .wsp-btn,
-.of-who > .of-people {
-  margin-left: auto;
 }
 .of-asked {
   display: flex;

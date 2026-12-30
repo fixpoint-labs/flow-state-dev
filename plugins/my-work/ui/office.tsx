@@ -221,12 +221,12 @@ function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, req
   useEffect(() => {
     if (sent !== undefined || (open !== LEAD && open !== undefined)) setAnswered(undefined);
   }, [sent, open, setAnswered]);
-  // Read on the desk is read in the list too.
-  const { jobs, isRead, read } = work;
+  // Read on the desk is no news in the list.
+  const { jobs, markOf, look } = work;
   useEffect(() => {
-    const job = answered === undefined ? undefined : jobs?.find((one) => one.key === answered && one.state === "ready" && !isRead(one));
-    if (job !== undefined) read([job]);
-  }, [answered, jobs, isRead, read]);
+    const job = answered === undefined ? undefined : jobs?.find((one) => one.key === answered && one.state === "ready" && !markOf(one).looked);
+    if (job !== undefined) look(job);
+  }, [answered, jobs, markOf, look]);
   const flying = useMemo(() => (sent?.flight === undefined ? air : [sent.flight, ...air]), [sent?.flight, air]);
   const onLand = useCallback((key: string) => (key.startsWith("ask/") ? landRequest() : land(key)), [landRequest, land]);
   // Not while it has a question for you, or went on working.
@@ -250,7 +250,7 @@ function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, req
               opener.current = from;
               setOpen(id);
             }}
-          /> : <WorkLine work={work} desks={desks} />}
+          /> : <WorkLine work={work} desks={desks} now={now} />}
           {onFloor || isNew ? (
             <button ref={sampleButton} type="button" className="wsp-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
               Watch a sample
@@ -382,14 +382,15 @@ function SampleWork({ onEnd, onView, moved }: SampleProps) {
   const top = useSampleStart(moved);
   const { facts, jobs, over, answer } = useSampleWork();
   const { desks, now } = useDesks(facts, true);
-  const [done, setDone] = useState<readonly string[]>([]);
-  const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, read: (those: readonly Job[]) => setDone((was) => [...was, ...those.map((job) => job.key)]), isRead: (job) => done.includes(job.key) };
+  const [marks, setMarks] = useState<Readonly<Record<string, { done?: boolean; kept?: boolean; looked?: boolean }>>>({});
+  const mark = (those: readonly Job[], what: { done?: boolean; kept?: boolean; looked?: boolean }) => setMarks((was) => ({ ...was, ...Object.fromEntries(those.map(({ key }) => [key, { ...was[key], ...what }])) }));
+  const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
   return (
     <div className="of-office" data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "Your answer got it finished. On your own work you can ask for changes too." : "An invented team and invented work. Answer the question to see it carry on. Nothing is sent."}</SampleNote>
         <header className="of-top">
-          <WorkLine work={work} desks={desks} />
+          <WorkLine work={work} desks={desks} now={now} />
           <Views onFloor={false} onView={onView} />
         </header>
         <WorkList work={work} facts={facts} desks={desks} now={now} play={answer} />

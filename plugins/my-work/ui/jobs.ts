@@ -102,6 +102,8 @@ export interface Job {
   readonly why?: string;
   /** When the last of it came in. */
   readonly endedAt: number;
+  /** You wrote in the same conversation since, so you have been past it. */
+  readonly passed: boolean;
 }
 export interface Conversation {
   readonly session: string;
@@ -281,6 +283,8 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start
     const latest = Math.max(ended, since, answer?.ts ?? 0);
     const state = open ? "open" : why !== undefined ? "lost" : (told ? now - latest < SETTLE : now - heldUp(latest) < LOST_AFTER) ? "open" : told || (ended >= since && pieces.length > 0) ? "ready" : "lost";
     const then = more.has(key) ? moreOf(last!.text) : undefined;
+    // What came to nothing is news too.
+    const endedAt = Math.max(ended, answer?.ts ?? 0, state === "lost" ? since : 0) || at;
     return {
       key,
       session,
@@ -297,9 +301,26 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, from: start
       ...(more.has(key) ? { then: { text: then?.text ?? last!.text, rescue: then?.rescue ?? false } } : {}),
       ...(why === undefined ? {} : { why }),
       askedAt: since,
-      // What came to nothing is news too.
-      endedAt: Math.max(ended, answer?.ts ?? 0, state === "lost" ? since : 0) || at,
+      endedAt,
+      passed: asked.some((one) => one.at > endedAt),
     };
   });
   return all.filter((job) => job.state === "open" || now - job.endedAt < WEEK);
+}
+
+/** The failed pieces nothing was done about: you didn't ask for it, and no later piece of the same work got through. */
+export const unresolved = ({ pieces }: Job, rescued: ReadonlyMap<string, number>): readonly Task[] =>
+  pieces.filter((task) => task.status === "failed" && (rescued.get(task.id) ?? 0) < endOf(task) && !pieces.some((one) => one.status === "done" && (one.createdAt ?? 0) >= endOf(task)));
+
+/**
+ * Why finished work still wants something from you, or `undefined` when it is simply finished. Everything Workstation
+ * knows for sure comes first. Only what an answer asks of you is read from its words, by `asks`.
+ */
+export type Reason = "kept" | "lost" | "failed" | "asks";
+export function reasonOf(job: Job, { kept, done, rescued, asks }: { kept: boolean; done: boolean; rescued: ReadonlyMap<string, number>; asks: (answer: string) => boolean }): Reason | undefined {
+  if (kept) return "kept";
+  if (done) return undefined;
+  if (job.state === "lost") return "lost";
+  if (unresolved(job, rescued).length > 0) return "failed";
+  return job.answer !== undefined && asks(job.answer) ? "asks" : undefined;
 }

@@ -22,6 +22,8 @@ export function gist(text: string, most = 200): string {
   const end = cut.lastIndexOf(" ");
   return `${(end > most * 0.6 ? cut.slice(0, end) : cut).replace(/[\s,;:.]+$/, "")}…`;
 }
+/** Its last words are a question. */
+export const endsAsking = (text: string) => /\?["”’')\]]*$/.test(plain(text));
 /** A heading made of words that may be a whole page. */
 export const titleOf = (text: string) => gist(text, 110);
 

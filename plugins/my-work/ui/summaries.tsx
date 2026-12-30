@@ -1,6 +1,7 @@
-/** One line about each long text on show, written by the small helper model and kept, so each is written once. */
+/** One line about each text, and whether it asks something of you, written by the small helper model and kept, so each is written once. */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { endsAsking } from "./gist";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
@@ -20,19 +21,24 @@ export function keyFor(text: string): string {
 }
 const shown = (text: string) => (text.length <= START + END ? text : `${text.slice(0, START)}\n[the middle is left out]\n${text.slice(-END)}`);
 
+interface Note {
+  readonly key: string;
+  readonly line: string;
+  readonly asks: boolean;
+}
 interface Summaries {
-  readonly lines: ReadonlyMap<string, string>;
+  readonly lines: ReadonlyMap<string, Note>;
   readonly want: (key: string, text: string) => void;
 }
 const Shared = createContext<Summaries | undefined>(undefined);
 
 /** Writes the lines that are missing for what is drawn inside it, a few at a time. */
 export function WithSummaries({ children }: { children: ReactNode }) {
-  const { value } = useLive<{ lines: { key: string; line: string }[] }>(FLOW, "summaries");
+  const { value } = useLive<{ lines: Note[] }>(FLOW, "summaries");
   const run = useRun(FLOW);
-  const [fresh, setFresh] = useState<readonly { key: string; line: string }[]>([]);
+  const [fresh, setFresh] = useState<readonly Note[]>([]);
   const [problem, setProblem] = useState<string>();
-  const lines = useMemo(() => new Map([...(value?.lines ?? []), ...fresh].map(({ key, line }) => [key, line])), [value, fresh]);
+  const lines = useMemo(() => new Map([...(value?.lines ?? []), ...fresh].map((note) => [note.key, note])), [value, fresh]);
   const wanted = useRef(new Map<string, string>());
   const asked = useRef(new Set<string>());
   const [asks, setAsks] = useState(0);
@@ -50,7 +56,7 @@ export function WithSummaries({ children }: { children: ReactNode }) {
     // Each is asked for once: one the model leaves out keeps its first words.
     for (const [key] of next) asked.current.add(key);
     setBusy(true);
-    run<{ lines: { key: string; line: string }[] }>("summarize", { items: next.map(([key, text]) => ({ key, text: shown(text) })) })
+    run<{ lines: Note[] }>("summarize", { items: next.map(([key, text]) => ({ key, text: shown(text) })) })
       .then(
         (done) => setFresh((was) => [...was, ...done.lines]),
         (error) => {
@@ -66,7 +72,7 @@ export function WithSummaries({ children }: { children: ReactNode }) {
       {children}
       {problem === undefined ? null : (
         <p className="of-quiet">
-          Long items show their first words, because the helper model couldn’t write summaries: {problem}{" "}
+          The helper model couldn’t read these: {problem} Until it can, long items show their first words, and an answer stays in sight only when it ends with a question.{" "}
           <button type="button" className="of-link" onClick={() => setProblem(undefined)}>
             Try again
           </button>
@@ -84,5 +90,16 @@ export function useSummary(text: string | undefined): string | undefined {
   useEffect(() => {
     if (key !== undefined) want?.(key, text!);
   }, [want, key, text]);
-  return key === undefined ? undefined : shared?.lines.get(key);
+  return key === undefined ? undefined : shared?.lines.get(key)?.line;
+}
+
+/** Whether an answer still asks something of you: as the helper model read it, else when it ends with a question. Has the model read all of `answers`. */
+export function useAsks(answers: readonly string[]): (answer: string) => boolean {
+  const shared = useContext(Shared);
+  const want = shared?.want;
+  useEffect(() => {
+    if (want !== undefined) for (const answer of answers) want(keyFor(answer), answer);
+  }, [want, answers]);
+  const lines = shared?.lines;
+  return useCallback((answer: string) => lines?.get(keyFor(answer))?.asks ?? endsAsking(answer), [lines]);
 }

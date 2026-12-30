@@ -291,7 +291,7 @@ describe("my-work screens", () => {
     slow.open();
     const field = screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/);
     await waitFor(() => expect(field.value).toBe(""), later);
-    expect(await screen.findByRole("heading", { name: /^1 ready for you/ }, later)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^1 new answer/ }, later)).toBeTruthy();
     expect(sends).toBe(1);
     const toldOf = (call: ModelCall) => call.prompt.includes("Launch week");
     expect(calls.filter(toldOf)).toHaveLength(1);
@@ -340,16 +340,18 @@ describe("my-work screens", () => {
     await desk(/^Researcher\. Free/);
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
     fireEvent.click(await screen.findByRole("button", { name: "Watch a sample" }));
-    expect(screen.getByRole("heading", { name: "1 needs you, 1 ready for you, 1 under way" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "1 needs you, 1 worth a look, 1 under way" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Green or blue for the banner?"), { target: { value: "Purple stripes" } });
     fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     // What you answered is what the work goes on with.
-    expect(await screen.findByText(/the way you said: “Purple stripes”/, {}, later)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "2 ready for you" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /^Get launch week ready.*New/ }, later));
+    expect(screen.getByText(/the way you said: “Purple stripes”/)).toBeTruthy();
+    // Simply finished, so there is nothing to press. The other one asks something, so it stays.
+    expect(screen.getByRole("heading", { name: "1 worth a look" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
     // Marked done here, and forgotten with the sample.
-    fireEvent.click(screen.getByRole("button", { name: "Mark all done" }));
-    expect(screen.getByRole("region", { name: "Earlier" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Done with Which phone plan/ }));
+    expect(screen.queryByRole("region", { name: "Worth a look" })).toBeNull();
     expect(posted.join()).not.toContain("Purple stripes");
     expect(localStorage.getItem("my-work.read")).toBeNull();
     // The drawing plays on its own tab.
@@ -401,6 +403,13 @@ describe("my-work screens", () => {
   describe("the list of work", () => {
     beforeEach(() => void (startsOn = undefined));
     const section = (name: string) => screen.findByRole("region", { name }, { timeout: 15_000 });
+    /** Finished work that wants nothing, opened. */
+    const completed = async (title: string) => {
+      const row = await within(await section("Recently completed")).findByRole("button", { name: new RegExp(`^${title}`) }, { timeout: 20_000 });
+      if (row.getAttribute("aria-expanded") === "false") fireEvent.click(row);
+      return row.closest("li")!;
+    };
+    const buttons = (card: HTMLElement) => within(card).getAllByRole("button").filter((one) => one.closest(".of-people")).map((one) => one.textContent);
 
     it("follows a request from its pieces to its answer, until you are done with it", async () => {
       const facts = gate();
@@ -420,31 +429,34 @@ describe("my-work screens", () => {
       await within(going).findByText(/1 of 2 done/, {}, later);
       expect(within(going).getByText(/^At work for/)).toBeTruthy();
       // Not ready while a piece is out, though the first reply is in.
-      expect(screen.queryByRole("region", { name: "Ready for you" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recently completed" })).toBeNull();
 
       facts.open();
-      const ready = await section("Ready for you");
-      expect(within(ready).getByRole("heading", { name: "Launch week" })).toBeTruthy();
+      // It is finished and asks nothing, so it needs no press to be out of the way. It is news until you open it.
+      expect(await screen.findByRole("heading", { name: "1 new answer" }, { timeout: 15_000 })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Worth a look" })).toBeNull();
+      const ready = await completed("Launch week");
+      expect(screen.getByRole("heading", { name: "All clear" })).toBeTruthy();
       expect(within(ready).getByText(words("Launch week is ready."))).toBeTruthy();
       expect(screen.queryByRole("region", { name: "Under way" })).toBeNull();
-      // Being done with it is the main thing to press, and asking for a change comes next.
-      const presses = within(ready).getAllByRole("button").filter((one) => one.dataset.look !== "quiet" && one.closest(".of-people"));
-      expect(presses.map((one) => [one.textContent, one.dataset.look])).toEqual([["Done", "primary"], ["Ask for a change", undefined]]);
       // The pieces are one line until you open it. The two were handed out at the same moment, so either may come first.
       expect(within(ready).queryByText("Size up rivals")).toBeNull();
       fireEvent.click(within(ready).getByRole("button", { name: /^Made from 2 pieces · (Researcher, Writer|Writer, Researcher)$/ }));
       fireEvent.click(within(ready).getByRole("button", { name: "Read the result of Size up rivals" }));
       expect(await within(ready).findByText(words("Rivals charge $20."), {}, later)).toBeTruthy();
 
-      fireEvent.click(within(ready).getByRole("button", { name: "Done with Launch week" }));
-      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
-      // It stays done after the page is opened again, and can still be found.
+      // One press takes it back into sight, and it stays there after the page is opened again.
+      fireEvent.click(within(ready).getByRole("button", { name: "Keep Launch week in sight" }));
+      await section("Worth a look");
       page.unmount();
       show();
-      const read = await section("Earlier");
-      expect(screen.queryByRole("region", { name: "Ready for you" })).toBeNull();
-      fireEvent.click(within(read).getByRole("button", { name: "Show" }));
-      expect(within(read).getByText(words("Launch week is ready."))).toBeTruthy();
+      const kept = await section("Worth a look");
+      expect(within(kept).getByText("You kept this here.")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Recently completed" })).toBeNull();
+      expect(buttons(kept)).toEqual(["Done", "Ask for a change", "Copy"]);
+      fireEvent.click(within(kept).getByRole("button", { name: "Done with Launch week" }));
+      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
+      expect(within(await completed("Launch week")).getByText(words("Launch week is ready."))).toBeTruthy();
     }, 60_000);
 
     it("keeps the open view in the address", async () => {
@@ -476,7 +488,7 @@ describe("my-work screens", () => {
       // Several may be open, so it says which request it is about.
       expect(screen.getByText("For your request “Find a venue”")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-      expect(within(await section("Ready for you")).getByText("Lisbon has three.")).toBeTruthy();
+      expect(within(await completed("Find a venue")).getByText("Lisbon has three.")).toBeTruthy();
       expect(heard.some((all) => all.includes("Lisbon, for 40"))).toBe(true);
     }, 60_000);
 
@@ -493,7 +505,7 @@ describe("my-work screens", () => {
       await screen.findByLabelText("Which city for the venue?", {}, { timeout: 15_000 });
       fireEvent.click(screen.getByRole("button", { name: "Skip" }));
       expect(await screen.findByText(`Skipped. ${CHIEF} goes on without your answer.`, {}, later)).toBeTruthy();
-      expect(within(await section("Ready for you")).getByText("I looked everywhere.")).toBeTruthy();
+      expect(within(await completed("Find a venue")).getByText("I looked everywhere.")).toBeTruthy();
       // The teammate withdraws the next one, once told in words.
       await request("Find a hotel");
       await screen.findByLabelText("Which city for the hotel?", {}, { timeout: 15_000 });
@@ -557,16 +569,17 @@ describe("my-work screens", () => {
       const needs = await section("Needs you");
       expect(within(needs).getByText("Launch on Friday?")).toBeTruthy();
       fireEvent.click(within(needs).getByRole("button", { name: "Yes, go ahead" }));
-      const ready = await section("Ready for you");
+      const ready = await completed("Launch week");
       expect(within(ready).getByText("Friday it is.")).toBeTruthy();
 
       fireEvent.click(within(ready).getByRole("button", { name: "Ask for a change" }));
       fireEvent.change(within(ready).getByLabelText(`What should ${CHIEF} change?`), { target: { value: "make it Monday" } });
       fireEvent.click(within(ready).getByRole("button", { name: "Send" }));
       expect(await screen.findByText("Monday it is.", {}, { timeout: 20_000 })).toBeTruthy();
+      await completed("Launch week");
       // It is still the same card, with the new answer in place of the old one, and what was sent says which work it is about.
       expect(screen.queryByText("Friday it is.")).toBeNull();
-      expect(within(await section("Ready for you")).getAllByRole("heading", { level: 4 }).map((one) => one.textContent)).toEqual(["Launch week"]);
+      expect(within(await section("Recently completed")).getAllByRole("heading", { level: 4 })).toHaveLength(1);
       expect(screen.getByText("You then said: “make it Monday”")).toBeTruthy();
       expect(told[0]).toContain("about your answer to my request “Launch week”. Change that answer, not the request: make it Monday");
       // Only your own words go out as yours.
@@ -591,8 +604,8 @@ describe("my-work screens", () => {
       await request("Late cake");
       await waitFor(() => expect(told).toBe(1), later);
       slow.open();
-      const poster = (await screen.findByText("The poster is ready.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
-      expect(within(poster).getByRole("heading", { name: "Make a poster" })).toBeTruthy();
+      const poster = await completed("Make a poster");
+      expect(within(poster).getByText("The poster is ready.")).toBeTruthy();
       fireEvent.click(within(poster).getByRole("button", { name: "Made from 1 piece · Researcher" }));
       expect(within(poster).getByText("Collect the offers")).toBeTruthy();
     }, 60_000);
@@ -608,15 +621,16 @@ describe("my-work screens", () => {
       const page = show();
       await request("Count");
       fireEvent.click(await screen.findByRole("button", { name: `Ask ${CHIEF} to sort it out` }, { timeout: 30_000 }));
-      const card = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
-      expect(within(card).getByRole("heading", { name: "Count" })).toBeTruthy();
+      await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 });
+      const card = await completed("Count");
       // The one line about its pieces says so before you open it.
       expect(within(card).getByRole("button", { name: "Made from 1 piece · Writer · 1 failed" })).toBeTruthy();
       // In another browser, which has nothing of its own, it can't be asked twice either.
       page.unmount();
       localStorage.clear();
       show();
-      const again = (await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 })).closest<HTMLElement>(".of-card")!;
+      await screen.findByText("The sheet needs a new password.", {}, { timeout: 20_000 });
+      const again = await completed("Count");
       expect(within(again).getByText("You asked for what failed to be sorted out.")).toBeTruthy();
       expect(within(again).queryByRole("button", { name: /sort it out/ })).toBeNull();
     }, 90_000);
@@ -635,7 +649,7 @@ describe("my-work screens", () => {
       expect(await screen.findByText(/couldn’t answer: .*No key/, {}, { timeout: 20_000 })).toBeTruthy();
     }, 60_000);
 
-    it("still has what came back after the page was closed, also an answer with no pieces, until you mark it done", async () => {
+    it("still has what came back after the page was closed, also an answer with no pieces", async () => {
       const { show } = await open(teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? hand([[WRITER, "Draft the post", "Write the post"]]) : say("There you go."))));
       const page = show();
       await request("Launch week");
@@ -643,9 +657,9 @@ describe("my-work screens", () => {
       await request("Say hello");
       page.unmount();
       show();
-      expect(await screen.findByRole("heading", { name: /^2 ready for you/ }, { timeout: 20_000 })).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Mark all done" }));
-      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: /new answer/ }, { timeout: 20_000 })).toBeTruthy();
+      expect(within(await completed("Launch week")).getByText("There you go.")).toBeTruthy();
+      expect(within(await completed("Say hello")).getByText("There you go.")).toBeTruthy();
     }, 60_000);
 
     it("says that a No cancelled the task, and never that the work goes on", async () => {
@@ -662,12 +676,12 @@ describe("my-work screens", () => {
 
     /** An answer longer than a glance, with most of what Markdown has. */
     const REPORT = `## Findings\n\nThe **settings page** is slow.\n\n1. Load\n   - \`a.ts\` reads twice\n   - see https://example.com/a.\n\n2. Save\n\n> Ship it\n\n\`\`\`diff\n@@ -1 +1 @@\n-old line\n+new line\n\`\`\`\n\n${"More detail. ".repeat(20)}`;
-    /** Answers with `reply`, and writes summaries with `line`. */
+    /** Answers with `reply`, and writes summaries with `line`, each about something that asks for more. */
     const helped = (reply: string, line: () => string): ModelResolver => {
       const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools }) => {
         const all = JSON.stringify(messages);
         if ((tools ?? []).length > 0) return say(reply);
-        return say(all.includes("work inbox") ? JSON.stringify({ items: [{ number: 1, summary: line() }] }) : '{"items":[]}');
+        return say(all.includes("work inbox") ? JSON.stringify({ items: [{ number: 1, summary: line(), asks: true }] }) : '{"items":[]}');
       };
       const model: GeneratorModel = { modelId: "scripted/helped", generate: step, generateStep: step };
       return Object.assign(() => model, { resolveId: (id: string) => id });
@@ -680,7 +694,12 @@ describe("my-work screens", () => {
       await request("Look at the settings page");
       expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
       expect(screen.queryByText("Findings")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Open the answer to Look at the settings page" }));
+      // The model read that it asks something, though it doesn't end with a question. Its buttons are in one place, folded or open.
+      const folded = await section("Worth a look");
+      expect(within(folded).getByText("In sight because the answer asks something of you.")).toBeTruthy();
+      expect(buttons(folded)).toEqual(["Done", "Show all", "Ask for a change", "Copy"]);
+      fireEvent.click(within(folded).getByRole("button", { name: "Show all of the answer to Look at the settings page" }));
+      expect(buttons(folded)).toEqual(["Done", "Show less", "Ask for a change", "Copy"]);
       const card = screen.getByText("Findings").closest<HTMLElement>(".of-card")!;
       expect(card.textContent).not.toMatch(/\*\*|```|## /);
       expect(card.querySelectorAll("ol > li > ul > li")).toHaveLength(2);
@@ -700,7 +719,7 @@ describe("my-work screens", () => {
       const { show } = await open(helped(REPORT, () => { tries += 1; throw new Error("No key"); }));
       show();
       await request("Look at the settings page");
-      expect(await screen.findByText(/the helper model couldn’t write summaries/, {}, { timeout: 30_000 })).toBeTruthy();
+      expect(await screen.findByText(/The helper model couldn’t read these/, {}, { timeout: 30_000 })).toBeTruthy();
       expect(screen.getByText(/^Findings The settings page is slow\./)).toBeTruthy();
       const before = tries;
       await new Promise((soon) => setTimeout(soon, 3_000));

@@ -98,13 +98,15 @@ export function useSample(): { facts: Facts; asked: boolean; over: boolean; agai
 
 const MINUTE = 60_000;
 /** The list's own sample: a job that waits for your answer, and one that is through. Your answer gets the first one through too. */
-const JOB = { session: "sample", lead: "sample.juno", yours: true, twin: false, early: false, asks: [] } as const;
+const JOB = { session: "sample", lead: "sample.juno", yours: true, twin: false, early: false, passed: false, asks: [] } as const;
 const LIST_QUESTION: Ask = { ...QUESTION, id: "sample-banner" };
 const COMPARED = `**Take the middle plan.** It covers all six of you, and it costs less than what you pay now.
 
 - **Small**: cheapest, but only three lines
 - **Middle**: ten lines, shared data
-- **Large**: twice the price for data you don’t use`;
+- **Large**: twice the price for data you don’t use
+
+Shall I sign up for the middle one?`;
 /** How far the open job is after your answer: the banner is drawn, then everything is put together. */
 const AFTER_ANSWER = [2_500, 5_000];
 

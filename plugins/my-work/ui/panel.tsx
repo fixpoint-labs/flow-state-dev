@@ -213,8 +213,8 @@ export function useSend() {
   return { busy, problem, sent, run };
 }
 
-/** `play`: takes the answer in the sample, and nothing is sent. `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
-export function Question({ ask, about, name, sample, play, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; play?: (answer: string) => void; request?: string; blocks?: number } & Partial<WorkstationLinks>) {
+/** `play`: takes the answer in the sample, and nothing is sent. `aside`: one more button, last in the row. `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
+export function Question({ ask, about, name, sample, play, request, blocks = 0, aside, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; play?: (answer: string) => void; request?: string; blocks?: number; aside?: ReactNode } & Partial<WorkstationLinks>) {
   const client = useClient();
   const { busy, problem, sent, run } = useSend();
   const [how, setHow] = useState<"no" | "skipped">();
@@ -248,6 +248,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
           ) : about === undefined && openTeammate !== undefined && ask.detail?.workerId != null ? (
             <Button onClick={() => openTeammate(ask.detail!.workerId!)}>Open conversation</Button>
           ) : null}
+          {aside}
         </span>
       ) : ask.ask.kind === "approval" ? (
         <span className="of-people">
@@ -258,6 +259,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
             {cancels ? "No, cancel the task" : "No"}
           </Button>
           {cancels || about === undefined ? null : <Quiet>A No usually cancels the task.</Quiet>}
+          {aside}
         </span>
       ) : (
         <form
@@ -275,6 +277,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
               Skip
             </Button>
           ) : null}
+          {aside}
         </form>
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
