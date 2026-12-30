@@ -201,18 +201,18 @@ var threadsFlow = defineFlow({
 })({ id: "threads" });
 
 // ../../plugins/threads/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { replyButtons: "teammates.replyButtons", panelTabs: "teammates.panelTabs", sheets: "teammates.sheets" } };
+var WORKSTATION = { kitName: "workstation", slots: { replyButtons: "workstation.replyButtons", panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestStarted: "workforce.hooks.requestStarted" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "threads",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [threadsMixin],
     [WORKFORCE.slots.requestStarted]: [holdToUser],
-    [TEAMMATES.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { threads: { title: "Threads", icon: "message", entry: ui("threads-tab.tsx") } },
-    [TEAMMATES.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } }
+    [WORKSTATION.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
+    [WORKSTATION.slots.panelTabs]: { threads: { title: "Threads", icon: "message", entry: ui("threads-tab.tsx") } },
+    [WORKSTATION.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } }
   }),
   install: () => ({ flows: [threadsFlow] })
 });

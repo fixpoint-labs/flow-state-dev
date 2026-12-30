@@ -16,17 +16,17 @@ You can approve things and answer questions inside a thread. If you ask for work
 Pack the folder:
 
 ```bash
-pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/threads --out ../../plugins/threads
+pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/threads --out ../../plugins/threads
 ```
 
-1. Add `threads-0.4.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add plugins/threads/threads-0.4.0.fsd-plugin`. Restart when it asks.
+1. Add `threads-0.5.0.fsd-plugin`: drop it on the Workstation window, upload it under **Settings → Plugins**, or run `flow-state add plugins/threads/threads-0.5.0.fsd-plugin`. Restart when it asks.
 2. Ask a teammate, such as Researcher, for two short ideas.
 3. Press **Start thread** under the reply. Ask about one of them.
 4. Close the sheet, then press the message icon in the right panel's rail to find the thread again.
 
 ## Good to know
 
-- Threads are saved with your account in Teammates, so they survive a restart and show in every window.
+- Threads are saved with your account in Workstation, so they survive a restart and show in every window.
 - A thread knows the reply it started from, not the rest of the main conversation.
 - Retrying a reply writes a new one. The thread stays in the tab, and the new reply offers *Start thread*.
 - Plugin Manager and Plugin Builder have no *Start thread*: they work differently from the other teammates.
@@ -34,7 +34,7 @@ pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/t
 
 ## How it is built
 
-It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets`, `workforce.uses` and `workforce.hooks`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together.
+It uses only public slots: `workstation.replyButtons`, `workstation.panelTabs`, `workstation.sheets`, `workforce.uses` and `workforce.hooks`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together.
 
 The teammate writes the message a thread passes on, and it may have read a hostile file or page first. So the main conversation never reads that message. Before its turn starts, a `workforce.hooks` block replaces the message's words with the line you typed. A line is passed on once, and a message with no line of yours behind it arrives as "left out".
 

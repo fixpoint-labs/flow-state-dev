@@ -1,5 +1,5 @@
 /**
- * The goal's Teammates: the folder `fsdev dev` runs in, opened as Teammates' own config opens it, on
+ * The goal's Workstation: the folder `fsdev dev` runs in, opened as Workstation' own config opens it, on
  * a scripted model, with each request taken as the user it names (`signedInUser`).
  *
  * A turn answers with a text drawn for the question's number, `(n)`, and the run (`GOAL_SEED`): a
@@ -10,8 +10,8 @@
  * to `GOAL_LOG`, one JSON line each.
  */
 import { appendFileSync } from "node:fs";
-import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
-import { openTeammatesFolder } from "../../../../packages/teammates/server/kit.ts";
+import { workstationApp } from "../../../../packages/workstation/server/app.ts";
+import { openWorkstationFolder } from "../../../../packages/workstation/server/kit.ts";
 import { signedInUser, sleep } from "../../lab.mts";
 
 const { GOAL_LOG: LOG = "", GOAL_SEED: SEED = "" } = process.env;
@@ -58,4 +58,4 @@ const model = (modelId: string, block?: string) => ({
   },
 });
 
-export default await teammatesApp(await openTeammatesFolder(), { modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never, user: signedInUser, scriptedHarnessStepMs: 200 });
+export default await workstationApp(await openWorkstationFolder(), { modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never, user: signedInUser, scriptedHarnessStepMs: 200 });

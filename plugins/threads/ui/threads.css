@@ -1,4 +1,4 @@
-/* The Threads plugin's parts, in Teammates' own colours. */
+/* The Threads plugin's parts, in Workstation's own colours. */
 .threads-tab { display: grid; gap: 8px; font-size: 13px; }
 .threads-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .threads-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }

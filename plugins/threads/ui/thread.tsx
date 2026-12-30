@@ -38,7 +38,7 @@ function Waiting(props: Parameters<typeof ApprovalRenderer>[0]) {
 
 type Told = { value: { to?: unknown; from?: string; inReplyTo?: string } };
 type Drawn = ComponentType<{ item: Told }>;
-/** Teammates' lines for a message sent and one received, with the main conversation and teammates named: it knows them only by id here. */
+/** Workstation's lines for a message sent and one received, with the main conversation and teammates named: it knows them only by id here. */
 function namedLines(drawn: RendererRegistry["data"], thread: { mainId: string; workerId: string } | undefined, names: Record<string, string>) {
   const as = (type: string, change: (value: Told["value"]) => Told["value"]) => {
     const Line = (drawn as Record<string, Drawn> | undefined)?.[type];

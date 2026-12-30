@@ -1,7 +1,7 @@
 /**
  * The server half of the Threads plugin (`plugins/threads`), packed, added and run in a real
- * Teammates host with a scripted model: who the thread list belongs to and how it changes, and which
- * turns get a brief. What a person sees is `goals/teammates-lab/a-thread-from-a-reply`.
+ * Workstation host with a scripted model: who the thread list belongs to and how it changes, and which
+ * turns get a brief. What a person sees is `goals/workstation-lab/a-thread-from-a-reply`.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -15,7 +15,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { withQuote } from "../../../plugins/threads/ui/quote";
-import { openTeammates } from "../host.mts";
+import { openWorkstation } from "../host.mts";
 
 const PLUGIN_DIR = resolve(import.meta.dirname, "../../../plugins/threads");
 const LEAD = "teammates.chief-of-staff";
@@ -61,9 +61,9 @@ function scripted(seen: Seen[]): ModelResolver {
 
 type Thread = { replyId: string; workerId: string; mainId: string; sessionId: string; title: string; createdAt: number; closedAt: number | null };
 
-/** Teammates with the packed plugin installed, and a client for each user. */
+/** Workstation with the packed plugin installed, and a client for each user. */
 async function host() {
-  const root = mkdtempSync(join(tmpdir(), "teammates-threads-"));
+  const root = mkdtempSync(join(tmpdir(), "workstation-threads-"));
   const home = process.env.HOME;
   process.env.HOME = join(root, "home");
   cleanups.push(() => {
@@ -82,8 +82,8 @@ async function host() {
   const [loaded] = await pluginKits(folders);
 
   const seen: Seen[] = [];
-  const state = await openTeammates({
-    store: join(root, "teammates.sqlite"),
+  const state = await openWorkstation({
+    store: join(root, "workstation.sqlite"),
     model: "openai/gpt-6-luna",
     userId: "alice",
     user: (context) => context.request?.headers.get("x-test-user") ?? "alice",
@@ -130,7 +130,7 @@ async function turnWith(seen: Seen[], words: string, by: "typed" | "told" = "tol
 
 describe("the committed plugin", () => {
   it("is what packing it now produces, so an edit to kit/ that wasn't packed again is caught", async () => {
-    const root = mkdtempSync(join(tmpdir(), "teammates-threads-pack-"));
+    const root = mkdtempSync(join(tmpdir(), "workstation-threads-pack-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const copy = join(root, "threads");
     cpSync(PLUGIN_DIR, copy, { recursive: true });

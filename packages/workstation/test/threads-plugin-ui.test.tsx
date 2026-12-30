@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Threads plugin's screens (`plugins/threads/ui`), built as Teammates builds them and drawn over the
+ * The Threads plugin's screens (`plugins/threads/ui`), built as Workstation builds them and drawn over the
  * plugin's own `threads` flow: a reply's *Start thread*, the first message, and the thread found again. Its server
  * half is `threads-plugin.test.ts`. The roster and the teammate are stand-ins that answer what the screens read.
  */
@@ -18,7 +18,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as zod from "zod";
-import { teammatesRenderers } from "../src/components/lines";
+import { workstationRenderers } from "../src/components/lines";
 
 const { defineFlow, defineView, handler } = core;
 const { z } = zod;
@@ -99,7 +99,7 @@ async function boot() {
     return answer;
   };
 
-  /** Two replies of the lead's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
+  /** Two replies of the lead's, one of Plugin Manager's, the tab and the sheet, as Workstation places them. */
   function Page() {
     const [item, setItem] = useState<string>();
     const openSheet = (_key: string, opened?: string) => setItem(opened);
@@ -111,7 +111,7 @@ async function boot() {
       </section>
     );
     return (
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={teammatesRenderers}>
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={workstationRenderers}>
         {reply("older", LEAD)}
         {reply("newer", LEAD)}
         {reply("manager", "teammates.plugin-manager")}

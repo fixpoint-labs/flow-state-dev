@@ -2,12 +2,12 @@
  * Goal check: with the Threads plugin added, you take one topic from a teammate's reply into a side
  * conversation, find it again, and the main conversation carries on untouched. See goal.md.
  *
- * `plugins/threads` is packed and added through the real `pack` and `add`, and Teammates serves its
+ * `plugins/threads` is packed and added through the real `pack` and `add`, and Workstation serves its
  * own pages, built once from a copy of its source. Legs a to e run a scripted model
  * (`fixtures/lab.config.mts`); legs h and i run the lab's own model. Headless Chromium presses, types and
  * reads. A control edits the plugin's copy before it is packed, and prints the edit.
  *
- *   PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts
+ *   PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workstation-lab/a-thread-from-a-reply/run.mts
  *   GOAL_LEGS=a,b,c,d,e …         without the real model
  *   GOAL_CONTROL=browser-list …   the list is kept in the browser: must FAIL c:kept
  *   GOAL_CONTROL=no-quote …       the first message is sent without the reply: must FAIL a:quoted
@@ -28,7 +28,7 @@ import { conversationBoardViewRef, createWorkforceClient, sessionTurnsViewRef } 
 import { fixturePath, freePort, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, itemsOf, serveTeammatesFolder, signedInClient, teammatesFolder, type Fsd } from "../lab.mts";
+import { buildWorkstationPages, itemsOf, serveWorkstationFolder, signedInClient, workstationFolder, type Fsd } from "../lab.mts";
 
 const USER = "u_goal";
 const LEAD = "teammates.chief-of-staff";
@@ -86,7 +86,7 @@ const threadsTab = async (page: Page) => {
 type Sent = { line: string; sent: string; tools: string[] };
 const FROM_THREAD = "typed it in a side conversation";
 
-await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-luna", issue: "FIX-3371" })
+await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-luna", issue: "FIX-3371" })
   .control("browser-list", { mustFail: ["c:kept"], legs: ["a", "b", "c"] })
   .control("no-quote", { mustFail: ["a:quoted"], legs: ["a"] })
   .control("newest-only", { mustFail: ["a:label"], legs: ["a"] })
@@ -96,7 +96,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
   .control("no-handover", { mustFail: ["h:handover"], legs: ["h"] })
   .control("all-is-work", { mustFail: ["i:talk"], legs: ["i"] })
   .setup(async ({ scratch, control, say: tell, defer }) => {
-    const pages = buildTeammatesPages(scratch);
+    const pages = buildWorkstationPages(scratch);
     const plugin = join(scratch, "plugin");
     cpSync(repoPath("plugins", "threads"), plugin, { recursive: true });
     for (const { file, from, to } of PATCHES[control] ?? []) {
@@ -109,14 +109,14 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
     const browser = await launchChromium();
     defer(() => browser.close());
 
-    /** A Teammates folder of its own with the plugin added, and how to serve it. */
+    /** A Workstation folder of its own with the plugin added, and how to serve it. */
     const folder = async (name: string, config: string | undefined, extra: Record<string, string> = {}) => {
       const workdir = join(scratch, name);
       const home = join(scratch, `${name}-home`);
       mkdirSync(workdir);
       writeFileSync(join(workdir, "README.md"), "# Harbour\n\nHarbour books ferry crossings between three islands.\n");
       for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=goal", "-c", "user.email=goal@example.com", "commit", "-qm", "readme"]]) execFileSync("git", ["-C", workdir, ...args]);
-      const env = teammatesFolder(workdir, home, { TEAMMATES_USER: USER, ...extra });
+      const env = workstationFolder(workdir, home, { WORKSTATION_USER: USER, ...extra });
       const driver = (...args: string[]) => {
         const answer = JSON.parse(execFileSync(repoPath("node_modules", ".bin", "tsx"), [DRIVER, ...args], { env, encoding: "utf8", cwd: here(import.meta.url) }).trim().split("\n").at(-1)!) as { ok: boolean; result?: { file: string }; error?: string };
         if (!answer.ok) throw new Error(`setup: ${args[0]}: ${answer.error}`);
@@ -134,14 +134,14 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
       };
       defer(stop);
       const serve = async () => {
-        const lab = await serveTeammatesFolder({ workdir, env, port, pages, ...(config === undefined ? {} : { config }), log: join(scratch, `${name}.log`) });
-        if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
+        const lab = await serveWorkstationFolder({ workdir, env, port, pages, ...(config === undefined ? {} : { config }), log: join(scratch, `${name}.log`) });
+        if (lab.exited !== undefined) throw new Error(`setup: Workstation exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
         child = lab.child;
         return lab.origin;
       };
       return { origin: await serve(), stop, serve, installed: join(home, ".flow-state", "plugins", "threads") };
     };
-    /** Teammates in a browser profile of its own, on Chief of Staff. */
+    /** Workstation in a browser profile of its own, on Chief of Staff. */
     const visit = async (origin: string) => {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const open = async () => {
@@ -160,7 +160,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
     const lab = async () => (scripted ??= await folder("scripted", fixturePath(import.meta.url, "lab.config.mts"), { GOAL_LOG: LOG, GOAL_SEED: SEED }));
     const me = async (): Promise<Fsd> => createClient({ userId: USER, baseUrl: (await lab()).origin });
     const mainId = async () => (await createWorkforceClient(await me()).ensureWorkerSession({ worker: LEAD })).id;
-    /** The user's conversations beside the workers' own, which Teammates names `wks_`: what a thread should add one of. */
+    /** The user's conversations beside the workers' own, which Workstation names `wks_`: what a thread should add one of. */
     const asides = async () =>
       ((await (await me()).sessions.list({ userId: USER })) as { id: string; flowKind: string }[]).filter((session) => session.flowKind === "agent" && !session.id.startsWith("wks_")).map((session) => session.id);
     const wordsOf = async (session: string) => (await itemsOf(await me(), session)).filter((item) => item.type === "message").map((item) => `${item.role}: ${(item.content ?? []).map((part) => part.text ?? "").join("")}`);
@@ -337,13 +337,13 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
     await page.waitForTimeout(2_000);
     const drawn = await labels(page);
     const tabs = await page.getByRole("tab", { name: "Threads" }).count();
-    const names = spawnSync("grep", ["-rnE", "plugins/threads|threads/thread|(Start|Open) thread|Threads plugin", ...["src", "server", "cli", "flows", "workforce", "kit.mts", "host.mts"].map((each) => join(REPO_ROOT, "packages/teammates", each))], { encoding: "utf8" });
+    const names = spawnSync("grep", ["-rnE", "plugins/threads|threads/thread|(Start|Open) thread|Threads plugin", ...["src", "server", "cli", "flows", "workforce", "kit.mts", "host.mts"].map((each) => join(REPO_ROOT, "packages/workstation", each))], { encoding: "utf8" });
     if (names.status === null || names.status > 1) throw new Error(`setup: grep failed: ${names.stderr}`);
     if (
       check("gone", drawn.length >= 3 && drawn.every((each) => each === "Copy"), `replies have more than Copy: ${JSON.stringify(drawn)}`) &&
       equal("gone", tabs, 0, "Threads tabs") &&
-      check("gone", names.stdout === "", `Teammates' code names Threads:\n${names.stdout}`)
-    ) evidence(`gone: Copy only, no tab, and Teammates never names Threads`);
+      check("gone", names.stdout === "", `Workstation's code names Threads:\n${names.stdout}`)
+    ) evidence(`gone: Copy only, no tab, and Workstation never names Threads`);
   })
   .leg("h", "a real model passes work on, five times in five", async ({ folder, visit, until, fail, check, evidence, say: tell }) => {
     if ((process.env.AI_GATEWAY_API_KEY ?? "") === "") return fail("handover", "blocked: AI_GATEWAY_API_KEY is not set, so the real model can't run here");

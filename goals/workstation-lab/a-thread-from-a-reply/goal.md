@@ -1,8 +1,8 @@
-# teammates-lab › a thread from a reply
+# workstation-lab › a thread from a reply
 
 **Issue:** FIX-3371
 **Outcome:** You can take one topic from a teammate's reply into a side conversation, find it again whenever you want, and the main conversation carries on untouched.
-**Input:** Teammates served over a fresh git folder, with its own pages. `plugins/threads` is packed and added to the user scope through the real `pack` and `add` (the driver of `a-folder-worker-joins-the-team`). Two finished replies from Chief of Staff, their words drawn per run; the thread starts on the older. Leg h draws a project name per try.
+**Input:** Workstation served over a fresh git folder, with its own pages. `plugins/threads` is packed and added to the user scope through the real `pack` and `add` (the driver of `a-folder-worker-joins-the-team`). Two finished replies from Chief of Staff, their words drawn per run; the thread starts on the older. Leg h draws a project name per try.
 **Signal:** What Chromium draws, what the model was sent, and what is stored.
 - `a:quoted`: the thread is answered by Chief of Staff, and its first turns are sent the clicked reply and nothing of the other. The sheet shows the reply it is about, and a reply in it offers no thread.
 - `a:apart`: after two answered thread turns, the main conversation is the same, stored and drawn.
@@ -17,13 +17,13 @@
 - `d:trusted`: work a thread passes to the main conversation arrives with the plugin's brief; the same words from a conversation that isn't a thread arrive without it.
 - `d:theirs`: from a thread, the main conversation is sent the line the user typed and nothing the teammate added to it; from a conversation that isn't a thread, it is sent what the teammate wrote.
 - `d:private`: a second user asking about the thread, its reply or the list gets the same answers as for ids that never existed.
-- `e:gone`: with the plugin removed, replies have only *Copy*, there is no tab, and nothing in Teammates' code names Threads.
+- `e:gone`: with the plugin removed, replies have only *Copy*, there is no tab, and nothing in Workstation's code names Threads.
 - `h:handover`: in 5 of 5 tries on a real model, work asked for in a thread becomes one task on the main conversation's board and none on the thread's.
 - `i:talk`: in 5 of 5 tries on a real model, a plain question or a request for more words, asked of Researcher in a thread, is answered there and nothing is passed on.
 **Anti-game:** Graded on the model's input, the task boards, the stored conversations and the drawn page, never on the plugin's own records alone. The reply's words are drawn per run and are in no message until a thread quotes them.
 **Model:** scripted for legs a to e; real for legs h and i: the lab's default (needs `AI_GATEWAY_API_KEY`).
-**Model-free run:** `GOAL_LEGS=a,b,c,d,e pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts`. It says nothing about `h:handover` or `i:talk`.
-**Run:** `pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts`
+**Model-free run:** `GOAL_LEGS=a,b,c,d,e pnpm tsx goals/workstation-lab/a-thread-from-a-reply/run.mts`. It says nothing about `h:handover` or `i:talk`.
+**Run:** `pnpm tsx goals/workstation-lab/a-thread-from-a-reply/run.mts`
 **Controls:** `GOAL_CONTROL=<name>`. Each edits the plugin's copy before it is packed, and prints the edit.
 - `browser-list`: the list shows only what this browser started. Must FAIL `c:kept`.
 - `no-quote`: the first message goes without the reply. Must FAIL `a:quoted`.
@@ -54,3 +54,4 @@
 | 2026-12-23 | same | scripted | FAIL (expected) | `tasks-on`: a:untasked, alone |
 | 2026-12-26 | df39ee817 + main at 5606669a7 (Teammates 0.8.0) | scripted | PASS (legs a to e) | the plugin takes any `@flow-state-dev/core` version |
 | 2026-12-28 | e7ec04c47 + main at 0569c3585 + the tab's icon | scripted | PASS (legs a to e) | `b:icon` is new, and failed before the change: the button showed "T" |
+| 2026-12-30 | 02d7d3ecc + main at 19005702f (Workstation) + the plugin on the new names | scripted | PASS (legs a to e) | the app, its slots and this folder were renamed on main (PR 7000) |
