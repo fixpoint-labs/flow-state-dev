@@ -5,7 +5,7 @@ import { buildOf, coderName, type Held, left, over, type RoundState, roundState,
 import { BuildMark, Builds } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { EFFORT } from "./idea";
-import { Picture } from "./pictures";
+import { CopyPicture, Picture } from "./pictures";
 import { type Brainstorm, current, drawing, type Idea, ideaOf, MOST, type Round } from "./rules";
 import { since, time } from "./words";
 import { SourcePicker } from "./source";
@@ -103,6 +103,9 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
                   {busy === "pictures" ? "Taking…" : "Take it again"}
                 </button>
               )}
+                <CopyPicture brainstorm={one.id} of={screen.id} name={`${screen.label}, as it is now`}>
+                  Copy picture
+                </CopyPicture>
               </span>
             </li>
           ))}
@@ -314,6 +317,9 @@ function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea
       </button>
       <footer>
         {standing === undefined ? <span className="ux-soft">{EFFORT[idea.effort]}</span> : <BuildMark state={standing.state} />}
+        <CopyPicture brainstorm={one.id} of={idea.noPicture === null ? idea.id : null} name={idea.title}>
+          Copy picture
+        </CopyPicture>
         {one.sample ? null : standing === undefined || over(standing) || chosen ? (
           <label className="ux-pick">
             <input type="checkbox" checked={chosen} aria-label={`Build: ${idea.title}`} onChange={(event) => held.choose(idea.id, event.target.checked)} />

@@ -1,5 +1,6 @@
-/** Pictures: one of a screen or an idea, and an idea laid over the screen as it is now. */
-import { type CSSProperties, type ReactNode, useState } from "react";
+/** Pictures: one of a screen or an idea, copying one, and an idea laid over the screen as it is now. */
+import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { usePicture } from "./api";
 import type { Idea, Screen, Size } from "./rules";
 
@@ -10,6 +11,55 @@ export function Picture({ brainstorm, of, alt, size, top, none }: { brainstorm: 
     <span className="ux-picture" data-size={size} data-top={top || undefined} data-loading={data === undefined || undefined}>
       {typeof data === "string" ? <img src={data} alt={alt} draggable={false} /> : data === null ? <span className="ux-picture-none">{none ?? "No picture"}</span> : null}
     </span>
+  );
+}
+
+/** The picture as a PNG, the one kind of image every clipboard takes. */
+async function png(data: string): Promise<Blob> {
+  const image = new Image();
+  image.src = data;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  canvas.getContext("2d")!.drawImage(image, 0, 0);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob === null ? reject(new Error("The picture couldn't be redrawn.")) : resolve(blob)), "image/png"));
+}
+
+/**
+ * Puts a picture itself on the clipboard, to paste into a chat or a document. Nothing while there is
+ * no picture. Where the browser won't take one, the button turns into a link that saves the file.
+ */
+export function CopyPicture({ brainstorm, of, name, children }: { brainstorm: string; of: string | null; name: string; children: string }) {
+  const data = usePicture(brainstorm, of);
+  const [state, setState] = useState<"copied" | "refused">();
+  useEffect(() => {
+    if (state !== "copied") return;
+    const reset = setTimeout(() => setState(undefined), 1500);
+    return () => clearTimeout(reset);
+  }, [state]);
+  if (typeof data !== "string") return null;
+  if (state === "refused")
+    return (
+      <span className="ux-copy" role="status">
+        <a className="ux-link" href={data} download={`${name.replace(/[^\p{L}\p{N}]+/gu, "-")}.${/^data:image\/(\w+)/.exec(data)?.[1] ?? "png"}`}>
+          Couldn't copy. Save it
+        </a>
+      </span>
+    );
+  const copy = async () => {
+    try {
+      // The write starts inside the press, with the PNG still to come: Safari refuses one that starts later.
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png(data) })]);
+      setState("copied");
+    } catch {
+      setState("refused");
+    }
+  };
+  return (
+    <Button look="quiet" className="ux-copy" aria-label={state === "copied" ? `Copied: ${name}` : `Copy the picture: ${name}`} onClick={() => void copy()}>
+      <span aria-live="polite">{state === "copied" ? "Copied" : children}</span>
+    </Button>
   );
 }
 
@@ -39,6 +89,15 @@ export function Compare({ brainstorm, idea, screen }: { brainstorm: string; idea
           {look(100, "Idea")}
         </div>
         <span className="ux-soft">Drag across the picture to compare.</span>
+        {at === 0 ? (
+          <CopyPicture key="now" brainstorm={brainstorm} of={screen.id} name={`${screen.label}, as it is now`}>
+            Copy the screen now
+          </CopyPicture>
+        ) : (
+          <CopyPicture key="idea" brainstorm={brainstorm} of={idea.id} name={idea.title}>
+            Copy the idea
+          </CopyPicture>
+        )}
       </div>
       <div className="ux-compare-stage" style={{ "--at": `${100 - at}%`, aspectRatio: `${idea.width} / ${Math.max(idea.height, (screen.height / screen.width) * idea.width)}` } as CSSProperties}>
         {typeof now === "string" ? <img src={now} alt={`${screen.label}, as it is now`} draggable={false} /> : null}

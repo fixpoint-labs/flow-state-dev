@@ -2,7 +2,7 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
@@ -64,6 +64,58 @@ describe("ux-studio screens", () => {
     fireEvent.click(screen.getByRole("button", { name: /Harbor Front Desk/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove sample" }));
     expect(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 })).toBeTruthy();
+  });
+
+  it("copies the picture that shows, as an image, and offers the file where the browser refuses", { timeout: 30_000 }, async () => {
+    // The DOM here draws nothing: a redrawn picture is its own address, so the test can say which one was copied.
+    let drawn = "";
+    const kept = { decode: HTMLImageElement.prototype.decode, context: HTMLCanvasElement.prototype.getContext, toBlob: HTMLCanvasElement.prototype.toBlob };
+    HTMLImageElement.prototype.decode = async () => undefined;
+    HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: (image: HTMLImageElement) => void (drawn = image.src) })) as never;
+    HTMLCanvasElement.prototype.toBlob = function (done, type) {
+      done(new Blob([drawn], { type }));
+    };
+    const copied: Blob[] = [];
+    let refuse = false;
+    vi.stubGlobal("ClipboardItem", class { constructor(readonly of: Record<string, Promise<Blob>>) {} });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        write: async ([item]: [{ of: Record<string, Promise<Blob>> }]) => {
+          if (refuse) throw new Error("NotAllowedError");
+          copied.push(await item.of["image/png"]!);
+        },
+      },
+    });
+    try {
+      await show();
+      fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 }));
+      fireEvent.click(await screen.findByRole("button", { name: "Copy the picture: Say what the numbers ask for" }, { timeout: 10_000 }));
+      expect(await screen.findByText("Copied")).toBeTruthy();
+      // Copying from a card stays on the brainstorm.
+      expect(screen.queryByRole("slider")).toBeNull();
+      fireEvent.click(screen.getByText("Say what the numbers ask for"));
+      const then = (await screen.findByAltText(/with the idea: Say what the numbers ask for/)) as HTMLImageElement;
+      const now = screen.getByAltText(/as it is now/) as HTMLImageElement;
+      expect(copied[0]!.type).toBe("image/png");
+      expect(await copied[0]!.text()).toBe(then.src);
+      fireEvent.click(screen.getByRole("button", { name: "Now" }));
+      fireEvent.click(await screen.findByText("Copy the screen now"));
+      await waitFor(() => expect(copied).toHaveLength(2));
+      expect(await copied[1]!.text()).toBe(now.src);
+      refuse = true;
+      fireEvent.click(screen.getByRole("button", { name: "Idea" }));
+      fireEvent.click(await screen.findByText("Copy the idea"));
+      const save = (await screen.findByRole("link", { name: "Couldn't copy. Save it" })) as HTMLAnchorElement;
+      expect(save.href).toBe(then.src);
+      expect(save.download).toMatch(/^Say-what-the-numbers-ask-for\.\w+$/);
+    } finally {
+      HTMLImageElement.prototype.decode = kept.decode;
+      HTMLCanvasElement.prototype.getContext = kept.context;
+      HTMLCanvasElement.prototype.toBlob = kept.toBlob;
+      Reflect.deleteProperty(navigator, "clipboard");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("says why an app couldn't be photographed, and keeps what was typed", { timeout: 30_000 }, async () => {

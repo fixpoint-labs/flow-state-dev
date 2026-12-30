@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.5.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.6.0.fsd-plugin`, approve it and restart.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -20,6 +20,7 @@ You need:
 
 - **A brainstorm** starts from the app's address, or from images you choose, drop or paste. Each one is kept with all of its sets, up to 20. The list on the left has them all, and marks the ones with new ideas.
 - **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
+- **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
 - **Go on** by asking for a new set, with or without a word on what should be different, or by refining one idea. The agent is told what you have seen and what you chose.
 - **Build** hands the chosen ideas, with their pictures, to a coding agent as one task. Its work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
 - **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page".

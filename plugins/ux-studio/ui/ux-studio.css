@@ -487,8 +487,19 @@
 .ux-idea-words > span {
   color: var(--ink2);
 }
+/* Copying a picture: beside what else a card offers, at its end. */
+.ux-idea-card footer .ux-copy {
+  margin-left: auto;
+}
+.ux-compare-bar .ux-copy {
+  margin-left: auto;
+}
+.ux-now-words .ux-copy.wsp-btn {
+  margin-left: calc(var(--s3) * -1);
+}
 .ux-idea-card footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--s2);
