@@ -1,6 +1,6 @@
 /** One promise, as every screen draws it: its words, its sentence, and the form that changes it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useEscape } from "./api";
 import { type Book, capital, dayText, known, LONGEST, ME, nameOf, type Said } from "./rules";
 
@@ -61,11 +61,11 @@ export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Boo
     >
       <label className="fu-wide">
         <span>What</span>
-        <input ref={first} className="fu-field" value={what} maxLength={LONGEST.what} required placeholder="Send the Q3 numbers" onChange={(event) => setWhat(event.target.value)} />
+        <input ref={first} className="wsp-field" value={what} maxLength={LONGEST.what} required placeholder="Send the Q3 numbers" onChange={(event) => setWhat(event.target.value)} />
       </label>
       <label>
         <span>Who</span>
-        <input ref={second} className="fu-field" value={who} maxLength={LONGEST.who} list={names} placeholder="No owner" onChange={(event) => setWho(event.target.value)} />
+        <input ref={second} className="wsp-field" value={who} maxLength={LONGEST.who} list={names} placeholder="No owner" onChange={(event) => setWho(event.target.value)} />
         <datalist id={names}>
           {["You", ...known(book)].map((name) => (
             <option key={name} value={name} />
@@ -74,7 +74,7 @@ export function EntryForm({ book, from, submit, onSubmit, onClose }: { book: Boo
       </label>
       <label>
         <span>Due</span>
-        <input className="fu-field" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
+        <input className="wsp-field" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
       </label>
       <div className="fu-actions">
         <Button look="primary" type="submit" disabled={sending || what.trim() === ""}>

@@ -7,7 +7,7 @@ Paste your meeting notes. Follow-ups finds who promised what and by when, keeps 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/follow-ups --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/follow-ups-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/follow-ups-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Follow-ups** on the left, then **Show me a sample**. Today's notes say Dana's numbers went out: press **Close it**.
 4. Remove the sample. Paste notes of your own, give your name as the notes write it, and press **Find follow-ups**.
 

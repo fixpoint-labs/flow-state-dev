@@ -1,6 +1,6 @@
 /** The notes themselves: one meeting's text with a sentence marked, and the list of all of them with the ways out. */
 import { useEffect, useRef, useState } from "react";
-import { Button, Loading, Problem } from "./shared/parts";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import type { Done } from "./confirm";
 import { copy, download, type Held, useEscape, useNoteText } from "./api";
 import { type Book, dayText, locate, type Said, toCsv, toMarkdown } from "./rules";

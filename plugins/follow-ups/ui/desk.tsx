@@ -1,7 +1,7 @@
 /** Follow-ups' screen, as the page draws it. */
 import { useEffect, useRef, useState } from "react";
-import { Button, Loading, Problem, SampleNote } from "./shared/parts";
-import { PluginIcon } from "./shared/icon";
+import { Button, Loading, Problem, SampleNote, Screen } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { focusOn, type Held, useHeld, useToday, readDraft } from "./api";
 import { type Done, NewPromises } from "./confirm";
 import { EntryForm } from "./entry";
@@ -32,10 +32,10 @@ export function FollowUps({ item, onItem }: Shown) {
   }, [book === undefined, empty]);
   return (
     // A new element when the first screen gives way, so the next one starts at its beginning too.
-    <div key={empty ? "first" : "desk"} className="fu-root">
+    <Screen accent="teal" key={empty ? "first" : "desk"} className="fu-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{book === undefined ? "This didn't load." : "This may be out of date."}</Problem>}
       {book === undefined ? failed === undefined ? <Loading /> : null : empty ? <First book={book} today={today} held={held} /> : <Desk book={book} today={today} held={held} item={item} onItem={onItem} />}
-    </div>
+    </Screen>
   );
 }
 
@@ -182,7 +182,7 @@ function Desk({ book, today, held: whole, item: open, onItem: setOpen }: Shown &
 function Trouble({ held: { problem, refused, failed } }: { held: Held }) {
   if (problem === undefined || (failed !== undefined && !refused)) return null;
   return refused ? (
-    <p role="alert" className="fu-note">
+    <p role="alert" className="wsp-note">
       {problem}
     </p>
   ) : (
@@ -198,7 +198,7 @@ function Reads({ book, now, held }: { book: Book; now: number; held: Held }) {
   return (
     <>
       <div role="status" className="fu-reads">
-        {reading !== undefined ? <p className="fu-note fu-reading">Reading “{reading.title}”. It carries on if you leave.</p> : last?.state === "read" && now - last.at < 3_600_000 ? <Outcome note={last} /> : null}
+        {reading !== undefined ? <p className="wsp-note fu-reading">Reading “{reading.title}”. It carries on if you leave.</p> : last?.state === "read" && now - last.at < 3_600_000 ? <Outcome note={last} /> : null}
       </div>
       {stuck.map((note) => (
         <Problem key={note.id} onRetry={() => void held.send("again", { id: note.id })}>

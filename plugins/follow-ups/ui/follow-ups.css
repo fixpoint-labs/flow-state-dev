@@ -48,7 +48,7 @@
 .fu-head > h2 {
   flex: 1;
 }
-a.fu-btn {
+.fu-root a.wsp-btn {
   text-decoration: none;
 }
 .fu-trouble {
@@ -142,7 +142,7 @@ a.fu-btn {
   border: 1px solid var(--line2);
   border-radius: var(--radius-lg);
   background: var(--card);
-  animation: fu-appear var(--move) var(--ease);
+  animation: wsp-appear var(--move) var(--ease);
 }
 .fu-card > .fu-actions {
   margin-top: 6px;
@@ -301,7 +301,7 @@ a.fu-btn {
   padding: 4px 8px;
   font-size: 13px;
 }
-.fu-root .fu-field {
+.fu-root .wsp-field {
   border-color: var(--ink4);
 }
 .fu-group[data-late] h3 {
@@ -456,7 +456,7 @@ a.fu-btn {
   background: var(--card);
   font-size: 13px;
   box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 12%, transparent);
-  animation: fu-appear var(--move) var(--ease);
+  animation: wsp-appear var(--move) var(--ease);
 }
 .fu-done > span {
   flex: 1;
@@ -470,7 +470,7 @@ a.fu-btn {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: fu-appear 900ms ease-in-out infinite alternate;
+  animation: wsp-appear 900ms ease-in-out infinite alternate;
 }
 .fu-reads:empty {
   display: none;

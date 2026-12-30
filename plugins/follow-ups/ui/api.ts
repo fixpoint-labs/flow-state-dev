@@ -1,6 +1,6 @@
 /** The record as the screens read and change it. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { errorText, useLive, useRun } from "./shared/page";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { type Act, type Book, dayOf } from "./rules";
 
 const FLOW = "follow-ups";

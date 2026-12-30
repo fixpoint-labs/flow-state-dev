@@ -1,7 +1,6 @@
 /** Where notes go in: the paste box, and what the reading needs to know about them. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Button } from "./shared/parts";
-import { newId } from "./shared/page";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { keepDraft, NONE, readDraft, type Draft, type Held } from "./api";
 import { type Book, LONGEST, plainTranscript, titleOf } from "./rules";
 
@@ -66,22 +65,22 @@ export function PasteForm({ book, today, held, onSent, onClose, extra }: { book:
         void send();
       }}
     >
-      <label className="fu-hidden" htmlFor={`${field}-text`}>
+      <label className="wsp-hidden" htmlFor={`${field}-text`}>
         Meeting notes or transcript
       </label>
-      <textarea id={`${field}-text`} data-paste className="fu-field" rows={9} placeholder="Paste meeting notes, a transcript or an email" value={draft.text} disabled={sending} onChange={(event) => change({ text: event.target.value })} />
+      <textarea id={`${field}-text`} data-paste className="wsp-field" rows={9} placeholder="Paste meeting notes, a transcript or an email" value={draft.text} disabled={sending} onChange={(event) => change({ text: event.target.value })} />
       <div className="fu-fields">
         <label>
           <span>Meeting</span>
-          <input className="fu-field" value={draft.title} maxLength={LONGEST.title} placeholder="Weekly sync" disabled={sending} onChange={(event) => change({ title: event.target.value })} />
+          <input className="wsp-field" value={draft.title} maxLength={LONGEST.title} placeholder="Weekly sync" disabled={sending} onChange={(event) => change({ title: event.target.value })} />
         </label>
         <label>
           <span>Held on</span>
-          <input className="fu-field" type="date" value={draft.day ?? today} max={today} disabled={sending} onChange={(event) => change({ day: event.target.value === "" || event.target.value === today ? null : event.target.value })} />
+          <input className="wsp-field" type="date" value={draft.day ?? today} max={today} disabled={sending} onChange={(event) => change({ day: event.target.value === "" || event.target.value === today ? null : event.target.value })} />
         </label>
         <label>
           <span>Your name in the notes (needed)</span>
-          <input id={`${field}-me`} className="fu-field" value={me} placeholder="Alex, AK" disabled={sending} onChange={(event) => setMe(event.target.value)} />
+          <input id={`${field}-me`} className="wsp-field" value={me} placeholder="Alex, AK" disabled={sending} onChange={(event) => setMe(event.target.value)} />
         </label>
       </div>
       {trouble === undefined && !long ? null : (

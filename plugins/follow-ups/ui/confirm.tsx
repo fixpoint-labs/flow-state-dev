@@ -1,6 +1,6 @@
 /** What waits for a yes: news about promises on the list, and new promises. */
 import { useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { focusOn, type Held, nextCard } from "./api";
 import { changedIn, EntryForm, Owner, plainQuote, Quote } from "./entry";
 import { type Book, capital, type Change, dayText, type Promised, type Said, saidSince, waiting } from "./rules";

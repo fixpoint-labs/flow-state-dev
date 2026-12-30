@@ -1,6 +1,6 @@
 /** The list: what is late, due and open, by you and by others, and what is closed. */
 import { useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, focusOn, useEscape } from "./api";
 import { News, type Props } from "./confirm";
 import { changedIn, EntryForm, Owner, plainQuote, Quote } from "./entry";
@@ -44,10 +44,10 @@ export function List(props: Props & { tab: Tab; person: string; onTab: (tab: Tab
         </div>
         <div className="fu-narrow">
           {book.promises.length <= FEW && find === "" ? null : (
-            <input type="search" className="fu-field fu-find" aria-label="Find in the list" placeholder="Find" value={find} onChange={(event) => setFind(event.target.value)} />
+            <input type="search" className="wsp-field fu-find" aria-label="Find in the list" placeholder="Find" value={find} onChange={(event) => setFind(event.target.value)} />
           )}
           {names.length === 0 ? null : (
-            <select className="fu-field fu-select" aria-label="Person" value={person} onChange={(event) => onPerson(event.target.value)}>
+            <select className="wsp-field fu-select" aria-label="Person" value={person} onChange={(event) => onPerson(event.target.value)}>
               <option value="">Everyone</option>
               {names.map((name) => (
                 <option key={name}>{name}</option>
@@ -116,7 +116,7 @@ function Rename({ person, onRename, onClose }: { person: string; onRename: (to: 
     >
       <label>
         <span>Name everywhere. The name of someone already here merges the two.</span>
-        <input className="fu-field" autoFocus value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
+        <input className="wsp-field" autoFocus value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
       </label>
       <Button type="submit" disabled={name.trim() === "" || name.trim() === person}>
         Rename
@@ -255,7 +255,7 @@ function Nudge({ id, who, book, today, held, onDone, onClose }: Omit<Props, "onO
         <span>
           {about.length === 1 ? `A message for ${who}.` : `One message for ${who}, about ${about.length} things.`} Nothing is sent from here.
         </span>
-        <textarea className="fu-field" autoFocus rows={Math.min(14, text.split("\n").length + 1)} value={text} onChange={(event) => (setText(event.target.value), setCopied(undefined))} />
+        <textarea className="wsp-field" autoFocus rows={Math.min(14, text.split("\n").length + 1)} value={text} onChange={(event) => (setText(event.target.value), setCopied(undefined))} />
       </label>
       <div className="fu-actions">
         <Button look="primary" onClick={async () => setCopied(await copy(text))}>
@@ -263,7 +263,7 @@ function Nudge({ id, who, book, today, held, onDone, onClose }: Omit<Props, "onO
         </Button>
         {/* Longer than this, some mail apps cut it. */}
         {mail.length > 1_900 ? null : (
-          <a className="fu-btn" href={mail}>
+          <a className="wsp-btn" href={mail}>
             Open in email
           </a>
         )}
