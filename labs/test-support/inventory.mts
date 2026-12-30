@@ -1,13 +1,11 @@
 /**
  * The inventory rules every app on workforce is graded by, read off its files,
  * and the ratchet that holds each app to a checked-in allowlist that only
- * shrinks. Workstation calls it from
- * its `pnpm test` with its own settings ({@link AppInventory}), and the
- * epic's closure goal (`goals/kits/an-app-is-config-ui-and-small-flows/`)
- * grades the same rules, so an app has one inventory, not two.
+ * shrinks. Workstation calls it from its `pnpm test` with its own settings
+ * ({@link AppInventory}).
  *
  * - {@link findings} grades a folder: each finding keyed by file, symbol and
- *   kind, the allowlist's key. It reads no git, so a goal can grade an archive.
+ *   kind, the allowlist's key. It reads no git.
  * - {@link checkInventory} is the ratchet: the findings against the app's
  *   allowlist, and the allowlist and the read-model files against the
  *   merge-base. It fails closed when no base resolves; it never skips.
@@ -107,7 +105,7 @@ export interface Key {
 }
 
 /** One finding: its key, the rule, and what it says. */
-export interface Finding extends Key {
+interface Finding extends Key {
   rule: Rule | "gone";
   detail: string;
 }
@@ -120,7 +118,7 @@ const CAPS = { flows: 3, flowLines: 200, configLines: 310 } as const;
  * both this module and the closure goal's `git grep -E` read; group 1 is the
  * name. Each name is split by a group, so the grep doesn't find this file.
  */
-export const OWN_SESSION_PATTERN = String.raw`\b(own(Sessions?)|lab(Sessions?)|roster(Session)|reader(SessionId)|openReader(Session))\b`;
+const OWN_SESSION_PATTERN = String.raw`\b(own(Sessions?)|lab(Sessions?)|roster(Session)|reader(SessionId)|openReader(Session))\b`;
 const OWN_SESSION = new RegExp(OWN_SESSION_PATTERN, "g");
 
 /** What an install or a build writes. */
@@ -130,7 +128,7 @@ const rootOf = (app: AppInventory) => app.root ?? join(REPO_ROOT, app.path);
 const allowlistOf = (app: AppInventory) => app.allowlist ?? "test/inventory-allowlist.json";
 
 /** Every file under `dir` of `root`, by its path from `root`, skipping what a build or install writes. */
-export function filesUnder(dir: string, root: string): string[] {
+function filesUnder(dir: string, root: string): string[] {
   const out: string[] = [];
   const walk = (abs: string) => {
     for (const name of readdirSync(abs)) {
@@ -355,7 +353,7 @@ function sessionHelpers(root: string): Finding[] {
  * Every finding of the rules `app` is held to, on the folder it names (its
  * own checkout unless `root` points at a copy or an archive). Reads no git.
  */
-export function findings(app: AppInventory): Finding[] {
+function findings(app: AppInventory): Finding[] {
   const root = rootOf(app);
   const has = (rule: Rule) => app.rules.includes(rule);
   return [

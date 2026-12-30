@@ -63,7 +63,7 @@ export function themeValues(css: string): string[] {
  * app people run, published as a command, that ships its own theme
  * (`src/lib/theme.css`). Shared with the goals that run the fence.
  */
-export const FENCE_EXEMPT: readonly string[] = ["devtool/", "workstation/"];
+const FENCE_EXEMPT: readonly string[] = ["devtool/", "workstation/"];
 
 /** `hits` from `findThemeValues` over `packages/`, less the exempt packages'. */
 export function fencedHits(hits: readonly string[]): string[] {

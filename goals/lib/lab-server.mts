@@ -10,11 +10,8 @@
  *   working directory. It serves another checkout when given `root`, `tsx` and
  *   `timeoutMs`. It spawns the command `detached` and stops the whole group,
  *   so `crashAndRestart` (`server.mts`) can crash it.
- * - {@link labApi}: the Lab's HTTP routes, read with the goal's own requests,
- *   so a goal's oracle is the store, and {@link labRoutes}, the same read as
- *   one verified user.
- * - {@link pendingSeatAsks}: the person's pending asks on the seats' sessions,
- *   and {@link workerOf}, the worker a listed session names.
+ * - {@link labRoutes}: the Lab's HTTP routes as one verified user, read with
+ *   the goal's own requests, so a goal's oracle is the store.
  * - {@link devteamDir}: the DevTeam sample install (`goals/lib/devteam`), and
  *   {@link devteamShiftCoordinatorModel}, the model its Shift Coordinator
  *   names, which a goal that drives it on a real model gates its keys on.
@@ -23,7 +20,6 @@ import { onClosed, stopProcessGroup } from "./server.mts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
 import { intentFreeEnv } from "./env.mts";
 import { REPO_ROOT, repoPath } from "./paths.mts";
 import { sleep } from "./time.mts";
@@ -168,7 +164,7 @@ function patchMarks(own: Record<string, string> | undefined): { control: string;
 }
 
 /** GET/POST against a Lab's routes, with the user's bearer when the Lab has one. */
-export function labApi(origin: string, bearer: string | undefined) {
+function labApi(origin: string, bearer: string | undefined) {
   const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const response = await fetch(`${origin}/api/flows${path}`, {
       method,
@@ -220,60 +216,6 @@ export function labApi(origin: string, bearer: string | undefined) {
     return out;
   };
   return { call, get, collection, items };
-}
-
-/** A Lab's routes, as {@link labApi} reads them. */
-export type LabApi = ReturnType<typeof labApi>;
-
-/** Suspension reasons that are a person being asked something. */
-const PERSON_REASONS = new Set(["user_approval", "user_input"]);
-
-/** The worker a listed session runs, as its state names it (`workerId`), or `null` when it names none. */
-export function workerOf(session: Readonly<Record<string, any>>): string | null {
-  const worker = session.state?.[WORKER_ID_STATE_KEY];
-  return typeof worker === "string" ? worker : null;
-}
-
-/** A person-ask still pending in a seat's session. */
-export type PendingAsk = {
-  suspensionId: string;
-  /** The session it waits in. */
-  sessionId: string;
-  /** The seat that session names as its worker, or `null` when it names none. */
-  seatId: string | null;
-};
-
-/**
- * The person's pending asks, read from the seats' sessions: a session on a
- * seat's kind that names that seat as its worker, or names no worker at all,
- * whose asks are then the seat-less ones. An ask is a suspension asking a
- * person that holds no resume.
- *
- * @param api Reads one session's items by type: {@link LabApi}'s `items`, or a goal's own.
- * @param sessions The person's session listing, dispatch runs included: a seat
- *   a mailbox post woke asks from one.
- * @param seats The inventory's seats, each with the kind it runs on.
- */
-export async function pendingSeatAsks(
-  api: { items(sessionId: string, types: string[]): Promise<Array<Record<string, any>>> },
-  sessions: ReadonlyArray<Readonly<Record<string, any>>>,
-  seats: ReadonlyArray<{ id: string; kind: string | null }>,
-): Promise<PendingAsk[]> {
-  const ids = new Set(seats.map((s) => s.id));
-  const kinds = new Set(seats.flatMap((s) => (s.kind === null ? [] : [s.kind])));
-  const asks: PendingAsk[] = [];
-  for (const session of sessions) {
-    const seatId = workerOf(session);
-    if (!kinds.has(String(session.flowKind)) || (seatId !== null && !ids.has(seatId))) continue;
-    const found = await api.items(String(session.id), ["suspension", "suspension_resume"]);
-    const resumed = new Set(found.filter((i) => i.type === "suspension_resume").map((i) => String(i.suspensionId)));
-    for (const item of found) {
-      if (item.type === "suspension" && PERSON_REASONS.has(String(item.reason)) && !resumed.has(String(item.suspensionId))) {
-        asks.push({ suspensionId: String(item.suspensionId), sessionId: String(session.id), seatId });
-      }
-    }
-  }
-  return asks;
 }
 
 /** One verified person, as the Lab's door knows them. */
