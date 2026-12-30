@@ -43,13 +43,6 @@ export {
 export { CLAUDE_CODE_PASS } from "./env-pass";
 export { claudeCodeStateRemover, type ClaudeCodeStateRemoverOptions } from "./state-remover";
 export {
-  applyClaudeCodeAuthPreference,
-  type ApplyClaudeCodeAuthPreferenceOptions,
-  CLAUDE_CODE_AUTH_VAR,
-  type ClaudeCodeAuthPreference,
-  readClaudeCodeAuthPreference,
-} from "./auth-preference";
-export {
   listClaudeCodeModels,
   type ClaudeCodeModelInfo,
   type ClaudeCodeModelVariant,

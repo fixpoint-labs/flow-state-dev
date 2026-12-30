@@ -2,7 +2,7 @@
  * A release, installed the way someone outside this repository installs it:
  * every publishable package built and packed as a release packs it, and the
  * tarballs npm-installed into an empty project outside the workspace. Shared by
- * the goals that run an installed command (Shift Manager's, Teammates').
+ * the goals that run an installed command (Shift Manager's, Workstation').
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

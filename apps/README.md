@@ -8,7 +8,7 @@ For minimal, focused, copy-paste-able demos see [`examples/`](../examples/).
 |-----------|---------|
 | `devtool/` | First-party inspector app (builds into `@flow-state-dev/devtool`) |
 | `docs/` | Documentation site (Docusaurus) |
-| `kitchen-sink/` | Reference app hosting one or more flows (currently `chat-agent`); integrates every subsystem — DevTool, skills, thinking style, advisor, patterns |
+| `testbed/` | Reference app hosting one or more flows (currently `chat-agent`); integrates every subsystem — DevTool, skills, thinking style, advisor, patterns |
 
 ## apps vs. examples
 

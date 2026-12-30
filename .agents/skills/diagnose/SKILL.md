@@ -54,7 +54,7 @@ Loops that work well in this repo, fastest-to-slowest signal:
    ```
    For deep flow analysis, read **`debug-flow`** as the toolkit — NDJSON event types and the failure-pattern table — then continue these phases.
 5. **Persistent session replay.** `fsdev run -s <session-id>` reuses session state across invocations; `--seed-session` pre-populates session state. Use this to reproduce bugs that only appear after specific state.
-6. **DevTool / kitchen-sink browser run** for UI-layer bugs (React hooks, renderers, devtool itself). `fsdev dev` for the live devtool; the kitchen-sink app under `apps/` for SSR/streaming assertions. Watch the browser console *and* the server stderr.
+6. **DevTool / testbed browser run** for UI-layer bugs (React hooks, renderers, devtool itself). `fsdev dev` for the live devtool; the testbed app under `apps/` for SSR/streaming assertions. Watch the browser console *and* the server stderr.
 7. **Replay a captured trace.** Save a real NDJSON stream or HTTP request to disk; replay it through the code path in isolation (e.g. by feeding it to a unit test fixture).
 8. **Property / fuzz loop.** For "sometimes wrong output" bugs — drive the block/builder with 100–1000 random inputs and assert invariants. Especially useful for sequencer composition and schema strictness (BP-016).
 9. **Bisection harness.** If the bug appeared between two known good/bad states, automate "boot at state X, check, repeat" so you can `git bisect run` it against a vitest filter.
@@ -155,7 +155,7 @@ Required before declaring done:
 - [ ] The hypothesis that turned out correct is stated in the commit / PR message — so the next debugger learns
 - [ ] **Per-package check passes:** `pnpm --filter <pkg> typecheck && pnpm --filter <pkg> test` for any package you touched. Run `pnpm typecheck` at the root if your fix crossed package boundaries — it also runs the boundary validator.
 - [ ] **Changeset for user-visible fixes** (CLAUDE.md rule): if a user of a published package can observe the fix, write the changeset. Don't edit `packages/*/README.md` or `apps/docs`; they're written at release.
-- [ ] **BP-007:** if you added a new file, give it a header comment and doc-comment every export.
+- [ ] **BP-007:** if you added a new file, give it a header comment and doc-comment every published export.
 
 **Then ask: what would have prevented this bug?** If the answer involves architectural change (no good test seam, tangled callers, hidden coupling between packages, missing capability), capture the specifics — the right place depends on scope:
 

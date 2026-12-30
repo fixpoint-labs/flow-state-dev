@@ -214,7 +214,7 @@ owns what a coordinator may answer with its own hands and what it must dispatch.
 ## Hand a browser check to `fsd-qa`
 
 Some verification needs a real browser: a goal check that reads the rendered UI, a
-kitchen-sink scenario, the DevTool. **Try it yourself first.** Launch Chromium on the real
+testbed scenario, the DevTool. **Try it yourself first.** Launch Chromium on the real
 path (`goals/lib/playwright.mts` → `launchChromium`; Claude Cloud ships one under
 `/opt/pw-browsers`) and run the check. You can't do it yourself only when that attempt
 failed, or when the check needs something your environment can't have: a signed-in account,

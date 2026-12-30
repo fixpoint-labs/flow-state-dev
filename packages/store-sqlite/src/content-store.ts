@@ -31,6 +31,11 @@ export function createSQLiteContentStore(db: Database.Database): ContentStore {
   const getAllStmt = db.prepare(
     "SELECT resource_key, content FROM resource_content WHERE scope_type = ? AND scope_id = ?"
   );
+  // `octet_length` of a bare column reads the row's header, not its value.
+  const readSizes = prepareKeyPrefixRead(
+    db,
+    "SELECT resource_key, octet_length(content) AS bytes FROM resource_content WHERE scope_type = ? AND scope_id = ?"
+  );
   const readByPrefix = prepareKeyPrefixRead(
     db,
     "SELECT resource_key, content FROM resource_content WHERE scope_type = ? AND scope_id = ?"
@@ -93,6 +98,11 @@ export function createSQLiteContentStore(db: Database.Database): ContentStore {
       const result: Record<string, string> = {};
       for (const row of rows) result[row.resource_key] = row.content;
       return result;
+    },
+
+    async sizes(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>> {
+      const rows = readSizes(scopeType, scopeId, keyPrefix) as Array<{ resource_key: string; bytes: number }>;
+      return Object.fromEntries(rows.map((row) => [row.resource_key, row.bytes]));
     },
 
     async deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void> {

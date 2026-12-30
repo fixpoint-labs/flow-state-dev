@@ -14,6 +14,10 @@
  *   reports as it goes counts each run once, at its latest report; a report
  *   without one is a settled run of its own.
  *
+ * A model result that names the account it was paid from is also counted by
+ * model and account, a second reading of the same tokens, for the part not yet
+ * handed on. What a dead run's log recovers names no account.
+ *
  * `ctx.request.tokenUsage` reads {@link RequestSpendLedger.total}'s `byModel`,
  * so an action's token budget counts model calls in production as in
  * development; a trace row's `modelUsage` is DevTool's and no longer read for
@@ -23,8 +27,8 @@
  */
 import { cacheTokensOf } from "@flow-state-dev/core/internal";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
-import type { RuntimeItem, RequestSpend } from "@flow-state-dev/core/internal";
-import type { GeneratorModelResultPayload, ModelUsageEntry } from "@flow-state-dev/core/types";
+import type { RequestAccountSpend, RequestSpend, RuntimeItem } from "@flow-state-dev/core/internal";
+import type { GeneratorModelResultPayload, ModelAccount, ModelUsageEntry } from "@flow-state-dev/core/types";
 import type { HarnessRunSpend } from "@flow-state-dev/core/harness";
 import { storeIdentity } from "../bus/publish-writes";
 
@@ -79,6 +83,8 @@ export function createRequestSpendLedger(
   let takenRuns = new Map<string, HarnessRunSpend>([...carriedRuns].map(([key, run]) => [key, { ...run }]));
   let takenByModel: Record<string, ModelUsageEntry> = copyOf(carried);
   let settledRuns = 0;
+  // What was counted since the last ending with its account known, by model and account.
+  let sinceByAccount = new Map<string, RequestAccountSpend>();
 
   function since(): RequestSpend {
     const byModelSince: Record<string, ModelUsageEntry> = {};
@@ -99,7 +105,8 @@ export function createRequestSpendLedger(
       if (taken === undefined) runs.push({ ...run });
       else if (!sameRun(taken, run)) runs.push(changeOf(taken, run));
     }
-    return { byModel: byModelSince, harnessRuns: runs };
+    const byAccount = [...sinceByAccount.values()].map((entry) => ({ ...entry }));
+    return { byModel: byModelSince, harnessRuns: runs, ...(byAccount.length === 0 ? {} : { byAccount }) };
   }
 
   return {
@@ -110,6 +117,7 @@ export function createRequestSpendLedger(
       // Moved to the end, as a harness run is: the model called last is the last key.
       delete byModel[report.model];
       byModel[report.model] = entry;
+      if (report.account !== undefined) addAccountSpend(sinceByAccount, report, report.account);
     },
     reportHarnessRun(run) {
       const key = run.runId === undefined ? `settled:${settledRuns++}` : `run:${run.runId}`;
@@ -124,6 +132,7 @@ export function createRequestSpendLedger(
       const taken = since();
       takenByModel = copyOf(byModel);
       takenRuns = new Map([...harnessRuns].map(([key, run]) => [key, { ...run }]));
+      sinceByAccount = new Map();
       return taken;
     },
     pending() {
@@ -144,6 +153,14 @@ function keyedRuns(runs: readonly HarnessRunSpend[], prefix: string): Map<string
     keyed.set(key, { ...run });
   });
   return keyed;
+}
+
+/** Add one model report to what its account spent. */
+function addAccountSpend(into: Map<string, RequestAccountSpend>, report: GeneratorModelResultPayload, { provider, key }: ModelAccount): void {
+  const { prompt, completion } = entryOf(report);
+  const at = JSON.stringify([report.model, provider, key]);
+  const was = into.get(at) ?? { model: report.model, provider, key, prompt: 0, completion: 0 };
+  into.set(at, { ...was, prompt: was.prompt + prompt, completion: was.completion + completion });
 }
 
 /** Whether two reports of one run say the same. */

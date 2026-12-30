@@ -14,11 +14,13 @@
  * by its owner.
  */
 import type {
+  FlowInstance,
   ProjectedResourceCollectionConfig,
   JsonObject,
+  ResourceCollectionConfig,
   ResourceQuery,
 } from "@flow-state-dev/core/types";
-import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern, resolveCollectionKey, searchProjectedRecords } from "@flow-state-dev/core/types";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern, searchProjectedRecords } from "@flow-state-dev/core/types";
 import { resolveClientData } from "@flow-state-dev/core/helpers";
 import { registryHasViews, type FlowRegistry } from "../registry/flow-registry";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
@@ -38,6 +40,7 @@ import { normalizeScopeResourceContent } from "../context/resource-registry";
 import { ValidationError } from "../errors/flow-error";
 import { ownerKeyAdmits, ownerKeyMaySeed, ownerWriteRefusal } from "../resources/owner-private";
 import { ownedWrite } from "../resources/resource-indexes";
+import { entryStorageKey } from "../resources/scope-address";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import { isJsonObject } from "../utils/json-helpers";
 import {
@@ -46,6 +49,7 @@ import {
   getPersistedData,
   isCollectionConfig,
   readExternalCollectionState,
+  readPersistedFile,
   renderContent,
   type ResourceOwnerFlow,
 } from "../resources/internal";
@@ -55,7 +59,9 @@ import {
   sessionKeySharesLineage,
   sessionStorageScope,
 } from "../resources/lineage-scope";
+import { contentFileOf, resourceContentWriter, type ContentAddress } from "../resources/resource-content";
 import { entryNotice, publishSessionResourceChange } from "../bus/scope-changes";
+import { fileResponse } from "./blob-routes";
 
 type ResourceRouteContext = {
   registry: FlowRegistry;
@@ -131,6 +137,53 @@ async function resolveTemplateRaw(
   return templateData?.content[templateFound.storageKey];
 }
 
+/** The session a route names and the flow that owns it, or the answer to send instead. */
+async function addressSession(
+  ctx: ResourceRouteContext,
+  sessionId: string
+): Promise<{ session: SessionRecord; flow: FlowInstance } | Response> {
+  const session = await loadCheckedSession(ctx.stores.session, sessionId, ctx.tenantId, ctx.checkedSession);
+  if (!session) return unknownSessionResponse(sessionId);
+  const owner = resolveOwnerFlow(ctx.registry, session);
+  return owner.denied ?? { session, flow: owner.flow };
+}
+
+/** {@link addressSession}, with the resource `ref` names in that flow. */
+async function addressResource(ctx: ResourceRouteContext, route: { sessionId: string; ref: string }) {
+  const addressed = await addressSession(ctx, route.sessionId);
+  if (addressed instanceof Response) return addressed;
+  const found = findResourceConfig(addressed.flow, route.ref);
+  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
+  return { ...addressed, ...found };
+}
+
+/** {@link addressResource}, refusing a resource that is not a collection. */
+async function addressCollection(ctx: ResourceRouteContext, route: { sessionId: string; ref: string }) {
+  const addressed = await addressResource(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { config } = addressed;
+  if (!isCollectionConfig(config)) return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
+  return { ...addressed, config };
+}
+
+/** The storage key `topic` names in a collection ({@link entryStorageKey}), or the 400 to send instead. */
+function itemKey(config: ResourceCollectionConfig, topic: string): string | Response {
+  return (
+    entryStorageKey(config, topic) ??
+    jsonResponse(400, { error: `Topic "${topic}" does not match collection pattern` })
+  );
+}
+
+/** Where a session-scoped key's content is stored: the session's own address, or its lineage's. */
+function sessionContentAddress(session: SessionRecord, scopeId: string, key: string): ContentAddress {
+  return { scopeType: sessionStorageScope(session, scopeId), scopeId, key, incarnation: session.incarnationToken };
+}
+
+/** The answer to a body that has the form of a stored file's reference, which only the server writes. */
+function reservedContentResponse(): Response {
+  return jsonResponse(400, { error: "Content can't have the form of a stored file's reference" });
+}
+
 // ---------------------------------------------------------------------------
 // Route Handlers
 // ---------------------------------------------------------------------------
@@ -144,22 +197,9 @@ export async function handleGetResourceContent(
   route: Extract<ParsedFlowRoute, { kind: "get_resource_content" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
+  const addressed = await addressResource(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope, storageKey } = addressed;
 
   // Must be a single resource, not a collection
   if (isCollectionConfig(config)) {
@@ -174,18 +214,20 @@ export async function handleGetResourceContent(
   const data = await getPersistedData(ctx, flow, route.sessionId, scope, ctx.tenantId, session);
   if (!data) return jsonResponse(404, { error: "Scope data not found" });
 
-  const state = normalizeResourceState(config, data.resources[found.storageKey]);
+  const state = normalizeResourceState(config, data.resources[storageKey]);
   // Nothing persisted yet: serve the content the definition declares
   // (`content` / `contentFile`), the same body a run's context is seeded with.
   // Otherwise a declared document no run has written reads as null here while
   // every block that reads it sees its body.
+  const file = data.files[storageKey];
   const rawContent =
-    data.content[found.storageKey] ??
-    normalizeScopeResourceContent({ [found.storageKey]: config }, undefined)[found.storageKey];
+    file !== undefined
+      ? undefined
+      : (data.content[storageKey] ?? normalizeScopeResourceContent({ [storageKey]: config }, undefined)[storageKey]);
   const templateRaw = await resolveTemplateRaw(ctx, flow, route.sessionId, session, config);
   const content = await renderContent(config, rawContent, state, templateRaw);
 
-  return jsonResponse(200, { ref: route.ref, content });
+  return jsonResponse(200, { ref: route.ref, content, ...(file !== undefined ? { file } : {}) });
 }
 
 /**
@@ -197,40 +239,16 @@ export async function handleGetCollectionResourceContent(
   route: Extract<ParsedFlowRoute, { kind: "get_collection_item_content" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
-  if (!isCollectionConfig(config)) {
-    return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
-  }
+  const addressed = await addressCollection(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   if (!config.client?.content?.read) {
     return jsonResponse(403, { error: `Content read not permitted for "${route.ref}"` });
   }
 
-  // The topic arrives as either a bare key ("my-doc") or the full storage key
-  // ("artifacts/my-doc"). Try the topic directly first; if it doesn't match
-  // the collection pattern, resolve it as a bare key via the prefix.
-  let storageKey = route.topic;
-  if (!matchesPattern(config.pattern, storageKey)) {
-    storageKey = resolveCollectionKey(config.pattern, route.topic);
-    if (!matchesPattern(config.pattern, storageKey)) {
-      return jsonResponse(400, { error: `Topic "${route.topic}" does not match collection pattern` });
-    }
-  }
+  const storageKey = itemKey(config, route.topic);
+  if (storageKey instanceof Response) return storageKey;
   if (!ownerKeyAdmits(config, storageKey, session.userId)) {
     return jsonResponse(404, { error: `Item "${route.topic}" not found in "${route.ref}"` });
   }
@@ -264,8 +282,46 @@ export async function handleGetCollectionResourceContent(
   const rawContent = data.content[storageKey];
   const templateRaw = await resolveTemplateRaw(ctx, flow, route.sessionId, session, config);
   const content = await renderContent(config, rawContent, state as JsonObject, templateRaw);
+  const file = data.files[storageKey];
 
-  return jsonResponse(200, { ref: route.ref, topic: route.topic, content });
+  return jsonResponse(200, { ref: route.ref, topic: route.topic, content, ...(file !== undefined ? { file } : {}) });
+}
+
+// FIX-367.
+/**
+ * GET /sessions/:sessionId/resources/:ref/file
+ * GET /sessions/:sessionId/resources/:ref/:topic/file
+ *
+ * The bytes of the file a resource's or an entry's content is. Whoever may read
+ * the content may read the file: the same `client.content.read`, and the same
+ * owner check on the key. 404 when the content is text, or there is none.
+ */
+export async function handleGetResourceFile(
+  _request: Request,
+  route: Extract<ParsedFlowRoute, { kind: "get_resource_file" | "get_collection_item_file" }>,
+  ctx: ResourceRouteContext
+): Promise<Response> {
+  const addressed = await addressResource(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
+  const entry = isCollectionConfig(config);
+  if (entry !== (route.kind === "get_collection_item_file")) {
+    return jsonResponse(400, { error: entry ? `"${route.ref}" is a collection — use /:ref/:topic/file` : `"${route.ref}" is not a collection` });
+  }
+  if (!config.client?.content?.read) {
+    return jsonResponse(403, { error: `Content read not permitted for "${route.ref}"` });
+  }
+  const name = route.kind === "get_collection_item_file" ? `Item "${route.topic}" in "${route.ref}"` : `"${route.ref}"`;
+  const noFile = () => jsonResponse(404, { error: `${name} holds no file` });
+  let storageKey = addressed.storageKey;
+  if (isCollectionConfig(config) && route.kind === "get_collection_item_file") {
+    const key = itemKey(config, route.topic);
+    if (key instanceof Response) return key;
+    if (!ownerKeyAdmits(config, key, session.userId)) return noFile();
+    storageKey = key;
+  }
+  const file = await readPersistedFile(ctx, flow, session, { scope, storageKey, tenantId: ctx.tenantId, entry, flowIsolation: config.flowIsolation });
+  return file === undefined ? noFile() : fileResponse(file);
 }
 
 /**
@@ -277,25 +333,9 @@ export async function handleCreateCollectionResource(
   route: Extract<ParsedFlowRoute, { kind: "create_collection_item" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
-  if (!isCollectionConfig(config)) {
-    return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
-  }
+  const addressed = await addressCollection(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   // FIX-858: projected collections are read-only — no write reaches FSD storage.
   // The definer already forbids client.content.create, so this is defense in depth.
@@ -313,7 +353,8 @@ export async function handleCreateCollectionResource(
     return jsonResponse(400, { error: "Missing or invalid topic" });
   }
 
-  const storageKey = resolveCollectionKey(config.pattern, topic.trim());
+  const storageKey = itemKey(config, topic.trim());
+  if (storageKey instanceof Response) return storageKey;
   const createRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (createRefusal !== undefined) {
     return jsonResponse(403, { error: createRefusal });
@@ -337,6 +378,8 @@ export async function handleCreateCollectionResource(
   }
 
   const content = typeof body.content === "string" ? body.content : undefined;
+  // Before the key is won: a refused body must not leave an entry behind.
+  if (contentFileOf(content) !== undefined) return reservedContentResponse();
 
   // FIX-1068: state and content must land at the SAME address, and that address
   // belongs to whichever declaration owns this KEY — not to the collection the
@@ -383,7 +426,7 @@ export async function handleCreateCollectionResource(
   // All three are pinned by tests in `resource-collection-routes.test.ts`.
   // Client-facing guidance: `apps/docs` -> resources / client access.
   if (content !== undefined) {
-    await ctx.stores.content.set(sessionStorageScope(session, scopeId), scopeId, storageKey, content);
+    await resourceContentWriter(ctx.stores).writeText(sessionContentAddress(session, scopeId, storageKey), content);
   }
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
@@ -399,22 +442,9 @@ export async function handleUpdateResourceContent(
   route: Extract<ParsedFlowRoute, { kind: "update_resource_content" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
+  const addressed = await addressResource(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   if (isCollectionConfig(config)) {
     // FIX-858: projected collections are read-only (defense in depth).
@@ -438,12 +468,10 @@ export async function handleUpdateResourceContent(
   if (typeof content !== "string") {
     return jsonResponse(400, { error: "Missing or invalid content" });
   }
+  if (contentFileOf(content) !== undefined) return reservedContentResponse();
 
-  // Resolve topic: try as full storage key first, then as bare key.
-  let storageKey = route.topic;
-  if (!matchesPattern(config.pattern, storageKey)) {
-    storageKey = resolveCollectionKey(config.pattern, route.topic);
-  }
+  const storageKey = itemKey(config, route.topic);
+  if (storageKey instanceof Response) return storageKey;
   const updateRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (updateRefusal !== undefined) {
     return jsonResponse(403, { error: updateRefusal });
@@ -456,8 +484,8 @@ export async function handleUpdateResourceContent(
     return jsonResponse(404, { error: `Item "${route.topic}" not found in "${route.ref}"` });
   }
 
-  // Write to ContentStore (the canonical content location during execution).
-  await ctx.stores.content.set(sessionStorageScope(session, scopeId), scopeId, storageKey, content);
+  // Text in place of whatever the item held: a file it was goes.
+  await resourceContentWriter(ctx.stores).writeText(sessionContentAddress(session, scopeId, storageKey), content);
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
   return jsonResponse(200, { ref: route.ref, topic: route.topic });
@@ -494,25 +522,9 @@ export async function handleListCollectionState(
   route: Extract<ParsedFlowRoute, { kind: "list_collection_state" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
-  if (!isCollectionConfig(config)) {
-    return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
-  }
+  const addressed = await addressCollection(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   if (config.client?.state?.read !== true) {
     return jsonResponse(403, { error: `State read not permitted for "${route.ref}"` });
@@ -618,41 +630,16 @@ export async function handleGetCollectionResourceState(
   route: Extract<ParsedFlowRoute, { kind: "get_collection_item_state" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
-  if (!isCollectionConfig(config)) {
-    return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
-  }
+  const addressed = await addressCollection(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   if (config.client?.state?.read !== true) {
     return jsonResponse(403, { error: `State read not permitted for "${route.ref}"` });
   }
 
-  // Topic may arrive as either a bare key or the full storage key (mirrors
-  // the existing content endpoint conventions).
-  let storageKey = route.topic;
-  if (!matchesPattern(config.pattern, storageKey)) {
-    storageKey = resolveCollectionKey(config.pattern, route.topic);
-    if (!matchesPattern(config.pattern, storageKey)) {
-      return jsonResponse(400, {
-        error: `Topic "${route.topic}" does not match collection pattern`
-      });
-    }
-  }
+  const storageKey = itemKey(config, route.topic);
+  if (storageKey instanceof Response) return storageKey;
   if (!ownerKeyAdmits(config, storageKey, session.userId)) {
     // Read as not present, the answer an absent topic gets.
     return jsonResponse(200, null);
@@ -725,17 +712,9 @@ export async function handleGetResourceManifest(
   route: Extract<ParsedFlowRoute, { kind: "get_resource_manifest" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
+  const addressed = await addressSession(ctx, route.sessionId);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow } = addressed;
 
   const flatResources = (flow.resources ?? {}) as Record<string, unknown>;
   const entries: Array<Record<string, unknown>> = [];
@@ -809,25 +788,9 @@ export async function handleDeleteCollectionResource(
   route: Extract<ParsedFlowRoute, { kind: "delete_collection_item" }>,
   ctx: ResourceRouteContext
 ): Promise<Response> {
-  const session = await loadCheckedSession(
-    ctx.stores.session,
-    route.sessionId,
-    ctx.tenantId,
-    ctx.checkedSession
-  );
-  if (!session) return unknownSessionResponse(route.sessionId);
-
-  const owner = resolveOwnerFlow(ctx.registry, session);
-  if (owner.denied !== undefined) return owner.denied;
-  const flow = owner.flow;
-
-  const found = findResourceConfig(flow, route.ref);
-  if (!found) return jsonResponse(404, { error: `Unknown resource "${route.ref}"` });
-
-  const { config, scope } = found;
-  if (!isCollectionConfig(config)) {
-    return jsonResponse(400, { error: `"${route.ref}" is not a collection` });
-  }
+  const addressed = await addressCollection(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
 
   // FIX-858: projected collections are read-only (defense in depth).
   if (isProjectedResourceCollection(config)) {
@@ -842,11 +805,8 @@ export async function handleDeleteCollectionResource(
     return jsonResponse(501, { error: "Collection mutations only supported for session scope" });
   }
 
-  // Resolve topic: try as full storage key first, then as bare key.
-  let storageKey = route.topic;
-  if (!matchesPattern(config.pattern, storageKey)) {
-    storageKey = resolveCollectionKey(config.pattern, route.topic);
-  }
+  const storageKey = itemKey(config, route.topic);
+  if (storageKey instanceof Response) return storageKey;
   const deleteRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (deleteRefusal !== undefined) {
     return jsonResponse(403, { error: deleteRefusal });
@@ -878,7 +838,7 @@ export async function handleDeleteCollectionResource(
   // around: a recreation landing between these two statements loses its content
   // to this delete. `ContentStore` is last-write-wins by decision, so no state
   // predicate fences it, and closing it is cross-record atomicity (FIX-854).
-  await ctx.stores.content.delete(sessionStorageScope(session, scopeId), scopeId, storageKey);
+  await resourceContentWriter(ctx.stores).delete(sessionContentAddress(session, scopeId, storageKey));
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
   return jsonResponse(200, { ref: route.ref, topic: route.topic });

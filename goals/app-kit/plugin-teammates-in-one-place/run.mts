@@ -2,7 +2,7 @@
  * Goal: the teammates a plugin adds are together in the sidebar, under the plugin's name, and fold
  * away. See goal.md.
  *
- * Model-free, real host, real browser. Teammates' pages are built once from a copy of the package's
+ * Model-free, real host, real browser. Workstation's pages are built once from a copy of the package's
  * source (a control's patch lands only in that copy, and is printed). The fixture plugin,
  * `field-crew`, has two teammates; it is packed and added to the user scope through the real `add`.
  * The user has one teammate of their own, in the same scope.
@@ -23,21 +23,21 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, serveTeammatesFolder, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, serveWorkstationFolder, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const MIXED: PagePatch[] = [{ file: "src/lib/first-run.ts", from: "context?.plugins ?? {}", to: "{} as Record<string, string>", why: "the sidebar doesn't know where a teammate came from" }];
 /** The pack-and-add driver another plugin goal already proves. */
-const DRIVER = repoPath("goals", "teammates-lab", "a-folder-worker-joins-the-team", "fixture", "driver.mts");
+const DRIVER = repoPath("goals", "workstation-lab", "a-folder-worker-joins-the-team", "fixture", "driver.mts");
 
 await goal("app-kit › a plugin's teammates are in one place", { model: "n/a", issue: "FIX-3414" })
   .control("mixed", { mustFail: ["a:grouped", "a:folded"] })
   .setup(async ({ scratch, control, say, defer }) => {
-    const pages = buildTeammatesPages(scratch, control === "mixed" ? MIXED : [], say);
+    const pages = buildWorkstationPages(scratch, control === "mixed" ? MIXED : [], say);
     const workdir = join(scratch, "folder");
     const own = join(scratch, "home", ".flow-state", "workforce", "org", "workers", "gardener");
     mkdirSync(own, { recursive: true });
     writeFileSync(join(own, "WORKER.md"), "---\nname: Gardener\ndescription: Keeps the garden.\n---\n\nKeep the garden.\n");
-    const env = teammatesFolder(workdir, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
+    const env = workstationFolder(workdir, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const driver = (...args: string[]) => {
       const out = JSON.parse(execFileSync(join(REPO_ROOT, "node_modules/.bin/tsx"), [DRIVER, ...args], { env, encoding: "utf8", cwd: scratch }).trim().split("\n").at(-1)!) as { ok: boolean; result?: unknown; error?: string };
       if (!out.ok) throw new Error(`setup: ${args[0]}: ${out.error}`);
@@ -45,9 +45,9 @@ await goal("app-kit › a plugin's teammates are in one place", { model: "n/a", 
     };
     const { file } = driver("pack", fixturePath(import.meta.url, "plugin"), join(scratch, "packed")) as { file: string };
     driver("add", file, workdir, "user");
-    const lab = await serveTeammatesFolder({ workdir, env, port: await freePort(), pages, log: join(scratch, "server.log") });
+    const lab = await serveWorkstationFolder({ workdir, env, port: await freePort(), pages, log: join(scratch, "server.log") });
     defer(() => stopProcessGroup(lab.child));
-    if (lab.exited !== undefined) throw new Error(`setup: Teammates exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
+    if (lab.exited !== undefined) throw new Error(`setup: Workstation exited (${lab.exited}); log tail:\n${lab.log().slice(-2000)}`);
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

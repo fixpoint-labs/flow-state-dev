@@ -46,6 +46,7 @@ import { MCP_CREDENTIALS_RESOURCE, type McpCredential } from "./mcp-credentials"
 import { collectionAt, type MissingCollection } from "@flow-state-dev/core/helpers";
 import { runProjectOf, type RunProject, type RunProjectLookup } from "./run-project";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { FlowError } from "@flow-state-dev/core";
 
 /** One MCP server a host offers: its HTTP address, and the variable that seeds the operator's key. */
 export interface ProjectMcpServerConfig {
@@ -57,6 +58,11 @@ export interface ProjectMcpServerConfig {
    * nobody is at the keyboard for (a goal check, CI).
    */
   seedEnv?: string;
+  /**
+   * How long one call to this server, and connecting to it, may take, in
+   * milliseconds. Default 60s; `false` for no limit. See `MCPServerConfig.timeoutMs`.
+   */
+  timeoutMs?: number | false;
 }
 
 /** The servers a host offers, by name. */
@@ -236,7 +242,11 @@ export async function planProjectMcp(
       continue;
     }
     secrets.push(key);
-    configs.push({ name, transport: { type: "http", url: entry.url, headers: { Authorization: `Bearer ${key}` } } });
+    configs.push({
+      name,
+      transport: { type: "http", url: entry.url, headers: { Authorization: `Bearer ${key}` } },
+      ...(entry.timeoutMs === undefined ? {} : { timeoutMs: entry.timeoutMs })
+    });
   }
   return { project: found.project, visibility: found.visibility, owner: found.owner, configs, secrets, skipped };
 }
@@ -281,7 +291,11 @@ export async function connectProjectMcp(
         // A failed call's message reaches the run and its session: the address and keys are taken out first.
         call: (args, { signal }) =>
           manager.callTool(tool.name, args, signal === undefined ? {} : { signal }).catch((error: unknown) => {
-            throw new Error(scrub(errorText(error), hidden));
+            const message = scrub(errorText(error), hidden);
+            // Keep a FlowError's code and retry mark: a timed-out call may have written, and must not be retried.
+            throw error instanceof FlowError
+              ? new FlowError(message, { code: error.code, retryable: error.retryable })
+              : new Error(message);
           })
       }))
     });
