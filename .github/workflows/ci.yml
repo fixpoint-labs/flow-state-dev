@@ -276,7 +276,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
         node: [22]
-        # Shard 3 is Workstation alone (scripts/test-shards.mjs), on the Node it supports.
+        # Shard 3 is Workstation and its desktop app (scripts/test-shards.mjs), on the Node they support.
         exclude:
           - shard: 3
         include:
