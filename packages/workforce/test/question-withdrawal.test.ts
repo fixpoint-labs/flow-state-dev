@@ -12,7 +12,7 @@ import { boardWorkers, bootBoardHost, type BoardHost } from "./conversation-boar
 
 type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
 const QUESTION = "Which coding agent should do it?";
-const TOOL = "withdrawQuestion";
+const TOOL = "cancelQuestion";
 
 async function until(check: () => Promise<boolean> | boolean, ms = 15_000): Promise<boolean> {
   for (const deadline = Date.now() + ms; Date.now() < deadline; ) {

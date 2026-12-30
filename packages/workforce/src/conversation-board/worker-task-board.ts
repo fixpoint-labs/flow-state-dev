@@ -232,7 +232,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
-    /** Every tool a worker's turn is offered: the task tools, `askUser`, `withdrawQuestion` while a question waits, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
+    /** Every tool a worker's turn is offered: the task tools, `askUser`, `cancelQuestion` while a question waits, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
     turnTools,
     // FIX-2131; FIX-3300.
     /**
