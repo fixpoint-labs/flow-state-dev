@@ -193,7 +193,7 @@ export type FlushOutcome =
       path: string;
       /** What we last committed, or `null` if we never laid this path down. */
       base: string | null;
-      /** What the collection holds now, or `null` if it holds nothing. */
+      /** What the collection holds now, or `null` if it holds nothing: a hash, or `file:<media type>` for an entry whose content is a file. */
       theirs: string | null;
       /** What the place holds now, or `null` if the path was deleted. */
       ours: string | null;

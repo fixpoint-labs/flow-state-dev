@@ -267,6 +267,7 @@ export type {
   ResourceScope,
   AnyResourceRef,
   ResourceRef,
+  ResourceFile,
   ResourceRefOptions,
   ResourceRegistry,
   NamedSessionRegistry,

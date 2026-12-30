@@ -242,7 +242,7 @@ mechanisms:
     doc: docs/architecture/state-and-scopes.md
 
   - id: resource
-    job: Named durable state a block reads and writes. Client data is a projection of it, not a second store.
+    job: Named durable state a block reads and writes, with content that is text or one file. Client data is a projection of it, not a second store.
     package: "@flow-state-dev/core"
     anchor: defineResource
     file: packages/core/src/types/resource.ts
