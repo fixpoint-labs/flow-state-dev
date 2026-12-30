@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // FIX-3168.
 /**
- * Several sessions with one teammate: a person can start, name, find and close each without losing
+ * Several sessions with one teammate: a user can start, name, find and close each without losing
  * any. Each session's lines are its own, whatever waits on you says which session it is in, a closed
  * one is put away and never gone, and a direct report stays one conversation.
  */
@@ -286,11 +286,11 @@ describe("a teammate's sessions on screen", () => {
     await screen.findByLabelText("Message Lead", undefined, READ);
     expect(screen.queryByRole("button", { name: /^Session: / })).toBeNull();
     expect(within(workers()).queryByRole("button", { name: "New session with Lead", hidden: true })).toBeNull();
-    const thread = server.startSession(LEAD, "Thread on the date");
+    const started = server.startSession(LEAD, "About the date");
     const options = await menu();
     expect(within(options).queryByRole("menuitem", { name: "New session" })).toBeNull();
     expect(document.querySelector('[data-sessions-of="Lead"]')).toBeNull();
-    fireEvent.click(within(options).getByRole("menuitemradio", { name: "Thread on the date" }));
-    await boxFor(thread);
+    fireEvent.click(within(options).getByRole("menuitemradio", { name: "About the date" }));
+    await boxFor(started);
   });
 });
