@@ -81,10 +81,11 @@ describe("reads and actions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
     expect(await screen.findByText("Notes: milk")).toBeTruthy();
     down = true;
-    await waitFor(() => expect(screen.queryByText("In date")).toBeNull(), { timeout: 5_000 });
+    const unreachable = "Workstation isn't answering. Try again in a moment.";
+    expect(await screen.findByText(unreachable, {}, { timeout: 5_000 })).toBeTruthy();
     expect(screen.getByText("Notes: milk")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(await screen.findByText("Workstation isn't answering. Try again in a moment.")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText(unreachable)).toHaveLength(2));
   });
 });
 
