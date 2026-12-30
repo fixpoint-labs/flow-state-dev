@@ -1,9 +1,9 @@
 /** Two versions next to each other: play one, then the other with the same luck, or both at once, and see what differs. */
 import { useMemo, useRef, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useCode } from "./api";
 import { type Ending } from "./frame";
 import { differences, isChanged, rewritten, sectionsOf, settingsOf, type Side, tallyOf, tallyWords, pieces, inBrief, type Values, type Version } from "./rules";
-import { Button } from "./shared/parts";
 import { Controls, Stage, type StageHandle } from "./stage";
 import { useTable } from "./table";
 
@@ -85,7 +85,7 @@ export function Compare({ held, sides, onSides, onPlayed, onBroken }: { held: He
             <thead>
               <tr>
                 <th scope="col">
-                  <span className="gd-hidden">What</span>
+                  <span className="wsp-hidden">What</span>
                 </th>
                 {found.map((side, at) => (
                   <th key={at} scope="col">

@@ -3,6 +3,7 @@ name: Game Maker
 description: Turns a game idea or a design document into a small game you can play and tune, version by version.
 icon: sprocket
 color: iris
+userSession: as-needed
 tools: [listGameDesigns, readGameDesign, startGameDesign, changeGameDesign, buildGameDesign]
 mixins:
   gameDesign: [how]

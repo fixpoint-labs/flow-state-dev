@@ -1,10 +1,9 @@
 /** The design document: its rules in words, with the numbers in the sentences live. */
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { Chip, type Tuning } from "./dials";
 import { forEditing, fromEditing, LONGEST, MOST, pieces, type Section, sectionsOf, type Version, wordsOf } from "./rules";
-import { newId } from "./shared/page";
-import { Button } from "./shared/parts";
 
 export function Document({ held, version, tuning }: { held: Held; version: Version; tuning: Tuning }) {
   /** The rule whose form is open, as it was then. */
@@ -152,11 +151,11 @@ function Editor({ section: first, stored, seenAs, tuning, onKeep, onDone, onCanc
         if (title === first.title && text === forEditing(first.text, tuning.dials)) onCancel(seen.current);
       }}
     >
-      <label htmlFor={`${field}t`} className="gd-hidden">
+      <label htmlFor={`${field}t`} className="wsp-hidden">
         Heading
       </label>
       <input id={`${field}t`} className="gd-field-text" value={title} maxLength={LONGEST.heading} placeholder="Heading" autoFocus={first.title === ""} onChange={(event) => setTitle(event.target.value)} />
-      <label htmlFor={`${field}x`} className="gd-hidden">
+      <label htmlFor={`${field}x`} className="wsp-hidden">
         Rule
       </label>
       <textarea ref={words} id={`${field}x`} className="gd-field-text" rows={6} value={text} maxLength={LONGEST.section} autoFocus={first.title !== ""} placeholder="What happens, in plain sentences" onChange={(event) => setText(event.target.value)} />

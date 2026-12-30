@@ -48,7 +48,7 @@ textarea.gd-field-text {
 .gd-link:hover {
   text-decoration: underline;
 }
-.gd-btn[aria-pressed="true"] {
+.gd-root .wsp-btn[aria-pressed="true"] {
   border-color: var(--blue);
   background: var(--bluebg);
   color: var(--blue);
@@ -299,7 +299,7 @@ textarea.gd-field-text {
   order: 1;
   border-color: var(--blue);
   box-shadow: var(--shadow-card);
-  animation: gd-appear var(--move) var(--ease);
+  animation: wsp-appear var(--move) var(--ease);
   background: var(--card);
   color: var(--ink);
 }
@@ -476,7 +476,7 @@ textarea.gd-field-text {
   border: 1px solid var(--line2);
   border-radius: var(--radius-lg);
   background: var(--card);
-  animation: gd-appear var(--move) var(--ease);
+  animation: wsp-appear var(--move) var(--ease);
 }
 .gd-changes p {
   flex: 1 0 100%;
@@ -895,7 +895,7 @@ button.gd-chip {
   font-size: 12px;
   color: var(--ink3);
 }
-.gd-menu .gd-btn {
+.gd-menu .wsp-btn {
   justify-content: flex-start;
   border-color: transparent;
 }

@@ -1,9 +1,9 @@
 /** One game on screen: its picture, what the player does to it, and what to press before, during and after a round. */
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import { Button, Loading } from "@flow-state-dev/workstation/plugin-ui";
 import type { CodeRead } from "./api";
 import { boxed, FIELD, type Key, SANDBOX } from "./frame";
 import { seconds } from "./rules";
-import { Button, Loading } from "./shared/parts";
 import { keyOf, type Table } from "./table";
 
 export interface StageHandle {

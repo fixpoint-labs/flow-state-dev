@@ -1,8 +1,9 @@
 /** The user's games, and a place to start one. */
 import { type FormEvent, useId, useRef, useState } from "react";
+import { Button, Loading, Problem, Welcome } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { useDraft, useGames, useShelf } from "./api";
 import { LONGEST, type Summary } from "./rules";
-import { Button, Loading, Problem, Welcome } from "./shared/parts";
 
 export function Games({ onOpen }: { onOpen: (id: string) => void }) {
   const { value, failed, refresh } = useGames();
@@ -25,6 +26,7 @@ export function Games({ onOpen }: { onOpen: (id: string) => void }) {
         failed === undefined ? <Loading label="Loading your games" /> : null
       ) : games.length === 0 ? (
         <Welcome
+          icon={<PluginIcon size={64} />}
           title="Design a game while you play it"
           body={<NewGame busy={shelf.busy} onStart={start} />}
           actions={

@@ -1,5 +1,6 @@
 /** One game, everything about it: its versions on top, the document, the game and its numbers next to each other. Fills the space it is given. */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { download, fileName, type Held, own, place, useCode, useGame, useTick } from "./api";
 import { Compare, type Pick } from "./compare";
 import { History } from "./history";
@@ -8,8 +9,6 @@ import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
 import { Ask, Notes } from "./notes";
-import { newId } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { Controls, Stage, type StageHandle } from "./stage";
 import { useTable } from "./table";
 import "./game-design.css";
@@ -105,7 +104,7 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
   // One bar at a time: what can be undone, a version that is gone, then a build that is done.
   const notice =
     held.undo !== undefined ? (
-      <div className="gd-note gd-news" role="status">
+      <div className="wsp-note gd-news" role="status">
         <span>{held.undo.words}</span>
         <Button onClick={() => void held.edit(held.undo!.edits)}>Undo</Button>
         <Button look="quiet" onClick={held.dismiss}>
@@ -113,14 +112,14 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
         </Button>
       </div>
     ) : lost ? (
-      <div className="gd-note gd-news" role="status">
+      <div className="wsp-note gd-news" role="status">
         <span>The version you had open was deleted in another window.</span>
         <Button look="quiet" onClick={() => setPicked(version.id)}>
           Close
         </Button>
       </div>
     ) : news === undefined ? null : (
-      <div className="gd-note gd-news" role="status">
+      <div className="wsp-note gd-news" role="status">
         <span>
           <strong>Version {news.number}</strong> {news.state === "ready" ? `is ready: ${news.title}.` : `didn’t work. ${news.why}`}
         </span>
@@ -166,7 +165,7 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
         {game.versions.length < 2 ? null : (
           <Button aria-pressed={listed} onClick={() => (setListed(!listed), setSides(undefined))}>
             All {game.versions.length}
-            <span className="gd-hidden"> versions</span>
+            <span className="wsp-hidden"> versions</span>
           </Button>
         )}
         <Button aria-pressed={sides !== undefined} disabled={sides === undefined && (version.state !== "ready" || (other === undefined && !isChanged(version)))} onClick={() => (sides === undefined ? compare(other?.id ?? version.id, version.id) : setSides(undefined))}>
@@ -183,7 +182,7 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
         </div>
       )}
       {held.problem === undefined ? null : (
-        <div role="alert" className="gd-note gd-refused" data-tone="problem">
+        <div role="alert" className="wsp-note gd-refused" data-tone="problem">
           <span>{held.problem}</span>
           <Button onClick={held.dismiss}>Close</Button>
         </div>
@@ -450,7 +449,7 @@ function More({ held, version }: { held: Held; version: Version }) {
         opener.current?.focus();
       }}
     >
-      <button ref={opener} type="button" className="gd-btn" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+      <button ref={opener} type="button" className="wsp-btn" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         Export
       </button>
       {open ? (

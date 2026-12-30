@@ -1,7 +1,9 @@
 /** Games as the screens hold them: the stored one with changes not yet answered on top. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, type Edit, type Game, MAKER, NOTHING, Refused, type Summary, type Values, type Version } from "./rules";
 
 const FLOW = "game-design";
@@ -15,7 +17,7 @@ interface Answer {
 }
 /** Start a game, load the sample, or delete a game. Each says what went wrong, or gives the game's id. */
 export function useShelf(refresh: () => void) {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -62,11 +64,11 @@ export function useShelf(refresh: () => void) {
 
 /** Give Game Maker one version to build, in a conversation of its own. */
 async function putToWork(client: Client, run: ReturnType<typeof useRun>, game: string, version: string, sessionId: string, title: string): Promise<void> {
-  const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
-  const found = roster.find((one) => one.id === MAKER);
+  const workforce = createWorkforceClient(client);
+  const found = (await workforce.roster()).find((one) => one.id === MAKER);
   if (found === undefined) throw new Error("Game Maker isn’t on your team any more.");
   await client.flow(found.flow).createSession({ sessionId, title: `Game: ${title}`.slice(0, 80), state: { workerId: MAKER } });
-  await client.flow(found.flow).send("respond", { message: `Build version ${version} of game ${game}. Read it with readGameDesign first, then hand it in with buildGameDesign.` }, { sessionId });
+  await workforce.send(sessionId, `Build version ${version} of game ${game}. Read it with readGameDesign first, then hand it in with buildGameDesign.`);
 }
 
 export interface Held {
@@ -109,7 +111,7 @@ const REST = 350;
 
 /** One stored game. `gone` once it was deleted. */
 export function useGame(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const { value, failed, refresh } = useLive<{ game: Game | null; now: number }>(FLOW, "game", { id });
   const [answered, setAnswered] = useState<Game>();
@@ -244,7 +246,7 @@ export interface CodeRead {
 }
 /** One build's code. It never changes, so it is read once. */
 export function useCode(id: string): CodeRead {
-  const client = usePageClient();
+  const client = useClient();
   const [, setRead] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);

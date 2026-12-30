@@ -1,6 +1,6 @@
 /** Every version of a game in one list: what each changed, and how it played. */
 import { useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { changesSince, type Game, goesWith, tallyOf, tallyWords, type Version } from "./rules";
 
 export function History({ game, open, onOpen, onDrop, onCompare }: { game: Game; open: Version; onOpen: (id: string) => void; onDrop: (version: Version) => void; onCompare: (id: string) => void }) {
@@ -15,7 +15,7 @@ export function History({ game, open, onOpen, onDrop, onCompare }: { game: Game;
             <th scope="col">How it played</th>
             <th scope="col">Notes</th>
             <th scope="col">
-              <span className="gd-hidden">Compare or delete</span>
+              <span className="wsp-hidden">Compare or delete</span>
             </th>
           </tr>
         </thead>

@@ -1,7 +1,7 @@
 /** The card Game Maker puts in a conversation when it opens a version there. */
+import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { PAGE, useGame } from "./api";
-import { Button, Loading, Problem } from "./shared/parts";
-import { PluginIcon } from "./shared/icon";
+import { PluginIcon } from "./icon";
 import { openNextOn } from "./workspace";
 import "./game-design.css";
 
@@ -10,7 +10,7 @@ export default function GameCard({ item, openPage }: { item: { value: { game: st
   const { held, gone, failed, refresh } = useGame(id);
   const version = held?.game.versions.find((one) => one.id === made);
   return (
-    <section className="gd-root gd-card" aria-label="A game">
+    <Screen accent="iris" role="region" className="gd-root gd-card" aria-label="A game">
       {gone || (held !== undefined && version === undefined) ? (
         <p className="gd-quiet">This version was deleted.</p>
       ) : held === undefined || version === undefined ? (
@@ -27,6 +27,6 @@ export default function GameCard({ item, openPage }: { item: { value: { game: st
           </Button>
         </>
       )}
-    </section>
+    </Screen>
   );
 }

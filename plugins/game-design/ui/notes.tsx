@@ -1,9 +1,8 @@
 /** Below the game: ask for the next version, and what you noticed while playing. */
 import { type FormEvent, useId, useRef, useState } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useDraft } from "./api";
 import { aheadOf, LONGEST, madeOn, type Note, notesFor, NOTHING, underway, type Version } from "./rules";
-import { newId } from "./shared/page";
-import { Button } from "./shared/parts";
 
 export function Ask({ held, version }: { held: Held; version: Version }) {
   const [draft, setDraft] = useDraft(`ask.${held.game.id}`);
