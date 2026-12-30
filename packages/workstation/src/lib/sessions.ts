@@ -11,7 +11,7 @@ import { inboxViewRef, workerSessionsViewRef, type InboxViewValue, type ListedWo
 import { useAppClient } from "../app";
 
 /** What the main session is called on every screen; it can't be renamed. */
-export const MAIN = "Main";
+const MAIN = "Main";
 /** What the view answers for a session nobody has named. */
 const UNTITLED = "Untitled";
 /** How many sessions beside Main a short list shows, the latest first. */
@@ -24,7 +24,7 @@ export const sessionName = (session: Pick<ListedWorkerSession, "isDefault" | "ti
   session === undefined ? UNTITLED : session.isDefault ? MAIN : session.title;
 
 /** Whether nobody has named the session yet: it may be a new one nothing was written in. */
-export const isUnnamed = (session: Pick<ListedWorkerSession, "isDefault" | "title">): boolean => !session.isDefault && session.title === UNTITLED;
+const isUnnamed = (session: Pick<ListedWorkerSession, "isDefault" | "title">): boolean => !session.isDefault && session.title === UNTITLED;
 
 /** `listed`, in the worker sessions view's order (Main, then the latest first), as the screens show them. `current` is the session on screen, if one of them is. */
 export function sessionGroups(listed: readonly ListedWorkerSession[], waitsOnYou: (sessionId: string) => boolean, current?: string) {
