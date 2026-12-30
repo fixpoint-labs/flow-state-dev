@@ -51,8 +51,8 @@ export function useTeam() {
 
 /**
  * Put `message` to teammate `worker` as if the user typed it: in the conversation Workstation opens for
- * that teammate, or in `sessionId`, another of the user's with them. Send only what the user typed or
- * agreed to. Resolves once it was taken, not once it is answered:
+ * that teammate, or in `sessionId`, another of the user's with them, made if there is none yet. Send only
+ * what the user typed or agreed to. Resolves once it was taken, not once it is answered:
  * `client.flow(flow).request(requestId).result()` waits for that.
  */
 export async function messageTeammate(client: Client, worker: string, message: string, { sessionId }: { sessionId?: string } = {}): Promise<{ flow: string; sessionId: string; requestId: string }> {
@@ -62,6 +62,11 @@ export async function messageTeammate(client: Client, worker: string, message: s
   const team = await workforce.roster();
   const found = team.find((entry) => entry.id === worker && !entry.standard) ?? team.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
+  if (sessionId !== undefined) {
+    await client.flow(found.flow).createSession({ sessionId, state: { workerId: worker } }).catch((error: { status?: number }) => {
+      if (error.status !== 409) throw error; // 409: it is already there.
+    });
+  }
   const to = sessionId ?? (await workforce.ensureWorkerSession({ worker })).id;
   const { requestId } = await workforce.send(to, message);
   return { flow: found.flow, sessionId: to, requestId };
