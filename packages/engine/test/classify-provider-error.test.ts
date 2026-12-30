@@ -4,9 +4,15 @@ import {
   RateLimitError,
   TimeoutError
 } from "../src/errors/flow-error";
-import { ContextLengthError, FlowError } from "@flow-state-dev/core";
+import { ContextLengthError, DEFAULT_ORG_ID, defineFlow, FlowError, generator } from "@flow-state-dev/core";
 import { cutOffAnswerError } from "@flow-state-dev/core/internal";
+import { wrapAiSdkModel } from "@flow-state-dev/core/models";
+import { APICallError } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
+import { z } from "zod";
+import { runAction } from "../src";
 import { normalizeError } from "../src/errors/normalize-error";
+import { createInMemoryStores } from "../src/host";
 
 /**
  * AI SDK errors are tagged with a shared marker symbol (`vercel.ai.error`)
@@ -276,5 +282,43 @@ describe("a cut-off answer", () => {
     expect(normalized).toBeInstanceOf(ProviderUnavailableError);
     expect(normalized.retryable).toBe(true);
     expect(normalized.message).toBe("The provider stopped the answer before it finished (finish reason: interrupted).");
+  });
+});
+
+/**
+ * The SDK asks a busy provider three times, then throws a `RetryError` that
+ * holds the last refusal. That is how a rate limit or an outage ends a turn
+ * most often, so the turn must say which it was. Real turns, over the real
+ * adapter and the SDK's own retry.
+ */
+describe("a provider that refused every try the SDK made", () => {
+  // A text reply is streamed; an answer in a declared shape is not.
+  async function turnError(refusal: () => Error, streamed: boolean) {
+    const calls = { doStream: 0, doGenerate: 0 };
+    const refuse = (call: keyof typeof calls) => async (): Promise<never> => {
+      calls[call]++;
+      throw refusal();
+    };
+    const model = wrapAiSdkModel(new MockLanguageModelV3({ doGenerate: refuse("doGenerate"), doStream: refuse("doStream") }));
+    const answer = streamed
+      ? generator({ name: "answer", inputSchema: z.string(), model, prompt: "Answer.", itemVisibility: { client: true, history: true } })
+      : generator({ name: "answer", inputSchema: z.string(), outputSchema: z.object({ answer: z.string() }), model, prompt: "Answer.", itemVisibility: { client: true, history: true } });
+    const flow = defineFlow({ kind: "chat", actions: { reply: { inputSchema: z.string(), block: answer } } })();
+    const { error } = await runAction({ orgId: DEFAULT_ORG_ID, userId: "u1", sessionId: "s1", flow, actionName: "reply", input: "hi", stores: createInMemoryStores(), runtimeConfig: {} });
+    return { calls, code: error?.code, retryable: error?.retryable };
+  }
+
+  /** What a provider answers with. `retry-after-ms` keeps the SDK's two waits short. */
+  const refused = (statusCode: number | undefined, message: string) => () =>
+    new APICallError({ message, url: "https://provider.example", requestBodyValues: {}, statusCode, responseHeaders: { "retry-after-ms": "1" }, isRetryable: true });
+
+  it.each([
+    ["a rate limit", refused(429, "Slow down"), "rate_limit_error"],
+    ["an outage", refused(529, "Overloaded"), "provider_unavailable_error"],
+    ["a gateway timeout", refused(504, "Gateway"), "timeout_error"],
+    ["no connection", refused(undefined, "Cannot connect to API: connect ECONNREFUSED"), "provider_unavailable_error"]
+  ])("names %s on the failed turn, streamed or not", async (_name, refusal, code) => {
+    expect(await turnError(refusal, true)).toEqual({ calls: { doStream: 3, doGenerate: 0 }, code, retryable: true });
+    expect(await turnError(refusal, false)).toEqual({ calls: { doStream: 0, doGenerate: 3 }, code, retryable: true });
   });
 });
