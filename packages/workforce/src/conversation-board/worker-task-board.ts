@@ -54,6 +54,7 @@ import { taskInputSourceOf } from "../task-input/checked-ledger";
 import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { checkTaskEntry } from "./task-admission";
 import { TASK_SETTLED_ENTRY } from "./board-entries";
+import { defineQuestionWithdrawal } from "./question-withdrawal";
 import { userWaits } from "./user-waits";
 import { taskProgress } from "./task-progress";
 import { steerTurnEntry } from "./steer";
@@ -221,7 +222,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   // One entry for a worker turn's `uses`: every tool a worker's turn is offered over this board.
   const turnTools = defineMixin({
     name: "workerTurnTools",
-    uses: [board.tools, userWaits, taskProgress, taskSteers, delegates.toolsMixin, messages]
+    uses: [board.tools, userWaits, defineQuestionWithdrawal(() => options.flowKind), taskProgress, taskSteers, delegates.toolsMixin, messages]
   });
 
   return {
@@ -231,7 +232,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
-    /** Every tool a worker's turn is offered: the task tools, `askUser`, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
+    /** Every tool a worker's turn is offered: the task tools, `askUser`, `cancelQuestion` while a question waits, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
     turnTools,
     // FIX-2131; FIX-3300.
     /**
