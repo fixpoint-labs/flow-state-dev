@@ -163,7 +163,7 @@ function runOne(entry: Entry, control: string | null, logDir: string, env: Recor
       clearTimeout(timer);
       writeFileSync(log, out);
       const verdictLine = out.split("\n").filter((l) => /^(PASS|FAIL) —/.test(l) || /^\s+- /.test(l)).join("\n");
-      const blocked = /precondition|not signed in|no credential|ANTHROPIC_API_KEY|authentication/i.test(verdictLine) && code !== 0;
+      const blocked = /precondition|not signed in|no credential|ANTHROPIC_API_KEY|CLAUDE_CODE_API_KEY|authentication/i.test(verdictLine) && code !== 0;
       // A child on the goal DSL graded its own control; its CONTROL line says how.
       const ownGrade = control !== null && onGoalDsl(join(entry.path, "run.mts")) ? out.split("\n").find((l) => l.startsWith("CONTROL ")) ?? `exit ${code}, no control verdict` : undefined;
       const graded =

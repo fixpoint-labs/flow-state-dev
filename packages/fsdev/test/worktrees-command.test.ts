@@ -1,7 +1,7 @@
 /**
  * `fsdev worktrees`: a person at a terminal sees the worktrees a host on a
  * root made, and removes one through the host's one removal path, which
- * refuses to lose work. Real git; the host is built as Kitchen Sink builds it,
+ * refuses to lose work. Real git; the host is built as Testbed builds it,
  * a repository on this machine listed, so the command finds it from the pins
  * that host kept in the root.
  */

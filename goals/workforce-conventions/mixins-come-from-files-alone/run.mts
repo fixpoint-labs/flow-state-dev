@@ -25,7 +25,7 @@
  */
 import { readFileSync } from "node:fs";
 import {
-  KITCHEN_SINK,
+  TESTBED,
   fixturePath,
   gatewayModel,
   goalAttempts,
@@ -193,7 +193,7 @@ await goal("workforce-conventions › mixins come from files alone", { model: MO
     if (memo.stopped) return say("stopped at leg 0 — no model call was spent");
     const knows = Object.fromEntries(fixture.seats.map((seat) => [seat.id, seat.knows]));
     const o = runHarness<Observation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
         FSD_ENV: "dev",

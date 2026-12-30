@@ -6,6 +6,16 @@
  * this type from its original path.
  */
 
+/** One model a call was meant for and moved on from, and why. */
+export interface ModelFallback {
+  /** The model string that was asked for (`anthropic/claude-sonnet-5-6`). */
+  model: string;
+  /** Who was asked to serve it: `direct` for the maker's own key, else the gateway. Absent when no key reaches it. */
+  via?: string;
+  /** A short phrase, never the provider's own text: `out of budget (402)`, `no reply`. */
+  reason: string;
+}
+
 /**
  * Identity of a model that actually executed a generator call. Surfaced on
  * generator-emitted items and on `BlockTraceItem` so consumers can answer
@@ -31,4 +41,10 @@ export interface ModelIdentity {
   requested?: string;
   /** The gateway that routed the call, when one was used. */
   gateway?: string;
+  /**
+   * What the call moved on from before this model answered, in the order
+   * tried. Includes one passed over because it failed a short while ago.
+   * Absent when the first choice answered.
+   */
+  fellBackFrom?: ModelFallback[];
 }

@@ -19,7 +19,7 @@
  */
 import { execFile } from "node:child_process";
 import { delimiter } from "node:path";
-import type { HarnessCredential, HarnessReadiness } from "@flow-state-dev/core/harness";
+import { withoutDirectApiKeys, type HarnessCredential, type HarnessReadiness } from "@flow-state-dev/core/harness";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { readInstalledCodexSdkVersion } from "./codex-client";
 import { TESTED_CODEX_SDK } from "./types";
@@ -86,7 +86,7 @@ export async function probeCodexAccount(options: ProbeCodexAccountOptions): Prom
       ["login", "status"],
       {
         // Cast because a host's types (Next's) may make `NODE_ENV` required; this child gets `env` alone.
-        env: { ...options.env, PATH } as Record<string, string> as NodeJS.ProcessEnv,
+        env: { ...withoutDirectApiKeys(options.env), PATH } as Record<string, string> as NodeJS.ProcessEnv,
         encoding: "utf8",
         timeout: timeoutMs,
         ...(options.signal === undefined ? {} : { signal: options.signal }),

@@ -6,7 +6,7 @@
  * second process (that's the sibling `goals/suspension/resumes-after-a-cold-restart`
  * goal's job — a different guarantee).
  *
- * Builds a durable sequencer inline (no kitchen-sink flow file needed — the
+ * Builds a durable sequencer inline (no testbed flow file needed — the
  * `goals` package already depends on `@flow-state-dev/core` and
  * `@flow-state-dev/engine` directly, so this runs from the repo root, no
  * subprocess/driver-file dance required):

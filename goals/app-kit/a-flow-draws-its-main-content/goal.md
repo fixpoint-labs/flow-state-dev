@@ -1,8 +1,8 @@
-# app-kit › a flow draws its main content in Teammates
+# app-kit › a flow draws its main content in Workstation
 
 **Issue:** FIX-3278
 **Outcome:** A teammate whose work isn't a conversation opens on its work: the flow it runs on draws the main area, its conversation is in the screen and one tab away, and no other teammate changes.
-**Input:** `fixtures/lab.config.mts`: Teammates' own host (`packages/teammates/host.mts`) on a fresh store and a scripted model, with one plugin, `contracts`: a worker flow of its own (`contracts-desk`), the teammate that runs on it (`fixtures/workforce/`), and the flow's screen. Teammates' pages are built once from a copy of its source and know no plugin. Held-out: any other flow, teammate or screen must pass too.
+**Input:** `fixtures/lab.config.mts`: Workstation's own host (`packages/workstation/host.mts`) on a fresh store and a scripted model, with one plugin, `contracts`: a worker flow of its own (`contracts-desk`), the teammate that runs on it (`fixtures/workforce/`), and the flow's screen. Workstation's pages are built once from a copy of its source and know no plugin. Held-out: any other flow, teammate or screen must pass too.
 **Signal:**
 - `a:opens`: picking the flow's teammate shows its table of contracts, with its conversation beside it, and the address names the tab.
 - `a:others`: a teammate on the built-in flow has no tabs and shows its conversation.
@@ -16,7 +16,7 @@
 - `GOAL_CONTROL=any-flow`: a screen shows for every flow's teammates. Must fail `a:others`.
 - `GOAL_CONTROL=forget-tab`: the address leaves the open tab's record out. Must fail `a:record`.
 
-`packages/teammates/test/content-tabs.test.tsx` covers a fill for one worker, opening from a reply, a task's follow-up, and a removed plugin.
+`packages/workstation/test/content-tabs.test.tsx` covers a fill for one worker, opening from a reply, a task's follow-up, and a removed plugin.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

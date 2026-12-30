@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-The owner chose D1, D2 and D3 as recommended on 2026-12-24, and D4 on 2026-12-27. Everything else is context for them.
+The owner chose D1, D2 and D3 as recommended on 2026-12-24, and D4 on 2026-12-27. On 2026-12-28 the owner amended D2: an install can still write its own list. Everything else is context for them.
 
 ## The tree
 
@@ -50,6 +50,8 @@ It comes down to the day a model ships: with a list per install, everyone types 
 
 **What would change my mind:** a team where someone must approve each model before anyone can pick it.
 
+**Amended 2026-12-28.** [PR 6970](https://github.com/fixpoint-labs/flow-state-dev/pull/6970) removed the `models` setting, and the owner asked for it back beside the rest. When `models` (or `TEAMMATES_MODELS`) is set, it takes the shipped list's place as the starting point. `modelsAdded` goes on top, and `modelsOff` wins over both. Settings writes only those two and leaves `models` as written. An install that writes `models` gives up the updates D2 is for, by choice.
+
 <a name="d3"></a>
 ## D3 · One provider order: own keys, OpenRouter, Vercel, then a backup model
 
@@ -95,13 +97,13 @@ It comes down to taking a provider out: with the order in charge, one change sto
 | **Where is it kept?** | The install's one key file | Core; changes in `settings.json` | `settings.json` |
 | **Who can change it?** | The folder's operator | The operator, in Settings | The operator, in Settings |
 | **What reads it?** | Every app on the install | Every model call the app resolves | Every model call the app resolves |
-| **What about today's values?** | `ANTHROPIC_API_KEY` stays, for direct calls only. `FSD_CLAUDE_CODE_AUTH` is refused by name | The `models` setting and `TEAMMATES_MODELS` are refused by name | A teammate saved with `openrouter:…` or `vercel:…` runs on the team's model, and Edit asks for a new one. Helper calls that went to a gateway move to your own key |
+| **What about today's values?** | `ANTHROPIC_API_KEY` stays, for direct calls only. `FSD_CLAUDE_CODE_AUTH` is refused by name | The `models` setting and `TEAMMATES_MODELS` still work, as the starting list ([D2](#d2), amended) | A teammate saved with `openrouter:…` or `vercel:…` runs on the team's model, and Edit asks for a new one. Helper calls that went to a gateway move to your own key |
 
 ## Decided, not asked
 
 - **Tokens.** Each attempt counts to the provider and key that served it, failed ones included when they report tokens. A key is known by its provider and last four characters, so a replaced key starts its own line. Only those characters are stored, and not on tasks. Use stays per person, as today, so on a shared server each person sees their own. Dollar figures stay as [FIX-2145 D2](../FIX-2145/DECISIONS.md#d2) decided.
 - **The resolver is the one place** that checks the list and applies the order. Replies, helper calls, plugins, memory and evaluators all name their models to it.
-- **One set of options.** `routeOrder`, `routeFirst`, `backupModels` and `allow` on `createFlowState` are the only thing the resolver reads. Teammates fills them from `settings.json`, with `allow` as the shipped list, plus added, minus off. Other apps set them in code. An app that brings its own `modelResolver` is outside this, and Settings says so.
+- **One set of options.** `routeOrder`, `routeFirst`, `backupModels` and `allow` on `createFlowState` are the only thing the resolver reads. Teammates fills them from `settings.json`, with `allow` as the starting list (`models`, else the shipped one), plus added, minus off. Other apps set them in code. An app that brings its own `modelResolver` is outside this, and Settings says so.
 - **Opt-in for other apps, not for Teammates.** An app that sets none of the options keeps today's behavior. Teammates always sets them.
 - **Settings shows what the resolver will do.** `describeModelRoute`, which names the provider in Settings and at hire, reads the same order as the call.
 - **Helper calls follow the order too.** Today they ask for `openai/gpt-6-luna`, so with an Anthropic key and a Vercel key they go to Vercel. The default becomes the small model on the earliest provider in the order. A helper model chosen in Settings wins.

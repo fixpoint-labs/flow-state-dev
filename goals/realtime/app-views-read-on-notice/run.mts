@@ -6,7 +6,7 @@
  * while its socket is open: FIX-2545), and the apps' views that this change moved,
  * driven directly with real clients (Node's `fetch` and `WebSocket`): the
  * claude-code-style lab's thread (its running turn) and pins (its `useThread`
- * and `usePins`, under its own `LabProvider`), the Teammates
+ * and `usePins`, under its own `LabProvider`), the Workstation
  * lab's conversation (whether it is answering, from workforce's session turns
  * view), its divider (the history summary, by `useResource` with the session's
  * id), both read by the conversation's follower, and its Talk lines (`useTalk`,
@@ -62,10 +62,10 @@ import { goal } from "../../lib/goal.mts";
 import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { AppProvider as CcAppProvider, usePins as useCcPins, useThread as useCcThread, type ThreadView } from "../../../labs/claude-code-style/src/app/index.ts";
-import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../packages/teammates/src/app/index.ts";
-import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
-import { useTalk } from "../../../packages/teammates/src/lib/talk.ts";
-import { kitchenSinkWorkforce } from "../../../apps/kitchen-sink/lib/workforce-kit.ts";
+import { AppProvider as TmAppProvider, ConversationFollower as TmConversationFollower, useConversation as useTmConversation } from "../../../packages/workstation/src/app/index.ts";
+import type { ConversationView } from "../../../packages/workstation/src/lib/conversation.ts";
+import { useTalk } from "../../../packages/workstation/src/lib/talk.ts";
+import { testbedWorkforce } from "../../../apps/testbed/lib/workforce-kit.ts";
 import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
 import { useGate } from "../../../packages/shift-manager/src/lib/gate.ts";
 import { DirectoryProvider, useSessions } from "../../../packages/shift-manager/src/lib/directory.tsx";
@@ -117,7 +117,7 @@ Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_AC
 
 // ---------------------------------------------------------------------------
 // The app: a turn that writes `count` messages, holding `holdMs` first; pins;
-// a row in the user's message log. Kitchen Sink's workforce, whose roster flow
+// a row in the user's message log. Testbed's workforce, whose roster flow
 // and worker flows declare the log, is what the views read it through.
 // ---------------------------------------------------------------------------
 
@@ -175,7 +175,7 @@ type Host = { handle: ServeHandle; base: string; stores: StoreRegistry };
  */
 async function host(bus: "default" | "not-crossing"): Promise<Host> {
   const registry = createFlowRegistry();
-  for (const copy of await kitFlows([kitchenSinkWorkforce()])) registry.register(copy);
+  for (const copy of await kitFlows([testbedWorkforce()])) registry.register(copy);
   registry.register(deskFlow());
   // The lab's pins: a user resource the host declares, written through the default write flow.
   registry.register(defineFlow({ kind: PROJECTS_FLOW, resources: { appPins }, actions: {} } as never)() as unknown as FlowInstance);
@@ -292,7 +292,7 @@ function mountViews(on: Host, sessionId: string) {
   );
   const tm = clientOf(on);
   const tmConversation = record<ConversationView>();
-  // Teammates' conversation under its provider: its one follower, as the page mounts one per teammate, and what it read.
+  // Workstation's conversation under its provider: its one follower, as the page mounts one per teammate, and what it read.
   function TmConversationProbe() {
     const view = useTmConversation(sessionId)?.view;
     useEffect(() => {
@@ -311,7 +311,7 @@ function mountViews(on: Host, sessionId: string) {
   const smItems = record<{ items: readonly OutputItem[]; truncated: boolean }>();
   const talk = clientOf(on);
   const tmTalk = record<{ id: string }[]>();
-  // Teammates' Talk lines under its provider: the worker's open messages, as its screen reads them.
+  // Workstation's Talk lines under its provider: the worker's open messages, as its screen reads them.
   function TalkProbe() {
     const rows = useTalk(TALK_WORKER);
     const key = rows === undefined ? null : rows.map((m) => m.id).join(",");
@@ -378,11 +378,11 @@ function mountViews(on: Host, sessionId: string) {
     reads: {
       "claude-code-style thread (running turn)": () => turnReads(cc.reads),
       "claude-code-style pins": () => pinsClient.reads,
-      "Teammates conversation (answering)": () => turnReads(tm.reads),
+      "Workstation conversation (answering)": () => turnReads(tm.reads),
       // The divider's own read: the session's state without its items, for the history summary's mark.
-      "Teammates divider": () => tm.reads.filter((r) => r.url.includes("/state") && r.url.includes("include_items=false")),
+      "Workstation divider": () => tm.reads.filter((r) => r.url.includes("/state") && r.url.includes("include_items=false")),
       "Shift Manager conversation": () => sm.reads,
-      "Teammates Talk": () => talk.reads.filter((r) => r.url.includes("/views/workerMessages")),
+      "Workstation Talk": () => talk.reads.filter((r) => r.url.includes("/views/workerMessages")),
       "Shift Manager message log": logReads,
     } as Record<string, () => Read[]>,
     all: [cc.reads, pinsClient.reads, tm.reads, sm.reads, talk.reads, smReads],
@@ -521,10 +521,10 @@ await declared.it("each app view reads on a notice of its own kind, and not othe
       const logged = await shownAfter(views.shown.smMessages, (v) => v.includes("msg_a"), loggedAt);
       const lat: Record<string, number | undefined> = {
         "claude-code-style running turn": thread === undefined ? undefined : thread - startedAt,
-        "Teammates answering": answering === undefined ? undefined : answering - startedAt,
+        "Workstation answering": answering === undefined ? undefined : answering - startedAt,
         "Shift Manager reply": reply === undefined ? undefined : reply - doneAt,
         "claude-code-style pin": pin === undefined ? undefined : pin - pinnedAt,
-        "Teammates Talk message": message,
+        "Workstation Talk message": message,
         "Shift Manager message log": logged,
       };
       const graded = over("a:within-1s · each view showing the other session's change", Object.values(lat).filter((v): v is number => v !== undefined));
@@ -603,7 +603,7 @@ await declared.it("each app view reads on a notice of its own kind, and not othe
       };
       const long = await during(200);
       const short = await during(2, longTook);
-      const requestViews = ["claude-code-style thread (running turn)", "Teammates conversation (answering)", "Teammates divider"];
+      const requestViews = ["claude-code-style thread (running turn)", "Workstation conversation (answering)", "Workstation divider"];
       over("b:as-short · request views' reads, long reply", requestViews.map((name) => long.get(name)!));
       const off = requestViews.filter((name) => long.get(name) !== short.get(name));
       if (off.length > 0) fail("b:as-short", `${off.map((name) => `${name} read ${long.get(name)} times for 200 items, ${short.get(name)} for 2`).join("; ")}`);
@@ -648,8 +648,8 @@ await declared.it("each app view reads on a notice of its own kind, and not othe
       task.close();
       const paced: Array<[string, number | undefined, number]> = [
         ["pins", pin === undefined ? undefined : pin - pinnedAt, 3_000],
-        ["Teammates answering", answering === undefined ? undefined : answering - startedAt, 1_500],
-        ["Teammates Talk", message, 1_500],
+        ["Workstation answering", answering === undefined ? undefined : answering - startedAt, 1_500],
+        ["Workstation Talk", message, 1_500],
         ["Shift Manager message log", logged, 5_000],
         ["Shift Manager task run link", linkShown, RUN_LINK_POLL_MS],
       ];
@@ -660,7 +660,7 @@ await declared.it("each app view reads on a notice of its own kind, and not othe
       if (paced.every(([, ms]) => ms !== undefined)) evidence.push(`c: with no crossing bus, ${paced.map(([what, ms]) => `${what} ${ms} ms`).join(", ")}`);
       // The in-process double still delivers what it hears, so a fast show alone doesn't prove the old
       // pace runs: with nothing written, each moved view still reads on its fallback timer.
-      const kept = ["Teammates Talk", "Shift Manager message log"];
+      const kept = ["Workstation Talk", "Shift Manager message log"];
       await quiet(fallback.all, 300);
       const from = new Map(kept.map((name) => [name, fallback.reads[name]!().length]));
       await delay(6_000);
