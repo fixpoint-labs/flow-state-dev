@@ -1,11 +1,10 @@
 /** Releases: which themes the notes answer, with the line that says so, and a reply for every customer who waited. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, dayWords, many, today, useLog, usePage, useReleases } from "./api";
 import { Proof } from "./quote";
 import type { FoundTheme, Letter, ReleasePage } from "./release-rules";
 import { LONGEST, type Shown } from "./rules";
-import { errorText, newId } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 
 /** Shown before the user asks for more. */
 const PAGE = 20;
@@ -112,19 +111,19 @@ export function CheckRelease() {
       <div className="fl-pair">
         <label>
           Name
-          <input className="fl-field" required value={title} maxLength={80} placeholder="Version 4.2" autoFocus disabled={busy} onChange={(event) => setTitle(event.target.value)} />
+          <input className="wsp-field" required value={title} maxLength={80} placeholder="Version 4.2" autoFocus disabled={busy} onChange={(event) => setTitle(event.target.value)} />
         </label>
         {out ? (
           <label>
             Released on
-            <input className="fl-field" type="date" required value={on} max={today()} disabled={busy} onChange={(event) => setOn(event.target.value)} />
+            <input className="wsp-field" type="date" required value={on} max={today()} disabled={busy} onChange={(event) => setOn(event.target.value)} />
           </label>
         ) : null}
       </div>
       <label>
         Release notes
         <textarea
-          className="fl-field"
+          className="wsp-field"
           rows={11}
           value={notes}
           maxLength={LONGEST.notes}
@@ -312,7 +311,7 @@ function LetterCard({ letter, writing, onWrite }: { letter: Letter; /** The cust
       {letter.reply === null ? null : (
         <>
           {letter.changed ? <p className="fl-flag">What shipped for them has changed since this was written.</p> : null}
-          <textarea className="fl-field" rows={8} maxLength={LONGEST.reply} aria-label={`Reply to ${letter.name}`} value={text} onChange={(event) => setText(event.target.value)} onBlur={() => {
+          <textarea className="wsp-field" rows={8} maxLength={LONGEST.reply} aria-label={`Reply to ${letter.name}`} value={text} onChange={(event) => setText(event.target.value)} onBlur={() => {
               if (text !== letter.reply) saved.current = act({ do: "reply", customer: letter.id, text });
             }} />
         </>
@@ -328,7 +327,7 @@ function LetterCard({ letter, writing, onWrite }: { letter: Letter; /** The cust
               .filter((who) => who.email !== "")
               .slice(0, 3)
               .map((who, _, { length }) => (
-                <a key={who.email} className="fl-btn" href={`mailto:${encodeURIComponent(who.email)}?body=${encodeURIComponent(text.replaceAll("\n", "\r\n"))}`}>
+                <a key={who.email} className="wsp-btn" href={`mailto:${encodeURIComponent(who.email)}?body=${encodeURIComponent(text.replaceAll("\n", "\r\n"))}`}>
                   {length === 1 ? "Open in email" : `Email ${who.name || who.email}`}
                 </a>
               ))}

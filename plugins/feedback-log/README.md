@@ -7,7 +7,7 @@ Keeps what customers ask for, in their own words, and counts how many of them wa
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/feedback-log --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/feedback-log-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/feedback-log-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Feedback Log** on the left and press **Show me a sample**. Five requests wait in **Review**: press **Accept all 5** and see the counts move.
 4. Open **Releases** and press **Version 3.9**. It answers two themes, each with the line that says so, and only mentions a third under "Coming in spring". Press **Mark 2 as shipped**, then **Write to 6 customers**.
 5. Press **Remove sample**, then **Add feedback**, and paste notes of your own.

@@ -1,9 +1,9 @@
 /** What a model suggests, by theme. Nothing here counts until the user accepts it. */
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { many, useLog } from "./api";
 import { CustomerNames, Doubles, Quote, ThemePicker } from "./quote";
 import type { ReviewGroup } from "./rules";
-import { Button } from "./shared/parts";
 import { Progress } from "./sources";
 
 export function Review() {
@@ -90,7 +90,7 @@ function Group({ group: { theme, now, then, requests } }: { group: ReviewGroup }
                 void act({ do: "editTheme", id: theme.id, title, about: theme.about }).then((held) => held && setTitle(undefined));
               }}
             >
-              <input className="fl-field" aria-label="Name of the theme" value={title} maxLength={80} autoFocus onChange={(event) => setTitle(event.target.value)} />
+              <input className="wsp-field" aria-label="Name of the theme" value={title} maxLength={80} autoFocus onChange={(event) => setTitle(event.target.value)} />
               <Button type="submit" disabled={busy || title.trim() === ""}>
                 Save
               </Button>

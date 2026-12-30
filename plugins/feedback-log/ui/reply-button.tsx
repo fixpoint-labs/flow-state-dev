@@ -1,7 +1,7 @@
 /** The button under a teammate's reply (`workstation.replyButtons`): add the feedback in it to the log. */
 import { type ComponentType, type ReactNode, useState } from "react";
+import { errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { itemOf, many, useAdd, useNameOf, useShown } from "./api";
-import { errorText } from "./shared/page";
 
 interface Props {
   readonly workerId: string;

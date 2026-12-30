@@ -1,7 +1,7 @@
 /** The log's whole screen, five lists, a page for each thing in them, and adding feedback. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import { errorText } from "./shared/page";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, Welcome, errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { AddFeedback } from "./add";
 import { itemOf, Log, type LogContext, type Place, placeOf, useActs, useSample, useShown } from "./api";
 import { CustomerPageView, Customers } from "./customers";
@@ -76,9 +76,9 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
 
   if (context === null || shown === undefined)
     return (
-      <div className="fl-root">
+      <Screen accent="teal" className="fl-root">
         {failed === undefined ? <Loading /> : <Problem onRetry={refresh}>The log didn’t load.</Problem>}
-      </div>
+      </Screen>
     );
   const adding = "add" in place;
   const empty = shown.sources.length === 0 && shown.themes.length === 0 && shown.releases.length === 0;
@@ -90,10 +90,11 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
     "Add feedback";
   return (
     <Log.Provider value={context}>
-      <div className="fl-root fl-log">
+      <Screen accent="teal" className="fl-root fl-log">
         {failed === undefined ? null : <Problem onRetry={refresh}>Workstation isn’t answering. What you see may be out of date.</Problem>}
         {empty && !adding ? (
           <Welcome
+            icon={<PluginIcon size={64} />}
             title="Know what customers ask for, and how many"
             actions={
               <>
@@ -170,7 +171,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
             </button>
           </div>
         )}
-      </div>
+      </Screen>
     </Log.Provider>
   );
 }

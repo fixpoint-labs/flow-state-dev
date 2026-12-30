@@ -1,9 +1,10 @@
 /** The log as the screens read and change it, and what they need of Workstation. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 export { many } from "./csv";
 import type { Edit, Entry, RequestLine, Shown, Source } from "./rules";
-import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
 const FLOW = "feedback-log";
 export const useShown = () => useLive<Shown>(FLOW, "show");
@@ -124,7 +125,7 @@ export function useReleases() {
   );
 }
 export function useEverything() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(async () => ((await client.view(viewRef(FLOW, "everything"), {} as never)).value as { requests: RequestLine[] }).requests, [client]);
 }
 
@@ -138,7 +139,7 @@ export interface TeamTask {
 export const useTeamTasks = (): readonly TeamTask[] | undefined => useLive<{ tasks: (TeamTask & { createdAt?: number })[] }>("workforce-roster", "inbox", { done: true }).value?.tasks;
 /** The name a teammate goes by. */
 export function useNameOf() {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(async (worker: string) => ((await client.view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; name: string | null }[]).find((one) => one.id === worker)?.name ?? "a teammate", [client]);
 }
 

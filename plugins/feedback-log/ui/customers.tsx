@@ -1,9 +1,9 @@
 /** The customers: who asked, for what, and which of them may be one and the same. */
 import { useState } from "react";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, dayWords, many, useLog, usePage } from "./api";
 import { Choose, CustomerNames, Doubles, Quote } from "./quote";
 import type { CustomerPage } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 
 /** Rows drawn before the user asks for more. */
 const PAGE = 100;
@@ -24,7 +24,7 @@ export function Customers() {
     <>
       <Doubles />
       <div className="fl-tools">
-        <input type="search" className="fl-field" placeholder="Find a customer" aria-label="Find a customer" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <input type="search" className="wsp-field" placeholder="Find a customer" aria-label="Find a customer" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
       {list.length === 0 ? (
         <p className="fl-none">No customer matches that.</p>
@@ -148,7 +148,7 @@ export function CustomerPageView({ id }: { id: string }) {
             void act({ do: "renameCustomer", id: page.id, name }, "Renamed.").then((held) => held && setOpen(undefined));
           }}
         >
-          <input className="fl-field" aria-label="Name" value={name} maxLength={120} autoFocus onChange={(event) => setName(event.target.value)} />
+          <input className="wsp-field" aria-label="Name" value={name} maxLength={120} autoFocus onChange={(event) => setName(event.target.value)} />
           <Button type="submit" look="primary" disabled={busy || name.trim() === ""}>
             Save
           </Button>

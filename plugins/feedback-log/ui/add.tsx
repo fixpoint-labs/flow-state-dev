@@ -1,10 +1,9 @@
 /** Adding feedback: pasted text, or a CSV file with its columns named. */
 import { type DragEvent, useMemo, useRef, useState } from "react";
+import { Button, Problem, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { dayWords, many, today, useAdd, useLog } from "./api";
 import { type Columns, type Field, FIELDS, guessColumns, parseCsv, toEntries } from "./csv";
 import { clip, dayOf, MOST } from "./rules";
-import { errorText, newId } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
 
 const DRAFT = "feedback-log.draft";
 const LABEL: Readonly<Record<Field, string>> = { text: "What they said", customer: "Company or customer", person: "Person", email: "Email", date: "Date" };
@@ -89,16 +88,16 @@ function Paste({ busy, onSend }: { busy: boolean; onSend: Send }) {
     >
       <label>
         Call notes, tickets, emails or survey answers
-        <textarea className="fl-field" rows={11} value={text} autoFocus placeholder={"Acme, call with Dana\n“We’d use it daily if it exported to CSV.”"} onChange={(event) => type(event.target.value)} />
+        <textarea className="wsp-field" rows={11} value={text} autoFocus placeholder={"Acme, call with Dana\n“We’d use it daily if it exported to CSV.”"} onChange={(event) => type(event.target.value)} />
       </label>
       <div className="fl-pair">
         <label>
           Who is it from? <small>Leave empty if the text says</small>
-          <input className="fl-field" value={customer} maxLength={120} list="fl-customers" onChange={(event) => setCustomer(event.target.value)} />
+          <input className="wsp-field" value={customer} maxLength={120} list="fl-customers" onChange={(event) => setCustomer(event.target.value)} />
         </label>
         <label>
           When was it said? <small>Used where the text gives no day</small>
-          <input className="fl-field" type="date" value={date} max={today()} onChange={(event) => setDate(event.target.value)} />
+          <input className="wsp-field" type="date" value={date} max={today()} onChange={(event) => setDate(event.target.value)} />
         </label>
       </div>
       <div className="fl-send">

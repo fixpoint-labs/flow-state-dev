@@ -1,10 +1,9 @@
 /** The themes: how many customers asked for each, how lately, and what this week changed. */
 import { useState } from "react";
+import { Button, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, dayWords, many, save, useEverything, useLog } from "./api";
 import { fileName, requestsCsv, themeMarkdown } from "./csv";
 import type { ThemeLine } from "./rules";
-import { errorText } from "./shared/page";
-import { Button } from "./shared/parts";
 
 type Sort = "customers" | "recent" | "last" | "title";
 const ORDER: Record<Sort, (a: ThemeLine, b: ThemeLine) => number> = {
@@ -97,7 +96,7 @@ export function Themes() {
             </button>
           ))}
         </div>
-        <input type="search" className="fl-field" placeholder="Find a theme" aria-label="Find a theme" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <input type="search" className="wsp-field" placeholder="Find a theme" aria-label="Find a theme" value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
       {list.length === 0 ? (
         <p className="fl-none">{search.trim() !== "" ? "No theme matches that." : which === "shipped" ? "Nothing shipped yet. Open a theme and mark it as shipped to get the list of people to tell." : "No open themes."}</p>

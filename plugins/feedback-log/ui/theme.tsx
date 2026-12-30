@@ -1,10 +1,10 @@
 /** One theme: who asked and in what words, its task, and who to tell once it ships. */
 import { useMemo, useState } from "react";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, dayWords, many, today, useLog, usePage, useTeamTasks } from "./api";
 import { themeMarkdown, toTabs } from "./csv";
 import { Choose, CustomerNames, Doubles, Proof, Quote } from "./quote";
 import type { Link, RequestLine, ThemePage } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 
 export function ThemePageView({ id, onGone }: { id: string; onGone: () => void }) {
   const { page, failed, refresh } = usePage<ThemePage>("theme", id);
@@ -173,11 +173,11 @@ function EditForm({ title: was, about: had, onSave }: { title: string; about: st
     >
       <label>
         Name
-        <input className="fl-field" value={title} maxLength={80} autoFocus onChange={(event) => setTitle(event.target.value)} />
+        <input className="wsp-field" value={title} maxLength={80} autoFocus onChange={(event) => setTitle(event.target.value)} />
       </label>
       <label>
         What belongs in it <small>New feedback is matched by this</small>
-        <input className="fl-field" value={about} maxLength={200} onChange={(event) => setAbout(event.target.value)} />
+        <input className="wsp-field" value={about} maxLength={200} onChange={(event) => setAbout(event.target.value)} />
       </label>
       <Button type="submit" look="primary" disabled={busy || title.trim() === ""}>
         Save
@@ -254,11 +254,11 @@ function LinkForm({ link, onSave }: { link: Link | null; onSave: (link: Link | n
       >
         <label>
           Or an address <small>An issue in Linear, Jira or GitHub</small>
-          <input className="fl-field" type="url" placeholder="https://" value={url} onChange={(event) => setUrl(event.target.value)} />
+          <input className="wsp-field" type="url" placeholder="https://" value={url} onChange={(event) => setUrl(event.target.value)} />
         </label>
         <label>
           Its name <small>Optional</small>
-          <input className="fl-field" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} />
+          <input className="wsp-field" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <div className="fl-inline">
           <Button type="submit" look="primary" disabled={busy || address === ""}>
@@ -304,7 +304,7 @@ function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
           <li key={one.id} data-told={one.told || undefined}>
             <label>
               <input type="checkbox" checked={one.told} onChange={(event) => void act({ do: "tell", themes: [theme.id], customer: one.id, told: event.target.checked })} />
-              <span className="fl-hidden">Told</span>
+              <span className="wsp-hidden">Told</span>
               <span>
                 <strong>{one.name}</strong>
                 {one.people.map((who) => (

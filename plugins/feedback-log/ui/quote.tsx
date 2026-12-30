@@ -1,9 +1,8 @@
 /** One request as every screen draws it: the customer's words, who and when, and the ways to correct it. */
 import { type ReactNode, useId, useState } from "react";
+import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { dayWords, useLog } from "./api";
 import type { RequestLine } from "./rules";
-import { newId } from "./shared/page";
-import { Button } from "./shared/parts";
 
 /** Pick one from a list, then press: the arrow keys alone change nothing. */
 export function Choose({ label, action, children, onPick }: { label: string; action: string; children: ReactNode; onPick: (value: string) => void }) {
@@ -44,7 +43,7 @@ export function ThemePicker({ label, action = "Move", but, onPick }: { label: st
           if (naming.trim() !== "") onPick(newId("theme"), naming);
         }}
       >
-        <input className="fl-field" aria-label="Name of the new theme" placeholder="Name of the new theme" value={naming} maxLength={80} autoFocus onChange={(event) => setNaming(event.target.value)} />
+        <input className="wsp-field" aria-label="Name of the new theme" placeholder="Name of the new theme" value={naming} maxLength={80} autoFocus onChange={(event) => setNaming(event.target.value)} />
         <Button type="submit" disabled={busy || naming.trim() === ""}>
           Create
         </Button>
@@ -124,7 +123,7 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
             }}
           >
             <label htmlFor={`${id}who`}>Customer</label>
-            <input id={`${id}who`} className="fl-field" value={name} maxLength={120} list="fl-customers" onChange={(event) => setName(event.target.value)} />
+            <input id={`${id}who`} className="wsp-field" value={name} maxLength={120} list="fl-customers" onChange={(event) => setName(event.target.value)} />
             <Button type="submit" disabled={busy || name.trim() === (one.customer?.name ?? "")}>
               Set customer
             </Button>

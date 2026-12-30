@@ -1,10 +1,9 @@
 /** Where the requests came from: each source's own text, with the words that were taken marked. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { dayWords, many, useLog, usePage, useReadOn } from "./api";
 import { dayAt, type SourceLine, type SourcePage } from "./rules";
 import { Quote } from "./quote";
-import { errorText } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 
 const KIND = { paste: "Pasted", csv: "CSV file", reply: "From a conversation" } as const;
 
@@ -53,7 +52,7 @@ export function Progress({ source }: { source: SourceLine }) {
       </div>
     );
   return (
-    <div className="fl-note" data-tone="problem" role="alert">
+    <div className="wsp-note" data-tone="problem" role="alert">
       <span>
         “{source.title}”: {source.trouble ?? (source.state === "waiting" ? "not read yet." : "the reading stopped.")}
       </span>
