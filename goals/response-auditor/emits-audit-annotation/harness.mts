@@ -1,10 +1,10 @@
 /**
  * Real-path driver for the audit-annotation goal check. Copied into
- * `apps/kitchen-sink` and run there as a real ESM file by run.mts
+ * `apps/testbed` and run there as a real ESM file by run.mts
  * (via `runHarness`) so `@flow-state-dev/*`, `@thought-fabric/core`,
  * and `zod` resolve from the app's node_modules — goals/ is not a package.
  *
- * Runs the REAL `biasAnalyzer` (the same one `apps/kitchen-sink`'s bias-check
+ * Runs the REAL `biasAnalyzer` (the same one `apps/testbed`'s bias-check
  * wires into `responseAuditor`) over a held-out, deliberately one-sided
  * response, through the real block engine, with a real model bound via the
  * Vercel AI Gateway. The response text is a fixture rather than
@@ -34,7 +34,7 @@ const modelResolver = createModelResolver({
   gateways: gatewayApiKey ? { vercel: createGateway({ apiKey: gatewayApiKey }) } : undefined,
 });
 
-// Same adapter shape as apps/kitchen-sink/flows/chat-agent/run/bias-check.ts:
+// Same adapter shape as apps/testbed/flows/chat-agent/run/bias-check.ts:
 // bridges biasAnalyzer's (userInput/aiResponse -> BiasAnalyzerOutput) contract
 // to responseAuditor's (userInput/response -> AnalyzerResult) contract.
 const biasAnalyzerAdapter = sequencer({

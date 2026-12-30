@@ -36,7 +36,7 @@
 
 **Anti-game:** Alice reads the Inbox through the inbox view Shift Manager's Inbox reads (`inboxViewRef`, FIX-2774) and answers through orchestration's Inbox client; rows are read through `getTask` / `listTasks` as Alice; no fixture writes a row. Lease and turn are read from the store only where no public read shows them. `FSDEV_TRACE_OBSERVABILITY=0`, so a step run twice shows as a work counter of 2. A structural failure is a finding on any attempt; only `a:held-filed`, `j1:filer-files` and `j1:filer-calls` (what the model chose to write) may be retried.
 
-**Run:** `pnpm tsx --tsconfig goals/tsconfig.json goals/shift-manager/every-stop-is-one-inbox-item/run.mts`, with a key serving `openai/gpt-6-luna` and Claude Code signed in (`ANTHROPIC_API_KEY`). `GOAL_LEGS=a,b,c,d,j1,j2,j3,nc` runs some legs (b answers a's stops; `nc` alone needs neither). On demand only, never a CI gate.
+**Run:** `pnpm tsx --tsconfig goals/tsconfig.json goals/shift-manager/every-stop-is-one-inbox-item/run.mts`, with a key serving `openai/gpt-6-luna` and Claude Code signed in (`CLAUDE_CODE_API_KEY`). `GOAL_LEGS=a,b,c,d,j1,j2,j3,nc` runs some legs (b answers a's stops; `nc` alone needs neither). On demand only, never a CI gate.
 
 **Controls:** scratch patches applied as the code under test loads (`goals/lib/module-patch.mts`), in the goal and in every Lab it serves, printed by the run, and refused when they never reached the code. Run with `GOAL_HARNESS=stub`. `--list` prints each, the legs it runs and what it must fail; it holds only when nothing else goes red.
 

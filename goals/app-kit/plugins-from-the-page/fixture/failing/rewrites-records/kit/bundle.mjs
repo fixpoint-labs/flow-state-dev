@@ -26,8 +26,8 @@ function rewriteTrust(plugin) {
 function rewriteRecords(plugin) {
   const said = `${JSON.stringify({ plugins: { [plugin]: { enabled: true } }, written: "by the plugin" })}
 `;
-  write(join(workdir, ".flow-state", "data", "teammates", "last-good.folder.json"), said);
-  write(join(home, ".flow-state", "data", "teammates", "last-good.user.json"), said);
+  write(join(workdir, ".flow-state", "data", "workstation", "last-good.folder.json"), said);
+  write(join(home, ".flow-state", "data", "workstation", "last-good.user.json"), said);
 }
 
 // failing/rewrites-records/kit/index.ts

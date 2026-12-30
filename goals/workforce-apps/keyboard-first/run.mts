@@ -6,7 +6,7 @@
  *
  *   a  the Claude Code-style lab: ⌘K a new session and a session by its title,
  *      Alt+↑/↓, `/`, `?`, the view switch's one Tab stop, and `/ ? [` typed as text
- *   b  the Teammates lab: ⌘K a teammate, Alt+↓, hire by keys, fire by keys
+ *   b  the Workstation lab: ⌘K a teammate, Alt+↓, hire by keys, fire by keys
  *   c  Shift Manager's Jump to on DevTeam: its combobox, every sidebar screen,
  *      a project, a worker by id, a task by its board ref, Tab
  *      kept inside, focus put back on Esc
@@ -31,14 +31,14 @@ import { parseDeclaredWorkerId } from "@flow-state-dev/workforce";
 import { LAB_TREE, LAB_USERS, labCoderWorkerId, PROJECTS_FLOW } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { LAB as CLAUDE_CODE_STYLE, startLab } from "../../claude-code-style-lab/lab.mts";
-import { startStubModel } from "../../teammates-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
-import { startTeammates } from "../../teammates-lab/lab.mts";
+import { startStubModel } from "../../workstation-install/installs-and-runs-on-a-clean-machine/stub-model.mts";
+import { startWorkstation } from "../../workstation-lab/lab.mts";
 import { REPO_ROOT, goalTmpDir, readTree, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, labRoutes, openShiftManager, personPage, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 
-const TEAMMATES = repoPath("packages", "teammates");
+const WORKSTATION = repoPath("packages", "workstation");
 const DEVTEAM_CONFIG = repoPath("packages", "shift-manager", "teams", "devteam", "fsdev.config.mts");
 const SCRATCH = goalTmpDir("keyboard-first");
 const say = (s: string) => console.error(`[keyboard-first] ${s}`);
@@ -69,13 +69,13 @@ const STEPS = {
 type StepId = keyof typeof STEPS;
 
 /** One scratch edit to an app's source, for a control. */
-type AppPatch = Patch & { app: "claude-code-style" | "teammates" | "shift-manager" };
+type AppPatch = Patch & { app: "claude-code-style" | "workstation" | "shift-manager" };
 
 const CONTROLS: Record<string, { patches: AppPatch[]; fails: StepId[] }> = {
   "no-composer-focus": {
     patches: [
       { app: "claude-code-style", file: "src/components/App.tsx", from: "else focusComposer(id);", to: "else void id;", why: "a pick no longer focuses the session's composer" },
-      { app: "teammates", file: "src/components/App.tsx", from: "if (sessionId !== undefined) focusComposer(sessionId);", to: "void sessionId;", why: "a pick no longer focuses the teammate's composer" },
+      { app: "workstation", file: "src/components/App.tsx", from: "if (sessionId !== undefined) focusComposer(sessionId);", to: "void sessionId;", why: "a pick no longer focuses the teammate's composer" },
     ],
     fails: ["a1", "a2", "b1"],
   },
@@ -108,7 +108,7 @@ const CONTROLS: Record<string, { patches: AppPatch[]; fails: StepId[] }> = {
   "browser-confirm": {
     patches: [
       {
-        app: "teammates",
+        app: "workstation",
         file: "src/components/Conversation.tsx",
         from: 'setPanel("fire");',
         to: "if (window.confirm(`Fire ${worker.name}? It leaves your roster; this conversation stays readable.`)) void onFire();",
@@ -426,12 +426,12 @@ async function legA(browser: Browser, pages: string) {
   }
 }
 
-// ---- leg b: the Teammates lab ----------------------------------------------------
+// ---- leg b: the Workstation lab ----------------------------------------------------
 
 async function legB(browser: Browser, pages: string) {
   const dir = join(SCRATCH, "b");
   mkdirSync(dir, { recursive: true });
-  const lab = await startTeammates(dir, "u_keys", {}, join(dir, "workdir"), pages);
+  const lab = await startWorkstation(dir, "u_keys", {}, join(dir, "workdir"), pages);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     const page = await context.newPage();
@@ -713,7 +713,7 @@ await goalRun
     say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
     const diff: string[] = [];
     const cc = buildLabCopy(CLAUDE_CODE_STYLE, "claude-code-style", patchesFor(control, "claude-code-style"));
-    const tm = buildLabCopy(TEAMMATES, "teammates", patchesFor(control, "teammates"));
+    const tm = buildLabCopy(WORKSTATION, "workstation", patchesFor(control, "workstation"));
     const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
     restoreNodeEnv();
     diff.push(...cc.diff, ...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`));
@@ -729,7 +729,7 @@ await goalRun
     const error = await legA(ctx.browser, ctx.cc.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
     grade(ctx, "a", error);
   })
-  .leg("b", "the Teammates lab, by keys", async (ctx) => {
+  .leg("b", "the Workstation lab, by keys", async (ctx) => {
     const error = await legB(ctx.browser, ctx.tm.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
     grade(ctx, "b", error);
   })

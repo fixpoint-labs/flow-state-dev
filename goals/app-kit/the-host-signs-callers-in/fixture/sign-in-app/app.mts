@@ -1,11 +1,11 @@
 /**
  * Two apps on the app kit, for the goal check, built from `createAppCli` alone:
  * `fixed-app`, whose resolver answers one user whatever the request says (as
- * Teammates' does), and `open-app`, left on the framework's default resolver,
+ * Workstation's does), and `open-app`, left on the framework's default resolver,
  * which takes the caller's `userId` from the body. Each serves a `notes` flow
  * whose `whoami` answers the principal it ran as and the server's pid, and the
  * kit's admin flow, whose `restart` exits 75 as a Settings save does. It
- * imports nothing from Teammates or fsdev.
+ * imports nothing from Workstation or fsdev.
  */
 import { z } from "zod";
 import { createAppCli } from "@flow-state-dev/app/host";

@@ -70,6 +70,14 @@ describe("listCodexModels", () => {
     expect((found as { models: object[] }).models[1]).not.toHaveProperty("variants");
   });
 
+  // The usage read starts the same process.
+  it("starts Codex without a key for direct model calls", async () => {
+    writeFileSync(LOG, "");
+    await listCodexModels({ program, env: { PATH: process.env.PATH ?? "", OPENAI_API_KEY: "direct", FAKE_APP_SERVER_LOG: LOG, FAKE_MODEL_PAGES: JSON.stringify([{ data: [row("gpt-a")], nextCursor: null }]) } });
+    expect(readFileSync(LOG, "utf8")).toContain("START app-server");
+    expect(readFileSync(LOG, "utf8")).not.toContain("DIRECT KEY");
+  });
+
   it("reads every page Codex has", async () => {
     const found = await list([
       { data: [row("gpt-a", { isDefault: true })], nextCursor: "1" },

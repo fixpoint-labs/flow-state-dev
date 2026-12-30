@@ -17,11 +17,14 @@
  * (TypeScript missing, a crash) is the harness's `error`.
  */
 import { writeFileSync } from "node:fs";
+import * as core from "@flow-state-dev/core";
 import ts from "typescript";
 
+// The control's pinned packages still name a mixin a capability.
+const mixinImport = "defineMixin" in core ? "defineMixin" : "defineCapability as defineMixin";
 const probe = "goal-typed-handler.probe.ts";
 const source = `import { z } from "zod";
-import { defineMixin, handler } from "@flow-state-dev/core";
+import { ${mixinImport}, handler } from "@flow-state-dev/core";
 import { getOrCreateTaskCollection } from "@flow-state-dev/orchestration/tasks";
 
 type IsAny<T> = 0 extends 1 & T ? true : false;

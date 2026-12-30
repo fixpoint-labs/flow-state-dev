@@ -1,6 +1,6 @@
 /**
  * A password sign-in in front of a Node HTTP server, for a server reached from other machines:
- * `apps/super-app` and `teammates serve` put it in front of what they proxy, and `serve({ signIn })`
+ * `apps/super-app` and `flow-state serve` put it in front of what they proxy, and `serve({ signIn })`
  * runs it on its own port.
  *
  * - Open without signing in: `GET` and `POST /sign-in`, `POST /sign-out`. Anything else needs the

@@ -49,7 +49,7 @@ pass on the model declining. `first-repository` shows the read goes through the 
 A non-member leg is gone: a repository has no members (FIX-2628 D1).
 
 **Model:** real: `openai/gpt-5.4` (the lab's default), through the AI Gateway. No coding harness
-runs, so no `ANTHROPIC_API_KEY` is needed.
+runs, so no `CLAUDE_CODE_API_KEY` is needed.
 
 **Run:** `pnpm tsx goals/claude-code-style-lab/reads-project-files/run.mts`
 

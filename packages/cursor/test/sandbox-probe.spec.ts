@@ -54,6 +54,12 @@ describe("Cursor's sandbox helper", () => {
 describe("probeCursorSandbox", () => {
   const env = { PATH: process.env.PATH ?? "" };
 
+  it("starts without a key for direct model calls", () => {
+    const sdk = fixture(`export async function createAgentPlatform() { throw new Error("key " + process.env.OPENAI_API_KEY); }`);
+    const answer = probeCursorSandbox({ cwd: process.cwd(), env: { ...env, OPENAI_API_KEY: "direct" }, sdkModule: sdk });
+    expect(JSON.stringify(answer)).toContain("key undefined");
+  });
+
   it("reports Cursor's own reason when the SDK can't start its sandbox", () => {
     const sdk = fixture(`export async function createAgentPlatform() {
       return { async prewarmLocalWorkspace(o) {
