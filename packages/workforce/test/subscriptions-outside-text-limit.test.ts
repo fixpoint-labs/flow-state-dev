@@ -308,7 +308,7 @@ describe("which flows hold a marked turn to the short list", () => {
   it("the shared agent turn does; a turn with no model, or none at all, doesn't", async () => {
     boot({});
     const installation = host.installation as WorkerInstallation;
-    const turn = (kind: string) => (installation.workerFlows()[kind]?.flow as any).task.actions.onTaskReceived.block;
+    const turn = (flow: string) => (installation.workerFlows()[flow]?.flow as any).task.actions.onTaskReceived.block;
     expect(limitsOutsideText(turn("agent"))).toBe(true);
     expect(limitsOutsideText(turn("tasker"))).toBe(false);
     expect(limitsOutsideText(undefined)).toBe(false);
