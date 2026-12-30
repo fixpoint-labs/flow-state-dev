@@ -100,7 +100,7 @@ const openSection = async (name: string) => fireEvent.click(await screen.findByR
 /** The one bar's Save, which saves every section's changes. */
 const saveAll = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 /** The row of the setting `label`, with its Changed mark. */
-const settingRow = (label: string) => document.querySelector(`[data-setting="${label}"]`)!;
+const drawnSetting = (label: string) => document.querySelector(`[data-setting="${label}"]`)!;
 
 describe("the Settings screen", () => {
   it("saves a changed setting to the folder's settings.json, and says it waits for a restart", async () => {
@@ -125,11 +125,11 @@ describe("the Settings screen", () => {
     fireEvent.change(screen.getByLabelText("Setup command"), { target: { value: "pnpm install" } });
     const bar = document.querySelector("[data-settings-bar]")!;
     expect(bar.textContent).toContain("2 unsaved changes in Team, Coding");
-    expect(settingRow("Setup command").textContent).toContain("Changed");
-    expect(settingRow("Checks").textContent).not.toContain("Changed");
+    expect(drawnSetting("Setup command").textContent).toContain("Changed");
+    expect(drawnSetting("Checks").textContent).not.toContain("Changed");
     await openSection("Team");
     expect((screen.getByLabelText("Team name") as HTMLInputElement).value).toBe("Acme");
-    expect(settingRow("Team name").textContent).toContain("Changed");
+    expect(drawnSetting("Team name").textContent).toContain("Changed");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect((screen.getByLabelText("Team name") as HTMLInputElement).value).toBe("");
     expect(document.querySelector("[data-settings-bar]")).toBeNull();
@@ -143,7 +143,7 @@ describe("the Settings screen", () => {
     fireEvent.change(screen.getByLabelText("Setup command"), { target: { value: "pnpm install" } });
     saveAll();
     await waitFor(() => expect(savedSettings(root)).toEqual({ name: "Acme", setup: "pnpm install" }), LOAD);
-    await waitFor(() => expect(settingRow("Setup command").textContent).not.toContain("Changed"), LOAD);
+    await waitFor(() => expect(drawnSetting("Setup command").textContent).not.toContain("Changed"), LOAD);
     expect(document.querySelector("[data-settings-bar]")?.textContent).not.toContain("unsaved");
   });
 

@@ -74,7 +74,7 @@ function drawn(stand: ReturnType<typeof stubServer>, { strict = false } = {}) {
   );
 }
 
-const row = (name: string) => document.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
+const drawnPlugin = (name: string) => document.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
 
 describe("the Plugins screen", () => {
   it("lists each plugin under where it is installed, with its version, what it adds, who needs it, and what needs a look", async () => {
@@ -83,21 +83,21 @@ describe("the Plugins screen", () => {
     expect([...folder.querySelectorAll("[data-plugin-row]")].map((el) => el.getAttribute("data-plugin-row"))).toEqual(["artifacts", "notes", "weekly-report"]);
     expect(within(screen.getByRole("region", { name: "Your own" })).getByText("Models Gallery")).toBeTruthy();
     expect(screen.getByText("What extends this team: 4 installed, 2 on. A change applies on the restart you approve.")).toBeTruthy();
-    await waitFor(() => expect(row("artifacts").textContent).toContain("Rail tab"), LOAD);
-    expect(row("artifacts").textContent).toContain("artifacts · 0.8.0");
-    expect(row("artifacts").textContent).toContain("TeammateMaker");
-    expect(row("artifacts").textContent).toContain("Needed by Notes");
-    expect(within(row("artifacts")).getByRole("switch", { name: "Artifacts on" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(row("weekly-report")).getByRole("switch", { name: "Weekly Report on" }).getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(drawnPlugin("artifacts").textContent).toContain("Rail tab"), LOAD);
+    expect(drawnPlugin("artifacts").textContent).toContain("artifacts · 0.8.0");
+    expect(drawnPlugin("artifacts").textContent).toContain("TeammateMaker");
+    expect(drawnPlugin("artifacts").textContent).toContain("Needed by Notes");
+    expect(within(drawnPlugin("artifacts")).getByRole("switch", { name: "Artifacts on" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(drawnPlugin("weekly-report")).getByRole("switch", { name: "Weekly Report on" }).getAttribute("aria-checked")).toBe("false");
     // Enabled, but its files changed: marked, with why, and reviewed rather than switched.
-    expect(row("models-gallery").textContent).toContain("Needs a look");
-    expect(row("models-gallery").textContent).toContain("Its files changed since it was added");
-    expect(within(row("models-gallery")).queryByRole("switch")).toBeNull();
-    expect(within(row("models-gallery")).getByRole("button", { name: "Review and turn on" })).toBeTruthy();
+    expect(drawnPlugin("models-gallery").textContent).toContain("Needs a look");
+    expect(drawnPlugin("models-gallery").textContent).toContain("Its files changed since it was added");
+    expect(within(drawnPlugin("models-gallery")).queryByRole("switch")).toBeNull();
+    expect(within(drawnPlugin("models-gallery")).getByRole("button", { name: "Review and turn on" })).toBeTruthy();
     // The filter counts and narrows.
     fireEvent.click(screen.getByRole("tab", { name: /Needs a look/ }));
-    expect(row("artifacts")).toBeNull();
-    expect(row("models-gallery")).not.toBeNull();
+    expect(drawnPlugin("artifacts")).toBeNull();
+    expect(drawnPlugin("models-gallery")).not.toBeNull();
   });
 
   it("changes nothing on a switch: the change waits in the bar, a switch flipped back takes it out, and Discard drops them all", async () => {
@@ -106,10 +106,10 @@ describe("the Plugins screen", () => {
     fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
     const bar = await screen.findByText(/1 change waits for your approval/);
     expect(bar.closest("[data-plugin-waiting]")?.textContent).toContain("Notes turns off when Workstation restarts.");
-    expect(row("notes").textContent).toContain("Off on restart");
-    fireEvent.click(within(row("notes")).getByRole("switch", { name: "Notes on" }));
+    expect(drawnPlugin("notes").textContent).toContain("Off on restart");
+    fireEvent.click(within(drawnPlugin("notes")).getByRole("switch", { name: "Notes on" }));
     expect(screen.queryByText(/waits for your approval/)).toBeNull();
-    fireEvent.click(within(row("notes")).getByRole("switch", { name: "Notes on" }));
+    fireEvent.click(within(drawnPlugin("notes")).getByRole("switch", { name: "Notes on" }));
     await screen.findByText(/1 change waits/);
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.queryByText(/waits for your approval/)).toBeNull();
@@ -122,7 +122,7 @@ describe("the Plugins screen", () => {
     drawn(stand);
     fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
     // Turning one on shows its tree first: the approval enables it by that hash.
-    fireEvent.click(within(row("weekly-report")).getByRole("switch", { name: "Weekly Report on" }));
+    fireEvent.click(within(drawnPlugin("weekly-report")).getByRole("switch", { name: "Weekly Report on" }));
     await screen.findByText(/2 changes wait for your approval/, undefined, LOAD);
     expect(adminCalls(stand.posts)).toEqual([{ action: "turnPluginOn", input: { scope: "folder", name: "weekly-report" } }]);
     fireEvent.click(screen.getByRole("button", { name: "Review and restart" }));
@@ -207,7 +207,7 @@ describe("the Plugins screen", () => {
     drawn(server({ settings: settings([listed("far", "untrusted", { problem: "/w is not a trusted folder, so its plugins aren't read." })], { folderTrusted: false }) }));
     expect(await screen.findByText(/This folder isn't trusted, so no plugin installs into it/, undefined, LOAD)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install plugin" })).toBeNull();
-    expect(row("far").textContent).toContain("Not read");
+    expect(drawnPlugin("far").textContent).toContain("Not read");
   });
 
   // The desktop stages a dropped pack, then opens `?screen=plugins&plugins=preview`: the install dialog
