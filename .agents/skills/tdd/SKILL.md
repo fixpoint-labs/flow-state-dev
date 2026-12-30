@@ -174,5 +174,5 @@ TDD is the default for new blocks, patterns, mixins, and flow actions. Skip it (
 
 - The work is purely refactoring with existing tests covering the behaviour — the existing tests are the safety net; don't pretend to TDD a non-functional change.
 - The work is documentation-only.
-- The change is in `apps/docs` or `apps/kitchen-sink` and is exploratory UI/prose work.
+- The change is in `apps/docs` or `apps/testbed` and is exploratory UI/prose work.
 - You're debugging a specific bug via `diagnose` — diagnose's Phase 5 already covers the "regression test before the fix" discipline, which is TDD-shaped but framed around the bug, not the feature.

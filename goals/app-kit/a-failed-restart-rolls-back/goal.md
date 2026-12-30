@@ -9,7 +9,7 @@
 - `b:answers`, `b:title`, `b:file`: the same after writing bad JSON to `settings.json` by hand.
 - `c:exit`, `c:two-starts`, `c:file`: when every start now fails, the command exits non-zero after exactly two child starts, and `settings.json` is the last good text.
 - `d:exit`, `d:untouched`: a cold `start` on bad settings exits non-zero and leaves `settings.json` byte for byte as written.
-**Anti-game:** Reads HTTP answers, pids, the starts log, the command's exit and the files on disk; never `last-failure.json` alone, a helper's return or the view's JSON for legs a to d. The fixture's sources import nothing from `@flow-state-dev/teammates` or `@flow-state-dev/fsdev` (checked).
+**Anti-game:** Reads HTTP answers, pids, the starts log, the command's exit and the files on disk; never `last-failure.json` alone, a helper's return or the view's JSON for legs a to d. The fixture's sources import nothing from `@flow-state-dev/workstation` or `@flow-state-dev/fsdev` (checked).
 **Model:** n/a (no model is called)
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-failed-restart-rolls-back/run.mts`
 **Controls:** patches the module as the code loads (`goals/lib/module-patch`), nothing written to the checkout.

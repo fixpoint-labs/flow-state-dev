@@ -38,7 +38,7 @@ export interface MessageLimits {
   // FIX-3318 D4.
   /**
    * The session id a message to `{ session }` names, from what the sender
-   * wrote: an app's own word for a session (Teammates' `main:<worker>`), or the
+   * wrote: an app's own word for a session (Workstation's `main:<worker>`), or the
    * id as given. Run in the sending turn; what it returns is checked on its
    * own record as any `{ session }` is, so a name it doesn't know is refused.
    * Omitted, the id as given.

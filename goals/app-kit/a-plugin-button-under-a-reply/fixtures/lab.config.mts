@@ -1,5 +1,5 @@
 /**
- * The goal's Teammates: the lab's own host (`packages/teammates/host.mts`) over the folder
+ * The goal's Workstation: the lab's own host (`packages/workstation/host.mts`) over the folder
  * `fsdev dev` runs in, on a scripted model, with the plugins `GOAL_PLUGINS` names installed.
  *
  * - `reply-notes`: a button under every reply. It reads *Start note* until the plugin holds a note
@@ -15,9 +15,9 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defineFlow, defineKit, defineResource, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { openTeammates } from "../../../../packages/teammates/host.mts";
-import { teammates } from "../../../../packages/teammates/kit.mts";
-import { sleep, teammatesStore } from "../../../teammates-lab/lab.mts";
+import { openWorkstation } from "../../../../packages/workstation/host.mts";
+import { workstation } from "../../../../packages/workstation/kit.mts";
+import { sleep, workstationStore } from "../../../workstation-lab/lab.mts";
 
 const need = (key: string) => {
   const value = process.env[key];
@@ -49,17 +49,17 @@ const flow = defineFlow({ kind: "reply-notes", actions: { start: { inputSchema: 
 const PLUGINS = {
   "reply-notes": defineKit({
     name: "reply-notes",
-    requires: [teammates],
+    requires: [workstation],
     contributes: () => ({
-      [teammates.slots.replyButtons]: { note: { title: "Note", entry: ui(process.env.GOAL_FIXED_LABEL === "1" ? "fixed-label-button" : "note-button") } },
-      [teammates.slots.sheets]: { "reply-notes/note": { title: "Note", entry: ui("note-sheet") } },
+      [workstation.slots.replyButtons]: { note: { title: "Note", entry: ui(process.env.GOAL_FIXED_LABEL === "1" ? "fixed-label-button" : "note-button") } },
+      [workstation.slots.sheets]: { "reply-notes/note": { title: "Note", entry: ui("note-sheet") } },
     }),
     install: () => ({ flows: [flow] }),
   }),
   broken: defineKit({
     name: "broken",
-    requires: [teammates],
-    contributes: () => ({ [teammates.slots.replyButtons]: { broken: { title: "Broken", entry: ui("broken-button") } } }),
+    requires: [workstation],
+    contributes: () => ({ [workstation.slots.replyButtons]: { broken: { title: "Broken", entry: ui("broken-button") } } }),
     install: () => ({ flows: [] }),
   }),
 } as const;
@@ -97,13 +97,13 @@ const model = (modelId: string, block?: string) => ({
 });
 
 const workdir = process.cwd();
-const store = teammatesStore(workdir);
+const store = workstationStore(workdir);
 mkdirSync(dirname(store), { recursive: true });
 
-export default await openTeammates({
+export default await openWorkstation({
   store,
   model: "test/scripted",
-  userId: need("TEAMMATES_USER"),
+  userId: need("WORKSTATION_USER"),
   workdir,
   runsRoot: join(dirname(store), "runs"),
   scriptedHarnessStepMs: 200,

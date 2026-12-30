@@ -91,12 +91,12 @@ describe("the guard refuses a retired word wherever it isn't kept on purpose", (
     const r = run({
       "packages/orchestration/src/task-board/zz.ts": "// the default seat runs every task\n",
       "packages/orchestration/src/task-board/zz-type.ts": "export type TaskSeat = string;\n",
-      "apps/kitchen-sink/flows/zz/flow.ts": "if (envelope.seat === name) return;\n",
+      "apps/testbed/flows/zz/flow.ts": "if (envelope.seat === name) return;\n",
     });
     expect(counted(r)).toEqual([
       "packages/orchestration/src/task-board/zz.ts:1:seat",
       "packages/orchestration/src/task-board/zz-type.ts:1:seat",
-      "apps/kitchen-sink/flows/zz/flow.ts:1:seat",
+      "apps/testbed/flows/zz/flow.ts:1:seat",
     ]);
   });
 
@@ -136,13 +136,13 @@ describe("words with live meanings elsewhere count on Workforce's ground only", 
 
   it("puts a file that imports Workforce on its ground, wherever it sits", () => {
     const r = run({
-      "apps/kitchen-sink/components/zz-pane.tsx": [
+      "apps/testbed/components/zz-pane.tsx": [
         'import { openRoster } from "@flow-state-dev/workforce";',
         "// the pane shows the worker's kind",
       ].join("\n"),
-      "apps/kitchen-sink/components/zz-other.tsx": "// the pane shows the worker's kind\n",
+      "apps/testbed/components/zz-other.tsx": "// the pane shows the worker's kind\n",
     });
-    expect(counted(r)).toEqual(["apps/kitchen-sink/components/zz-pane.tsx:2:kind"]);
+    expect(counted(r)).toEqual(["apps/testbed/components/zz-pane.tsx:2:kind"]);
   });
 });
 
@@ -443,7 +443,7 @@ describe("the resource entry reads the whole tree: a stored thing is a resource,
 
   it("refuses any CollectionItem name in code, a use as well as a declaration, and leaves a page's prose to the release", () => {
     expect(resourceHits("packages/react/src/zz.ts", "export function useFooCollectionItem() {}\n")).toEqual(["1:export function useFooCollectionItem() {}"]);
-    expect(resourceHits("apps/kitchen-sink/lib/zz.ts", "const page = await client.resources.listCollectionItems(id, ref);\n")).toEqual([
+    expect(resourceHits("apps/testbed/lib/zz.ts", "const page = await client.resources.listCollectionItems(id, ref);\n")).toEqual([
       "1:const page = await client.resources.listCollectionItems(id, ref);",
     ]);
     // A published page names the released API until /release-docs rewrites it.

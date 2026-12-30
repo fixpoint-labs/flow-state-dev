@@ -165,6 +165,27 @@ function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<
   return hashes;
 }
 
+/**
+ * Carry a grant's confirmation of a kit's `trustedOnly` values from the settings key `former` to the
+ * kit's own, when the values under the kit's key now are the ones confirmed under the old one: a
+ * renamed section with the same commands in it needs no second yes. Any other value stays
+ * unconfirmed. Nothing recorded under `former`, or something already under the kit's key: nothing changes.
+ */
+export async function renameTrustedKey(workingRoot: string, kit: { readonly kitName: string; readonly configSchema: unknown }, former: string): Promise<void> {
+  const folder = join(workingRoot, FLOW_STATE_DIR);
+  const recorded = readRecord()[recordKey(folder)]?.trustedOnlyHash ?? {};
+  if (recorded[former] === undefined || recorded[kit.kitName] !== undefined) return;
+  // The hash covers the key's own name, so the values now are hashed as they were: under the old one.
+  const values = readSettingsFile(folder)[kit.kitName];
+  if (valueHash(trustedOnlyValues(kit.configSchema, values, [former])) !== recorded[former]) return;
+  const own = trustedOnlyHashes(folder, [kit])[kit.kitName]!;
+  await updateRecord((record) => {
+    const entry = record[recordKey(folder)];
+    if (entry?.trustedOnlyHash?.[former] !== recorded[former]) return;
+    const { [former]: _former, ...rest } = entry.trustedOnlyHash;
+    record[recordKey(folder)] = { ...entry, trustedOnlyHash: { ...rest, [kit.kitName]: own } };
+  });
+}
 
 /**
  * Whether the host OS user granted trust to `workingRoot`'s `.flow-state/`

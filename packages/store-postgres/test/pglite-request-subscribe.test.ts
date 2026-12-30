@@ -3,7 +3,7 @@
  *
  * Vercel + Neon-pooled deployments can't use LISTEN/NOTIFY (pgbouncer
  * transaction mode recycles the backend that holds the registration), so
- * kitchen-sink and similar serverless setups pass `liveTailPool: null`
+ * testbed and similar serverless setups pass `liveTailPool: null`
  * to force this fallback. The conformance harness exercises catch-up,
  * live-phase delivery, terminal-event closure, abort behavior, and the
  * liveness-timeout path against the same store implementation that ships

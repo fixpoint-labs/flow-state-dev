@@ -242,7 +242,7 @@ describe("createModelResolver — intent resolution", () => {
   });
 
   it("FIX-609: bare provider/model falls back to gateway when direct provider load throws even with a key/provider present", async () => {
-    // Repros the deployed-kitchen-sink failure: OPENAI_API_KEY is set (for
+    // Repros the deployed-testbed failure: OPENAI_API_KEY is set (for
     // voice STT/TTS), but @ai-sdk/openai is not loadable in the bundled
     // runtime. A configured gateway must still serve a bare `openai/...`
     // string — without the author having to rewrite it as `vercel:openai/...`.

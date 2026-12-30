@@ -8,7 +8,8 @@ export type { CreateModelResolverOptions } from "./createModelResolver";
 export type { ResolveModelCallOptions } from "../types/model";
 export type { IntentDefaults } from "./types";
 
-export { createFallbackModel, isRetryableError } from "./fallbackModel";
+export { createFallbackModel } from "./fallbackModel";
+export { isRetryableError } from "./retry-rules";
 export type { FallbackModelEntry } from "./fallbackModel";
 
 // The models an app offers by default

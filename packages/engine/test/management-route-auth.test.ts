@@ -308,7 +308,7 @@ describe("listings scoped to the caller", () => {
   });
 
   it("keeps the cross-flow listing working when only a cron transport authenticates", async () => {
-    // The shape that broke the kitchen-sink app: a single background flow
+    // The shape that broke the testbed app: a single background flow
     // configures a resolver for its scheduled dispatch while every
     // browser-facing flow stays open. One such flow must not take the session
     // list away from the whole app.
@@ -599,7 +599,7 @@ describe("apps on the framework default resolver", () => {
   it("serves session reads exactly as before", async () => {
     // These apps trust `body.userId` on the action path already, and their GETs
     // carry no body to authenticate from. Enforcing here would break every one
-    // of them — the DevTool, `fsdev dev`, kitchen-sink — while protecting
+    // of them — the DevTool, `fsdev dev`, testbed — while protecting
     // nothing that wasn't already open. The bind rail is their guard.
     const { router, stores } = buildRouter([openFlow()]);
     await seedSession(stores, { id: "s1", flowKind: "open", userId: "alice" });

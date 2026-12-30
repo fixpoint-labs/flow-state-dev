@@ -5,7 +5,7 @@
  * title that starts with "bad", as an app's own check of a saved value would,
  * and every start when `UNDO_APP_FAIL_ALL` names a file that exists (a cause
  * that isn't the settings). Each start the hook sees is appended to
- * `UNDO_APP_STARTS`. It imports nothing from Teammates or fsdev.
+ * `UNDO_APP_STARTS`. It imports nothing from Workstation or fsdev.
  */
 import { appendFileSync, existsSync } from "node:fs";
 import { z } from "zod";

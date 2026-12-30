@@ -482,6 +482,20 @@ describe("the paths beside a run and the resource routes", () => {
     }
   });
 
+  it("and so do the debug reads with no session, for a user's and an org's file", async () => {
+    const { run, call } = setup();
+    for (const [ref, key] of [["mine", "mine/a.png"], ["team", "team/a.png"]] as const) {
+      await run(async (ctx) => (await ctx.resources[ref].getOrCreate("a.png")).writeFile(PNG));
+      const read = async (path: string) => (await call("GET", `debug/resources${path}`)).text();
+      const record = await read(`/one/${ref}/record?key=${key}`);
+      expect(JSON.parse(record)).toMatchObject({ hasContent: true, contentByteLength: BYTES.byteLength, contentType: "image/png" });
+      expect(await read(`/one/${ref}/content?key=${key}`)).toBe(`[file shot.png, image/png, ${BYTES.byteLength} bytes]`);
+      const items = await read(`/one/${ref}/items`);
+      expect(JSON.parse(items).items).toMatchObject([{ storageKey: key }]);
+      expect(record + items + (await read(""))).not.toContain("fsd-file:");
+    }
+  });
+
   it("a session delete that fails part way can run again, and then nothing is left", async () => {
     const { run, call, stored, failNextDelete } = setup();
     await run(async (ctx) => {

@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3414
 **Outcome:** A person who installs a plugin with teammates still finds their own team where it was, and can fold the plugin's away.
-**Input:** Teammates over a fresh folder, with one teammate of the user's own (Gardener) and the fixture plugin `field-crew` (`fixtures/plugin/`: Surveyor, who hands work on, and Mapper, who doesn't), packed and added to the user scope through the real `add`. Teammates' pages are built once from a copy of its source. Held-out: any other plugin's name and teammates must pass too.
+**Input:** Workstation over a fresh folder, with one teammate of the user's own (Gardener) and the fixture plugin `field-crew` (`fixtures/plugin/`: Surveyor, who hands work on, and Mapper, who doesn't), packed and added to the user scope through the real `add`. Workstation's pages are built once from a copy of its source. Held-out: any other plugin's name and teammates must pass too.
 **Signal:**
 - `a:grouped`: Surveyor and Mapper are under *Field Crew* in *From plugins*, and nowhere else. Gardener isn't there.
 - `a:folded`: folded, neither shows, still after a reload, and every other section reads as before.
@@ -12,7 +12,7 @@
 **Controls:**
 - `GOAL_CONTROL=mixed`: the sidebar doesn't know where a teammate came from. Must fail `a:grouped` and `a:folded`.
 
-A folded section that says one of its teammates waits on you is covered by `packages/teammates/test/plugin-teammates-section.test.tsx`.
+A folded section that says one of its teammates waits on you is covered by `packages/workstation/test/plugin-teammates-section.test.tsx`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
