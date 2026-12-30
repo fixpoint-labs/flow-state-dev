@@ -7,6 +7,7 @@ import * as workforce from "@flow-state-dev/workforce/browser";
 import { AppProvider } from "./app";
 import * as coderSettings from "./components/coder-settings";
 import * as sidebarBodies from "./components/sidebar-bodies";
+import * as pluginUi from "../plugin-ui";
 import { App } from "./components/App";
 import { PluginCards } from "./components/lines";
 import { onCaughtError } from "./components/ReplyButtons";
@@ -24,6 +25,8 @@ const client = createClient({ userId: readUserId(), baseUrl: connection.basePath
 provideHostLibraries({
   // What a plugin's screen reads the team, its tasks and its conversations with.
   "@flow-state-dev/workforce/browser": workforce,
+  // The parts a plugin's screen draws with, and its reads and actions.
+  "@flow-state-dev/workstation/plugin-ui": pluginUi,
   // The sidebar's built-in tabs and the coding part of the teammate forms are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
   "@flow-state-dev/workstation/sidebar": sidebarBodies,
   "@flow-state-dev/workstation/coder": coderSettings,
