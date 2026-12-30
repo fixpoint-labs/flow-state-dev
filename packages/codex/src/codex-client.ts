@@ -95,13 +95,21 @@ export function createDefaultResolveCodexClient(
 }
 
 // FIX-2997.
-/** `config` as `key.path=value` overrides, one per leaf. Leaves are booleans, numbers or strings. */
+/** `config` as `key.path=value` overrides, one per leaf, written as the SDK writes its own `config`. */
 export function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
   return Object.entries(config).flatMap(([key, value]) =>
     value !== null && typeof value === "object" && !Array.isArray(value)
       ? dottedOverrides(value as Record<string, unknown>, `${prefix}${key}.`)
-      : [`${prefix}${key}=${JSON.stringify(value)}`],
+      : [`${prefix}${key}=${tomlValue(value)}`],
   );
+}
+
+/** A setting as TOML. A JSON string, number and boolean already are; a table isn't. */
+function tomlValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(tomlValue).join(", ")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const fields = Object.entries(value).filter(([, field]) => field !== undefined);
+  return `{${fields.map(([key, field]) => `${/^[\w-]+$/.test(key) ? key : JSON.stringify(key)} = ${tomlValue(field)}`).join(", ")}}`;
 }
 
 /** Each client this module's resolver built with a run's asks, and those asks. */

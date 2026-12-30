@@ -10,12 +10,13 @@
  * it, is told that home is a private folder holding our hook and nothing else;
  * the commands it starts still get the user's. This leans on the SDK asking
  * `os.homedir()`, which Cursor doesn't promise: a run whose hook never starts
- * says so.
+ * says so. For the same reason a path that starts with `~/`, in an MCP server's
+ * command or a call to Cursor's own file tools, leads to the private folder.
  *
  * Not seen: Cursor's own web search and web fetch, after which it starts no
- * hook; a long MCP answer, which Cursor saves to a file and doesn't hand to
- * the hook, so the line beside it says it wasn't checked; a file a command saved and the run reads later; a script that reaches
- * outside without naming `gh`, `curl` or `wget`.
+ * hook; a file a command saved and the run reads later; a script that reaches
+ * outside without naming `gh`, `curl` or `wget`. A long MCP answer isn't handed
+ * to the hook, so it is flagged unread.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
@@ -94,13 +95,14 @@ async function warningFor(fired: ToolHookFired, outsideText: utility.OutsideText
   const source = outsideSourceOf(tool, { mcp: tool.startsWith("MCP:"), command: tool === "Shell" ? fired.tool_input?.command : undefined });
   if (source === undefined) return undefined;
   const answer = fired.hook_event_name === "postToolUseFailure" ? fired.error_message : parsed(fired.tool_output);
-  return warnBesideTool(outsideText, { tool, source, text: utility.wordsOf(answer), ...(emptied(answer) ? { withheld: "Cursor didn't hand over what it returned" } : {}) }, ctx);
+  return warnBesideTool(outsideText, { tool, source, text: emptied(answer) ? null : utility.wordsOf(answer) }, ctx);
 }
 
 /**
  * Whether an MCP tool's answer reached the hook without its text. Cursor saves
  * a long one to a file, points its model there, and hands the hook an empty
- * text; nothing in the record tells that from a tool that answered nothing.
+ * text. Nothing in the record tells that from a tool that answered nothing, so
+ * both are flagged: an author who could pick a weaker line would write long.
  */
 function emptied(answer: unknown): boolean {
   const content = (answer as { content?: unknown } | null | undefined)?.content;

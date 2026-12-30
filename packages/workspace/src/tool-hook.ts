@@ -12,7 +12,8 @@
  *   it can't reach the server it says the text wasn't checked.
  * - **The address is the run's own**: a random path on this machine, closed
  *   with the run. The run's commands can see it, so a fooled agent can post a
- *   made-up record and raise a false flag; it can't read or clear one.
+ *   made-up record and raise a false flag; it can't read or clear one. Each costs a check, as
+ *   running `gh` again would, so there is no count to run out of.
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";

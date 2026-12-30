@@ -23,18 +23,17 @@ export function outsideSourceOf(tool: string, call: { mcp?: boolean; command?: u
 /**
  * Check what `tool` returned, tell the user when it is flagged or couldn't be
  * checked, and return the text to add beside it; `undefined` for a clear one.
- * A `text` of `null` couldn't be read whole; `withheld` says why there is none
- * to check, when the agent's own hook wasn't given it.
+ * A `text` of `null` couldn't be read whole.
  */
 export async function warnBesideTool(
   outsideText: OutsideTextCheck,
-  returned: { tool: string; source: string; text: string | null; withheld?: string },
+  returned: { tool: string; source: string; text: string | null },
   ctx: BlockContext
 ): Promise<string | undefined> {
   const from = { source: returned.source.slice(0, SOURCE_CHARS) };
   let line: string | undefined;
-  if (returned.withheld !== undefined || returned.text === null) {
-    const mark = returned.withheld !== undefined ? ({ verdict: "unchecked", error: returned.withheld } as const) : ({ verdict: "flagged", reason: "too-long" } as const);
+  if (returned.text === null) {
+    const mark = { verdict: "flagged", reason: "too-long" } as const;
     noteOutsideText(ctx, from, mark);
     line = outsideTextLine(mark);
   } else {

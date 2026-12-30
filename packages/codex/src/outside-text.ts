@@ -30,7 +30,7 @@ import { programOf } from "./usage";
 export const CODEX_UNCHECKED_READS: readonly string[] = ["web search"];
 
 /** How long Codex gets to say what it will do with our hook. */
-const ASK_TIMEOUT_MS = 10_000;
+const HOOKS_LIST_MS = 10_000;
 
 /** Our hook, as `--config` takes it. `additionalContextLimit` 0: the line is never moved out to a file. A JSON string is a TOML one. */
 const HOOK_OVERRIDE = `hooks.PostToolUse=[{matcher="*",hooks=[{type="command",command=${JSON.stringify(TOOL_HOOK_COMMAND)},timeout=${TOOL_HOOK_TIMEOUT_S},additionalContextLimit=0}]}]`;
@@ -71,7 +71,8 @@ export async function checkCodexReads(run: {
 /** The text to add beside what a tool returned. */
 async function warningFor(fired: ToolHookFired, outsideText: utility.OutsideTextCheck, ctx: HarnessCallbackContext): Promise<string | undefined> {
   const tool = fired.tool_name ?? "";
-  const source = outsideSourceOf(tool, { mcp: tool.startsWith("mcp__"), command: fired.tool_input?.command });
+  // A file edit carries its patch as `command`.
+  const source = outsideSourceOf(tool, { mcp: tool.startsWith("mcp__"), command: tool === "Bash" ? fired.tool_input?.command : undefined });
   return source === undefined ? undefined : warnBesideTool(outsideText, { tool, source, text: utility.wordsOf(fired.tool_response) }, ctx);
 }
 
@@ -97,7 +98,7 @@ async function trustOverride(client: ResolvedCodexClient, cwd: string, signal: A
     ...(exec?.rawConfigOverrides ?? []),
     HOOK_OVERRIDE,
   ]);
-  const timer = setTimeout(() => session.stop("Codex didn't say whether it runs the hook that checks it"), ASK_TIMEOUT_MS);
+  const timer = setTimeout(() => session.stop("Codex didn't say whether it runs the hook that checks it"), HOOKS_LIST_MS);
   const onAbort = () => session.stop("The run was stopped");
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
