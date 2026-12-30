@@ -336,14 +336,14 @@ var questionnaireSchema = z.object({
   removed: z.array(item),
   run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null)
 });
-var originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))), file: z.string().nullable().default(null) });
+var originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
 var textSchema = z.object({ name: z.string(), text: z.string() });
 var perUser = { scope: "user", flowIsolation: false, prefetchMode: "lazy" };
 var resources = {
   library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires-library", stateSchema: librarySchema, default: EMPTY }),
   questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires-forms/*", stateSchema: questionnaireSchema }),
-  /** What each questionnaire came in: its rows, and its Excel file, for giving it back as it was. Read only then. */
-  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema }),
+  /** What each questionnaire came in, for giving it back as it was: its rows, and as its content the Excel file. Read only then. */
+  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
   texts: defineResourceCollection({ ...perUser, pattern: "questionnaires-texts/*", stateSchema: textSchema })
 };
 var held = (ctx) => ctx.resources;
@@ -682,7 +682,7 @@ var load = act(
     name: z3.string().min(1).max(LONGEST.name),
     customer: z3.string().max(LONGEST.name),
     due: day.nullable(),
-    /** The Excel file it came in, in base64. */
+    /** The Excel file it came in, in base64: a page can't upload one, since uploads take only pictures, PDFs and text. */
     file: z3.object({ name: z3.string().max(300), data: z3.string().max(LARGEST_FILE).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).nullable(),
     tabs: z3.array(z3.object({ name: z3.string().max(LONGEST.name), columns, loose: z3.array(z3.number().int().min(0)).max(3e3), rows: cells, questions: z3.array(z3.object({ row: z3.number().int().min(0), section: z3.string().max(300), question: z3.string().min(1).max(LONGEST.question), before: z3.string().max(LONGEST.question).nullable(), also: beside })) })).min(1).max(30)
   }),
@@ -694,7 +694,8 @@ var load = act(
     const { questionnaires, originals } = held(ctx);
     if ((await questionnaires.list()).length >= MOST.questionnaires) throw new Refused(`You have ${MOST.questionnaires} questionnaires. Remove an old one first.`);
     const items = input.tabs.flatMap((tab, index) => tab.questions.map((one) => ({ tab: index, ...one }))).map((one, index) => ({ id: itemId(index), ...FRESH, ...one }));
-    await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows), file: input.file?.data ?? null }, { replace: true });
+    const original = await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows) }, { replace: true });
+    if (input.file !== null) await original.writeFile({ bytes: Buffer.from(input.file.data, "base64"), mediaType: /m$/i.test(input.file.name) ? "application/vnd.ms-excel.sheet.macroEnabled.12" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename: input.file.name });
     await questionnaires.create(
       input.id,
       { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name: name2, columns: at2, loose }) => ({ name: name2, columns: at2, loose })), items: fillKnown(items, await freshLibrary(ctx), today()), removed: [], run: null },
@@ -930,7 +931,7 @@ var samples = {
     const made = sample(Date.now(), today());
     await changeLibrary(ctx, () => made.library);
     for (const one of made.texts) await held(ctx).texts.create(one.id, { name: one.name, text: one.text }, { replace: true });
-    for (const [which, tabs] of made.originals) await held(ctx).originals.create(which, { tabs, file: null }, { replace: true });
+    for (const [which, tabs] of made.originals) await held(ctx).originals.create(which, { tabs }, { replace: true });
     for (const one of made.questionnaires) await held(ctx).questionnaires.create(one.id, one, { replace: true });
   }),
   clearSample: act("clearSample", z3.object({}), async (_input, ctx) => clearSample(ctx))
@@ -979,7 +980,7 @@ var views = {
     const library = held(ctx).library.state;
     return (await allQuestionnaires(ctx)).reduce((sum, one) => sum + (one.sentAt === null ? tally(one.items, library, today()).check : one.items.filter((item2) => changedSince(item2, library) !== null).length), 0);
   }),
-  original: read("original", "What a questionnaire came in: its rows, and its Excel file in base64. Read when it is downloaded.", z3.object({ id }), z3.object({ tabs: z3.array(z3.array(z3.array(z3.string()))), file: z3.string().nullable() }), async (input, ctx) => (await held(ctx).originals.getOptional(input.id))?.state ?? { tabs: [], file: null })
+  original: read("original", "The rows a questionnaire came in. Read when it is downloaded.", z3.object({ id }), z3.object({ tabs: z3.array(z3.array(z3.array(z3.string()))) }), async (input, ctx) => ({ tabs: (await held(ctx).originals.getOptional(input.id))?.state.tabs ?? [] }))
 };
 var createFlow = () => defineFlow({
   kind: "questionnaires",

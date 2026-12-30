@@ -237,6 +237,29 @@ describe("questionnaires plugin", () => {
     expect(await learn([one("a", REST, "Yes."), one("b", MFA, "Yes.")])).toEqual({ added: 2, there: 0, differ: [] });
     expect(await learn([one("c", REST, "Yes."), one("d", MFA, "No."), one("e", ISO, "No.")])).toEqual({ added: 1, there: 1, differ: [MFA] });
   });
+
+  it("keeps the customer's Excel file beside the record, the same bytes after a restart, until the questionnaire is removed", async () => {
+    let app = await openPlugin(SLUG);
+    // Every byte there is: saved as text, some would come back changed.
+    const bytes = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
+    const file = { name: "Northwind.xlsx", data: Buffer.from(bytes).toString("base64") };
+    await run(app.client(), "load", form("f1", [REST], { file }));
+    await run(app.client(), "load", form("f2", [REST]));
+    const book = async (id: string, userId?: string) => {
+      const client = app.client(userId);
+      const { id: session } = await client.flow(SLUG).createSession();
+      return client.resources.getCollectionResourceFile(session, "originals", id).then(async (blob) => [...new Uint8Array(await blob.arrayBuffer())], (error: { status?: number }) => error.status);
+    };
+    app = await app.restart();
+    expect(await book("f1")).toEqual([...bytes]);
+    // A pasted form has none, and nobody else is handed yours.
+    expect(await book("f2")).toBe(404);
+    expect(await book("f1", "bob")).toBe(404);
+    // Nothing the screens read carries it.
+    expect(JSON.stringify(await read(app.client(), "original", { id: "f1" }))).not.toContain(file.data.slice(0, 40));
+    await run(app.client(), "removeQuestionnaire", { questionnaire: "f1" });
+    expect(await book("f1")).toBe(404);
+  });
 });
 
 /** The smallest PDF that says `words`. */

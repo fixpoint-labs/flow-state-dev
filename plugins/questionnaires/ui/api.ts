@@ -30,10 +30,29 @@ export function useAct() {
 }
 export type Act = ReturnType<typeof useAct>;
 
-/** What a questionnaire came in, read once when it is needed. */
-export function useOriginal() {
+/** The rows a questionnaire came in, read once when they are needed. */
+export function useRows() {
   const client = usePageClient();
-  return useCallback(async (id: string) => (await client.view(viewRef(FLOW, "original"), { id } as never)).value as { tabs: string[][][]; file: string | null }, [client]);
+  return useCallback(async (id: string) => ((await client.view(viewRef(FLOW, "original"), { id } as never)).value as { tabs: string[][][] }).tabs, [client]);
+}
+/** The Excel file a questionnaire came in. */
+export function useBook() {
+  const client = usePageClient();
+  return useCallback(
+    async (id: string): Promise<Uint8Array> => {
+      // A file is read through a session of the flow that keeps it.
+      const { id: session } = await client.flow(FLOW).createSession({ sessionId: newId(FLOW) });
+      try {
+        return new Uint8Array(await (await client.resources.getCollectionResourceFile(session, "originals", id)).arrayBuffer());
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) throw new Error("The Excel file isn’t kept here. Load it again, or copy the answers instead.");
+        throw error;
+      } finally {
+        client.sessions.delete(session).catch(() => undefined);
+      }
+    },
+    [client],
+  );
 }
 /** Send a PDF, whose text the server reads. */
 export function useSendPdf() {

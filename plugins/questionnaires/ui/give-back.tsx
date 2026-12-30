@@ -1,9 +1,8 @@
 /** Give the answers back: in the customer's own Excel file, as cells to paste, or as CSV. Only approved answers go. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAct, useOriginal } from "./api";
+import { useAct, useBook, useRows } from "./api";
 import { copyText, download, plural, useDoing } from "./bits";
 import type { Shown } from "./form";
-import { fromBase64 } from "./files";
 import { fillWorkbook, letters, type Other } from "./fill-workbook";
 import type { Questionnaire, Standing, Tally } from "./rules";
 import { type Open, Settle } from "./settle";
@@ -19,7 +18,8 @@ function cellFrom(question: number, to: number | null): string {
 
 export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { onShow: (which: Shown) => void; onOpen: (item: string) => void; it: Questionnaire; count: Tally; standings: ReadonlyMap<string, Standing>; refresh: () => void }) {
   const act = useAct();
-  const original = useOriginal();
+  const rows = useRows();
+  const book = useBook();
   const { doing, run, said } = useDoing();
   const [copied, setCopied] = useState<string>();
   /** The column the copied cells belong in; null when the form has none for them. */
@@ -33,10 +33,7 @@ export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { on
   const outs = it.tabs.map((_, at) => outFor(at));
   const file = useRef<Promise<Uint8Array>>(undefined);
   const fill = async () => {
-    file.current ??= original(it.id).then((had) => {
-      if (had.file === null) throw new Error("The file isn’t here any more. Copy the answers instead.");
-      return fromBase64(had.file);
-    });
+    file.current ??= book(it.id);
     file.current.catch(() => (file.current = undefined));
     return fillWorkbook(
       await file.current,
@@ -104,7 +101,7 @@ export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { on
                   ? copy("both columns", tab.columns.choice, (one) => [cellsOf(one).choice, cellsOf(one).answer])
                   : [copy("the Yes/No column", tab.columns.choice, (one) => [cellsOf(one).choice]), copy("the answers column", tab.columns.answer, (one) => [cellsOf(one).answer])]}
               <Button disabled={doing !== undefined || going === 0} onClick={() => void run("csv", async () => {
-                    download(it.tabs.length > 1 ? `${it.name} ${tab.name}` : it.name, toCsv(fillRows((await original(it.id)).tabs[at] ?? [], tab.columns, tab.loose, out)));
+                    download(it.tabs.length > 1 ? `${it.name} ${tab.name}` : it.name, toCsv(fillRows((await rows(it.id))[at] ?? [], tab.columns, tab.loose, out)));
                     setCopied(`${at}`);
                   })}>
                 Download CSV

@@ -1,7 +1,7 @@
 /** What the plugin keeps, per user: the library, one record per questionnaire, and the texts behind them. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, ResourceFile } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { CHOICES, EMPTY, type Library, LONGEST, type Questionnaire, Refused } from "../ui/rules";
 
@@ -67,21 +67,20 @@ export const questionnaireSchema = z.object({
   removed: z.array(item),
   run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null),
 });
-/** `file`: the Excel file itself, in base64. */
-const originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))), file: z.string().nullable().default(null) });
+const originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
 const textSchema = z.object({ name: z.string(), text: z.string() });
 
 const perUser = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
 export const resources = {
   library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires-library", stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
   questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires-forms/*", stateSchema: questionnaireSchema }),
-  /** What each questionnaire came in: its rows, and its Excel file, for giving it back as it was. Read only then. */
-  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema }),
+  /** What each questionnaire came in, for giving it back as it was: its rows, and as its content the Excel file. Read only then. */
+  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
   texts: defineResourceCollection({ ...perUser, pattern: "questionnaires-texts/*", stateSchema: textSchema }),
 } as const;
 
-type Ref<T> = { readonly state: T; updateState: (next: (now: T) => T) => Promise<unknown>; setState: (next: T) => Promise<unknown> };
-type Many<T> = { getOptional: (id: string) => Promise<Ref<T> | undefined>; list: () => Promise<Ref<T>[]>; create: (id: string, state: T, options?: { replace?: boolean }) => Promise<unknown>; delete: (id: string) => Promise<unknown> };
+type Ref<T> = { readonly state: T; updateState: (next: (now: T) => T) => Promise<unknown>; setState: (next: T) => Promise<unknown>; writeFile: (file: ResourceFile) => Promise<void> };
+type Many<T> = { getOptional: (id: string) => Promise<Ref<T> | undefined>; list: () => Promise<Ref<T>[]>; create: (id: string, state: T, options?: { replace?: boolean }) => Promise<Ref<T>>; delete: (id: string) => Promise<unknown> };
 type Held = { library: Ref<Library>; questionnaires: Many<Questionnaire>; originals: Many<z.infer<typeof originalSchema>>; texts: Many<z.infer<typeof textSchema>> };
 export const held = (ctx: BlockContext): Held => ctx.resources as unknown as Held;
 
