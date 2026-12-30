@@ -1,8 +1,8 @@
 /** My Work, a page of its own: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, SampleNote, Screen, errorText, useReducedMotion, type WorkstationLinks, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, errorText, messageTeammate, useReducedMotion, type WorkstationLinks, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { type Office, PresenceOf, tell, useNow, useOffice } from "./api";
+import { type Office, PresenceOf, useNow, useOffice } from "./api";
 import { useKept, useKeptList } from "./kept";
 import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
@@ -125,7 +125,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
     setFailure(undefined);
     try {
       const at = Date.now();
-      const { flow, sessionId, requestId } = await tell(client, LEAD, message, { sessionId: conversation });
+      const { flow, sessionId, requestId } = await messageTeammate(client, LEAD, message, { sessionId: conversation });
       const mine: Sent = { id: requestId, title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
       onHand({ id: requestId, session: sessionId, lead: LEAD, title: message, at });
       if (following.current?.signal.aborted) return;

@@ -1,8 +1,8 @@
 /** The office as a list of work: what needs you, what is ready to read, and what is under way. */
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClient, useSessionFeed } from "@flow-state-dev/react";
-import { Announce, Button, useLive, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { type Office, tell } from "./api";
+import { Announce, Button, messageTeammate, useLive, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import type { Office } from "./api";
 import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, type Recorded, rescues, sessionsOf, type Trail, trailOf, type Turn } from "./jobs";
 import { isLong, plain, titleOf } from "./gist";
 import { hasDraft, useDraft, useKeptList } from "./kept";
@@ -513,7 +513,7 @@ function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: H
     void run(async () => {
       const at = Date.now();
       const words = again ? message : changeOf(job, message);
-      const sent = await tell(client, job.lead, words, { sessionId: job.session });
+      const sent = await messageTeammate(client, job.lead, words, { sessionId: job.session });
       setText("");
       onSent({ id: sent.requestId, session: sent.sessionId, lead: job.lead, title: words, at, of: job.key });
     });

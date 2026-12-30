@@ -1,7 +1,7 @@
 /** What the office is drawn from, live, and what its buttons send. All of it is Workstation's own: the plugin keeps nothing. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
-import { errorText, messageTeammate, useLive } from "@flow-state-dev/workstation/plugin-ui";
+import { errorText, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { lookOf } from "./bot";
 import { type Ask, type Facts, inOrder, type Task, type Teammate, type Waiting } from "./rules";
@@ -144,14 +144,6 @@ const lost = (error: unknown): never => {
   const why = [body?.error, body?.message].find((one): one is string => typeof one === "string" && one !== "");
   throw why === undefined ? error : new Error(why.replace(/^[a-z_]+: /, ""));
 };
-
-/** `messageTeammate`, tried again once when the team can't be read: Workstation refuses that for a moment while a first conversation is being set up. Nothing was sent then. */
-export const tell: typeof messageTeammate = (...message) =>
-  messageTeammate(...message).catch(async (error: { status?: number; body?: { error?: unknown } }) => {
-    if (error.status !== 409 || error.body?.error !== "read_only") throw error;
-    await new Promise((soon) => setTimeout(soon, 500));
-    return messageTeammate(...message);
-  });
 
 export type Answer = { text: string } | { yes: boolean } | { skip: true };
 /** Answer `ask` as Workstation's own Inbox does. Throws the reason when it was refused, and says so when nothing confirms it. */

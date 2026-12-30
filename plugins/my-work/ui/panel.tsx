@@ -1,8 +1,8 @@
 /** A desk, opened: what waits on you, what its teammate is doing, what comes next, what it finished, and a way to talk to it. */
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useClient, useSessionFeed } from "@flow-state-dev/react";
-import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { type Answer, answer, answerableHere, canSkip, isTyped, type Presence, tell } from "./api";
+import { Button, Problem, errorText, messageTeammate, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { type Answer, answer, answerableHere, canSkip, isTyped, type Presence } from "./api";
 import { type Handed, rescueOf } from "./jobs";
 import { useDraft } from "./kept";
 import { gist, isLong, reviewOf, titleOf } from "./gist";
@@ -295,7 +295,7 @@ export function Rescue({ task, team, sample, silent, askedAt = 0, of, onHand }: 
     const at = Date.now();
     const words = rescueOf(task, silent);
     // It isn't sent with the task's title or error: a teammate wrote those, and it goes out as your words.
-    const { requestId, sessionId } = await tell(client, helper!.id, words, { sessionId: task.ownerSessionId });
+    const { requestId, sessionId } = await messageTeammate(client, helper!.id, words, { sessionId: task.ownerSessionId });
     onHand?.({ id: requestId, session: sessionId, lead: helper!.id, title: words, at, of });
   };
   return (
@@ -409,7 +409,7 @@ function Talk({ who, conversation }: { who: Teammate; conversation: string | und
   const send = (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (message !== "") void run(() => tell(client, who.id, message, { sessionId: conversation })).then((ok) => ok && setText((now) => (now.trim() === message ? "" : now)));
+    if (message !== "") void run(() => messageTeammate(client, who.id, message, { sessionId: conversation })).then((ok) => ok && setText((now) => (now.trim() === message ? "" : now)));
   };
   return (
     <form className="of-talk" onSubmit={send}>
