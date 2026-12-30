@@ -1,6 +1,6 @@
 /**
- * The list beside the page (`teammates.sidebars`): what is late or due today first, then what waits for the user, then the rest.
- * Teammates keeps it mounted while another list is shown, so it also picks up a run that was left halfway.
+ * The list beside the page (`workstation.sidebars`): what is late or due today first, then what waits for the user, then the rest.
+ * Workstation keeps it mounted while another list is shown, so it also picks up a run that was left halfway.
  */
 import { type Shelf, usePickUp, useNow, useShelf, useYours } from "./api";
 import { currentOf, dayOf, type Run } from "./rules";

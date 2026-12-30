@@ -1,4 +1,4 @@
-/** Calls to Teammates that need no page: opening a conversation, and saying in words what went wrong. */
+/** Calls to Workstation that need no page: opening a conversation, and saying in words what went wrong. */
 import { type Client, viewRef } from "@flow-state-dev/client";
 
 export const ROSTER = "workforce-roster";
@@ -9,7 +9,7 @@ const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)
 /** A thrown value in words. */
 export function errorText(error: unknown): string {
   const text = error instanceof Error && error.message !== "" ? error.message : String(error);
-  return UNREACHABLE.test(text) ? "Teammates isn't answering. Try again in a moment." : text;
+  return UNREACHABLE.test(text) ? "Workstation isn't answering. Try again in a moment." : text;
 }
 
 /** The flow teammate `worker` runs on. */

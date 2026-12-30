@@ -26,7 +26,7 @@ export function newId(prefix: string): string {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, on = true) {
   const client = usePageClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: 2_000, enabled: on });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Teammates isn't answering.") : undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Workstation isn't answering.") : undefined, refresh };
 }
 
 /** Run an action of flow `flow`; resolves with its answer once it finished. */
@@ -46,7 +46,7 @@ export function useRun(flow: string) {
 /** Everyone on the team, live. */
 export const useTeam = () => useLive<Listed[]>(ROSTER, "roster").value;
 
-/** What Teammates hands every page and reply button to open other things with. `item` is one short id. */
+/** What Workstation hands every page and reply button to open other things with. `item` is one short id. */
 export type Links = {
   readonly openPage: (key: string, item?: string) => void;
   readonly openTeammate: (workerId: string) => void;

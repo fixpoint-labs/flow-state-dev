@@ -1,4 +1,4 @@
-/** The `runbooks` example plugin in the real Teammates host: what is packed, whose word finishes a step, and whose data is whose. Its screens: `example-runbooks-ui.test.tsx`. */
+/** The `runbooks` example plugin in the real Workstation host: what is packed, whose word finishes a step, and whose data is whose. Its screens: `example-runbooks-ui.test.tsx`. */
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
@@ -138,7 +138,7 @@ describe("runbooks plugin", () => {
     const run = await stops(mine, 0);
     expect(run.entries[0].attempts.map((one: { doer: { name: string }; result: { how: string } }) => [one.doer.name, one.result.how])).toEqual([["Researcher", "errored"], ["Writer", "errored"]]);
     expect(asked).toHaveLength(2);
-    // Those who start others, or change Teammates itself, are never offered.
+    // Those who start others, or change Workstation itself, are never offered.
     for (const id of ["teammates.chief-of-staff", "teammates.plugin", "runbooks.clerk"]) expect(asked[0]).not.toContain(id);
   }, 60_000);
 

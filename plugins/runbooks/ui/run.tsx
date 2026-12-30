@@ -480,7 +480,7 @@ function Working(props: At & { name: React.ReactNode; taskId: string; sessionId:
             {wait.takes === "review" ? <><b>{plain} changed the project.</b> The changes wait for your review.</> : <><b>{plain} needs an answer.</b> {wait.prompt}</>}
           </p>
           {wait.takes === "elsewhere" || wait.takes === "review" ? (
-            <p className="rb-aside">Open it in Teammates’ Inbox. The run goes on once you have answered.</p>
+            <p className="rb-aside">Open it in Workstation’s Inbox. The run goes on once you have answered.</p>
           ) : wait.takes === "words" ? (
             <Say key={wait.id} label="Your answer" send="Send" busy={busy} onSend={(text) => answer(wait, text)} />
           ) : (

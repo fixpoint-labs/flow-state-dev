@@ -446,7 +446,7 @@ var toCheck = z2.object({
   how: z2.string(),
   proof: z2.string(),
   text: z2.string(),
-  /** What Teammates itself recorded of the work, not the teammate: commits, pull requests. */
+  /** What Workstation itself recorded of the work, not the teammate: commits, pull requests. */
   recorded: z2.string()
 });
 var verdict = z2.object({ met: z2.boolean(), quote: z2.string(), missing: z2.string() });
@@ -838,17 +838,17 @@ var createFlow = () => defineFlow({
 })({ id: "runbooks" });
 
 // ../../plugins/runbooks/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", replyButtons: "workstation.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "runbooks",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.workerFlows]: { [CLERK_FLOW]: clerk },
-    [TEAMMATES.slots.pages]: { runbooks: { title: "Runbooks", icon: "route", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { runbooks: { title: "Runbooks", icon: "route", waiting: "runbooks/waiting", opens: "runbooks", entry: ui("main-list.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { runbooks: { title: "Runbooks", icon: "route", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { runbooks: { title: "Runbooks", icon: "route", waiting: "runbooks/waiting", opens: "runbooks", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

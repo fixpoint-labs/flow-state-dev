@@ -16,7 +16,7 @@ import { editRun, readRun, readRuns, resources } from "./store";
 
 export const CLERK_FLOW = "runbooks-clerk";
 const CODER = "coder";
-/** Who no step goes to unless the user names them: Chief of Staff sets others going, and the plugin builders change Teammates itself. */
+/** Who no step goes to unless the user names them: Chief of Staff sets others going, and the plugin builders change Workstation itself. */
 const NOT_CHOSEN = new Set(["runbooks.clerk", "teammates.chief-of-staff"]);
 
 const nothing = z.unknown();
@@ -41,7 +41,7 @@ const wordsOf = (output: unknown): string => {
   const words = answer ?? text;
   return typeof words === "string" ? words : "";
 };
-/** What a coding run left, as Teammates recorded it. Other work leaves nothing to say. */
+/** What a coding run left, as Workstation recorded it. Other work leaves nothing to say. */
 function recordOf(output: unknown): string {
   const { commits, pullRequests, branch } = (output ?? {}) as { commits?: unknown; pullRequests?: unknown; branch?: unknown };
   if (!Array.isArray(commits) && !Array.isArray(pullRequests)) return "";

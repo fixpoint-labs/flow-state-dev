@@ -1,4 +1,4 @@
-/** Runbooks across the main area (`teammates.pages`). What is open is in the address. */
+/** Runbooks across the main area (`workstation.pages`). What is open is in the address. */
 import { Runbooks } from "./runbooks";
 import type { Links } from "./shared/page";
 

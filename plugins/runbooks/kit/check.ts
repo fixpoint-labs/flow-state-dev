@@ -12,7 +12,7 @@ export const toCheck = z.object({
   how: z.string(),
   proof: z.string(),
   text: z.string(),
-  /** What Teammates itself recorded of the work, not the teammate: commits, pull requests. */
+  /** What Workstation itself recorded of the work, not the teammate: commits, pull requests. */
   recorded: z.string(),
 });
 const verdict = z.object({ met: z.boolean(), quote: z.string(), missing: z.string() });

@@ -16,7 +16,7 @@ async function onBoard(client: Client, sessionId: string, action: string, input:
   const flow = await flowOf(client, CLERK);
   const sent = await client.flow(flow).send(action, input, { sessionId });
   const done = await client.flow(flow).request(sent.id).result({ pollMs: 100 });
-  if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates couldn't do that.");
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "Workstation couldn't do that.");
   const output = (done.output ?? {}) as Record<string, unknown>;
   if (output.ok === false) throw new Error(String(output.error).replace(/^[a-z_]+: /, "").replace(/ ?Nothing was (filed|written)\./, ""));
   return output;
@@ -58,7 +58,7 @@ export async function callOff(client: Client, run: Run, at: number): Promise<voi
 export interface Wait {
   readonly id: string;
   readonly prompt: string;
-  /** `review`: changes to the project. That and `elsewhere` only Teammates' own Inbox can answer. */
+  /** `review`: changes to the project. That and `elsewhere` only Workstation's own Inbox can answer. */
   readonly takes: "words" | "yes-no" | "review" | "elsewhere";
   readonly run: { readonly flow: string; readonly requestId: string; readonly suspensionId: string } | null;
 }

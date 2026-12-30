@@ -1,5 +1,5 @@
 /**
- * Runbooks, on whichever screen Teammates gives it: what waits for the user, the runs under way and
+ * Runbooks, on whichever screen Workstation gives it: what waits for the user, the runs under way and
  * the runbooks, and the way into each. `item` says what is open: nothing for the start, `notes`,
  * `sample`, `new`, `book.<id>`, `edit.<id>` or `run.<id>`. The page keeps it in the address.
  */
@@ -32,7 +32,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     shown.current = item;
     refresh();
     title.current?.scrollIntoView({ block: "center" });
-    // Teammates puts the keyboard on the whole page when its item changes. What there is to do is one step further in.
+    // Workstation puts the keyboard on the whole page when its item changes. What there is to do is one step further in.
     const timer = setTimeout(() => {
       const on = document.activeElement;
       if (on === document.body || (on !== root.current && on?.contains(root.current))) (root.current?.querySelector<HTMLElement>("[data-first]") ?? title.current)?.focus({ preventScroll: true });
@@ -42,7 +42,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
 
   const screen = (children: ReactNode) => (
     <div className="rb-root" ref={root}>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Teammates isn’t answering, so this may be out of date."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Workstation isn’t answering, so this may be out of date."}</Problem>}
       {children}
     </div>
   );

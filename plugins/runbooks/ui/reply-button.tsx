@@ -1,4 +1,4 @@
-/** "Make a runbook", under a teammate's reply that lists steps (`teammates.replyButtons`). It fills the notes in; the user has the steps drafted. */
+/** "Make a runbook", under a teammate's reply that lists steps (`workstation.replyButtons`). It fills the notes in; the user has the steps drafted. */
 import type { ComponentType, ReactNode } from "react";
 import { NOTES } from "./notes";
 import { LONGEST } from "./rules";
