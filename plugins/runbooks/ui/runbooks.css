@@ -39,7 +39,7 @@
   outline: none;
   overflow-wrap: anywhere;
 }
-.rb-head .rb-btn {
+.rb-head .wsp-btn {
   margin-left: calc(var(--s3) * -1);
 }
 .rb-actions {
@@ -52,7 +52,7 @@
   padding: var(--s3) 0;
   border-top: 1px solid var(--line);
 }
-.rb-bar .rb-note {
+.rb-bar .wsp-note {
   flex-basis: 100%;
 }
 .rb-page .rb-bar {
@@ -164,13 +164,13 @@
   font-size: 13px;
   font-weight: 500;
 }
-.rb-field {
+.rb-root .wsp-field {
   resize: vertical;
 }
-.rb-field[aria-invalid="true"] {
+.rb-root .wsp-field[aria-invalid="true"] {
   border-color: var(--red);
 }
-select.rb-field {
+.rb-root select.wsp-field {
   height: 38px;
 }
 .rb-check {
@@ -422,7 +422,7 @@ li[data-phase="locked"] .rb-step-line strong {
   flex-direction: column;
   gap: var(--s3);
   padding-top: var(--s2);
-  animation: rb-appear var(--move) both;
+  animation: wsp-appear var(--move) both;
 }
 .rb-last {
   padding: var(--s2) var(--s3);
@@ -589,8 +589,8 @@ li[data-phase="locked"] .rb-step-line strong {
   color: var(--ink2);
   font-size: 13px;
 }
-.rb-lesson-line .rb-btn,
-.rb-step-body > .rb-actions > .rb-btn[data-look="quiet"]:first-child {
+.rb-lesson-line .wsp-btn,
+.rb-step-body > .rb-actions > .wsp-btn[data-look="quiet"]:first-child {
   margin-left: calc(var(--s3) * -1);
 }
 .rb-remove {
@@ -598,7 +598,7 @@ li[data-phase="locked"] .rb-step-line strong {
   padding-top: var(--s3);
   border-top: 1px solid var(--line);
 }
-.rb-remove .rb-btn[data-look="quiet"]:first-child {
+.rb-remove .wsp-btn[data-look="quiet"]:first-child {
   margin-left: calc(var(--s3) * -1);
 }
 
@@ -622,7 +622,7 @@ li[data-phase="locked"] .rb-step-line strong {
   align-items: center;
   gap: 2px;
 }
-.rb-edit-top .rb-btn {
+.rb-edit-top .wsp-btn {
   width: 32px;
   padding: 0;
 }
@@ -698,7 +698,7 @@ li[data-phase="locked"] .rb-step-line strong {
 .rb-short {
   width: 170px;
 }
-.rb-lesson-line .rb-btn {
+.rb-lesson-line .wsp-btn {
   text-decoration: underline;
   text-decoration-color: var(--line2);
   text-underline-offset: 3px;

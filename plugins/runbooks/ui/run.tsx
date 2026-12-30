@@ -1,15 +1,17 @@
 /** One run: its steps in order, the one it is at open, with what has to be decided. */
 import { useEffect, useRef, useState } from "react";
+import { Announce, Button, errorText, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
 import { ANYONE, canReopen, currentOf, dayOf, doerOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
-import { Announce, Button, Problem } from "./shared/parts";
-import { errorText } from "./shared/calls";
-import { type RunLinks, usePageClient } from "./shared/page";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
 import { dueOf, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
 import { Copy } from "./copy";
+
+/** What a run opens things with. The sample has none, and shows a teammate's name as plain text. */
+export type RunLinks = Partial<Pick<WorkstationLinks, "openTeammate">>;
 
 interface At {
   readonly held: Held;
@@ -140,7 +142,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
         ) : (
           <button type="button" className="rb-step-line" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {line}
-            <span className="rb-hidden">{phase === "done" ? "Done" : phase === "locked" ? "Not yet open" : "Not done"}</span>
+            <span className="wsp-hidden">{phase === "done" ? "Done" : phase === "locked" ? "Not yet open" : "Not done"}</span>
           </button>
         )}
         {open ? (
@@ -198,7 +200,7 @@ function Unsent({ name }: { name: string }) {
   const text = localStorage.getItem(name);
   if (gone || text === null) return null;
   return (
-    <div className="rb-note">
+    <div className="wsp-note">
       <span>The step moved on before you sent this: “{text}”</span>
       <Button
         look="quiet"
@@ -444,7 +446,7 @@ const Doing = ({ children }: { children: React.ReactNode }) => (
 
 function Working(props: At & { name: React.ReactNode; taskId: string; sessionId: string }) {
   const { held, at, step, name, taskId, sessionId, now } = props;
-  const client = usePageClient();
+  const client = useClient();
   const plain = doerOf(step, props.entry).name;
   const inbox = useInbox(true);
   const [problem, setProblem] = useState<string>();
@@ -477,9 +479,11 @@ function Working(props: At & { name: React.ReactNode; taskId: string; sessionId:
       ) : (
         <div className="rb-question">
           <p>
-            {wait.takes === "review" ? <><b>{plain} changed the project.</b> The changes wait for your review.</> : <><b>{plain} needs an answer.</b> {wait.prompt}</>}
+            {wait.takes === "pull-request" ? <><b>{plain} opened a pull request.</b> The step is done once it is merged or closed.</> : wait.takes === "review" ? <><b>{plain} changed the project.</b> The changes wait for your review.</> : <><b>{plain} needs an answer.</b> {wait.prompt}</>}
           </p>
-          {wait.takes === "elsewhere" || wait.takes === "review" ? (
+          {wait.takes === "pull-request" ? (
+            <p className="rb-aside">To go on before that, choose “Do it myself” and mark it done. The pull request stays open.</p>
+          ) : wait.takes === "elsewhere" || wait.takes === "review" ? (
             <p className="rb-aside">Open it in Workstation’s Inbox. The run goes on once you have answered.</p>
           ) : wait.takes === "words" ? (
             <Say key={wait.id} label="Your answer" send="Send" busy={busy} onSend={(text) => answer(wait, text)} />
@@ -534,7 +538,7 @@ function Due({ held, entry, at }: At) {
     >
       <label className="rb-label">
         <span>Due</span>
-        <input className="rb-field rb-short" type="date" autoFocus required value={day} onChange={(event) => setDay(event.target.value)} />
+        <input className="wsp-field rb-short" type="date" autoFocus required value={day} onChange={(event) => setDay(event.target.value)} />
       </label>
       <div className="rb-actions">
         <Button type="submit" disabled={held.busy || day === ""}>
@@ -594,7 +598,7 @@ function Say(props: { label: string; hint?: string; send: string; first?: string
       <label className="rb-label">
         <span>{props.label}</span>
         {props.hint === undefined ? null : <small>{props.hint}</small>}
-        <textarea className="rb-field" rows={text.length > 200 ? 8 : 2} autoFocus={props.onCancel !== undefined} value={text} onChange={(event) => set(event.target.value)} />
+        <textarea className="wsp-field" rows={text.length > 200 ? 8 : 2} autoFocus={props.onCancel !== undefined} value={text} onChange={(event) => set(event.target.value)} />
       </label>
       <div className="rb-actions">
         <Button type="submit" look={props.danger ? "danger" : props.onCancel === undefined ? "primary" : undefined} disabled={props.busy || (props.optional !== true && text.trim() === "")}>

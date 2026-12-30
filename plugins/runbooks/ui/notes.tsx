@@ -1,10 +1,8 @@
 /** Start from notes: say what has to happen, and a model drafts the steps. */
 import { useState } from "react";
+import { Button, Problem, useRun, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Draft, useKept } from "./api";
 import { LONGEST } from "./rules";
-import { Button, Problem } from "./shared/parts";
-import { errorText } from "./shared/calls";
-import { useRun } from "./shared/page";
 
 /** Where half-written notes are kept in this browser. */
 export const NOTES = "runbooks.notes";
@@ -42,7 +40,7 @@ export function Notes({ replaces, onDraft, onBlank }: { /** The name of a new ru
       <label className="rb-label">
         <span>What should your team do each time?</span>
         <small>Say it in your own words, or paste a checklist or how it went last time.</small>
-        <textarea className="rb-field" rows={12} value={notes} autoFocus data-first disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end, the worst first."} />
+        <textarea className="wsp-field" rows={12} value={notes} autoFocus data-first disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end, the worst first."} />
       </label>
       {over ? <Problem>That is {(notes.length - LONGEST.notes).toLocaleString("en")} characters too long.</Problem> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}

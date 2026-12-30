@@ -1,6 +1,6 @@
 {
   "name": "runbooks",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "private": true,
   "description": "Write a process down once. Your team runs it, checks each result, and stops only where it needs you.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

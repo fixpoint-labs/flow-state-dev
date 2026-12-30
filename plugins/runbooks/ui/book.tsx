@@ -1,12 +1,11 @@
 /** One runbook: start it, read its steps, and see how the last runs went side by side. */
 import { useState } from "react";
+import { Button, Problem, newId, useRun, errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import type { Answered, Draft } from "./api";
 import { Copy } from "./copy";
 import { Prose } from "./prose";
 import { ANYONE, asksFor, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
-import { Button, Problem } from "./shared/parts";
-import { errorText } from "./shared/calls";
-import { newId, usePageClient, useRun } from "./shared/page";
 import { nudge } from "./work";
 import { count, day, daysWords, long, pressWords, runbookMarkdown, standing, waited, whoOf } from "./words";
 
@@ -93,7 +92,7 @@ function Rework({ runbook, onRework }: { runbook: Runbook; onRework: (draft: Dra
     }
   };
   return (
-    <div className="rb-note">
+    <div className="wsp-note">
       <span>Every step of this one is yours to do. Your team can run it instead.</span>
       <Button disabled={busy} onClick={() => void rework()}>
         {busy ? "Reworking the steps" : "Let my team run it"}
@@ -106,7 +105,7 @@ function Rework({ runbook, onRework }: { runbook: Runbook; onRework: (draft: Dra
 /** What a run is called and what fills its blanks. */
 function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: string) => void; onCancel: () => void }) {
   const send = useRun("runbooks");
-  const client = usePageClient();
+  const client = useClient();
   const names = asksFor(runbook);
   const [name, setName] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -142,13 +141,13 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
       {names.map((one, i) => (
         <label key={one} className="rb-label">
           <span>{one.charAt(0).toUpperCase() + one.slice(1)}</span>
-          <input className="rb-field" data-first={i === 0 || undefined} autoFocus={i === 0} value={values[one] ?? ""} maxLength={LONGEST.value} onChange={(event) => setValues({ ...values, [one]: event.target.value })} />
+          <input className="wsp-field" data-first={i === 0 || undefined} autoFocus={i === 0} value={values[one] ?? ""} maxLength={LONGEST.value} onChange={(event) => setValues({ ...values, [one]: event.target.value })} />
         </label>
       ))}
       {names.length > 0 ? null : (
         <label className="rb-label">
           <span>Name of this run</span>
-          <input className="rb-field" data-first autoFocus value={name} maxLength={LONGEST.name} placeholder={fallback} onChange={(event) => setName(event.target.value)} />
+          <input className="wsp-field" data-first autoFocus value={name} maxLength={LONGEST.name} placeholder={fallback} onChange={(event) => setName(event.target.value)} />
         </label>
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}

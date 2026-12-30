@@ -273,6 +273,9 @@ ${run2.steps.map((one, i) => `${i + 1}. ${one.title}`).join("\n")}`,
   ];
   return parts.filter((part) => part !== "").join("\n\n");
 }
+var opensPullRequest = (step) => [step.title, step.how, step.proof].some(
+  (text) => text.split(/[.;\n]/).some((part) => /\b(open|create|make|raise|submit|file|send)\b.*\b(pull request|PR)\b/i.test(part) && !/\b(not|never|no|without)\b|n[’']t\b/i.test(part))
+);
 var MATERIAL = { one: 6e3, all: 24e3 };
 function materialFor(run2, at2) {
   let left = MATERIAL.all;
@@ -676,9 +679,11 @@ ${run2.steps.map((one, i) => `${i + 1}. ${one.title}`).join("\n")}</process>`,
         const id = taskIdOf(run2, at2, turn2);
         const lesson = learned((await readRuns(ctx)).filter((one) => one.runbook === run2.runbook && one.id !== run2.id), step.id).note;
         const context = materialFor(run2, at2);
+        const codes = (await turnDelegates(installation, ctx)).some(({ entry: one }) => one?.id === assignee && one.flow === CODER);
+        const input = codes ? { input: { landOn: opensPullRequest(step) ? "pull-request" : "local-branch" } } : {};
         const task = (
           // A request that was cut short may have filed it, with only its note lost.
-          await taskOf(ctx, id) ?? await tasks.createTask({ id, title: step.title, goal: goalOf(run2, at2, lesson), ...context === "" ? {} : { context }, ...last.after === null ? { assignee } : { followUpOf: last.after } })
+          await taskOf(ctx, id) ?? await tasks.createTask({ id, title: step.title, goal: goalOf(run2, at2, lesson), ...context === "" ? {} : { context }, ...last.after === null ? { assignee, ...input } : { followUpOf: last.after } })
         );
         await editRun(ctx, run2.id, { do: "filed", at: at2, turn: turn2, taskId: task.id });
         const after = await here(ctx);

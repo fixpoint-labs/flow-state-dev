@@ -8,7 +8,7 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { turnDelegates, workerConfigOf, workerConfigSchema, workerFlow } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { ANYONE, currentOf, doerOf, failedAt, goalOf, learned, materialFor, runOf, taskIdOf } from "../ui/rules";
+import { ANYONE, currentOf, doerOf, failedAt, goalOf, learned, materialFor, opensPullRequest, runOf, taskIdOf } from "../ui/rules";
 import { check, toCheck } from "./check";
 import { choose, toChoose } from "./choose";
 import { readRunbookRuns } from "./stands";
@@ -138,10 +138,13 @@ export const clerk = workerFlow((installation, board) => {
         const id = taskIdOf(run, at, turn);
         const lesson = learned((await readRuns(ctx)).filter((one) => one.runbook === run.runbook && one.id !== run.id), step.id).note;
         const context = materialFor(run, at);
+        // Nobody watches a run, so what a coding agent commits stays on this computer, unless the step asks for a pull request.
+        const codes = (await turnDelegates(installation, ctx)).some(({ entry: one }) => one?.id === assignee && one.flow === CODER);
+        const input = codes ? { input: { landOn: opensPullRequest(step) ? "pull-request" : "local-branch" } } : {};
         const task =
           // A request that was cut short may have filed it, with only its note lost.
           (await taskOf(ctx, id)) ??
-          (await tasks.createTask({ id, title: step.title, goal: goalOf(run, at, lesson), ...(context === "" ? {} : { context }), ...(last.after === null ? { assignee } : { followUpOf: last.after }) }));
+          (await tasks.createTask({ id, title: step.title, goal: goalOf(run, at, lesson), ...(context === "" ? {} : { context }), ...(last.after === null ? { assignee, ...input } : { followUpOf: last.after }) }));
         await editRun(ctx, run.id, { do: "filed", at, turn, taskId: task.id });
         // Stopped or taken over while it was being filed.
         const after = await here(ctx);

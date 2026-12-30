@@ -2,9 +2,9 @@
  * The list beside the page (`workstation.sidebars`): what is late or due today first, then what waits for the user, then the rest.
  * Workstation keeps it mounted while another list is shown, so it also picks up a run that was left halfway.
  */
+import { Button, Loading, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { type Shelf, usePickUp, useNow, useShelf, useYours } from "./api";
 import { currentOf, dayOf, type Run } from "./rules";
-import { Button, Loading } from "./shared/parts";
 import { count, pressWords, sorted, standing } from "./words";
 import "./runbooks.css";
 
@@ -32,12 +32,12 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
       </section>
     );
   return (
-    <div className="rb-root rb-side">
+    <Screen accent="teal" className="rb-root rb-side">
       {value === undefined ? <Loading /> : <Groups shelf={value} now={now} yours={yours} group={group} />}
       <div>
         <Button onClick={() => openPage("runbooks", "new")}>New runbook</Button>
       </div>
-    </div>
+    </Screen>
   );
 }
 

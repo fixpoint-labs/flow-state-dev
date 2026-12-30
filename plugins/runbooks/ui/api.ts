@@ -1,9 +1,9 @@
 /** Runbooks and runs as the screens read and change them, and what keeps a run moving. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLive, useRun, useTeam, errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { applyRun, CHECK_MS, CLAIM_MS, currentOf, needsYou, phaseOf, type Run, type Runbook, type RunEdit } from "./rules";
 import { handedIn } from "./sample";
-import { errorText, type Listed } from "./shared/calls";
-import { useLive, usePageClient, useRun, useTeam } from "./shared/page";
 import { callOff, CLERK, type Inbox, nudge, waitsOf } from "./work";
 
 const FLOW = "runbooks";
@@ -13,7 +13,7 @@ export interface Shelf {
   readonly runs: readonly Run[];
 }
 export const useShelf = () => useLive<Shelf>(FLOW, "shelf");
-export const useInbox = (on: boolean) => useLive<Inbox>("workforce-roster", "inbox", { done: true }, on).value;
+export const useInbox = (on: boolean) => useLive<Inbox>("workforce-roster", "inbox", { done: true }, { enabled: on }).value;
 
 export type Answered<T> = T & { readonly refused?: string };
 export interface Draft {
@@ -32,7 +32,7 @@ export interface Hand {
 /** Who the user can name for a step: anyone but Runbook Clerk, who keeps the runs, and the two that only build plugins. */
 export function useHands(): readonly Hand[] | undefined {
   const team = useTeam();
-  return useMemo(() => team?.filter((one: Listed) => one.id !== CLERK && one.flow !== "plugins").map((one) => ({ id: one.id, name: one.name ?? one.id, does: one.description ?? "" })), [team]);
+  return useMemo(() => team?.filter((one) => one.id !== CLERK && one.flow !== "plugins").map((one) => ({ id: one.id, name: one.name ?? one.id, does: one.description ?? "" })), [team]);
 }
 
 /** Which runs wait for the user: by their own state, or because the teammate at work has a question. */
@@ -79,7 +79,7 @@ export interface Held {
 
 /** A stored run, kept current. `run` is null when it isn't there. */
 export function useRunOf(id: string): { readonly held: Held | null | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const send = useRun(FLOW);
   const { value, failed, refresh } = useLive<{ run: Run | null }>(FLOW, "run", { id });
   const [answered, setAnswered] = useState<Run>();
@@ -159,7 +159,7 @@ function isLeft(run: Run, inbox: Inbox | undefined, now: number): boolean {
 }
 /** Runs go on by themselves on the server. This only picks up one that was left halfway, by asking for it again. Asking twice changes nothing. */
 export function usePickUp(shelf: Shelf | undefined, now: number): void {
-  const client = usePageClient();
+  const client = useClient();
   const inbox = useInbox(shelf?.runs.some((run) => run.ended === null && run.entries[currentOf(run)]!.attempts.at(-1)?.taskId != null) ?? false);
   const asked = useRef(new Map<string, number>());
   useEffect(() => {

@@ -1,6 +1,6 @@
 /** A button that puts text on the clipboard, or shows it to copy by hand where the browser won't. */
 import { type ReactNode, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 
 export function Copy({ text, children }: { text: () => string; children: ReactNode }) {
   const [state, setState] = useState<"ready" | "copied" | string[]>("ready");
@@ -23,7 +23,7 @@ export function Copy({ text, children }: { text: () => string; children: ReactNo
       {typeof state === "object" ? (
         <label className="rb-label rb-byhand">
           <span>This browser won’t copy for you. Select the text and copy it.</span>
-          <textarea className="rb-field" rows={6} readOnly autoFocus value={state[0]} onFocus={(event) => event.target.select()} />
+          <textarea className="wsp-field" rows={6} readOnly autoFocus value={state[0]} onFocus={(event) => event.target.select()} />
         </label>
       ) : null}
     </>

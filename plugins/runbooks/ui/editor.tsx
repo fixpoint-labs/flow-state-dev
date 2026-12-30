@@ -1,11 +1,9 @@
 /** Writing a runbook. Nothing is stored until Save; until then it is kept in this browser. */
 import { useEffect, useRef, useState } from "react";
+import { Announce, Button, Problem, newId, useRun, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Answered, type Draft, type Hand } from "./api";
 import { ANYONE, blanks, checked, learned, LONGEST, MOST, type Run, type Runbook, type Step } from "./rules";
-import { Announce, Button, Problem } from "./shared/parts";
 import { daysWords, whoOf } from "./words";
-import { errorText } from "./shared/calls";
-import { newId, useRun } from "./shared/page";
 
 /** A runbook being written. `seen` is the version it was opened at, 0 for a new one; `from` holds the notes' words for each drafted step. */
 export interface Writing {
@@ -154,9 +152,9 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
         void save();
       }}
     >
-      {writing.reworked ? <p className="rb-note"><span>Reworked so that your team runs it. Look it over: nothing is saved yet.</span></p> : null}
+      {writing.reworked ? <p className="wsp-note"><span>Reworked so that your team runs it. Look it over: nothing is saved yet.</span></p> : null}
       {drafted ? (
-        <p className="rb-note">
+        <p className="wsp-note">
           <span>
             Drafted from your notes. Nothing is saved yet.{unsourced > 0 ? ` ${unsourced === 1 ? "One step isn’t" : `${unsourced} steps aren’t`} in your notes, marked below.` : " Every step has its words from the notes beside it."}
           </span>
@@ -164,11 +162,11 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
       ) : null}
       <label className="rb-label">
         <span>Name</span>
-        <input className="rb-field" value={writing.name} autoFocus={writing.name === ""} data-first={writing.name === "" || undefined} data-field="name" placeholder="Month end, New client, Product release" onChange={(event) => change({ name: event.target.value })} />
+        <input className="wsp-field" value={writing.name} autoFocus={writing.name === ""} data-first={writing.name === "" || undefined} data-field="name" placeholder="Month end, New client, Product release" onChange={(event) => change({ name: event.target.value })} />
       </label>
       <label className="rb-label">
         <span>When is it for?</span>
-        <input className="rb-field" value={writing.about} placeholder="Optional, one line" onChange={(event) => change({ about: event.target.value })} />
+        <input className="wsp-field" value={writing.about} placeholder="Optional, one line" onChange={(event) => change({ about: event.target.value })} />
       </label>
       <Needs first={writing.needs} onChange={(needs) => change({ needs })} />
 
@@ -249,7 +247,7 @@ function Needs({ first, onChange }: { first: readonly string[]; onChange: (needs
       <span>What does it need from you to start?</span>
       <small>Each run asks for these, and every step is told. Put a comma between two.</small>
       <input
-        className="rb-field"
+        className="wsp-field"
         value={text}
         maxLength={MOST.needs * LONGEST.need}
         placeholder="Pull request number"
@@ -299,12 +297,12 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
         <div className="rb-edit-body">
           <label className="rb-label">
             <span>What has to be done?</span>
-            <input className="rb-field" value={step.title} data-field="title" aria-invalid={props.wrong && step.title.trim() === ""} placeholder="Start with a verb" onChange={(event) => onChange({ title: event.target.value })} />
+            <input className="wsp-field" value={step.title} data-field="title" aria-invalid={props.wrong && step.title.trim() === ""} placeholder="Start with a verb" onChange={(event) => onChange({ title: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Who does it?</span>
             <select
-              className="rb-field"
+              className="wsp-field"
               value={step.owner ?? ""}
               onChange={(event) => {
                 const to = event.target.value;
@@ -325,16 +323,16 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
           <label className="rb-label">
             <span>What shows that it’s done?</span>
             <small>{step.owner === null ? "Optional. A reminder for yourself." : "Optional. The result is checked against this, or against the step itself, and goes back when something is missing."}</small>
-            <input className="rb-field" data-field="proof" value={step.proof} placeholder="Every change, each with its link" onChange={(event) => onChange({ proof: event.target.value })} />
+            <input className="wsp-field" data-field="proof" value={step.proof} placeholder="Every change, each with its link" onChange={(event) => onChange({ proof: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Details</span>
-            <textarea className="rb-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid, who may not do it." onChange={(event) => onChange({ how: event.target.value })} />
+            <textarea className="wsp-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid, who may not do it." onChange={(event) => onChange({ how: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Due how many days after the start?</span>
             <small>Optional. 0 is the day the run starts. You can change the date in each run.</small>
-            <input className="rb-field rb-short" type="number" inputMode="numeric" min={0} max={MOST.days} value={step.days ?? ""} onChange={(event) => onChange({ days: event.target.value === "" ? null : Number(event.target.value) })} />
+            <input className="wsp-field rb-short" type="number" inputMode="numeric" min={0} max={MOST.days} value={step.days ?? ""} onChange={(event) => onChange({ days: event.target.value === "" ? null : Number(event.target.value) })} />
           </label>
           {step.owner === null ? null : (
             <label className="rb-check">

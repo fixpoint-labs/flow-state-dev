@@ -471,6 +471,11 @@ export function goalOf(run: Run, at: number, lesson = ""): string {
   ];
   return parts.filter((part) => part !== "").join("\n\n");
 }
+/** The step itself asks for a pull request, in the user's words: "Open a pull request with the fix". */
+export const opensPullRequest = (step: Step): boolean =>
+  [step.title, step.how, step.proof].some((text) =>
+    text.split(/[.;\n]/).some((part) => /\b(open|create|make|raise|submit|file|send)\b.*\b(pull request|PR)\b/i.test(part) && !/\b(not|never|no|without)\b|n[’']t\b/i.test(part)),
+  );
 const MATERIAL = { one: 6_000, all: 24_000 } as const;
 /** What earlier steps came to, for the next teammate, marked as quoted: most of it no person has read. */
 export function materialFor(run: Run, at: number): string {

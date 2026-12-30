@@ -15,7 +15,7 @@ Write a process down once, and your team runs it: a pull request review, a relea
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/runbooks-2.0.2.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/runbooks-2.1.0.fsd-plugin`, approve it and restart.
 3. Open **Runbooks** on the left and press **Show me a sample**. **Remove sample** takes it away.
 4. Press **Start from notes** and write: "Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end."
 5. Save it, press **Start a run**, and give it a pull request number.
@@ -26,7 +26,8 @@ Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate
 
 - Choosing a teammate, checking a result and drafting steps use your team's model, the one in **Settings**.
 - A coding agent needs its own sign-in on your computer, and a project with at least one commit. To read a pull request it needs access to GitHub.
-- A coding agent that leaves commits waits for your review in Workstation's Inbox, and the run waits with it. One that only reads doesn't.
+- A coding agent that leaves commits waits for your review in Workstation's Inbox, and the run waits with it. One that only reads doesn't. The commits stay on a branch on your computer.
+- When the step itself asks for a pull request ("Fix it and open a pull request"), one is opened without a review first, and the step is done once it is merged or closed.
 - The check reads the result and the record of a coding run. It doesn't run anything itself. For a stronger check, make it a step of its own: "Run the tests".
 - Steps run one after the other. There are no branches or conditions.
 - A teammate gets the earlier results as material, whether or not you have read them. Give a step to yourself, or ask for an approval, where you want to read first.

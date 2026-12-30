@@ -4,6 +4,7 @@ description: Keeps your runbooks and their runs. Ask it where a run stands.
 flow: runbooks-clerk
 icon: tally
 color: teal
+userSession: as-needed
 suggestions:
   - What are my runs waiting for?
 ---

@@ -9,7 +9,7 @@ import { commitProject, hands, RELEASE, REVIEW, scriptedTeam, SLUG, step, type S
 afterEach(closePlugins);
 
 /** By its path at run time: the plugin's sources aren't part of this package's typecheck. */
-const { callOff } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { callOff: (client: Client, run: unknown, at: number) => Promise<void> };
+const { callOff, waitsOf } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { callOff: (client: Client, run: unknown, at: number) => Promise<void>; waitsOf: (inbox: unknown, taskId: string) => { takes: string }[] };
 /** The rules the server stores by, for what depends on the time. */
 type Entry = { due: string | null; held: number };
 type Rules = {
@@ -17,6 +17,7 @@ type Rules = {
   applyRun: (run: unknown, edit: object, now: number) => { entries: Entry[] };
   learned: (runs: readonly object[], step: string) => { note: string; lines: { from: string; text: string }[] };
   tookOf: (run: unknown, at: number, now: number) => { all: number; you: number };
+  opensPullRequest: (step: object) => boolean;
 };
 const rules = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/rules.ts"))) as Rules;
 
@@ -102,6 +103,38 @@ describe("runbooks plugin", () => {
     expect(items[0]).toMatchObject({ task: { taskId: run.entries[0].attempts[0].taskId }, holds: [{ ask: { kind: "review" } }] });
     expect(run.entries[0].done).toBeNull();
   }, 60_000);
+
+  it("keeps a coding agent's commits on this computer unless the step itself asks for a pull request", async () => {
+    const { resolver } = scriptedTeam({ step: () => "", choose: () => ({ worker: "teammates.codex", why: "It codes." }) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    commitProject(true);
+    const mine = hands(app.client());
+    const landsOn = async (title: string, id: string, seen: number) => {
+      await mine.save({ ...RELEASE, steps: [step("fix", title, "auto")] }, seen);
+      await mine.start(id);
+      const { sessionId, taskId } = await until(async () => {
+        const last = (await mine.run(id)).entries[0].attempts[0];
+        return last.taskId !== null && last;
+      });
+      return until(async () => {
+        const board = (await app.client().view(viewRef("harnesses", "codingBoard"), { sessionId } as never)).value as { id: string; destination: { landOn: string } | null; asks: unknown[] }[];
+        const task = board.find((one) => one.id === taskId);
+        return task !== undefined && task.asks.length > 0 && task.destination?.landOn;
+      });
+    };
+    expect(await landsOn("Fix the typo", "run-1", 0)).toBe("local-branch");
+    expect(await landsOn("Fix the typo and open a pull request", "run-2", 1)).toBe("pull-request");
+    expect(rules.opensPullRequest(step("a", "Fix it, but don’t open a pull request", "auto"))).toBe(false);
+    expect(rules.opensPullRequest(step("a", "Review the pull request", "auto"))).toBe(false);
+  }, 60_000);
+
+  it("says that a step waits for its pull request until that is merged, and takes a question that was withdrawn for no answer", () => {
+    const hold = (kind: string) => ({ id: "h1", ask: { kind, prompt: "Waiting" } });
+    const inbox = (holds: object[], more: object = {}) => ({ items: [], tasks: [{ id: "t1", status: "waiting", holds, steers: [], ...more }] });
+    expect(waitsOf(inbox([hold("external")]), "t1").map((one) => one.takes)).toEqual(["pull-request"]);
+    expect(waitsOf(inbox([hold("external")], { steers: [{ answers: "h1" }] }), "t1")).toEqual([]);
+    expect(waitsOf(inbox([], { status: "in_progress" }), "t1")).toEqual([]);
+  });
 
   it("gives a teammate back what is missing by itself, a few times, and then stops for the user", async () => {
     const { mine, heard } = await open({ step: () => "I looked into it.", judge: () => ({ met: false, quote: "", missing: "There is no list." }) });

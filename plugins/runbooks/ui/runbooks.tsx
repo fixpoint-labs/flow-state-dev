@@ -4,15 +4,15 @@
  * `sample`, `new`, `book.<id>`, `edit.<id>` or `run.<id>`. The page keeps it in the address.
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Loading, Problem, SampleNote, Screen, Welcome } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
 import { Book, Pressing, reached } from "./book";
 import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, reworked, writingFrom, writingOf } from "./editor";
 import { Notes } from "./notes";
 import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
-import { RunScreen } from "./run";
+import { type RunLinks, RunScreen } from "./run";
 import { sampleOf } from "./sample";
-import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import type { RunLinks } from "./shared/page";
 import { count, day, long, sorted, standing } from "./words";
 import "./runbooks.css";
 
@@ -41,10 +41,10 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
   }, [item, refresh]);
 
   const screen = (children: ReactNode) => (
-    <div className="rb-root" ref={root}>
+    <Screen accent="teal" className="rb-root" ref={root}>
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Workstation isn’t answering, so this may be out of date."}</Problem>}
       {children}
-    </div>
+    </Screen>
   );
   const page = (name: string, back: string | undefined, backTo: string, children: ReactNode) =>
     screen(
@@ -93,7 +93,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
 
   const kept = keptWriting("new");
   const unsaved = kept === undefined ? null : (
-    <div className="rb-note">
+    <div className="wsp-note">
       <span>You were writing “{kept.name.trim() || "a new runbook"}”. It isn’t saved.</span>
       <Button onClick={() => onOpen("new")}>Go on</Button>
       <Button
@@ -111,7 +111,8 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     return screen(
       <>
         {unsaved}
-        <Welcome
+        <Welcome 
+          icon={<PluginIcon size={64} />}
           title="Write it once, and your team runs it"
           actions={
             <>
@@ -209,7 +210,7 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
                 <th scope="col">Last finished</th>
                 <th scope="col">It took</th>
                 <th scope="col">
-                  <span className="rb-hidden">Start</span>
+                  <span className="wsp-hidden">Start</span>
                 </th>
               </tr>
             </thead>
