@@ -32,7 +32,7 @@ const SPENT_MESSAGE = /^(You have reached your specified (workspace )?API usage 
 const UNKNOWN_MODEL_MESSAGE = /is not a valid model ID$/;
 
 /** The errors a failure is made of, outermost first: `cause`, and the SDK's `RetryError.lastError`. */
-function chainOf(error: unknown): Error[] {
+export function chainOf(error: unknown): Error[] {
   const chain: Error[] = [];
   let current = error;
   while (current instanceof Error && !chain.includes(current)) {

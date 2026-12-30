@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { bindStoreToCallbacks, createRequestStreamStore, createSSEClientFromResponse } from "@flow-state-dev/client";
 import { TESTBED, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { modelServer, type Script } from "./servers.mts";
+import { modelServer, type Script } from "../servers.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
 const USER = "goal-user";
