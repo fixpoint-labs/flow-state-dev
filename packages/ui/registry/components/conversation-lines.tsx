@@ -36,7 +36,7 @@ import type { ItemLine, RendererRegistry } from "@flow-state-dev/react";
 import { cn } from "@/lib/utils";
 import { Approval } from "./approval";
 import { RequestRecovery } from "./request-recovery";
-import { composeToolGroupLabel, toolRunOpen, toolRunState, toolStepState, triedLabel, withRedone, withToolState, type ToolCallStatus, type ToolStepStatus } from "./tool-grouping";
+import { composeToolGroupLabel, toolRunState, toolStepState, triedLabel, withRedone, withToolState, type ToolCallStatus, type ToolStepStatus } from "./tool-grouping";
 import { toolIntent, toolSubject } from "./tool-naming";
 
 /** What a line can do on the screen it is drawn on. Each field says which lines read it. */
@@ -136,8 +136,8 @@ export type ToolStep = {
   requestId: string;
 };
 
-/** A run of steps as one line: what it did, how it stands, and whether it shows open (open while it runs). */
-export type StepRun = { label: string; state: ToolStepStatus; open: boolean };
+/** A run of steps as one line: what it did, and how it stands. */
+export type StepRun = { label: string; state: ToolStepStatus };
 
 /** A call's status as the registry reads it: parked on the person waits, and one still running in a turn that is over (`ended`) failed. */
 function callStatus(call: ToolOutputItem, ended: boolean): ToolCallStatus {
@@ -183,20 +183,20 @@ export function stepsOf(items: readonly { type: string }[], ended = false): Tool
   return withRedone(items.flatMap((item) => (item.type === "tool_output" ? [stepOf(item as ToolOutputItem, ended)] : [])));
 }
 
-/** One line for a run of steps, in the registry's words. */
+/**
+ * One line for a run of steps, in the registry's words. Several are summed up, the one in flight with them:
+ * a turn makes many short calls, and a line that named each as it ran would change its words twice a call.
+ */
 export function stepRun(steps: readonly ToolStep[]): StepRun {
   const states = steps.map((step) => step.state);
   const state = toolRunState(states);
-  const now = state === "running" ? [...steps].reverse().find((step) => step.state === "running") : undefined;
   const label =
     steps.length === 1
       ? steps[0]!.redone
         ? triedText(steps[0]!)
         : withToolState(steps[0]!.text, state)
-      : now !== undefined
-        ? withToolState(now.text, "running")
-        : withToolState(composeToolGroupLabel(steps.map((step) => step.tool)), state, states.filter((s) => s === state).length, steps.length);
-  return { label, state, open: toolRunOpen(state) };
+      : withToolState(composeToolGroupLabel(steps.map((step) => step.tool)), state === "running" ? "completed" : state, states.filter((s) => s === state).length, steps.length);
+  return { label, state };
 }
 
 /** A redone step's words: the tool's own name when the call said nothing of what it did ("Tried openWorkstream"). */
@@ -219,8 +219,8 @@ function StepText({ step }: { step: ToolStep }) {
 
 /**
  * A steps line's calls, compact: one call as its own small line, several as
- * one line ("Read 2 files and searched the code") that opens to each. Open
- * while it runs, folded once it isn't. A failed call says "(failed)" in
+ * one line ("Read 2 files and searched the code") that opens to each. It
+ * stays as the person left it, folded at first. A failed call says "(failed)" in
  * words; the thinking between the calls is not drawn.
  */
 export const CompactSteps = memo(function CompactSteps({ items, line }: { items: readonly { type: string }[]; line?: Extract<ItemLine, { kind: "steps" }> }) {
@@ -236,7 +236,7 @@ export const CompactSteps = memo(function CompactSteps({ items, line }: { items:
     );
   }
   return (
-    <details open={run.open} data-line="steps" data-step="tools" data-state={run.state} className="text-xs text-muted-foreground">
+    <details data-line="steps" data-step="tools" data-state={run.state} className="text-xs text-muted-foreground">
       <summary className={cn("cursor-pointer", tone)}>
         <span>{withCode(run.label)}</span>
       </summary>
