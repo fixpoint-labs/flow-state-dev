@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Board, conversationFor, type Edit, EMPTY, news, Refused } from "./rules";
 
@@ -183,14 +182,6 @@ const hear = (session: string, what: Heard | "sent" | undefined) => {
 
 /** Put `message` to Analyst in `session`, made when it isn't there yet. Resolves with the answer once Analyst finished. */
 async function askAnalyst(client: Client, session: string, message: string): Promise<string> {
-  const analyst = (await createWorkforceClient(client).roster()).find((one) => one.id === ANALYST);
-  if (analyst === undefined) throw new Error("That teammate isn't on your team any more.");
-  await client
-    .flow(analyst.flow)
-    .createSession({ sessionId: session, state: { workerId: ANALYST } })
-    .catch((error: { status?: number }) => {
-      if (error.status !== 409) throw error; // 409: the conversation is already there.
-    });
   const { flow, requestId } = await messageTeammate(client, ANALYST, message, { sessionId: session });
   const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
   if (done.status !== "completed") throw new Error(done.error?.message ?? "It couldn't finish. Its conversation says why.");
