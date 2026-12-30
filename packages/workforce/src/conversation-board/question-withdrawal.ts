@@ -11,7 +11,7 @@
  * schedule never offers it.
  *
  * The questions are read from the store, for this session of the signed-in
- * user: an id from anywhere else is refused, whatever the model passes. Only
+ * user, and named by a short id: one from anywhere else is refused, whatever the model passes. Only
  * questions: an approval is ended by its No, and a question that holds a task
  * ends with the task. The stop is resolved `cancelled`, under the fence every
  * answer takes, so an answer that came first wins.
@@ -21,6 +21,16 @@ import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, PendingUserSuspension } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { isUserTurn } from "../standing-rules/user-turn-read";
+
+/**
+ * What a worker calls a question by: the end of its id. A model copying the
+ * whole id sometimes drops a character, and then nothing is cancelled.
+ */
+const SHORT_ID = 6;
+const shortId = (stop: PendingUserSuspension): string => stop.suspensionId.slice(-SHORT_ID);
+
+/** The waiting questions as the worker reads them, one a line. */
+const listed = (waiting: readonly PendingUserSuspension[]): string => waiting.map((stop) => `- ${shortId(stop)}: ${stop.message.replace(/\s+/g, " ")}`).join("\n");
 
 /** The questions of this session that wait on its user, oldest first. */
 async function waitingQuestions(ctx: BlockContext, flowKind: string): Promise<PendingUserSuspension[]> {
@@ -42,13 +52,16 @@ export function defineQuestionWithdrawal(flowKind: () => string) {
     description:
       "Cancel a question you asked the user that still waits on them, when they say it is no longer needed. " +
       "Pass its id from your list of waiting questions. It leaves their Inbox, unanswered.",
-    inputSchema: z.object({ id: z.string().min(1).describe("The question's id, as your list of waiting questions gives it.") }).strict(),
+    inputSchema: z.object({ id: z.string().describe("The question's id, as your list of waiting questions gives it.") }).strict(),
     outputSchema: z.union([z.object({ ok: z.literal(true), cancelled: z.string() }), z.object({ ok: z.literal(false), error: z.string() })]),
     execute: async ({ id }, ctx) => {
-      const stop = (await waitingQuestions(ctx, flowKind())).find((one) => one.suspensionId === id);
-      const resumed = stop && (await requestHostOf(ctx)?.resumeWait?.({ suspension: { requestId: stop.requestId, suspensionId: id }, outcome: { cancelled: true } }));
+      const waiting = await waitingQuestions(ctx, flowKind());
+      const named = waiting.filter((one) => shortId(one) === id);
+      // Two questions that share a short id: cancelling either could be the wrong one.
+      const stop = named.length === 1 ? named[0] : undefined;
+      const resumed = stop && (await requestHostOf(ctx)?.resumeWait?.({ suspension: { requestId: stop.requestId, suspensionId: stop.suspensionId }, outcome: { cancelled: true } }));
       if (stop === undefined || resumed === undefined) {
-        return { ok: false as const, error: `no_such_question: no question "${id}" of yours waits on the user in this conversation. Nothing was cancelled.` };
+        return { ok: false as const, error: `no_such_question: no question "${id}" of yours waits on the user in this conversation. Nothing was cancelled.${waiting.length === 0 ? "" : ` What waits:\n${listed(waiting)}`}` };
       }
       return resumed.ok ? { ok: true as const, cancelled: stop.message } : { ok: false as const, error: `${resumed.refused}: ${resumed.detail}` };
     }
@@ -64,7 +77,7 @@ export function defineQuestionWithdrawal(flowKind: () => string) {
           return (
             "Questions you asked the user earlier in this conversation that still wait for their answer. They are not tasks, so listTasks doesn't show them. " +
             "When the user says one is no longer needed, or tells you to close it, cancel it with cancelQuestion:\n" +
-            waiting.map((stop) => `- ${stop.suspensionId}: ${stop.message.replace(/\s+/g, " ")}`).join("\n")
+            listed(waiting)
           );
         },
         controlTools: async (ctx) => (isUserTurn(ctx) && (await waitingQuestions(ctx, flowKind())).length > 0 ? [withdraw] : [])

@@ -1,38 +1,41 @@
 /**
  * The Settings screen, over the app kit's admin flow: the folder's settings (`.flow-state/settings.json`
- * → `workstation`) and the folder's keys (`.flow-state/.env`, the kit's `keyFile`), changed in place. Each group saves
- * on its own *Save*, writing only what changed: a field emptied goes back to its default. Each key sits
- * under the one job it does: *Direct API* (model calls, its rows the order accounts are tried in),
- * *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
- * variable pins (`WORKSTATION_*` where Workstation was started) is shown but not offered, naming the
- * variable. A key is shown as set or not, where from, by its last four characters and with the tokens
- * you used of it, never its whole value; one set where Workstation was
- * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
- * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
- * the kit's sign-in it also offers Sign out. Its Plugins section is the app kit's `PluginManager`, over
- * the same read: an approved plugin change ends in the screen's restart.
+ * → `workstation`) and the folder's keys (`.flow-state/.env`, the kit's `keyFile`), changed in place.
+ * One section is shown at a time, picked from the list on its left: Team, Models, Accounts, Coding,
+ * Developer. Every setting changed, in any section, is one draft: each changed row says Changed, and
+ * one bar at the foot counts them and saves them together (*Save changes*), writing only what changed:
+ * a field emptied goes back to its default. Keys sit under Accounts by the one job each does: *Direct
+ * API* (model calls, its rows the order accounts are tried in), *Harnesses* (the coding agents, each on
+ * its own key or sign-in) and *Other services*; each key saves on its own, apart from the draft. A
+ * setting a variable pins (`WORKSTATION_*` where Workstation was started) is shown but not offered,
+ * naming the variable. A key is shown as set or not, where from, by its last four characters and with
+ * the tokens you used of it, never its whole value; one set where Workstation was started, or in a
+ * `--dotenv` file, wins over the folder's file, so the screen says so instead of offering to change
+ * it. Every change applies on a restart (`AppScreen`'s banner). Behind the kit's sign-in it also offers
+ * Sign out. Plugins have a screen of their own: the list's *Manage elsewhere* opens it.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { tokenCount } from "@flow-state-dev/ui/components/spend.tsx";
 import { workerUsageView } from "@flow-state-dev/workforce/browser";
-import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, CodeXmlIcon, CpuIcon, GripVerticalIcon, KeyRoundIcon, PuzzleIcon, TerminalIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
 import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
-import { clearPluginsRequest, pluginsRequest } from "../lib/address";
+import { settingsSection, writeSettingsSection } from "../lib/address";
 import { moved } from "../lib/moved";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
 import { BackupModels, EnabledModels, ModelSelect, ROUTE_LABELS } from "./ModelFields";
-import { Field, field, plain, primary } from "./TeammateForms";
+import { field, plain, primary } from "./TeammateForms";
+import { Toggle } from "./Toggle";
 
 /** `settings.json` → `workstation` in this folder, as saved. */
 type Saved = Record<string, unknown>;
@@ -54,7 +57,7 @@ const writeModels = (input: string) => (input === "" ? "" : modelsOf(input));
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
-  model: { label: "Model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
+  model: { label: "Team model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
   // Read, never written here: the list the next three change.
   models: { label: "Models", hint: "", read: (v: Saved) => modelsText(v.models), write: writeModels },
   // All three drawn as one list (`EnabledModels`), under the first one's label.
@@ -79,123 +82,134 @@ const FIELDS = {
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
+const FIELD_NAMES = Object.keys(FIELDS) as FieldName[];
+/** Every field as text: the draft the screen holds, and what is saved. */
+type Draft = Record<FieldName, string>;
 /** The settings that take one of a few values, each with its words; the first is Workstation's default. */
 const CHOICES = {
   codingWorkIn: [["worktree", "Its own worktree"], ["current-branch", "Your current branch"]],
   codingLandOn: [["pull-request", "A new pull request"], ["local-branch", "A local branch"]],
 } as const;
 const isChoice = (name: FieldName): name is keyof typeof CHOICES => name in CHOICES;
+const SWITCHES: readonly FieldName[] = ["claudeUserSettings", "codexSandbox", "devtool"];
 
 function lines(text: string): string[] | "" {
   const list = text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
   return list.length === 0 ? "" : list;
 }
 
-interface Group {
+const WORK = Object.keys(WORK_MODELS) as WorkModelSetting[];
+const CODING: readonly FieldName[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
+
+/** A part of the screen, picked from its list: the rows it holds, for its count of unsaved changes. */
+type SectionKey = "team" | "models" | "accounts" | "coding" | "developer";
+interface Section {
+  readonly key: SectionKey;
   readonly title: string;
-  readonly description: ReactNode;
-  readonly fields: readonly FieldName[];
+  readonly icon: LucideIcon;
+  readonly rows: readonly FieldName[];
 }
-const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded", "routeFirst"] };
-const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"] } as const;
-const GROUPS: readonly Group[] = [
-  {
-    title: "Models by type of work",
-    description: "Plugins and helper calls can ask for a type of work instead of a model. A type whose model is off or has no key uses the team's model.",
-    fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
-  },
-  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["codingWorkIn", "codingLandOn", "setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"] },
-  { title: "Developer", description: "For seeing how the team works inside. It applies on the next restart.", fields: ["devtool"] },
+const SECTIONS: readonly Section[] = [
+  { key: "team", title: "Team", icon: UsersIcon, rows: ["name"] },
+  { key: "models", title: "Models", icon: CpuIcon, rows: ["model", "modelsOff", ...WORK] },
+  { key: "accounts", title: "Accounts", icon: KeyRoundIcon, rows: ["routeOrder", "backupModels"] },
+  { key: "coding", title: "Coding", icon: TerminalIcon, rows: CODING },
+  { key: "developer", title: "Developer", icon: CodeXmlIcon, rows: ["devtool"] },
 ];
+/** The fields one row stands for: *Enabled models* draws three, so a change to any is one change. */
+const fieldsOf = (row: FieldName): readonly FieldName[] => (row === "modelsOff" ? ["modelsOff", "modelsAdded", "routeFirst"] : [row]);
 
 const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
 
-export function SettingsScreen() {
+/** How long the rows wait for a save to read back before taking it as read. */
+const LANDING_MS = 5_000;
+
+/** The folder's settings as the draft's text. */
+const readAll = (folder: Saved) => Object.fromEntries(FIELD_NAMES.map((name) => [name, FIELDS[name].read(folder)])) as Draft;
+
+export function SettingsScreen({ onOpenPlugins }: {
+  /** Opens the Plugins screen. Without it, the list offers no way there. */
+  onOpenPlugins?: () => void;
+} = {}) {
   const { client, pollIntervalMs } = useAppClient();
-  // One read of the app kit's settings view: the groups, the keys and the status line all refresh it.
+  // One read of the app kit's settings view: the sections, the keys and the status line all refresh it.
   const settings = useAppSettings();
   const restart = useRestart();
-  // Read once, purely (StrictMode runs an initializer twice); the request leaves the address after the first commit.
-  const [pluginsWanted] = useState(pluginsRequest);
-  useEffect(() => {
-    if (pluginsWanted !== undefined) clearPluginsRequest();
-  }, [pluginsWanted]);
-  // `plugins=open` brings the section into view once, when it first draws; later renders and the
-  // view's polls leave the user's scrolling alone.
-  const scrolledToPlugins = useRef(false);
-  const pluginsSection = useCallback(
-    (section: HTMLElement | null) => {
-      if (section === null || pluginsWanted !== "open" || scrolledToPlugins.current) return;
-      scrolledToPlugins.current = true;
-      section.scrollIntoView({ block: "start" });
-    },
-    [pluginsWanted],
-  );
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   const app = settings.app;
-  const group = (each: Group) => ({ group: each, saved: isRecord(app?.folder) ? app.folder : {}, inherited: isRecord(app?.user) ? app.user : {}, context: context!, onSaved: settings.refresh });
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
-  return (
-    <ScreenFrame title="Settings" status={status} description={settings.folderSettingsFile === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{settings.folderSettingsFile}</code></span>}>
-      {app === undefined || context === undefined ? (
-        <p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>
-      ) : (
-        <>
-          <Accounts coding={context.coding.on} onSaved={settings.refresh}>
-            {(accounts) => (
-              <>
-                <SettingsGroup {...group(TEAM)} keysSet={accounts.keysSet} />
-                <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
-                  {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
-                </SettingsGroup>
-              </>
-            )}
-          </Accounts>
-          {GROUPS.map((each) => (
-            <SettingsGroup key={each.title} {...group(each)} />
-          ))}
-          <ScreenSection ref={pluginsSection} title="Plugins" description="What extends this team, from this folder and your own. A change applies on the restart you approve.">
-            <PluginManager settings={settings} onRestart={restart} openPreview={pluginsWanted === "preview"} appName="Workstation" />
-          </ScreenSection>
-          {behindSignIn() ? <SignOut /> : null}
-        </>
-      )}
+  const frame = (children: ReactNode, footer?: ReactNode) => (
+    <ScreenFrame wide title="Settings" status={status} footer={footer} description={settings.folderSettingsFile === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{settings.folderSettingsFile}</code></span>}>
+      {children}
     </ScreenFrame>
   );
+  if (app === undefined || context === undefined) {
+    return frame(<p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>);
+  }
+  const plugins = onOpenPlugins === undefined ? undefined : { count: settings.plugins?.length, onOpen: onOpenPlugins };
+  return <SettingsSections folder={isRecord(app?.folder) ? app.folder : {}} inherited={isRecord(app?.user) ? app.user : {}} context={context} onSaved={settings.refresh} plugins={plugins} frame={frame} />;
 }
 
-/** The order a {@link SettingsGroup} holds, for the rows that draw it. */
+/** The order the Direct API section holds, for the rows that draw it. */
 interface OrderDraft {
   readonly order: readonly string[];
   /** Absent where the order can't be changed here. */
   readonly onOrder?: (next: readonly string[]) => void;
 }
 
-/** One group of settings, saved together. `children` draws the group's `routeOrder` over its form, since each key's row is a form of its own. */
-function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keysSet, children }: { group: Group; /** The names of the keys that are set, once read: the Team group's models say which they lack. */ keysSet?: ReadonlySet<string>; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
+/**
+ * The sections, their one draft and the bar that saves it. Mounted once the settings are read, so the
+ * draft starts from them.
+ */
+function SettingsSections({ folder, inherited, context, onSaved, plugins, frame }: {
+  folder: Saved;
+  inherited: Saved;
+  context: Context;
+  onSaved: () => void;
+  plugins?: { readonly count?: number; readonly onOpen: () => void };
+  frame: (children: ReactNode, footer?: ReactNode) => ReactNode;
+}) {
   const saveSettings = useSaveSettings();
-  const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
+  const accounts = useAccounts(context.coding.on, onSaved);
+  // The address's section, so a reload (Restart's included) or a link opens on it; else Team.
+  const [open, setOpen] = useState<SectionKey>(() => SECTIONS.find((section) => section.key === settingsSection())?.key ?? "team");
+  const saved = useMemo(() => readAll(folder), [folder]);
   const [draft, setDraft] = useState(saved);
-  // A save of this group, here or anywhere, lands as the new starting point; a change elsewhere (a key, another group) leaves an edit here alone.
+  // A save, here or anywhere, lands in the fields it changed; an edit to any other field stays.
   // Compared while rendering, not in an effect: an effect also runs on mount, after the fields are on
   // the page, and would write the mounted values over anything typed before it ran.
   const savedText = JSON.stringify(saved);
   const [draftFrom, setDraftFrom] = useState(savedText);
+  // The settings as they read when the last save landed, until a read shows it: the rows wait meanwhile, so
+  // a change made between the save and its read isn't compared with the settings the save replaced.
+  const [landing, setLanding] = useState<string>();
   if (draftFrom !== savedText) {
+    const before = JSON.parse(draftFrom) as Draft;
     setDraftFrom(savedText);
-    setDraft(saved);
+    setDraft((had) => Object.fromEntries(FIELD_NAMES.map((name) => [name, saved[name] !== before[name] ? saved[name] : had[name]])) as Draft);
   }
-  const [busy, setBusy] = useState(false);
+  if (landing !== undefined && landing !== savedText) setLanding(undefined);
+  useEffect(() => {
+    if (landing === undefined) return;
+    // A save that reads back as it was never changes the read: the rows don't wait on it for long.
+    const timer = setTimeout(() => setLanding(undefined), LANDING_MS);
+    return () => clearTimeout(timer);
+  }, [landing]);
+  const [saving, setSaving] = useState(false);
+  const busy = saving || landing !== undefined;
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState<SaveAnswer>();
   const pinned = new Map((context.pinned ?? []).map((p) => [p.setting, p]));
-  const changed = group.fields.filter((name) => draft[name] !== saved[name]);
+  const changed = FIELD_NAMES.filter((name) => draft[name] !== saved[name]);
+  const rowChanged = (row: FieldName) => fieldsOf(row).some((name) => draft[name] !== saved[name]);
+  const unsaved = SECTIONS.map((section) => ({ section, rows: section.rows.filter(rowChanged).length })).filter((each) => each.rows > 0);
+  const count = unsaved.reduce((sum, each) => sum + each.rows, 0);
 
-  /** A setting as it stands: what a variable pins, else this form's edit or the folder's, else the user settings'. */
+  /** A setting as it stands: what a variable pins, else the draft, else the user settings'. */
   const standing = (name: "model" | "models" | "modelsOff" | "modelsAdded" | "backupModels") => {
     const spec = FIELDS[name];
     const pin = pinned.get(name);
-    return pin !== undefined ? spec.read({ [name]: pin.value }) : (draft[name] ?? spec.read(folder)) || spec.read(inherited);
+    return pin !== undefined ? spec.read({ [name]: pin.value }) : draft[name] || spec.read(inherited);
   };
   const teamModel = standing("model") || DEFAULT_MODEL;
   const off = modelsOf(standing("modelsOff"));
@@ -204,7 +218,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
   const starting = startingModels(models === "" ? undefined : modelsOf(models));
   const inheritedFirst = isRecord(inherited.routeFirst) ? (inherited.routeFirst as Record<string, string>) : {};
   // The user settings' choices stay under the folder's, as the server merges them.
-  const first = { ...inheritedFirst, ...(routesOf(draft.routeFirst ?? "") || {}) };
+  const first = { ...inheritedFirst, ...(routesOf(draft.routeFirst) || {}) };
   const enabled = enabledModels({ model: teamModel, models: starting, off, added }).filter(canReply);
   /** A list of models as the draft holds it: emptied, it is saved empty only where the user settings' would come back. */
   const listDraft = (name: "modelsOff" | "modelsAdded" | "backupModels", ids: readonly string[]) => ids.join("\n") || (modelsOf(FIELDS[name].read(inherited)).length > 0 ? NO_MODELS : "");
@@ -215,12 +229,11 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
     setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, modelKey(teamModel)]) }) }));
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
+  const save = async () => {
+    setSaving(true);
     setProblem(undefined);
     setDone(undefined);
-    // The whole key is saved: this group's changes over what the folder holds now.
+    // The whole key is saved: every change, in every section, over what the folder holds now.
     const next: Saved = { ...folder };
     for (const name of changed) {
       const value = FIELDS[name].write(draft[name]);
@@ -229,11 +242,12 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
     }
     try {
       setDone(await saveSettings({ scope: "folder", value: next }));
+      setLanding(savedText);
       onSaved();
     } catch (error) {
       setProblem(errorText(error));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
 
@@ -244,87 +258,231 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
     order: draft.routeOrder ? draft.routeOrder.split("\n") : unsavedOrder,
     ...(busy ? {} : { onOrder: (next) => setDraft((before) => ({ ...before, routeOrder: saved.routeOrder === "" && next.join() === unsavedOrder.join() ? "" : next.join("\n") })) }),
   };
-  return (
-    <ScreenSection title={group.title} description={group.description}>
-      {children?.(order)}
-      <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
-        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded" && name !== "routeFirst").map((name) => {
-          const spec = FIELDS[name];
-          const pin = pinned.get(name);
-          const variable = pin?.variable;
-          const hint = variable === undefined ? spec.hint : `Set by ${variable} where Workstation was started; change it there.`;
-          const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
-          const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
-          const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
-          const models = { label: spec.label, disabled: common.disabled, routes: context.models };
-          if (name === "modelsOff" || name === "backupModels") {
-            return (
-              // Not a label: a click on its words would press the first control in the list.
-              <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-text-2">{spec.label}</span>
-                {name === "modelsOff" ? (
-                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
-                ) : (
-                  <BackupModels {...models} enabled={enabled.filter((id) => MODEL_NAME.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
-                )}
-                <span className="text-xs text-text-3">{hint}</span>
-              </div>
-            );
-          }
-          const isModel = name === "model" || name in WORK_MODELS;
-          const own = isModel ? text(inherited[name]) : "";
-          const unset = own !== "" ? `${modelName(own)} · from your user settings` : name === "model" ? `${modelName(DEFAULT_MODEL)} · the default` : name === "utilityModel" ? "Automatic: a small model from the first account with a key" : `The team's model · ${modelName(teamModel)}`;
-          return (
-            <Field key={name} label={spec.label} hint={hint}>
-              {isModel ? (
-                <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
-              ) : isChoice(name) ? (
-                // Unset in the folder, it shows what applies: the user settings' value, else the default.
-                <select {...common} value={shown || text(inherited[name]) || CHOICES[name][0][0]} onChange={(e) => set(e.target.value)}>
-                  {CHOICES[name].map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              ) : name === "claudeUserSettings" || name === "codexSandbox" || name === "devtool" ? (
-                // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
-                <input {...common} type="checkbox" checked={shown === "" ? inherited[name] === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
-              ) : name === "checks" ? (
-                <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
-              ) : (
-                <input
-                  {...common}
-                  value={shown}
-                  inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
-                  placeholder={name === "name" ? "Workstation" : undefined}
-                  onChange={(e) => set(e.target.value)}
-                  className={cn(common.className, name === "setup" && "font-mono text-xs")}
-                />
-              )}
-            </Field>
-          );
-        })}
-        <div className="flex items-center justify-end gap-3">
+
+  /** One setting's row: its label, hint and Changed on the left, its control on the right. */
+  const row = (name: FieldName) => {
+    const spec = FIELDS[name];
+    const pin = pinned.get(name);
+    const variable = pin?.variable;
+    const hint = variable === undefined ? spec.hint : `Set by ${variable} where Workstation was started; change it there.`;
+    const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
+    const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
+    const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
+    const models = { label: spec.label, disabled: common.disabled, routes: context.models };
+    const own = { label: spec.label, hint, changed: rowChanged(name) };
+    if (name === "modelsOff") {
+      return (
+        <SettingRow key={name} {...own} group wide>
+          <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={accounts.keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
+        </SettingRow>
+      );
+    }
+    if (name === "backupModels") {
+      return (
+        <SettingRow key={name} {...own} group wide>
+          <BackupModels {...models} enabled={enabled.filter((id) => MODEL_NAME.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
+        </SettingRow>
+      );
+    }
+    if (SWITCHES.includes(name)) {
+      // Unset in the folder, the switch shows the user settings' value; a change saves the folder's own true or false, so turning it off overrides a user-level opt-in.
+      return (
+        <SettingRow key={name} {...own} end>
+          <Toggle label={spec.label} disabled={common.disabled} on={shown === "" ? inherited[name] === true : shown === "true"} onChange={(on) => set(String(on))} />
+        </SettingRow>
+      );
+    }
+    const isModel = name === "model" || name in WORK_MODELS;
+    const ownModel = isModel ? text(inherited[name]) : "";
+    const unset = ownModel !== "" ? `${modelName(ownModel)} · from your user settings` : name === "model" ? `${modelName(DEFAULT_MODEL)} · the default` : name === "utilityModel" ? "Automatic: a small model from the first account with a key" : `The team's model · ${modelName(teamModel)}`;
+    return (
+      <SettingRow key={name} {...own} wide={name === "checks"}>
+        {isModel ? (
+          <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
+        ) : isChoice(name) ? (
+          // Unset in the folder, it shows what applies: the user settings' value, else the default.
+          <select {...common} value={shown || text(inherited[name]) || CHOICES[name][0][0]} onChange={(e) => set(e.target.value)}>
+            {CHOICES[name].map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        ) : name === "checks" ? (
+          <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
+        ) : (
+          <input
+            {...common}
+            value={shown}
+            inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
+            placeholder={name === "name" ? "Workstation" : undefined}
+            onChange={(e) => set(e.target.value)}
+            className={cn(common.className, name === "setup" && "font-mono text-xs")}
+          />
+        )}
+      </SettingRow>
+    );
+  };
+  const card = (title: string, description: ReactNode, rows: readonly FieldName[], above?: ReactNode) => (
+    <ScreenSection key={title} title={title} description={description}>
+      {above}
+      {rows.length === 0 ? null : <div className="flex flex-col divide-y divide-border text-sm">{rows.map(row)}</div>}
+    </ScreenSection>
+  );
+
+  const body: Record<SectionKey, () => ReactNode> = {
+    team: () => (
+      <>
+        {card("Team", "What the team is called.", ["name"])}
+        {behindSignIn() ? <SignOut /> : null}
+      </>
+    ),
+    models: () => (
+      <>
+        {card("Models", "The models the team answers on, and which are allowed to run.", ["model", "modelsOff"])}
+        {card("Models by type of work", "Plugins and helper calls can ask for a type of work instead of a model. A type whose model is off or has no key uses the team's model.", WORK)}
+      </>
+    ),
+    accounts: () => (
+      <>
+        {card(
+          "Direct API",
+          accounts.description,
+          ["backupModels"],
+          <div className="flex flex-col gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+              Order of accounts
+              {rowChanged("routeOrder") ? <ChangedMark /> : null}
+            </span>
+            <RouteOrder {...order} keyEntries={accounts.keyEntries} />
+          </div>,
+        )}
+        {accounts.harnesses}
+        {accounts.others}
+      </>
+    ),
+    coding: () => card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING),
+    developer: () => card("Developer", "For seeing how the team works inside. It applies on the next restart.", ["devtool"]),
+  };
+
+  const saidDone = done !== undefined && changed.length === 0 && problem === undefined;
+  const bar =
+    count === 0 && problem === undefined && !saidDone ? undefined : (
+      <div data-settings-bar className="border-t border-border bg-background">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-6 py-3 text-sm">
+          {count === 0 ? null : (
+            <p className="mr-auto flex items-center gap-2 text-text-2">
+              <span aria-hidden className="size-1.5 rounded-full bg-attention" />
+              <span>
+                <strong className="font-semibold text-foreground">
+                  {count} unsaved {count === 1 ? "change" : "changes"}
+                </strong>{" "}
+                in {unsaved.map((each) => each.section.title).join(", ")}
+              </span>
+            </p>
+          )}
           {problem === undefined ? null : (
-            <p role="alert" className="mr-auto text-sm whitespace-pre-wrap text-destructive">
+            <p role="alert" className="mr-auto basis-full text-sm whitespace-pre-wrap text-destructive">
               {problem}
             </p>
           )}
-          {done !== undefined && changed.length === 0 && problem === undefined ? (
+          {saidDone ? (
             <span role="status" className="mr-auto text-xs text-text-3">
               {done.needsInit ? "Saved. The setup, checks, where a coding task works and lands, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with flow-state init." : "Saved."}
             </span>
           ) : null}
-          <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>
-            Reset
-          </button>
-          <button type="submit" className={primary} disabled={busy || changed.length === 0}>
-            {busy ? "Saving…" : "Save"}
-          </button>
+          {count === 0 ? null : (
+            <>
+              <button type="button" className={plain} disabled={busy} onClick={() => (setDraft(saved), setProblem(undefined))}>
+                Discard
+              </button>
+              <button type="button" className={primary} disabled={busy} onClick={() => void save()}>
+                {busy ? "Saving…" : "Save changes"}
+              </button>
+            </>
+          )}
         </div>
-      </form>
-    </ScreenSection>
+      </div>
+    );
+
+  return frame(
+    <div className="flex flex-col gap-6 md:flex-row md:items-start">
+      <nav aria-label="Settings sections" className="flex shrink-0 flex-col gap-1 md:sticky md:top-0 md:w-52">
+        {SECTIONS.map((section) => {
+          const on = section.key === open;
+          const Icon = section.icon;
+          return (
+            <button
+              key={section.key}
+              type="button"
+              aria-current={on ? "true" : undefined}
+              data-section={section.key}
+              onClick={() => {
+                setOpen(section.key);
+                writeSettingsSection(section.key);
+              }}
+              className={cn("flex items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 text-left text-sm text-text-2 hover:bg-accent hover:text-foreground", on && "border-border bg-card text-foreground shadow-(--shadow-card)")}
+            >
+              <Icon aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">{section.title}</span>
+              {unsaved.some((each) => each.section === section) ? <span aria-hidden data-unsaved className="size-1.5 rounded-full bg-attention" /> : null}
+            </button>
+          );
+        })}
+        {plugins === undefined ? null : (
+          <>
+            <span aria-hidden className="my-3 border-t border-border" />
+            <span className="px-2.5 pb-1 text-xs font-medium tracking-wide text-text-3 uppercase">Manage elsewhere</span>
+            <button type="button" data-open-plugins onClick={plugins.onOpen} className="flex items-center gap-2.5 rounded-md border border-border px-2.5 py-1.5 text-left text-sm text-foreground hover:bg-accent">
+              <PuzzleIcon aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">Plugins</span>
+              {plugins.count === undefined ? null : <span className="font-mono text-xs text-text-3">{plugins.count} installed</span>}
+              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-text-3" />
+            </button>
+          </>
+        )}
+      </nav>
+      <div className="flex min-w-0 flex-1 flex-col gap-5">{body[open]()}</div>
+    </div>,
+    bar,
+  );
+}
+
+/** A row's mark that its setting differs from what is saved. */
+function ChangedMark() {
+  return (
+    <span data-changed className="rounded-sm bg-attention px-1.5 text-xs font-medium text-attention-foreground">
+      Changed
+    </span>
+  );
+}
+
+/**
+ * One setting: its label, Changed and hint on the left, its control on the right (`wide`: under them).
+ * A `group` row is no label: a click on its words would press the first control in its list.
+ */
+function SettingRow({ label, hint, changed, wide = false, group = false, end = false, children }: { label: string; hint: string; changed: boolean; wide?: boolean; group?: boolean; end?: boolean; children: ReactNode }) {
+  const className = cn("grid gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0", !wide && "md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] md:items-center");
+  const words = (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex items-center gap-2 font-medium text-foreground">
+        {label}
+        {changed ? <ChangedMark /> : null}
+      </span>
+      {hint === "" ? null : <span className="text-xs text-text-3">{hint}</span>}
+    </div>
+  );
+  const control = <div className={cn("flex min-w-0 flex-col", end && "md:items-end")}>{children}</div>;
+  return group ? (
+    <div role="group" aria-label={label} data-setting={label} className={className}>
+      {words}
+      {control}
+    </div>
+  ) : (
+    <label data-setting={label} className={className}>
+      {words}
+      {control}
+    </label>
   );
 }
 
@@ -389,10 +547,12 @@ function usageOf(entry: ListedKey, accounts: readonly AccountUsage[]): { now: st
 type KeyEntries = (route: string) => ReactNode;
 
 /**
- * The install's keys, each under the one job it does: `children` draws the Team section, whose
- * models say which key they lack, and the Direct API section, which holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
+ * The install's keys, each under the one job it does: `keyEntries` draws the Direct API section's keys
+ * model calls use, under each account in the order; `harnesses`, the coding agents, each on its own
+ * sign-in or key; `others`, the rest. `keysSet` names the keys that are set, for the Models section to
+ * say which a model lacks.
  */
-function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined }) => ReactNode }) {
+function useAccounts(coding: boolean, onSaved: () => void): { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined; harnesses: ReactNode; others: ReactNode } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   // Coding off serves no such view.
@@ -425,25 +585,25 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     if (agent.ready) return { signIn: harnessCredentialWords(agent) ?? HARNESS_STATUS_WORDS.ready };
     return harnessState(agent) === "unknown" ? { signIn: HARNESS_STATUS_WORDS.unknown } : { signIn: "Not set up", note: [agent.reason, agent.remedy].filter(Boolean).join(". ") };
   };
-  return (
-    <>
-      {children({
-        description: (
-          <>
-            The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Workstation shows only the last four characters of a saved key. Beside each is what you used of it in the last {USAGE_DAYS} days.{unknown.length === 0 ? null : ` Another ${usedText(unknown)} can't be placed on a key: they were used before Workstation kept count by key, or in a run that was cut off.`}
-          </>
-        ),
-        keyEntries: (route) => entries((name) => routeOfKey(name) === route),
-        keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
-      })}
+  return {
+    description: (
+      <>
+        The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Workstation shows only the last four characters of a saved key. Beside each is what you used of it in the last {USAGE_DAYS} days.{unknown.length === 0 ? null : ` Another ${usedText(unknown)} can't be placed on a key: they were used before Workstation kept count by key, or in a run that was cut off.`}
+      </>
+    ),
+    keyEntries: (route) => entries((name) => routeOfKey(name) === route),
+    keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
+    harnesses: (
       <ScreenSection title="Harnesses" description={`The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API. Beside each is what you used of it in the last ${USAGE_DAYS} days.`}>
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
       </ScreenSection>
+    ),
+    others: (
       <ScreenSection title="Other services" description="Keys that no model call uses.">
         {entries((name) => routeOfKey(name) === undefined && !(name in HARNESS_OF_KEY))}
       </ScreenSection>
-    </>
-  );
+    ),
+  };
 }
 
 /**

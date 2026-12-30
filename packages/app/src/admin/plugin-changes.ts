@@ -33,7 +33,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { readPluginTree as readGateTree } from "@flow-state-dev/engine/folder";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { inside } from "../real-path";
@@ -285,7 +285,8 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
-    const { files, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin");
+    // Previewed for the scope it is applied in: a draft's own, else the folder, where a plugin that reads working-root files is applied.
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", workingRootFor(from, slot.scope ?? "folder"));
     const start = startWhere(from.workingRoot, from.principals);
     const replaces: { user?: string; folder?: string } = {};
     for (const { path, scope } of resolveScopes(start)) {
@@ -302,6 +303,7 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       version: manifest.version,
       ...(icon === undefined ? {} : { icon }),
       files: [...files],
+      workingRootFiles: [...workingRootFiles],
       hash,
       source: slot.source,
       replaces,
@@ -326,7 +328,7 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
     // Only the diff's base, being replaced: read it, don't judge it.
-    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`) : undefined;
+    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {
@@ -474,12 +476,13 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
 export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
-    const shown = await inspectPluginTree(dir, `"${name}"`);
+    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.manifest.name}", not "${name}".`);
     const icon = shownPluginIcon(dir, shown.manifest.flowState.icon);
-    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), files: [...shown.files], hash: shown.hash };
+    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
   let files: readonly string[] = [];
+  let workingRootFiles: readonly string[] = [];
   const added = await addPlugin(
     { folder: dir, hash },
     {
@@ -489,12 +492,18 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       allow: (shown) => {
         if (shown.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.name}", not "${name}".`);
         files = shown.files;
+        workingRootFiles = shown.workingRootFiles;
         return true;
       },
     },
   );
   // The hash enabled: the installed tree's, its libraries included, when it has any.
-  return { enabled: true, name, files: [...files], hash: added.added ? added.hash : hash };
+  return { enabled: true, name, files: [...files], workingRootFiles: [...workingRootFiles], hash: added.added ? added.hash : hash };
+}
+
+/** The working root a plugin in `scope` reads named files of: the read's, in the folder scope only. */
+function workingRootFor(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
+  return { workingRoot: scope === "folder" ? from.workingRoot : undefined };
 }
 
 /**
@@ -582,9 +591,11 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   let shown;
   let installedHash: string;
   try {
-    shown = await inspectPluginTree(dir, `"${name}"`);
-    // The enable is of the installed tree, its libraries included; the archive is the tree as fetched, without them.
-    installedHash = await treeHash(dir);
+    const at = workingRootFor(from, scope);
+    shown = await inspectPluginTree(dir, `"${name}"`, at);
+    // The enable is of the installed tree, its libraries included, and the working-root files it reads, as the gate reads it;
+    // the archive is the tree as fetched, without them.
+    installedHash = (await readGateTree(dir, at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot })).hash;
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

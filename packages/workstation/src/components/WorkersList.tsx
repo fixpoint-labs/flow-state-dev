@@ -1,5 +1,5 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PuzzleIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
@@ -19,6 +19,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
+import { Toggle } from "./Toggle";
 import { PluginTeammatesSection, SidebarBodiesContext, WorkersSection, type SidebarBodies } from "./sidebar-bodies";
 import { SidebarSection } from "./SidebarSection";
 import { PluginSidebars, SidebarSections } from "./SidebarSections";
@@ -53,7 +54,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  *
  * The rail holds the Workstation mark, what is pinned to it (`pins`: the lead, and the teammates and
  * sessions you pinned from a conversation's header or the list; a session's pin carries its initials; ⌥0 opens the first), its tabs below a divider (*Direct Reports*, *Sessions*, and each
- * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Settings and the panel's fold at its foot. The pins and the tabs
+ * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Plugins, Settings and the panel's fold at its foot. The pins and the tabs
  * are each in the order you drag them into. A list's tab or a
  * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
  * panel; any other opens it on that sidebar, with the page it names in the main area. A page's tab
@@ -105,6 +106,7 @@ export function WorkersList({
   onToggle,
   onClose,
   settings,
+  plugins,
   onOpenSheet,
   pins = [],
   onMovePin = () => undefined,
@@ -148,6 +150,8 @@ export function WorkersList({
   onClose?: () => void;
   /** The Settings screen's button at the rail's foot: whether it is open, and how to open it. None without it. */
   settings?: { readonly open: boolean; readonly onOpen: () => void };
+  /** The Plugins screen's button, beside Settings: whether it is open, and how to open it. None without it. */
+  plugins?: { readonly open: boolean; readonly onOpen: () => void };
   /** Open the sheet a section's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
   /** What is pinned to the rail, in rail order. */
@@ -248,23 +252,26 @@ export function WorkersList({
       ))}
     </ul>
   );
-  // Settings and the panel's fold, at the rail's foot.
-  const settingsButton = settings === undefined ? null : (
-    <RailTip side="right" label="Settings">
-    <button
-      type="button"
-      aria-current={settings.open ? "page" : undefined}
-      aria-label="Settings"
-      onClick={() => {
-        settings.onOpen();
-        if (overlay) onClose?.();
-      }}
-      className={cn(RAIL_BUTTON, settings.open && RAIL_ON)}
-    >
-      <SettingsIcon aria-hidden className="size-4" />
-    </button>
-    </RailTip>
-  );
+  // Plugins, Settings and the panel's fold, at the rail's foot.
+  const screenButton = (screen: { readonly open: boolean; readonly onOpen: () => void } | undefined, label: string, icon: ReactNode) =>
+    screen === undefined ? null : (
+      <RailTip side="right" label={label}>
+      <button
+        type="button"
+        aria-current={screen.open ? "page" : undefined}
+        aria-label={label}
+        onClick={() => {
+          screen.onOpen();
+          if (overlay) onClose?.();
+        }}
+        className={cn(RAIL_BUTTON, screen.open && RAIL_ON)}
+      >
+        {icon}
+      </button>
+      </RailTip>
+    );
+  const pluginsButton = screenButton(plugins, "Plugins", <PuzzleIcon aria-hidden className="size-4" />);
+  const settingsButton = screenButton(settings, "Settings", <SettingsIcon aria-hidden className="size-4" />);
   const foldButton = onToggle === undefined ? null : (
     <RailTip side="right" label={collapsed ? "Open sidebar" : "Collapse sidebar"}>
     <button
@@ -337,6 +344,7 @@ export function WorkersList({
                 needsYou={(key) => anyWaits(lists[key].all)}
               />
             </div>
+            {pluginsButton}
             {settingsButton}
             {foldButton}
           </nav>
@@ -400,19 +408,7 @@ export function WorkersList({
             <div className="flex flex-col gap-1.5" data-notify-nudge={nudge ? "" : undefined}>
               <label className="flex items-center justify-between gap-2">
                 <span>Notify me when tasks finish</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={notify.on}
-                  disabled={!supported()}
-                  onClick={() => void notify.toggle()}
-                  className={cn(
-                    "relative h-[18px] w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    notify.on ? "border-brand bg-brand" : "border-border-strong bg-accent",
-                  )}
-                >
-                  <span aria-hidden className={cn("absolute top-1/2 size-3 -translate-y-1/2 rounded-full transition-all", notify.on ? "left-[15px] bg-brand-foreground" : "left-0.5 bg-text-3")} />
-                </button>
+                <Toggle on={notify.on} label="Notify me when tasks finish" disabled={!supported()} onChange={() => void notify.toggle()} />
               </label>
               {nudge ? (
                 <span className="flex items-baseline gap-1.5 text-text-2">
