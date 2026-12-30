@@ -1,4 +1,4 @@
-/* Voice Print's own styles. Every class starts with "vp-"; colours are Teammates' variables. */
+/* Voice Print's own styles. Every class starts with "vp-"; colours are Workstation's variables. */
 .vp-root {
   --vp-voice: color-mix(in srgb, var(--accent) 52%, #6a2c74);
   --vp-new: color-mix(in srgb, var(--accent-soft) 85%, var(--card));

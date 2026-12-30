@@ -148,12 +148,12 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
           (done) => {
             if (over(id)) return;
             const text = typeof done.output === "string" ? done.output.trim() : "";
-            return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: done.status === "interrupted" ? "Teammates stopped while this was being written." : `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
+            return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: done.status === "interrupted" ? "Workstation stopped while this was being written." : `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
           },
           (error: { status?: number }) => {
             if (over(id)) return;
             if (error.status === 404) return act("arrived", { id, problem: "The draft was lost." });
-            // Teammates isn't answering. Look again in a moment.
+            // Workstation isn't answering. Look again in a moment.
             return new Promise((done) => setTimeout(done, 3_000));
           },
         )

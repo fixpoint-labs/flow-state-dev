@@ -1,5 +1,5 @@
 /**
- * The `voice-print` example plugin in the real Teammates host: how edits are counted, what may
+ * The `voice-print` example plugin in the real Workstation host: how edits are counted, what may
  * become a rule, and who is told the rules. Its screens: `example-voice-print-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it } from "vitest";

@@ -35,7 +35,7 @@ function model(teammates: string[]) {
 }
 const open = async (resolver?: ModelResolver) => {
   const [app, Page] = await Promise.all([openPlugin(SLUG, resolver === undefined ? {} : { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
-  /** The page as Teammates draws it: what is open is held outside it, in the address. */
+  /** The page as Workstation draws it: what is open is held outside it, in the address. */
   function Opened({ item: first }: { item?: string }) {
     const [item, setItem] = useState(first);
     return <Page item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
@@ -373,7 +373,7 @@ describe("voice-print screens", () => {
     expect(screen.getByLabelText(/^Have a draft written/)).toBeTruthy();
   }, 30_000);
 
-  it("says so when Teammates isn't answering, and keeps what is on screen", async () => {
+  it("says so when Workstation isn't answering, and keeps what is on screen", async () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
     let down = false;

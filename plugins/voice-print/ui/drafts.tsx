@@ -129,7 +129,7 @@ export interface OpenedProps {
   readonly onRemoved: () => void;
 }
 
-/** A draft on its way, or one that never came. After a while with nothing, it can be asked for again: Teammates may have stopped in the middle. */
+/** A draft on its way, or one that never came. After a while with nothing, it can be asked for again: Workstation may have stopped in the middle. */
 function Coming({ draft, onAgain, remove }: Pick<OpenedProps, "draft" | "onAgain"> & { remove: React.ReactNode }) {
   const [late, setLate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -246,7 +246,7 @@ function Editor({ text, act, rules, onCount, onFinish, remove, over, mine: here 
   const held = sending.current ?? stored.current;
   useEffect(() => {
     if (mine === undefined || mine === held || failures.current > RETRIES) return;
-    // After a failure, more slowly: Teammates may be starting again.
+    // After a failure, more slowly: Workstation may be starting again.
     const timer = setTimeout(() => void (over.current || send(mine)), failures.current === 0 ? 600 : 3_000);
     return () => clearTimeout(timer);
     // A failure leaves `held` as it was before, so it counts too.

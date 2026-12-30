@@ -103,7 +103,7 @@ export function VoicePrint({ at, go }: VoicePrintProps) {
   const detail = (draft: Line) => <Opened key={draft.id} draft={draft} act={act} onCount={onCount} onFinish={finish} onLearn={learn} onAgain={again} rules={rules} onRemoved={() => go("drafts")} />;
   return (
     <div className="vp-root">
-      {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {drafts === undefined ? (
         failed === undefined ? <Loading label="Loading your drafts" /> : null

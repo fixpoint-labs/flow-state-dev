@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`): take it as a draft, and open it. */
+/** The button under a teammate's reply (`workstation.replyButtons`): take it as a draft, and open it. */
 import { type ComponentType, type ReactNode, useState } from "react";
 import { nameOfMate, replyDraft, useActs, useShown } from "./api";
 import { wordsOf } from "./edits";

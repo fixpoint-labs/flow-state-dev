@@ -1,4 +1,4 @@
-/** Voice Print as a page (`teammates.pages`). What is open is in the address, as `item`. */
+/** Voice Print as a page (`workstation.pages`). What is open is in the address, as `item`. */
 import { useCallback, useRef } from "react";
 import { VoicePrint } from "./voice-print";
 
