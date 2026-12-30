@@ -1,4 +1,4 @@
-/** The facts of the document a conversation is about, in the panel beside it (`teammates.panelTabs`). */
+/** The facts of the document a conversation is about, in the panel beside it (`workstation.panelTabs`). */
 import { useMemo, useState } from "react";
 import { type Document, useNewest } from "./api";
 import { Panel } from "./panel";

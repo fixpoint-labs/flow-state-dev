@@ -7,7 +7,7 @@ import { createClient, type Client } from "@flow-state-dev/client";
 import type { defineKit } from "@flow-state-dev/core";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createInProcessFetch } from "@flow-state-dev/engine";
-import { openTeammates } from "../host.mts";
+import { openWorkstation } from "../host.mts";
 import { say } from "./example-plugin-host";
 
 /** The team's model in these tests, and another one that Settings can choose for a type of work. */
@@ -59,7 +59,7 @@ const closing: (() => Promise<unknown> | void)[] = [];
 export async function closeHosts(): Promise<void> {
   for (const close of closing.splice(0).reverse()) await close();
 }
-/** Teammates with both plugins, over a project with these files. */
+/** Workstation with both plugins, over a project with these files. */
 export async function openBoth(resolver: ModelResolver, files: Record<string, string> = {}): Promise<{ fetcher: typeof fetch; client: Client }> {
   const root = mkdtempSync(join(tmpdir(), "fact-stamp-"));
   closing.push(() => rmSync(root, { recursive: true, force: true }));
@@ -70,7 +70,7 @@ export async function openBoth(resolver: ModelResolver, files: Record<string, st
   execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "Start", "--allow-empty"]);
   // Imported at run time: `plugins/` has no packages of its own for the type check to follow.
   const kitOf = async (slug: string) => ((await import(/* @vite-ignore */ join(PLUGINS, slug, "kit/index.ts"))) as { default: ReturnType<typeof defineKit> }).default({});
-  const app = await openTeammates({ store: join(root, "teammates.sqlite"), model: LUNA, userId: "alice", workdir: repo, runsRoot: join(root, "runs"), modelResolver: resolver, kits: [await kitOf("artifacts"), await kitOf("fact-stamp")] });
+  const app = await openWorkstation({ store: join(root, "workstation.sqlite"), model: LUNA, userId: "alice", workdir: repo, runsRoot: join(root, "runs"), modelResolver: resolver, kits: [await kitOf("artifacts"), await kitOf("fact-stamp")] });
   closing.push(() => (app as unknown as { dispose?: () => Promise<void> }).dispose?.());
   const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
   return { fetcher, client: createClient({ userId: "alice", baseUrl: "", fetcher }) };

@@ -11,12 +11,12 @@ export interface Document {
   readonly title: string;
   readonly versions: readonly { readonly n: number; readonly key: string; readonly at: number; readonly by: string; readonly session: string }[];
 }
-type Item = { type: string; status?: string; output?: unknown; role?: string; agentName?: string; content?: readonly { type: string; text?: string; data?: string; mediaType?: string; filename?: string }[] };
+type Item = { type: string; status?: string; output?: unknown; role?: string; agentName?: string; metadata?: { taskBrief?: { taskId?: string } }; content?: readonly { type: string; text?: string; data?: string; mediaType?: string; filename?: string }[] };
 
 /** A search page lists sources and isn't one. */
 const isSearch = (at: string): boolean => /[?&](?:search|q|query)=/i.test(at);
-/** What Artifacts writes over a request to Maker. */
-const REQUEST = /^Change artifact \S+, starting from [^\n]*:\n\n/;
+/** What Artifacts writes over the user's words when they ask Maker for something there. */
+const REQUEST = /^(?:Change artifact \S+, starting from |Make this from template |Make this, as kind |Make this and save )[^\n]*\n\n/;
 /** An attached file's text. It comes as Base64, with or without the front of a data address. */
 function textOf(data: string): string {
   try {
@@ -25,12 +25,14 @@ function textOf(data: string): string {
     return "";
   }
 }
-/** What one item of a conversation holds that a fact can rest on. A teammate's own words are no source. */
-export function materialsIn(item: Item): Material[] {
+/** What one item of a conversation holds that a fact can rest on. A teammate's own words are no source, and neither is a task one teammate wrote for another: only the tasks in `typed` are the user's words. */
+function materialsIn(item: Item, typed: ReadonlySet<string>): Material[] {
   if (item.type === "message") {
     if (item.role !== "user" || item.agentName !== undefined) return [];
+    const task = item.metadata?.taskBrief?.taskId;
+    const words = (text: string) => (task === undefined ? text : typed.has(task) ? text.slice(text.indexOf("\n\n") + 2) : "").replace(REQUEST, "");
     return (item.content ?? []).flatMap((part): Material[] => {
-      if (part.type === "output_text") return [{ how: "you", title: "You, in the conversation", at: "", text: (part.text ?? "").replace(REQUEST, "") }];
+      if (part.type === "output_text") return [{ how: "you", title: "You, in the conversation", at: "", text: words(part.text ?? "") }];
       if (part.type === "file" && /^text\/|json|csv|xml|yaml/.test(part.mediaType ?? "")) return [{ how: "added", title: part.filename ?? "A file you attached", at: "", text: textOf(part.data ?? "") }];
       return [];
     });
@@ -45,16 +47,30 @@ export function materialsIn(item: Item): Material[] {
 
 const PAGE = 100;
 /** The newest things of a conversation that count, newest first. */
-async function readSession(client: Client, sessionId: string): Promise<Material[]> {
+async function readSession(client: Client, sessionId: string, typed: ReadonlySet<string>): Promise<Material[]> {
   const read = async (offset: number, limit: number) => (await client.sessions.state(sessionId, { includeItems: true, itemTypes: ["message", "tool_output"], offset, limit })) as unknown as { items?: Item[]; pagination?: { total: number } };
   // Oldest first, so the end has to be known.
   const total = (await read(0, 1)).pagination?.total ?? 0;
   const found: Material[] = [];
   for (let end = total; end > Math.max(0, total - 6 * PAGE); end -= PAGE) {
     const from = Math.max(0, end - PAGE);
-    found.push(...((await read(from, end - from)).items ?? []).reverse().flatMap(materialsIn));
+    found.push(...((await read(from, end - from)).items ?? []).reverse().flatMap((item) => materialsIn(item, typed)));
   }
   return found;
+}
+type Filed = { readonly id: string; readonly ownerSessionId: string; readonly labels: readonly string[]; readonly run: { readonly sessionId: string } | null };
+/**
+ * What the conversations that made a document hold. A teammate handed the work as a task did it in a
+ * conversation of its own, so the one it was filed in is read too: that is where the user spoke.
+ */
+async function readSessions(client: Client, sessions: readonly string[]): Promise<Material[]> {
+  const { tasks } = (await client.view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: readonly Filed[] };
+  const made = tasks.filter((task) => task.run !== null && sessions.includes(task.run.sessionId));
+  // Artifacts files what the user types on its page as a task, under a label of its own.
+  const typed = new Set(made.filter((task) => task.labels.some((label) => label.startsWith("artifacts:"))).map((task) => task.id));
+  const from = made.filter((task) => !typed.has(task.id)).map((task) => task.ownerSessionId);
+  // One that was deleted since holds nothing any more.
+  return (await Promise.all([...new Set([...sessions, ...from])].map((one) => readSession(client, one, typed).catch(() => [])))).flat();
 }
 /** Each text once, the newest first, within what one check takes. */
 function within(all: readonly Material[]): Material[] {
@@ -142,12 +158,15 @@ export function useFacts(document: Document, content: string) {
 
   const sessions = [...new Set(document.versions.map((one) => one.session).filter((one) => one !== ""))].reverse().slice(0, 6).join(" ");
   const [materials, setMaterials] = useState<readonly Material[]>();
+  const [failed, setFailed] = useState<string>();
   /** Goes up when the user wants the conversations read again. */
   const [round, setRound] = useState(0);
   useEffect(() => {
     let current = true;
-    // One that was deleted since holds nothing any more.
-    Promise.all(sessions.split(" ").filter(Boolean).map((one) => readSession(client, one).catch(() => []))).then((read) => current && setMaterials(within(read.flat())));
+    readSessions(client, sessions.split(" ").filter(Boolean)).then(
+      (read) => current && setMaterials(within(read)),
+      (error: unknown) => current && setFailed(errorText(error)),
+    );
     return () => {
       current = false;
     };
@@ -156,7 +175,6 @@ export function useFacts(document: Document, content: string) {
   const again = sheet !== undefined && materials !== undefined && somethingNew(sheet, materials);
   const left = useMemo(() => (sheet === undefined || materials === undefined ? undefined : due(sheet, content, again).length), [sheet, materials, content, again]);
   const nothing = materials !== undefined && sheet !== undefined && materials.length === 0 && sheet.added.length === 0;
-  const [failed, setFailed] = useState<string>();
   const [sending, setSending] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const busy = sending || (sheet !== undefined && working(sheet, Date.now()));
@@ -165,6 +183,8 @@ export function useFacts(document: Document, content: string) {
 
   const check = useCallback(async () => {
     setFailed(undefined);
+    // Being read again.
+    if (materials === undefined) return;
     setSending(true);
     const by = newest.by === "" ? undefined : team?.find((one) => one.id === newest.by)?.settings?.model;
     try {

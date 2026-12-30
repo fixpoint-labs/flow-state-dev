@@ -160,7 +160,9 @@ export function Panel({ document, content, drawn, ask, title }: PanelProps) {
             Add a source
           </Button>
           {here.length === 0 ? null : (
+            // A sentence not checked yet would be missing from the list of what isn't confirmed.
             <Button
+              disabled={busy || left > 0}
               onClick={() =>
                 void attempt(async () => {
                   await navigator.clipboard.writeText(withSources(content, here));

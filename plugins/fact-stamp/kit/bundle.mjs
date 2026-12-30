@@ -588,15 +588,15 @@ var sheet = defineView({
 var createFlow = () => defineFlow({ kind: "fact-stamp", actions: { check: { inputSchema: checkInput, block: check }, ...Object.fromEntries(actions.map((block) => [block.name, { inputSchema: block.inputSchema, block }])) }, views: { sheet } })({ id: "fact-stamp" });
 
 // ../../plugins/fact-stamp/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { panelTabs: "teammates.panelTabs" } };
+var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } };
 var ARTIFACTS = { kitName: "artifacts", slots: { beside: "artifacts.beside" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "fact-stamp",
-  requires: [TEAMMATES, ARTIFACTS],
+  requires: [WORKSTATION, ARTIFACTS],
   contributes: () => ({
     [ARTIFACTS.slots.beside]: { "fact-stamp": { title: "Facts", kind: "document", entry: ui("beside.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { "fact-stamp": { title: "Facts", icon: "search", entry: ui("conversation-tab.tsx") } }
+    [WORKSTATION.slots.panelTabs]: { "fact-stamp": { title: "Facts", icon: "search", entry: ui("conversation-tab.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

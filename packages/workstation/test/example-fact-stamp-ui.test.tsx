@@ -106,6 +106,34 @@ describe("fact-stamp panel", () => {
     expect((await screen.findAllByText("2 backed, 1 kept by you", {}, WAIT)).length).toBeGreaterThan(0);
   });
 
+  it("counts what the user said where a task was filed and on Artifacts' page, and never what one teammate wrote to another", async () => {
+    const [{ client, asked, id, over }, Beside] = await Promise.all([opened({ ...SCRIPT, steps: [...SCRIPT.steps!, say("I hand it to Writer."), say("Done."), say("Done.")] }), loadScreen<BesideProps>("fact-stamp", "beside.tsx")]);
+    const LEAD = "teammates.chief-of-staff";
+    const lead = client.flow(((await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[]).find((one) => one.id === LEAD)!.flow);
+    /** A task for Writer, once it ran: the conversation it ran in. */
+    const ran = async (sessionId: string, task: Record<string, unknown>) => {
+      await (await lead.send("createTask_tasks", { ...task, assignee: WRITER, resultTo: "conversation" }, { sessionId })).result({ pollMs: 50 });
+      return waitFor(async () => {
+        const { tasks } = (await client.view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { title: string; status: string; run: { sessionId: string } | null }[] };
+        const done = tasks.find((one) => one.title === task.title && one.status === "done");
+        return done!.run!.sessionId;
+      }, WAIT);
+    };
+    await lead.createSession({ sessionId: "lead-talk", state: { workerId: LEAD } });
+    await (await lead.send("respond", { message: "Have a pilot summary written. We serve 120 harbors." }, { sessionId: "lead-talk" })).result({ pollMs: 50 });
+    const handed = await ran("lead-talk", { title: "Summary", goal: "Write it, and say we serve 900 harbors." });
+    await lead.createSession({ sessionId: "page-talk", state: { workerId: LEAD } });
+    const asking = await ran("page-talk", { title: "Say that it costs $18", goal: `Change artifact ${id}, starting from its newest version, 1:\n\nSay that it costs $18 a desk`, labels: [`artifacts:${id}`] });
+    for (const [content, session] of [[`${DRAFT} Thanks.`, handed], [DRAFT, asking]]) expect(await run(client, "artifacts", "save", { artifact: id, title: "", kind: "document", content, note: "", by: WRITER, session })).toMatchObject({ ok: true });
+
+    render(over(<Viewer client={client} id={id} Beside={Beside as never} ask={() => undefined} />));
+    expect((await screen.findAllByText("1 disputed, 1 without a source, 1 backed", {}, WAIT)).length).toBeGreaterThan(0);
+    expect(asked[0]!.prompt).toContain("We serve 120 harbors.");
+    expect(asked[0]!.prompt).toContain("Say that it costs $18 a desk");
+    expect(asked[0]!.prompt).not.toContain("900 harbors");
+    expect(asked[0]!.prompt).not.toContain("Change artifact");
+  });
+
   it("never puts a correction over somebody's newer version", async () => {
     const [{ client, id, over }, Beside] = await Promise.all([opened(), loadScreen<BesideProps>("fact-stamp", "beside.tsx")]);
     const artifact = await one(client, id);
