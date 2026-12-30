@@ -1,9 +1,11 @@
 /** Putting teammates to work on lines: real tasks for a coder, and checks by Spec Checker. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { errorText, messageTeammate, useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Held } from "./api";
 import { type Edit, freshId, jobOf, type Line, numbers, type Offer, stands } from "./rules";
 import { linesNamed } from "./words";
-import { conversationWith, errorText, messageTeammate, useLive, usePageClient, useTeam } from "./shared/page";
 
 export const CHECKER = "living-spec.checker";
 /** Coding tasks are started in this teammate's conversation. Spec Checker reads files that anyone may have written, so it can't start any. */
@@ -18,7 +20,7 @@ const idsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? va
 function useCoder(): Coder | undefined {
   const { value: context } = useLive<{ coding: { on: boolean } }>("lab-context", "context");
   const on = context?.coding.on === true;
-  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, on);
+  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, { enabled: on });
   const team = useTeam();
   return useMemo(() => {
     if (context === undefined || (on && (agents === undefined || team === undefined))) return undefined;
@@ -54,7 +56,7 @@ export interface Work {
 }
 
 export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string[]) => Promise<void> }): Work {
-  const client = usePageClient();
+  const client = useClient();
   const coder = useCoder();
   const { value: conversations } = useLive<{ running?: boolean }[]>("workforce-roster", "workerSessions", { worker: CHECKER });
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
@@ -93,7 +95,7 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
   useEffect(() => {
     for (const line of held.spec.lines) {
       const job = jobOf(line, held.tasks);
-      if (job?.status === "going" || job?.status === "waiting") going.current.add(job.task);
+      if (["going", "waiting", "merging"].includes(job?.status ?? "")) going.current.add(job!.task);
       else if (job?.status === "done" && going.current.delete(job.task)) ended.current.add(job.task);
     }
     if (sending || starting || asking.current || ended.current.size === 0) return;
@@ -120,9 +122,9 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
 
   /** File one task for a coder. It carries lines the user has in view, and nothing else a model wrote or a file says: only where to look. */
   const file = async (line: Line, to: Coder & { ready: true }): Promise<string> => {
-    const { flow, sessionId } = await conversationWith(client, LEAD);
+    const { flowKind, id: sessionId } = await createWorkforceClient(client).ensureWorkerSession({ worker: LEAD });
     const run = async (action: string, input: Record<string, unknown>) => {
-      const done = await (await client.flow(flow).send(action, input, { sessionId })).result({ pollMs: 200 });
+      const done = await (await client.flow(flowKind).send(action, input, { sessionId })).result({ pollMs: 200 });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");
       return done.output as { ok?: boolean; taskId?: string; error?: string };
     };

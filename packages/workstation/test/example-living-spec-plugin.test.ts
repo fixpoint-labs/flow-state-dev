@@ -132,6 +132,11 @@ describe("why a line has its color", () => {
     const said = (status: string) => flat(reason(spec, lineIn(spec, "a"), verdict, NOTHING_SEEN, { t1: { status } }));
     expect(said("running")).toBe("A coder is changing the project.");
     expect(said("done")).toBe("The coder finished, but nothing in your folder proves it yet.");
+    // Its pull request is open: nobody is changing anything, and the user's folder doesn't have it.
+    const inPullRequest = { t1: { status: "waiting", holds: [{ ask: { kind: "external", prompt: "Waiting for pull request #7 to merge or close." } }] } };
+    expect(flat(reason(spec, lineIn(spec, "a"), verdict, NOTHING_SEEN, inPullRequest))).toBe("The coder’s change is in a pull request, waiting to be merged.");
+    expect(said("waiting")).toContain("change is waiting for you in");
+    expect(offers(spec, judge(spec, NOTHING_SEEN), inPullRequest).map((offer) => offer.line.id)).toEqual(["b", "c"]);
     // While the task runs there is nothing more to offer for the line; once it ends, a check.
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "running" } }).map((offer) => offer.line.id)).toEqual(["b", "c"]);
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "done" } })[0]).toMatchObject({ part: "check" });

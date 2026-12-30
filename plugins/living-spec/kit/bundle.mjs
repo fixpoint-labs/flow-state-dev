@@ -207,9 +207,10 @@ function tally(verdicts) {
 }
 function jobOf(line2, tasks) {
   if (line2.job === null || !same(line2.job.words, line2.text)) return null;
-  const status = tasks[line2.job.task]?.status;
+  const { status, holds: holds2 } = tasks[line2.job.task] ?? {};
   if (status === void 0 || status === "cancelled") return null;
-  return { part: line2.job.part, task: line2.job.task, status: status === "done" || status === "failed" || status === "waiting" ? status : "going" };
+  const merging = status === "waiting" && holds2?.some(({ ask }) => ask.kind === "external" && /pull request/i.test(ask.prompt ?? ""));
+  return { part: line2.job.part, task: line2.job.task, status: merging ? "merging" : status === "done" || status === "failed" || status === "waiting" ? status : "going" };
 }
 
 // ../../plugins/living-spec/kit/store.ts
@@ -622,6 +623,7 @@ function reason(spec, line2, verdict, seen, tasks) {
   const blamed = verdict.blame === null ? void 0 : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "A coder is changing the project." : "Spec Checker checks it when the coder is done."];
   if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "The coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Spec Checker checks it when the coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
+  if (job?.status === "merging" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "The coder\u2019s change is in a pull request, waiting to be merged." : "Spec Checker checks it when the coder\u2019s pull request is merged."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}\u2026` : check.quote;
   const undone = job?.status === "done" ? " The coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " The coder\u2019s task failed." : "";
   switch (verdict.why) {

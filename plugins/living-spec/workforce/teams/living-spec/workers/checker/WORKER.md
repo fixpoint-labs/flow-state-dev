@@ -3,6 +3,7 @@ name: Spec Checker
 description: Checks the lines of your living spec against the project, and records what proves each one.
 icon: visor
 color: mint
+userSession: as-needed
 tools: [readLivingSpec, startLivingSpec, proveSpecLine, disproveSpecLine, leaveSpecLineOpen, listSpecFiles, searchSpecFiles, readSpecFile]
 ---
 

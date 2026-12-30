@@ -1,6 +1,6 @@
 /** The spec as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, useLive, useRun } from "./shared/page";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Edit, judge, lost, NO_SPEC, NOTHING_SEEN, Refused, type Seen, type Spec, type Tasks, type Verdict } from "./rules";
 
 /** The last change that can be taken back. */

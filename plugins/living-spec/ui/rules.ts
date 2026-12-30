@@ -358,13 +358,14 @@ export function tally(verdicts: ReadonlyMap<string, Verdict>): Tally {
 }
 
 /** How a task stands, as Workstation tells it. */
-export type Tasks = Readonly<Record<string, { readonly status: string; readonly error?: string | null; /** The conversation it was started in. */ readonly ownerSessionId?: string } | undefined>>;
+export type Tasks = Readonly<Record<string, { readonly status: string; readonly error?: string | null; /** The conversation it was started in. */ readonly ownerSessionId?: string; /** What it waits for. */ readonly holds?: readonly { readonly ask: { readonly kind: string; readonly prompt?: string } }[] } | undefined>>;
 /** The task that is on a line now, or the one that ended without a proof. A task for other words doesn't count. */
-export function jobOf(line: Line, tasks: Tasks): { readonly part: Job["part"]; readonly status: "going" | "waiting" | "done" | "failed"; readonly task: string } | null {
+export function jobOf(line: Line, tasks: Tasks): { readonly part: Job["part"]; readonly status: "going" | "waiting" | "merging" | "done" | "failed"; readonly task: string } | null {
   if (line.job === null || !same(line.job.words, line.text)) return null;
-  const status = tasks[line.job.task]?.status;
+  const { status, holds } = tasks[line.job.task] ?? {};
   if (status === undefined || status === "cancelled") return null;
-  return { part: line.job.part, task: line.job.task, status: status === "done" || status === "failed" || status === "waiting" ? status : "going" };
+  const merging = status === "waiting" && holds?.some(({ ask }) => ask.kind === "external" && /pull request/i.test(ask.prompt ?? ""));
+  return { part: line.job.part, task: line.job.task, status: merging ? "merging" : status === "done" || status === "failed" || status === "waiting" ? status : "going" };
 }
 
 /** One piece of work a line needs. */
@@ -382,7 +383,7 @@ export interface Offer {
 export function offers(spec: Spec, verdicts: ReadonlyMap<string, Verdict>, tasks: Tasks): Offer[] {
   return spec.lines.flatMap((line) => {
     const verdict = verdicts.get(line.id);
-    if (verdict === undefined || stands(verdict) || verdict.why === "rests" || verdict.why === "unreadable" || verdict.why === "unsure" || ["going", "waiting"].includes(jobOf(line, tasks)?.status ?? "")) return [];
+    if (verdict === undefined || stands(verdict) || verdict.why === "rests" || verdict.why === "unreadable" || verdict.why === "unsure" || ["going", "waiting", "merging"].includes(jobOf(line, tasks)?.status ?? "")) return [];
     const no = verdict.why === "contradicted" || verdict.why === "denied";
     // After a finished task a look comes first, unless somebody has looked since and it still isn't true.
     const finished = jobOf(line, tasks)?.status === "done" && !(no && verdict.check!.at > line.job!.at);

@@ -1,10 +1,9 @@
 /** The spec as a list: every line with its status, the reason for it and who checked it last, edited in place. */
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Announce, Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { Details } from "./details";
 import { apply, freshId, headingText, isHeading, jobOf, judge, type Line, linesIn, LONGEST, lost, numbers, Refused, type State } from "./rules";
-import type { Links } from "./shared/page";
-import { Announce, Button } from "./shared/parts";
 import { ago, type Said, LABEL, lines as countLines, linesNamed, reason } from "./words";
 
 const SHAPE: Record<State, ReactNode> = {
@@ -26,7 +25,7 @@ export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => 
 export const removeLine = (held: Held, line: Line) =>
   void held.edit([{ do: "remove", id: line.id }], { said: isHeading(line.text) ? "Heading removed." : `Line ${numbers(held.spec).get(line.id)} removed.`, edits: [{ do: "restore", id: line.id }] });
 
-export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, startOf, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void; /** Send a coder for one line, where that makes sense now. */ startOf?: (line: Line) => (() => void) | undefined } & Links) {
+export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, startOf, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void; /** Send a coder for one line, where that makes sense now. */ startOf?: (line: Line) => (() => void) | undefined } & /* The sample has none. */ Partial<Pick<WorkstationLinks, "openTeammate" | "openTask">>) {
   const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();

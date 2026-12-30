@@ -30,6 +30,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
   const blamed = verdict.blame === null ? undefined : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "A coder is changing the project." : "Spec Checker checks it when the coder is done."];
   if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "The coder’s change is waiting for you in Chief of Staff’s conversation." : "Spec Checker checks it when the coder’s task is done. That is waiting for you in Chief of Staff’s conversation."];
+  if (job?.status === "merging" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "The coder’s change is in a pull request, waiting to be merged." : "Spec Checker checks it when the coder’s pull request is merged."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}…` : check.quote;
   const undone = job?.status === "done" ? " The coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " The coder’s task failed." : "";
   switch (verdict.why) {

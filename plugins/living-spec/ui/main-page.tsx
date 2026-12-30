@@ -1,12 +1,12 @@
 /** The Living Spec in the main content area (`workstation.pages`): the list, and beside it the open line and the work to do. `item` is the open line's id. */
 import { useEffect, useRef, useState } from "react";
-import type { Links } from "./shared/page";
+import { Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { SpecScreen } from "./spec";
 
 /** From here on the list keeps readable lines with a column beside it. */
 const WIDE = 900;
 
-export default function MainPage({ item, openPage, openTeammate, openTask }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
+export default function MainPage({ item, openPage, openTeammate, openTask }: WorkstationLinks & { item?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(true);
   useEffect(() => {
@@ -17,8 +17,8 @@ export default function MainPage({ item, openPage, openTeammate, openTask }: Lin
     return () => watch.disconnect();
   }, []);
   return (
-    <div className="ls-root ls-main" data-wide={wide || undefined} ref={root}>
+    <Screen accent="mint" className="ls-root ls-main" data-wide={wide || undefined} ref={root}>
       <SpecScreen aside={wide} opened={{ line: item, open: (line) => openPage("living-spec", line) }} openTeammate={openTeammate} openTask={openTask} />
-    </div>
+    </Screen>
   );
 }

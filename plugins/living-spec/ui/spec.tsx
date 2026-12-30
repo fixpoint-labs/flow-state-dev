@@ -1,7 +1,6 @@
 /** The Living Spec, how to begin and a sample, then the spec and the work it needs. */
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { Links } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
+import { Button, Loading, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useKept, useSampleSpec, useStoredSpec } from "./api";
 import { Details } from "./details";
 import { Document, Editor, removeLine } from "./document";
@@ -16,6 +15,7 @@ export interface Opened {
   readonly line: string | undefined;
   readonly open: (line?: string) => void;
 }
+type Links = Pick<WorkstationLinks, "openTeammate" | "openTask">;
 /** `aside`: there is room for a column beside the list. */
 type Room = { readonly aside?: boolean };
 
@@ -34,7 +34,7 @@ const NOBODY: ReadonlySet<string> = new Set();
 const needsWork = (state: State) => state !== "proven" && state !== "yours";
 
 /** Before there is a spec: how to begin one, and a sample of what it becomes. */
-function Start({ held, work, openTeammate }: { held: Held; work: Work } & Links) {
+function Start({ held, work, openTeammate }: { held: Held; work: Work } & Pick<Links, "openTeammate">) {
   const sample = useSampleSpec(SAMPLE);
   const [hidden, setHidden] = useKept("living-spec.sample", "shown");
   const shown = hidden === "shown";
@@ -136,9 +136,9 @@ function Write({ held, work, children }: { held: Held; work: Work; children: Rea
       {!writing ? null : (
         <>
           <label htmlFor="ls-title">Name</label>
-          <input id="ls-title" className="ls-field" autoFocus placeholder="Exporting orders" value={title} maxLength={LONGEST.title} onChange={(event) => setTitle(event.target.value)} />
+          <input id="ls-title" className="wsp-field" autoFocus placeholder="Exporting orders" value={title} maxLength={LONGEST.title} onChange={(event) => setTitle(event.target.value)} />
           <label htmlFor="ls-text">Requirements, one on each line</label>
-          <textarea id="ls-text" className="ls-field" rows={5} placeholder={"An export holds at most 10,000 rows.\nIt opens in Excel without a warning."} value={text} onChange={(event) => setText(event.target.value)} />
+          <textarea id="ls-text" className="wsp-field" rows={5} placeholder={"An export holds at most 10,000 rows.\nIt opens in Excel without a warning."} value={text} onChange={(event) => setText(event.target.value)} />
           <div className="ls-acts">
             <Button type="submit" look="primary" disabled={found.length === 0 || found.length > MOST.lines || starting}>
               {starting ? "Saving" : found.length === 0 ? "Create the spec" : `Create with ${lines(found.length)}`}
@@ -420,7 +420,7 @@ function taskWords(offer: Offer, number: ReadonlyMap<string, number>, shown: rea
   return offer.was ? `Check that ${line} still holds.` : `Look for proof of ${line}: “${offer.line.text}”`;
 }
 
-function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Links) {
+function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Pick<Links, "openTeammate">) {
   if (answer === undefined) return null;
   return (
     <div className="ls-said" role={answer.failed === undefined ? "status" : "alert"} data-failed={answer.failed !== undefined || undefined}>
@@ -432,11 +432,9 @@ function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Li
         )}
       </p>
       <span className="ls-acts">
-        {openTeammate === undefined ? null : (
-          <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
-            Open conversation
-          </Button>
-        )}
+        <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
+          Open conversation
+        </Button>
         <Button
           look="quiet"
           onClick={() => {

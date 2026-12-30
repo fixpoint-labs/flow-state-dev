@@ -44,7 +44,7 @@ const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
       </>
     );
   };
-  const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
+  const show = (fetcher = app.fetcher, links: Record<string, unknown> = { openTeammate: () => {}, openTask: () => {} }) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
         <Main links={links} />
@@ -306,22 +306,15 @@ describe("living-spec screens", () => {
     expect(asked()).toHaveLength(1);
   }, 40_000);
 
-  it("shows Spec Checker's answer, with a link to the conversation only where Workstation gives one", async () => {
-    const { app, show } = await open({ model: scriptedModel([say("One proven."), say("One proven.")]).resolver });
+  it("shows Spec Checker's answer, with a link to the conversation", async () => {
+    const { app, show } = await open({ model: scriptedModel([say("One proven.")]).resolver });
     await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
     const opened: string[] = [];
-    const first = show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
+    show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
     fireEvent.click(await screen.findByRole("button", { name: "Have Spec Checker check it" }, later));
     expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
     expect(opened).toEqual(["living-spec.checker"]);
-    first.unmount();
-    show();
-    const again = await screen.findByRole("button", { name: "Have Spec Checker check it" }, later);
-    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false), later);
-    fireEvent.click(again);
-    expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
   }, 30_000);
 
   it("keeps the open line in the address on its page, and shows it beside the list", async () => {

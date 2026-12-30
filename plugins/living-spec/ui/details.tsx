@@ -1,13 +1,12 @@
 /** One line opened: its proof, what it leans on, and what you can do about it. */
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { isHeading, jobOf, type Line, LONGEST, numbers, stampOf, type Verdict } from "./rules";
-import type { Links } from "./shared/page";
-import { Button } from "./shared/parts";
 import { ago } from "./words";
 import { LEAD } from "./work";
 
-export function Details({ held, line, verdict, sample, onRemove, onCheck, onStart, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void; /** Have a coder change the project for it. */ onStart?: () => void } & Links) {
+export function Details({ held, line, verdict, sample, onRemove, onCheck, onStart, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void; /** Have a coder change the project for it. */ onStart?: () => void } & /* The sample has none. */ Partial<Pick<WorkstationLinks, "openTeammate" | "openTask">>) {
   const { spec, seen, edit } = held;
   const { check } = verdict;
   const [vouching, setVouching] = useState(false);
@@ -54,24 +53,22 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
       )}
       {job === null ? null : (
         <Fact name="Its task">
-          {{ going: "A coder is on it.", waiting: "The coder needs you to look over its change.", done: "The coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
+          {{ going: "A coder is on it.", waiting: "The coder needs you to look over its change.", merging: "Its change is in a pull request. Once that is merged, pull it into your folder.", done: "The coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
           {openTask !== undefined && owner !== undefined ? (
             <Button look="quiet" onClick={() => openTask({ sessionId: owner, taskId: job.task })}>
               Open the task
             </Button>
-          ) : sample ? null : openTeammate !== undefined ? (
+          ) : openTeammate === undefined ? null : (
             <Button look="quiet" onClick={() => openTeammate(LEAD)}>
               Open Chief of Staff’s conversation
             </Button>
-          ) : (
-            "You find it in Chief of Staff’s conversation."
           )}
         </Fact>
       )}
       <Fact name="Depends on">
         {choosing ? (
           <fieldset className="ls-leans">
-            <legend className="ls-hidden">The lines this one depends on</legend>
+            <legend className="wsp-hidden">The lines this one depends on</legend>
             {others.map((one) => (
               <label key={one.id}>
                 <input type="checkbox" checked={line.leans.includes(one.id)} onChange={(event) => edit([{ do: "lean", id: line.id, on: one.id, is: event.target.checked }])} />
@@ -103,7 +100,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
       ) : (
         <div className="ls-acts">
           {sample ? null : (
-            <button ref={opener} type="button" className="ls-btn" onClick={() => setVouching(true)}>
+            <button ref={opener} type="button" className="wsp-btn" onClick={() => setVouching(true)}>
               Add proof
             </button>
           )}
@@ -160,15 +157,15 @@ function Vouch({ held, line, onDone }: { held: Held; line: Line; onDone: () => v
       {how === "file" ? (
         <>
           <label htmlFor={`${id}-path`}>The file, from the project’s top folder</label>
-          <input id={`${id}-path`} className="ls-field ls-mono" placeholder="src/export/limits.ts" value={path} maxLength={LONGEST.path} spellCheck={false} onChange={(event) => setPath(event.target.value)} />
+          <input id={`${id}-path`} className="wsp-field ls-mono" placeholder="src/export/limits.ts" value={path} maxLength={LONGEST.path} spellCheck={false} onChange={(event) => setPath(event.target.value)} />
           <label htmlFor={`${id}-quote`}>The text in it that shows the line is true</label>
-          <textarea id={`${id}-quote`} className="ls-field ls-mono" rows={2} placeholder="MAX_ROWS = 10_000" value={quote} maxLength={LONGEST.quote} spellCheck={false} onChange={(event) => setQuote(event.target.value)} />
+          <textarea id={`${id}-quote`} className="wsp-field ls-mono" rows={2} placeholder="MAX_ROWS = 10_000" value={quote} maxLength={LONGEST.quote} spellCheck={false} onChange={(event) => setQuote(event.target.value)} />
           <small>Choose text that has to change if the line stops being true. The line shows as broken as soon as it leaves the file.</small>
         </>
       ) : (
         <>
           <label htmlFor={`${id}-note`}>What did you try, and what did you see?</label>
-          <input id={`${id}-note`} className="ls-field" value={note} maxLength={LONGEST.note} onChange={(event) => setNote(event.target.value)} />
+          <input id={`${id}-note`} className="wsp-field" value={note} maxLength={LONGEST.note} onChange={(event) => setNote(event.target.value)} />
           <small>This shows as “Your word”. Nothing watches it, so it stays until the line’s words change.</small>
         </>
       )}
