@@ -23,8 +23,8 @@ const models = z.object({ reader: model, second: model, /** Both read the code, 
 const size = z.object({ files: z.number(), chars: z.number(), requests: z.number() });
 const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
 const answered = shown.extend({ refused });
-/** The reviews this server is running, and the user's instructions for each. One it doesn't know was cut off by a restart. */
-const running = new Map<string, string>();
+/** The reviews this server is running, and for each the user's instructions and the accounts its models go through. One it doesn't know was cut off by a restart. */
+const running = new Map<string, { readonly note: string; readonly accounts: Readonly<Record<string, string>> }>();
 /** The version of each file that went to a model, by review, model and path, until its batch is on record. */
 const given = new Map<string, string>();
 
@@ -154,7 +154,9 @@ const project = handler({
 const batch = z.object({ run: z.string(), /** The models that read it: one, or two to compare. */ readers: z.array(z.string()), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
 type Batch = z.infer<typeof batch>;
 const plan = z.object({ run: z.string(), batches: z.array(batch), refused });
-const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, /** Read every file again. */ everything: z.boolean(), /** What to look at or leave alone this time, in the user's words. */ note: z.string().max(MOST.note).default("") });
+/** The account that serves each model, as the app's own list has it. */
+const accounts = z.record(z.string(), z.string().max(60)).default({});
+const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, accounts, /** Read every file again. */ everything: z.boolean(), /** What to look at or leave alone this time, in the user's words. */ note: z.string().max(MOST.note).default("") });
 
 /** Neighbours together, so a route and its helper are read side by side. */
 function batches(of: Pick<Batch, "run" | "readers">, paths: readonly string[], sources: Due["sources"]): Batch[] {
@@ -176,7 +178,7 @@ const begin = handler({
   inputSchema: reviewInput,
   outputSchema: plan,
   resources,
-  execute: async ({ run, models: named, everything, note: given }, ctx) => {
+  execute: async ({ run, models: named, accounts: through, everything, note: given }, ctx) => {
     const note = given.trim();
     const no = (why: string) => ({ run, batches: [], refused: why });
     for (const id of [named.reader, named.second]) if (!reachable(id)) return no(`No key here reaches ${id}. Choose another model, or add a key in Settings.`);
@@ -193,7 +195,7 @@ const begin = handler({
       const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
-      running.set(run, note);
+      running.set(run, { note, accounts: through });
       const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, note, left: leftOut(areas, choices).map(({ path }) => path).slice(0, 200), after: now?.run ?? null });
       if (why !== undefined) {
         running.delete(run);
@@ -239,11 +241,11 @@ type Reading = z.infer<typeof reading>;
 const find = generator({
   name: "find",
   transient: true,
-  model: (input: Reading, ctx) => only(ctx as never, input.model),
+  model: (input: Reading, ctx) => only(ctx as never, input.model, running.get(input.run)?.accounts[input.model]),
   inputSchema: reading,
   outputSchema: claims,
   resources,
-  prompt: (input: Reading) => withNote(FINDING, running.get(input.run) ?? ""),
+  prompt: (input: Reading) => withNote(FINDING, running.get(input.run)?.note ?? ""),
   user: async (input, ctx) => {
     const root = projectFolder(ctx as never);
     const paths = input.files.map((file) => file.path);
@@ -385,11 +387,11 @@ const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
 const doubt = generator({
   name: "doubt",
   transient: true,
-  model: (input: One, ctx) => only(ctx as never, input.model),
+  model: (input: One, ctx) => only(ctx as never, input.model, running.get(input.run)?.accounts[input.model]),
   inputSchema: one,
   outputSchema: doubted,
   resources,
-  prompt: (input: One) => withNote(DOUBTING, running.get(input.run) ?? ""),
+  prompt: (input: One) => withNote(DOUBTING, running.get(input.run)?.note ?? ""),
   user: async (input, ctx) => {
     const item = itemOf(ctx, input.id);
     return doubting(item, await files(ctx, item));
@@ -452,8 +454,8 @@ const stop = handler({
 
 // --- Testing one finding again --------------------------------------------------------------
 
-const testInput = z.object({ id: z.string().min(1).max(60), /** Send the live request the user has on screen. */ send: z.boolean(), /** That request's address, so a changed one isn't sent unseen. */ url: z.string().max(600) });
-const trial = z.object({ id: z.string(), sent, read: z.boolean(), refused });
+const testInput = z.object({ id: z.string().min(1).max(60), /** Send the live request the user has on screen. */ send: z.boolean(), /** That request's address, so a changed one isn't sent unseen. */ url: z.string().max(600), accounts });
+const trial = z.object({ id: z.string(), sent, read: z.boolean(), accounts: accounts.optional(), refused });
 const tried = z.object({ result: z.enum(["open", "fixed", "unsure"]), says: z.string(), path: z.string(), quote: z.string() });
 
 /** The file's fingerprint when the hole was last shown. */
@@ -463,11 +465,11 @@ const request = handler({
   inputSchema: testInput,
   outputSchema: trial,
   resources,
-  execute: async ({ id, send, url }, ctx) => {
+  execute: async ({ id, send, url, accounts: through }, ctx) => {
     const register = await freshRegister(ctx);
     const item = register.findings.find((one) => one.id === id);
     if (item === undefined) return { id, sent: null, read: false, refused: "That finding isn’t here any more." };
-    if (!send) return { id, sent: null, read: true };
+    if (!send) return { id, sent: null, read: true, accounts: through };
     const kind = liveFor(item);
     if (kind === null || register.app === null || item.probe === null) return { id, sent: null, read: false, refused: "Say where your app answers first." };
     const sent: Sent = await sendLive(kind, register.app, item.probe, url).catch((error) => {
@@ -477,7 +479,7 @@ const request = handler({
     if (sent.request === "") return { id, sent: null, read: false, refused: sent.says };
     // A request that shows the hole says it all. Otherwise the code is read too, to put on record what closes it.
     const { hash } = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ hash: "" }));
-    return { id, sent: { ...sent, chosen: chosen(item) }, read: sent.result !== "yes" && hash !== lastShown(item) };
+    return { id, sent: { ...sent, chosen: chosen(item) }, read: sent.result !== "yes" && hash !== lastShown(item), accounts: through };
   },
 });
 const reread = generator({
@@ -486,7 +488,8 @@ const reread = generator({
   // One that has read this file already, when it can still be reached.
   model: (input: z.infer<typeof trial>, ctx) => {
     const { by } = itemOf(ctx, input.id);
-    return only(ctx as never, reachable(by) ? by : (modelsNow(ctx as never)?.reader ?? by));
+    const id = reachable(by) ? by : (modelsNow(ctx as never)?.reader ?? by);
+    return only(ctx as never, id, input.accounts?.[id]);
   },
   inputSchema: trial,
   outputSchema: tried,

@@ -7,7 +7,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/security-review --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.1.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
@@ -52,7 +52,7 @@ On the screen, for each review. **Model** and **Compare with** list the models e
 
 - With one model, a second one still tries to knock each finding down: the one chosen in Settings for *Hard questions*, or the team's model.
 - With two, the review costs about twice as much. When they quote different lines for one hole, it can be listed twice, as found by one model each.
-- When a backup model from Settings answers in place of the one you chose, it gets the code too, but its answer isn't used. The files stay unread.
+- Your code goes to the models named on the screen and no others, each through the one account Settings lists for it. Backup models from Settings are never used. If a model or its account doesn't answer, those files stay unread.
 
 "Read the code again", after a fix, uses the model that made the finding.
 

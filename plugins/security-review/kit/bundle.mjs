@@ -519,18 +519,18 @@ var lineOf = (text, quote2) => linesOf(text, quote2)[0] ?? null;
 function linesOf(text, quote2) {
   const wanted = quote2.replace(/\s+/g, "");
   if (wanted.length < 4) return [];
-  let bare2 = "";
+  let bare = "";
   const lines = [];
   let line = 1;
   for (const char of text) {
     if (char === "\n") line += 1;
     else if (!/\s/.test(char)) {
-      bare2 += char;
+      bare += char;
       for (let i = 0; i < char.length; i += 1) lines.push(line);
     }
   }
   const out = [];
-  for (let at = bare2.indexOf(wanted); at !== -1; at = bare2.indexOf(wanted, at + 1)) out.push(lines[at]);
+  for (let at = bare.indexOf(wanted); at !== -1; at = bare.indexOf(wanted, at + 1)) out.push(lines[at]);
   return out;
 }
 function onlyQuote(text, quote2, line) {
@@ -549,8 +549,8 @@ var holdsCode = (quote2) => quote2.split("\n").some((line) => !/^\s*(?:$|\/\/|#(
 var IMPORTS = /(?:from\s+|import\s+|require\(\s*|import\(\s*|include\s+|require_relative\s+)["']([^"'\n]+)["']|^\s*from\s+([\w.]+)\s+import/gm;
 var tail = (name) => name.replace(/^(?:\.{1,2}\/|@\/|~\/|#)+/, "").replace(/\.[cm]?[jt]sx?$/, "");
 var names = (path, wanted) => {
-  const bare2 = path.replace(/\.\w+$/, "").replace(/\/(?:index|__init__)$/, "");
-  return bare2 === wanted || bare2.endsWith(`/${wanted}`);
+  const bare = path.replace(/\.\w+$/, "").replace(/\/(?:index|__init__)$/, "");
+  return bare === wanted || bare.endsWith(`/${wanted}`);
 };
 var importsOf = (text) => [...text.matchAll(IMPORTS)].map((match) => match[1] !== void 0 ? tail(match[1]) : match[2].replace(/^\.+/, "").replaceAll(".", "/")).filter((name) => name !== "");
 async function around(root, paths, most, within) {
@@ -656,23 +656,28 @@ async function sendLive(kind, app, probe2, seen) {
 
 // ../../plugins/security-review/kit/models.ts
 import { describeModelRoute } from "@flow-state-dev/core/models";
+
+// ../../plugins/security-review/kit/account.ts
+function pinned(id3, account) {
+  const slash = id3.indexOf("/");
+  const colon = id3.indexOf(":");
+  if (slash < 0 || colon >= 0 && colon < slash) return id3;
+  const [maker, model2] = [id3.slice(0, slash), id3.slice(slash + 1)];
+  const gateway = account === "OpenRouter" ? "openrouter" : account === "Vercel AI Gateway" ? "vercel" : void 0;
+  if (gateway === void 0) return `${maker}:${maker === "anthropic" ? model2.replaceAll(".", "-") : model2}`;
+  return `${gateway}:${maker}/${maker === "anthropic" ? model2.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2") : model2}`;
+}
+
+// ../../plugins/security-review/kit/models.ts
 function modelsNow(ctx) {
   const [reader, second2] = [ctx.resolveModel.resolveId("intent/chat"), ctx.resolveModel.resolveId("intent/reason")];
   return reachable(reader) ? { reader, second: reachable(second2) ? second2 : reader } : null;
 }
 var ACCOUNTS = { routeOrder: ["direct", "openrouter", "vercel"] };
 var reachable = (id3) => /^[\w.-]+[/:]\S+$/.test(id3) && !id3.startsWith("intent/") && describeModelRoute(id3, process.env, ACCOUNTS).available;
-var bare = (id3) => id3.split(/[/:]/).at(-1).replaceAll(".", "-").toLowerCase();
-function only(ctx, id3) {
-  const model2 = ctx.resolveModel(id3);
-  const own = async (answer) => {
-    const result = await answer;
-    const { fellBackFrom = [], actual = id3 } = result.resolvedIdentity ?? {};
-    if (fellBackFrom.length > 0 && !bare(actual).startsWith(bare(id3))) throw new Error(`${id3} didn't answer, and another model did.`);
-    return result;
-  };
-  const step2 = model2.generateStep?.bind(model2);
-  return { modelId: model2.modelId, generate: (options) => own(model2.generate(options)), ...step2 === void 0 ? {} : { generateStep: (options) => own(step2(options)) } };
+function only(ctx, id3, via) {
+  const known = describeModelRoute(id3, process.env, ACCOUNTS);
+  return ctx.resolveModel(pinned(id3, via ?? (known.available ? known.via : "")));
 }
 
 // ../../plugins/security-review/kit/readers.ts
@@ -1037,10 +1042,12 @@ var batch = z2.object({
   files: z2.array(z2.object({ path: z2.string(), hash: z2.string() }))
 });
 var plan = z2.object({ run: z2.string(), batches: z2.array(batch), refused });
+var accounts = z2.record(z2.string(), z2.string().max(60)).default({});
 var reviewInput = z2.object({
   run: z2.string().min(1).max(60),
   /** The models the screen named. The code goes to no others. */
   models,
+  accounts,
   /** Read every file again. */
   everything: z2.boolean(),
   /** What to look at or leave alone this time, in the user's words. */
@@ -1065,7 +1072,7 @@ var begin = handler({
   inputSchema: reviewInput,
   outputSchema: plan,
   resources,
-  execute: async ({ run, models: named, everything, note: given2 }, ctx) => {
+  execute: async ({ run, models: named, accounts: through, everything, note: given2 }, ctx) => {
     const note = given2.trim();
     const no = (why) => ({ run, batches: [], refused: why });
     for (const id3 of [named.reader, named.second]) if (!reachable(id3)) return no(`No key here reaches ${id3}. Choose another model, or add a key in Settings.`);
@@ -1080,7 +1087,7 @@ var begin = handler({
       if (areas.length > 0 && !areas.some((area) => isIn(area, choices))) return no("Every area is left out. Tick at least one.");
       const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
-      running.set(run, note);
+      running.set(run, { note, accounts: through });
       const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, note, left: leftOut(areas, choices).map(({ path }) => path).slice(0, 200), after: now?.run ?? null });
       if (why !== void 0) {
         running.delete(run);
@@ -1120,11 +1127,11 @@ var reading = z2.object({ run: z2.string(), model: z2.string(), files: batch.sha
 var find = generator({
   name: "find",
   transient: true,
-  model: (input, ctx) => only(ctx, input.model),
+  model: (input, ctx) => only(ctx, input.model, running.get(input.run)?.accounts[input.model]),
   inputSchema: reading,
   outputSchema: claims,
   resources,
-  prompt: (input) => withNote(FINDING, running.get(input.run) ?? ""),
+  prompt: (input) => withNote(FINDING, running.get(input.run)?.note ?? ""),
   user: async (input, ctx) => {
     const root = projectFolder(ctx);
     const paths = input.files.map((file) => file.path);
@@ -1256,11 +1263,11 @@ var held2 = async (ctx, said) => {
 var doubt = generator({
   name: "doubt",
   transient: true,
-  model: (input, ctx) => only(ctx, input.model),
+  model: (input, ctx) => only(ctx, input.model, running.get(input.run)?.accounts[input.model]),
   inputSchema: one,
   outputSchema: doubted,
   resources,
-  prompt: (input) => withNote(DOUBTING, running.get(input.run) ?? ""),
+  prompt: (input) => withNote(DOUBTING, running.get(input.run)?.note ?? ""),
   user: async (input, ctx) => {
     const item = itemOf(ctx, input.id);
     return doubting(item, await files(ctx, item));
@@ -1311,9 +1318,10 @@ var testInput = z2.object({
   /** Send the live request the user has on screen. */
   send: z2.boolean(),
   /** That request's address, so a changed one isn't sent unseen. */
-  url: z2.string().max(600)
+  url: z2.string().max(600),
+  accounts
 });
-var trial = z2.object({ id: z2.string(), sent, read: z2.boolean(), refused });
+var trial = z2.object({ id: z2.string(), sent, read: z2.boolean(), accounts: accounts.optional(), refused });
 var tried = z2.object({ result: z2.enum(["open", "fixed", "unsure"]), says: z2.string(), path: z2.string(), quote: z2.string() });
 var lastShown = (item) => item.log.reduce((hash, entry2) => "hash" in entry2 && (entry2.do === "again" || entry2.do === "tested" && entry2.sent?.result === "yes") ? entry2.hash : hash, item.hash);
 var request = handler({
@@ -1321,11 +1329,11 @@ var request = handler({
   inputSchema: testInput,
   outputSchema: trial,
   resources,
-  execute: async ({ id: id3, send, url }, ctx) => {
+  execute: async ({ id: id3, send, url, accounts: through }, ctx) => {
     const register = await freshRegister(ctx);
     const item = register.findings.find((one2) => one2.id === id3);
     if (item === void 0) return { id: id3, sent: null, read: false, refused: "That finding isn\u2019t here any more." };
-    if (!send) return { id: id3, sent: null, read: true };
+    if (!send) return { id: id3, sent: null, read: true, accounts: through };
     const kind = liveFor(item);
     if (kind === null || register.app === null || item.probe === null) return { id: id3, sent: null, read: false, refused: "Say where your app answers first." };
     const sent2 = await sendLive(kind, register.app, item.probe, url).catch((error) => {
@@ -1334,7 +1342,7 @@ var request = handler({
     });
     if (sent2.request === "") return { id: id3, sent: null, read: false, refused: sent2.says };
     const { hash } = await sourceOf(projectFolder(ctx), item.path).catch(() => ({ hash: "" }));
-    return { id: id3, sent: { ...sent2, chosen: chosen(item) }, read: sent2.result !== "yes" && hash !== lastShown(item) };
+    return { id: id3, sent: { ...sent2, chosen: chosen(item) }, read: sent2.result !== "yes" && hash !== lastShown(item), accounts: through };
   }
 });
 var reread = generator({
@@ -1343,7 +1351,8 @@ var reread = generator({
   // One that has read this file already, when it can still be reached.
   model: (input, ctx) => {
     const { by } = itemOf(ctx, input.id);
-    return only(ctx, reachable(by) ? by : modelsNow(ctx)?.reader ?? by);
+    const id3 = reachable(by) ? by : modelsNow(ctx)?.reader ?? by;
+    return only(ctx, id3, input.accounts?.[id3]);
   },
   inputSchema: trial,
   outputSchema: tried,

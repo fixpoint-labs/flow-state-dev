@@ -7,7 +7,7 @@ type Shown = { readonly register: Register; readonly seen: Readonly<Record<strin
 type Answered = Shown & { readonly refused?: string };
 
 export type Team = Pick<Models, "reader" | "second">;
-export type Enabled = { readonly id: string; readonly available: boolean; readonly reason?: string };
+export type Enabled = { readonly id: string; readonly available: boolean; /** The account that serves it. */ readonly via?: string; readonly reason?: string };
 
 /** Everything the screens draw and do. */
 export interface Held extends Shown {
@@ -68,6 +68,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   }, [run]);
   useEffect(readModels, [readModels]);
 
+  const accounts = useMemo(() => Object.fromEntries((context?.models ?? []).flatMap(({ id, via }) => (via === undefined ? [] : [[id, via]]))), [context]);
   const starting = started !== undefined && started !== (value?.register.review?.run ?? "") && started !== answered?.register.review?.run;
   // The newer of the last read and the last answer: a read that started before a change can land after it.
   const base = answered !== undefined && (value === undefined || answered.register.version > value.register.version) ? answered : value;
@@ -130,7 +131,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
       setStarted(id);
       setProblem(undefined);
       setTimeout(refresh, 400);
-      run<{ refused?: string }>("review", { run: id, models, everything, note })
+      run<{ refused?: string }>("review", { run: id, models, accounts, everything, note })
         .then(({ refused }) => refused !== undefined && setProblem(refused))
         .catch((error: unknown) => setProblem(`The review stopped. ${errorText(error)}`))
         .finally(() => {
@@ -139,7 +140,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
           readProject();
         });
     },
-    [run, refresh, readProject, starting],
+    [run, refresh, readProject, starting, accounts],
   );
   const act = useCallback((action: string, input: Record<string, unknown>) => run<Answered>(action, input).then(take, (error: unknown) => (setProblem(errorText(error)), refresh())), [run, refresh, take]);
   const stop = useCallback(() => {
@@ -150,9 +151,9 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
     (id: string, url: string | null) => {
       setProblem(undefined);
       setTesting(id);
-      void act("test", { id, send: url !== null, url: url ?? "" }).finally(() => setTesting(undefined));
+      void act("test", { id, send: url !== null, url: url ?? "", accounts }).finally(() => setTesting(undefined));
     },
-    [act],
+    [act, accounts],
   );
   const standing = useMemo(() => standings(shown), [shown]);
   const dismiss = useCallback(() => setProblem(undefined), []);

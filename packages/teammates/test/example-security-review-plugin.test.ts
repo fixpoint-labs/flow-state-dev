@@ -6,9 +6,11 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
+import { createModelResolver } from "@flow-state-dev/core/models";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { areasOf } from "../../../plugins/security-review/kit/areas";
+import { pinned } from "../../../plugins/security-review/kit/account";
 import { hideKeys } from "../../../plugins/security-review/kit/keys";
 import { type Answer, appAddress, apply, type AreaNow, chosen, type Finding, type Found, foundBy, foundIn, groupOf, judgeAnswer, leftOut, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
@@ -50,7 +52,7 @@ const GUARDED = 'app.get("/api/invoices", async (req, res) => {\n  if (!req.user
 const SAFE = 'app.get("/find", (req, res) => res.json(sql`select ${req.query.q}`));\n';
 const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", line: 2, steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
 
-type Script = { find: (user: string, model: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string, model: string) => unknown; test?: (user: string) => unknown; /** A backup that answers in place of the one asked. */ answeredBy?: string };
+type Script = { find: (user: string, model: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string, model: string) => unknown; test?: (user: string) => unknown; };
 /** A model that plays the three readers. Everything it was told is in `told`, and the names it was asked for in `asked`. */
 function readers(script: Script): { resolver: ModelResolver; told: string[]; asked: string[] } {
   const told: string[] = [];
@@ -64,21 +66,23 @@ function readers(script: Script): { resolver: ModelResolver; told: string[]; ask
         : text.includes("Try to knock this one down")
           ? (script.doubt?.(text, modelId) ?? { says: "holds", why: "Nothing stops it.", path: "", quote: "" })
           : (script.test?.(text) ?? { result: "unsure", says: "Can't tell.", path: "", quote: "" });
-      return { text: JSON.stringify(answer), finishReason: "stop", ...(script.answeredBy === undefined ? {} : { resolvedIdentity: { actual: script.answeredBy, fellBackFrom: [{ model: modelId, reason: "no reply" }] } }) } as GeneratorModelResult;
+      return { text: JSON.stringify(answer), finishReason: "stop" } as GeneratorModelResult;
     };
     return { modelId, generate: step, generateStep: step };
   };
-  return { resolver: Object.assign((id: string) => (asked.push(id), modelOf(id)), { resolveId }), told, asked };
+  // Asked as `openai:gpt-6-sol` or `openrouter:openai/gpt-6-sol`. The script knows it by its plain name.
+  const plain = (id: string) => (/^[\w.-]+:[^/]+$/.test(id) ? id.replace(":", "/") : id.slice(id.indexOf(":") + 1));
+  return { resolver: Object.assign((id: string) => (asked.push(id), modelOf(plain(id))), { resolveId }), told, asked };
 }
 
-async function open(script: Script) {
+async function open(script: Script, model?: ModelResolver) {
   process.env.OPENAI_API_KEY = "test";
   process.env.ANTHROPIC_API_KEY = "test";
   // One of these reaches every maker's models.
   delete process.env.OPENROUTER_API_KEY;
   delete process.env.AI_GATEWAY_API_KEY;
   const { resolver, told, asked } = readers(script);
-  let app = await openPlugin(SLUG, { model: resolver });
+  let app = await openPlugin(SLUG, { model: model ?? resolver });
   let n = 0;
   const run = async <T>(action: string, input: Record<string, unknown>, user = "alice"): Promise<T> => {
     const sent = await app.client(user).flow(SLUG).send(action, input, { sessionId: `t-${user}-${(n += 1)}` });
@@ -347,7 +351,7 @@ describe("security-review plugin", () => {
     write("src/invoices.ts", OPEN);
     const models = { reader: "deepseek/deepseek-v4.1-flash", second: "moonshotai/kimi-k3.1-pro", compare: false };
     expect((await it.review(true, models)).refused).toBeUndefined();
-    expect([...new Set(it.asked)].sort()).toEqual([models.reader, models.second]);
+    expect([...new Set(it.asked)].sort()).toEqual([`openrouter:${models.reader}`, `openrouter:${models.second}`]);
     delete process.env.OPENROUTER_API_KEY;
     expect((await it.review(true, models)).refused).toContain("No key here reaches deepseek/deepseek-v4.1-flash");
   });
@@ -361,8 +365,16 @@ describe("security-review plugin", () => {
     expect(it.told).toEqual([]);
     expect(await it.run("readers", {})).toEqual({ models: { reader: TEAM.reader, second: TEAM.second } });
     await it.review();
-    expect([...new Set(it.asked)].sort()).toEqual([TEAM.second, TEAM.reader]);
+    expect([...new Set(it.asked)].sort()).toEqual(["anthropic:claude-sonnet-5-6", "openai:gpt-6-sol"]);
     expect((await it.show()).register.findings[0]).toMatchObject({ by: TEAM.reader, second: { by: TEAM.second } });
+    // Through the account the app's own list names, in a review and in a test of one finding.
+    const accounts = { [TEAM.reader]: "OpenRouter", [TEAM.second]: "Vercel AI Gateway" };
+    it.asked.length = 0;
+    await it.run("review", { run: "r-accounts", models: BOTH, accounts, everything: true });
+    expect([...new Set(it.asked)].sort()).toEqual(["openrouter:openai/gpt-6-sol", "vercel:anthropic/claude-sonnet-5.6"]);
+    it.asked.length = 0;
+    await it.run("test", { id: "sr-1", send: false, url: "", accounts });
+    expect(it.asked).toEqual(["openrouter:openai/gpt-6-sol"]);
     expect((await it.test("sr-1", `${web.origin}/api/invoices`)).refused).toContain("Say where your app answers");
     expect((await it.run<Answered>("edit", { do: "app", app: "http://example.com" })).refused).toContain("Only an app on this computer");
     await it.run("edit", { do: "app", app: web.origin });
@@ -669,18 +681,34 @@ describe("security-review plugin", () => {
     expect((await it.project()).unread).toEqual(["src/invoices.ts"]);
   });
 
-  it("uses no answer that a backup model gave in place of the one on screen", async () => {
-    const it = await open({ find: () => [claim({})], answeredBy: "google/gemini-4-neon" });
+  it("sends the code to the chosen models alone, though Settings has a backup", async () => {
+    const sent: string[] = [];
+    /** What OpenAI's model answers now. Undefined: it is out of credit, as Anthropic's always is. */
+    let says: unknown;
+    const maker = (name: string, answer: () => unknown) => (modelId: string) => {
+      const call = async () => {
+        sent.push(name);
+        const said = answer();
+        if (said === undefined) throw Object.assign(new Error(`${name} is out of credit.`), { statusCode: 401 });
+        return { content: [{ type: "text", text: JSON.stringify(said) }], finishReason: { unified: "stop", raw: "stop" }, usage: { inputTokens: {}, outputTokens: {} }, warnings: [] };
+      };
+      return { specificationVersion: "v3", provider: name, modelId, supportedUrls: {}, doGenerate: call, doStream: call };
+    };
+    const providers = { openai: maker("openai", () => says), anthropic: maker("anthropic", () => undefined), google: maker("google", () => ({ findings: [] })) };
+    const it = await open({ find: () => [] }, createModelResolver({ defaultModel: TEAM.reader, providers, routeOrder: ["direct"], backupModels: ["google/gemini-4-neon"], intents: { chat: [TEAM.reader], reason: [TEAM.second] } } as never));
     write("src/invoices.ts", OPEN);
-    await it.review();
-    expect((await it.show()).register).toMatchObject({ findings: [], review: { failed: [{ path: "src/invoices.ts" }] } });
-  });
-
-  it("takes the same model from another account for the one on screen", async () => {
-    const it = await open({ find: () => [claim({})], answeredBy: "gpt-6-sol-2026-11-02" });
-    write("src/invoices.ts", OPEN);
+    says = { findings: [claim({})] };
     await it.review();
     expect((await it.show()).register.findings).toHaveLength(1);
+    expect.soft(new Set(sent), "the second reading").toEqual(new Set(["openai", "anthropic"]));
+    sent.length = 0;
+    says = undefined;
+    await it.test("sr-1");
+    expect.soft(new Set(sent), "reading again after a fix").toEqual(new Set(["openai"]));
+    sent.length = 0;
+    await it.review(true);
+    expect.soft(new Set(sent), "reading").toEqual(new Set(["openai"]));
+    expect((await it.show()).register.review).toMatchObject({ failed: [{ path: "src/invoices.ts" }] });
   });
 
   it("keeps each review on record, through a restart, until everything is deleted", async () => {
@@ -772,6 +800,13 @@ describe("security-review rules", () => {
     expect(text).toContain("3 files were last read with special instructions");
     expect(text).toContain("“Look at \\<b\\>uploads");
     expect(text).not.toContain("SR-1:");
+  });
+
+  it("names the account that serves a model, as that account spells it", () => {
+    expect(pinned("anthropic/claude-sonnet-5-6", "anthropic key")).toBe("anthropic:claude-sonnet-5-6");
+    expect(pinned("anthropic/claude-sonnet-5-6", "Vercel AI Gateway")).toBe("vercel:anthropic/claude-sonnet-5.6");
+    expect(pinned("openai/gpt-oss:free", "OpenRouter")).toBe("openrouter:openai/gpt-oss:free");
+    expect(pinned("vercel:openai/gpt-6-sol", "openai key")).toBe("vercel:openai/gpt-6-sol");
   });
 
   it("takes only this computer's own addresses", () => {
