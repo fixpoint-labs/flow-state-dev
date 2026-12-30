@@ -11,7 +11,7 @@
  * the file this goal writes before each round, and stamp the file it commits,
  * so a revise round commits too. The surfaces are the lab's own components,
  * drawn over the live lab by `../screen.mts` in happy-dom, plus the registry
- * review card as Shift Manager mounts it.
+ * review card as a page mounts it.
  *
  * The fixture patches apply on every run: a plain run re-runs this file under them, and each
  * control's patches carry them too. One check, its tags `--list` names.

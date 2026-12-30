@@ -1,5 +1,5 @@
 /*
- * Shift Manager — day, evening and night, over the tokens FSD's components already read.
+ * The app register: day, evening and night, over the tokens FSD's components already read.
  *
  * The values are the final design hand-back's (design pass 2, 2026-10-01:
  * `specs/epics/FIX-1649/assets/design/v2/`): day is its `:root`, night is its
@@ -16,9 +16,9 @@
  * plus the navigator's and panels' `--fsd-*` properties, pointed at the same
  * tokens so the chrome matches the cards, plus the design's two shell
  * surfaces, `--sidebar` and `--inspector` (the right rail and Inbox's detail),
- * each darker than the page. Those two are Shift Manager's names, not FSD's:
- * Shift Manager declares them with fallbacks to the registry's tokens, so
- * without this file they read as the registry's neutral defaults.
+ * each darker than the page. Those two are this file's names, not FSD's:
+ * an app that uses them declares them with fallbacks to the registry's tokens,
+ * so without this file they read as the registry's neutral defaults.
  *
  * Two rules the values keep: `attention` (the highlighter) means only that a
  * person must act, and no other token carries it; corners are square.

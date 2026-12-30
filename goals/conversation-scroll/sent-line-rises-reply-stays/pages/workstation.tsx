@@ -90,7 +90,7 @@ function Page() {
         worker={worker}
         sessionId={open}
         nameOf={(id) => id}
-        lookOf={() => ({ icon: "•", color: "gray" }) as never}
+        lookOf={() => ({ face: "pip", color: "gray" }) as never}
         isCoding={() => false}
         harnessOf={() => undefined}
         onFire={async () => undefined}

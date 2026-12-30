@@ -36,7 +36,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, itemsOf, workstationFolder, type Item, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, itemsOf, openTeammate, workstationFolder, type Item, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const USER = "u_goal";
 /** The teammate whose reply is clicked, the one that gives one of the same words, and Plugin Manager, whose tool lists the slots. */
@@ -68,7 +68,6 @@ const labels = (all: Drawn[]) => all.map((reply) => reply.buttons.join(" | "));
 /** Every reply has a plugin button, or none is owed one: the state a read waits for. */
 const allHaveTwo = (n: number) => (all: Drawn[]) => all.length === n && all.every((reply) => reply.buttons.length === 2);
 
-const openWorker = (page: Page, name: string) => page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`).click({ timeout: 60_000 });
 const send = async (page: Page, text: string) => {
   await page.locator("textarea").first().fill(text);
   await page.keyboard.press("Enter");
@@ -134,11 +133,11 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
   .leg("a", "a button under each finished reply, acting on that one and saying what is true of it", async ({ first, visit, client, sessionOf, gate, until, check, equal, evidence, over }) => {
     const { page, errors } = await visit(first.host.origin);
 
-    await openWorker(page, OTHER.name);
+    await openTeammate(page, OTHER.name);
     await send(page, "Where are we on the launch? (2)");
     await until(() => drawn(page), allHaveTwo(1), { ms: 30_000 });
 
-    await openWorker(page, CLICKED.name);
+    await openTeammate(page, CLICKED.name);
     await send(page, "Where are we on the launch? (1) [pause]");
     const half = await until(() => drawn(page), (all) => all.length === 1 && all[0]!.text.includes("holds"), { ms: 30_000 });
     // Long enough for a button that doesn't wait to join: the other teammate's reply already has its own.
@@ -173,7 +172,7 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
 
     await send(page, "Where are we on the launch? (4)");
     const after = await until(() => drawn(page), allHaveTwo(4), { ms: 30_000 });
-    await openWorker(page, OTHER.name);
+    await openTeammate(page, OTHER.name);
     const others = await until(() => drawn(page), allHaveTwo(1), { ms: 30_000 });
     if (others[0]?.text !== after[1]?.text) throw new Error(`setup: ${OTHER.name}'s reply hasn't the clicked one's words: ${JSON.stringify([others, after])}`);
     const labelled = equal("label", labels(after), [START, OPEN, START, START], "the buttons once the second reply has a note and a later reply came");
@@ -185,7 +184,7 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
     const made = await (await sent).result();
     if (made.status !== "completed") throw new Error(`setup: the plugin kept no note for the first reply: ${JSON.stringify(made)}`);
     await page.reload();
-    await openWorker(page, CLICKED.name);
+    await openTeammate(page, CLICKED.name);
     const record = await until(() => drawn(page), allHaveTwo(4), { ms: 30_000 });
     if (equal("from-record", labels(record), [OPEN, OPEN, START, START], "the buttons once the plugin holds a note for the first reply")) evidence(`from-record: ${labels(record).join(" · ")}`);
 
@@ -196,7 +195,7 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
     await first.host.stop("SIGKILL");
     first.host = await serve("reply-notes,broken");
     const { page } = await visit(first.host.origin);
-    await openWorker(page, CLICKED.name);
+    await openTeammate(page, CLICKED.name);
     const all = await until(() => drawn(page), allHaveTwo(4), { ms: 30_000 });
     const kept = equal("kept", labels(all), [OPEN, OPEN, START, START], "the buttons after the restart");
     const opened = await notesFrom(page, 1, "Open note");
@@ -206,14 +205,14 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
     await first.host.stop("SIGKILL");
     first.host = await serve("");
     const { page } = await visit(first.host.origin);
-    await openWorker(page, CLICKED.name);
+    await openTeammate(page, CLICKED.name);
     await replies(page).nth(3).waitFor({ timeout: 30_000 });
     // As long as a plugin's button takes to join, and more.
     await page.waitForTimeout(2_000);
     const all = await drawn(page);
     if (equal("none", labels(all), [ONLY_COPY, ONLY_COPY, ONLY_COPY, ONLY_COPY], "the buttons with no plugin installed")) evidence("none: Copy only under all four");
 
-    await openWorker(page, MANAGER.name);
+    await openTeammate(page, MANAGER.name);
     await send(page, "Where can a plugin plug in? [slots]");
     const session = await sessionOf(MANAGER.id);
     const items = await until(() => itemsOf(client, session), (list) => list.some((item) => item.type === "tool_output" && item.blockName === "listPluginSlots" && (item as { status?: string }).status !== "in_progress"), { ms: 30_000, every: 500 });

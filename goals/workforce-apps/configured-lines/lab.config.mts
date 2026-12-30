@@ -1,7 +1,7 @@
 /**
- * The Lab both legs serve: the Workstation lab's own host (`packages/workstation/host.mts`)
- * on its own workers, with only the model scripted. Workstation serves it with `fsdev dev --config`, Shift
- * Manager with its command's `--config`, each on its own store.
+ * The Lab the run serves: the Workstation lab's own host (`packages/workstation/host.mts`)
+ * on its own workers, with only the model scripted. Workstation serves it with
+ * `fsdev dev --config`, on its own store.
  *
  * Chief of Staff's turn is picked by the line it is handed:
  *

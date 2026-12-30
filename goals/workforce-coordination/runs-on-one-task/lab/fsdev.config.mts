@@ -1,6 +1,6 @@
 /**
  * The closure's Lab: the concept's cast as `WORKER.md` files only, on the built-in flows, on the
- * real engine and a SQLite store, served over HTTP by Shift Manager's own command. Alice and
+ * real engine and a SQLite store, served over HTTP by `fsdev dev`. Alice and
  * Bob sign in with their own verified bearers (`files-and-splits-down-the-chain`'s
  * `people.mts`); a request with neither is refused.
  *

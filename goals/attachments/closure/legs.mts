@@ -90,7 +90,7 @@ export function refuseStubs(): void {
   }
   const harness = process.env.DEVFORCE_LAB_HARNESS;
   if (harness !== undefined && harness !== "" && harness !== "claude-code") {
-    console.error(`refused: DEVFORCE_LAB_HARNESS=${harness}; Shift Manager's coder must run a real harness`);
+    console.error(`refused: DEVFORCE_LAB_HARNESS=${harness}; the coder must run a real harness`);
     process.exit(2);
   }
 }
