@@ -16,8 +16,8 @@ What you can do:
 
 ## Try it in two minutes
 
-1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.6.0.fsd-plugin`, approve it and restart.
+1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
+2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.7.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
@@ -31,11 +31,11 @@ It runs on the team's model: the one under **Model** in Settings. A model picked
 
 ## Good to know
 
-- Your reviews are yours: other users of the same Teammates don't see them.
+- Your reviews are yours: other users of the same Workstation don't see them.
 - The new version is a review of its own. It doesn't change the teammate's conversation.
 - A review holds up to 60,000 characters and 60 unsent comments. It keeps 20 versions, always including the first and the approved one.
-- What a round sends to the model stays in Teammates' own log in the project, also after you delete the review.
-- If Teammates stops while a version is being written, your comments come back as unsent after about a minute.
+- What a round sends to the model stays in Workstation's own log in the project, also after you delete the review.
+- If Workstation stops while a version is being written, your comments come back as unsent after about a minute.
 - On the keyboard: Up and Down go through paragraphs, Enter comments on one, E edits it, and Ctrl or Cmd with Enter saves.
 - It adds one teammate, Draft Review, in a team of its own. It runs no model and has no tools: it opens the text of a task or a message as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
 

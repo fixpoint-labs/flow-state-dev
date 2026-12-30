@@ -1,4 +1,4 @@
-/** Draft Review in the real Teammates host: what is packed, a round of comments, its data. Its rules and screens have their own tests beside this one. */
+/** Draft Review in the real Workstation host: what is packed, a round of comments, its data. Its rules and screens have their own tests beside this one. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel } from "@flow-state-dev/core/types";

@@ -17,7 +17,7 @@ afterEach(async () => {
 const SLOW = { timeout: 8_000 };
 const button = (name: string | RegExp) => screen.findByRole("button", { name }, SLOW);
 type Page = { item?: string; openPage: (key: string, item?: string) => void };
-/** The page as Teammates holds it: which review is open lives outside the page. */
+/** The page as Workstation holds it: which review is open lives outside the page. */
 function Opened({ Page }: { Page: ComponentType<Page> }) {
   const [item, setItem] = useState<string>();
   return <Page item={item} openPage={(key, next) => key === SLUG && setItem(next)} />;
@@ -67,6 +67,29 @@ describe("draft-review screens", () => {
     fireEvent.click(await button("Approve version 2"));
     await screen.findByText(/Version 2 is approved/, undefined, SLOW);
     await waitFor(async () => expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ approved: 2, version: 2 }] }), SLOW);
+  });
+
+  it("offers to save an approved review to Artifacts when the app says that plugin has a page", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    await act(app.client(), "open", { id: "r1", text: TEXT });
+    await edit(app.client(), "r1", [{ do: "approve", version: 1, text: TEXT }]);
+    // The host's own answer about its pages, with this plugin's page standing in for Artifacts'. A slot the host doesn't know answers with none.
+    const withArtifacts: typeof fetch = async (input, init) => {
+      const answer = await app.fetcher(input, init);
+      const url = String(input instanceof Request ? input.url : input);
+      return /app-ui/.test(url) && /fills/.test(url) ? new Response((await answer.text()).replaceAll('"key":"draft-review"', '"key":"artifacts"'), { status: answer.status, headers: { "content-type": "application/json" } }) : answer;
+    };
+    const page = (fetcher: typeof fetch) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <Page item="r1" openPage={() => {}} />
+      </FlowProvider>
+    );
+    const without = render(page(app.fetcher));
+    await screen.findByText(/Version 1 is approved/, undefined, SLOW);
+    expect(screen.queryByRole("button", { name: "Save to Artifacts" })).toBeNull();
+    without.unmount();
+    render(page(withArtifacts));
+    expect(await button("Save to Artifacts")).toBeTruthy();
   });
 
   it("offers a review under a long reply, not a short one, and then says where it stands", async () => {

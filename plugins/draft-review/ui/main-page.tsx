@@ -1,4 +1,4 @@
-/** Draft Review in the main content area (`teammates.pages`). The address holds which review is open. */
+/** Draft Review in the main content area (`workstation.pages`). The address holds which review is open. */
 import type { Links } from "./api";
 import { DraftReview } from "./reviews";
 

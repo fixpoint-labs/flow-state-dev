@@ -12,8 +12,8 @@ const PICK = "or choose another Model in Settings";
 
 /** What the resolver and providers say, most telling first, as [their words, ours, what to do]. */
 const REASONS: readonly (readonly [RegExp, string, string])[] = [
-  [/no model is configured/i, "This version of Draft Review needs a newer Teammates.", "Update Teammates first."],
-  [/no provider available|not installed|failed to load/i, "Teammates has no key that reaches the team's model.", "Add one under Keys in Settings, or choose another Model there, and restart Teammates."],
+  [/no model is configured/i, "This version of Draft Review needs a newer Workstation.", "Update Workstation first."],
+  [/no provider available|not installed|failed to load/i, "Workstation has no key that reaches the team's model.", "Add one under Keys in Settings, or choose another Model there, and restart Workstation."],
   [/budget|quota|credit|billing|payment|\b402\b/i, "The key for the team's model has no credit left or has reached its limit.", `Add credit or raise the limit with its provider, ${PICK}.`],
   [/api[ -]?key|x-api-key|unauthori[sz]ed|authenticat|\b401\b/i, "The key for the team's model wasn't accepted.", "Check it in Settings, under Keys."],
   [/rate.?limit|too many requests|overloaded|\b(429|529)\b/i, "The team's model is too busy right now.", "Wait a minute first."],

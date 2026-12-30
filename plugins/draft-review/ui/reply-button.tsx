@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`): open it as a document to review. */
+/** The button under a teammate's reply (`workstation.replyButtons`): open it as a document to review. */
 import { type ComponentType, type ReactNode, useState } from "react";
 import { startOf, useList, useRunner } from "./api";
 import { usePageClient } from "./shared/page";

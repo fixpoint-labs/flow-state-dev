@@ -29,7 +29,7 @@ function Stored({ id, onOpen, links }: { id: string; onOpen: (id?: string) => vo
   const { held, gone, failed, refresh } = useReview(id);
   return (
     <>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{held === undefined ? "This review didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{held === undefined ? "This review didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {gone ? (
         <Welcome title="This review was deleted" actions={<Button look="primary" onClick={() => onOpen(NEW)}>New draft</Button>}>
           The reply it came from is still in its conversation.

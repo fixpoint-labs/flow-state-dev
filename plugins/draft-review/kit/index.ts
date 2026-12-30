@@ -5,7 +5,7 @@ import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 import { INBOX, inbox } from "./intake";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", replyButtons: "teammates.replyButtons" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", replyButtons: "workstation.replyButtons" } } as const;
 
 const WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } } as const;
 
@@ -14,11 +14,11 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 
 export default defineKit({
   name: "draft-review",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", opens: "draft-review", entry: ui("main-list.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", opens: "draft-review", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox },
   }),
   install: () => ({ flows: [createFlow()] }),

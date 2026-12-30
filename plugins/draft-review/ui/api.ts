@@ -1,13 +1,13 @@
 /** Draft Review's data as its screens read and change it. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { errorText, type Links as TeammatesLinks, newId, useLive, usePageClient, useRun } from "./shared/page";
+import { errorText, type Links as AppLinks, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type Edit, latest, type Line, Refused, type Review, sending, type Source, type Version } from "./rules";
 
 const FLOW = "draft-review";
 
 /** What the page is handed to open other things with. */
-export type Links = TeammatesLinks & { readonly openPage: (key: string, item?: string) => void };
+export type Links = AppLinks & { readonly openPage: (key: string, item?: string) => void };
 
 /** Stands in the page's address where a review's id would, for pasting a new draft. */
 export const NEW = "new";
@@ -180,7 +180,7 @@ export function useReview(id: string): { readonly held: Held | undefined; readon
     stop();
   }, [halted, begun, review, stop]);
 
-  // A round whose run ended without a word, as when Teammates was closed, would wait for ever.
+  // A round whose run ended without a word, as when Workstation was closed, would wait for ever.
   const waiting = base?.waiting;
   const request = waiting?.request;
   const round = waiting?.round;
@@ -188,7 +188,7 @@ export function useReview(id: string): { readonly held: Held | undefined; readon
     if (request === undefined || request === "" || round === undefined) return;
     let left = false;
     const lost = () => {
-      if (!left) void edit([{ do: "stopped", round, why: "Teammates stopped before the new version was done. Your comments are safe: send them again." }]);
+      if (!left) void edit([{ do: "stopped", round, why: "Workstation stopped before the new version was done. Your comments are safe: send them again." }]);
     };
     const look = async (): Promise<void> => {
       try {
@@ -262,7 +262,7 @@ export async function startOf(client: Client, reply: { workerId: string; session
 type Fill = { key: string; error?: string };
 /** Whether the Artifacts plugin is here to keep an approved document. */
 export function useArtifacts(): boolean {
-  const pages = useLive<Fill[]>("app-ui", "fills", { slot: "teammates.pages" }).value;
+  const pages = useLive<Fill[]>("app-ui", "fills", { slot: "workstation.pages" }).value;
   return (pages ?? []).some((one) => one.key === "artifacts" && one.error === undefined);
 }
 export function useSaveToArtifacts() {

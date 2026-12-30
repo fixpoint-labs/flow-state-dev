@@ -1,4 +1,4 @@
-/** The drafts, beside the page (`teammates.sidebars`): what waits for the user first, then what is under review, then what was approved. */
+/** The drafts, beside the page (`workstation.sidebars`): what waits for the user first, then what is under review, then what was approved. */
 import { NEW, useList } from "./api";
 import { count } from "./out";
 import { type Line, looksOf, wantsYou } from "./rules";
@@ -38,7 +38,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   return (
     <div className="rv-root rv-side">
       <Button onClick={() => openPage("draft-review", NEW)}>New draft</Button>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{reviews === undefined ? "Your drafts didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{reviews === undefined ? "Your drafts didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {reviews === undefined && failed === undefined ? <Loading /> : null}
       {reviews?.length === 0 ? <p className="rv-hint">No drafts yet.</p> : null}
       {group("Waiting for you", newest.filter(wantsYou))}

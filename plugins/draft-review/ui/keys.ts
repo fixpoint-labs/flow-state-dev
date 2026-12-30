@@ -1,4 +1,4 @@
-/** Escape for something open inside the page, before anything else in Teammates can take the key for its own. */
+/** Escape for something open inside the page, before anything else in Workstation can take the key for its own. */
 import { useEffect, useRef } from "react";
 
 export function useEscape(active: boolean, onEscape: () => void): void {

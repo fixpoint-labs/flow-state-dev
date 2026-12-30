@@ -1,4 +1,4 @@
-/* Draft Review's own styles. Every class starts with "rv-"; colours are Teammates' variables. */
+/* Draft Review's own styles. Every class starts with "rv-"; colours are Workstation's variables. */
 .rv-review {
   display: flex;
   flex-direction: column;
