@@ -1,6 +1,6 @@
 /** One failure and what the user had said before it: the way back, where it led, and the choice of something else. */
 import { useEffect, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Names } from "./list";
 import { type Failure, type History, type Lead, saidBefore, short, type Tie } from "./rules";
 import { capital, contextOf, later, quoteOf, when } from "./words";

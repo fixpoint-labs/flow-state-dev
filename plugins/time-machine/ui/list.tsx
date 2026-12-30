@@ -1,7 +1,6 @@
 /** The one way everything on the screens is listed: a titled part, its first few entries, and an entry with its date beside it. */
 import { type ReactNode, useState } from "react";
-import { Button } from "./shared/parts";
-import type { Openers } from "./shared/page";
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { clock, when } from "./words";
 import { sameDay, type Task } from "./rules";
 
@@ -64,6 +63,9 @@ export function Entry({ at, main, side, tone, onDay, children }: { at: number; m
     </li>
   );
 }
+
+/** How the page opens a task. The sample is given none, so its tasks are plain text. */
+export type Openers = Partial<Pick<WorkstationLinks, "openTask">>;
 
 /** A task's title, which opens the task where Workstation offers that. */
 export function TaskTitle({ task, openTask }: { task: Task } & Openers) {

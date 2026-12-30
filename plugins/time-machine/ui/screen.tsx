@@ -1,12 +1,12 @@
 /** Time Machine itself, a sample month until there is a real one, then the user's own. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Openers, useHeld, useReducedMotion } from "./shared/page";
-import { PluginIcon } from "./shared/icon";
-import { Announce, Button, Loading, Problem, Welcome } from "./shared/parts";
+import { Announce, Button, Loading, Problem, Screen as PluginScreen, Welcome, useReducedMotion } from "@flow-state-dev/workstation/plugin-ui";
+import { useHeld } from "./held";
+import { PluginIcon } from "./icon";
 import { type HeldLinks, usePageLinks, usePast, useStoredLinks } from "./api";
 import { Changed } from "./changed";
 import { Day } from "./day";
-import type { Names } from "./list";
+import type { Names, Openers } from "./list";
 import { causesOf, type Failure, find, firstDay, type History, isEmpty, keyTarget, lastBy, ledTo, momentAt, since, startOfDay, stopsOf } from "./rules";
 import { sampleMonth, sampleName } from "./sample";
 import { Results } from "./search";
@@ -30,7 +30,7 @@ export function Screen({ openTask, ...address }: Address & Openers) {
   const missing = `${past.unread === 1 ? "1 conversation" : `${past.unread} conversations`} couldn’t be read, so some days may miss things.`;
   const gaps = [past.unread === 0 ? "" : missing, past.failed === undefined ? "" : "This may be out of date: Workstation wasn’t answering."].filter(Boolean).join(" ");
   return (
-    <div className="tm-root">
+    <PluginScreen accent="teal" className="tm-root">
       {past.failed === undefined ? null : <Problem onRetry={past.refresh}>{history === undefined ? "Your history didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {history === undefined ? (
         past.failed === undefined ? (
@@ -53,7 +53,7 @@ export function Screen({ openTask, ...address }: Address & Openers) {
           }}
         />
       ) : showing === "nothing" ? (
-        <Welcome title="See what changed since any day" actions={<Button look="primary" autoFocus={sample === false} onClick={() => setSample(true)}>Show me a sample</Button>}>
+        <Welcome icon={<PluginIcon size={64} />} title="See what changed since any day" actions={<Button look="primary" autoFocus={sample === false} onClick={() => setSample(true)}>Show me a sample</Button>}>
           Once a teammate has work, this lists what was decided, finished and failed since the day you pick, and shows how things stood on it.
         </Welcome>
       ) : (
@@ -69,7 +69,7 @@ export function Screen({ openTask, ...address }: Address & Openers) {
           </footer>
         </>
       )}
-    </div>
+    </PluginScreen>
   );
 }
 

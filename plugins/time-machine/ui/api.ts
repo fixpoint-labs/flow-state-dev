@@ -1,14 +1,15 @@
 /** The past as the screens read it: every conversation that changed in the last month, the live task list, and the links the user made. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
-import { useAction } from "@flow-state-dev/react";
-import { errorText, type Listed, newId, ROSTER, useLive, usePageClient } from "./shared/page";
+import { useAction, useClient } from "@flow-state-dev/react";
+import { errorText, newId, useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { type LinkEdit, type Links, NO_LINKS, tie } from "../kit/links";
 import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf, recordsOfOpen } from "./rules";
 
+const ROSTER = "workforce-roster";
 type Row = Record<string, unknown> & { id: string; ownerSessionId: string; owner: string; createdAt: number | null; run: { sessionId: string } | null };
 /** Every task the user's conversations hold, live, ended ones too. */
-const useRows = () => useLive<{ tasks: Row[]; items: Record<string, unknown>[] }>(ROSTER, "inbox", { done: true }, 10_000);
+const useRows = () => useLive<{ tasks: Row[]; items: Record<string, unknown>[] }>(ROSTER, "inbox", { done: true }, { every: 10_000 });
 
 /** `began`: when the read started, so it can be told whether something moved during it or since. `status`: of its latest turn then. */
 type Read = { readonly updatedAt: number; readonly began: number; readonly status: string | undefined; readonly records: Records };
@@ -61,9 +62,9 @@ export interface Past {
 }
 
 export function usePast(): Past {
-  const client = usePageClient();
+  const client = useClient();
   const rows = useRows();
-  const team = useLive<Listed[]>(ROSTER, "roster", {}, 10_000);
+  const team = useLive<{ id: string; flow: string; name: string | null }[]>(ROSTER, "roster", {}, { every: 10_000 });
   const reads = useMemo(() => {
     if (!kept.has(client.userId)) kept.set(client.userId, new Map());
     return kept.get(client.userId)!;

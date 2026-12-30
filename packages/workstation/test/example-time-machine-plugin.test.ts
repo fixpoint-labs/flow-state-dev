@@ -3,8 +3,10 @@
  * together from what conversations recorded, and the links a user makes. Its screens:
  * `example-time-machine-ui.test.tsx`.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
+import type { ModelResolver } from "@flow-state-dev/core/types";
+import { createInboxClient, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { type Links, MOST_LINKS, NO_LINKS, tie } from "../../../plugins/time-machine/kit/links";
 import {
@@ -435,6 +437,45 @@ describe("time-machine plugin", () => {
     expect(momentAt(past, filed - 1).work).toEqual([]);
     expect(momentAt(past, Date.now())).toMatchObject({ open: [{ prompt: ask.prompt }], work: [{ state: "waiting", onYou: true }] });
   });
+
+  it("shows a question that was skipped or withdrawn as closed without an answer, never as one the user gave", async () => {
+    const step = async ({ messages }: { messages: { role: string; content: unknown }[] }) => {
+      const last = JSON.stringify(messages.at(-1)!.content);
+      const asks = (prompt: string) => callTool("askUser", { questions: [{ kind: "question", prompt }] });
+      if (last.includes("Set it up")) return asks("Which region?");
+      if (last.includes("Paint it")) return asks("Which color?");
+      // The id of a waiting question is in what the teammate is told.
+      if (last.includes("close that")) return callTool("cancelQuestion", { id: /susp_[\w-]+/.exec(JSON.stringify(messages))![0] });
+      return say("Fine.");
+    };
+    const model = { modelId: "scripted/asks", generate: step, generateStep: step };
+    const app = await openPlugin(SLUG, { model: Object.assign(() => model, { resolveId: (id: string) => id }) as unknown as ModelResolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    const read = async () => {
+      const page = await app.client().sessions.state(session.id, { includeItems: true, itemTypes: ["data", "message", "suspension", "suspension_resume"] });
+      return historyOf([recordsOf(session.id, page.items ?? [], true)]);
+    };
+    const until = (check: (past: Awaited<ReturnType<typeof read>>) => void) => vi.waitFor(async () => check(await read()), { timeout: 10_000, interval: 100 });
+    const open = (past: Awaited<ReturnType<typeof read>>) => momentAt(past, Date.now()).open.map((one) => one.prompt);
+
+    await workforce.send(session.id, "Set it up");
+    await until((past) => expect(open(past)).toEqual(["Which region?"]));
+    const { items } = (await app.client().view(viewRef("workforce-roster", "inbox"), {} as never)).value as { items: InboxItem<unknown>[] };
+    await createInboxClient(app.client()).answer(items[0]!, { skipped: true });
+    await until((past) => expect(open(past)).toEqual([]));
+    await workforce.send(session.id, "Paint it");
+    await until((past) => expect(open(past)).toEqual(["Which color?"]));
+    await workforce.send(session.id, "Never mind, close that");
+    await until((past) => expect(open(past)).toEqual([]));
+
+    const past = await read();
+    expect(past.questions.map((one) => [one.prompt, one.end?.how, one.end?.said])).toEqual([
+      ["Which region?", "closed", undefined],
+      ["Which color?", "closed", undefined],
+    ]);
+    expect(momentAt(past, Date.now()).decided).toEqual([]);
+  }, 40_000);
 
   it("keeps a user's links over a restart, one per failure, and loses none made at once", async () => {
     let app = await openPlugin(SLUG);

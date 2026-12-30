@@ -1,9 +1,8 @@
 /** What happened between the handle and now, and a copy of it as an update to paste. What is open now is only counted here: "How it stood" lists it, and so does the copy. */
 import { useEffect, useRef, useState } from "react";
-import type { Openers } from "./shared/page";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Link } from "../kit/links";
-import { Entry, Few, type Names, Part, TaskTitle } from "./list";
+import { Entry, Few, type Names, type Openers, Part, TaskTitle } from "./list";
 import { causesOf, type Failure, type History, type Lead, sameDay, type Since } from "./rules";
 import { before, contextOf, isNothing, quoteOf, span, stateWords, stopOf, summaryOf, updateOf } from "./words";
 

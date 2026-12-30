@@ -1,4 +1,4 @@
-/* The plugin's own styles. Every class starts with "tm-"; the shared parts are in shared/shared.css. */
+/* The plugin's own styles. Every class starts with "tm-"; the parts it draws with come from Workstation, as "wsp-". */
 .tm-root {
   /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
   --tm-line: #1f7f84;
@@ -23,7 +23,7 @@
   font-size: 13px;
 }
 .tm-reading {
-  animation: tm-appear var(--move) 600ms both;
+  animation: wsp-appear var(--move) 600ms both;
 }
 .tm-when,
 .tm-clock,
@@ -310,7 +310,7 @@
   flex: 1 1 auto;
   padding-left: var(--s3);
 }
-.tm-trace .tm-btn[data-look="quiet"] {
+.tm-trace .wsp-btn[data-look="quiet"] {
   white-space: normal;
   color: var(--ink2);
 }
@@ -623,8 +623,8 @@
   .tm-entry .tm-when small {
     display: inline;
   }
-  .tm-machine .tm-btn,
-  .tm-foot .tm-btn,
+  .tm-machine .wsp-btn,
+  .tm-foot .wsp-btn,
   .tm-choice button {
     white-space: normal;
   }
@@ -689,7 +689,7 @@
   .tm-search {
     flex: 1 0 100%;
   }
-  .tm-sample .tm-icon {
+  .tm-sample .wsp-icon {
     display: none;
   }
   .tm-choices li button {

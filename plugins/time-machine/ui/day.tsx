@@ -1,8 +1,8 @@
 /** How things stood at the handle: what was open, the work, and what had been decided. */
 import type { ReactNode } from "react";
-import { type Openers, useHeld } from "./shared/page";
-import { Button } from "./shared/parts";
-import { Entry, Few, type Names, Part, TaskTitle } from "./list";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
+import { useHeld } from "./held";
+import { Entry, Few, type Names, type Openers, Part, TaskTitle } from "./list";
 import { type Failure, type Moment, short } from "./rules";
 import { answerAfter, capital, contextOf, fateAfter, later, quoteOf, stateWords, stopOf } from "./words";
 
