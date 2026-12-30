@@ -63,7 +63,11 @@ jobs:
       CSC_FOR_PULL_REQUEST: "true"
     steps:
       - uses: actions/checkout@v4
+      # Installed into the job's own temp folder: the default, ~/setup-pnpm, is in a person's home
+      # on the self-hosted Mac.
       - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
       # Node 24: the packaged app carries Node 24, and Workstation's native SQLite is built for the Node that installs it.
       - uses: actions/setup-node@v4
         with:
