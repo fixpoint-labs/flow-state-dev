@@ -52,6 +52,33 @@ describe("data renderers", () => {
   });
 });
 
+describe("a container that names no component", () => {
+  // A coding harness writes one for each sub-agent it runs. A crash here takes down the screen around it.
+  const container: ContainerItem = {
+    id: "c",
+    type: "container",
+    status: "completed",
+    requestId: "req",
+    itemIndex: 0,
+    ts: 0,
+    provenance: { blockName: "agent", blockInstanceId: "b#1:subagent:t1", phase: "main" },
+    blockName: "Explore",
+    label: "Sub-agent: Explore"
+  };
+
+  it("draws nothing, whether or not renderers for named containers are registered", () => {
+    for (const registry of [{}, { container: {} }, { container: { plan: () => null } }]) {
+      renderers.current = registry;
+      expect(ItemRenderer({ item: container })).toBeNull();
+    }
+  });
+
+  it("never resolves to the map of named renderers itself", () => {
+    expect(resolveRenderer({ container: {}, data: {} }, "container")).toBeUndefined();
+    expect(resolveRenderer({ container: {}, data: {} }, "data")).toBeUndefined();
+  });
+});
+
 describe("conversationLines with data items", () => {
   it("keeps only the latest keyed data record per request", () => {
     const items = [
