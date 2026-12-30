@@ -3,7 +3,7 @@
  * colleague's real answer; a server restart during the wait loses nothing, and
  * the colleague's work is filed once (FIX-1816). See goal.md.
  *
- * Shift Manager's DevTeam install, served by its own command over a fresh
+ * the DevTeam install, served by `fsdev dev` over a fresh
  * SQLite store. Alice hires two workers on `agent`, both on the real model:
  * the colleague, who alone knows a word picked at run time, and the asker,
  * whose delegate the colleague is. She asks the asker for the word. While the
@@ -30,7 +30,7 @@ import { pathToFileURL } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalModel, keysServing, loadFixture } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
 import { goal } from "../../lib/goal.mts";
-import { buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
+import { serveLab, type ServedLab } from "../../lib/lab-server.mts";
 import { loadShipped, type Person } from "../../coordinators/files-tasks-down-the-owners-chain/devteam.mts";
 import { items, requests, taskRows, textOf, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { sleep } from "../../lib/time.mts";
@@ -141,7 +141,7 @@ interface Observed {
 }
 
 async function attempt(o: {
-  serve: (label: string) => Promise<ServedShiftManager>;
+  serve: (label: string) => Promise<ServedLab>;
   store: string;
   shipped: Shipped;
   alice: Person;
@@ -274,15 +274,13 @@ await goal("hand-offs › an ask survives a restart", { model: goalModel(), issu
     }
     mkdirSync(join(SCRATCH, "stores"), { recursive: true });
 
-    const profile = join(REPO_ROOT, "packages", "shift-manager", "teams", "devteam");
+    const profile = join(REPO_ROOT, "goals", "lib", "devteam");
     const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }>; LAB_ORG_ID?: string };
     const owner = host.LAB_USERS?.owner;
     if (owner === undefined || host.LAB_ORG_ID === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner or LAB_ORG_ID");
     LAB_ORG = host.LAB_ORG_ID;
     const alice: Person = { label: "Alice", ...owner };
     const shipped = await loadShipped(REPO_ROOT);
-    say(`building Shift Manager's pages`);
-    const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
 
     // Under a control an attempt is graded once the asker's request parked before the kill. One
     // that didn't (the keeper ended first, so the wait returned inline and nothing waited) grades
@@ -296,7 +294,7 @@ await goal("hand-offs › an ask survives a restart", { model: goalModel(), issu
       mkdirSync(storeDir, { recursive: true });
       // The control's patch reaches the server through the environment the goal DSL re-ran this file under.
       const serve = (name: string) =>
-        startShiftManager({ scratch: SCRATCH, label: name, config: join(profile, "fsdev.config.mts"), pages, env: { DEVTEAM_STORE: store }, timeoutMs: 180_000 });
+        serveLab({ scratch: SCRATCH, label: name, config: join(profile, "fsdev.config.mts"), env: { DEVTEAM_STORE: store }, timeoutMs: 180_000 });
       try {
         const observed = await attempt({ serve, store, shipped, alice, model, label });
         result = grade(observed, store, alice.userId);

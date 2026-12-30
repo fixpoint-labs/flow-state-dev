@@ -36,7 +36,7 @@ function lab(options: { shownSettings?: Record<string, string[]> } = {}) {
 
 const open = async (name: string) => {
   const entry = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>(`[data-worker-name="${name}"]`) ?? screen.getAllByRole("button", { name: new RegExp(`^${name}`) })[0];
+    const found = document.querySelector<HTMLElement>(`[data-worker-name="${name}"]`) ?? screen.getAllByRole("button", { name: new RegExp(`^${name}`), hidden: true })[0];
     if (!found) throw new Error(`no ${name} in the list`);
     return found;
   });

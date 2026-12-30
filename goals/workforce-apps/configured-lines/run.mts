@@ -1,30 +1,26 @@
 /**
- * Goal check: Workstation and Shift Manager draw a conversation's lines from
- * the UI registry's items, configured by each app's own line context, and
- * keep what is their own. See goal.md.
+ * Goal check: Workstation draws a conversation's lines from the UI registry's
+ * items, configured by its own line context, and keeps what is its own. See
+ * goal.md.
  *
  * One scripted Lab (`lab.config.mts`, the Workstation host with only the model
- * scripted), served twice on fresh stores: by Workstation (`fsdev dev
- * --config`) and by Shift Manager's command (`--config`). Each leg plays the
- * same conversation with Chief of Staff through the public client, then opens
- * it in Chromium and reads the lines on the page:
+ * scripted), served on a fresh store by `fsdev dev --config`. The leg plays a
+ * conversation with Chief of Staff through the public client, then opens it in
+ * Chromium and reads the lines on the page:
  *
  *   t  Workstation: failed with Retry, stopped, sent, received, the live task
  *      card and its result, steps; the avatars on the lines; a sent line and a
  *      result line open their popups
- *   s  Shift Manager: failed with Retry, stopped, sent, received, task,
- *      result, steps; the Messages link on a line between workers
  *
- * Each app's pages are built from a scratch copy of its source, so a control's
+ * The app's pages are built from a scratch copy of its source, so a control's
  * patch lands only in that copy.
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/configured-lines/run.mts
- * Control: GOAL_CONTROL=no-line-context, same command: each app's line
+ * Control: GOAL_CONTROL=no-line-context, same command: the app's line
  *          context provider is handed an empty value. It must FAIL exactly on
  *          Retry, the avatars and the click-through (`--list` names the tags).
  *
- * A leg whose setup throws fails each of its checks it hadn't reached, and the
- * other leg still runs.
+ * A leg whose setup throws fails each of its checks it hadn't reached.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -36,7 +32,6 @@ import type { Browser, Page } from "playwright";
 import { REPO_ROOT, goalTmpDir, intentFreeEnv, repoPath, sleep, startHost, type Host } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildShiftManagerCopy, openShiftManager, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 import { ANSWER, ASK, CHIEF, CHIEF_NAME } from "./ids.mts";
 
 const SCRATCH = goalTmpDir("configured-lines");
@@ -60,29 +55,23 @@ const CHECKS = {
   "t:avatar": "Workstation: the lines between workers carry each worker's avatar",
   "t:opens-sent": "Workstation: a sent line opens its exchange in a popup",
   "t:opens-result": "Workstation: a result line opens its task in a popup",
-  "s:failed": "Shift Manager: a failed turn is its line, with Retry",
-  "s:stopped": "Shift Manager: a stopped turn is its line",
-  "s:sent": "Shift Manager: a message Chief of Staff sent is its line",
-  "s:received": "Shift Manager: researcher's answer is its line",
-  "s:task": "Shift Manager: the filed task is its line",
-  "s:result": "Shift Manager: the task's ending is its line",
-  "s:steps": "Shift Manager: a tool call is one tool group",
-  "s:messages-link": "Shift Manager: a line between workers links to Messages",
 } as const;
 type CheckId = keyof typeof CHECKS;
 
-type AppPatch = Patch & { app: "workstation" | "shift-manager" };
-const CONTROLS: Record<string, { patches: AppPatch[]; fails: CheckId[] }> = {
+interface Patch {
+  file: string;
+  from: string;
+  to: string;
+  why: string;
+}
+const CONTROLS: Record<string, { patches: Patch[]; fails: CheckId[] }> = {
   "no-line-context": {
     patches: [
-      { app: "workstation", file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={screenOfLines}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
-      { app: "shift-manager", file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={lineActions}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
+      { file: "src/components/Conversation.tsx", from: "<LineContext.Provider value={screenOfLines}>", to: "<LineContext.Provider value={{}}>", why: "the conversation's line context is empty" },
     ],
-    fails: ["t:failed", "t:avatar", "t:opens-sent", "t:opens-result", "s:failed"],
+    fails: ["t:failed", "t:avatar", "t:opens-sent", "t:opens-result"],
   },
 };
-const patchesFor = (control: string, app: AppPatch["app"]) => (CONTROLS[control]?.patches ?? []).filter((p) => p.app === app);
-
 /** Grades one check under its leg's tag (`t:failed` is leg t's `failed`), and records the line it read. */
 type Check = (id: CheckId, ok: boolean, seen: string) => void;
 /** What a leg reached: a check it never got to fails with the leg's setup error. */
@@ -266,58 +255,25 @@ async function legT(browser: Browser, pages: string, check: Check) {
   }
 }
 
-// ---- leg s: Shift Manager ----------------------------------------------------------
-
-async function legS(browser: Browser, pages: string, check: Check) {
-  const served = await startShiftManager({ scratch: SCRATCH, label: "s", config: CONFIG, pages, env: labEnv("s"), timeoutMs: 180_000 });
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
-  try {
-    const sessionId = await playConversation(served.origin);
-    const page = await context.newPage();
-    page.setDefaultTimeout(15_000);
-    await openShiftManager(page, served.origin, `/s/${encodeURIComponent(sessionId)}`);
-    await page.locator("[data-line=failed]").first().waitFor({ timeout: 30_000 }).catch(() => undefined);
-    const retry = await count(page, "[data-line=failed] button:has-text('Retry')");
-    check("s:failed", (await count(page, "[data-line=failed]")) > 0 && retry > 0, `${await count(page, "[data-line=failed]")} failed line(s), ${retry} Retry`);
-    check("s:stopped", (await count(page, "[data-line=stopped]")) > 0, `${await count(page, "[data-line=stopped]")} stopped line(s)`);
-    check("s:sent", (await count(page, "[data-line=sent]")) > 0, `${await count(page, "[data-line=sent]")} sent line(s)`);
-    check("s:received", (await count(page, "[data-line=received]")) > 0, `${await count(page, "[data-line=received]")} received line(s)`);
-    check("s:task", (await count(page, "[data-line=task]")) > 0, `${await count(page, "[data-line=task]")} task line(s)`);
-    check("s:result", (await count(page, "[data-line=result]")) > 0, `${await count(page, "[data-line=result]")} result line(s)`);
-    check("s:steps", (await count(page, "[data-testid=tool-group]")) > 0, `${await count(page, "[data-testid=tool-group]")} tool group(s)`);
-    const links = await count(page, "[data-testid=messages-link]");
-    check("s:messages-link", links > 0, `${links} Messages link(s)`);
-  } finally {
-    await context.close();
-    await served.stop();
-  }
-}
-
 // ---- the run -----------------------------------------------------------------------
 
-await goal("workforce-apps › Workstation and Shift Manager draw configured lines", { model: "scripted" })
+await goal("workforce-apps › Workstation draws configured lines", { model: "scripted" })
   // The patches land in the scratch copies the pages are built from: switches this file reads.
   .control("no-line-context", { mustFail: CONTROLS["no-line-context"]!.fails })
   .setup(async ({ control, evidence, defer }) => {
     say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
-    const tm = buildWorkstationCopy(patchesFor(control, "workstation"));
-    const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
+    const { pages, diff } = buildWorkstationCopy(CONTROLS[control]?.patches ?? []);
     restoreNodeEnv();
-    const diff = [...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`)];
     if (diff.length > 0) {
       say(`patched:\n  ${diff.join("\n  ")}`);
       evidence(`patched: ${diff.join("; ")}`);
     }
     const browser = await launchChromium();
     defer(() => browser.close());
-    return { browser, tm, sm };
+    return { browser, pages };
   })
   .leg("t", "Workstation draws each line, its avatars and its popups", async (ctx) => {
     const { check, unreached } = checker(ctx);
-    await legT(ctx.browser, ctx.tm.pages, check).catch((error: Error) => unreached("t", `setup: ${error.message.slice(0, 800)}`));
-  })
-  .leg("s", "Shift Manager draws each line and its Messages link", async (ctx) => {
-    const { check, unreached } = checker(ctx);
-    await legS(ctx.browser, ctx.sm.pages, check).catch((error: Error) => unreached("s", `setup: ${error.message.slice(0, 800)}`));
+    await legT(ctx.browser, ctx.pages, check).catch((error: Error) => unreached("t", `setup: ${error.message.slice(0, 800)}`));
   })
   .run();

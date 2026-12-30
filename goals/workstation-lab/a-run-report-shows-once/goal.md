@@ -27,7 +27,7 @@ checkout with one commit, no model credential. The task is filed on Chief of Sta
 revised and accepted through the Inbox client; the follow-up is filed with `followUpOf`, and
 accepted. The surfaces are the lab's components drawn over the live lab in happy-dom by
 `../screen.mts` (`drawInLab`); the registry card is `ReviewSuspension` with `reviewDetail` of the
-stop, as Shift Manager's `AskCard` draws it.
+stop.
 
 - **one-way**: while round two waits on you, the review popup (full) and the registry card each
   draw round two's parts in order; once ended, the root's

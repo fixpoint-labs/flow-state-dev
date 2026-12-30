@@ -17,14 +17,6 @@
       "second": "pat",
       "pr": { "owner": "acme", "repo": "api", "number": 412, "title": "Rename the handler" }
     },
-    "claude-code-style": {
-      "worker": "desk.main",
-      "flow": "agent",
-      "assignee": "desk.researcher",
-      "operator": "u_lab",
-      "second": "u_other",
-      "pr": { "owner": "globex", "repo": "billing", "number": 77, "title": "Split the invoice job" }
-    },
     "devteam": {
       "worker": "shift-coordinator",
       "flow": "coordinator",

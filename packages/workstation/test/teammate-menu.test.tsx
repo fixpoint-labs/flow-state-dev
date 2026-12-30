@@ -56,7 +56,6 @@ describe("a teammate's menu in the sidebar", () => {
 
   it("is on a teammate pinned to the rail too", async () => {
     await draw();
-    fireEvent.click(screen.getByRole("button", { name: "Pin to the rail" }));
     await pickEdit(document.querySelector<HTMLElement>('[data-rail-pin="Lead"]')!);
     expect(await screen.findByRole("form", { name: "Edit Lead" })).toBeTruthy();
   });

@@ -42,7 +42,7 @@
  * set to `inferredWork: off` does for an inferred forward), through the same
  * turnless landing a flow with no turn has.
  */
-import { handler, sequencer, type DeclaredResources } from "@flow-state-dev/core";
+import { handler, sequencer, utility, type DeclaredResources } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { LINE_STEER_REFUSALS } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
@@ -374,7 +374,9 @@ export function messageReceivedEntry(options: {
           { agentName: row.from, itemVisibility: { client: true, history: false } }
         );
       }
-      // Landed once both are stored: the sending session's pass stops sending
+      // Beside it, what the check found: a flagged or unchecked text shows the user whose it is.
+      if (row.outsideText !== undefined) utility.noteOutsideText(ctx, row.outsideText, row.outsideText);
+      // Landed once these are stored: the sending session's pass stops sending
       // it. A taker killed before this is taken over, and the message shows twice.
       await emit.stored();
       await markDelivered(ctx, row.id);

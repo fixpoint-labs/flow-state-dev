@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+/**
+ * The library every plugin's screen draws with (`plugin-ui/`). Many plugins stand on one page, so
+ * what matters is that they don't get in each other's way, and that a screen built outside this
+ * repository gets the page's copy.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { useState, type ComponentType } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { bundleEntry } from "@flow-state-dev/app/kit";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
+import { FlowProvider } from "@flow-state-dev/react";
+import * as pluginUi from "../plugin-ui";
+
+const { Button, FullWindow, Icon, Screen, errorText, useLive, useRun } = pluginUi;
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  cleanup();
+  vi.restoreAllMocks();
+  for (const fn of cleanups.splice(0)) await fn();
+});
+
+/** A plugin's flow: one list, an action that adds to it and refuses an empty line. */
+function notes() {
+  const kept: string[] = [];
+  const add = handler({
+    name: "add",
+    inputSchema: z.object({ text: z.string() }),
+    outputSchema: z.object({ count: z.number() }),
+    execute: ({ text }) => {
+      if (text === "") throw new Error("Write something first.");
+      return { count: kept.push(text) };
+    },
+  });
+  const list = defineView({ scope: "user", block: handler({ name: "list", inputSchema: z.object({}), outputSchema: z.array(z.string()), execute: () => [...kept] }) });
+  const flow = defineFlow({ kind: "notes", actions: { add: { inputSchema: add.inputSchema, block: add } }, views: { list } })({ id: "notes" });
+  const app = createFlowState({ flows: [flow], stores: { default: { primary: inMemoryStores() } }, resolvePrincipal: () => ({ userId: "alice", orgId: "org" }) });
+  cleanups.push(async () => (app as unknown as { dispose?: () => Promise<void> }).dispose?.());
+  return createInProcessFetch(app as never) as unknown as typeof fetch;
+}
+
+function Notes() {
+  const { value, failed, answered, refresh } = useLive<string[]>("notes", "list", {}, { every: 50 });
+  const run = useRun("notes");
+  const [said, setSaid] = useState("");
+  const add = (text: string) => run<{ count: number }>("add", { text }).then(({ count }) => (setSaid(`Kept ${count}`), refresh()), (error) => setSaid(errorText(error)));
+  return (
+    <Screen accent="teal">
+      <p>{answered ? `Notes: ${value?.join(", ")}` : "Waiting"}</p>
+      <p>{failed ?? "In date"}</p>
+      <p>{said}</p>
+      <Button onClick={() => void add("milk")}>Add</Button>
+      <Button onClick={() => void add("")}>Add nothing</Button>
+    </Screen>
+  );
+}
+
+describe("reads and actions", () => {
+  it("shows what an action changed, and says an action's own reason when it refuses", async () => {
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={notes()}><Notes /></FlowProvider>);
+    expect(screen.getByText("Waiting")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Kept 1")).toBeTruthy();
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add nothing" }));
+    expect(await screen.findByText(/Write something first\./)).toBeTruthy();
+  });
+
+  it("keeps the last answer on screen, and says so, while Workstation can't be reached", async () => {
+    const real = notes();
+    let down = false;
+    const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Notes /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    down = true;
+    const unreachable = "Workstation isn't answering. Try again in a moment.";
+    expect(await screen.findByText(unreachable, {}, { timeout: 5_000 })).toBeTruthy();
+    expect(screen.getByText("Notes: milk")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(screen.getAllByText(unreachable)).toHaveLength(2));
+  });
+});
+
+describe("Icon", () => {
+  // Two copies with one id share the first one's gradient, and hiding the first blanks the second.
+  it("gives each copy ids of its own, and points its fills at them", () => {
+    const svg = '<svg viewBox="0 0 8 8"><defs><linearGradient id="g"/><path id="p" d="M0 0"/></defs><rect fill="url(#g)"/><use href="#p"/></svg>';
+    const { container } = render(<><Icon svg={svg} size={20} /><Icon svg={svg} size={20} /></>);
+    const icons = [...container.querySelectorAll(".wsp-icon")].map((icon) => icon.innerHTML);
+    const ids = icons.map((html) => /linearGradient id="([^"]+)"/i.exec(html)![1]!);
+    expect(ids[0]).not.toBe(ids[1]);
+    icons.forEach((html, i) => {
+      expect(html).toContain(`url(#${ids[i]})`);
+      const path = /<path id="([^"]+)"/.exec(html)![1]!;
+      expect(html).toContain(`href="#${path}"`);
+    });
+  });
+});
+
+describe("FullWindow", () => {
+  function Host() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Open</button>
+        {open && (
+          <FullWindow title="A drawing" onClose={() => setOpen(false)}>
+            <button>First</button>
+            <button disabled>Off</button>
+          </FullWindow>
+        )}
+      </>
+    );
+  }
+  const open = () => {
+    render(<Host />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    opener.focus();
+    fireEvent.click(opener);
+    return { opener, dialog: screen.getByRole("dialog", { name: "A drawing" }) };
+  };
+
+  it("closes on Escape without the sheet beneath closing too, and gives the keyboard back", () => {
+    const { opener, dialog } = open();
+    // What a sheet beneath does: it closes on an Escape nobody has taken.
+    const beneath = vi.fn();
+    const listen = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && beneath();
+    window.addEventListener("keydown", listen);
+    cleanups.push(() => window.removeEventListener("keydown", listen));
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(beneath).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("still closes, alone, when the control that had the keyboard is gone", () => {
+    const { dialog } = open();
+    const beneath = vi.fn();
+    document.addEventListener("keydown", beneath);
+    cleanups.push(() => document.removeEventListener("keydown", beneath));
+    dialog.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(beneath).not.toHaveBeenCalled();
+  });
+
+  it("keeps its keys from the panel that drew it", () => {
+    // What Workstation's panel does on a narrow screen: it hears keys through React, and folds on Escape.
+    const panel = vi.fn();
+    render(<div onKeyDown={panel}><Host /></div>);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "Tab" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(panel).not.toHaveBeenCalled();
+  });
+
+  it.each(["in the window on top", "nowhere"])("closes only the window on top when the keyboard is %s", (where) => {
+    const lower = vi.fn();
+    const upper = vi.fn();
+    const windows = (both: boolean) => <FullWindow title="Lower" onClose={lower}>{both && <FullWindow title="Upper" onClose={upper}>Text</FullWindow>}</FullWindow>;
+    const { rerender } = render(windows(false));
+    rerender(windows(true));
+    const top = screen.getByRole("dialog", { name: "Upper" });
+    if (where === "nowhere") (document.activeElement as HTMLElement).blur();
+    else top.focus();
+    fireEvent.keyDown(where === "nowhere" ? document.body : top, { key: "Escape" });
+    expect(upper).toHaveBeenCalledTimes(1);
+    expect(lower).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tab inside, past a last control that is switched off", () => {
+    open();
+    const close = screen.getByRole("button", { name: "Close" });
+    const first = screen.getByRole("button", { name: "First" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(first);
+  });
+});
+
+describe("a plugin's built screen", () => {
+  it("draws with the page's copy of the library, and carries none of it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "workstation-plugin-ui-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, "page.tsx"), 'import { Button, Screen } from "@flow-state-dev/workstation/plugin-ui";\nexport default () => <Screen className="mine"><Button look="primary">Go</Button></Screen>;\n');
+    const built = await bundleEntry({ entry: join(root, "page.tsx"), platform: "browser", outDir: join(root, "out") });
+    if (!built.ok) throw new Error(built.error);
+    const source = readFileSync(built.files.find((file) => file.endsWith(".js"))!, "utf8");
+    expect(source).not.toContain("wsp-btn");
+    provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi });
+    const { default: Page } = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`)) as { default: ComponentType };
+    const { container } = render(<Page />);
+    expect(screen.getByRole("button", { name: "Go" }).className).toBe("wsp-btn");
+    expect(container.querySelector(".mine.wsp-root")).toBeTruthy();
+  });
+});
+
+describe("the shared styles", () => {
+  // Every plugin on the page shares this sheet: a rule for anything but its own classes would restyle the app and every plugin.
+  it("name only their own classes", () => {
+    const css = readFileSync(join(import.meta.dirname, "../plugin-ui/plugin-ui.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@keyframes [^{]+\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "");
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).filter((s) => !s.startsWith("@")).flatMap((s) => s.split(/,(?![^(]*\))/)).map((s) => s.trim());
+    expect(selectors.length).toBeGreaterThan(20);
+    expect(selectors.filter((selector) => !selector.startsWith(".wsp-"))).toEqual([]);
+  });
+});

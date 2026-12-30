@@ -43,6 +43,8 @@ export interface StubPullRequest {
   match?: string;
   state: "open" | "merged" | "closed";
   title?: string | null;
+  /** The login that opened it. */
+  author?: string;
 }
 
 const BIN = fileURLToPath(new URL("./github-stub/bin", import.meta.url));
@@ -68,7 +70,7 @@ export function githubStub(scratch: string) {
   program("ssh", { GOAL_SSH_ROOT: sshRoot, GOAL_SSH_LOG: sshLog });
   program("gh", { GOAL_GH_STATE: stateFile, GOAL_GH_LOG: ghLog });
 
-  const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean } => JSON.parse(readFileSync(stateFile, "utf8"));
+  const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean; login?: string } => JSON.parse(readFileSync(stateFile, "utf8"));
   const write = (state: ReturnType<typeof read>) => writeFileSync(stateFile, JSON.stringify(state));
   const lines = (file: string) =>
     readFileSync(file, "utf8")
@@ -118,6 +120,17 @@ export function githubStub(scratch: string) {
     pullRequest: (n: number): StubPullRequest | undefined => read().prs[n],
     /** Every pull request the stub holds, by number. */
     pullRequests: () => read().prs,
+    /** Hold pull request `n` as already open, from a branch cut from `main` on the remote. */
+    open(n: number, pr: { branch: string; author: string }) {
+      execFileSync("git", ["branch", "-q", pr.branch, "main"], { cwd: bare });
+      const now = read();
+      now.prs[n] = { ...pr, state: "open" };
+      write(now);
+    },
+    /** The login `gh` is signed in as; until it is set, `gh` can't say. */
+    signIn(login: string) {
+      write({ ...read(), login });
+    },
     /** Set pull request `n`'s state, as GitHub would after a merge or a close. */
     set(n: number, state: StubPullRequest["state"]) {
       const now = read();

@@ -21,13 +21,13 @@ import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
-import { openWorkstation, screenshotCommand, REVIEWERS_EDIT_MODEL, type WorkstationOptions } from "../host.mts";
+import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../host.mts";
 import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
 import { FORMER, keepFolderSandbox, resolveSettings, type WorkstationConfig } from "./kit.ts";
-import { helperModel } from "./work-models.ts";
+import { JUDGE_MODEL, helperModel } from "./work-models.ts";
 
 // A plugin imports the packages Workstation depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
@@ -131,12 +131,16 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
+    codingWorkIn: settings.codingWorkIn,
+    codingLandOn: settings.codingLandOn,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
-    // The team's own stands behind the helper calls' model, for when Settings turns that one off while the server runs.
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-    workModels: { utility: [...new Set([helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, settings.model])], ...settings.workModels },
-    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
+    // The team's own stands behind the model of each type of work, for when Settings turns that one off, now or while the server runs.
+    workModels: Object.fromEntries(
+      Object.entries({ utility: helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, ...settings.workModels }).map(([intent, chosen]) => [intent, [...new Set([chosen, settings.model])]]),
+    ),
+    ...(describeModelRoute(JUDGE_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
     providers: directProviders(process.env),
     providerKeys: directKeys(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),

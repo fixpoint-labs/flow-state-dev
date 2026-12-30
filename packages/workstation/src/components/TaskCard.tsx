@@ -1,6 +1,6 @@
 import { memo, type HTMLAttributes, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { attemptRunningMs, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, destinationLabel, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -106,6 +106,7 @@ export const TaskCard = memo(function TaskCard({
   const runs = { harness: harnessOf(task), model: modelOf(task) };
   // The tile's mark names the harness, so the line names only the model.
   const on = coding ? runs.model : undefined;
+  const goes = coding ? destinationLabel(task) : undefined;
   // A clock that ticks while a lease is on it (its run's or filed work's), so the card leaves Running when that lease lapses, as the panel's does.
   const now = useNow(1_000, !stale && (task.leaseUntil != null || task.filedWork != null));
   const standing = taskStanding(task, now, { stale });
@@ -138,6 +139,14 @@ export const TaskCard = memo(function TaskCard({
               <Spend spend={{ ...task.spend, model: null }} className="w-auto shrink-0" />
             </>
           ) : null}
+          {goes === undefined ? null : (
+            <>
+              {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}
+              <span data-task-destination className="shrink-0">
+                {goes}
+              </span>
+            </>
+          )}
           {task.landed == null ? null : (
             <>
               {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}

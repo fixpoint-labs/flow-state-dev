@@ -35,6 +35,7 @@ import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
 import { movedLine } from "../lib/model-moves";
+import { OUTSIDE_TEXT, readOutsideTextNotice } from "../lib/outside-text";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -338,6 +339,27 @@ function LoadedLine({ item }: { item: DataItem }) {
         </CollapsibleContent>
       </section>
     </Collapsible>
+  );
+}
+
+/**
+ * A text from outside that was flagged, or that nothing could check: what the check
+ * said, where the text was read and who wrote it. The worker read it with the same
+ * warning; the text itself stays where it was read.
+ */
+function OutsideTextLine({ item }: { item: DataItem }) {
+  const notice = readOutsideTextNotice(item.value);
+  if (notice === undefined) return null;
+  const { flagged, title, why, source, author } = notice;
+  return (
+    <div role="note" data-line="outside-text" className={cn("w-full rounded-lg border px-3 py-1.5 text-sm text-text-2", flagged ? "border-warning-line bg-warning-soft" : "border-dashed border-border")}>
+      <span className={cn("font-medium", flagged ? "text-warning-text" : "text-foreground")}>{title}</span>
+      <span>{` · ${why}`}</span>
+      <div className="text-xs break-all text-text-3">
+        {source}
+        {author === undefined ? null : ` by ${author}`}
+      </div>
+    </div>
   );
 }
 
@@ -750,7 +772,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
  * The lab's registry: the registry's failed, stopped and approval lines and
  * workforce's lines, the lab's bubbles for messages (a task's brief folded),
  * its own live card for a filed task, and the line a Claude Code run writes
- * naming what it loaded. Module level, so the registry is one object. A
+ * naming what it loaded, and the line a flagged text from outside leaves. Module level, so the registry is one object. A
  * status, source or trace item draws nothing in the lab.
  */
 export const workstationRenderers: RendererRegistry = {
@@ -768,6 +790,7 @@ export const workstationRenderers: RendererRegistry = {
     [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
     [CLAUDE_CODE_LOADED]: LoadedLine,
+    [OUTSIDE_TEXT]: OutsideTextLine,
   },
 };
 

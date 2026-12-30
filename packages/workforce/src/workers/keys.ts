@@ -72,6 +72,15 @@ export const ROUTED_FROM_STATE_KEY = "routedFrom";
  */
 export const WORK_PROJECT_STATE_KEY = "workProjectId";
 
+// FIX-3168 D2.
+/**
+ * The session metadata key that marks a user's conversation closed: `true`
+ * once the workforce client's `closeSession` ran, `false` once its `send`
+ * wrote in the session again. **Pinned**: persisted. Kept in metadata, which
+ * the session's owner writes with no action on the worker's flow.
+ */
+export const SESSION_CLOSED_METADATA_KEY = "workforceClosed";
+
 /** The action that sets {@link WORK_PROJECT_STATE_KEY} on the session it runs in. Every worker flow declares it. */
 export const SET_WORK_PROJECT_ACTION = "setWorkProject";
 

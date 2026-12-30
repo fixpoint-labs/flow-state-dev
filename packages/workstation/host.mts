@@ -1,7 +1,7 @@
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { dirname, join, resolve } from "node:path";
-import type { KitInstance } from "@flow-state-dev/core";
+import { utility, type KitInstance } from "@flow-state-dev/core";
 import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
 import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
@@ -21,25 +21,23 @@ import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
-import { codersMixin } from "./server/coders.ts";
+import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
-import { MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
+import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, workstation, workstationSidebar } from "./kit.mts";
 
-/** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
-export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
 
 /** What {@link openWorkstation} builds the host from; the README's "The host" says what each sets. */
-export interface WorkstationOptions {
+export interface WorkstationOptions extends CodingPlaceOptions {
   store: string;
   model: string;
-  /** The only models the app calls (`createModelResolver`'s `allow`), and the ones a teammate can be given beside `model`. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
+  /** The only models the app calls (`createModelResolver`'s `allow`) beside `model`, and the ones a teammate can be given with it. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
   models?: readonly string[] | (() => readonly string[]);
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
   /** The folder the team works in: the repository's top when one holds it, else the folder Workstation opened. */
@@ -64,7 +62,7 @@ export interface WorkstationOptions {
   github?: OperatorGitHubTokenRead;
   /**
    * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
-   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list is passed over.
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list, so also one turned off, is passed over.
    */
   workModels?: Readonly<Record<string, string | readonly string[]>>;
   /** The providers called on this server's own keys, by maker. Unset: whatever core finds by its keys. */
@@ -77,7 +75,7 @@ export interface WorkstationOptions {
   routeFirst?: Readonly<Record<string, string>>;
   /** The models that answer when nobody in `routeOrder` can serve the one asked for. */
   backupModels?: readonly string[];
-  /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
+  /** The evaluation model the trusted reviewers' edit check and the outside text check run on. Default the gateway's `typesafe-ai/jev`; the team's model answers for the second when this one can't. */
   judgeModel?: string;
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`workstation.pass` / `WORKSTATION_PASS`). */ pass?: readonly string[];
@@ -129,12 +127,16 @@ export async function openWorkstation(options: WorkstationOptions) {
   const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model }, coding);
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
-  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
-  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
+  // One check for every way text from outside reaches a worker; the team's model answers when the check's own can't (no key, an outage).
+  const outsideText = utility.outsideTextCheck({ model: [...new Set([options.judgeModel ?? JUDGE_MODEL, options.model])] });
+  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true, outsideText }) : undefined;
+  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
+  const destination = codingPlaceOf(options);
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  const listed = () => (typeof options.models === "function" ? options.models() : (options.models ?? []));
-  const models = () => [...new Set([options.model, ...listed()])].filter(canReply);
+  // The team's own first: Settings can save another and turn this one off, and this server answers on it until it restarts.
+  const listed = () => [...new Set([options.model, ...(typeof options.models === "function" ? options.models() : (options.models ?? []))])];
+  const models = () => listed().filter(canReply);
   const routeOrder = options.routeOrder ?? ROUTES;
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -147,9 +149,9 @@ export async function openWorkstation(options: WorkstationOptions) {
   const stubModels = (id: string) => [1, 2].map((n) => ({ id: `${id}-m${n}`, label: `${id} m${n}`, isDefault: n === 1 }));
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
-  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: team.holders("githubReviewers") });
+  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? JUDGE_MODEL, holders: team.holders("githubReviewers") });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
-  const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
+  const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, outsideText, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
   const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstreamKit({ review: options.pullRequestReview, github, installation: () => installation });
   const kits = [
@@ -159,8 +161,8 @@ export async function openWorkstation(options: WorkstationOptions) {
         showSettings: ["icon", "color", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
-        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation)] : [codingOffMixin(coding)])],
+        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -170,6 +172,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
+      destination,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
