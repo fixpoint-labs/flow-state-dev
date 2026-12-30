@@ -1,4 +1,4 @@
-/** UX Studio: its page and the list beside it, with a tab on the left rail, its teammate's tool, a hook that hears a set of ideas come in, and its flow. */
+/** UX Studio: its page and the list beside it, with a tab on the left rail, its teammate's tools, a hook that hears a set of ideas come in, and its flow. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";

@@ -20,7 +20,7 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
   );
 }
 
-function One({ id, idea: open, openPage, openTask }: { id: string; idea: string | undefined } & WorkstationLinks) {
+function One({ id, idea: open, openPage, openTask, openTeammate }: { id: string; idea: string | undefined } & WorkstationLinks) {
   const { held, gone, failed, refresh } = useBrainstorm(id);
   if (held === undefined)
     return gone ? (
@@ -37,7 +37,7 @@ function One({ id, idea: open, openPage, openTask }: { id: string; idea: string 
   return (
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>This may be out of date.</Problem>}
-      {idea === undefined ? <BrainstormScreen held={held} openPage={openPage} openTask={openTask} /> : <IdeaScreen key={idea.id} held={held} idea={idea} openPage={openPage} />}
+      {idea === undefined ? <BrainstormScreen held={held} openPage={openPage} openTask={openTask} openTeammate={openTeammate} /> : <IdeaScreen key={idea.id} held={held} idea={idea} openPage={openPage} />}
     </>
   );
 }

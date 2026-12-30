@@ -2,15 +2,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { type InboxBoardTask, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
-import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { apply, type Brainstorm, type Build, type Change, type Filed, keyIn, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
+import { apply, type Brainstorm, type Build, buildMessage, type Change, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
 
 export const FLOW = "ux-studio";
-const DESIGNER = "ux-studio.designer";
+export const DESIGNER = "ux-studio.designer";
 const ROSTER = "workforce-roster";
-/** All the designer may do in a brainstorm's conversation is hear how a task ended: the screens file and stop tasks themselves. */
-const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask", "startUxBrainstorm"];
+/** All the designer may do in a brainstorm's own conversation is hear how a set's task ended: the screens file those. Builds are filed by the designer, in its main one. */
+const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask", "startUxBrainstorm", "readUxBuild"];
 
 /** Where a new picture comes from. `kit/schema.ts` has the same shape. */
 export type Source =
@@ -80,12 +80,13 @@ export interface Task extends Filed {
 }
 
 export const ENDED = ["done", "failed", "cancelled"];
-const buildLabel = (id: string) => `ux-studio:${id}`;
-const carries = (task: InboxBoardTask, name: string): boolean => keyIn(task.goal ?? "") === name || task.labels.includes(buildLabel(name));
+const labelOf = (name: string) => `ux-studio:${name}`;
+/** A set's key or a build's id is random, so finding it anywhere in the goal is enough. */
+const carries = (task: InboxBoardTask, name: string): boolean => (task.goal ?? "").includes(name) || task.labels.includes(labelOf(name));
 type Team = readonly { readonly id: string }[];
-const taskOf = (inbox: InboxViewValue, team: Team | undefined, name: string): Task | undefined => {
+const taskOf = (inbox: InboxViewValue, team: Team | undefined, name: string, since = 0): Task | undefined => {
   // The newest, when a set or a build was tried again.
-  const found = inbox.tasks.filter((task) => carries(task, name)).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)).at(-1);
+  const found = inbox.tasks.filter((task) => carries(task, name) && (task.createdAt ?? since) >= since).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)).at(-1);
   if (found === undefined) return undefined;
   return {
     sessionId: found.ownerSessionId,
@@ -104,11 +105,11 @@ const taskOf = (inbox: InboxViewValue, team: Team | undefined, name: string): Ta
     startedAt: found.startedAt,
   };
 };
-/** The tasks of sets and builds, by the set's key or the build's id. `undefined` until they were read. */
-export function useTasks(): ((name: string) => Task | undefined) | undefined {
+/** The tasks of sets and builds, by the set's key or the build's id, filed at `since` or later. `undefined` until they were read. */
+export function useTasks(): ((name: string, since?: number) => Task | undefined) | undefined {
   const { value } = useLive<InboxViewValue>(ROSTER, "inbox", { done: true });
   const { value: team } = useLive<Team>(ROSTER, "roster");
-  return useMemo(() => (value === undefined ? undefined : (name) => taskOf(value, team, name)), [value, team]);
+  return useMemo(() => (value === undefined ? undefined : (name, since) => taskOf(value, team, name, since)), [value, team]);
 }
 /** A task that can't begin any more, so another may take its place. */
 const dead = (task: Task): boolean => task.left && task.status === "queued";
@@ -130,7 +131,7 @@ async function flowOf(client: Client, worker: string): Promise<string> {
   return found.flow;
 }
 
-/** File a coding task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
+/** File a set's task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
 async function file(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
   const work = () => fileNow(client, one, name, coder, task);
   // One window at a time looks for the task and files it, so two that try again together get one. A page over plain HTTP has no locks.
@@ -151,7 +152,7 @@ async function fileNow(client: Client, one: Brainstorm, name: string, coder: str
         if (error.status !== 409) throw error; // 409: an earlier try got this far.
       });
   }
-  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [buildLabel(name)] });
+  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [labelOf(name)] });
   return { sessionId, taskId: String(taskId) };
 }
 /** Stop a task: the run it has going first, as calling off the task alone lets it work on to its end. */
@@ -186,6 +187,20 @@ export async function askForSet(client: Client, studio: ReturnType<typeof useStu
   }
 }
 
+/**
+ * Ask the designer for a build, in the conversation the user has with it: it files the task there and
+ * looks after it. Resolves once the designer has the message. `failed` hears why no task came of it.
+ */
+async function askForBuild(client: Client, one: Brainstorm, build: Build, failed: (why: string) => void): Promise<void> {
+  const { flow, requestId } = await messageTeammate(client, DESIGNER, buildMessage(one.id, build, coderName(build.coder, undefined)));
+  void (async () => {
+    const done = await client.flow(flow).request(requestId).result();
+    if (done.status !== "completed" && done.status !== "failed") return; // It asked the user something, or was stopped.
+    if (taskOf(await inboxNow(client), undefined, build.id, build.at) !== undefined) return;
+    failed(done.status === "failed" ? `UX Studio couldn't take it on. ${done.error?.message ?? ""}`.trim() : "UX Studio answered without starting it. Its conversation says why.");
+  })().catch(() => undefined); // Out of reach: the page goes by the clock.
+}
+
 export interface Held {
   readonly one: Brainstorm;
   readonly problem: string | undefined;
@@ -200,7 +215,7 @@ export interface Held {
   readonly build: (by: { ideas: readonly string[]; note: string; coder: string }) => Promise<boolean>;
   readonly stopBuild: (task: Task) => Promise<boolean>;
   /** Hand a build over again, as it was. */
-  readonly restartBuild: (build: Build, task: Task) => Promise<boolean>;
+  readonly restartBuild: (build: Build, task: Task | undefined) => Promise<boolean>;
 }
 
 /** One brainstorm, live, and what can be done to it. */
@@ -246,6 +261,17 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
     [failedWith],
   );
 
+  const handOver = async (one: Brainstorm, id: string) => {
+    const build = one.builds.find((each) => each.id === id)!;
+    const failed = (why: string) => edit({ do: "buildFailed", id, was: build.at, why: why.slice(0, 600) });
+    try {
+      await askForBuild(client, one, build, (why) => void failed(why).catch(() => undefined));
+    } catch (error) {
+      await failed(errorText(error)).catch(() => undefined);
+      throw error;
+    }
+  };
+
   // A set is new until its brainstorm was open on it.
   const ended = one?.rounds.filter((round) => round.endedAt !== null).length ?? 0;
   const seen = one?.seen ?? 0;
@@ -278,25 +304,17 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
       }),
     build: (by: { ideas: readonly string[]; note: string; coder: string }) =>
       during("build", async () => {
-        const { one: next, build, folder } = await studio<{ build: string; folder: string }>("build", { id, ...by });
+        const { one: next, build } = await studio<{ build: string }>("build", { id, ...by });
         take(next);
-        const titles = next!.rounds.flatMap((round) => round.ideas).filter((idea) => by.ideas.includes(idea.id)).map((idea) => idea.title);
-        const task = {
-          title: titles.length === 1 ? `Build: ${titles[0]}` : `Build ${titles.length} ideas: ${next!.title}`,
-          goal: `Build what the user chose in UX Studio. Read ${folder}/brief.md first and do what it says.`,
-        };
-        try {
-          await edit({ do: "buildFiled", id: build, task: await file(client, next!, build, by.coder, task), failed: null });
-        } catch (error) {
-          await edit({ do: "buildFiled", id: build, task: null, failed: errorText(error) }).catch(() => undefined);
-          throw error;
-        }
+        await handOver(next!, build);
       }),
     stopBuild: (task: Task) => during("stop", () => stop(client, task)),
-    restartBuild: (build: Build, task: Task) =>
+    restartBuild: (build: Build, task: Task | undefined) =>
       during("build", async () => {
-        if (!ENDED.includes(task.status) && !dead(task)) await stop(client, task);
-        await file(client, shown.current!, build.id, build.coder, { title: task.title, goal: task.goal });
+        if (task !== undefined && !ENDED.includes(task.status) && !dead(task)) await stop(client, task);
+        const { one: next } = await studio("edit", { id, change: { do: "buildAgain", id: build.id, was: build.at } });
+        take(next);
+        await handOver(next!, build.id);
       }),
   };
   return { held, gone, failed, refresh };
@@ -306,6 +324,8 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
 const PICTURES_MS = 120_000;
 /** A coding agent starts at once. One that hasn't after this long won't. */
 const START_MS = 10 * 60_000;
+/** The designer files a build within its turn. One it hasn't filed after this long won't come. */
+const FILED_MS = 5 * 60_000;
 const stuck = (task: Task, now: number): boolean => dead(task) || (task.status === "queued" && !task.waits && now - (task.changedAt ?? now) > START_MS);
 export type RoundState = "starting" | "lost" | "stuck" | "waiting" | "working" | "asks" | "pictures" | "missing";
 /** Where a set that is being drawn stands. */
@@ -318,7 +338,7 @@ export function roundState(round: Round, task: Task | undefined, loaded: boolean
 }
 export type BuildState = "starting" | "failed" | "stuck" | "waiting" | "working" | "asks" | "done" | "stopped";
 export function buildState(build: Build, task: Task | undefined, loaded: boolean, now: number): BuildState {
-  if (task === undefined) return build.failed !== null || (loaded && now - build.at > 30_000) ? "failed" : "starting";
+  if (task === undefined) return build.failed !== null || (loaded && now - build.at > FILED_MS) ? "failed" : "starting";
   if (task.status === "done") return "done";
   if (task.status === "cancelled") return "stopped";
   if (task.status === "failed") return "failed";
@@ -339,9 +359,9 @@ export const over = ({ state }: Standing): boolean => state === "failed" || stat
 export function useBuilds({ one, busy }: Held): readonly Standing[] {
   const taskOf = useTasks();
   const now = useNow(one.builds.length > 0, 5_000);
-  return [...one.builds].reverse().map((build, at) => {
-    const task = taskOf?.(build.id);
-    return { build, task, state: busy === "build" && at === 0 && task === undefined ? "starting" : buildState(build, task, taskOf !== undefined, now) };
+  return [...one.builds].reverse().map((build) => {
+    const task = taskOf?.(build.id, build.at);
+    return { build, task, state: buildState(build, task, taskOf !== undefined, now) };
   });
 }
 /** The build an idea was last handed over in. All the ideas of a build are one task, so they stand where it does. */

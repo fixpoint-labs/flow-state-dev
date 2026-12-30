@@ -20,7 +20,7 @@ const round = z.object({
   failed: z.string().nullable(),
   endedAt: z.number().nullable(),
 });
-const build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), task: filedSchema.nullable(), failed: z.string().nullable() });
+const build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), failed: z.string().nullable() });
 export const brainstormSchema = z.object({
   id,
   title: z.string(),

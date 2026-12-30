@@ -1,15 +1,18 @@
 /** The `ux-studio` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import * as workforce from "@flow-state-dev/workforce/browser";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { callTool, closePlugins, loadScreen, type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
+import { act, CODER, draw, ended, image, open, SLUG, WORKER } from "./example-ux-studio-run";
 
-const SLUG = "ux-studio";
 beforeAll(() => provideHostLibraries({ "@flow-state-dev/workforce/browser": workforce }));
 afterEach(async () => {
   cleanup();
@@ -20,8 +23,8 @@ afterEach(async () => {
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: () => void; openTeammate: () => void; openSheet: () => void };
 type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
 /** The page, and with `list` the list beside it in its own landmark, with Workstation's part played: opening it on another item. */
-async function show({ list = false, answer }: { list?: boolean; answer?: Answers } = {}) {
-  const [app, Page, List] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
+async function show({ list = false, answer, app: opened }: { list?: boolean; answer?: Answers; app?: OpenedPlugin } = {}) {
+  const [app, Page, List] = await Promise.all([opened ?? openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const none = () => undefined;
   function Host() {
     const [item, setItem] = useState<string>();
@@ -147,10 +150,10 @@ describe("ux-studio screens", () => {
     expect(await screen.findByRole("button", { name: "Remove sample" }, { timeout: 10_000 })).toBeTruthy();
   });
 
-  it("shows an idea's build in place of its checkbox, and starts one again that an update left behind", { timeout: 60_000 }, async () => {
+  it("shows an idea's build in place of its checkbox, and says which one an update left behind", { timeout: 60_000 }, async () => {
     const idea = (id: string, title: string) => ({ id, screen: "s-1", title, why: "It helps.", changes: [], effort: "small", width: 1440, height: 900, noPicture: "No browser" });
     const ideas = [idea("i-1", "Search on top"), idea("i-2", "Fewer columns"), idea("i-3", "Bigger rows")];
-    const build = (id: string, of: string) => ({ id, at: 1, ideas: [of], note: "", coder: "teammates.claude-code", task: null, failed: null });
+    const build = (id: string, of: string) => ({ id, at: 1, ideas: [of], note: "", coder: "teammates.claude-code", failed: null });
     const one = {
       id: "b-1", title: "Orders", wish: "", by: "user", at: 1, rev: 1, seen: 1, chosen: [], sample: false,
       screens: [{ id: "s-1", label: "Orders", at: 1, size: "desktop", width: 1440, height: 900, url: null, copied: false }],
@@ -161,7 +164,7 @@ describe("ux-studio screens", () => {
       boardRef: "x.tasks", ownerSessionId: `x-${name}`, id: name, title: `Build ${name}`, goal: "Read brief.md", context: null, attachments: [], status, assignee: "teammates.claude-code", priority: null,
       labels: [`ux-studio:${name}`], deps: [], run: null, error: null, holds: [], steers: [], spend: null, createdAt: 1, updatedAt: Date.now(), startedAt: 1, completedAt: null, owner,
     });
-    const app = await show({
+    await show({
       answer: {
         list: () => ({ brainstorms: [{ id: "b-1", title: "Orders", at: 1, rev: 1, by: "user", screen: "s-1", size: "desktop", ideas: 3, rounds: 1, builds: 2, drawing: false, unseen: false, sample: false }] }),
         one: () => ({ one }),
@@ -177,22 +180,72 @@ describe("ux-studio screens", () => {
     // Its teammate is gone, so waiting on is no use.
     await waitFor(() => expect(card("Fewer columns").getByText("Never started")).toBeTruthy(), { timeout: 10_000 });
     expect(card("Fewer columns").getByRole("checkbox")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Start it again" }));
-    await waitFor(
-      async () => {
-        const { tasks } = (await app.client().view(workforce.inboxViewRef, { done: true })).value;
-        expect(tasks.filter((each) => each.labels.includes("ux-studio:d-left")).map((each) => [each.owner, each.goal])).toEqual([["@ux-studio.designer", "Read brief.md"]]);
-      },
-      { timeout: 20_000 },
-    );
+    expect(screen.getByRole("button", { name: "Start it again" })).toBeTruthy();
+  });
+
+  it("has the teammate file a build in its main conversation, says when it didn't, and shows how it goes", { timeout: 90_000 }, async () => {
+    // The app keeps files under the working folder, and the plugin's other test file counts what is there at the same time.
+    const folder = mkdtempSync(join(tmpdir(), "ux-studio-ui-"));
+    vi.spyOn(process, "cwd").mockReturnValue(folder);
+    onTestFinished(async () => {
+      cleanup();
+      await closePlugins();
+      vi.restoreAllMocks();
+      rmSync(folder, { recursive: true, force: true });
+    });
+    // The teammate, by hand: its first turn only talks. After that it copies what its tool answers, as it is told to.
+    let turns = 0;
+    const messages: string[] = [];
+    const step = async (options: { messages: { role: string; content?: unknown }[]; tools?: unknown[] }) => {
+      if ((options.tools ?? []).length === 0) return say('{"items":[]}');
+      const words = (message: { content?: unknown }) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content));
+      const from = options.messages.map((message) => message.role).lastIndexOf("user");
+      const asked = words(options.messages[from]!);
+      const answers = options.messages.slice(from + 1).filter((message) => message.role === "tool").map(words);
+      const key = /\[ux-studio:(b-\w+_d-\w+)\]/.exec(asked)?.[1];
+      if (key === undefined) return say("Done.");
+      if (answers.length === 0) {
+        messages.push(asked);
+        return ++turns === 1 ? say("Which coder?") : callTool("readUxBuild", { key });
+      }
+      if (answers.length > 1) return say("It is being built.");
+      const goal = /Build what the user chose in UX Studio\. Read [^"\\]+?brief\.md first and do what it says\. \[ux-studio:[\w-]+\]/.exec(answers[0]!)![0];
+      return callTool("createTask", { title: "Build: Search on top", goal, assignee: CODER, input: { landOn: "local-branch" } });
+    };
+    const model = { modelId: "scripted/designer", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
+    const client = app.client();
+    const { one } = await act(client, "start", { wish: "Orders", source: image });
+    const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
+    await draw(client, file!, (of) => ({ "idea-1.html": "<h1>Search</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen: of, title: "Search on top", why: "It helps.", changes: [], effort: "small" }]) }));
+    await ended(client, one!.id);
+
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Build: Search on top" }, { timeout: 10_000 }));
+    fireEvent.change(await screen.findByLabelText("Anything to add for the build?"), { target: { value: "On phones too" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Build it" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Build it" }));
+
+    expect(await screen.findByText(/answered without starting it/, {}, { timeout: 20_000 })).toBeTruthy();
+    // The message is only what the user pressed and typed: an idea's title is a coding agent's words.
+    expect(messages[0]).toMatch(/Build the idea I chose in UX Studio, with Claude Code\./);
+    expect(messages[0]).toContain("On phones too");
+    expect(messages[0]).not.toContain("Search on top");
+
+    fireEvent.click(screen.getByRole("button", { name: "Start it again" }));
+    await waitFor(() => expect(document.querySelector(".ux-idea-card .ux-state")?.textContent).toMatch(/Being built|Waiting|Built/), { timeout: 20_000 });
+    expect(screen.queryByText(/answered without starting it/)).toBeNull();
+    const main = await workforce.createWorkforceClient(client).ensureWorkerSession({ worker: WORKER });
+    const { tasks } = (await client.view(workforce.inboxViewRef, { done: true })).value;
+    expect(tasks.filter((each) => /_d-/.test(each.goal ?? "")).map((each) => [each.ownerSessionId, each.title])).toEqual([[main.id, "Build: Search on top"]]);
     // Its work stays on a branch here: a pull request for every design tried is noise.
     await waitFor(
       async () => {
-        const board = (await app.client().view(codingBoardViewRef(), { sessionId: "ux-studio-designer_b-1" })).value;
-        expect(board.map((each) => each.destination)).toEqual([{ workIn: "worktree", landOn: "local-branch", pullRequest: null }]);
+        const board = (await client.view(codingBoardViewRef(), { sessionId: main.id })).value;
+        expect(board.map((each) => each.destination)).toContainEqual({ workIn: "worktree", landOn: "local-branch", pullRequest: null });
       },
       { timeout: 20_000 },
     );
-    await waitFor(() => expect(screen.queryByText("Never started")).toBeNull(), { timeout: 10_000 });
   });
 });

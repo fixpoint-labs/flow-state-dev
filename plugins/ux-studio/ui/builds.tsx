@@ -1,6 +1,6 @@
 /** What was handed over to be built: each build with its ideas, where it stands, and what can be done about it. */
 import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { type BuildState, coderName, type Coder, type Held, over, type Standing } from "./api";
+import { type BuildState, coderName, type Coder, DESIGNER, type Held, over, type Standing } from "./api";
 import { ideaOf } from "./rules";
 import { since, time } from "./words";
 
@@ -26,7 +26,7 @@ function told({ build, task, state }: Standing, who: string): string {
   const now = Date.now();
   switch (state) {
     case "starting":
-      return `It is on its way to ${who}.`;
+      return `UX Studio is handing it to ${who}.`;
     case "waiting":
       return `${who} should start in a moment.`;
     case "working":
@@ -38,13 +38,13 @@ function told({ build, task, state }: Standing, who: string): string {
     case "stuck":
       return task?.left ? `${who} can't start on it any more: UX Studio's teammate was replaced by an update while it waited. Nothing was built.` : `${who} hasn't started in ${since(now - (task?.changedAt ?? build.at))}. Nothing was built.`;
     case "failed":
-      return task?.error ?? build.failed ?? "It never reached a coding agent.";
+      return task?.error ?? build.failed ?? "UX Studio never started it.";
     case "stopped":
       return "You can hand it over again.";
   }
 }
 
-export function Builds({ held, builds, coders, openPage, openTask }: { held: Held; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<WorkstationLinks, "openPage" | "openTask">) {
+export function Builds({ held, builds, coders, openPage, openTask, openTeammate }: { held: Held; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
   const { one, busy } = held;
   // One that came to nothing goes once each of its ideas was handed over anew.
   const shown = builds.filter((each, at) => !over(each) || !each.build.ideas.every((id) => builds.slice(0, at).some(({ build }) => build.ideas.includes(id))));
@@ -78,12 +78,16 @@ export function Builds({ held, builds, coders, openPage, openTask }: { held: Hel
                 {build.note === "" ? null : <span className="ux-soft">You said: {build.note}</span>}
               </div>
               <span className="ux-actions">
-                {task !== undefined && over(standing) ? (
+                {over(standing) ? (
                   <Button disabled={busy !== undefined} onClick={() => void held.restartBuild(build, task)}>
                     {busy === "build" ? "Handing it over…" : "Start it again"}
                   </Button>
                 ) : null}
-                {task === undefined ? null : (
+                {task === undefined ? (
+                  <Button look="quiet" onClick={() => openTeammate(DESIGNER)}>
+                    Open the conversation
+                  </Button>
+                ) : (
                   <Button look={over(standing) ? "quiet" : undefined} onClick={() => openTask(task)}>
                     {state === "asks" ? "Look at it" : "Open the task"}
                   </Button>

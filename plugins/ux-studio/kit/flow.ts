@@ -3,14 +3,13 @@ import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { apply, type Change, MOST } from "../ui/rules";
-import { buildBrief } from "./briefs";
 import { findBrowser } from "./chrome";
-import { forget, handOut, pictureIn, takeBack } from "./files";
+import { forget, pictureIn, takeBack } from "./files";
 import { running } from "./running";
 import { loadSample, samplePicture } from "./sample";
 import { brainstormSchema, filedSchema, id, listSchema, sourceSchema } from "./schema";
 import { change, drop, listResources, needOne, readList, readOne, resources, told } from "./store";
-import { addPictures, ask, begin } from "./studio";
+import { addPictures, ask, begin, buildToFile } from "./studio";
 
 const refused = z.string().optional();
 const answer = z.object({ one: brainstormSchema.optional(), refused });
@@ -41,12 +40,13 @@ const edit = handler({
       z.object({ do: z.literal("choose"), idea: id, on: z.boolean() }),
       z.object({ do: z.literal("seen"), rounds: z.number().int().min(0) }),
       z.object({ do: z.literal("filed"), key: z.string().max(120), task: filedSchema }),
-      z.object({ do: z.literal("buildFiled"), id, task: filedSchema.nullable(), failed: z.string().max(600).nullable() }),
+      z.object({ do: z.literal("buildAgain"), id, was: z.number() }),
+      z.object({ do: z.literal("buildFailed"), id, was: z.number(), why: z.string().max(600) }),
     ]),
   }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, input.change) })) as never,
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, input.change.do === "buildAgain" ? { ...input.change, at: Date.now() } : input.change) })) as never,
 });
 const askForSet = handler({
   name: "ask",
@@ -68,21 +68,20 @@ const giveUp = handler({
       return { one };
     }) as never,
 });
+/** Put a build on the record. The teammate files its task, once the page asked it to. */
 const build = handler({
   name: "build",
   inputSchema: z.object({ id, ideas: z.array(id).min(1).max(20), note, coder: z.string().max(200) }),
-  outputSchema: answer.extend({ build: z.string().optional(), folder: z.string().optional() }),
+  outputSchema: answer.extend({ build: z.string().optional() }),
   resources,
-  execute: (input, ctx) =>
+  execute: ({ id, ...what }, ctx) =>
     told(async () => {
-      const name = `d-${randomBytes(6).toString("hex")}`;
-      const by: Change = { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } };
+      const build = `d-${randomBytes(6).toString("hex")}`;
+      const by: Change = { do: "build", build: { id: build, at: Date.now(), ...what } };
       // Its files first: without them there is nothing to put on the record.
-      const next = apply(await needOne(ctx, input.id), by);
-      const sets = next.rounds.filter((round) => round.ideas.some((idea) => input.ideas.includes(idea.id)));
-      const screens = sets.flatMap((round) => round.ideas).filter((idea) => input.ideas.includes(idea.id)).map((idea) => idea.screen);
-      const folder = await handOut(ctx, input.id, name, { screens, sets: sets.map((round) => round.key) }, (at) => buildBrief(at, next, input));
-      return { one: await change(ctx, input.id, by), build: name, folder };
+      const next = apply(await needOne(ctx, id), by);
+      await buildToFile(ctx, next, next.builds.at(-1)!);
+      return { one: await change(ctx, id, by), build };
     }) as never,
 });
 const remove = handler({

@@ -13,7 +13,7 @@ import { SourcePicker } from "./source";
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
 
-export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & Pick<WorkstationLinks, "openPage" | "openTask">) {
+export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { held: Held } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
   const { one, busy, problem } = held;
   const studio = useStudio();
   const { coders, coder, choose } = useCoders();
@@ -126,7 +126,7 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
       )}
       {one.builds.length === 0 ? null : (
         <section ref={building} aria-label="Builds">
-          <Builds held={held} builds={builds} coders={coders} openPage={openPage} openTask={openTask} />
+          <Builds held={held} builds={builds} coders={coders} openPage={openPage} openTask={openTask} openTeammate={openTeammate} />
         </section>
       )}
       {sets.map((round) => (

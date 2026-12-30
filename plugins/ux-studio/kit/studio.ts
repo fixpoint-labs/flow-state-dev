@@ -1,8 +1,8 @@
 /** What the screens and the teammate both do: start a brainstorm, ask for a set, take in what was drawn. */
 import { randomBytes } from "node:crypto";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { addressOf, apply, type Brainstorm, type Change, drawGoal, drawing, line, MOST, Refused, type Screen, titleFor } from "../ui/rules";
-import { drawBrief } from "./briefs";
+import { addressOf, apply, type Brainstorm, type Build, buildGoal, type Change, drawGoal, drawing, line, MOST, Refused, type Screen, titleFor } from "../ui/rules";
+import { buildBrief, drawBrief } from "./briefs";
 import { photographApp } from "./chrome";
 import { forget, handOut, keepImage, keepScreen, takeBack, takeIdeas } from "./files";
 import type { Source } from "./schema";
@@ -74,6 +74,14 @@ export async function ask(ctx: BlockContext, id: string, by: { note: string; fro
   // Its files first: without them there is nothing to put on the record.
   const file = await toFile(ctx, apply(now, asked));
   return { one: await change(ctx, id, asked), file };
+}
+
+/** Hand out what a build needs, with its brief, and answer its task. */
+export async function buildToFile(ctx: BlockContext, one: Brainstorm, build: Pick<Build, "id" | "ideas" | "note">): Promise<Omit<ToFile, "key">> {
+  const sets = one.rounds.filter((round) => round.ideas.some((idea) => build.ideas.includes(idea.id)));
+  const ideas = sets.flatMap((round) => round.ideas).filter((idea) => build.ideas.includes(idea.id));
+  const folder = await handOut(ctx, one.id, build.id, { screens: ideas.map((idea) => idea.screen), sets: sets.map((round) => round.key) }, (at) => buildBrief(at, one, build));
+  return { title: ideas.length === 1 ? `Build: ${ideas[0]!.title}` : `Build ${ideas.length} ideas: ${one.title}`, goal: buildGoal(folder, one.id, build.id) };
 }
 
 /** What a set's task came to: where the agent worked, or why there is nothing. */

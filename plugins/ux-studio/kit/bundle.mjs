@@ -110,9 +110,12 @@ function made(one2, change2) {
       if (one2.sample) throw new Refused("This is the sample, so there is nothing to build.");
       if (one2.builds.length >= MOST.builds) throw new Refused(`A brainstorm holds ${MOST.builds} builds. Start another one to go on.`);
       if (change2.build.ideas.length === 0 || change2.build.ideas.some((id2) => ideaOf(one2, id2) === void 0)) throw new Refused("Choose an idea to build.");
-      return { ...one2, builds: [...one2.builds, { ...change2.build, note: change2.build.note.trim().slice(0, MOST.note), task: null, failed: null }], chosen: one2.chosen.filter((id2) => !change2.build.ideas.includes(id2)) };
-    case "buildFiled":
-      return { ...one2, builds: one2.builds.map((build3) => build3.id === change2.id && build3.task === null ? { ...build3, task: change2.task, failed: change2.failed } : build3) };
+      return { ...one2, builds: [...one2.builds, { ...change2.build, note: change2.build.note.trim().slice(0, MOST.note), failed: null }], chosen: one2.chosen.filter((id2) => !change2.build.ideas.includes(id2)) };
+    case "buildAgain":
+      if (!one2.builds.some((build3) => build3.id === change2.id && build3.at === change2.was)) throw new Refused("It is already being started again.");
+      return { ...one2, builds: one2.builds.map((build3) => build3.id === change2.id ? { ...build3, at: change2.at, failed: null } : build3) };
+    case "buildFailed":
+      return { ...one2, builds: one2.builds.map((build3) => build3.id === change2.id && build3.at === change2.was ? { ...build3, failed: change2.why } : build3) };
   }
 }
 function current(one2) {
@@ -150,15 +153,8 @@ function readTold(text, screens) {
 var STAYS_HERE = { landOn: "local-branch" };
 var drawGoal = (folder2, key) => `Draw a set of UI ideas for UX Studio. Read ${folder2}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 var keyIn = (goal) => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
-
-// ../../plugins/ux-studio/kit/briefs.ts
-import { join as join3 } from "node:path";
-
-// ../../plugins/ux-studio/kit/files.ts
-import { createHash } from "node:crypto";
-import { mkdir, readdir, rm as rm2, writeFile } from "node:fs/promises";
-import { dirname, extname as extname2, join as join2, resolve } from "node:path";
-import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
+var buildKey = (one2, build3) => `${one2}_${build3}`;
+var buildGoal = (folder2, one2, build3) => `Build what the user chose in UX Studio. Read ${folder2}/brief.md first and do what it says. [ux-studio:${buildKey(one2, build3)}]`;
 
 // ../../plugins/ux-studio/kit/chrome.ts
 import { spawn } from "node:child_process";
@@ -592,6 +588,12 @@ function photographIdea(read, file, size) {
   });
 }
 
+// ../../plugins/ux-studio/kit/files.ts
+import { createHash } from "node:crypto";
+import { mkdir, readdir, rm as rm2, writeFile } from "node:fs/promises";
+import { dirname, extname as extname2, join as join2, resolve } from "node:path";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
+
 // ../../plugins/ux-studio/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
@@ -617,7 +619,7 @@ var round = z.object({
   failed: z.string().nullable(),
   endedAt: z.number().nullable()
 });
-var build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), task: filedSchema.nullable(), failed: z.string().nullable() });
+var build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), failed: z.string().nullable() });
 var brainstormSchema = z.object({
   id,
   title: z.string(),
@@ -809,14 +811,59 @@ async function takeIdeas(ctx, brainstorm, checkout, round2, screens) {
   return ideas;
 }
 
+// ../../plugins/ux-studio/kit/running.ts
+var PORTS = [3e3, 3001, 3002, 3003, 3004, 3005, 3100, 3333, 4e3, 4173, 4200, 4321, 5e3, 5001, 5173, 5174, 5175, 5500, 6006, 7e3, 8e3, 8080, 8081, 8088, 8888, 9e3, 1313, 1420, 2368];
+async function at(port) {
+  const url = `http://localhost:${port}/`;
+  try {
+    const answer2 = await fetch(url, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(1500) });
+    if (!(answer2.headers.get("content-type") ?? "").includes("text/html")) return void await answer2.body?.cancel();
+    let text = "";
+    const reader = answer2.body.getReader();
+    const decoder = new TextDecoder();
+    while (text.length < 6e4 && !/<\/title>/i.test(text)) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    await reader.cancel();
+    const title = /<title[^>]*>([^<]*)/i.exec(text)?.[1] ?? "";
+    return { url, title: title.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 80) };
+  } catch {
+    return void 0;
+  }
+}
+var running = async () => (await Promise.all(PORTS.map(at))).filter((one2) => one2 !== void 0);
+
+// ../../plugins/ux-studio/kit/sample.ts
+import { readFile } from "node:fs/promises";
+import { dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath } from "node:url";
+var SAMPLE = "b-sample";
+var folder = join3(dirname2(fileURLToPath(import.meta.url)), "..", "sample");
+var samplePicture = (name) => sharpest(name, (file) => readInside(folder, file));
+async function loadSample(ctx) {
+  const there = await readOne(ctx, SAMPLE);
+  if (there !== void 0) return there;
+  const at2 = Date.now();
+  const kept2 = JSON.parse(await readFile(join3(folder, "sample.json"), "utf8"));
+  const one2 = { ...kept2, id: SAMPLE, at: at2, screens: kept2.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept2.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
+  await add(ctx, one2);
+  return one2;
+}
+
+// ../../plugins/ux-studio/kit/studio.ts
+import { randomBytes } from "node:crypto";
+
 // ../../plugins/ux-studio/kit/briefs.ts
+import { join as join4 } from "node:path";
 var quoted = (text) => text.split("\n").map((one2) => `> ${one2}`).join("\n");
 async function drawBrief(folder2, one2, round2) {
   const screens = one2.screens.filter((screen2) => round2.screens.includes(screen2.id));
   const shown = await Promise.all(
     screens.map(async (screen2) => {
       const { width, height } = SIZES[screen2.size];
-      const at2 = join3(folder2, screen2.id);
+      const at2 = join4(folder2, screen2.id);
       return [
         `### Screen "${screen2.id}"`,
         ``,
@@ -834,7 +881,7 @@ async function drawBrief(folder2, one2, round2) {
   const before = one2.rounds.filter((earlier) => earlier.n < round2.n && earlier.ideas.length > 0);
   const from = round2.from === null ? void 0 : ideaOf(one2, round2.from);
   const fromRound = one2.rounds.find((earlier) => earlier.ideas.some((idea2) => idea2.id === round2.from));
-  const liked = from === void 0 ? void 0 : await ideaPaths(join3(folder2, fromRound.key), from.id);
+  const liked = from === void 0 ? void 0 : await ideaPaths(join4(folder2, fromRound.key), from.id);
   return [
     `# Draw a set of UI ideas`,
     ``,
@@ -901,8 +948,8 @@ function buildBrief(folder2, one2, build3) {
     return [
       `## ${at2 + 1}. ${idea2.title}`,
       ``,
-      ...idea2.noPicture === null ? [`- What it should look like: ${join3(folder2, round2.key, `${idea2.id}.png`)}`] : [],
-      `- What it looks like now: ${join3(folder2, screen2.id)}/ (screen.png, .jpg or .webp)`,
+      ...idea2.noPicture === null ? [`- What it should look like: ${join4(folder2, round2.key, `${idea2.id}.png`)}`] : [],
+      `- What it looks like now: ${join4(folder2, screen2.id)}/ (screen.png, .jpg or .webp)`,
       ...screen2.url === null ? [] : [`- Where: ${screen2.url}, ${screen2.size === "phone" ? "on a phone" : "on a desktop"}`],
       ``,
       `Why, and what changes, in the designer's words:`,
@@ -929,49 +976,7 @@ function buildBrief(folder2, one2, build3) {
   ].join("\n");
 }
 
-// ../../plugins/ux-studio/kit/running.ts
-var PORTS = [3e3, 3001, 3002, 3003, 3004, 3005, 3100, 3333, 4e3, 4173, 4200, 4321, 5e3, 5001, 5173, 5174, 5175, 5500, 6006, 7e3, 8e3, 8080, 8081, 8088, 8888, 9e3, 1313, 1420, 2368];
-async function at(port) {
-  const url = `http://localhost:${port}/`;
-  try {
-    const answer2 = await fetch(url, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(1500) });
-    if (!(answer2.headers.get("content-type") ?? "").includes("text/html")) return void await answer2.body?.cancel();
-    let text = "";
-    const reader = answer2.body.getReader();
-    const decoder = new TextDecoder();
-    while (text.length < 6e4 && !/<\/title>/i.test(text)) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-    await reader.cancel();
-    const title = /<title[^>]*>([^<]*)/i.exec(text)?.[1] ?? "";
-    return { url, title: title.replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 80) };
-  } catch {
-    return void 0;
-  }
-}
-var running = async () => (await Promise.all(PORTS.map(at))).filter((one2) => one2 !== void 0);
-
-// ../../plugins/ux-studio/kit/sample.ts
-import { readFile } from "node:fs/promises";
-import { dirname as dirname2, join as join4 } from "node:path";
-import { fileURLToPath } from "node:url";
-var SAMPLE = "b-sample";
-var folder = join4(dirname2(fileURLToPath(import.meta.url)), "..", "sample");
-var samplePicture = (name) => sharpest(name, (file) => readInside(folder, file));
-async function loadSample(ctx) {
-  const there = await readOne(ctx, SAMPLE);
-  if (there !== void 0) return there;
-  const at2 = Date.now();
-  const kept2 = JSON.parse(await readFile(join4(folder, "sample.json"), "utf8"));
-  const one2 = { ...kept2, id: SAMPLE, at: at2, screens: kept2.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept2.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
-  await add(ctx, one2);
-  return one2;
-}
-
 // ../../plugins/ux-studio/kit/studio.ts
-import { randomBytes } from "node:crypto";
 var newId = (prefix) => `${prefix}-${randomBytes(6).toString("hex")}`;
 async function pictures(ctx, brainstorm, source, localOnly) {
   const at2 = Date.now();
@@ -1022,6 +1027,12 @@ async function ask(ctx, id2, by) {
   const file = await toFile(ctx, apply(now, asked));
   return { one: await change(ctx, id2, asked), file };
 }
+async function buildToFile(ctx, one2, build3) {
+  const sets = one2.rounds.filter((round2) => round2.ideas.some((idea2) => build3.ideas.includes(idea2.id)));
+  const ideas = sets.flatMap((round2) => round2.ideas).filter((idea2) => build3.ideas.includes(idea2.id));
+  const folder2 = await handOut(ctx, one2.id, build3.id, { screens: ideas.map((idea2) => idea2.screen), sets: sets.map((round2) => round2.key) }, (at2) => buildBrief(at2, one2, build3));
+  return { title: ideas.length === 1 ? `Build: ${ideas[0].title}` : `Build ${ideas.length} ideas: ${one2.title}`, goal: buildGoal(folder2, one2.id, build3.id) };
+}
 async function settle(ctx, key, ending) {
   const id2 = key.slice(0, key.indexOf("_"));
   const one2 = id2 === "" ? void 0 : await readOne(ctx, id2);
@@ -1066,12 +1077,13 @@ var edit = handler({
       z3.object({ do: z3.literal("choose"), idea: id, on: z3.boolean() }),
       z3.object({ do: z3.literal("seen"), rounds: z3.number().int().min(0) }),
       z3.object({ do: z3.literal("filed"), key: z3.string().max(120), task: filedSchema }),
-      z3.object({ do: z3.literal("buildFiled"), id, task: filedSchema.nullable(), failed: z3.string().max(600).nullable() })
+      z3.object({ do: z3.literal("buildAgain"), id, was: z3.number() }),
+      z3.object({ do: z3.literal("buildFailed"), id, was: z3.number(), why: z3.string().max(600) })
     ])
   }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, input.change) }))
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, input.change.do === "buildAgain" ? { ...input.change, at: Date.now() } : input.change) }))
 });
 var askForSet = handler({
   name: "ask",
@@ -1094,16 +1106,14 @@ var giveUp = handler({
 var build2 = handler({
   name: "build",
   inputSchema: z3.object({ id, ideas: z3.array(id).min(1).max(20), note, coder: z3.string().max(200) }),
-  outputSchema: answer.extend({ build: z3.string().optional(), folder: z3.string().optional() }),
+  outputSchema: answer.extend({ build: z3.string().optional() }),
   resources,
-  execute: (input, ctx) => told(async () => {
-    const name = `d-${randomBytes2(6).toString("hex")}`;
-    const by = { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } };
-    const next = apply(await needOne(ctx, input.id), by);
-    const sets = next.rounds.filter((round2) => round2.ideas.some((idea2) => input.ideas.includes(idea2.id)));
-    const screens = sets.flatMap((round2) => round2.ideas).filter((idea2) => input.ideas.includes(idea2.id)).map((idea2) => idea2.screen);
-    const folder2 = await handOut(ctx, input.id, name, { screens, sets: sets.map((round2) => round2.key) }, (at2) => buildBrief(at2, next, input));
-    return { one: await change(ctx, input.id, by), build: name, folder: folder2 };
+  execute: ({ id: id2, ...what }, ctx) => told(async () => {
+    const build3 = `d-${randomBytes2(6).toString("hex")}`;
+    const by = { do: "build", build: { id: build3, at: Date.now(), ...what } };
+    const next = apply(await needOne(ctx, id2), by);
+    await buildToFile(ctx, next, next.builds.at(-1));
+    return { one: await change(ctx, id2, by), build: build3 };
   })
 });
 var remove = handler({
@@ -1226,7 +1236,26 @@ var startUxBrainstorm = handler3({
     }
   }
 });
-var mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm] }, default: ["tools"] } });
+var readUxBuild = handler3({
+  name: "readUxBuild",
+  description: "Read a build the user asked for on the UX Studio page. Answers the task to file for the coder they picked.",
+  inputSchema: z5.object({ key: z5.string().max(120).describe("The part after ux-studio: in the square brackets of the user's message, such as b-1a2b_d-3c4d.") }),
+  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), assignee: z5.string(), input: z5.object({ landOn: z5.string() }) }).optional() }),
+  resources,
+  execute: async ({ key }, ctx) => {
+    try {
+      const [id2, name] = key.replace(/^ux-studio:/, "").split("_");
+      const one2 = await readOne(ctx, id2 ?? "");
+      const build3 = one2?.builds.find((each) => each.id === name);
+      if (one2 === void 0 || build3 === void 0) return { said: "There is no such build. The user can choose ideas and press Build on the UX Studio page." };
+      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { ...await buildToFile(ctx, one2, build3), assignee: build3.coder, input: STAYS_HERE } };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { said: `Nothing to file. ${error.message}` };
+    }
+  }
+});
+var mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm, readUxBuild] }, default: ["tools"] } });
 
 // ../../plugins/ux-studio/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };

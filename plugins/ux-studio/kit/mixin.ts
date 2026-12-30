@@ -1,10 +1,10 @@
-/** What the UX Studio teammate can do: start a brainstorm for whoever asked. A coding agent does the drawing. */
+/** What the UX Studio teammate can do: start a brainstorm for whoever asked, and take on a build the user asked for on the page. A coding agent does both. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { MOST, Refused, STAYS_HERE } from "../ui/rules";
 import { running } from "./running";
-import { resources } from "./store";
-import { ask, begin } from "./studio";
+import { readOne, resources } from "./store";
+import { ask, begin, buildToFile } from "./studio";
 
 const startUxBrainstorm = handler({
   name: "startUxBrainstorm",
@@ -37,4 +37,24 @@ const startUxBrainstorm = handler({
   },
 });
 
-export const mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm] }, default: ["tools"] } });
+const readUxBuild = handler({
+  name: "readUxBuild",
+  description: "Read a build the user asked for on the UX Studio page. Answers the task to file for the coder they picked.",
+  inputSchema: z.object({ key: z.string().max(120).describe("The part after ux-studio: in the square brackets of the user's message, such as b-1a2b_d-3c4d.") }),
+  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), assignee: z.string(), input: z.object({ landOn: z.string() }) }).optional() }),
+  resources,
+  execute: async ({ key }, ctx) => {
+    try {
+      const [id, name] = key.replace(/^ux-studio:/, "").split("_");
+      const one = await readOne(ctx, id ?? "");
+      const build = one?.builds.find((each) => each.id === name);
+      if (one === undefined || build === undefined) return { said: "There is no such build. The user can choose ideas and press Build on the UX Studio page." };
+      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { ...(await buildToFile(ctx, one, build)), assignee: build.coder, input: STAYS_HERE } };
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { said: `Nothing to file. ${error.message}` };
+    }
+  },
+});
+
+export const mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm, readUxBuild] }, default: ["tools"] } });

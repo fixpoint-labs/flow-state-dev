@@ -1,25 +1,13 @@
 /** The `ux-studio` example plugin in the real Workstation host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
-import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-
-const SLUG = "ux-studio";
-const WORKER = "ux-studio.designer";
-const CODER = "teammates.claude-code";
-/** One white pixel. */
-const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
-const image = { from: "images", images: [{ name: "Orders.png", base64: PIXEL, width: 1440, height: 900 }] };
-
-type Idea = { id: string; title: string; effort: string; noPicture: string | null };
-type Brainstorm = { id: string; title: string; screens: { id: string }[]; rounds: { key: string; ideas: Idea[]; failed: string | null; endedAt: number | null; task: unknown }[]; builds: { id: string }[]; chosen: string[] };
-type Answer = { one?: Brainstorm; refused?: string; file?: { title: string; goal: string; key: string }; folder?: string; build?: string };
+import { act, type Brainstorm, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
 
 const servers: Server[] = [];
 /** With no data folder named, as here, the app's files are in the working one. This file deletes only what it added there. */
@@ -35,24 +23,6 @@ afterEach(async () => {
   for (const file of added("")) rmSync(file, { force: true });
 });
 
-/** The project the open plugin works in (`example-plugin-host.ts` puts it beside the home folder it sets). */
-const project = () => join(dirname(process.env.HOME!), "repo");
-async function open(model?: ModelResolver) {
-  const app = await openPlugin(SLUG, model === undefined ? {} : { model });
-  const git = (...args: string[]) => execFileSync("git", ["-C", project(), "-c", "user.name=t", "-c", "user.email=t@example.test", ...args]);
-  git("commit", "-q", "--allow-empty", "-m", "Start");
-  // The scripted coder always writes this file. Left out of git, its run changes nothing, as a drawing run does.
-  mkdirSync(join(project(), ".git/info"), { recursive: true });
-  writeFileSync(join(project(), ".git/info/exclude"), "SCRIPTED-RUN.md\n.flow-state/\n");
-  return app;
-}
-const act = async (client: Client, action: string, input: Record<string, unknown>): Promise<Answer> => {
-  const sent = await client.flow(SLUG).send(action, input, { sessionId: `test-${Math.random()}` });
-  const done = await sent.result({ pollMs: 20 });
-  expect(done.error).toBeFalsy();
-  const answer = done.output as Answer;
-  return answer;
-};
 /** A web app on this computer, answering as `answer` says. Its `localhost` address. */
 async function serve(answer: (path: string, reply: ServerResponse) => void): Promise<string> {
   const server = createServer((request, reply) => answer(request.url!, reply.setHeader("content-type", "text/html"))).listen(0, "127.0.0.1");
@@ -60,44 +30,10 @@ async function serve(answer: (path: string, reply: ServerResponse) => void): Pro
   await new Promise((done) => server.once("listening", done));
   return `localhost:${(server.address() as AddressInfo).port}`;
 }
-const read = async (client: Client, id: string) => ((await client.view(viewRef(SLUG, "one"), { id } as never)).value as { one: Brainstorm | null }).one;
 const list = async (client: Client) => {
   const { brainstorms } = (await client.view(viewRef(SLUG, "list"), {} as never)).value as { brainstorms: { id: string; unseen: boolean }[] };
   return brainstorms;
 };
-
-/** File a set's task with the designer, as the screens do, and do the coding agent's part: leave `files` where the brief says, in the run's own checkout. */
-async function draw(client: Client, set: NonNullable<Answer["file"]>, files: (screen: string) => Record<string, string>) {
-  const workforce = createWorkforceClient(client);
-  const session = await workforce.ensureWorkerSession({ worker: WORKER });
-  const flow = client.flow(session.flowId ?? session.flowKind);
-  const sent = await flow.send("createTask_tasks", { title: set.title, goal: set.goal, assignee: CODER }, { sessionId: session.id });
-  expect(((await sent.result({ pollMs: 20 })).output as { ok?: boolean }).ok).not.toBe(false);
-  const brief = readFileSync(join(/Read (.+?)\/brief\.md/.exec(set.goal)![1]!, "brief.md"), "utf8");
-  const out = /Write these in `([^`]+)`/.exec(brief)![1]!;
-  const screen = /Screen "([^"]+)"/.exec(brief)![1]!;
-  const checkout = await vi.waitFor(
-    () => {
-      const trees = execFileSync("git", ["-C", project(), "worktree", "list", "--porcelain"], { encoding: "utf8" }).split("\n").filter((line) => line.startsWith("worktree "));
-      const newest = trees.slice(1).at(-1)?.slice("worktree ".length);
-      if (newest === undefined || !existsSync(newest)) throw new Error("no checkout yet");
-      return newest;
-    },
-    { timeout: 20_000, interval: 10 },
-  );
-  mkdirSync(join(checkout, out), { recursive: true });
-  for (const [name, text] of Object.entries(files(screen))) writeFileSync(join(checkout, out, name), text);
-  return brief;
-}
-const ended = (client: Client, id: string) =>
-  vi.waitFor(
-    async () => {
-      const one = (await read(client, id))!;
-      if (one.rounds.some((round) => round.endedAt === null)) throw new Error("still drawing");
-      return one;
-    },
-    { timeout: 40_000, interval: 100 },
-  );
 
 describe("ux-studio plugin", () => {
   it("is packed as committed, with the sample's pictures", async () => {
@@ -110,7 +46,9 @@ describe("ux-studio plugin", () => {
   });
 
   it("goes from a picture to a set of ideas to a build, with no window open", { timeout: 90_000 }, async () => {
-    const app = await open();
+    const steps: Parameters<typeof scriptedModel>[0][number][] = [];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await open(resolver);
     const client = app.client();
     const { one } = await act(client, "start", { wish: "Find an order faster", source: image });
     const { file } = await act(client, "ask", { id: one!.id, note: "Keep the menu", coder: CODER });
@@ -140,15 +78,29 @@ describe("ux-studio plugin", () => {
     await vi.waitFor(() => expect(added("ux-studio")).toEqual([]), { timeout: 10_000 });
 
     await act(client, "edit", { id: one!.id, change: { do: "choose", idea: idea!.id, on: true } });
-    const { one: building, folder } = await act(client, "build", { id: one!.id, ideas: [idea!.id], note: "On phones too", coder: CODER });
+    const { one: building, build } = await act(client, "build", { id: one!.id, ideas: [idea!.id], note: "On phones too", coder: CODER });
     expect(building!.builds).toHaveLength(1);
     expect(building!.chosen).toEqual([]);
-    const what = readFileSync(join(folder!, "brief.md"), "utf8");
+    const brought = added("ux-studio").find((file) => file.includes(build!) && file.endsWith("brief.md"))!;
+    const folder = join(brought, "..");
+    const what = readFileSync(brought, "utf8");
     expect(what).toContain("Put search on top");
     expect(what).toContain("> On phones too");
     // The builder can open every picture its brief names.
     for (const [, path] of what.matchAll(/What it should look like: (\S+)/g)) expect(existsSync(path!)).toBe(true);
-    expect(existsSync(join(folder!, one!.screens[0]!.id, "screen.png"))).toBe(true);
+    expect(existsSync(join(folder, one!.screens[0]!.id, "screen.png"))).toBe(true);
+
+    // The teammate is told what to file, for the coder the user picked, and where the work stays. A key it was never given names nothing.
+    const workforce = createWorkforceClient(client);
+    const main = await workforce.ensureWorkerSession({ worker: WORKER });
+    steps.length = calls.length;
+    steps.push(callTool("readUxBuild", { key: `${one!.id}_d-000000000000` }), callTool("readUxBuild", { key: `${one!.id}_${build}` }), say("Handed over."));
+    const from = calls.length;
+    const { requestId } = await workforce.send(main.id, "Build it");
+    await client.flow(main.flowId ?? main.flowKind).request(requestId).result();
+    expect(calls[from + 1]!.prompt).toContain("There is no such build");
+    const told = calls[from + 2]!.prompt;
+    for (const part of ["Build: Put search on top", `${folder}/brief.md`, `[ux-studio:${one!.id}_${build}]`, CODER, "local-branch"]) expect(told).toContain(part);
 
     // A set that goes on from the idea is told which page is its own.
     const { file: next } = await act(client, "ask", { id: one!.id, from: idea!.id, coder: CODER });
@@ -210,7 +162,7 @@ describe("ux-studio plugin", () => {
     } else expect(calls[3]!.prompt).toMatch(/Chrome/);
 
     await turn("teammates.writer", "Hi");
-    expect(calls.at(-1)!.tools).not.toContain("startUxBrainstorm");
+    for (const tool of ["startUxBrainstorm", "readUxBuild"]) expect(calls.at(-1)!.tools).not.toContain(tool);
   });
 
   it("keeps brainstorms per user, pictures too, over a restart, and forgets a deleted one", { timeout: 60_000 }, async () => {
@@ -241,6 +193,11 @@ describe("ux-studio plugin", () => {
     const { refused } = await act(app.client(), "start", { wish: "", source: { from: "images", images: [{ ...image.images[0], base64: Buffer.from("<svg onload=x>").toString("base64") }] } });
     expect(refused).toMatch(/isn't a picture/);
     expect(await list(app.client())).toEqual([]);
+  });
+
+  it("puts its teammate among the direct reports", async () => {
+    const app = await openPlugin(SLUG);
+    expect((await createWorkforceClient(app.client()).roster()).find((one) => one.id === WORKER)?.userSession).toBe("ongoing");
   });
 
   it("adds a page and a list beside it that build", async () => {

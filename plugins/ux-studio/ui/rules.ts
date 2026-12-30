@@ -82,7 +82,7 @@ export interface Build {
   readonly ideas: readonly string[];
   readonly note: string;
   readonly coder: string;
-  readonly task: Filed | null;
+  /** Why it never became a task. */
   readonly failed: string | null;
 }
 export interface Filed {
@@ -182,8 +182,10 @@ export type Change =
   | { readonly do: "ask"; readonly note: string; readonly from: string | null; readonly key: string; readonly coder: string | null; readonly at: number }
   | { readonly do: "filed"; readonly key: string; readonly task: Filed }
   | { readonly do: "came"; readonly key: string; readonly ideas: readonly Idea[]; readonly failed: string | null; readonly at: number }
-  | { readonly do: "build"; readonly build: Omit<Build, "task" | "failed"> }
-  | { readonly do: "buildFiled"; readonly id: string; readonly task: Filed | null; readonly failed: string | null };
+  | { readonly do: "build"; readonly build: Omit<Build, "failed"> }
+  /** Asked for once more. `was` is when it was asked for before. */
+  | { readonly do: "buildAgain"; readonly id: string; readonly was: number; readonly at: number }
+  | { readonly do: "buildFailed"; readonly id: string; readonly was: number; readonly why: string };
 
 /** `one` after `change`. Throws `Refused` when it can't be made now; `one` itself when it changes nothing. */
 export function apply(one: Brainstorm, change: Change): Brainstorm {
@@ -226,9 +228,13 @@ function made(one: Brainstorm, change: Change): Brainstorm {
       if (one.sample) throw new Refused("This is the sample, so there is nothing to build.");
       if (one.builds.length >= MOST.builds) throw new Refused(`A brainstorm holds ${MOST.builds} builds. Start another one to go on.`);
       if (change.build.ideas.length === 0 || change.build.ideas.some((id) => ideaOf(one, id) === undefined)) throw new Refused("Choose an idea to build.");
-      return { ...one, builds: [...one.builds, { ...change.build, note: change.build.note.trim().slice(0, MOST.note), task: null, failed: null }], chosen: one.chosen.filter((id) => !change.build.ideas.includes(id)) };
-    case "buildFiled":
-      return { ...one, builds: one.builds.map((build) => (build.id === change.id && build.task === null ? { ...build, task: change.task, failed: change.failed } : build)) };
+      return { ...one, builds: [...one.builds, { ...change.build, note: change.build.note.trim().slice(0, MOST.note), failed: null }], chosen: one.chosen.filter((id) => !change.build.ideas.includes(id)) };
+    case "buildAgain":
+      // Two windows that ask again together ask once.
+      if (!one.builds.some((build) => build.id === change.id && build.at === change.was)) throw new Refused("It is already being started again.");
+      return { ...one, builds: one.builds.map((build) => (build.id === change.id ? { ...build, at: change.at, failed: null } : build)) };
+    case "buildFailed":
+      return { ...one, builds: one.builds.map((build) => (build.id === change.id && build.at === change.was ? { ...build, failed: change.why } : build)) };
   }
 }
 
@@ -286,3 +292,10 @@ export const STAYS_HERE = { landOn: "local-branch" } as const;
 export const drawGoal = (folder: string, key: string): string =>
   `Draw a set of UI ideas for UX Studio. Read ${folder}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 export const keyIn = (goal: string): string | undefined => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
+
+/** What names a build in the message that asks for it, and in its task's goal: its brainstorm and itself. The page finds the task by the build's own id. */
+export const buildKey = (one: string, build: string): string => `${one}_${build}`;
+/** The message that asks for a build, in the user's name: only what they pressed and typed. The ideas' titles are a coding agent's words, so they aren't in it. */
+export const buildMessage = (one: string, build: Pick<Build, "id" | "ideas" | "note">, coder: string): string =>
+  [`Build ${build.ideas.length === 1 ? "the idea" : `the ${build.ideas.length} ideas`} I chose in UX Studio, with ${coder}. [ux-studio:${buildKey(one, build.id)}]`, ...(build.note === "" ? [] : [build.note])].join("\n\n");
+export const buildGoal = (folder: string, one: string, build: string): string => `Build what the user chose in UX Studio. Read ${folder}/brief.md first and do what it says. [ux-studio:${buildKey(one, build)}]`;
