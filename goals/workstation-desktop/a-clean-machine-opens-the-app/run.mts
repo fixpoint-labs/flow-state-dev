@@ -18,7 +18,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
@@ -422,8 +422,11 @@ function connections(port: number): string {
   }
 }
 
-/** The app's own log (the server's output and its Quit steps): Linux keeps it in the app-data folder; macOS in the account's real ~/Library/Logs. */
-const appLogFile = (home: string) => [join(home, "app-data", "logs", "workstation.log"), join(userInfo().homedir, "Library", "Logs", "Workstation", "workstation.log")].find(existsSync);
+/** The app's own log (the server's output and its Quit steps), in the launch's own app-data folder, or nothing before it wrote one. */
+function appLogFile(home: string): string | undefined {
+  const file = join(home, "app-data", "logs", "workstation.log");
+  return existsSync(file) ? file : undefined;
+}
 
 /** The app's own log, last lines. */
 function logTail(home: string, lines = 40): string {
