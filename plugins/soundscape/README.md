@@ -7,7 +7,7 @@ Hear when your team's work finishes or needs you, without watching the screen. I
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/soundscape --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.3.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.4.0.fsd-plugin`, approve it and restart.
 3. Turn your sound on. In the panel beside the conversation, pick **Soundscape**, the tab with a speaker, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
 4. Press **Answer Writer** and hear the last note land. **Listen to my own team** goes on with the real thing.
 
@@ -17,7 +17,7 @@ Hear when your team's work finishes or needs you, without watching the screen. I
 | --- | --- |
 | A chime | A task or a reply is finished. |
 | A tune without its last note | Something waits on you, or a task failed in the last 12 hours. Each teammate has their own tune. It comes back after 30 seconds, then after a minute, then every 2 minutes. |
-| The last note alone | What was stuck goes on. |
+| The last note alone | What was stuck goes on: you answered, or its question was called off. |
 
 **With music** adds the work under way: a tune of five notes for each teammate at work, over slow, warm chords. A stuck tune then comes back every 12 seconds, later every 20, with quiet around it.
 

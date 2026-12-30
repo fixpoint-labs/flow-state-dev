@@ -1,7 +1,7 @@
 /** The picture of the sound: one group of five bars per piece of work. A bar is a note, its height the pitch, and it lights as it sounds. */
 import { useEffect, useRef } from "react";
+import { useReducedMotion } from "@flow-state-dev/workstation/plugin-ui";
 import { player } from "./player";
-import { useReducedMotion } from "./shared/page";
 import { HEARD, LAST, TUNES } from "./score";
 import type { Voice } from "./work";
 

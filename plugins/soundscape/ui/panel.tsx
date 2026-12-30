@@ -1,17 +1,17 @@
 /** The tab in the panel beside the conversation: Listen, what is under way in a picture and in words, and what happened (`workstation.panelTabs`). It is about the whole team, whoever's panel it is in.. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useClient } from "@flow-state-dev/react";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { answer, answerWith, type Reply } from "./answer";
 import { usePlayer } from "./feed";
 import { Glyph, PAUSE, PLAY } from "./glyph";
 import { player, type Happened } from "./player";
 import { Scene, SoundMark } from "./scene";
 import { HEARD } from "./score";
-import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
-import { errorText, usePageClient, type Links } from "./shared/page";
 import { inWords, type Question, type Voice } from "./work";
 import "./soundscape.css";
 
-export default function SoundscapePanel(links: Links) {
+export default function SoundscapePanel(links: WorkstationLinks) {
   const heard = usePlayer();
   const { playing, elsewhere, volume, muted, music, log, work, sample, problem, lost, staying, said } = heard;
   const root = useRef<HTMLDivElement>(null);
@@ -47,7 +47,8 @@ export default function SoundscapePanel(links: Links) {
   const level = muted ? 0 : volume;
 
   return (
-    <div
+    <Screen
+      accent="teal"
       className="ss-root"
       ref={root}
       onFocus={(event) => (lastFocus.current = event.target)}
@@ -156,7 +157,7 @@ export default function SoundscapePanel(links: Links) {
         ) : null}
       </section>
       <Announce>{said}</Announce>
-    </div>
+    </Screen>
   );
 }
 
@@ -174,10 +175,10 @@ function useNow() {
   return now;
 }
 
-/** What opens a voice's task or teammate, where Workstation offers it. */
-const opens = (voice: Voice, { openTask, openTeammate }: Links) => (voice.task && openTask ? () => openTask(voice.task!) : voice.teammate && openTeammate ? () => openTeammate(voice.teammate!) : undefined);
+/** What opens a voice's task or teammate. The sample's have neither. */
+const opens = (voice: Voice, { openTask, openTeammate }: WorkstationLinks) => (voice.task ? () => openTask(voice.task!) : voice.teammate ? () => openTeammate(voice.teammate!) : undefined);
 
-function What({ voice, words = voice.what, links }: { voice: Voice; words?: string; links: Links }) {
+function What({ voice, words = voice.what, links }: { voice: Voice; words?: string; links: WorkstationLinks }) {
   const open = opens(voice, links);
   if (open === undefined) return <span className="ss-what">{words}</span>;
   return (
@@ -197,7 +198,7 @@ const howOf = ({ how, voice, waited }: Happened) => {
 };
 
 /** What finished and what needed you while this window listened or had this tab open. */
-function Log({ log, links }: { log: readonly Happened[]; links: Links }) {
+function Log({ log, links }: { log: readonly Happened[]; links: WorkstationLinks }) {
   const [all, setAll] = useState(false);
   const replies = log.filter(isReply).length;
   const finished = log.filter((one) => one.how === "finished").length - replies;
@@ -241,7 +242,7 @@ function Log({ log, links }: { log: readonly Happened[]; links: Links }) {
 }
 
 /** One piece of work in words, and the way to unstick it. */
-function Entry({ voice, links, sample, first }: { voice: Voice; links: Links; sample: boolean; /** Its answer is the one primary button. */ first: boolean }) {
+function Entry({ voice, links, sample, first }: { voice: Voice; links: WorkstationLinks; sample: boolean; /** Its answer is the one primary button. */ first: boolean }) {
   const now = useNow();
   const isStuck = voice.state === "stuck";
   const elsewhere = isStuck && !sample && !voice.questions.some((question) => answerWith(question) !== undefined);
@@ -271,7 +272,7 @@ function Entry({ voice, links, sample, first }: { voice: Voice; links: Links; sa
 }
 
 function QuestionBox({ voice, question, sample, first }: { voice: Voice; question: Question; sample: boolean; first: boolean }) {
-  const client = usePageClient();
+  const client = useClient();
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -308,7 +309,7 @@ function QuestionBox({ voice, question, sample, first }: { voice: Voice; questio
         </Button>
       ) : how === "words" ? (
         <form onSubmit={submit}>
-          <input className="ss-field" aria-label={`Answer: ${question.prompt}`} placeholder="Your answer" value={words} readOnly={busy} onChange={(event) => setWords(event.target.value)} />
+          <input className="wsp-field" aria-label={`Answer: ${question.prompt}`} placeholder="Your answer" value={words} readOnly={busy} onChange={(event) => setWords(event.target.value)} />
           <Button type="submit" look={first ? "primary" : undefined} disabled={busy || words.trim() === ""}>
             {busy ? "Sending" : "Answer"}
           </Button>

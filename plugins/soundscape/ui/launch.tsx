@@ -1,8 +1,9 @@
 /** The sidebar row: what it hears now, and a button that starts and stops it (`workstation.sectionItems`). It also keeps the player fed, as it is always on the page. */
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { Glyph, PAUSE, PLAY } from "./glyph";
 import { Feed, usePlayer } from "./feed";
 import { player, type Heard } from "./player";
-import { Button, Launch } from "./shared/parts";
+import { PluginIcon } from "./icon";
 import { inWords } from "./work";
 import "./soundscape.css";
 
@@ -21,7 +22,13 @@ export default function LaunchEntry() {
   const name = playing ? "Pause Soundscape" : elsewhere ? "Listen in this window" : "Listen to your team";
   return (
     <div className="ss-row">
-      <Launch name="Soundscape" line={line(heard)} />
+      <span className="ss-launch">
+        <PluginIcon size={34} style={{ marginLeft: 1 }} />
+        <span className="ss-launch-words">
+          <span className="ss-launch-name">Soundscape</span>
+          <span className="ss-launch-line">{line(heard)}</span>
+        </span>
+      </span>
       <Button className="ss-toggle" look="quiet" aria-label={name} title={name} onClick={() => (!playing ? player().play() : sample === undefined ? player().pause() : player().endSample(false))}>
         <Glyph d={playing ? PAUSE : PLAY} />
       </Button>

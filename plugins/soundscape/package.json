@@ -1,6 +1,6 @@
 {
   "name": "soundscape",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Hear when your team's work finishes or needs you, without watching the screen.",
   "files": ["kit", "ui", "README.md", "icon.svg"],

@@ -11,6 +11,33 @@
   align-items: center;
   padding: 6px 4px 6px 8px;
 }
+.ss-launch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+.ss-launch-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.3;
+}
+.ss-launch-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ss-launch-line {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ss-toggle {
   flex: none;
   width: 36px;
@@ -47,7 +74,7 @@
   flex: 0 1 150px;
   flex-direction: column;
   min-width: 0;
-  animation: ss-appear var(--settle) both;
+  animation: wsp-appear var(--settle) both;
 }
 .ss-tune {
   display: flex;
@@ -322,7 +349,7 @@
   gap: var(--s2);
   width: 100%;
 }
-.ss-question form .ss-btn {
+.ss-question form .wsp-btn {
   min-height: 38px;
 }
 .ss-yes-no {
@@ -339,10 +366,10 @@
   color: var(--ink3);
   font-size: 13px;
 }
-.ss-entry-foot .ss-btn {
+.ss-entry-foot .wsp-btn {
   margin-left: -12px;
 }
-.ss-entry-foot span + .ss-btn {
+.ss-entry-foot span + .wsp-btn {
   margin-inline: -12px;
 }
 
@@ -365,7 +392,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.ss-log header .ss-btn {
+.ss-log header .wsp-btn {
   margin-left: auto;
 }
 .ss-log > p {
@@ -457,8 +484,8 @@
     width: 44px;
   }
   .ss-volume input,
-  .ss-question .ss-field,
-  .ss-question form .ss-btn {
+  .ss-question .wsp-field,
+  .ss-question form .wsp-btn {
     min-height: 44px;
   }
   .ss-link {

@@ -1,8 +1,9 @@
 /** Reads what the team is doing, while something plays or draws it, and hands it to the player. Lives in the sidebar row, which stays on the page. */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { useLive } from "@flow-state-dev/workstation/plugin-ui";
 import { player, type Heard } from "./player";
-import { useLive, usePageClient } from "./shared/page";
 import { readWork, type Inbox, type Talk, type Teammate, type Voice } from "./work";
 
 const TEAM = "workforce-roster";
@@ -19,7 +20,7 @@ export function Feed() {
   return wanted ? <Reading /> : null;
 }
 
-/** One teammate's conversations that a reply is being written in. */
+/** One teammate's conversations that a reply is being written in, one the user closed too: its work is as real. */
 function Talks({ worker, onTalks }: { worker: string; onTalks: (worker: string, talks: readonly Talk[] | undefined) => void }) {
   const { value } = useLive<Talk[]>(TEAM, "workerSessions", useMemo(() => ({ worker }), [worker]));
   useEffect(() => {
@@ -32,7 +33,7 @@ function Talks({ worker, onTalks }: { worker: string; onTalks: (worker: string, 
 const ALL = { done: true };
 function Reading() {
   const { leftOut, sample } = usePlayer();
-  const client = usePageClient();
+  const client = useClient();
   const inbox = useLive<Inbox>(TEAM, "inbox", ALL);
   const team = useLive<Teammate[]>(TEAM, "roster");
   const [talks, setTalks] = useState<Readonly<Record<string, readonly Talk[]>>>({});
