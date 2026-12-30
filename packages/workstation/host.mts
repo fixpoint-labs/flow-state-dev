@@ -27,11 +27,9 @@ import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
-import { MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
+import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, workstation, workstationSidebar } from "./kit.mts";
 
-/** The evaluation model that reads the operator's message for the trusted reviewers' edit check, and every text from outside before a worker does. */
-export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
 
@@ -130,7 +128,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
   // One check for every way text from outside reaches a worker; the team's model answers when the check's own can't (no key, an outage).
-  const outsideText = utility.outsideTextCheck({ model: [...new Set([options.judgeModel ?? REVIEWERS_EDIT_MODEL, options.model])] });
+  const outsideText = utility.outsideTextCheck({ model: [...new Set([options.judgeModel ?? JUDGE_MODEL, options.model])] });
   const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true, outsideText }) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
@@ -151,7 +149,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const stubModels = (id: string) => [1, 2].map((n) => ({ id: `${id}-m${n}`, label: `${id} m${n}`, isDefault: n === 1 }));
   const stub = (id: string, label: string): Harness => ({ id, label, agent: scriptedHarness({ stepEveryMs: scripted!, reportsAs: id }).slot, readiness: async () => ({ ready: true }), pass: [], models: async () => ({ status: "models", models: stubModels(id) }) });
   const beside = (index: string) => options.store.replace(/(\.[^./\\]+)?$/, `-${index}$1`);
-  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? REVIEWERS_EDIT_MODEL, holders: team.holders("githubReviewers") });
+  const reviewers = githubTrustedReviewers({ operator: options.userId, judgeModel: options.judgeModel ?? JUDGE_MODEL, holders: team.holders("githubReviewers") });
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, outsideText, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
