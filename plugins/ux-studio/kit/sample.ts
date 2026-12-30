@@ -4,13 +4,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { Brainstorm } from "../ui/rules";
-import { pictureIn } from "./files";
+import { readInside } from "./chrome";
+import { sharpest } from "./files";
 import { add, readOne } from "./store";
 
 const SAMPLE = "b-sample";
 const folder = join(dirname(fileURLToPath(import.meta.url)), "..", "sample");
 
-export const samplePicture = (name: string): Promise<string | null> => pictureIn(folder, name);
+export const samplePicture = (name: string): Promise<string | null> => sharpest(name, (file) => readInside(folder, file));
 
 export async function loadSample(ctx: BlockContext): Promise<Brainstorm> {
   const there = await readOne(ctx, SAMPLE);

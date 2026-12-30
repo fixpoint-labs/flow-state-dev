@@ -1,10 +1,10 @@
 /** What the screens and the teammate both do: start a brainstorm, ask for a set, take in what was drawn. */
 import { randomBytes } from "node:crypto";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { addressOf, type Brainstorm, drawing, line, MOST, Refused, type Round, type Screen, titleFor } from "../ui/rules";
+import { addressOf, apply, type Brainstorm, type Change, drawGoal, drawing, line, MOST, Refused, type Screen, titleFor } from "../ui/rules";
 import { drawBrief } from "./briefs";
 import { photographApp } from "./chrome";
-import { folderOf, forget, goalOf, keepBrief, keepImage, keepScreen, takeIdeas } from "./files";
+import { forget, handOut, keepImage, keepScreen, takeBack, takeIdeas } from "./files";
 import type { Source } from "./schema";
 import { add, change, needOne, readOne } from "./store";
 
@@ -13,19 +13,18 @@ const newId = (prefix: string) => `${prefix}-${randomBytes(6).toString("hex")}`;
 
 /** Take the pictures `source` names and keep their files. Answers them, and the photographed page's title. */
 async function pictures(ctx: BlockContext, brainstorm: string, source: Source, localOnly: boolean): Promise<{ screens: Screen[]; title: string }> {
-  const folder = folderOf(ctx, brainstorm);
   const at = Date.now();
   if (source.from === "app") {
     const url = addressOf(source.address, localOnly);
     const { copy, title, ...picture } = await photographApp(url, source.size, localOnly);
     const id = newId("s");
-    await keepScreen(folder, id, picture, copy);
+    await keepScreen(ctx, `${brainstorm}/${id}`, picture, copy);
     return { screens: [{ id, label: line(title || new URL(url).host, MOST.title), at, size: source.size, width: picture.width, height: picture.height, url, copied: copy.html !== "" }], title };
   }
   const screens: Screen[] = [];
   for (const image of source.images) {
     const id = newId("s");
-    if (!(await keepImage(folder, id, Buffer.from(image.base64, "base64")))) throw new Refused(`${line(image.name, 60)} isn't a picture UX Studio can read. Use a PNG, JPEG or WebP of up to 6 MB.`);
+    if (!(await keepImage(ctx, `${brainstorm}/${id}`, Buffer.from(image.base64, "base64")))) throw new Refused(`${line(image.name, 60)} isn't a picture UX Studio can read. Use a PNG, JPEG or WebP of up to 6 MB.`);
     // A phone's picture is narrow, whatever its density.
     screens.push({ id, label: line(image.name.replace(/\.\w+$/, ""), MOST.title) || "Image", at, size: image.width / image.height < 0.75 ? "phone" : "desktop", width: image.width, height: image.height, url: null, copied: false });
   }
@@ -59,18 +58,22 @@ export interface ToFile {
   readonly goal: string;
   readonly key: string;
 }
-const toFile = (ctx: BlockContext, one: Brainstorm, round: Round): ToFile => ({ title: `UI ideas: ${one.title}`, goal: goalOf(folderOf(ctx, one.id), round), key: round.key });
+/** Hand out what the set that is open on `one` needs, with its brief. */
+async function toFile(ctx: BlockContext, one: Brainstorm): Promise<ToFile> {
+  const round = drawing(one)!;
+  const from = one.rounds.filter((earlier) => earlier.ideas.some((idea) => idea.id === round.from)).map((earlier) => earlier.key);
+  const folder = await handOut(ctx, one.id, round.key, { screens: round.screens, sets: from }, (at) => drawBrief(at, one, round));
+  return { title: `UI ideas: ${one.title}`, goal: drawGoal(folder, round.key), key: round.key };
+}
 
-/** Ask for a set: put it on the record and write its brief. A set that was asked for and never filed is answered again, not asked twice. */
+/** Ask for a set: write its brief and put it on the record. A set that was asked for and never filed is answered again, not asked twice. */
 export async function ask(ctx: BlockContext, id: string, by: { note: string; from: string | null; coder: string | null }): Promise<{ one: Brainstorm; file: ToFile }> {
   const now = await needOne(ctx, id);
-  const open = drawing(now);
-  if (open !== undefined && open.task === null) return { one: now, file: toFile(ctx, now, open) };
-  const key = `${id}_${randomBytes(12).toString("hex")}`;
-  const one = await change(ctx, id, { do: "ask", ...by, key, at: Date.now() });
-  const round = drawing(one)!;
-  await keepBrief(folderOf(ctx, id), key, await drawBrief(folderOf(ctx, id), one, round));
-  return { one, file: toFile(ctx, one, round) };
+  if (drawing(now)?.task === null) return { one: now, file: await toFile(ctx, now) };
+  const asked: Change = { do: "ask", ...by, key: `${id}_${randomBytes(12).toString("hex")}`, at: Date.now() };
+  // Its files first: without them there is nothing to put on the record.
+  const file = await toFile(ctx, apply(now, asked));
+  return { one: await change(ctx, id, asked), file };
 }
 
 /** What a set's task came to: where the agent worked, or why there is nothing. */
@@ -85,9 +88,11 @@ export async function settle(ctx: BlockContext, key: string, ending: Ending): Pr
   let failed = "failed" in ending ? ending.failed : null;
   let ideas: Awaited<ReturnType<typeof takeIdeas>> = [];
   if ("checkout" in ending) {
-    ideas = await takeIdeas(folderOf(ctx, id), ending.checkout, round, one.screens);
+    ideas = await takeIdeas(ctx, id, ending.checkout, round, one.screens);
     if (ideas.length === 0) failed = "The coding agent finished without leaving any ideas.";
   }
-  return change(ctx, id, { do: "came", key, ideas, failed: failed === null ? null : line(failed, 400), at: Date.now() });
+  const next = await change(ctx, id, { do: "came", key, ideas, failed: failed === null ? null : line(failed, 400), at: Date.now() });
+  await takeBack(ctx, id, key);
+  return next;
 }
 

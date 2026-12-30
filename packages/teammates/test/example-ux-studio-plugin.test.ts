@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -22,14 +22,17 @@ type Brainstorm = { id: string; title: string; screens: { id: string }[]; rounds
 type Answer = { one?: Brainstorm; refused?: string; file?: { title: string; goal: string; key: string }; folder?: string; build?: string };
 
 const servers: Server[] = [];
-/** The brainstorms this file made: only their folders are its to delete. */
-const made = new Set<string>();
+/** With no data folder named, as here, the app's files are in the working one. This file deletes only what it added there. */
+const DATA = join(process.cwd(), ".flow-state/data/app");
+const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name)) : []);
+let before = new Set<string>();
+/** What was added under `folder` of the app's data since the test began. */
+const added = (folder: string) => filesIn(join(DATA, folder)).filter((file) => !before.has(file));
+beforeEach(() => void (before = new Set(filesIn(DATA))));
 afterEach(async () => {
   for (const server of servers.splice(0)) server.close();
   await closePlugins();
-  // With no data folder named, as here, its pictures are in the working one.
-  const kept = join(process.cwd(), ".flow-state/data/app/ux-studio");
-  for (const user of existsSync(kept) ? readdirSync(kept) : []) for (const id of made) rmSync(join(kept, user, id), { recursive: true, force: true });
+  for (const file of added("")) rmSync(file, { force: true });
 });
 
 /** The project the open plugin works in (`example-plugin-host.ts` puts it beside the home folder it sets). */
@@ -48,7 +51,6 @@ const act = async (client: Client, action: string, input: Record<string, unknown
   const done = await sent.result({ pollMs: 20 });
   expect(done.error).toBeFalsy();
   const answer = done.output as Answer;
-  if (answer.one !== undefined) made.add(answer.one.id);
   return answer;
 };
 /** A web app on this computer, answering as `answer` says. Its `localhost` address. */
@@ -61,7 +63,6 @@ async function serve(answer: (path: string, reply: ServerResponse) => void): Pro
 const read = async (client: Client, id: string) => ((await client.view(viewRef(SLUG, "one"), { id } as never)).value as { one: Brainstorm | null }).one;
 const list = async (client: Client) => {
   const { brainstorms } = (await client.view(viewRef(SLUG, "list"), {} as never)).value as { brainstorms: { id: string; unseen: boolean }[] };
-  for (const { id } of brainstorms) made.add(id);
   return brainstorms;
 };
 
@@ -135,6 +136,8 @@ describe("ux-studio plugin", () => {
     if (idea!.noPicture === null) expect(picture).toMatch(/^data:image\/(webp|png);base64,/);
     else expect(idea!.noPicture).not.toBe("");
     expect((await list(client))[0]!.unseen).toBe(true);
+    // What the agent was handed is a copy, gone once it has ended. The pages it drew are kept without it.
+    expect(added("ux-studio")).toEqual([]);
 
     await act(client, "edit", { id: one!.id, change: { do: "choose", idea: idea!.id, on: true } });
     const { one: building, folder } = await act(client, "build", { id: one!.id, ideas: [idea!.id], note: "On phones too", coder: CODER });
@@ -143,6 +146,9 @@ describe("ux-studio plugin", () => {
     const what = readFileSync(join(folder!, "brief.md"), "utf8");
     expect(what).toContain("Put search on top");
     expect(what).toContain("> On phones too");
+    // The builder can open every picture its brief names.
+    for (const [, path] of what.matchAll(/What it should look like: (\S+)/g)) expect(existsSync(path!)).toBe(true);
+    expect(existsSync(join(folder!, one!.screens[0]!.id, "screen.png"))).toBe(true);
 
     // A set that goes on from the idea is told which page is its own.
     const { file: next } = await act(client, "ask", { id: one!.id, from: idea!.id, coder: CODER });
@@ -217,7 +223,14 @@ describe("ux-studio plugin", () => {
 
     app = await app.restart();
     expect((await list(app.client())).map((line) => line.id)).toEqual([one!.id]);
+    // Kept as the app keeps files, not in a folder of the plugin's own.
+    expect(added("ux-studio")).toEqual([]);
+    expect(added("blobs").length).toBeGreaterThan(0);
+    await act(app.client(), "ask", { id: one!.id, coder: CODER });
+    expect(added("ux-studio").length).toBeGreaterThan(0);
     await act(app.client(), "remove", { id: one!.id });
+    expect(added("ux-studio")).toEqual([]);
+    expect(added("blobs")).toEqual([]);
     expect(await list(app.client())).toEqual([]);
     expect((await act(app.client(), "ask", { id: one!.id, coder: CODER })).refused).toMatch(/deleted/);
   });

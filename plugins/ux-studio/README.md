@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.3.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.4.0.fsd-plugin`, approve it and restart.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -36,7 +36,7 @@ It opens apps on the computer Teammates runs on, and pages on the open web, but 
 - Start your app.
 - Follow a brainstorm across several pages by itself. Add a picture of each, up to six.
 
-Pictures and pages are kept in Teammates' data folder, under `ux-studio`. Deleting a brainstorm deletes them.
+Pictures and pages are kept as files of the brainstorm, in the storage Teammates uses for all of its files. Deleting a brainstorm deletes them. A coding agent gets a copy of what its task needs, in a folder under `ux-studio` in Teammates' data folder.
 
 ## Remove it
 

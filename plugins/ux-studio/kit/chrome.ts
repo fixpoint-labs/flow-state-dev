@@ -224,36 +224,33 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
   }
 }
 
-const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
-/** An address no network has. Everything an idea's page asks for is under it, and answered from its own folders. */
+export const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
+/** An address no network has. Everything an idea's page asks for is under it, and answered from its own files. */
 const NOWHERE = "https://idea.invalid/";
 
-/** The file `path` in the first of `folders` that has it: a plain file of a fair size, really inside that folder. */
-export async function readInside(folders: readonly string[], path: string): Promise<Buffer | undefined> {
-  for (const folder of folders) {
+/** The file `path` of `folder`: a plain file of a fair size, really inside it. */
+export async function readInside(folder: string, path: string): Promise<Buffer | undefined> {
+  try {
+    const [root, file] = await Promise.all([realpath(folder), realpath(join(folder, path))]);
+    if (!file.startsWith(root + sep)) return undefined;
+    // Open first and look at what was opened, so it can't be swapped in between.
+    const held = await open(file, "r");
     try {
-      const [root, file] = await Promise.all([realpath(folder), realpath(join(folder, path))]);
-      if (!file.startsWith(root + sep)) continue;
-      // Open first and look at what was opened, so it can't be swapped in between.
-      const held = await open(file, "r");
-      try {
-        const { size } = await held.stat().then((stat) => (stat.isFile() ? stat : { size: Infinity }));
-        if (size <= MOST.fileBytes) return await held.readFile();
-      } finally {
-        await held.close();
-      }
-    } catch {
-      // Not in this one.
+      const stat = await held.stat();
+      return stat.isFile() && stat.size <= MOST.fileBytes ? await held.readFile() : undefined;
+    } finally {
+      await held.close();
     }
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 /**
- * Photograph the page `file` of `folders`, a page a coding agent wrote. Its scripts don't run, and it reaches
- * nothing but the files in those folders: every request is answered here, and the browser finds no address at all.
+ * Photograph the page `file`, one a coding agent wrote. Its scripts don't run, and it reaches
+ * nothing but the files `read` has: every request is answered here, and the browser finds no address at all.
  */
-export function photographIdea(folders: readonly string[], file: string, size: Size): Promise<Picture> {
+export function photographIdea(read: (path: string) => Promise<Buffer | undefined>, file: string, size: Size): Promise<Picture> {
   return withTab(["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--disable-features=NetworkPrediction"], 40_000, async (tab) => {
     await sized(tab, size);
     await tab.send("Emulation.setScriptExecutionDisabled", { value: true });
@@ -263,7 +260,7 @@ export function photographIdea(folders: readonly string[], file: string, size: S
       const { requestId, request } = paused as { requestId: string; request: { url: string } };
       const answer = async () => {
         const path = request.url.startsWith(NOWHERE) ? decodeURIComponent(new URL(request.url).pathname.slice(1)) : undefined;
-        const body = path === undefined ? undefined : await readInside(folders, path);
+        const body = path === undefined ? undefined : await read(path);
         if (body === undefined) return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
         if (path === file) found = true;
         return tab.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: TYPES[extname(path!).toLowerCase()] ?? "application/octet-stream" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: body.toString("base64") });

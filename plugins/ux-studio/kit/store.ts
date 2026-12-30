@@ -1,8 +1,8 @@
-/** Where brainstorms live: one record each, and one short list of them all. Their pictures are files: see `files.ts`. */
+/** Where brainstorms live: one record each, one short list of them all, and one resource for each of their files (`files.ts`). */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import type { BlockContext } from "@flow-state-dev/core/types";
-import type { z } from "zod";
+import type { BlockContext, ResourceFile } from "@flow-state-dev/core/types";
+import { z } from "zod";
 import { apply, type Brainstorm, type Change, type Line, lineOf, MOST, Refused } from "../ui/rules";
 import { brainstormSchema, listSchema } from "./schema";
 
@@ -12,6 +12,7 @@ export const listResources = {
 export const resources = {
   ...listResources,
   uxStudio: defineResourceCollection({ pattern: "ux-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
+  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio-files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({}) }),
 } as const;
 
 type List = { readonly brainstorms: readonly Line[] };
@@ -21,9 +22,22 @@ type Records = {
   create(key: string, state: Brainstorm): Promise<Kept>;
   delete(key: string): Promise<void>;
 };
+/** One kept file. `path` is its whole storage key. */
+export interface Held {
+  readonly path: string;
+  readFile(): Promise<ResourceFile>;
+  writeFile(file: ResourceFile): Promise<void>;
+}
+type Files = {
+  getOptional(key: string): Promise<Held | undefined>;
+  getOrCreate(key: string): Promise<Held>;
+  list(prefix: string): Promise<Held[]>;
+  delete(key: string): Promise<void>;
+};
 // The context a block gets isn't typed by the resources it declares, so the casts are here once.
 const listOf = (ctx: BlockContext) => (ctx.resources as unknown as { uxStudioList: { readonly state: List } }).uxStudioList;
 const recordsOf = (ctx: BlockContext) => (ctx.resources as unknown as { uxStudio: Records }).uxStudio;
+export const filesOf = (ctx: BlockContext) => (ctx.resources as unknown as { uxStudioFiles: Files }).uxStudioFiles;
 
 export const readList = (ctx: BlockContext): readonly Line[] => listOf(ctx).state.brainstorms;
 export async function readOne(ctx: BlockContext, id: string): Promise<Brainstorm | undefined> {

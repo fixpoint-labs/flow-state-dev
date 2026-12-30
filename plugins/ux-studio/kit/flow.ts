@@ -1,12 +1,11 @@
 /** UX Studio's flow: what its screens read, and the actions they run. */
 import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { join } from "node:path";
 import { z } from "zod";
-import { MOST } from "../ui/rules";
+import { apply, type Change, MOST } from "../ui/rules";
 import { buildBrief } from "./briefs";
 import { findBrowser } from "./chrome";
-import { folderOf, forget, keepBrief, pictureIn } from "./files";
+import { forget, handOut, pictureIn, takeBack } from "./files";
 import { running } from "./running";
 import { loadSample, samplePicture } from "./sample";
 import { brainstormSchema, filedSchema, id, listSchema, sourceSchema } from "./schema";
@@ -62,7 +61,12 @@ const giveUp = handler({
   inputSchema: z.object({ id, key: z.string().max(120), why: z.string().max(600) }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "came", key: input.key, ideas: [], failed: input.why, at: Date.now() }) })) as never,
+  execute: (input, ctx) =>
+    told(async () => {
+      const one = await change(ctx, input.id, { do: "came", key: input.key, ideas: [], failed: input.why, at: Date.now() });
+      if (one.rounds.some((round) => round.key === input.key)) await takeBack(ctx, input.id, input.key);
+      return { one };
+    }) as never,
 });
 const build = handler({
   name: "build",
@@ -72,9 +76,13 @@ const build = handler({
   execute: (input, ctx) =>
     told(async () => {
       const name = `d-${randomBytes(6).toString("hex")}`;
-      const one = await change(ctx, input.id, { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } });
-      const folder = folderOf(ctx, input.id);
-      return { one, build: name, folder: await keepBrief(folder, name, buildBrief(folder, one, input)) };
+      const by: Change = { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } };
+      // Its files first: without them there is nothing to put on the record.
+      const next = apply(await needOne(ctx, input.id), by);
+      const sets = next.rounds.filter((round) => round.ideas.some((idea) => input.ideas.includes(idea.id)));
+      const screens = sets.flatMap((round) => round.ideas).filter((idea) => input.ideas.includes(idea.id)).map((idea) => idea.screen);
+      const folder = await handOut(ctx, input.id, name, { screens, sets: sets.map((round) => round.key) }, (at) => buildBrief(at, next, input));
+      return { one: await change(ctx, input.id, by), build: name, folder };
     }) as never,
 });
 const remove = handler({
@@ -118,10 +126,9 @@ const image = defineView({
     execute: async (input, ctx) => {
       const one = await needOne(ctx, input.id);
       if (one.sample) return { data: await samplePicture(input.of) };
-      const folder = folderOf(ctx, one.id);
-      if (one.screens.some((screen) => screen.id === input.of)) return { data: await pictureIn(join(folder, input.of), "screen") };
+      if (one.screens.some((screen) => screen.id === input.of)) return { data: await pictureIn(ctx, `${one.id}/${input.of}`, "screen") };
       const round = one.rounds.find((round) => round.ideas.some((idea) => idea.id === input.of));
-      return { data: round === undefined ? null : await pictureIn(join(folder, round.key), input.of) };
+      return { data: round === undefined ? null : await pictureIn(ctx, `${one.id}/${round.key}`, input.of) };
     },
   }),
 });

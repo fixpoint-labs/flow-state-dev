@@ -307,7 +307,7 @@ function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea
   return (
     <li className="ux-idea-card" data-chosen={chosen || undefined}>
       <button type="button" id={`ux-${one.id}.${idea.id}`} className="ux-idea-open" onClick={onOpen}>
-        <Picture brainstorm={one.id} of={idea.noPicture === null ? idea.id : null} alt="" size={screen.size} top none="It couldn't be drawn" />
+        <Picture brainstorm={one.id} of={idea.noPicture === null ? idea.id : null} alt="" size={screen.size} top none={idea.noPicture === null ? undefined : "It couldn't be drawn"} />
         <span className="ux-idea-words">
           <strong>{idea.title}</strong>
           <span>{idea.why}</span>

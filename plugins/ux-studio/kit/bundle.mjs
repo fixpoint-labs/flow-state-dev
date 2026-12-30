@@ -1,13 +1,12 @@
 // ../../plugins/ux-studio/kit/index.ts
-import { dirname as dirname2, join as join6 } from "node:path";
+import { dirname as dirname3, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
 // ../../plugins/ux-studio/kit/flow.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { join as join5 } from "node:path";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // ../../plugins/ux-studio/ui/rules.ts
 var MOST = {
@@ -156,8 +155,8 @@ import { join as join3 } from "node:path";
 
 // ../../plugins/ux-studio/kit/files.ts
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm as rm2, writeFile } from "node:fs/promises";
-import { join as join2, resolve } from "node:path";
+import { mkdir, readdir, rm as rm2, writeFile } from "node:fs/promises";
+import { dirname, extname as extname2, join as join2, resolve } from "node:path";
 import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 
 // ../../plugins/ux-studio/kit/chrome.ts
@@ -176,7 +175,7 @@ async function copyPage(most) {
     if (address === "" || address.startsWith("data:") || address.startsWith("#")) return Promise.resolve(address);
     const known = names.get(address);
     if (known !== void 0) return known;
-    const kept = (async () => {
+    const kept2 = (async () => {
       if (names.size > most.assets) return address;
       const at2 = names.size;
       try {
@@ -195,8 +194,8 @@ async function copyPage(most) {
         return address;
       }
     })();
-    names.set(address, kept);
-    return kept;
+    names.set(address, kept2);
+    return kept2;
   };
   const absolute = (address, base) => {
     try {
@@ -552,24 +551,22 @@ async function photographApp(url, size, localOnly) {
 }
 var TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 var NOWHERE = "https://idea.invalid/";
-async function readInside(folders, path) {
-  for (const folder2 of folders) {
+async function readInside(folder2, path) {
+  try {
+    const [root, file] = await Promise.all([realpath(folder2), realpath(join(folder2, path))]);
+    if (!file.startsWith(root + sep)) return void 0;
+    const held = await open(file, "r");
     try {
-      const [root, file] = await Promise.all([realpath(folder2), realpath(join(folder2, path))]);
-      if (!file.startsWith(root + sep)) continue;
-      const held = await open(file, "r");
-      try {
-        const { size } = await held.stat().then((stat) => stat.isFile() ? stat : { size: Infinity });
-        if (size <= MOST.fileBytes) return await held.readFile();
-      } finally {
-        await held.close();
-      }
-    } catch {
+      const stat = await held.stat();
+      return stat.isFile() && stat.size <= MOST.fileBytes ? await held.readFile() : void 0;
+    } finally {
+      await held.close();
     }
+  } catch {
+    return void 0;
   }
-  return void 0;
 }
-function photographIdea(folders, file, size) {
+function photographIdea(read, file, size) {
   return withTab(["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--disable-features=NetworkPrediction"], 4e4, async (tab) => {
     await sized(tab, size);
     await tab.send("Emulation.setScriptExecutionDisabled", { value: true });
@@ -579,7 +576,7 @@ function photographIdea(folders, file, size) {
       const { requestId, request } = paused;
       const answer2 = async () => {
         const path = request.url.startsWith(NOWHERE) ? decodeURIComponent(new URL(request.url).pathname.slice(1)) : void 0;
-        const body = path === void 0 ? void 0 : await readInside(folders, path);
+        const body = path === void 0 ? void 0 : await read(path);
         if (body === void 0) return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
         if (path === file) found = true;
         return tab.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: TYPES[extname(path).toLowerCase()] ?? "application/octet-stream" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: body.toString("base64") });
@@ -594,42 +591,181 @@ function photographIdea(folders, file, size) {
   });
 }
 
+// ../../plugins/ux-studio/kit/store.ts
+import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { z as z2 } from "zod";
+
+// ../../plugins/ux-studio/kit/schema.ts
+import { z } from "zod";
+var id = z.string().regex(/^[\w-]{1,80}$/);
+var sizeSchema = z.enum(["desktop", "phone"]);
+var screen = z.object({ id, label: z.string(), at: z.number(), size: sizeSchema, width: z.number(), height: z.number(), url: z.string().nullable(), copied: z.boolean() });
+var idea = z.object({ id, screen: id, title: z.string(), why: z.string(), changes: z.array(z.string()), effort: z.enum(["small", "medium", "large"]), width: z.number(), height: z.number(), noPicture: z.string().nullable() });
+var filedSchema = z.object({ sessionId: z.string().min(1).max(200), taskId: z.string().min(1).max(200) });
+var round = z.object({
+  n: z.number(),
+  at: z.number(),
+  note: z.string(),
+  from: z.string().nullable(),
+  screens: z.array(id),
+  key: z.string(),
+  coder: z.string().nullable(),
+  task: filedSchema.nullable(),
+  ideas: z.array(idea),
+  failed: z.string().nullable(),
+  endedAt: z.number().nullable()
+});
+var build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), task: filedSchema.nullable(), failed: z.string().nullable() });
+var brainstormSchema = z.object({
+  id,
+  title: z.string(),
+  wish: z.string(),
+  by: z.enum(["user", "teammate"]),
+  at: z.number(),
+  rev: z.number(),
+  screens: z.array(screen),
+  rounds: z.array(round),
+  builds: z.array(build),
+  chosen: z.array(id),
+  seen: z.number(),
+  sample: z.boolean()
+});
+var line2 = z.object({
+  id,
+  title: z.string(),
+  at: z.number(),
+  rev: z.number(),
+  by: z.enum(["user", "teammate"]),
+  screen: z.string().nullable(),
+  size: sizeSchema,
+  ideas: z.number(),
+  rounds: z.number(),
+  builds: z.number(),
+  drawing: z.boolean(),
+  unseen: z.boolean(),
+  sample: z.boolean()
+});
+var listSchema = z.object({ brainstorms: z.array(line2) });
+var sourceSchema = z.discriminatedUnion("from", [
+  z.object({ from: z.literal("app"), address: z.string().min(1).max(2e3), size: sizeSchema }),
+  z.object({ from: z.literal("images"), images: z.array(z.object({ name: z.string().max(200), base64: z.string().max(9e6), width: z.number().int().min(1).max(1e4), height: z.number().int().min(1).max(2e4) })).min(1).max(4) })
+]);
+
+// ../../plugins/ux-studio/kit/store.ts
+var listResources = {
+  uxStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } })
+};
+var resources = {
+  ...listResources,
+  uxStudio: defineResourceCollection({ pattern: "ux-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
+  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio-files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z2.object({}) })
+};
+var listOf = (ctx) => ctx.resources.uxStudioList;
+var recordsOf = (ctx) => ctx.resources.uxStudio;
+var filesOf = (ctx) => ctx.resources.uxStudioFiles;
+var readList = (ctx) => listOf(ctx).state.brainstorms;
+async function readOne(ctx, id2) {
+  return (await recordsOf(ctx).getOptional(id2))?.state;
+}
+async function needOne(ctx, id2) {
+  const one2 = await readOne(ctx, id2);
+  if (one2 === void 0) throw new Refused("This brainstorm was deleted.");
+  return one2;
+}
+var changeList = (ctx, next) => retryOnConflict(() => updateStateWith(listOf(ctx), (now) => ({ state: { brainstorms: next(now.brainstorms) }, result: void 0 })));
+var list = (ctx, one2) => changeList(ctx, (now) => now.some((line3) => line3.id === one2.id && line3.rev >= one2.rev) ? now : [...now.filter((line3) => line3.id !== one2.id), lineOf(one2)]);
+async function add(ctx, one2) {
+  if (readList(ctx).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Delete some you no longer need.`);
+  await recordsOf(ctx).create(one2.id, one2);
+  await list(ctx, one2);
+}
+async function change(ctx, id2, by) {
+  const kept2 = await recordsOf(ctx).getOptional(id2);
+  if (kept2 === void 0) throw new Refused("This brainstorm was deleted.");
+  const one2 = await retryOnConflict(
+    () => updateStateWith(kept2, (now) => {
+      const state = apply(now, by);
+      return { state, result: state };
+    })
+  );
+  await list(ctx, one2);
+  return one2;
+}
+async function drop(ctx, id2) {
+  await recordsOf(ctx).delete(id2);
+  await changeList(ctx, (now) => now.filter((line3) => line3.id !== id2));
+}
+async function told(make) {
+  try {
+    return await make();
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { refused: error.message };
+  }
+}
+
 // ../../plugins/ux-studio/kit/files.ts
-function folderOf(ctx, brainstorm) {
-  const who = ctx.user.identity;
-  const user = createHash("sha256").update(JSON.stringify([who.orgId ?? "", who.userId])).digest("hex").slice(0, 20);
-  return resolve(ctx.dataRoot ?? flowStateDataPath(process.cwd(), "app"), "ux-studio", user, brainstorm);
+async function put(ctx, folder2, files) {
+  for (const [name, body] of Object.entries(files)) {
+    const entry = await filesOf(ctx).getOrCreate(`${folder2}/${name}`);
+    await entry.writeFile({ bytes: typeof body === "string" ? Buffer.from(body) : body, mediaType: TYPES[extname2(name).toLowerCase()] ?? "application/octet-stream", filename: name.slice(name.lastIndexOf("/") + 1) });
+  }
 }
-var forget = (ctx, brainstorm) => rm2(folderOf(ctx, brainstorm), { recursive: true, force: true });
-async function put(folder2, files) {
-  await mkdir(folder2, { recursive: true });
-  for (const [name, body] of Object.entries(files)) await writeFile(join2(folder2, name), body);
+async function kept(ctx, folder2) {
+  const files = /* @__PURE__ */ new Map();
+  for (const entry of await filesOf(ctx).list(`${folder2}/`)) files.set(entry.path.slice(entry.path.indexOf(`/${folder2}/`) + folder2.length + 2), entry);
+  return files;
 }
-async function keepScreen(folder2, screen2, picture2, copy) {
-  const at2 = join2(folder2, screen2);
-  await put(at2, { "screen.webp": picture2.sharp, "screen.png": picture2.plain });
+var bytesOf = async (file) => file === void 0 ? void 0 : Buffer.from((await file.readFile()).bytes);
+async function forget(ctx, brainstorm) {
+  for (const name of (await kept(ctx, brainstorm)).keys()) await filesOf(ctx).delete(`${brainstorm}/${name}`);
+  await rm2(handedTo(ctx, brainstorm), { recursive: true, force: true });
+}
+async function keepScreen(ctx, folder2, picture2, copy) {
+  await put(ctx, folder2, { "screen.webp": picture2.sharp, "screen.png": picture2.plain });
   if (copy.html === "") return;
-  await put(at2, { "page.html": copy.html, "styles.css": copy.css });
-  await put(join2(at2, "assets"), Object.fromEntries(copy.assets.map(({ name, base64 }) => [name.slice("assets/".length), Buffer.from(base64, "base64")])));
+  await put(ctx, folder2, { "page.html": copy.html, "styles.css": copy.css, ...Object.fromEntries(copy.assets.map(({ name, base64 }) => [name, Buffer.from(base64, "base64")])) });
 }
 function imageKind(bytes) {
   const starts = Buffer.from(bytes.subarray(0, 12)).toString("latin1");
   return starts.startsWith("\x89PNG") ? "png" : starts.startsWith("\xFF\xD8\xFF") ? "jpg" : starts.startsWith("RIFF") && starts.endsWith("WEBP") ? "webp" : void 0;
 }
-async function keepImage(folder2, screen2, bytes) {
+async function keepImage(ctx, folder2, bytes) {
   const kind = imageKind(bytes);
   if (kind === void 0 || bytes.length > MOST.fileBytes) return false;
-  await put(join2(folder2, screen2), { [`screen.${kind}`]: bytes });
+  await put(ctx, folder2, { [`screen.${kind}`]: bytes });
   return true;
 }
-var MIME = { webp: "image/webp", png: "image/png", jpg: "image/jpeg" };
-async function pictureIn(folder2, name) {
+async function sharpest(name, read) {
   for (const kind of ["webp", "png", "jpg"]) {
-    const bytes = await readFile(join2(folder2, `${name}.${kind}`)).catch(() => void 0);
-    if (bytes !== void 0) return `data:${MIME[kind]};base64,${bytes.toString("base64")}`;
+    const bytes = await read(`${name}.${kind}`);
+    if (bytes !== void 0) return `data:${TYPES[`.${kind}`]};base64,${bytes.toString("base64")}`;
   }
   return null;
 }
+var pictureIn = (ctx, folder2, name) => sharpest(name, async (file) => bytesOf(await filesOf(ctx).getOptional(`${folder2}/${file}`)));
+function handedTo(ctx, brainstorm, task = "") {
+  const who = ctx.user.identity;
+  const user = createHash("sha256").update(JSON.stringify([who.orgId ?? "", who.userId])).digest("hex").slice(0, 20);
+  return resolve(ctx.dataRoot ?? flowStateDataPath(process.cwd(), "app"), "ux-studio", user, brainstorm, task);
+}
+async function handOut(ctx, brainstorm, task, folders, write) {
+  const at2 = handedTo(ctx, brainstorm, task);
+  for (const folder2 of /* @__PURE__ */ new Set([...folders.screens, ...folders.sets])) {
+    const files = await kept(ctx, `${brainstorm}/${folder2}`);
+    if (files.size === 0) throw new Refused("This brainstorm's pictures were saved by an older UX Studio and didn't move to this one. Start a new brainstorm.");
+    for (const [name, file] of files) {
+      const to = join2(at2, folder2, name);
+      await mkdir(dirname(to), { recursive: true });
+      await writeFile(to, (await file.readFile()).bytes);
+    }
+  }
+  await mkdir(at2, { recursive: true });
+  await writeFile(join2(at2, "brief.md"), await write(at2));
+  return at2;
+}
+var takeBack = (ctx, brainstorm, task) => rm2(handedTo(ctx, brainstorm, task), { recursive: true, force: true });
 async function screenPath(folder2, screen2) {
   const names = await readdir(join2(folder2, screen2)).catch(() => []);
   return join2(folder2, screen2, ["screen.png", "screen.jpg", "screen.webp"].find((name) => names.includes(name)) ?? "screen.png");
@@ -639,33 +775,31 @@ async function ideaPaths(folder2, idea2) {
   const at2 = (name) => names.includes(name) ? join2(folder2, name) : void 0;
   return { picture: at2(`${idea2}.png`), page: at2(`${idea2}.html`) };
 }
-async function keepBrief(folder2, name, text) {
-  await put(join2(folder2, name), { "brief.md": text });
-  return join2(folder2, name);
-}
-var goalOf = (folder2, round2) => drawGoal(join2(folder2, round2.key), round2.key);
 var outFolder = (key) => join2(".flow-state", "data", "harness-manager", "ux-studio", key);
 var TAKEN = /^[\w-]+\.(html|css|svg|png|jpg|jpeg|webp|woff2)$/;
-async function takeIdeas(folder2, checkout, round2, screens) {
+async function takeIdeas(ctx, brainstorm, checkout, round2, screens) {
   const out = join2(checkout, outFolder(round2.key));
-  const kept = join2(folder2, round2.key);
+  const set = `${brainstorm}/${round2.key}`;
+  const drawn = /* @__PURE__ */ new Map();
   const names = (await readdir(out).catch(() => [])).filter((name) => TAKEN.test(name)).slice(0, 60);
   for (const name of names) {
-    const bytes = await readInside([out], name);
-    if (bytes !== void 0) await put(kept, { [name]: bytes });
+    const bytes = await readInside(out, name);
+    if (bytes !== void 0) drawn.set(name, bytes);
   }
-  const told2 = readTold((await readInside([out], "ideas.json"))?.toString("utf8") ?? "", round2.screens);
+  await put(ctx, set, Object.fromEntries(drawn));
+  const told2 = readTold((await readInside(out, "ideas.json"))?.toString("utf8") ?? "", round2.screens);
   const ideas = [];
   for (const [at2, one2] of told2.entries()) {
     const id2 = `i${round2.n}-${at2 + 1}`;
     const screen2 = screens.find((each) => each.id === one2.screen);
     if (screen2 === void 0) continue;
-    const page = await readInside([kept], one2.file);
-    if (page !== void 0) await put(kept, { [`${id2}.html`]: page });
+    const page = drawn.get(one2.file);
+    if (page !== void 0) await put(ctx, set, { [`${id2}.html`]: page });
     const idea2 = { id: id2, screen: screen2.id, title: one2.title, why: one2.why, changes: one2.changes, effort: one2.effort };
     try {
-      const picture2 = await photographIdea([kept, join2(folder2, screen2.id)], one2.file, screen2.size);
-      await put(kept, { [`${id2}.webp`]: picture2.sharp, [`${id2}.png`]: picture2.plain });
+      const copied = await kept(ctx, `${brainstorm}/${screen2.id}`);
+      const picture2 = await photographIdea(async (path) => drawn.get(path) ?? bytesOf(copied.get(path)), one2.file, screen2.size);
+      await put(ctx, set, { [`${id2}.webp`]: picture2.sharp, [`${id2}.png`]: picture2.plain });
       ideas.push({ ...idea2, width: picture2.width, height: picture2.height, noPicture: null });
     } catch (error) {
       ideas.push({ ...idea2, width: screen2.width, height: screen2.height, noPicture: error instanceof Error ? error.message : "It couldn't be drawn." });
@@ -819,131 +953,18 @@ async function at(port) {
 var running = async () => (await Promise.all(PORTS.map(at))).filter((one2) => one2 !== void 0);
 
 // ../../plugins/ux-studio/kit/sample.ts
-import { readFile as readFile2 } from "node:fs/promises";
-import { dirname, join as join4 } from "node:path";
+import { readFile } from "node:fs/promises";
+import { dirname as dirname2, join as join4 } from "node:path";
 import { fileURLToPath } from "node:url";
-
-// ../../plugins/ux-studio/kit/store.ts
-import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-
-// ../../plugins/ux-studio/kit/schema.ts
-import { z } from "zod";
-var id = z.string().regex(/^[\w-]{1,80}$/);
-var sizeSchema = z.enum(["desktop", "phone"]);
-var screen = z.object({ id, label: z.string(), at: z.number(), size: sizeSchema, width: z.number(), height: z.number(), url: z.string().nullable(), copied: z.boolean() });
-var idea = z.object({ id, screen: id, title: z.string(), why: z.string(), changes: z.array(z.string()), effort: z.enum(["small", "medium", "large"]), width: z.number(), height: z.number(), noPicture: z.string().nullable() });
-var filedSchema = z.object({ sessionId: z.string().min(1).max(200), taskId: z.string().min(1).max(200) });
-var round = z.object({
-  n: z.number(),
-  at: z.number(),
-  note: z.string(),
-  from: z.string().nullable(),
-  screens: z.array(id),
-  key: z.string(),
-  coder: z.string().nullable(),
-  task: filedSchema.nullable(),
-  ideas: z.array(idea),
-  failed: z.string().nullable(),
-  endedAt: z.number().nullable()
-});
-var build = z.object({ id, at: z.number(), ideas: z.array(id), note: z.string(), coder: z.string(), task: filedSchema.nullable(), failed: z.string().nullable() });
-var brainstormSchema = z.object({
-  id,
-  title: z.string(),
-  wish: z.string(),
-  by: z.enum(["user", "teammate"]),
-  at: z.number(),
-  rev: z.number(),
-  screens: z.array(screen),
-  rounds: z.array(round),
-  builds: z.array(build),
-  chosen: z.array(id),
-  seen: z.number(),
-  sample: z.boolean()
-});
-var line2 = z.object({
-  id,
-  title: z.string(),
-  at: z.number(),
-  rev: z.number(),
-  by: z.enum(["user", "teammate"]),
-  screen: z.string().nullable(),
-  size: sizeSchema,
-  ideas: z.number(),
-  rounds: z.number(),
-  builds: z.number(),
-  drawing: z.boolean(),
-  unseen: z.boolean(),
-  sample: z.boolean()
-});
-var listSchema = z.object({ brainstorms: z.array(line2) });
-var sourceSchema = z.discriminatedUnion("from", [
-  z.object({ from: z.literal("app"), address: z.string().min(1).max(2e3), size: sizeSchema }),
-  z.object({ from: z.literal("images"), images: z.array(z.object({ name: z.string().max(200), base64: z.string().max(9e6), width: z.number().int().min(1).max(1e4), height: z.number().int().min(1).max(2e4) })).min(1).max(4) })
-]);
-
-// ../../plugins/ux-studio/kit/store.ts
-var listResources = {
-  uxStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } })
-};
-var resources = {
-  ...listResources,
-  uxStudio: defineResourceCollection({ pattern: "ux-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema })
-};
-var listOf = (ctx) => ctx.resources.uxStudioList;
-var recordsOf = (ctx) => ctx.resources.uxStudio;
-var readList = (ctx) => listOf(ctx).state.brainstorms;
-async function readOne(ctx, id2) {
-  return (await recordsOf(ctx).getOptional(id2))?.state;
-}
-async function needOne(ctx, id2) {
-  const one2 = await readOne(ctx, id2);
-  if (one2 === void 0) throw new Refused("This brainstorm was deleted.");
-  return one2;
-}
-var changeList = (ctx, next) => retryOnConflict(() => updateStateWith(listOf(ctx), (now) => ({ state: { brainstorms: next(now.brainstorms) }, result: void 0 })));
-var list = (ctx, one2) => changeList(ctx, (now) => now.some((line3) => line3.id === one2.id && line3.rev >= one2.rev) ? now : [...now.filter((line3) => line3.id !== one2.id), lineOf(one2)]);
-async function add(ctx, one2) {
-  if (readList(ctx).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Delete some you no longer need.`);
-  await recordsOf(ctx).create(one2.id, one2);
-  await list(ctx, one2);
-}
-async function change(ctx, id2, by) {
-  const kept = await recordsOf(ctx).getOptional(id2);
-  if (kept === void 0) throw new Refused("This brainstorm was deleted.");
-  const one2 = await retryOnConflict(
-    () => updateStateWith(kept, (now) => {
-      const state = apply(now, by);
-      return { state, result: state };
-    })
-  );
-  await list(ctx, one2);
-  return one2;
-}
-async function drop(ctx, id2) {
-  await recordsOf(ctx).delete(id2);
-  await changeList(ctx, (now) => now.filter((line3) => line3.id !== id2));
-}
-async function told(make) {
-  try {
-    return await make();
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    return { refused: error.message };
-  }
-}
-
-// ../../plugins/ux-studio/kit/sample.ts
 var SAMPLE = "b-sample";
-var folder = join4(dirname(fileURLToPath(import.meta.url)), "..", "sample");
-var samplePicture = (name) => pictureIn(folder, name);
+var folder = join4(dirname2(fileURLToPath(import.meta.url)), "..", "sample");
+var samplePicture = (name) => sharpest(name, (file) => readInside(folder, file));
 async function loadSample(ctx) {
   const there = await readOne(ctx, SAMPLE);
   if (there !== void 0) return there;
   const at2 = Date.now();
-  const kept = JSON.parse(await readFile2(join4(folder, "sample.json"), "utf8"));
-  const one2 = { ...kept, id: SAMPLE, at: at2, screens: kept.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
+  const kept2 = JSON.parse(await readFile(join4(folder, "sample.json"), "utf8"));
+  const one2 = { ...kept2, id: SAMPLE, at: at2, screens: kept2.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept2.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
   await add(ctx, one2);
   return one2;
 }
@@ -952,19 +973,18 @@ async function loadSample(ctx) {
 import { randomBytes } from "node:crypto";
 var newId = (prefix) => `${prefix}-${randomBytes(6).toString("hex")}`;
 async function pictures(ctx, brainstorm, source, localOnly) {
-  const folder2 = folderOf(ctx, brainstorm);
   const at2 = Date.now();
   if (source.from === "app") {
     const url = addressOf(source.address, localOnly);
     const { copy, title, ...picture2 } = await photographApp(url, source.size, localOnly);
     const id2 = newId("s");
-    await keepScreen(folder2, id2, picture2, copy);
+    await keepScreen(ctx, `${brainstorm}/${id2}`, picture2, copy);
     return { screens: [{ id: id2, label: line(title || new URL(url).host, MOST.title), at: at2, size: source.size, width: picture2.width, height: picture2.height, url, copied: copy.html !== "" }], title };
   }
   const screens = [];
   for (const image2 of source.images) {
     const id2 = newId("s");
-    if (!await keepImage(folder2, id2, Buffer.from(image2.base64, "base64"))) throw new Refused(`${line(image2.name, 60)} isn't a picture UX Studio can read. Use a PNG, JPEG or WebP of up to 6 MB.`);
+    if (!await keepImage(ctx, `${brainstorm}/${id2}`, Buffer.from(image2.base64, "base64"))) throw new Refused(`${line(image2.name, 60)} isn't a picture UX Studio can read. Use a PNG, JPEG or WebP of up to 6 MB.`);
     screens.push({ id: id2, label: line(image2.name.replace(/\.\w+$/, ""), MOST.title) || "Image", at: at2, size: image2.width / image2.height < 0.75 ? "phone" : "desktop", width: image2.width, height: image2.height, url: null, copied: false });
   }
   return { screens, title: screens[0].label };
@@ -988,16 +1008,18 @@ async function addPictures(ctx, id2, source) {
   if (one2.screens.length >= MOST.screens) throw new Refused(`A brainstorm holds ${MOST.screens} pictures. Start another one for more.`);
   return change(ctx, id2, { do: "screens", screens: (await pictures(ctx, id2, source, false)).screens });
 }
-var toFile = (ctx, one2, round2) => ({ title: `UI ideas: ${one2.title}`, goal: goalOf(folderOf(ctx, one2.id), round2), key: round2.key });
+async function toFile(ctx, one2) {
+  const round2 = drawing(one2);
+  const from = one2.rounds.filter((earlier) => earlier.ideas.some((idea2) => idea2.id === round2.from)).map((earlier) => earlier.key);
+  const folder2 = await handOut(ctx, one2.id, round2.key, { screens: round2.screens, sets: from }, (at2) => drawBrief(at2, one2, round2));
+  return { title: `UI ideas: ${one2.title}`, goal: drawGoal(folder2, round2.key), key: round2.key };
+}
 async function ask(ctx, id2, by) {
   const now = await needOne(ctx, id2);
-  const open2 = drawing(now);
-  if (open2 !== void 0 && open2.task === null) return { one: now, file: toFile(ctx, now, open2) };
-  const key = `${id2}_${randomBytes(12).toString("hex")}`;
-  const one2 = await change(ctx, id2, { do: "ask", ...by, key, at: Date.now() });
-  const round2 = drawing(one2);
-  await keepBrief(folderOf(ctx, id2), key, await drawBrief(folderOf(ctx, id2), one2, round2));
-  return { one: one2, file: toFile(ctx, one2, round2) };
+  if (drawing(now)?.task === null) return { one: now, file: await toFile(ctx, now) };
+  const asked = { do: "ask", ...by, key: `${id2}_${randomBytes(12).toString("hex")}`, at: Date.now() };
+  const file = await toFile(ctx, apply(now, asked));
+  return { one: await change(ctx, id2, asked), file };
 }
 async function settle(ctx, key, ending) {
   const id2 = key.slice(0, key.indexOf("_"));
@@ -1007,41 +1029,43 @@ async function settle(ctx, key, ending) {
   let failed = "failed" in ending ? ending.failed : null;
   let ideas = [];
   if ("checkout" in ending) {
-    ideas = await takeIdeas(folderOf(ctx, id2), ending.checkout, round2, one2.screens);
+    ideas = await takeIdeas(ctx, id2, ending.checkout, round2, one2.screens);
     if (ideas.length === 0) failed = "The coding agent finished without leaving any ideas.";
   }
-  return change(ctx, id2, { do: "came", key, ideas, failed: failed === null ? null : line(failed, 400), at: Date.now() });
+  const next = await change(ctx, id2, { do: "came", key, ideas, failed: failed === null ? null : line(failed, 400), at: Date.now() });
+  await takeBack(ctx, id2, key);
+  return next;
 }
 
 // ../../plugins/ux-studio/kit/flow.ts
-var refused = z2.string().optional();
-var answer = z2.object({ one: brainstormSchema.optional(), refused });
-var fileSchema = z2.object({ title: z2.string(), goal: z2.string(), key: z2.string() });
-var note = z2.string().max(MOST.note).default("");
+var refused = z3.string().optional();
+var answer = z3.object({ one: brainstormSchema.optional(), refused });
+var fileSchema = z3.object({ title: z3.string(), goal: z3.string(), key: z3.string() });
+var note = z3.string().max(MOST.note).default("");
 var start = handler({
   name: "start",
-  inputSchema: z2.object({ wish: z2.string().max(MOST.wish).default(""), source: sourceSchema }),
+  inputSchema: z3.object({ wish: z3.string().max(MOST.wish).default(""), source: sourceSchema }),
   outputSchema: answer,
   resources,
   execute: (input, ctx) => told(async () => ({ one: await begin(ctx, { ...input, by: "user" }) }))
 });
 var picture = handler({
   name: "addPictures",
-  inputSchema: z2.object({ id, source: sourceSchema }),
+  inputSchema: z3.object({ id, source: sourceSchema }),
   outputSchema: answer,
   resources,
   execute: (input, ctx) => told(async () => ({ one: await addPictures(ctx, input.id, input.source) }))
 });
 var edit = handler({
   name: "edit",
-  inputSchema: z2.object({
+  inputSchema: z3.object({
     id,
-    change: z2.discriminatedUnion("do", [
-      z2.object({ do: z2.literal("rename"), title: z2.string().max(400) }),
-      z2.object({ do: z2.literal("choose"), idea: id, on: z2.boolean() }),
-      z2.object({ do: z2.literal("seen"), rounds: z2.number().int().min(0) }),
-      z2.object({ do: z2.literal("filed"), key: z2.string().max(120), task: filedSchema }),
-      z2.object({ do: z2.literal("buildFiled"), id, task: filedSchema.nullable(), failed: z2.string().max(600).nullable() })
+    change: z3.discriminatedUnion("do", [
+      z3.object({ do: z3.literal("rename"), title: z3.string().max(400) }),
+      z3.object({ do: z3.literal("choose"), idea: id, on: z3.boolean() }),
+      z3.object({ do: z3.literal("seen"), rounds: z3.number().int().min(0) }),
+      z3.object({ do: z3.literal("filed"), key: z3.string().max(120), task: filedSchema }),
+      z3.object({ do: z3.literal("buildFiled"), id, task: filedSchema.nullable(), failed: z3.string().max(600).nullable() })
     ])
   }),
   outputSchema: answer,
@@ -1050,34 +1074,41 @@ var edit = handler({
 });
 var askForSet = handler({
   name: "ask",
-  inputSchema: z2.object({ id, note, from: id.nullable().default(null), coder: z2.string().max(200) }),
+  inputSchema: z3.object({ id, note, from: id.nullable().default(null), coder: z3.string().max(200) }),
   outputSchema: answer.extend({ file: fileSchema.optional() }),
   resources,
   execute: ({ id: id2, ...by }, ctx) => told(() => ask(ctx, id2, by))
 });
 var giveUp = handler({
   name: "giveUp",
-  inputSchema: z2.object({ id, key: z2.string().max(120), why: z2.string().max(600) }),
+  inputSchema: z3.object({ id, key: z3.string().max(120), why: z3.string().max(600) }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "came", key: input.key, ideas: [], failed: input.why, at: Date.now() }) }))
+  execute: (input, ctx) => told(async () => {
+    const one2 = await change(ctx, input.id, { do: "came", key: input.key, ideas: [], failed: input.why, at: Date.now() });
+    if (one2.rounds.some((round2) => round2.key === input.key)) await takeBack(ctx, input.id, input.key);
+    return { one: one2 };
+  })
 });
 var build2 = handler({
   name: "build",
-  inputSchema: z2.object({ id, ideas: z2.array(id).min(1).max(20), note, coder: z2.string().max(200) }),
-  outputSchema: answer.extend({ build: z2.string().optional(), folder: z2.string().optional() }),
+  inputSchema: z3.object({ id, ideas: z3.array(id).min(1).max(20), note, coder: z3.string().max(200) }),
+  outputSchema: answer.extend({ build: z3.string().optional(), folder: z3.string().optional() }),
   resources,
   execute: (input, ctx) => told(async () => {
     const name = `d-${randomBytes2(6).toString("hex")}`;
-    const one2 = await change(ctx, input.id, { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } });
-    const folder2 = folderOf(ctx, input.id);
-    return { one: one2, build: name, folder: await keepBrief(folder2, name, buildBrief(folder2, one2, input)) };
+    const by = { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } };
+    const next = apply(await needOne(ctx, input.id), by);
+    const sets = next.rounds.filter((round2) => round2.ideas.some((idea2) => input.ideas.includes(idea2.id)));
+    const screens = sets.flatMap((round2) => round2.ideas).filter((idea2) => input.ideas.includes(idea2.id)).map((idea2) => idea2.screen);
+    const folder2 = await handOut(ctx, input.id, name, { screens, sets: sets.map((round2) => round2.key) }, (at2) => buildBrief(at2, next, input));
+    return { one: await change(ctx, input.id, by), build: name, folder: folder2 };
   })
 });
 var remove = handler({
   name: "remove",
-  inputSchema: z2.object({ id }),
-  outputSchema: z2.object({ refused }),
+  inputSchema: z3.object({ id }),
+  outputSchema: z3.object({ refused }),
   resources,
   execute: (input, ctx) => told(async () => {
     await drop(ctx, input.id);
@@ -1087,7 +1118,7 @@ var remove = handler({
 });
 var sample = handler({
   name: "sample",
-  inputSchema: z2.object({}),
+  inputSchema: z3.object({}),
   outputSchema: answer,
   resources,
   execute: (_input, ctx) => told(async () => ({ one: await loadSample(ctx) }))
@@ -1095,40 +1126,39 @@ var sample = handler({
 var list2 = defineView({
   scope: "user",
   description: "Every brainstorm, in a line each.",
-  block: handler({ name: "list", inputSchema: z2.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ brainstorms: readList(ctx) }) })
+  block: handler({ name: "list", inputSchema: z3.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ brainstorms: readList(ctx) }) })
 });
 var one = defineView({
   scope: "user",
   description: "One brainstorm: its pictures' names, its sets of ideas and what is being built.",
-  block: handler({ name: "one", inputSchema: z2.object({ id }), outputSchema: z2.object({ one: brainstormSchema.nullable() }), resources, execute: async (input, ctx) => ({ one: await readOne(ctx, input.id) ?? null }) })
+  block: handler({ name: "one", inputSchema: z3.object({ id }), outputSchema: z3.object({ one: brainstormSchema.nullable() }), resources, execute: async (input, ctx) => ({ one: await readOne(ctx, input.id) ?? null }) })
 });
 var image = defineView({
   scope: "user",
   description: "One picture of a brainstorm: a screen's, or an idea's.",
   block: handler({
     name: "image",
-    inputSchema: z2.object({ id, of: id }),
-    outputSchema: z2.object({ data: z2.string().nullable() }),
+    inputSchema: z3.object({ id, of: id }),
+    outputSchema: z3.object({ data: z3.string().nullable() }),
     resources,
     execute: async (input, ctx) => {
       const one2 = await needOne(ctx, input.id);
       if (one2.sample) return { data: await samplePicture(input.of) };
-      const folder2 = folderOf(ctx, one2.id);
-      if (one2.screens.some((screen2) => screen2.id === input.of)) return { data: await pictureIn(join5(folder2, input.of), "screen") };
+      if (one2.screens.some((screen2) => screen2.id === input.of)) return { data: await pictureIn(ctx, `${one2.id}/${input.of}`, "screen") };
       const round2 = one2.rounds.find((round3) => round3.ideas.some((idea2) => idea2.id === input.of));
-      return { data: round2 === void 0 ? null : await pictureIn(join5(folder2, round2.key), input.of) };
+      return { data: round2 === void 0 ? null : await pictureIn(ctx, `${one2.id}/${round2.key}`, input.of) };
     }
   })
 });
 var apps = defineView({
   scope: "user",
   description: "The web apps running on this computer now, and whether there is a browser to photograph them with.",
-  block: handler({ name: "apps", inputSchema: z2.object({}), outputSchema: z2.object({ browser: z2.boolean(), apps: z2.array(z2.object({ url: z2.string(), title: z2.string() })) }), execute: async () => ({ browser: findBrowser() !== void 0, apps: await running() }) })
+  block: handler({ name: "apps", inputSchema: z3.object({}), outputSchema: z3.object({ browser: z3.boolean(), apps: z3.array(z3.object({ url: z3.string(), title: z3.string() })) }), execute: async () => ({ browser: findBrowser() !== void 0, apps: await running() }) })
 });
 var waiting = defineView({
   scope: "user",
   description: "How many brainstorms have ideas the user hasn't seen.",
-  block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line3) => line3.unseen).length })
+  block: handler({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line3) => line3.unseen).length })
 });
 var createFlow = () => defineFlow({
   kind: "ux-studio",
@@ -1138,12 +1168,12 @@ var createFlow = () => defineFlow({
 
 // ../../plugins/ux-studio/kit/heard.ts
 import { handler as handler2 } from "@flow-state-dev/core";
-import { z as z3 } from "zod";
-var settled = z3.object({
-  notice: z3.object({ ending: z3.string(), output: z3.unknown().optional(), error: z3.string().optional() }).passthrough(),
-  task: z3.object({ goal: z3.string().default("") }).passthrough()
+import { z as z4 } from "zod";
+var settled = z4.object({
+  notice: z4.object({ ending: z4.string(), output: z4.unknown().optional(), error: z4.string().optional() }).passthrough(),
+  task: z4.object({ goal: z4.string().default("") }).passthrough()
 }).passthrough();
-var worked = z3.object({ path: z3.string().min(1) }).passthrough();
+var worked = z4.object({ path: z4.string().min(1) }).passthrough();
 var endingOf = (how, output, error) => {
   if (how === "cancelled") return { failed: "It was stopped." };
   const at2 = worked.safeParse(output);
@@ -1153,7 +1183,7 @@ var endingOf = (how, output, error) => {
 var hearEnding = handler2({
   name: "ux-studio-hear-ending",
   inputSchema: settled,
-  outputSchema: z3.void(),
+  outputSchema: z4.void(),
   resources,
   execute: async ({ notice, task }, ctx) => {
     const key = keyIn(task.goal);
@@ -1164,16 +1194,16 @@ var hearEnding = handler2({
 
 // ../../plugins/ux-studio/kit/mixin.ts
 import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
-import { z as z4 } from "zod";
+import { z as z5 } from "zod";
 var startUxBrainstorm = handler3({
   name: "startUxBrainstorm",
   description: "Start a UX Studio brainstorm: photograph the app running on this computer, and write the brief for a set of UI ideas. Answers the task to file for a coder, who draws them.",
-  inputSchema: z4.object({
-    wish: z4.string().max(MOST.wish).describe("What the user wants to be better about the UI, in their own words. Empty when they said nothing in particular."),
-    address: z4.string().max(2e3).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
-    phone: z4.boolean().describe("True to see it as on a phone.")
+  inputSchema: z5.object({
+    wish: z5.string().max(MOST.wish).describe("What the user wants to be better about the UI, in their own words. Empty when they said nothing in particular."),
+    address: z5.string().max(2e3).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
+    phone: z5.boolean().describe("True to see it as on a phone.")
   }),
-  outputSchema: z4.object({ said: z4.string(), file: z4.object({ title: z4.string(), goal: z4.string() }).optional() }),
+  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string() }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -1200,7 +1230,7 @@ var mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools
 // ../../plugins/ux-studio/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
-var ui = (file) => join6(dirname2(fileURLToPath2(import.meta.url)), "..", "ui", file);
+var ui = (file) => join5(dirname3(fileURLToPath2(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "ux-studio",
   requires: [TEAMMATES, WORKFORCE],
