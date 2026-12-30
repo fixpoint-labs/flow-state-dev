@@ -71,6 +71,7 @@ describe("generator — finishReason on the reply", () => {
 
   it("does not stamp a streamed reply with no text", async () => {
     const message = await doneMessage(streamedModel("", "length"), true);
-    expect(message ?? {}).not.toHaveProperty("finishReason");
+    expect(message).toBeDefined();
+    expect(message).not.toHaveProperty("finishReason");
   });
 });

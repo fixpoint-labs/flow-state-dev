@@ -60,7 +60,7 @@ type ProviderErrorKind = "rate_limit" | "context_length" | "timeout" | "unavaila
  * What kind of provider failure `error` is, read through what wraps it: the
  * adapter's `ModelStreamError` to its `cause` (a provider error reported while
  * a reply streams), and a fallback list's `AggregateError` to its attempts,
- * which must all be provider failures (the first one's kind is the list's).
+ * which must all be the same kind of provider failure.
  */
 function providerErrorKind(error: unknown): ProviderErrorKind | undefined {
   if (!(error instanceof Error)) return undefined;
@@ -69,7 +69,7 @@ function providerErrorKind(error: unknown): ProviderErrorKind | undefined {
   if (isCutOffAnswer(error)) return "unavailable";
   if (error instanceof AggregateError) {
     const kinds = (error.errors as unknown[]).map(providerErrorKind);
-    return kinds.length > 0 && kinds.every((kind) => kind !== undefined) ? kinds[0] : undefined;
+    return kinds.length > 0 && kinds.every((kind) => kind !== undefined && kind === kinds[0]) ? kinds[0] : undefined;
   }
   if (error.name === "ModelStreamError" && error.cause !== undefined) {
     return providerErrorKind(error.cause);

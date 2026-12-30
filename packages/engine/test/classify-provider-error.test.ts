@@ -5,6 +5,7 @@ import {
   TimeoutError
 } from "../src/errors/flow-error";
 import { ContextLengthError, FlowError } from "@flow-state-dev/core";
+import { cutOffAnswerError } from "@flow-state-dev/core/internal";
 import { normalizeError } from "../src/errors/normalize-error";
 
 /**
@@ -248,6 +249,14 @@ describe("a provider error reported while a reply streams", () => {
     expect(normalized.cause).toBe(error);
   });
 
+  it("leaves a fallback list whose models failed in different ways on the generic path, in either order", () => {
+    const overflow = makeApiCallError(400, "This model's maximum context length is 8192 tokens");
+    const unavailable = makeApiCallError(503, "Unavailable");
+    for (const errors of [[overflow, unavailable], [unavailable, overflow]]) {
+      expect(normalizeError(new AggregateError(errors, 'All models in group "g" failed')).code).toBe("execution_error");
+    }
+  });
+
   it("leaves a fallback list with an unclassified failure on the generic path", () => {
     const error = new AggregateError(
       [midAnswer(makeApiCallError(503, "Unavailable")), new Error("boom")],
@@ -258,8 +267,7 @@ describe("a provider error reported while a reply streams", () => {
 });
 
 describe("a cut-off answer", () => {
-  it("gives the turn provider_unavailable_error with the cut-off named, retryable", async () => {
-    const { cutOffAnswerError } = await import("@flow-state-dev/core/internal");
+  it("gives the turn provider_unavailable_error with the cut-off named, retryable", () => {
     const cutOff = cutOffAnswerError();
     const error = new Error(cutOff.message, { cause: cutOff });
     error.name = "ModelStreamError";
