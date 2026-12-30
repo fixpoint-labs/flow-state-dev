@@ -149,6 +149,8 @@ export default function NotesPage({ item, openPage }: WorkstationPageProps) {
   screen, `Problem` a failure with a way on, `SampleNote` marks sample data, `Icon` draws the plugin's
   own SVG text, `FullWindow` is a dialog over the whole window, and `Announce` tells a screen reader
   what changed by itself.
+- A text box, a text area and a select take `className="wsp-field"`; words only a screen reader should
+  get take `wsp-hidden`.
 - Their classes start with `wsp-` and are the page's. To change one on your screen, write it under your
   own class (`.notes-page .wsp-btn`), never bare: bare would restyle every other plugin.
 - Import the plugin's own CSS (`import "./notes.css"`), and prefix every class with the plugin's
