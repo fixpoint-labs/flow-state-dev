@@ -22,10 +22,11 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, write
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { devteamDir } from "../../../lib/lab-server.mts";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch as Rewrite } from "../../../lib/module-patch.mts";
 
 /** The DevTeam profile inside a checkout. */
-export const profileOf = (root: string) => join(root, "goals", "lib", "devteam");
+export const profileOf = devteamDir;
 
 /** One edit to a scratch copy of the DevTeam profile. */
 export type ProfilePatch = { name: string; apply(profile: string): void };

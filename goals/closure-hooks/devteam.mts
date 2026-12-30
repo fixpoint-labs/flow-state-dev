@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LAB_USERS } from "../lib/devteam/host.mts";
 import { clientFor } from "../closure-smarter-agents/closure.mts";
+import { devteamDir } from "../lib/lab-server.mts";
 import { freePort, intentFreeEnv, sleep, startHost, type Host } from "../lib/index.mts";
 
 /** The EM, by its worker id. */
@@ -72,7 +73,7 @@ export async function serveDevteam(options: {
     name: "setup: the devteam",
     command: join(root, "node_modules", ".bin", "tsx"),
     args: [join(root, "packages", "fsdev", "src", "bin.ts"), "serve", "--config", config, "--host", "127.0.0.1", "--port", String(port)],
-    cwd: join(root, "goals", "lib", "devteam"),
+    cwd: devteamDir(root),
     // The EM's model ladder is its WORKER.md's, not the shell's.
     env: intentFreeEnv({ ...process.env, ...(options.env ?? {}) }, { CLOSURE_HOOKS_STORE: store }),
     port,

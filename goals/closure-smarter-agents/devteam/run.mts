@@ -20,6 +20,7 @@
 import { join } from "node:path";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LAB_USERS } from "../../lib/devteam/host.mts";
+import { devteamDir as team } from "../../lib/lab-server.mts";
 import { act, askWorker, clientFor, coderRepository, heldSkills, runClosure, serveFsdev, settledRunChecks, skillFiles, type AppDriver } from "../closure.mts";
 
 const OWNER = LAB_USERS.owner;
@@ -27,7 +28,6 @@ const OWNER = LAB_USERS.owner;
 const COORDINATOR = "shift-coordinator";
 const RESEARCHER = "researcher";
 const EM = "eng.em";
-const team = (root: string) => join(root, "goals", "lib", "devteam");
 const tree = (root: string) => join(team(root), "workforce");
 
 const driver: AppDriver = {

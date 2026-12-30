@@ -27,15 +27,16 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { goal } from "../../lib/goal.mts";
+import { devteamDir } from "../../lib/lab-server.mts";
 import { ALL_APPS, ASKS, cellsFor, controlFails, coverageProblems, passesEverywhere, RUNS, sheetCommitProblems, sheetModelProblems, sweepGuidance, type App, type Sheet, type SheetStamp } from "../asks.mts";
 import { closurePass, sheetFile, type SheetFile } from "../closure.mts";
 
 /** Each app's workers' tree, under the served root. */
-const TREES: Record<App, string[]> = {
-  workstation: ["packages", "workstation", "workforce"],
-  "testbed": ["apps", "testbed", "workforce"],
-  devteam: ["goals", "lib", "devteam", "workforce"],
-};
+const treeOf = (root: string): Record<App, string> => ({
+  workstation: join(root, "packages", "workstation", "workforce"),
+  testbed: join(root, "apps", "testbed", "workforce"),
+  devteam: join(devteamDir(root), "workforce"),
+});
 
 /** Every WORKER.md under `dir`, by path from `root`. */
 function workerFiles(root: string, dir: string, out: Record<string, string> = {}): Record<string, string> {
@@ -95,7 +96,7 @@ await goal("closure-smarter-agents › its verdict", { model: "n/a" })
       return { ask, per: per.join(", ") };
   });
 
-    const swept = sweepGuidance(Object.assign({}, ...ALL_APPS.map((app) => workerFiles(p.root, join(p.root, ...TREES[app])))));
+    const swept = sweepGuidance(Object.assign({}, ...ALL_APPS.map((app) => workerFiles(p.root, treeOf(p.root)[app]))));
 
     if (p.pass === "control") {
       for (const ask of ASKS) if (!controlFails(sheet, ask)) fail("control", `${ask} never failed (${rows.find((r) => r.ask === ask)!.per})`);
