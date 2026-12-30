@@ -28,6 +28,7 @@ export const stateSchema = z.object({
   reviews: z.record(reviewSchema).default({}),
   cases: z.array(caseSchema).default([]),
   fixes: z.array(fixSchema).default([]),
+  read: z.record(z.number()).default({}),
   lookedAt: z.number().default(0),
   seenAt: z.number().default(0),
   sample: z.boolean().default(false),

@@ -1,7 +1,7 @@
 /** The plugin's flow: what its screens read (`show`, `waiting`) and the actions they run. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { add, EMPTY, KEEP, waiting as count } from "../ui/rules";
+import { add, EMPTY, KEEP, started, waiting as count } from "../ui/rules";
 import { SAMPLE } from "./sample";
 import { areaOrOther, filedSchema, signalSchema, stateSchema } from "./schema";
 import { investigate, reviewTasks } from "./investigate";
@@ -13,7 +13,7 @@ const id = z.string().min(1).max(300);
 /** What the page read of past conversations, from before the plugin was added too. */
 const record = handler({
   name: "record",
-  inputSchema: z.object({ seen: z.array(z.object({ sessionId: id, signals: z.array(signalSchema).max(200), filed: z.array(filedSchema).max(200) })).max(300), done: z.boolean() }),
+  inputSchema: z.object({ seen: z.array(z.object({ sessionId: id, upTo: z.number(), signals: z.array(signalSchema).max(200), filed: z.array(filedSchema).max(200) })).max(300), done: z.boolean() }),
   outputSchema: ok,
   resources,
   execute: (input, ctx) =>
@@ -73,7 +73,7 @@ const loadSample = handler({
   outputSchema: ok,
   resources,
   // Never over real data.
-  execute: (_input, ctx) => change(ctx, (now) => (now.lookedAt > 0 || now.cases.length > 0 ? { state: now, result: { ok: false } } : { state: SAMPLE(Date.now()), result: { ok: true } })),
+  execute: (_input, ctx) => change(ctx, (now) => (started(now) ? { state: now, result: { ok: false } } : { state: SAMPLE(Date.now()), result: { ok: true } })),
 });
 const clearSample = handler({
   name: "clearSample",

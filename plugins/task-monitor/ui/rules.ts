@@ -267,6 +267,8 @@ const plain = (text: string) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " "
 export interface Seen {
   readonly signals: Signal[];
   readonly filed: Filed[];
+  /** When the newest thing read happened. */
+  readonly upTo: number;
 }
 
 /** The problems in one conversation as it stood at `now`, and the tasks filed in it. */
@@ -350,7 +352,7 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
     const words = last(users, (user) => user.turn === task.turn);
     return { taskId: task.id, ...meta, at: task.filedAt, title: line(task.title, 100), goal: line(task.goal, 240), after: line(words?.text ?? "", 240), said: line(replies.find((reply) => reply.turn === task.turn)?.text ?? "", 160), status: task.status };
   });
-  return { signals, filed };
+  return { signals, filed, upTo: events.reduce((latest, event) => Math.max(latest, event.at), 0) };
 }
 
 // --- What the investigator reads --------------------------------------------------------------
@@ -453,14 +455,16 @@ export interface State {
   readonly reviews: Readonly<Record<string, Review>>;
   readonly cases: readonly Case[];
   readonly fixes: readonly Fix[];
+  /** The newest event read of each conversation, so a slower, older read can't undo a newer one. */
+  readonly read: Readonly<Record<string, number>>;
   /** When the past was last read, or 0. */
   readonly lookedAt: number;
   /** Signals up to here were seen on the page. */
   readonly seenAt: number;
   readonly sample: boolean;
 }
-export const EMPTY: State = { signals: [], dismissed: [], filed: [], reviews: {}, cases: [], fixes: [], lookedAt: 0, seenAt: 0, sample: false };
-export const KEEP = { signals: 300, filed: 200, cases: 60, fixes: 40, dismissed: 300 } as const;
+export const EMPTY: State = { signals: [], dismissed: [], filed: [], reviews: {}, cases: [], fixes: [], read: {}, lookedAt: 0, seenAt: 0, sample: false };
+export const KEEP = { signals: 300, filed: 200, cases: 60, fixes: 40, dismissed: 300, read: 300 } as const;
 /** An investigation still "looking" after this was cut off. */
 export const CUT_OFF = 5 * MINUTE;
 
@@ -473,14 +477,20 @@ export function add(state: State, sessionId: string, seen: Seen, from?: number):
   const base = state.sample ? EMPTY : state;
   const held = new Map(base.signals.map((signal) => [signal.key, signal]));
   const now = new Set(seen.signals.map((signal) => signal.key));
-  for (const signal of base.signals) if (signal.sessionId === sessionId && signal.rule !== "reviewed" && (from === undefined || (PASSING.has(signal.rule) && signal.at >= from)) && !now.has(signal.key)) held.delete(signal.key);
-  for (const signal of seen.signals) held.set(signal.key, signal);
+  // Turns overlap: a read that ends before the newest one kept knows less, so it only adds what nothing since could have settled.
+  const older = seen.upTo < (base.read[sessionId] ?? 0);
+  if (!older) for (const signal of base.signals) if (signal.sessionId === sessionId && signal.rule !== "reviewed" && (from === undefined || (PASSING.has(signal.rule) && signal.at >= from)) && !now.has(signal.key)) held.delete(signal.key);
+  for (const signal of seen.signals) if (!older || (!PASSING.has(signal.rule) && !held.has(signal.key))) held.set(signal.key, signal);
   const filed = new Map(base.filed.map((one) => [one.taskId, one]));
-  for (const one of seen.filed) filed.set(one.taskId, one);
+  for (const one of seen.filed) if (!older || !filed.has(one.taskId)) filed.set(one.taskId, one);
+  const read = Object.entries({ ...base.read, [sessionId]: Math.max(seen.upTo, base.read[sessionId] ?? 0) }).sort((a, b) => b[1] - a[1]).slice(0, KEEP.read);
   const kept = newest([...filed.values()], KEEP.filed);
   const ids = new Set(kept.map((one) => one.taskId));
-  return { ...base, signals: newest([...held.values()], KEEP.signals), filed: kept, reviews: Object.fromEntries(Object.entries(base.reviews).filter(([id]) => ids.has(id))) };
+  return { ...base, read: Object.fromEntries(read), signals: newest([...held.values()], KEEP.signals), filed: kept, reviews: Object.fromEntries(Object.entries(base.reviews).filter(([id]) => ids.has(id))) };
 }
+
+/** Whether anything real was noted: a sample never replaces it. */
+export const started = (state: State): boolean => !state.sample && (state.lookedAt > 0 || state.cases.length > 0 || state.signals.length > 0 || state.filed.length > 0);
 
 export const live = (state: State): Signal[] => {
   const gone = new Set(state.dismissed);

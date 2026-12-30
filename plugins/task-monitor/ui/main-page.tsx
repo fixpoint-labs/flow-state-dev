@@ -1,6 +1,6 @@
 /** Task Monitor's page (`workstation.pages`): where task handling goes wrong, what was found out, and whether the fixes hold. */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { type Area, AREA_KEYS, AREAS, type Case, effect, type Fix, live, RULES, type Signal, type State, tally } from "./rules";
+import { type Area, AREA_KEYS, AREAS, type Case, effect, type Fix, live, RULES, type Signal, started, type State, tally } from "./rules";
 import { type About, type Conversation, conversationsSince, PAST_DAYS, useActions, useInvestigate, useLook, useNames, useRule, useShown } from "./api";
 import { clock, FindingView } from "./finding";
 import { ReportForm } from "./report-form";
@@ -355,9 +355,11 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
                 <Button look="primary" disabled={busy} onClick={past.start}>
                   Check the last {PAST_DAYS} days
                 </Button>
-                <Button look="quiet" disabled={busy} onClick={() => void act(() => run("loadSample"))}>
-                  Show me a sample
-                </Button>
+                {started(state) ? null : (
+                  <Button look="quiet" disabled={busy} onClick={() => void act(() => run("loadSample"))}>
+                    Show me a sample
+                  </Button>
+                )}
               </>
             ) : (
               <p role="status">{reading}</p>

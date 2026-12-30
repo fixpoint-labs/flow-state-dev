@@ -77,13 +77,13 @@ export function useLook(state: State | undefined, refresh: () => void): Look {
       const due = await conversationsSince(client, lookedAt === 0 ? now - PAST_DAYS * DAY : lookedAt - AGAIN);
       const of = due.length;
       let [done, missed] = [0, 0];
-      const seen: { sessionId: string; signals: unknown[]; filed: unknown[] }[] = [];
+      const seen: { sessionId: string; signals: unknown[]; filed: unknown[]; upTo: number }[] = [];
       const next = async (): Promise<void> => {
         const one = due.shift();
         if (one === undefined || !live.current) return;
         try {
-          const { signals, filed } = observe(await readTimeline(client, one.id), { sessionId: one.id, worker: one.worker }, now);
-          seen.push({ sessionId: one.id, signals: signals.slice(-200), filed: filed.slice(-200) });
+          const { signals, filed, upTo } = observe(await readTimeline(client, one.id), { sessionId: one.id, worker: one.worker }, now);
+          seen.push({ sessionId: one.id, signals: signals.slice(-200), filed: filed.slice(-200), upTo });
         } catch {
           missed += 1;
         }

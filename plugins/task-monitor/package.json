@@ -1,6 +1,6 @@
 {
   "name": "task-monitor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Watches how teammates file, close and bring up tasks, and traces what went wrong when one isn't handled right.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
