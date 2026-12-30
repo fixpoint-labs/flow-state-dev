@@ -1372,8 +1372,8 @@ export interface BlockDefinition<
    * as a regular sequencer step (not via `tools: [...]`), the mapper is
    * silently inert.
    *
-   * The mapper is expected to be deterministic: it runs once for the record
-   * and once for the model's next step, and the two should read the same.
+   * The mapper runs once per call. Only a model that runs its own tool loop
+   * (one with no `generateStep` or `streamStep`) asks for the string again.
    */
   mapModelOutput(
     mapper: (output: TOutput, ctx: BlockContext) => string | Promise<string>
