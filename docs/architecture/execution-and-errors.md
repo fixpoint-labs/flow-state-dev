@@ -123,12 +123,12 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 
 | The failure | What happens |
 |---|---|
-| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| Out of budget (each provider's own codes), a rejected key, no reply (except an evaluator past its `timeout`, below), a package that won't load | The next entry at once. The account rests 5 minutes |
 | The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
 | 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
 | Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
 
-A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
 
 `routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
 
