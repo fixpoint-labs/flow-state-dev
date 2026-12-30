@@ -48,6 +48,17 @@ export function useAppKeys(on: { palette: () => void; step: (by: -1 | 1) => void
 }
 
 /**
+ * For a page of ours framed in Workstation: its keys with ⌘, Ctrl or Alt reach `app`, the window around it, so
+ * {@link useAppKeys} works from inside the frame too. A plain key stays, as it may be text typed there.
+ */
+export function shareKeysWith(app: EventTarget) {
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || !(event.metaKey || event.ctrlKey || event.altKey)) return;
+    if (!app.dispatchEvent(new KeyboardEvent("keydown", event))) event.preventDefault();
+  });
+}
+
+/**
  * Focus the first element `selector` names once it is drawn: a selection
  * re-renders the center, and something just made (a session, a hire) is drawn
  * only once the next read of the list brings it, a few seconds later at most.

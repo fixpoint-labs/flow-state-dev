@@ -43,10 +43,10 @@ import { inMemoryStores } from "@flow-state-dev/engine";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { FSD_PROJECTS } from "../../../packages/shift-manager/teams/devteam/fsd-projects.mts";
-import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { FSD_PROJECTS } from "../../lib/devteam/fsd-projects.mts";
+import { LAB_USERS, openLab, type Lab } from "../../lib/devteam/host.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 import { sleep } from "../../lib/time.mts";
 
 

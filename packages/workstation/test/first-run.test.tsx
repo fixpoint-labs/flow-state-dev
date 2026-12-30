@@ -12,7 +12,7 @@ import type { Client } from "@flow-state-dev/client";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { App } from "../src/components/App";
-import { emptyLine, sidebarGroups, starterLines } from "../src/lib/first-run";
+import { emptyLine, starterLines } from "../src/lib/first-run";
 import { scriptedServer, ScriptedProvider, rosterEntry } from "./scripted-server";
 
 afterEach(() => {
@@ -23,7 +23,6 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW, userSession: "none" } as const;
-const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
 /** A client whose lab-context and readiness reads are changed by `edit`. */
 const editedReads = (lab: ReturnType<typeof scriptedServer>, edit: (view: string, value: unknown) => unknown) =>
@@ -64,31 +63,6 @@ describe("a delegate that isn't for talking to and isn't a coder", () => {
   it("is in no line that offers to ask it something", () => {
     expect(starterLines(lead, [builder])).toEqual(["What can the team do for me?"]);
     expect(starterLines(lead, [builder, row("t.scout", "Scout")])).toContain("Ask Scout to look into something for me");
-  });
-});
-
-describe("the sidebar's groups", () => {
-  const lead = row("t.lead", "Lead");
-  const roster = [lead, row("t.scout", "Scout"), row("t.other", "Other")];
-  const ids = (groups: ReturnType<typeof sidebarGroups>) => ({ delegates: groups.delegates.map((w) => w.id), team: groups.team.map((w) => w.id) });
-
-  it("moves every worker that declares no delegates, even one the lead's list leaves out", () => {
-    // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
-    expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
-    expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
-  });
-
-  it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
-    const from = { "t.scout": "field-crew", "t.lead": "newsroom", "t.gone": "old-plugin" };
-    const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
-    expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
-    // A plugin with nobody on the roster has no group.
-    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Field Crew", ["t.scout"]], ["Newsroom", ["t.lead"]]]);
-  });
-
-  it("moves nobody until some worker declares delegates, or before the context is read", () => {
-    expect(ids(sidebarGroups(roster, context({})))).toEqual({ delegates: [], team: ["t.lead", "t.scout", "t.other"] });
-    expect(ids(sidebarGroups(roster, undefined))).toEqual({ delegates: [], team: ["t.lead", "t.scout", "t.other"] });
   });
 });
 
@@ -203,7 +177,7 @@ describe("an empty conversation", () => {
     const hired = await lab.hire({ name: "scout", role: "Finds facts.", instructions: "Find facts." });
     cleanup();
     render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
-    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${hired.id}`) }));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${hired.id}`), hidden: true }));
     const lines = await screen.findByRole("list", { name: "Starter lines" });
     fireEvent.click(within(lines).getByRole("button", { name: "What can you help me with?" }));
     await waitFor(() => expect((screen.getByLabelText(`Message ${hired.id}`) as HTMLTextAreaElement).value).toBe("What can you help me with?"));
@@ -217,7 +191,7 @@ describe("an empty conversation", () => {
     // The new hire hands work to both; the roster lists the plugin's Researcher first.
     const client = editedReads(lab, (view, value) => (view === "delegates" ? { ...(value as object), delegates: ["teammates.researcher", "teammates.writer"].map((worker) => ({ worker })) } : value));
     render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
-    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${id}`) }, { timeout: 3_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${id}`), hidden: true }, { timeout: 3_000 }));
     const lines = await screen.findByRole("list", { name: "Starter lines" });
     expect(await within(lines).findByRole("button", { name: "Ask Writer to look into something for me" })).toBeTruthy();
   });

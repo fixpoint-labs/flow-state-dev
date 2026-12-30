@@ -91,7 +91,7 @@ const HAIKU_RESOLVER = Symbol.for("fsd-goal-closure.haiku-resolver");
  *
  * The swap has to be in place before an app builds its router: the router
  * copies the runtime config when it is built (`createFlowApiRouter`), and
- * Shift Manager builds its router while its config is still being imported
+ * DevTeam builds its router while its config is still being imported
  * (`openLab`). So it is installed first, on the class `engine` builds every
  * FlowState from. On any FlowState, the first `getRuntime`, `getRouter` or
  * `ready` puts `resolver` on the runtime config (the one the router and the

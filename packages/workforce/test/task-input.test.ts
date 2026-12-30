@@ -24,10 +24,10 @@
  *   draft-07 JSON Schema, without the server-owned ones.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { defineFlow, handler } from "@flow-state-dev/core";
+import { defineFlow, formatScheduleId, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
+import { TaskWriteRefusedError, type Task, type TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { filingTaskBoard, taskInputSchema, workerConfigSchema, workerFlow, type WorkerManifest } from "../src";
 import { defineWorkerTaskBoard } from "../src/conversation-board/worker-task-board";
 import { workerTaskEntry, type WorkerTaskBlockInput } from "../src/conversation-board/task-entry";
@@ -37,9 +37,11 @@ import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { resolveWorkerFlows } from "../src/hire";
+import { workerRoutineVerbs } from "../src/routines/routines";
+import { ROSTER_FLOW } from "../src/workers/keys";
 import { FILLED_FOR } from "../src/task-input/filing-check";
 import { changeDelegates } from "../src/delegates/delegate-list";
-import { boardWorkers, bootBoardHost } from "./conversation-board-harness";
+import { ORG, boardWorkers, bootBoardHost } from "./conversation-board-harness";
 
 type Host = ReturnType<typeof bootBoardHost>;
 type Output = { ok: boolean; taskId?: string; error?: string };
@@ -92,7 +94,8 @@ const triage = taskInputSchema(triageSchema, {
       await changeDelegates(ctx.session as never, { delegates: [] }, { add: { worker: "ops.intern" } });
     }
     return input;
-  }
+  },
+  confirm: (input) => (input.meta === "public" ? "This ticket would be public. File it?" : undefined)
 });
 
 const intake = taskInputSchema(z.object({ ticket: z.string(), queue: z.string().default("main"), requestedBy: z.string() }).strict(), {
@@ -157,7 +160,7 @@ function rawFlow(installation: WorkerInstallation) {
 }
 
 /** What the planner's turn files for itself, and what each filing came to. */
-const planner: { steps: Array<Record<string, unknown>>; outcomes: unknown[] } = { steps: [], outcomes: [] };
+const planner: { steps: Array<Record<string, unknown>>; outcomes: unknown[]; writes: Array<(ref: TaskCollectionRef) => Promise<unknown>> } = { steps: [], outcomes: [], writes: [] };
 
 /** A worker whose own turn files steps for itself, `session: "new"`, through its declared `work` entry. */
 function plannerFlow(installation: WorkerInstallation) {
@@ -173,6 +176,13 @@ function plannerFlow(installation: WorkerInstallation) {
         try {
           const added = await ref!.createTask({ goal: "a step", assignee: "ops.planner", session: "new", ...step } as never);
           planner.outcomes.push({ assignee: added.assignee, input: added.input, stamp: added.metadata?.[FILLED_FOR] });
+        } catch (error) {
+          planner.outcomes.push(error instanceof TaskWriteRefusedError ? `${error.code}: ${error.message}` : String(error));
+        }
+      }
+      for (const write of planner.writes.splice(0)) {
+        try {
+          planner.outcomes.push(await write(ref!));
         } catch (error) {
           planner.outcomes.push(error instanceof TaskWriteRefusedError ? `${error.code}: ${error.message}` : String(error));
         }
@@ -252,6 +262,8 @@ function filerFlow(installation: WorkerInstallation) {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
       routed: { inputSchema: z.object({ id: z.string(), assignee: z.string(), input: z.record(z.unknown()) }), block: routed },
+      // The verb a worker's model calls as a tool, run as the worker.
+      schedule: { inputSchema: z.unknown(), block: workerRoutineVerbs(installation).saveRoutine },
       ...board.actions,
       ...board.delegates.actions
     },
@@ -298,6 +310,7 @@ afterEach(async () => {
   raw.outcomes.length = 0;
   planner.steps.length = 0;
   planner.outcomes.length = 0;
+  planner.writes.length = 0;
   await host?.dispose();
   host = undefined;
 });
@@ -735,6 +748,113 @@ describe("the worker a task is checked for is the worker it is stored for", () =
       input: { ticket: "ENG-14", severity: "low", requestedBy: "u_jane", audit: { by: "filing" } },
       stamp: { flow: "planner", declaration: triage.fingerprint }
     });
+  });
+});
+
+describe("what the flow has the user confirm", () => {
+  const PUBLIC = { ticket: "ENG-20", meta: "public" };
+  const step = (input: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ goal: "a step", assignee: "ops.planner", session: "new", input, ...more }) as never;
+  const approvals = (task: Task) => (task.holds ?? []).flatMap((hold) => (hold.ask.kind === "approval" ? [{ prompt: hold.ask.prompt, onReject: hold.ask.onReject }] : []));
+  const ASKED = [{ prompt: "This ticket would be public. File it?", onReject: "cancel" }];
+
+  /** Run `writes` on a turn of the planner's own, and answer what each came to. */
+  const onATurn = async (...writes: typeof planner.writes) => {
+    host = boot();
+    const created = await host.create("jane", "planner", { state: { workerId: "ops.planner" } });
+    planner.writes.push(...writes);
+    const run = await host.act("jane", created.body.session!.id, "respond", { message: "plan it" }, "planner");
+    expect(run.error).toBeUndefined();
+    return planner.outcomes;
+  };
+
+  it("holds a worker's own filing for the user's yes, one alone or in a batch, and only the one that needs it", async () => {
+    const [one, batch] = (await onATurn(
+      (ref) => ref.createTask(step(PUBLIC)),
+      (ref) => ref.createTasks([step(PUBLIC), step({ ticket: "ENG-21" })])
+    )) as [Task, Task[]];
+    expect(one.status).toBe("waiting");
+    expect(approvals(one)).toEqual(ASKED);
+    expect(batch.map((task) => approvals(task))).toEqual([ASKED, []]);
+    expect(batch[1]!.status).toBe("queued");
+  });
+
+  it("can't be answered by a question of the worker's own with the same words, which a No would let go on", async () => {
+    const [task] = (await onATurn((ref) => ref.createTask(step(PUBLIC, { askUser: [{ kind: "approval", prompt: ASKED[0]!.prompt, onReject: "continue" }] })))) as [Task];
+    expect(approvals(task)).toEqual(ASKED);
+  });
+
+  it("refuses a worker's edit into what needs a yes, and takes one that keeps what was already asked", async () => {
+    const outcomes = await onATurn(
+      async (ref) => {
+        const { id } = await ref.createTask(step({ ticket: "ENG-22" }, { held: true }));
+        return ref.patchSettings(id, { input: PUBLIC });
+      },
+      async (ref) => {
+        const { id } = await ref.createTask(step(PUBLIC));
+        const { outcome } = await ref.patchSettings(id, { input: { ...PUBLIC, ticket: "ENG-23" } });
+        return { outcome, asked: approvals(ref.get(id)!) };
+      }
+    );
+    expect(outcomes[0]).toMatch(/^needs_a_yes: .*This ticket would be public/);
+    expect(outcomes[1]).toEqual({ outcome: "recorded", asked: ASKED });
+  });
+
+  it("holds a routed filing, which a worker's turn makes", async () => {
+    host = boot();
+    const { id, partition } = await conversation(host);
+    await host.act("jane", id, "routed", { id: "task_routed_public", assignee: "ops.triager", input: PUBLIC }, "filer");
+    const stored = await host.row("jane", partition, "task_routed_public");
+    expect(stored?.status).toBe("waiting");
+    expect(approvals(stored!)).toEqual(ASKED);
+  });
+
+  it("holds each task of a routine a worker saved, and none of one the user saved", async () => {
+    const h = (host = boot());
+    const { id: conv } = await conversation(h);
+    const routine = (name: string) => ({
+      name,
+      trigger: { clock: { cron: "* * * * *" } },
+      task: { filer: "jane.desk", goal: name, assignee: "ops.triager", input: PUBLIC }
+    });
+    const fire = async (name: string) => {
+      const id = formatScheduleId(ORG, "jane", name);
+      const response = await (await h.router()).POST(
+        new Request(`http://localhost/api/flows/${ROSTER_FLOW}/schedules/${encodeURIComponent(id)}/dispatch`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-user": "scheduler" },
+          body: "{}"
+        }),
+        { params: { path: [ROSTER_FLOW, "schedules", id, "dispatch"] } }
+      );
+      expect(response.status).toBe(202);
+      await h.settled();
+      return (await tasksOf(h)).filter((task) => task.goal === name);
+    };
+    expect((await h.act("jane", conv, "schedule", routine("by the worker"), "filer")).output).toMatchObject({ ok: true });
+    expect((await h.act("jane", "roster-jane", "saveRoutine", routine("by the user"), "roster")).output).toMatchObject({ ok: true });
+
+    const [held] = await fire("by the worker");
+    expect(held?.status).toBe("waiting");
+    expect(approvals(held!)).toEqual(ASKED);
+    const [filed] = await fire("by the user");
+    expect(filed).toBeDefined();
+    expect(approvals(filed!)).toEqual([]);
+
+    // Saved over by the user, a worker's routine is theirs.
+    expect((await h.act("jane", conv, "schedule", routine("taken over"), "filer")).output).toMatchObject({ ok: true });
+    expect((await h.act("jane", "roster-jane", "saveRoutine", routine("taken over"), "roster")).output).toMatchObject({ ok: true });
+    const [taken] = await fire("taken over");
+    expect(taken).toBeDefined();
+    expect(approvals(taken!)).toEqual([]);
+  });
+
+  it("never asks the user about a task they file or edit themselves", async () => {
+    host = boot();
+    const { id, partition } = await conversation(host);
+    const filed = await file(host, id, { goal: "x", assignee: "ops.triager", input: PUBLIC });
+    expect(approvals((await host.row("jane", partition, filed.taskId!))!)).toEqual([]);
+    const held = await file(host, id, { goal: "y", assignee: "ops.triager", input: { ticket: "ENG-24" }, held: true });
+    expect(await update(host, id, { id: held.taskId, input: PUBLIC })).toMatchObject({ ok: true });
   });
 });
 

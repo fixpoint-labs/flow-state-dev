@@ -908,7 +908,7 @@ function compileToolsWithExecute(
     const modelOutputMapper = asRuntime(tool)._modelOutputMapper;
     const execute = buildToolExecutor(
       tool,
-      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
+      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress, ...(modelOutputMapper !== undefined ? { mapModelOutput: modelOutputMapper } : {}) },
       ctx,
     );
     return {
@@ -2486,6 +2486,20 @@ async function handleGeneratorStreamChunk(
 }
 
 /**
+ * The `finishReason` a reply's message carries: its last step's finish when
+ * that is `length` or `content-filter` and the reply has text, so a reply the
+ * model stopped short says so. Absent on a normal reply.
+ */
+function replyFinishReason(
+  finishReason: string | undefined,
+  text: string
+): { finishReason?: "length" | "content-filter" } {
+  return text.length > 0 && (finishReason === "length" || finishReason === "content-filter")
+    ? { finishReason }
+    : {};
+}
+
+/**
  * Close the streamed reasoning item: `content.done` with its text, then
  * `item.done` as completed. Later reasoning (a later step's, or a restarted
  * attempt's) opens a new item: a closed one never takes more deltas.
@@ -2590,6 +2604,7 @@ async function finalizeStreamedMessage(
       ...s.messageItem,
       status: "completed" as const,
       model: s.resolvedIdentity,
+      ...replyFinishReason(s.finalResult?.finishReason, s.accumulated),
       content: [{ type: "output_text" as const, text: s.accumulated }]
     };
     await ctx.response.emit({ type: "item.done", item: completedItem });
@@ -3720,6 +3735,7 @@ export function generator<
           itemVisibility,
           agentName,
           model: nonStreamingIdentity,
+          ...replyFinishReason(generation.finishReason, output),
           content: [{ type: "output_text" as const, text: output }]
         };
         await ctx.response.emit({ type: "item.added", item: messageItem });

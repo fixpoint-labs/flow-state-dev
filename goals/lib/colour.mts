@@ -76,7 +76,7 @@ export const near = (a: Rgb, b: Rgb): boolean => a.every((v, i) => Math.abs(v - 
 export const hex = ([r, g, b]: Rgb): string => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 
 /** The custom properties `css` declares on exactly `selector` (comments and `@import`s ignored). */
-export function declarations(css: string, selector: string): Record<string, string> {
+function declarations(css: string, selector: string): Record<string, string> {
   const out: Record<string, string> = {};
   const stripped = stripImportsAndComments(css);
   for (const m of stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
