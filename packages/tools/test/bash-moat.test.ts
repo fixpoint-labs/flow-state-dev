@@ -313,11 +313,11 @@ describe("resolveMoatSandbox preflight", () => {
         `${FSDEV_MANAGED_MARKER}\nname: "old-version"\n`,
         "utf-8",
       );
-      // Source yaml outside the workspace (typical kitchen-sink layout).
+      // Source yaml outside the workspace (typical testbed layout).
       const sourcePath = path.join(sourceDir, "moat.yaml");
       await writeFile(
         sourcePath,
-        ["name: kitchen-sink", "runtime: apple", ""].join("\n"),
+        ["name: testbed", "runtime: apple", ""].join("\n"),
         "utf-8",
       );
       await resolveMoatSandbox({
@@ -333,7 +333,7 @@ describe("resolveMoatSandbox preflight", () => {
         m.readFile(path.join(tmpWorkspace, "moat.yaml"), "utf-8"),
       );
       expect(finalYaml.split("\n", 1)[0]).toBe(FSDEV_MANAGED_MARKER);
-      expect(finalYaml).toContain("name: kitchen-sink");
+      expect(finalYaml).toContain("name: testbed");
       expect(finalYaml).not.toContain("old-version");
     } finally {
       await rm(tmpWorkspace, { recursive: true, force: true });
@@ -367,7 +367,7 @@ describe("resolveMoatSandbox preflight", () => {
         "utf-8",
       );
       const sourcePath = path.join(sourceDir, "moat.yaml");
-      await writeFile(sourcePath, "name: kitchen-sink\n", "utf-8");
+      await writeFile(sourcePath, "name: testbed\n", "utf-8");
       await resolveMoatSandbox({
         runName: "r1",
         mountTarget: "/workspace",
@@ -381,7 +381,7 @@ describe("resolveMoatSandbox preflight", () => {
         m.readFile(path.join(tmpWorkspace, "moat.yaml"), "utf-8"),
       );
       expect(finalYaml.split("\n", 1)[0]).toBe(FSDEV_MANAGED_MARKER);
-      expect(finalYaml).toContain("name: kitchen-sink");
+      expect(finalYaml).toContain("name: testbed");
       expect(finalYaml).not.toContain("pre-marker-leftover");
     } finally {
       await rm(tmpWorkspace, { recursive: true, force: true });
@@ -405,7 +405,7 @@ describe("resolveMoatSandbox preflight", () => {
         "utf-8",
       );
       const sourcePath = path.join(sourceDir, "moat.yaml");
-      await writeFile(sourcePath, "name: kitchen-sink\n", "utf-8");
+      await writeFile(sourcePath, "name: testbed\n", "utf-8");
       await expect(
         resolveMoatSandbox({
           runName: "r1",
@@ -481,7 +481,7 @@ describe("resolveMountSource", () => {
     await writeFile(
       yamlPath,
       [
-        "name: kitchen-sink",
+        "name: testbed",
         "runtime: apple",
         "mounts:",
         "  - ./.fsdev/moat:/workspace",
@@ -514,7 +514,7 @@ describe("resolveMountSource", () => {
 describe("stripMountsTargeting", () => {
   it("removes mount entries whose target equals the given mountTarget", () => {
     const yaml = [
-      "name: kitchen-sink",
+      "name: testbed",
       "runtime: apple",
       "mounts:",
       "  - ./.fsdev/moat:/workspace",
@@ -527,7 +527,7 @@ describe("stripMountsTargeting", () => {
     // The /workspace line is gone; the unrelated /data mount survives.
     expect(stripped).not.toContain("./.fsdev/moat:/workspace");
     expect(stripped).toContain("/etc/data:/data:ro");
-    expect(stripped).toContain("name: kitchen-sink");
+    expect(stripped).toContain("name: testbed");
     expect(stripped).toContain("ports:");
   });
 
@@ -554,7 +554,7 @@ describe("stripMountsTargeting", () => {
 
   it("injects an explicit <hostMountSource>:<mountTarget> entry when provided", () => {
     const yaml = [
-      "name: kitchen-sink",
+      "name: testbed",
       "runtime: apple",
       "mounts:",
       "  - ./.fsdev/moat:/workspace",
@@ -582,11 +582,11 @@ describe("probeMoatRun", () => {
   it('returns "running" when a matching run is present and live', async () => {
     const { spawnFn } = makeSpawnFn(({ args }) => {
       if (args[0] === "list") {
-        return ok(JSON.stringify([{ Name: "kitchen-sink", State: "running" }]));
+        return ok(JSON.stringify([{ Name: "testbed", State: "running" }]));
       }
       return ok();
     });
-    expect(await probeMoatRun({ runName: "kitchen-sink", spawnFn })).toBe(
+    expect(await probeMoatRun({ runName: "testbed", spawnFn })).toBe(
       "running",
     );
   });
@@ -594,11 +594,11 @@ describe("probeMoatRun", () => {
   it('returns "absent" when the run is stopped', async () => {
     const { spawnFn } = makeSpawnFn(({ args }) => {
       if (args[0] === "list") {
-        return ok(JSON.stringify([{ Name: "kitchen-sink", State: "stopped" }]));
+        return ok(JSON.stringify([{ Name: "testbed", State: "stopped" }]));
       }
       return ok();
     });
-    expect(await probeMoatRun({ runName: "kitchen-sink", spawnFn })).toBe(
+    expect(await probeMoatRun({ runName: "testbed", spawnFn })).toBe(
       "absent",
     );
   });
@@ -608,7 +608,7 @@ describe("probeMoatRun", () => {
       if (args[0] === "list") return ok("[]");
       return ok();
     });
-    expect(await probeMoatRun({ runName: "kitchen-sink", spawnFn })).toBe(
+    expect(await probeMoatRun({ runName: "testbed", spawnFn })).toBe(
       "absent",
     );
   });
@@ -617,7 +617,7 @@ describe("probeMoatRun", () => {
     const spawnFn: MoatSpawnFn = async () => {
       throw new Error("docker daemon not accessible");
     };
-    expect(await probeMoatRun({ runName: "kitchen-sink", spawnFn })).toBe(
+    expect(await probeMoatRun({ runName: "testbed", spawnFn })).toBe(
       "absent",
     );
   });
@@ -1148,7 +1148,7 @@ describe("createBashBlocks composition", () => {
     // two need either container exec or hydration, so they get the
     // tapIf(isCold, ensureSandbox) → leaf composition.
     const { bashCommand, bashReadFile, bashWriteFile } = createBashBlocks({
-      provider: { type: "moat", runName: "kitchen-sink" },
+      provider: { type: "moat", runName: "testbed" },
     });
     expect((bashCommand as { kind: string }).kind).toBe("sequencer");
     expect((bashReadFile as { kind: string }).kind).toBe("sequencer");

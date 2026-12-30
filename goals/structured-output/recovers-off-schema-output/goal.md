@@ -13,7 +13,7 @@
 pnpm tsx goals/structured-output/recovers-off-schema-output/run.mts
 ```
 
-The runner builds `planAndExecute` from `@flow-state-dev/patterns/plan-and-execute` with the settings kitchen-sink's `chat-agent` used for its `plan-and-execute` thinking style (`enableReplanning: true`, `search: true`) and runs it in-process through `runAction`. Until FIX-2126 it ran that thinking style through `fsdev run`; FIX-1478 removed the style, and no app ships a plan-and-execute surface now, so the goal drives the pattern itself. The promise is the same.
+The runner builds `planAndExecute` from `@flow-state-dev/patterns/plan-and-execute` with the settings testbed's `chat-agent` used for its `plan-and-execute` thinking style (`enableReplanning: true`, `search: true`) and runs it in-process through `runAction`. Until FIX-2126 it ran that thinking style through `fsdev run`; FIX-1478 removed the style, and no app ships a plan-and-execute surface now, so the goal drives the pattern itself. The promise is the same.
 
 The resolver is wrapped with `forceModelResolver`, the helper behind `fsdev --model`, so **every** generator, including the coercion repair call, runs on GLM 5.2. This run also exercises GLM coercing its own output (the strictest case). A pass here is a conservative proof; production routes coercion through `intent/utility` (a reliable utility-tier model), which is easier.
 

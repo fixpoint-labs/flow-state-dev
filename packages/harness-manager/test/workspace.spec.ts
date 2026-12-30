@@ -2060,14 +2060,14 @@ describe("a run's branch prefix", () => {
 
   it("leads the branch with the app's prefix, or fsd/ when it names none, and leaves the name and folder alone", () => {
     const config = workspace();
-    const own = { ...base, branchPrefix: "teammates/" };
-    expect(branchFor(own)).toBe(`teammates/${basename(pathOf(config, own))}`);
+    const own = { ...base, branchPrefix: "workstation/" };
+    expect(branchFor(own)).toBe(`workstation/${basename(pathOf(config, own))}`);
     expect(branchFor(base)).toBe(`fsd/${basename(pathOf(config, base))}`);
     expect(pathOf(config, own)).toBe(pathOf(config, base));
   });
 
   it("keeps the branch a run's record names when the app's prefix has changed since, conductor/ included", () => {
-    const now = { ...base, branchPrefix: "teammates/" };
+    const now = { ...base, branchPrefix: "workstation/" };
     for (const recorded of [branchFor({ ...base, branchPrefix: "conductor/" }), branchFor(base), branchFor({ ...base, branchPrefix: "shift-manager/" })]) {
       expect(branchFor(locationFor(now, recorded)), recorded).toBe(recorded);
     }
@@ -2077,8 +2077,8 @@ describe("a run's branch prefix", () => {
   });
 
   it("takes only a prefix a ref can carry", () => {
-    for (const good of ["teammates/", "shift-manager/", "claude_code/", "apps/teammates/"]) expect(assertBranchPrefix(good)).toBe(good);
-    for (const bad of ["", "teammates", "Teammates/", "/x/", "a b/", "a..b/", "a--b/", "x.lock/", `${"x".repeat(32)}/`]) {
+    for (const good of ["workstation/", "shift-manager/", "claude_code/", "apps/workstation/"]) expect(assertBranchPrefix(good)).toBe(good);
+    for (const bad of ["", "workstation", "Workstation/", "/x/", "a b/", "a..b/", "a--b/", "x.lock/", `${"x".repeat(32)}/`]) {
       expect(() => assertBranchPrefix(bad), bad).toThrow(/branchPrefix/);
     }
   });

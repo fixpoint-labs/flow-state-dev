@@ -1,8 +1,8 @@
 /**
  * Real-path driver for the held-package goal check. Copied into
- * `apps/kitchen-sink` and run there as a real ESM file by run.mts (via
+ * `apps/testbed` and run there as a real ESM file by run.mts (via
  * `runHarness`), because `goals/` cannot resolve `@ai-sdk/gateway` and an
- * app's node_modules can. Nothing is added to kitchen-sink; it is the working
+ * app's node_modules can. Nothing is added to testbed; it is the working
  * directory, not the subject.
  *
  * Drives what a team adopting packages would do: import the module `fsdev gen`

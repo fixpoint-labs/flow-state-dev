@@ -1,7 +1,7 @@
 # claude-code-style-lab › it tells a stopped task from a working one
 
 **Issue:** FIX-2394 (epic FIX-2369), the Claude Code-style lab. The same check runs on the
-Teammates lab (`goals/teammates-lab/tells-a-stopped-task-from-a-working-one`), from one module,
+Workstation lab (`goals/workstation-lab/tells-a-stopped-task-from-a-working-one`), from one module,
 `goals/lib/task-signals.mts`.
 
 **Outcome:** In the Claude Code-style lab, a person tells a background task that is working from

@@ -34,7 +34,7 @@ export const REGISTRY_SOURCE_DIR = resolve(dirname(fileURLToPath(import.meta.url
 
 /** What to compare. */
 export interface RegistryCopyOptions {
-  /** The app's folder of copies, e.g. `apps/kitchen-sink/components/flow-state`. */
+  /** The app's folder of copies, e.g. `apps/testbed/components/flow-state`. */
   readonly targetDir: string;
   /** Registry source files (relative paths) the app deliberately never installed. */
   readonly notInstalled?: (file: string) => boolean;

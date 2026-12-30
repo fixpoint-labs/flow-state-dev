@@ -3,14 +3,14 @@
  * sent to, and the line keeps them after a reload. See goal.md.
  *
  *   Host:   each lab's own host (`labs/claude-code-style/host.mts`,
- *           `packages/teammates/host.mts`), in this process, on a SQLite store in
+ *           `packages/workstation/host.mts`), in this process, on a SQLite store in
  *           a scratch folder, driven through the calls each lab's page makes
- *           (each lab's `src/app/` calls; the Teammates lab's under its
+ *           (each lab's `src/app/` calls; the Workstation lab's under its
  *           provider, with a follower on Lead's conversation): `upload` for
  *           each file, then `send` with the references beside the line.
  *   Input:  two fresh PNGs, a random word drawn on each. The line names
  *           neither word.
- *   Legs:   the Claude Code-style lab's main session and the Teammates lab's
+ *   Legs:   the Claude Code-style lab's main session and the Workstation lab's
  *           Lead each name both words; a fresh client's read of each thread
  *           shows the line with both files, whose bytes read back.
  *
@@ -21,7 +21,7 @@
  * labs' `send` to carry no files, as on `main` before this change.
  * `names-both` and `reload` must FAIL (also red: `blocked`).
  *
- * Run: pnpm tsx --tsconfig packages/teammates/tsconfig.json goals/attachments/lab-composers/run.mts
+ * Run: pnpm tsx --tsconfig packages/workstation/tsconfig.json goals/attachments/lab-composers/run.mts
  *      (the tsconfig resolves the labs' `@/` imports the adapters load)
  */
 import { execFileSync } from "node:child_process";
@@ -37,10 +37,10 @@ import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
 import { appCalls } from "../../../labs/claude-code-style/src/app/index.ts";
 import { THREAD_ITEMS } from "../../../labs/claude-code-style/src/app/feed.ts";
 import { textOf as ccsTextOf } from "../../../labs/claude-code-style/src/components/lines.tsx";
-import { openTeammates } from "../../../packages/teammates/host.mts";
-import { filesOf, textOf } from "../../../packages/teammates/src/components/lines.tsx";
-import type { ConversationView } from "../../../packages/teammates/src/lib/conversation.ts";
-import { teammatesScreen } from "../../teammates-lab/screen.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
+import { filesOf, textOf } from "../../../packages/workstation/src/components/lines.tsx";
+import type { ConversationView } from "../../../packages/workstation/src/lib/conversation.ts";
+import { workstationScreen } from "../../workstation-lab/screen.mts";
 import { goalModel, keysServing } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { wordPng } from "../reach-the-model/png.mts";
@@ -173,7 +173,7 @@ async function legOf<View>(
 await goal("attachments › lab composers send a line's images", { model: MODEL, issue: "FIX-2523" })
   .control("drop-attachments", {
     // Each lab's send carries the line alone, as on main before this change.
-    patches: ["labs/claude-code-style/src/app/calls.ts", "packages/teammates/src/app/conversations.ts"].flatMap((module) => [
+    patches: ["labs/claude-code-style/src/app/calls.ts", "packages/workstation/src/app/conversations.ts"].flatMap((module) => [
       { module, from: String.raw`attachments: \[\.\.\.attachments\] \}\);`, to: "attachments: [] });" },
     ]),
     mustFail: ["names-both", "reload"],
@@ -214,11 +214,11 @@ await goal("attachments › lab composers send a line's images", { model: MODEL,
     );
     say(`main session replied: ${main.reply.slice(0, 200)}`);
 
-    // --- The Teammates lab: Lead, a generator teammate ------------------------
-    const tmHost = await openTeammates({ store: join(scratch, "teammates.sqlite"), model: MODEL, userId: USER_ID, workdir: checkout(join(scratch, "tm-repo")), runsRoot: join(scratch, "tm-runs") });
+    // --- The Workstation lab: Lead, a generator teammate ------------------------
+    const tmHost = await openWorkstation({ store: join(scratch, "workstation.sqlite"), model: MODEL, userId: USER_ID, workdir: checkout(join(scratch, "tm-repo")), runsRoot: join(scratch, "tm-runs") });
     const tmFetch = createInProcessFetch(tmHost as never) as never;
     // The lab's screen half, as a page holds it: its provider over a client, and a follower per conversation watched.
-    const tmScreen = () => teammatesScreen(createClient({ userId: USER_ID, baseUrl: "", fetcher: tmFetch }), { fetcher: tmFetch });
+    const tmScreen = () => workstationScreen(createClient({ userId: USER_ID, baseUrl: "", fetcher: tmFetch }), { fetcher: tmFetch });
     const tm = await tmScreen();
     const leadSession = await tm.calls.open(LEAD);
     const freshTm = await tmScreen();
@@ -248,7 +248,7 @@ await goal("attachments › lab composers send a line's images", { model: MODEL,
       if (leg.readBack.some((size) => size === 0)) fail("reload", `a file on ${name}'s line read back empty`);
     }
 
-    // A coding run (the Claude Code-style lab's Claude Code task, the Teammates lab's coding
+    // A coding run (the Claude Code-style lab's Claude Code task, the Workstation lab's coding
     // worker) gets a line's files only through the task its worker files, and a filed task
     // carries no files until FIX-2522 lands. Named, never skipped.
     fail("blocked", "the coding legs wait on a filed task carrying its turn's files (FIX-2522); the generator legs above ran");

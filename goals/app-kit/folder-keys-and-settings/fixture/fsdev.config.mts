@@ -17,7 +17,7 @@ const probe = defineFlow({
         execute: () => ({
           local: process.env.GOAL_LOCAL_ONLY ?? null,
           key: process.env.OPENAI_API_KEY ?? null,
-          allowHttp: process.env.TEAMMATES_ALLOW_HTTP ?? null,
+          allowHttp: process.env.WORKSTATION_ALLOW_HTTP ?? null,
         }),
       }),
     },
