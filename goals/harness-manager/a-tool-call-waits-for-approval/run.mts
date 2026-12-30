@@ -5,7 +5,7 @@
  * durable SQLite host with trace observability off, its harness the
  * package's stub making scripted tool calls through the approval feed. A call
  * the harness asks about stops the run and waits on the person as the task's
- * hold; the answer goes through the Inbox client, as Shift Manager's Inbox
+ * hold; the answer goes through the Inbox client, as the Inbox
  * sends it, and resumes the coding session that asked.
  *
  * Built on the goal DSL. Legs (`GOAL_LEGS=a,b,c,d`; unset runs all but r; b and c
@@ -47,11 +47,10 @@ import { goal } from "../../lib/goal.mts";
 import { ALLOW_FOR_RUN, harnessStub, type HarnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { sleep } from "../../lib/time.mts";
 import { claudeCodeAgent, type ClaudeCodeAgentOptions } from "@flow-state-dev/claude-code";
-import { claudeCodeEnv, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
+import { claudeCodeEnv, readyHarness } from "../../lib/devteam/harness.mts";
+import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab } from "../../lib/devteam/host.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
+import { connect, LIST_TASKS_ACTION } from "../../lib/lab-client.mts";
 import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 
 stripIntentOverrides();
@@ -242,7 +241,7 @@ async function open(label: string, slot: (feeds: any) => HarnessBlock, reopen?: 
   const id = taskId;
 
   const inbox = async (): Promise<InboxItem<unknown>[]> => {
-    // Shift Manager's Inbox: the inbox view's items, as `useInbox` reads them.
+    // the Inbox: the inbox view's items, as `useInbox` reads them.
     return (await client.view(inboxViewRef, {})).value.items as InboxItem<unknown>[];
   };
   const itemOf = async () => (await inbox()).find((item) => item.task?.taskId === id);

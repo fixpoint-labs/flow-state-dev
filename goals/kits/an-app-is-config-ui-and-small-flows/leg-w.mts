@@ -15,10 +15,9 @@
  */
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { watchView } from "@flow-state-dev/client/internal";
-import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
 import { listFlowRoutes } from "../../../packages/engine/src/routes/router.ts";
 import type { Tell } from "../../lib/index.mts";
-import { PINS_SEEN_VIEW, probeResources, PROBE_FLOW } from "./probe-flow.mts";
+import { appPins, PINS_SEEN_VIEW, probeResources, PROBE_FLOW } from "./probe-flow.mts";
 import type { Store, Version } from "./store.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -59,7 +58,7 @@ function contentWrites(api: string, sessionId: string, ref: string) {
   };
 }
 
-/** `w:routes` and `w:no-runby`, on the lab at `origin` as `user`. */
+/** `w:routes` and `w:no-runby`, on the probe host at `origin` as `user`. */
 export async function probeWrites(origin: string, user: string, store: Store, failures: string[], notes: string[], tell: Tell): Promise<void> {
   const api = `${origin}/api/flows`;
   const fsd = createClient({ userId: user, baseUrl: origin });

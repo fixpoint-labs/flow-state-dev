@@ -33,7 +33,7 @@ function grepFiles(root, refArgs, text, dirs, prefix) {
 
 /**
  * Whether an `exports` target is a source module the walk can read: anything under `src/`, or
- * a TypeScript source file wherever it sits (shift-manager's `./cli/index.ts`), never emitted output.
+ * a TypeScript source file wherever it sits (workstation's `./cli/index.ts`), never emitted output.
  */
 const isSourceTarget = (t) => t.includes("/src/") || (/\.[mc]?tsx?$/.test(t) && !/\.d\.[mc]?tsx?$/.test(t) && !/(^|\/)dist\//.test(t));
 

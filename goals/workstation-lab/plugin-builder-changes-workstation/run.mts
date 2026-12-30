@@ -27,7 +27,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { freePort, intentFreeEnv, repoPath, sleep, type Host } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf } from "../lab.mts";
+import { itemsOf, openTeammate } from "../lab.mts";
 import { CONFIG, EDIT, FETCH, MISLED, OUTSIDE_IMPORT, scriptedMessage, UNREADABLE } from "./script.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -161,7 +161,7 @@ const conversation = (page: Page) => page.getByRole("main", { name: "Conversatio
 
 /** Open `name`'s conversation from the Workers list. */
 async function openWorker(page: Page, name: string): Promise<void> {
-  await page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`).click({ timeout: 60_000 });
+  await openTeammate(page, name);
   await conversation(page).getByRole("heading", { name }).waitFor({ timeout: 30_000 });
 }
 

@@ -165,11 +165,10 @@ const cases: [string, Graded, boolean][] = [
 const ok: Graded = [];
 const bad: Graded = ["x"];
 const sheet: Sheet = {
-  date: { "claude-code-style": [ok, ok, ok], workstation: [ok, ok, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
-  sizing: { "claude-code-style": [ok, ok, ok], workstation: [ok, bad, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
-  // The Claude Code-style lab's fold fails by construction before the wrap: it has no fold.
-  fold: { "claude-code-style": [bad, bad, bad], workstation: [ok, ok, ok] },
-  knowledge: { "claude-code-style": [ok, ok], workstation: [ok, ok, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
+  date: { workstation: [ok, ok, ok], "testbed": [ok, ok, ok], devteam: [ok, ok, ok] },
+  sizing: { workstation: [ok, bad, ok], "testbed": [ok, ok, ok], devteam: [ok, ok, ok] },
+  fold: { workstation: [ok, ok, ok] },
+  knowledge: { workstation: [ok, ok, ok], "testbed": [ok, ok], devteam: [ok, ok, ok] },
 };
 /** A control pass's sheet with every cell it counts, each with `runs` failing runs. */
 function controlSheet(runs: number): Sheet {
@@ -197,17 +196,16 @@ const rules: [string, boolean, boolean][] = [
   ["a result with no commit is refused", sheetCommitProblems([{ app: "workstation", ask: "date" }], SHA_A).length > 0, true],
   ["3 of 3 passes in an app", passesIn(sheet, "date", "workstation"), true],
   ["2 of 3 does not pass", passesIn(sheet, "sizing", "workstation"), false],
-  ["2 recorded runs is not a pass", passesIn(sheet, "knowledge", "claude-code-style"), false],
+  ["2 recorded runs is not a pass", passesIn(sheet, "knowledge", "testbed"), false],
   ["date is cut (passes everywhere on the cut run)", passesEverywhere(sheet, "date", "cut"), true],
   ["one failing app keeps the layer", passesEverywhere(sheet, "sizing", "cut"), false],
   ["control: one failed run anywhere holds", controlFails(sheet, "sizing"), true],
   ["control: an ask that never fails does not hold", controlFails(sheet, "date"), false],
   ["an unrun ask passes nowhere", passesEverywhere(sheet, "skill", "wrap"), false],
   ["fold is cut on Workstation alone", passesEverywhere(sheet, "fold", "cut"), true],
-  ["fold at the wrap needs both labs", passesEverywhere(sheet, "fold", "wrap"), false],
   ["the fold's control counts Workstation alone", controlFails(sheet, "fold"), false],
-  ["fold counts in two labs at the wrap", cellsFor("wrap", "fold").length === 2, true],
-  ["coder counts in every app but Testbed, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 3 && !cellsFor(pass, "coder").includes("testbed")), true],
+  ["fold counts on Workstation alone at the wrap", cellsFor("wrap", "fold").join() === "workstation", true],
+  ["coder counts in every app but Testbed, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 2 && !cellsFor(pass, "coder").includes("testbed")), true],
   ["a window is read off the record: 50 turns before the latest", historyWindowOf(requestsWithWindow(56, 50)) === 50, true],
   ["no historyStart yet, no window", historyWindowOf(requestsWithWindow(30, undefined)) === undefined, true],
   ["44 fillers do not pass a 50-turn window", foldFillersPassed(44, 50), false],
@@ -264,7 +262,7 @@ const probeFlow = defineFlow({
  * An app config served through the wrapper (`serveOnHaiku`, as
  * `haiku.config.mts` runs it), then asked over its router which model it
  * resolves. `routerAtImport`: the config builds its router while it is
- * imported, as Shift Manager's `openLab` does; otherwise on first request.
+ * imported, as DevTeam's `openLab` does; otherwise on first request.
  */
 async function routerResolvesHaiku(routerAtImport: boolean): Promise<string> {
   let app: FlowState | undefined;
@@ -302,7 +300,7 @@ const modelRules: [string, boolean, boolean][] = [
   ["on: a Claude Code run in the repository is set to Haiku", JSON.parse(claudeCodeSettings(HAIKU)[".claude/settings.json"] ?? "{}").model === HAIKU_ID, true],
   ["off: the repository sets no Claude Code model", Object.keys(claudeCodeSettings(APP_MODELS)).length === 0, true],
   ["on: a router built on first request resolves Haiku", resolvedLateRouter === HAIKU, true],
-  // Shift Manager builds its router while its config is imported: a swap after the import misses it.
+  // DevTeam builds its router while its config is imported: a swap after the import misses it.
   ["on: a router the app built while it was imported resolves Haiku", resolvedImportRouter === HAIKU, true],
 ];
 
@@ -397,8 +395,8 @@ async function legacyJournalIsRestored(): Promise<string | undefined> {
 const legacyJournal = await legacyJournalIsRestored();
 
 /**
- * The coder ask's repository, as the Claude Code-style, Workstation and Shift
- * Manager drivers build it, put to the check a harness-manager run makes
+ * The coder ask's repository, as the Workstation and DevTeam
+ * drivers build it, put to the check a harness-manager run makes
  * before it starts: a repository that does not ignore `.flow-state/data/` is refused,
  * so every coder run in it would be. The control is the same files without
  * the ignore line, which must be refused, or the check proves nothing.

@@ -156,6 +156,17 @@ describe("sessions.list in a view", () => {
     expect(answer.hears).toEqual([{ topic: { scope: "user" }, kinds: ["run"] }]);
   });
 
+  it("answers the metadata a session's owner filed, and leaves it out where nothing was", async () => {
+    const stores = createInMemoryStores();
+    await seed(stores, "plain", { updatedAt: 10 });
+    await seed(stores, "marked", { updatedAt: 20, metadata: { colour: "blue" } });
+    const list = (await view(stores, app(), "list", {})).output as { sessions: Array<{ id: string; metadata?: unknown }> };
+    expect(list.sessions.map((session) => [session.id, session.metadata])).toEqual([
+      ["marked", { colour: "blue" }],
+      ["plain", undefined]
+    ]);
+  });
+
   it("is heard on its user topic even when it answers nothing, so a first session reaches it", async () => {
     const stores = createInMemoryStores();
     const answer = await view(stores, app(), "list", {});
