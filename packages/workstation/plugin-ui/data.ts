@@ -27,7 +27,7 @@ export function newId(prefix: string): string {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
   const client = useClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */
