@@ -410,6 +410,17 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
   });
 
+  it("sets where a coding task works and where its work goes, on a worktree and a pull request until then", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const works = (await screen.findByLabelText("Where a coding task works", undefined, LOAD)) as HTMLSelectElement;
+    const goes = screen.getByLabelText("Where its work goes") as HTMLSelectElement;
+    expect([works.value, goes.value]).toEqual(["worktree", "pull-request"]);
+    fireEvent.change(works, { target: { value: "current-branch" } });
+    fireEvent.change(goes, { target: { value: "local-branch" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root)).toMatchObject({ codingWorkIn: "current-branch", codingLandOn: "local-branch" }), LOAD);
+  });
+
   it("turns Codex's sandbox on, off until then", async () => {
     const { root } = await drawn(<SettingsScreen />);
     const box = (await screen.findByLabelText("Sandbox Codex", undefined, LOAD)) as HTMLInputElement;

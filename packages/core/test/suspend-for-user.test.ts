@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { SuspensionRejectedError, SuspensionTimeoutError, type SuspendOptions } from "../src/errors/suspension-error";
 import { suspendForUserOn } from "../src/types/suspend-for-user";
-import { isUserSuspension, suspendForUserKindOf } from "../src/types/suspension";
+import { isUserSuspension, SUSPENSION_SKIPPED, suspendForUserKindOf } from "../src/types/suspension";
 
 /** A context whose `suspend` answers with `answer`, or throws it, and records what it was asked. */
 function ctxThat(answer: { returns: unknown } | { throws: Error }, host?: { userDeadlineMs?: number }) {
@@ -38,6 +38,16 @@ describe("suspendForUser: what it asks for", () => {
       expect(isUserSuspension(asked[0]!)).toBe(true);
       expect(suspendForUserKindOf(asked[0]!)).toBe(kind);
     }
+  });
+
+  it("only an optional input can be skipped, and a skip comes back as no answer", async () => {
+    const { ctx, asked } = ctxThat({ returns: SUSPENSION_SKIPPED });
+    expect(await suspendForUserOn(ctx, { kind: "input", optional: true, prompt: "?" })).toEqual({ cancelled: false, skipped: true });
+    expect(asked[0]!.allow).toEqual(["submit", "skip"]);
+    // A verdict on work is owed: a review never offers it.
+    const review = ctxThat({ returns: "ok" });
+    await suspendForUserOn(review.ctx, { kind: "review", optional: true, prompt: "?" });
+    expect(review.asked[0]!.allow).toEqual(["submit"]);
   });
 
   it("has no deadline unless the call or the host sets one, and the call's wins (epic D3)", async () => {

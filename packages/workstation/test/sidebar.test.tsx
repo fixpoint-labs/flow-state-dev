@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The left side is a list panel, and a rail beside it once there is more
- * than the default sidebar to show: a teammate pinned from its header, or a
- * folded or narrow panel to open again. The panel folds: its toggle does it,
+ * The left side is a list panel with a rail beside it. The panel folds: its toggle does it,
  * a narrow window does it on its own, and a wide window opens it again unless
  * the viewer folded it there. The rail carries the pins and the dots that
  * say one waits on you, and every row stays mounted, so the tab's title
@@ -59,8 +57,7 @@ function renderApp() {
 /** The list panel, found while folded too, when a screen reader has it as nameless. */
 const sidebar = () => document.querySelector<HTMLElement>('nav[aria-label="Workers"]')!;
 const rail = () => screen.getByRole("navigation", { name: "Rail" });
-const noRail = () => screen.queryByRole("navigation", { name: "Rail" }) === null;
-/** The fold: at the rail's foot, or in the panel's header while there is no rail. */
+/** The fold, at the rail's foot. */
 const fold = () => screen.getByRole("button", { name: /^(Open|Collapse) sidebar$/ });
 /** Folded, as the toggle tells a screen reader: it is expanded only while the list panel is open. */
 const collapsed = () => fold().getAttribute("aria-expanded") === "false";
@@ -97,13 +94,11 @@ describe("the sidebar", () => {
     expect(teammate("Writer").querySelector("[data-role]")).toBeNull();
   });
 
-  it("shows no rail while the default sidebar is all there is, and Settings and the fold sit in the panel's header", async () => {
+  it("shows the rail with nothing pinned and no plugin: the lead, the two lists, Settings and the fold", async () => {
     fakeWindow(false);
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    expect(noRail()).toBe(true);
-    expect(sidebar().contains(fold())).toBe(true);
-    expect(within(sidebar()).getByRole("button", { name: "Settings" })).toBeTruthy();
+    expect(within(rail()).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Lead", "Direct Reports", "Sessions", "Settings", "Collapse sidebar"]);
   });
 
   it("folds the list panel to a rail that opens it again, and a wide window remembers it", async () => {
@@ -118,10 +113,7 @@ describe("the sidebar", () => {
     // The list is out of sight but every row is still drawn, so what it reports keeps counting.
     expect(sidebar().hidden).toBe(true);
     expect(teammates()).toHaveLength(count);
-    // Folded, the rail is the way back: Settings, the Team sidebar and the fold, and no pins yet.
-    expect(pins()).toEqual([]);
-    expect(within(rail()).getByRole("button", { name: "Settings" })).toBeTruthy();
-    expect(within(rail()).getByRole("button", { name: "Team" })).toBeTruthy();
+    // Folded, the rail is the way back.
     expect(rail().contains(fold())).toBe(true);
 
     // A reload on a wide window starts the way it was left.
@@ -129,10 +121,9 @@ describe("the sidebar", () => {
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
     expect(collapsed()).toBe(true);
-    // Team on the rail, clicked while folded, opens the panel on it; with nothing else to show, the rail goes.
-    fireEvent.click(within(rail()).getByRole("button", { name: "Team" }));
+    // Direct Reports on the rail, clicked while folded, opens the panel on it.
+    fireEvent.click(within(rail()).getByRole("button", { name: "Direct Reports" }));
     expect(collapsed()).toBe(false);
-    expect(noRail()).toBe(true);
   });
 
   it("previews each left-rail button on hover, as the rail shows only icons: a pin's name and role, a sidebar's name, and the key that opens it", async () => {
@@ -150,8 +141,9 @@ describe("the sidebar", () => {
     };
     // No browser title alongside it.
     expect(pin("Writer").getAttribute("title")).toBeNull();
-    expect(await tipOn(pin("Writer"))).toBe("WriterDrafts and tightens copy. File it a task for a draft.⌥0");
-    expect(await tipOn(within(rail()).getByRole("button", { name: "Team" }))).toBe("TeamYour teammates and what each is doing⌥1");
+    expect(await tipOn(pin("Writer"))).toBe("WriterDrafts and tightens copy. File it a task for a draft.");
+    expect(await tipOn(pin("Lead"))).toMatch(/^Lead.*⌥0$/);
+    expect(await tipOn(within(rail()).getByRole("button", { name: "Direct Reports" }))).toBe("Direct ReportsThe teammates you talk to all the time⌥1");
     expect(await tipOn(within(rail()).getByRole("button", { name: "Settings" }))).toBe("Settings");
   });
 
@@ -159,41 +151,38 @@ describe("the sidebar", () => {
     fakeWindow(false);
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    // Nothing pinned yet: no rail.
-    expect(noRail()).toBe(true);
+    expect(pins()).toEqual(["Lead"]);
     fireEvent.click(teammate("Writer"));
     fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
-    // The first pin brings the rail.
-    expect(pins()).toEqual(["Writer"]);
+    expect(pins()).toEqual(["Lead", "Writer"]);
     expect(screen.getByRole("button", { name: "Unpin from the rail" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(teammate("Lead"));
-    fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
-    expect(pins()).toEqual(["Writer", "Lead"]);
 
     cleanup();
     renderApp();
-    await waitFor(() => expect(pins()).toEqual(["Writer", "Lead"]));
+    await waitFor(() => expect(pins()).toEqual(["Lead", "Writer"]));
     fireEvent.click(pin("Writer"));
     await waitFor(() => expect(teammate("Writer").getAttribute("aria-current")).toBe("true"));
     expect(pin("Writer").getAttribute("aria-current")).toBe("true");
 
-    // Unpinning both takes the rail away again, after a reload too.
     fireEvent.click(await screen.findByRole("button", { name: "Unpin from the rail" }));
+    expect(pins()).toEqual(["Lead"]);
+    // The lead stays: its header offers no Unpin.
     fireEvent.click(pin("Lead"));
-    fireEvent.click(await screen.findByRole("button", { name: "Unpin from the rail" }));
-    expect(noRail()).toBe(true);
-    cleanup();
+    await screen.findByLabelText("Message Lead");
+    expect(screen.queryByRole("button", { name: /from the rail|to the rail/ })).toBeNull();
+  });
+
+  it("puts the lead first for someone whose pins are from before it was always there", async () => {
+    window.localStorage.setItem("workstation.railPins", '["teammates.writer"]');
+    fakeWindow(false);
     renderApp();
-    await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    expect(noRail()).toBe(true);
+    await waitFor(() => expect(pins()).toEqual(["Lead", "Writer"]));
   });
 
   it("Alt+0 opens the first pin, from the composer too", async () => {
     fakeWindow(false);
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    fireEvent.click(teammate("Lead"));
-    fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
     fireEvent.click(teammate("Writer"));
     const box = await screen.findByLabelText("Message Writer");
     // Option+0 on a Mac types º: the key's code is what counts.
@@ -248,7 +237,7 @@ describe("the sidebar", () => {
     toggle();
     const entries = rail().querySelector<HTMLElement>("[data-rail-entries]")!;
     expect(entries.className).toContain("overflow-y-auto");
-    expect(entries.contains(within(rail()).getByRole("button", { name: "Team" }))).toBe(true);
+    expect(entries.contains(within(rail()).getByRole("button", { name: "Sessions" }))).toBe(true);
     expect(entries.contains(fold())).toBe(false);
     expect(entries.contains(within(rail()).getByRole("button", { name: "Settings" }))).toBe(false);
   });
@@ -273,18 +262,17 @@ describe("the sidebar", () => {
     await waitFor(() => expect(other.getAttribute("aria-current")).toBe("true"));
   });
 
-  it("dots a pin, and the Team sidebar, when that teammate waits on you while its row is out of sight", async () => {
+  it("dots a pin, and the list its teammate is in, when that teammate waits on you while its row is out of sight", async () => {
     fakeWindow(false);
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    fireEvent.click(teammate("Lead"));
-    fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
     fireEvent.click(teammate("Writer"));
     fireEvent.click(await screen.findByRole("button", { name: "Pin to the rail" }));
     await tell("Writer", "Publish the draft.");
-    toggle();
+    // Direct Reports is the open list: Writer is in the closed one.
     await waitFor(() => expect(pin("Writer").querySelector("[data-needs-you]")).toBeTruthy());
-    expect(within(rail()).getByRole("button", { name: "Team" }).querySelector("[data-needs-you]")).toBeTruthy();
+    expect(within(rail()).getByRole("button", { name: "Sessions" }).querySelector("[data-needs-you]")).toBeTruthy();
+    expect(within(rail()).getByRole("button", { name: "Direct Reports" }).querySelector("[data-needs-you]")).toBeNull();
     // Lead has nothing waiting: no dot.
     expect(pin("Lead").querySelector("[data-needs-you]")).toBeNull();
   });

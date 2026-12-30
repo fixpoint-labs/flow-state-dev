@@ -285,8 +285,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   });
 
   // FIX-3023: Cancel sat at the top of the scrolling body and scrolled out of view, and Done hid in a menu. Every
-  // action now sits in the pinned foot or the header's menu: none in the body that scrolls.
-  it("a review's actions are all out of the scrolling body: Done in the foot, Abandon task… in the header's menu", async () => {
+  // action now sits in the pinned foot or the header: none in the body that scrolls.
+  it("a review's actions are all out of the scrolling body: Done in the foot, Stop in the header", async () => {
     const { popup: opened, server } = playRun();
     const popup = await opened;
     const review = await reviewCard(popup, server, 1);
@@ -294,9 +294,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     expect(within(review).getByRole("button", { name: "Done" })).toBeTruthy();
     const body = popup.querySelector("[data-review-body]")!.closest(".overflow-y-auto") as HTMLElement;
     expect(body.contains(review)).toBe(false);
-    expect(within(body).queryByRole("button", { name: /Cancel|Abandon|Done|Retry/ })).toBeNull();
-    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
-    expect(within(within(popup).getByRole("menu", { name: "Task" })).getByRole("menuitem", { name: "Abandon task…" })).toBeTruthy();
+    expect(within(body).queryByRole("button", { name: /Cancel|Stop|Done|Retry/ })).toBeNull();
+    expect(within(popup).getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
   it("control: a run with nothing to ask and no review shows no box and no card, and completes on its own", async () => {
@@ -349,6 +348,23 @@ describe("accepting a coding task's review says where its work goes", () => {
     await waitFor(() => expect(result.textContent).toMatch(/Opened pull request #7 into main\. Next: review and merge it\./));
     expect(within(result).getByRole("link", { name: "pull request #7" }).getAttribute("href")).toBe("https://github.com/acme/relay/pull/7");
   }, 20_000);
+
+  it("says on its card where a coding task works and goes, until it lands", () => {
+    const goes = (destination: CodingBoardTask["destination"], more: Partial<CodingBoardTask> = {}) => {
+      const task = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", destination, ...more });
+      const { container, unmount } = render(<TaskCard task={task} coding nameOf={(id) => id} onOpen={() => {}} />);
+      const said = container.querySelector("[data-task-destination]")?.textContent;
+      unmount();
+      return said;
+    };
+    expect(goes({ workIn: "current-branch", landOn: null, pullRequest: null })).toBe("current branch");
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 })).toBe("for #12");
+    expect(goes({ workIn: "worktree", landOn: "local-branch", pullRequest: null })).toBe("local branch");
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: null })).toBe("new pull request");
+    // Ended with nothing opened: a card still naming a pull request would send the user looking for one.
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: null }, { status: "done" })).toBeUndefined();
+    expect(goes(null)).toBeUndefined();
+  });
 
   it("names where an accepted task's work landed on its line in the thread", () => {
     const landed = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "done", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });

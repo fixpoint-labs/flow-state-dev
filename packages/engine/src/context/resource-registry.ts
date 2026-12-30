@@ -1159,15 +1159,59 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
   };
 
   /**
-   * A stored-content ref's file verbs, one definition for a single resource and
-   * a collection instance. The bytes are never cached: `readFile` asks the
-   * store, so it answers with what the last run saved.
+   * A stored-content ref's text and file verbs, one definition for a single
+   * resource and a collection instance (which declares no `render`). A file's
+   * bytes are never cached: `readFile` asks the store, so it answers with what
+   * the last run saved.
    */
-  const fileVerbs = (
+  const contentVerbs = (
     storageKey: string,
     name: string,
-    config: Pick<ResourceConfig, "writable" | "contentTemplate" | "contentTemplateRef">
+    config: Pick<ResourceConfig, "writable" | "contentTemplate" | "contentTemplateRef" | "render">,
+    readState: () => JsonObject
   ) => ({
+    async readContentRaw(): Promise<string | null> {
+      if (isResourceTemplate(config.contentTemplate)) {
+        return config.contentTemplate.source;
+      }
+      if (config.contentTemplateRef !== undefined) {
+        const resolver = options.templateResolverRef?.current;
+        if (!resolver) return null;
+        return resolver(config.contentTemplateRef);
+      }
+      return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
+    },
+    async readContent(): Promise<string | null> {
+      if (isResourceTemplate(config.contentTemplate)) {
+        return renderResourceTemplate(config.contentTemplate, readState());
+      }
+      if (config.contentTemplateRef !== undefined) {
+        const resolver = options.templateResolverRef?.current;
+        if (!resolver) {
+          throw new Error(
+            `Cannot resolve contentTemplateRef "${config.contentTemplateRef}" for resource "${name}" — template resolver not available`
+          );
+        }
+        const rawTemplate = resolver(config.contentTemplateRef);
+        if (rawTemplate === null) return null;
+        const template = parseResourceTemplate(rawTemplate);
+        return renderResourceTemplate(template, readState());
+      }
+      const raw = contentTextOf(options.readResourceContent()[storageKey]);
+      if (raw === undefined) return null;
+      return config.render === undefined ? raw : await config.render(raw, readState());
+    },
+    async writeContent(content: string): Promise<void> {
+      if (config.writable === false) {
+        throw readOnlyRefusal(`Resource "${name}" content is read-only`);
+      }
+      await options.persistResourceContentKey(storageKey, content);
+      // A content write carries no state delta. Fire the seam as "updated" (so
+      // the FIX-739 client projection refreshes unchanged) with a `contentWrite`
+      // marker, which the reactive dispatcher maps to `reactTo.contentUpdated`
+      // (FIX-843). Persist runs first, so the reaction reads the fresh body.
+      await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
+    },
     async writeFile(file: ResourceFile): Promise<void> {
       if (config.writable === false) {
         throw readOnlyRefusal(`Resource "${name}" content is read-only`);
@@ -1332,48 +1376,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, ref, key, compute);
       },
-      async readContentRaw(): Promise<string | null> {
-        if (isResourceTemplate(nsConfig.contentTemplate)) {
-          return nsConfig.contentTemplate.source;
-        }
-        if (nsConfig.contentTemplateRef !== undefined) {
-          const resolver = options.templateResolverRef?.current;
-          if (!resolver) return null;
-          return resolver(nsConfig.contentTemplateRef);
-        }
-        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
-      },
-      async readContent(): Promise<string | null> {
-        if (isResourceTemplate(nsConfig.contentTemplate)) {
-          return renderResourceTemplate(nsConfig.contentTemplate, readState());
-        }
-        if (nsConfig.contentTemplateRef !== undefined) {
-          const resolver = options.templateResolverRef?.current;
-          if (!resolver) {
-            throw new Error(
-              `Cannot resolve contentTemplateRef "${nsConfig.contentTemplateRef}" for collection instance "${storageKey}" — template resolver not available`
-            );
-          }
-          const rawTemplate = resolver(nsConfig.contentTemplateRef);
-          if (rawTemplate === null) return null;
-          const template = parseResourceTemplate(rawTemplate);
-          return renderResourceTemplate(template, readState());
-        }
-        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
-      },
-      async writeContent(content: string): Promise<void> {
-        if (nsConfig.writable === false) {
-          throw readOnlyRefusal(`Resource "${storageKey}" content is read-only`);
-        }
-
-        await options.persistResourceContentKey(storageKey, content);
-        // A content write carries no state delta. Fire the seam as "updated" (so
-        // the FIX-739 client projection refreshes unchanged) with a `contentWrite`
-        // marker, which the reactive dispatcher maps to `reactTo.contentUpdated`
-        // (FIX-843). Persist runs first, so the reaction reads the fresh body.
-        await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
-      },
-      ...fileVerbs(storageKey, storageKey, nsConfig)
+      ...contentVerbs(storageKey, storageKey, nsConfig, readState)
     };
 
     // Attach the typed-edge API when the collection declared an `edges` slot,
@@ -2209,58 +2212,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, handles[resourceName] as ResourceRef<JsonObject>, key, compute);
       },
-      async readContentRaw(): Promise<string | null> {
-        if (isResourceTemplate(config.contentTemplate)) {
-          return config.contentTemplate.source;
-        }
-        if (config.contentTemplateRef !== undefined) {
-          const resolver = options.templateResolverRef?.current;
-          if (!resolver) return null;
-          return resolver(config.contentTemplateRef);
-        }
-        return contentTextOf(options.readResourceContent()[storageKey]) ?? null;
-      },
-      async readContent(): Promise<string | null> {
-        if (isResourceTemplate(config.contentTemplate)) {
-          return renderResourceTemplate(config.contentTemplate, readState());
-        }
-        if (config.contentTemplateRef !== undefined) {
-          const resolver = options.templateResolverRef?.current;
-          if (!resolver) {
-            throw new Error(
-              `Cannot resolve contentTemplateRef "${config.contentTemplateRef}" for resource "${resourceName}" — template resolver not available`
-            );
-          }
-          const rawTemplate = resolver(config.contentTemplateRef);
-          if (rawTemplate === null) return null;
-          const template = parseResourceTemplate(rawTemplate);
-          return renderResourceTemplate(template, readState());
-        }
-        const raw = contentTextOf(options.readResourceContent()[storageKey]);
-        if (raw === undefined) {
-          return null;
-        }
-
-        if (config.render === undefined) {
-          return raw;
-        }
-
-        return await config.render(raw, readState());
-      },
-      async writeContent(content: string): Promise<void> {
-        if (config.writable === false) {
-          throw readOnlyRefusal(`Resource "${resourceName}" content is read-only`);
-        }
-
-        await options.persistResourceContentKey(storageKey, content);
-        // A content write carries no state delta. Fire the seam as "updated" (so
-        // the FIX-739 client projection refreshes unchanged) with a `contentWrite`
-        // marker, which the reactive dispatcher maps to `reactTo.contentUpdated`
-        // (FIX-843). Persist runs first, so the reaction reads the fresh body.
-        // Mirrors the collection-instance content path (FIX-756 parity).
-        await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
-      },
-      ...fileVerbs(storageKey, resourceName, config)
+      ...contentVerbs(storageKey, resourceName, config, readState)
     };
 
     // Attach the typed-edge API when the resource declared an `edges` slot.

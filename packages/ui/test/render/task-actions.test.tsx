@@ -67,7 +67,16 @@ describe("the buttons follow the board status", () => {
     expect(buttons()).toEqual(["task-action-retry"]);
   });
 
-  // A view that offers cancelling elsewhere (Workstation's header menu) draws the row without it, and nothing at all for
+  it("an open task whose run stopped offers Try again, which retries it, and no Re-run until it ends", async () => {
+    const board = calls();
+    render(<TaskActions id="t1" status="running" stuck actions={board} cancel={false} rerun={[{ label: "Codex", run: async () => "t9" }]} />);
+    expect(buttons()).toEqual(["task-action-retry"]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("task-action-outcome").textContent).toBe("Sent back to run again."));
+    expect(board.retry).toHaveBeenCalledWith("t1");
+  });
+
+  // A view that offers cancelling elsewhere (Workstation' header menu) draws the row without it, and nothing at all for
   // a running task with no other button, so no empty row sits in its foot.
   it("leaves Cancel off with cancel={false}: a held task keeps Release, a running one draws nothing", () => {
     const { rerender, container } = render(<TaskActions id="t1" status="waiting" held actions={calls()} cancel={false} />);

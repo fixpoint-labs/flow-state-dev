@@ -18,7 +18,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
-import { ABANDON_CONFIRM } from "../src/components/Popups";
+import { STOP_CONFIRM, STUCK_LINE, STUCK_STEER_NOTE } from "../src/components/Popups";
+import { isStuck } from "../src/lib/task";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, stubServer, TestProvider, type Posted, POPUP_READ } from "./stub-server";
 
@@ -98,15 +99,15 @@ describe("a coding task's popup has its buttons", () => {
   });
 
   it("offers no quick replies to a run that isn't waiting on a pull request", async () => {
-    const popup = await openTask(onBoard([coding("t1", "cursor")]));
+    const popup = await openTask(onBoard([coding("t1", "cursor", { leaseUntil: Date.now() + 600_000 })]));
     await within(popup).findByRole("region", { name: "Steer" }, POPUP_READ);
     expect(within(popup).queryByRole("group", { name: "Quick replies" })).toBeNull();
   });
 
-  it("while it runs: Abandon task… in the header's menu, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other coder, never its own", async () => {
-    const server = onBoard([coding("t1", "cursor")]);
+  it("while it runs: Stop in view in the header, and the Steer compose at the popup's foot; once cancelled: Retry and a Re-run on each other coder, never its own", async () => {
+    const server = onBoard([coding("t1", "cursor", { leaseUntil: Date.now() + 600_000 })]);
     const popup = await openTask(server);
-    await within(popup).findByRole("button", { name: "More for this task" }, { timeout: 2000 });
+    const stop = await within(popup).findByRole("button", { name: "Stop" }, { timeout: 2000 });
     expect(buttons(popup)).toEqual([]);
 
     // Steer: a compose at the foot, below the feed, not in the row at the top.
@@ -119,33 +120,61 @@ describe("a coding task's popup has its buttons", () => {
     expect(server.posts.map(actionOf)).toContainEqual({ action: "updateTask_tasks", input: { id: "t1", message: "Keep the old wording." } });
     expect(boardPosts(server.posts).every((posted) => posted.path.startsWith(`/api/flows/agent/${encodeURIComponent(BOARD)}/actions/`))).toBe(true);
 
-    // Esc closes the menu and its confirm, never the popup under them.
-    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
-    fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
+    // Esc closes its question, never the popup under it.
+    fireEvent.click(stop);
     fireEvent.keyDown(within(popup).getByRole("button", { name: "Keep it" }), { key: "Escape" });
-    expect(within(popup).queryByRole("dialog", { name: "Abandon task?" })).toBeNull();
+    expect(within(popup).queryByRole("dialog", { name: "Stop task?" })).toBeNull();
     expect(screen.getByRole("dialog", { name: TASK })).toBe(popup);
-    expect(document.activeElement).toBe(within(popup).getByRole("button", { name: "More for this task" }));
+    expect(document.activeElement).toBe(stop);
     // A press outside closes it; a blur alone (Safari doesn't focus a clicked button) doesn't.
-    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
-    fireEvent.blur(within(popup).getByRole("menuitem", { name: "Abandon task…" }), { relatedTarget: null });
-    expect(within(popup).getByRole("menu", { name: "Task" })).toBeTruthy();
+    fireEvent.click(stop);
+    fireEvent.blur(within(popup).getByRole("button", { name: "Keep it" }), { relatedTarget: null });
+    expect(within(popup).getByRole("dialog", { name: "Stop task?" })).toBeTruthy();
     fireEvent.pointerDown(document.body);
-    expect(within(popup).queryByRole("menu", { name: "Task" })).toBeNull();
+    expect(within(popup).queryByRole("dialog", { name: "Stop task?" })).toBeNull();
 
-    // Abandon asks once, saying what it keeps and what goes with it; then the task reads cancelled, and the buttons follow it.
-    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
-    fireEvent.click(within(popup).getByRole("menuitem", { name: "Abandon task…" }));
-    expect(within(popup).getByRole("dialog", { name: "Abandon task?" }).querySelector("[data-abandon-confirm]")?.textContent).toContain(ABANDON_CONFIRM);
-    expect(ABANDON_CONFIRM).toMatch(/branch and any PR stay as they are.*Tasks waiting on it are cancelled too/);
-    fireEvent.click(within(popup).getByRole("button", { name: "Abandon task" }));
+    // Stop asks once, saying what it keeps and what goes with it; then the task reads cancelled, and the buttons follow it.
+    fireEvent.click(stop);
+    expect(within(popup).getByRole("dialog", { name: "Stop task?" }).textContent).toContain(STOP_CONFIRM);
+    expect(STOP_CONFIRM).toMatch(/branch and any PR stay as they are.*Tasks waiting on it are cancelled too/);
+    fireEvent.click(within(popup).getByRole("button", { name: "Stop task" }));
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("cancelled"));
     await waitFor(() => expect(buttons(popup)).toEqual(["Retry", "Re-run on Claude Code", "Re-run on Codex"]));
-    // Retry and Re-run sit in the pinned foot, not the scrolling body; an ended task has no menu.
+    // Retry and Re-run sit in the pinned foot, not the scrolling body; an ended task has no Stop.
     expect(popup.querySelector('[data-testid="task-action-row"]')!.closest("footer")).not.toBeNull();
-    expect(within(popup).queryByRole("button", { name: "More for this task" })).toBeNull();
+    expect(within(popup).queryByRole("button", { name: "Stop" })).toBeNull();
     // An ended task can't be steered: the compose is gone.
     expect(within(popup).queryByRole("region", { name: "Steer" })).toBeNull();
+  });
+
+  // Such a task sat on "Checking the work…" for days under a "running" badge, with nothing to press but the X.
+  it.each([
+    ["its lease lapsed", { leaseUntil: Date.now() - 60_000 }],
+    ["it holds no lease", {}],
+  ])("a task whose run stopped partway (%s) says so, and offers Stop and Try again in view", async (_name, lease) => {
+    const server = onBoard([coding("t1", "cursor", { statusNote: "Checking the work…", ...lease })]);
+    const popup = await openTask(server);
+    fireEvent.click(await within(popup).findByRole("button", { name: "Try again" }, { timeout: 2000 }));
+    expect(within(popup).getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("stopped partway");
+    expect(popup.textContent).toContain(STUCK_LINE);
+    await waitFor(() => expect(boardPosts(server.posts).map(actionOf)).toEqual([{ action: "retryTask_tasks", input: { id: "t1" } }]));
+    // Words sent to it are kept, but nothing reads them yet: it says that, not "sent".
+    fireEvent.change(within(popup).getByLabelText("Steer this task"), { target: { value: "Skip the docs." } });
+    fireEvent.keyDown(within(popup).getByLabelText("Steer this task"), { key: "Enter" });
+    expect((await within(popup).findByTestId("task-action-note")).textContent).toBe(STUCK_STEER_NOTE);
+  });
+
+  it("offers no Try again to a task that is working, queued, or waiting on its pull request or on work it filed", async () => {
+    const now = Date.now();
+    const base = coding("t1", "cursor", { leaseUntil: now + 60_000 });
+    const children = { source: { kind: "board" }, ask: { kind: "children", prompt: "Its filed work." }, id: "h", openedAt: now } as never;
+    expect(isStuck(base, now)).toBe(false);
+    expect(isStuck({ ...base, leaseUntil: now }, now)).toBe(true);
+    expect(isStuck({ ...base, leaseUntil: now }, now, { stale: true })).toBe(false);
+    expect(isStuck({ ...base, leaseUntil: undefined, status: "queued" }, now)).toBe(false);
+    expect(isStuck({ ...base, leaseUntil: undefined, status: "waiting", pullRequests: [7] }, now)).toBe(false);
+    expect(isStuck({ ...base, leaseUntil: undefined, status: "waiting", holds: [children] }, now)).toBe(false);
   });
 
   it("starts the row afresh when the popup moves to another task, so a draft never carries to it", async () => {

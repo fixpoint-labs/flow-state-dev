@@ -60,6 +60,9 @@ export interface WatchChild {
   readonly startSecret?: true;
 }
 
+/** Whether this process is a restart parent's child, once {@link takeWatchChild} has read its mark. */
+let supervised = false;
+
 /**
  * The ports this process was handed as a supervised child, or `undefined` when
  * it is not one. Removed from the environment once read, so nothing the app
@@ -69,6 +72,7 @@ export function takeWatchChild(): WatchChild | undefined {
   const raw = process.env[CHILD_ENV];
   if (raw === undefined) return undefined;
   delete process.env[CHILD_ENV];
+  supervised = true;
   return JSON.parse(raw) as WatchChild;
 }
 
@@ -94,6 +98,16 @@ export function reportStartFailed(message: string): Promise<void> {
     if (process.send === undefined) return resolve();
     process.send({ fsdevStartFailed: message }, () => resolve());
   });
+}
+
+/**
+ * Tell the restart parent this server applied `text`, the whole settings file of `folder` (a
+ * scope's `.flow-state/`), as it was saved: a restart that fails later goes back to it, not to the
+ * file this server started on. Does nothing outside a supervised child: another process can hold the
+ * other end of the channel, such as a test runner, and doesn't know the message.
+ */
+export function reportSettingsApplied(folder: string, text: string): void {
+  if (supervised && process.connected) process.send?.({ fsdevSettingsApplied: { folder, text } }, () => {});
 }
 
 /**
@@ -295,6 +309,8 @@ export interface RestartSupervision {
   readonly readyTimeoutMs: number;
   /** Each time a child reports ready. */
   onReady(): void | Promise<void>;
+  /** Each time a ready child applies a settings file as it is saved: `text`, the whole file in `folder`, is what it says it runs on now. Any code in the child can say so: check it against the file. */
+  onSettingsApplied?(folder: string, text: string): void;
   /**
    * Once a restart was asked for and the child that asked has exited, before the next child
    * exists: every write that last good child accepted has landed, and the failing child can't
@@ -520,6 +536,14 @@ export async function superviseHost(options: SuperviseOptions): Promise<Supervis
     // And for the start secret, the same for every child: a restart keeps the page's.
     if (options.startSecret !== undefined && "fsdevStartSecretWanted" in message) running.process.send({ fsdevStartSecret: options.startSecret }, () => {});
     if ("fsdevStartFailed" in message) running.failure = String(message.fsdevStartFailed);
+    // Only from a child counted ready: until then its settings are the ones on trial.
+    if ("fsdevSettingsApplied" in message && running.ready && running === current) {
+      const applied: unknown = message.fsdevSettingsApplied;
+      // Any code in the child can send this, so its shape is checked.
+      if (typeof applied === "object" && applied !== null && "folder" in applied && typeof applied.folder === "string" && "text" in applied && typeof applied.text === "string") {
+        restarts?.onSettingsApplied?.(applied.folder, applied.text);
+      }
+    }
     // A ready counts only on the port fixed here, and only once the parent itself has an answer there:
     // a child's word alone isn't enough. One on another port is ignored, never passed on.
     if ("fsdevDevReady" in message && "port" in message && message.port === port && !running.probing) {

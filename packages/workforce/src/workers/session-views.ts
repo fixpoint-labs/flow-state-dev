@@ -17,11 +17,10 @@
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { requireRequestHost, type ListedSession, type RequestSessions, type SessionTurn } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import { inboxItems } from "@flow-state-dev/orchestration/inbox";
 import { z } from "zod";
-import { boardTasksIn, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
 import { criteriaState, deriveWorkerSessionId, workerConversations } from "./derive-session-id";
 import type { WorkerInstallation } from "./installation";
+import { SESSION_CLOSED_METADATA_KEY } from "./keys";
 import { readRosterEntries, rosterResources } from "./roster-view";
 import { TURN_ACTIONS } from "./turn-actions";
 
@@ -77,9 +76,6 @@ export async function conversationCandidates(
   return read;
 }
 
-/** A task of a session's board that waits on the user: by id and attempt, so an app can take away what it dismissed. */
-const waitingSchema = z.object({ taskId: z.string(), attempt: z.number() });
-
 /** One of a user's conversations with a worker, as the worker sessions view answers it. */
 const listedWorkerSessionSchema = z.object({
   id: z.string(),
@@ -94,8 +90,9 @@ const listedWorkerSessionSchema = z.object({
   state: z.record(z.unknown()),
   /** The conversation `findWorkerSession({ worker })` returns. */
   isDefault: z.boolean(),
-  /** Its board's tasks that wait on the user: a question, a review, or a failure to retry. */
-  waiting: z.array(waitingSchema)
+  // FIX-3168 D2 and D3.
+  /** Whether the user closed it (the client's `closeSession`). Never true of the default conversation, which can't be closed. */
+  closed: z.boolean()
 });
 
 const workerSessionsSchema = z.array(listedWorkerSessionSchema);
@@ -140,36 +137,17 @@ function sessionsOf(ctx: BlockContext): RequestSessions {
 }
 
 /**
- * The tasks of session `sessionId`'s board that wait on the user: a failed
- * one, and one with a hold open for the user (`inboxItems`' rule). Read from
- * that session's board alone, across the user's sessions (`boardTasksIn`), and
- * heard on the owner's change topic.
- */
-async function waitingTasksOf(ctx: BlockContext, sessionId: string): Promise<Array<z.infer<typeof waitingSchema>>> {
-  const tasks = await boardTasksIn(ctx, CONVERSATION_LEDGER_ID, sessionId);
-  const held = new Set(
-    inboxItems({
-      rows: tasks.map((task) => ({ ...task, board: sessionId })),
-      suspensions: [],
-      // Only which tasks hold the user is read here, not where an answer goes.
-      flowOf: () => null
-    }).flatMap((item) => (item.task === null ? [] : [item.task.taskId]))
-  );
-  return tasks
-    .filter((task) => task.status === "failed" || held.has(task.id))
-    .map((task) => ({ taskId: task.id, attempt: task.attempts ?? 0 }));
-}
-
-/**
  * The worker sessions view: the user's top-level conversations with a
  * worker on its flow, the default first and marked, then by latest activity,
  * at most 100. A task's and a delegate's
  * session are left out (`workerConversations`, the workforce
  * client's own rule), read on page by page so newer ones of those never crowd
- * a conversation out (`conversationCandidates`). Per row: whether a turn runs in it, read in one batched
+ * a conversation out (`conversationCandidates`). A closed one is listed too,
+ * marked `closed`. Per row: whether a turn runs in it, read in one batched
  * `turns` read across the listed sessions by the turn actions, so a newer
- * request of another action never hides a running reply; and the tasks of
- * its board that wait on the user. Install it in the roster flow's `views`.
+ * request of another action never hides a running reply. What waits on the
+ * user in a session is the inbox view's to say (`inboxViewRef`). Install it
+ * in the roster flow's `views`.
  */
 export function defineWorkerSessionsView(installation: WorkerInstallation): WorkerSessionsView {
   return defineView({
@@ -179,7 +157,7 @@ export function defineWorkerSessionsView(installation: WorkerInstallation): Work
       name: "workforce-worker-sessions",
       inputSchema: workerSessionsInputSchema,
       outputSchema: workerSessionsSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources },
+      resources: rosterResources(installation),
       execute: async (input, ctx) => {
         const sessions = sessionsOf(ctx);
         const roster = await readRosterEntries(ctx, installation);
@@ -197,18 +175,16 @@ export function defineWorkerSessionsView(installation: WorkerInstallation): Work
         const ids = conversations.map(({ session }) => session.id);
         const running: SessionTurn[] = ids.length === 0 ? [] : await sessions.turns(ids, { status: ["in_progress"], actions: TURN_ACTIONS });
         const runningIn = new Set(running.map((turn) => turn.sessionId));
-        return Promise.all(
-          conversations.map(async ({ session, isDefault }) => ({
-            id: session.id,
-            title: session.title ?? UNTITLED_SESSION,
-            worker: input.worker,
-            updatedAt: session.updatedAt,
-            running: runningIn.has(session.id),
-            state: { ...session.state },
-            isDefault,
-            waiting: await waitingTasksOf(ctx, session.id)
-          }))
-        );
+        return conversations.map(({ session, isDefault }) => ({
+          id: session.id,
+          title: session.title ?? UNTITLED_SESSION,
+          worker: input.worker,
+          updatedAt: session.updatedAt,
+          running: runningIn.has(session.id),
+          state: { ...session.state },
+          isDefault,
+          closed: !isDefault && session.metadata?.[SESSION_CLOSED_METADATA_KEY] === true
+        }));
       }
     })
   });

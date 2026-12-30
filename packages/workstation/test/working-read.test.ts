@@ -6,8 +6,7 @@
  * stream sends an item only once it is finished, so a call that starts while
  * the view is open is in flight only on the run request's own stream. And a
  * re-run in the same session is a new request: its plan is the line's from
- * the moment the board names it. The same reads as the Claude Code-style
- * lab's copy of `useTaskWork` (`labs/claude-code-style/test/working-read.test.ts`).
+ * the moment the board names it.
  */
 import { cleanup, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
