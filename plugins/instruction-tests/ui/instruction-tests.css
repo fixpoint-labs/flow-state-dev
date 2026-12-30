@@ -1,4 +1,4 @@
-/* Instruction Tests' own layout. Shared parts are in shared/shared.css; colour comes from Teammates' variables. */
+/* Instruction Tests' own layout. Shared parts are in shared/shared.css; colour comes from Workstation's variables. */
 .it-root {
   container-type: inline-size;
   gap: var(--s5);

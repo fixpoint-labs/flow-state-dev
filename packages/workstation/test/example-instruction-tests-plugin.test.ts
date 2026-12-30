@@ -1,5 +1,5 @@
 /**
- * The `instruction-tests` plugin in the real Teammates host: what is packed, how a check is decided,
+ * The `instruction-tests` plugin in the real Workstation host: what is packed, how a check is decided,
  * and a change from the saved request to the teammate. Its screens: `example-instruction-tests-ui.test.tsx`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -215,7 +215,7 @@ const saveAll = async (app: OpenedPlugin) => {
   for (const one of REQUESTS) expect((await act(app, "edit", { edit: { do: "save", saved: one } })).refused).toBeUndefined();
 };
 
-describe("instruction-tests in Teammates", () => {
+describe("instruction-tests in Workstation", () => {
   it("is packed as committed", async () => {
     const { files, committed, built } = await packExample(SLUG);
     expect(built).toEqual(committed);
@@ -255,7 +255,7 @@ describe("instruction-tests in Teammates", () => {
   });
 
   it("calls no model that isn't on in the app, whatever the request names, and says why", async () => {
-    // The app's own resolver, held to its list as Teammates holds it. It refuses before any call.
+    // The app's own resolver, held to its list as Workstation holds it. It refuses before any call.
     const app = await openPlugin(SLUG, { model: createModelResolver({ allow: [LUNA], routeOrder: ["direct", "openrouter", "vercel"] }) });
     await saveAll(app);
     for (const model of ["intent/code", "ultra-max", "openrouter:"]) {

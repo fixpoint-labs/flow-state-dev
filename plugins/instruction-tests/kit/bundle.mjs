@@ -574,14 +574,14 @@ var createFlow = () => defineFlow({
 })({ id: "instruction-tests" });
 
 // ../../plugins/instruction-tests/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "instruction-tests",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "instruction-tests": { title: "Instruction Tests", icon: "flask", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { "instruction-tests": { title: "Instruction Tests", icon: "flask", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

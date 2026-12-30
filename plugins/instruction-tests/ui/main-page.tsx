@@ -1,4 +1,4 @@
-/** The plugin's screen in the main content area (`teammates.pages`). What is open is in the address, so a reload, Back and a link land on it. */
+/** The plugin's screen in the main content area (`workstation.pages`). What is open is in the address, so a reload, Back and a link land on it. */
 import { useCallback, useRef } from "react";
 import { Screen } from "./screen";
 

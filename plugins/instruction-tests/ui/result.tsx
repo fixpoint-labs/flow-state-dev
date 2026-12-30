@@ -90,7 +90,7 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
             </Button>
           ) : null}
           {state === "running" ? <p className="it-dim">You can close this. It goes on without you. Where the two versions differ, each answers three more times.</p> : null}
-          {state === "running" && time - run.beat > SLOW ? <p className="it-dim">Nothing came in for a while. If Teammates was restarted, press Stop, then “Finish it”.</p> : null}
+          {state === "running" && time - run.beat > SLOW ? <p className="it-dim">Nothing came in for a while. If Workstation was restarted, press Stop, then “Finish it”.</p> : null}
         </div>
       )}
       {state === "done" && failing > 0 ? (

@@ -1,4 +1,4 @@
-/** "Save as test", under a teammate's reply (`teammates.replyButtons`). It opens the form filled in; nothing is saved until the user says so. */
+/** "Save as test", under a teammate's reply (`workstation.replyButtons`). It opens the form filled in; nothing is saved until the user says so. */
 import type { ComponentType, ReactNode } from "react";
 import { replyItem, useKeptRecord, useTeam } from "./api";
 

@@ -26,7 +26,7 @@ afterEach(async () => {
 // Two models the team may use, as a user lists them in Settings.
 vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
-  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, models: ["openai/gpt-6-luna", "openai/gpt-6-sol"] }) };
+  return { ...host, openWorkstation: (options: Parameters<typeof host.openWorkstation>[0]) => host.openWorkstation({ ...options, models: ["openai/gpt-6-luna", "openai/gpt-6-sol"] }) };
 });
 const later = { timeout: 8_000 };
 
@@ -40,7 +40,7 @@ const resolver = Object.assign((id: string) => ({ modelId: id, generate: step, g
 
 const open = async () => {
   const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
-  /** The page as Teammates draws it: what is open is held outside it. */
+  /** The page as Workstation draws it: what is open is held outside it. */
   function Opened({ item: first }: { item?: string }) {
     const [item, setItem] = useState(first);
     return <Page item={item} openPage={(_page, next) => setItem(next)} />;

@@ -103,7 +103,7 @@ export function useActions(onDone: () => void): Actions {
         return (await run<Answered>(action, input)).refused;
       } catch (error) {
         // It may have been kept and only the answer lost, so the next read decides.
-        return `Teammates didn't confirm that. ${errorText(error)}`;
+        return `Workstation didn't confirm that. ${errorText(error)}`;
       } finally {
         onDone();
       }
