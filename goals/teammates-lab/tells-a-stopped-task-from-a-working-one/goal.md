@@ -15,7 +15,8 @@ or page names the tasks' titles or goals.
 
 **Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over a scratch git
 checkout, one browser on Lead's panel. Each leg grades the row's words on the page
-against the board's own `listTasks` row.
+against the board's own `listTasks` row. A card says a run works by its clock alone, read here as
+`working · <clock>`, and wears a chip, `quiet for 4m`, once the run has stopped answering.
 
 - **clock**: a task runs 30 s, is cancelled and retried. Within 20 s its row reads `working · …`
   within 5 s of now − the retried run's `run.startedAt`, and 4 s later it reads more.
@@ -42,9 +43,9 @@ ending fail without one, and nothing here waits on them.
 **Run:** `pnpm tsx goals/teammates-lab/tells-a-stopped-task-from-a-working-one/run.mts` (about
 ten minutes; run on `main`, not on every PR).
 
-**Controls** (each planted in the lab's copy of `taskSignal`,
-`src/components/flow-state/task-signals.tsx`, for the build, put back, and the pages rebuilt;
-each runs only the leg it must fail):
+**Controls** (each planted for the build, put back, and the pages rebuilt; each runs only the leg
+it must fail). `task-clock` is planted in the lab's own clock (`packages/teammates/src/lib/task.ts`),
+the others in the registry's `taskSignal` (`packages/ui/registry/components/task-signals.tsx`):
 - `GOAL_CONTROL=task-clock`: the clock reads the task's own `startedAt`. Must FAIL clock (`clock:attempt`). (Until
   FIX-2395's task times reach `listTasks` rows the task's `startedAt` is absent, so the row shows
   no clock; after it, the clock counts the first attempt.)
@@ -68,3 +69,4 @@ each runs only the leg it must fail):
 | 2026-11-07 | 9478c9ce (the lead renamed `teammates.lead`) | n/a | PASS | clock 0 s against 1 s since the retry's run started, then 4 s; alive 79 reads over 237 s, all working, 6 lease deadlines; quiet `quiet for 4m` 243 s after the kill (0.5 s after the server answered, after a reload), lease lapsed 124 s before |
 | 2026-11-07 | 8f6629e4 (stored id `teammates.chief-of-staff` kept, name Lead) | n/a | PASS | clock 0 s against 1 s since the retry's run started, then 4 s; alive 79 reads over 237 s, all working, 6 lease deadlines; quiet `quiet for 4m` 243 s after the kill (0.5 s after the server answered, after a reload), lease lapsed 123 s before |
 | 2026-11-17 | FIX-2629 closure branch | scripted | PASS | The filer is Chief of Staff, its name since `a5a7ab7e7c`; clock, alive and quiet legs as before |
+| 2026-12-23 | 1c5ea52281 (PR 6817) + this change | n/a | PASS | clock 0 s against 0 s, then 4 s; alive 80 reads over 240 s, all working, 6 lease deadlines; quiet `quiet for 4m` 248 s after the kill, 0.7 s after the server answered (after a reload), lease lapsed 131 s before. Red before: the card's words changed, the store moved into the folder, and nothing passed the stale threshold on |

@@ -41,11 +41,13 @@ import type {
 import {
   getPersistedData,
   isCollectionConfig,
+  type PersistedScope,
   type ResolvedResourceScope,
   type ResourceFlowLike,
   type ResourceOwnerFlow,
   type ResourcePersistenceContext
 } from "../resources/internal";
+import { describeContentFile, type splitStoredContent } from "../resources/resource-content";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import type { SessionRecord } from "../stores/types";
 import { resolveRecordOwner } from "../context/record-owner";
@@ -301,7 +303,7 @@ export async function buildDebugResourceTree(opts: {
   const distinctScopes = Array.from(new Set(groups.map((g) => g.scope)));
   const persistedCache = new Map<
     ResolvedResourceScope,
-    { resources: Record<string, JsonObject>; content: Record<string, string> } | null
+    PersistedScope | null
   >();
   await Promise.all(
     distinctScopes.map(async (scope) => {
@@ -372,8 +374,6 @@ export async function buildDebugResourceTree(opts: {
     const rawState = persisted ? persisted.resources[group.storageKey] : undefined;
     const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
     const state = raw === null ? null : omitSecretFields(group.config, raw);
-    const rawContent = persisted ? persisted.content[group.storageKey] : undefined;
-    const hasContent = typeof rawContent === "string";
     entries.push({
       definitionId,
       aliases: group.aliases,
@@ -382,11 +382,7 @@ export async function buildDebugResourceTree(opts: {
       isCollection: false,
       state,
       clientView: computeClientView(group.config, raw),
-      hasContent,
-      contentByteLength: hasContent
-        ? Buffer.byteLength(rawContent!, "utf-8")
-        : undefined,
-      contentType: hasContent ? deriveContentType(group.config) : undefined,
+      ...contentSummary(persisted, group.storageKey, group.config),
       contentVisibleToClient: clientConfig.contentRead,
       clientConfig,
       ...permissions
@@ -485,7 +481,7 @@ export async function buildDebugCollectionResources(opts: {
     after
   });
   const items = page.map((one) =>
-    describeDebugRecord(config, one, persisted.resources[one.storageKey], persisted.content[one.storageKey])
+    describeDebugRecord(config, one, persisted.resources[one.storageKey], persisted)
   );
   return { ok: true, data: { items, nextCursor } };
 }
@@ -515,18 +511,15 @@ export function describeDebugRecord(
   config: ResourceConfig | ResourceCollectionConfig,
   { topic, storageKey }: { topic: string; storageKey: string },
   rawState: JsonObject | undefined,
-  rawContent: string | undefined
+  stored: StoredContent
 ): DebugCollectionResource {
   const raw: JsonObject | null = isJsonObject(rawState) ? rawState : null;
-  const hasContent = typeof rawContent === "string";
   return {
     topic,
     storageKey,
     state: raw === null ? null : omitSecretFields(config, raw),
     clientView: computeClientView(config, raw),
-    hasContent,
-    contentByteLength: hasContent ? Buffer.byteLength(rawContent, "utf-8") : undefined,
-    contentType: hasContent ? deriveContentType(config) : undefined,
+    ...contentSummary(stored, storageKey, config),
     contentVisibleToClient: config.client?.content?.read === true
   };
 }
@@ -641,15 +634,38 @@ export async function lookupDebugContent(opts: {
     if (!collectionKeyVisible(config, storageKey, session.userId)) {
       return { ok: false, kind: "content_not_found" };
     }
-    const body = persisted.content[storageKey];
-    if (typeof body !== "string") return { ok: false, kind: "content_not_found" };
-    return { ok: true, body, contentType: deriveContentType(group.config) };
+    return contentBody(persisted, storageKey, group.config);
   }
-  const body = persisted.content[group.storageKey];
-  if (typeof body === "string") {
-    return { ok: true, body, contentType: deriveContentType(group.config) };
-  }
-  return { ok: false, kind: "content_not_found" };
+  return contentBody(persisted, group.storageKey, group.config);
+}
+
+/** Content rows after {@link splitStoredContent}: the text each holds, or the file each names. */
+type StoredContent = ReturnType<typeof splitStoredContent>;
+
+/** A key's content as the panels list it: whether there is any, its size and its type. A file's are its own. */
+function contentSummary(
+  persisted: StoredContent | null,
+  storageKey: string,
+  config: Parameters<typeof deriveContentType>[0]
+): { hasContent: boolean; contentByteLength: number | undefined; contentType: string | undefined } {
+  const file = persisted?.files[storageKey];
+  if (file !== undefined) return { hasContent: true, contentByteLength: file.size, contentType: file.mediaType };
+  const text = persisted?.content[storageKey];
+  if (text === undefined) return { hasContent: false, contentByteLength: undefined, contentType: undefined };
+  return { hasContent: true, contentByteLength: Buffer.byteLength(text, "utf-8"), contentType: deriveContentType(config) };
+}
+
+/** A key's content as the panels show it: its text, or one line naming the file it is. */
+export function contentBody(
+  persisted: StoredContent,
+  storageKey: string,
+  config: Parameters<typeof deriveContentType>[0]
+): DebugContentResult {
+  const file = persisted.files[storageKey];
+  if (file !== undefined) return { ok: true, body: describeContentFile(file), contentType: "text/plain" };
+  const body = persisted.content[storageKey];
+  if (body === undefined) return { ok: false, kind: "content_not_found" };
+  return { ok: true, body, contentType: deriveContentType(config) };
 }
 
 /** Compose a full collection storage key from pattern prefix + bare topic. */

@@ -221,7 +221,10 @@ export type UpdateSessionMetadataOptions = {
 export type ResourceContentResponse = {
   ref: string;
   topic?: string;
-  content: string;
+  /** The text, or `null` when there is none, as when the content is a file. */
+  content: string | null;
+  /** The file the content is, without its bytes. Read those with `getResourceFile` or `getCollectionResourceFile`. */
+  file?: { mediaType: string; filename?: string; size: number };
 };
 
 /** A new resource in a collection. */
@@ -567,6 +570,10 @@ export interface SessionsApi {
 export interface ResourcesApi {
   getResourceContent(sessionId: string, ref: string): Promise<ResourceContentResponse>;
   getCollectionResourceContent(sessionId: string, ref: string, topic: string): Promise<ResourceContentResponse>;
+  /** The file a resource's content is, as a `Blob` of its media type. Rejects with status 404 when the content is text or there is none. */
+  getResourceFile(sessionId: string, ref: string): Promise<Blob>;
+  /** {@link ResourcesApi.getResourceFile} for one item of a collection. */
+  getCollectionResourceFile(sessionId: string, ref: string, topic: string): Promise<Blob>;
   createCollectionResource(sessionId: string, ref: string, options: CreateCollectionResourceOptions): Promise<{ topic: string }>;
   updateResourceContent(
     sessionId: string,
@@ -806,6 +813,9 @@ export function createClient(options: CreateClientOptions): Client {
     getResourceContent: (sessionId, ref) => t.json(`${resourcePath(sessionId, ref)}/content`),
     getCollectionResourceContent: (sessionId, ref, topic) =>
       t.json(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/content`),
+    getResourceFile: async (sessionId, ref) => (await t.raw(`${resourcePath(sessionId, ref)}/file`)).blob(),
+    getCollectionResourceFile: async (sessionId, ref, topic) =>
+      (await t.raw(`${resourcePath(sessionId, ref)}/${topicPath(topic)}/file`)).blob(),
     createCollectionResource: (sessionId, ref, item) =>
       t.json(resourcePath(sessionId, ref), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(item) }),
     updateResourceContent: async (sessionId, ref, topic, update) => {

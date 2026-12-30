@@ -19,6 +19,7 @@
 import type { ModelUsageEntry } from "./flow";
 import type { HarnessBilling, HarnessRunSpend } from "./harness";
 import type { InternalBlockContext } from "./block";
+import type { ModelAccount } from "./model";
 
 /** How a request ended, as a request-end hook is told. */
 export type RequestEndStatus = "completed" | "incomplete" | "failed" | "aborted" | "interrupted" | "suspended";
@@ -107,6 +108,14 @@ export interface RequestSpend {
    * they were last reported (a run reported again moves to the end).
    */
   readonly harnessRuns: readonly HarnessRunSpend[];
+  // FIX-3430.
+  /**
+   * The part of `byModel` whose account is known, by model and account: a
+   * second reading of the same calls, never added to them. On what an ending
+   * hands on and what is pending; absent when no call named its account, and
+   * on a request's total.
+   */
+  readonly byAccount?: readonly RequestAccountSpend[];
 }
 
 /**
@@ -247,6 +256,17 @@ export function readRequestTotalSpend(ctx: object): RequestSpend | undefined {
   return seam?.total();
 }
 
+// FIX-3430.
+/** What a request's calls of one model spent on one account. */
+export interface RequestAccountSpend extends ModelAccount {
+  /** The model id, as `RequestSpend.byModel` keys it. */
+  model: string;
+  /** Prompt tokens. */
+  prompt: number;
+  /** Completion tokens. */
+  completion: number;
+}
+
 // FIX-2145, shared by FIX-2288.
 /**
  * One source of a request's spend: a model, or
@@ -328,4 +348,40 @@ export function requestSpendSources(spend: RequestSpend): RequestSpendSource[] {
     });
   }
   return sources;
+}
+
+// FIX-3430.
+/** One source of a request's spend, and the account it was paid from. */
+export interface RequestSpendAccountSource extends RequestSpendSource {
+  /** Who served a model's calls: its maker, or a gateway. `null` when that isn't known, and for a harness, which its `source` names. */
+  provider: string | null;
+  /** The last four characters of the key used, or `null` when none is known. */
+  key: string | null;
+}
+
+/**
+ * What a request spent, as {@link requestSpendSources} answers it with each
+ * source split by the account it was paid from. Summed over accounts it is
+ * the same: a model's tokens whose account isn't known keep a source of their
+ * own, and one model's `runs` are counted on the first of its sources only.
+ */
+export function requestSpendByAccount(spend: RequestSpend): RequestSpendAccountSource[] {
+  const models = requestSpendSources({ byModel: spend.byModel, harnessRuns: [] }).flatMap((source) => {
+    const accounts = (spend.byAccount ?? []).filter((entry) => entry.model === source.source);
+    const split: RequestSpendAccountSource[] = accounts.map((entry) => ({
+      ...source,
+      provider: entry.provider,
+      key: entry.key,
+      inputTokens: entry.prompt,
+      outputTokens: entry.completion
+    }));
+    const inputTokens = source.inputTokens - accounts.reduce((sum, entry) => sum + entry.prompt, 0);
+    const outputTokens = source.outputTokens - accounts.reduce((sum, entry) => sum + entry.completion, 0);
+    if (split.length === 0 || inputTokens > 0 || outputTokens > 0) split.push({ ...source, provider: null, key: null, inputTokens, outputTokens });
+    return split.map((entry, i) => (i === 0 ? entry : { ...entry, runs: 0 }));
+  });
+  const harnesses = spend.harnessRuns.flatMap((run) =>
+    requestSpendSources({ byModel: {}, harnessRuns: [run] }).map((source) => ({ ...source, provider: null, key: run.key ?? null }))
+  );
+  return [...models, ...harnesses];
 }

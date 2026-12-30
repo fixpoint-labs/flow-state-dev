@@ -46,6 +46,7 @@ import type { PrincipalResolver } from "../transports/types";
 import { entryNotice, publishScopeChange } from "../bus/scope-changes";
 import { parseResourceWriteState } from "./normalize-resource-state";
 import { ownerWriteRefusal } from "./owner-private";
+import { resourceContentWriter } from "./resource-content";
 import { countInstances } from "../context/resource-registry";
 import { WRITE_SESSION_PREFIX, isWriteSessionId } from "./write-session-id";
 import {
@@ -527,8 +528,13 @@ function createDefaultWriteFlow(options: { registry: FlowRegistry }): FlowInstan
       const current = await stores.resourceState.get(write.target.scope, write.cell, storageKey);
       const currentVersion = current?.version ?? 0;
       if (input.version !== currentVersion) throw stale(storageKey, currentVersion, input.version);
+      const content = { scopeType: write.target.scope, scopeId: write.cell, key: storageKey };
       // Nothing stored at the version read: already deleted, nothing to publish.
-      if (current === undefined) return { version: 0 };
+      // An earlier delete can have failed before the content, so that goes now.
+      if (current === undefined) {
+        await resourceContentWriter(stores).delete(content);
+        return { version: 0 };
+      }
       const canWrite = config.canWrite;
       if (canWrite !== undefined && !(await canWrite({ key: storageKey, prev: current.state, next: undefined, ...write.caller }))) {
         throw new ResourceWriteRefusedError("write_refused", `Entry "${storageKey}" refused this delete (canWrite).`);
@@ -537,9 +543,9 @@ function createDefaultWriteFlow(options: { registry: FlowRegistry }): FlowInstan
       sideChainSignalOf(ctx)?.throwIfAborted();
       const deleted = await stores.resourceState.delete(write.target.scope, write.cell, storageKey, input.version);
       if (!deleted.ok) throw raced(storageKey, deleted.conflict.currentVersion);
-      // The entry's content goes with it, as the resource routes' and a run's deletes do,
+      // The entry's content, text or a file, goes with it, as the resource routes' and a run's deletes do,
       // so a key created again starts with none.
-      await stores.content.delete(write.target.scope, write.cell, storageKey);
+      await resourceContentWriter(stores).delete(content);
       publish(write, entryNotice(config, storageKey, write.target.scope), ctx.request.identity.id);
       return { version: deleted.version };
     }

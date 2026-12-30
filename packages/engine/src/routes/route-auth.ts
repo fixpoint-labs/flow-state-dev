@@ -216,6 +216,8 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     case "session_changes":
     case "get_resource_content":
     case "get_collection_item_content":
+    case "get_resource_file":
+    case "get_collection_item_file":
     case "create_collection_item":
     case "update_resource_content":
     case "delete_collection_item":

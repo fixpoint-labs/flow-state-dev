@@ -30,7 +30,7 @@ const named = (id: string) => id;
 const task = (id: string, over: Partial<CodingBoardTask>): CodingBoardTask => codingTask({ id, assignee: "cursor", title: `Task ${id}`, goal: "g", status: "running", ...over });
 const approval = (resolution?: string) => linesOf([approvalItem("ap", "q", "s", "Publish the draft?"), ...(resolution ? [answered("ar", "q", "s", resolution)] : [])])[0]!;
 const inputs = (over: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], tasks: [], now: NOW, ...over });
-const status = (over: Partial<StatusInputs>) => statusOf("writer", inputs(over), named, coder);
+const status = (over: Partial<StatusInputs>) => statusOf(inputs(over), named, coder);
 
 describe("the status line puts what needs you first", () => {
   it("an approval you haven't answered, even while the teammate is answering", () => {

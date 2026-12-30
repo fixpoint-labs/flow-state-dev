@@ -37,6 +37,8 @@ export type ParsedFlowRoute =
   | { kind: "list_interrupted_requests"; userId: string }
   | { kind: "get_resource_content"; sessionId: string; ref: string }
   | { kind: "get_collection_item_content"; sessionId: string; ref: string; topic: string }
+  | { kind: "get_resource_file"; sessionId: string; ref: string }
+  | { kind: "get_collection_item_file"; sessionId: string; ref: string; topic: string }
   | { kind: "create_collection_item"; sessionId: string; ref: string }
   | { kind: "update_resource_content"; sessionId: string; ref: string; topic: string }
   | { kind: "delete_collection_item"; sessionId: string; ref: string; topic: string }

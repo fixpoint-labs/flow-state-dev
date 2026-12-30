@@ -122,7 +122,7 @@ export type DebugStoredResource = {
   projected?: true;
   /** How many records are stored: 0 or 1 for a single resource. */
   recordCount: number;
-  /** Bytes the store holds for the records: their state as JSON plus their content. */
+  /** Bytes the store holds for the records: their state as JSON plus their text. A file's own bytes are not counted. */
   bytes: number;
   /** Fields the definition marks secret. No read sends their values. */
   secret: string[];
@@ -134,7 +134,7 @@ export type DebugStoredResource = {
 export type DebugStoredRecord = {
   topic: string;
   storageKey: string;
-  /** Bytes the store holds for it: its state as JSON plus its content. */
+  /** Bytes the store holds for it: its state as JSON plus its text. A file's own bytes are kept elsewhere and not counted; opening the record gives its size. */
   bytes: number;
 };
 

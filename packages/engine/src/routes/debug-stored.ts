@@ -30,6 +30,7 @@ import type {
 import type { FlowRegistry } from "../registry/flow-registry";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { ownerKeyMaySeed } from "../resources/owner-private";
+import { splitStoredContent } from "../resources/resource-content";
 import { resolveFlowCaller, type AddressCaller, type AddressScope } from "../resources/scope-address";
 import { resolveResourceIsolation, resolveResourceScopeId } from "../stores/scope-keys";
 import { storedSizes } from "../stores/stored-sizes";
@@ -39,8 +40,8 @@ import { assertDebugAllowed, type ResolvedDebugConfig } from "./debug-routes";
 import {
   clampLimit,
   collectionKeyVisible,
+  contentBody,
   decodeCursor,
-  deriveContentType,
   describeDebugRecord,
   describePermissions,
   groupResources,
@@ -114,6 +115,9 @@ function belongsTo(declared: Declaration, storageKey: string): boolean {
 /** Whether a definition covers `storageKey`, whoever asks. */
 const holdsKey = ({ config, storageKey: own }: ResourceGroup, storageKey: string): boolean =>
   isCollectionConfig(config) ? matchesPattern(config.pattern, storageKey) : own === storageKey;
+
+/** One stored content row as text or a file, so a file's stored reference is never shown as text. */
+const split = (key: string, raw: string | undefined) => splitStoredContent(raw === undefined ? {} : { [key]: raw });
 
 const topicOf = ({ config }: Declaration, storageKey: string): string =>
   isCollectionConfig(config) ? extractBareTopic(config.pattern, storageKey) : storageKey;
@@ -274,10 +278,10 @@ export async function handleDebugGetStoredRecord(
       ])
     : [];
   if (stateEntry === undefined && content === undefined) return jsonResponse(404, { error: "record_not_found", ref: route.ref });
-  return jsonResponse(200, describeDebugRecord(found.config, { topic: topicOf(found, key), storageKey: key }, stateEntry?.state, content));
+  return jsonResponse(200, describeDebugRecord(found.config, { topic: topicOf(found, key), storageKey: key }, stateEntry?.state, split(key, content)));
 }
 
-/** `GET /debug/resources/:flow/:ref/content?key=`: the text of the record stored at `key`. */
+/** `GET /debug/resources/:flow/:ref/content?key=`: the text of the record stored at `key`, or one line naming the file it holds. */
 export async function handleDebugGetStoredContent(
   request: Request,
   route: Extract<ParsedFlowRoute, { kind: "debug_get_stored_content" }>,
@@ -289,10 +293,11 @@ export async function handleDebugGetStoredContent(
   if (key === null) return jsonResponse(400, { error: "bad_request", details: "key is required" });
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
-  const body = belongsTo(found, key) ? await ctx.stores.content.get(found.scope, found.cellId, key) : undefined;
-  if (body === undefined) return jsonResponse(404, { error: "content_not_found", ref: route.ref });
-  return new Response(body, {
+  const stored = belongsTo(found, key) ? await ctx.stores.content.get(found.scope, found.cellId, key) : undefined;
+  const content = contentBody(split(key, stored), key, found.config);
+  if (!content.ok) return jsonResponse(404, { error: "content_not_found", ref: route.ref });
+  return new Response(content.body, {
     status: 200,
-    headers: { "content-type": `${deriveContentType(found.config)}; charset=utf-8` }
+    headers: { "content-type": `${content.contentType}; charset=utf-8` }
   });
 }

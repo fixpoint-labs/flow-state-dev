@@ -22,7 +22,7 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
-import { directProviders } from "./direct-providers.ts";
+import { directKeys, directProviders } from "./direct-providers.ts";
 import { keepFolderSandbox, resolveSettings, type TeammatesConfig } from "./kit.ts";
 import { helperModel } from "./work-models.ts";
 
@@ -46,6 +46,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** How long a request's heartbeat may be silent before the server takes it as interrupted. */
+  readonly staleThresholdMs?: number;
   /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
   readonly moreKits?: readonly KitInstance[];
 }
@@ -95,6 +97,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
     ...(overrides.moreHarnesses === undefined ? {} : { moreHarnesses: overrides.moreHarnesses }),
+    ...(overrides.staleThresholdMs === undefined ? {} : { staleThresholdMs: overrides.staleThresholdMs }),
     // Plugin Manager writes its drafts under this folder's data, and only once the folder is trusted.
     pluginManager: { on: settings.pluginManager, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
     store: join(opened.dataRoot, "teammates.sqlite"),
@@ -125,6 +128,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     workModels: { utility: [...new Set([helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, settings.model])], ...settings.workModels },
     ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
     providers: directProviders(process.env),
+    providerKeys: directKeys(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });

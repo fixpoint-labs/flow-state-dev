@@ -41,7 +41,7 @@ import { ANSWER, ASK, CHIEF, CHIEF_NAME } from "./ids.mts";
 
 const SCRATCH = goalTmpDir("configured-lines");
 const CONFIG = repoPath("goals", "workforce-apps", "configured-lines", "lab.config.mts");
-const TEAMMATES = repoPath("labs", "teammates");
+const TEAMMATES = repoPath("packages", "teammates");
 const USER = "you";
 const NO_MODEL = { AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "" };
 const NODE_ENV_AT_LOAD = process.env.NODE_ENV;
@@ -134,8 +134,8 @@ async function playConversation(origin: string): Promise<string> {
   };
 
   await settle(ASK.message);
-  await until(items, (l) => has("workforce:received")(l) && said("Thanks, noted.")(l), 60_000, `researcher's answer ("${ANSWER}") never landed and was answered`);
   await settle(ASK.file);
+  await until(items, (l) => has("workforce:received")(l) && said("Thanks, noted.")(l), 60_000, `researcher's news from its task ("${ANSWER}") never landed and was answered`);
   await until(items, has("workforce:result"), 120_000, "the task never ended").catch(async (error: Error) => {
     const seen = (await items()).map((i) => (i.type === "data" ? `data:${i.dataType}` : i.type === "message" ? `${i.role}:${i.content?.map((c) => c.text).join("").slice(0, 80)}` : i.type));
     throw new Error(`${error.message}; the conversation holds ${seen.join(" | ")}`);
@@ -219,10 +219,11 @@ async function startTeammatesLab(pages: string, env: Record<string, string>): Pr
 
 const count = (page: Page, selector: string) => page.locator(selector).count();
 
-/** Whether clicking the first button matching `selector` opens a dialog, which Esc then closes. */
+/** Whether clicking the button that names a `selector` line opens a dialog, which Esc then closes. */
 async function opensPopup(page: Page, selector: string): Promise<string> {
-  const line = page.locator(`button${selector}`).first();
-  if ((await line.count()) === 0) return `no ${selector} line is a button`;
+  // The line's own words, not the button beside them that folds it.
+  const line = page.locator(`${selector} button[aria-label]:not([aria-expanded])`).first();
+  if ((await line.count()) === 0) return `no ${selector} line has a button to open it`;
   await line.click();
   const dialog = page.getByRole("dialog");
   const opened = await dialog.first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
