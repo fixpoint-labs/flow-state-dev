@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { harnessReadinessViewRef, refreshPullRequests } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
-import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
+import type { HireWorkerInput, ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
 import { TaskAnchorsProvider } from "./task-anchors";
+import { SessionMenu } from "./SessionMenu";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
@@ -25,14 +26,15 @@ import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, takesTasks, teammateLists, useWorkforce } from "../lib/roster";
+import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/sessions";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
 /**
- * The screen: the teammates on the left, the chosen teammate's one
- * conversation in the center, and its panel on the right: who it is, and the
+ * The screen: the teammates on the left, one of the chosen teammate's
+ * sessions in the center, and its panel on the right: who it is, and the
  * tasks its conversation filed. Coding is a background task, not a teammate:
  * the worker coding tasks run on is off the list, and each coding task is a
  * row in the panel of the teammate that started it.
@@ -42,7 +44,14 @@ import { useLineRenderers } from "./lines";
  * click outside the sheet does. A message between workers opens in a popup
  * over the page. Both are read only and live. The app opens on the first teammate,
  * unless the page's address names what was open (`lib/address`): a reload, a
- * link and Back reopen the teammate and the task popup.
+ * link and Back reopen the teammate, its session and the task popup.
+ *
+ * Which teammate is open, and which of its sessions, is one value (`Open`): the
+ * conversation, the tabs over it, the panel, the address, follow-ups and *New
+ * routine* all take the session from it. Picking a teammate opens the session
+ * last open with it since the page loaded, else its main one. A task's teammate is
+ * the one whose session filed it. The page keeps a live feed for each main
+ * session and the open one; the rest are read from workforce's sessions and inbox views.
  *
  * The list follows the roster (workforce's `watchRoster`, over its roster
  * view): a hire, an edit or a fire,
@@ -77,7 +86,7 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
-  ["⌘K / Ctrl+K", "Switch to any teammate, or hire one"],
+  ["⌘K / Ctrl+K", "Switch to any teammate or session, or hire a teammate"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
   ["Alt+0", "The first teammate pinned to the rail"],
   ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
@@ -102,6 +111,7 @@ const refreshedAtStart = new WeakSet<object>();
 
 export function App() {
   const calls = useConversationCalls();
+  const sessionCalls = useSessionCalls();
   const { client, pollIntervalMs } = useAppClient();
   // FIX-3442: a merge or close the server missed reads open until something reads it again: once, as the page starts.
   useEffect(() => {
@@ -113,8 +123,14 @@ export function App() {
   // The registry a conversation's lines are decided with: plugins' cards under Workstation's own (`PluginCards`, around the page).
   const lineRenderers = useLineRenderers();
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
-  const [sessions, setSessions] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState<string>();
+  // Each teammate's main session, by worker id, and every session listed with it.
+  const [mains, setMains] = useState<Record<string, string>>({});
+  const [listed, setListed] = useState<Readonly<Record<string, readonly ListedWorkerSession[]>>>({});
+  const onListed = useCallback((id: string, read: readonly ListedWorkerSession[]) => setListed((had) => ({ ...had, [id]: read })), []);
+  const [open, setOpen] = useState<Open>({ beside: {} });
+  const openNow = useRef(open);
+  openNow.current = open;
+  const selected = open.worker;
   // A screen open in the conversation's place: Settings, or a plugin's page.
   const [screen, setScreen] = useState<Screen>();
   // Per teammate, the tab last open over its conversation, and what each of its tabs was opened on; without one, its first tab.
@@ -146,10 +162,21 @@ export function App() {
   const pickWhenLanded = (pick: (talking: RosterEntry[]) => boolean) => {
     waitingPick.current = pick(landedTalking.current) ? null : pick;
   };
-  const fromAddress = (named: Address) => {
-    addressed.current = taskIn(named, conversations.current);
-    return addressed.current;
-  };
+  /** Open teammate `id`: on `session`, or, with none named, on the one last open with it. */
+  const openAt = useCallback((id: string | undefined, session?: string) => {
+    setOpen((had) => {
+      if (id === undefined || session === undefined) return { ...had, worker: id };
+      const { [id]: _left, ...others } = had.beside;
+      return { worker: id, beside: session === conversations.current[id] ? others : { ...others, [id]: session } };
+    });
+  }, []);
+  const listedNow = useRef(listed);
+  listedNow.current = listed;
+  /** The teammate whose session `sessionId` is, as the page has read them. */
+  const ownerOf = useCallback((sessionId: string): string | undefined => {
+    const main = Object.entries(conversations.current).find(([, id]) => id === sessionId);
+    return (main ?? Object.entries(listedNow.current).find(([, read]) => read.some((s) => s.id === sessionId)))?.[0];
+  }, []);
 
   // The roster, followed: each roster the watch reports opens the teammates' conversations and
   // redraws the list. The first lands the page on the address's teammate and task, when they are
@@ -165,7 +192,7 @@ export function App() {
       const mine = ++latest;
       const roster = leadFirst(read);
       const talking = roster.filter(isTeammate);
-      Promise.allSettled(talking.map((w) => calls.open(w.id))).then((opened) => {
+      Promise.allSettled(talking.map((w) => calls.open(w.id))).then(async (opened) => {
         if (!current || mine !== latest) return;
         // Before the page lands, a conversation that won't open is the lab being unreachable.
         const refused = opened.find((o): o is PromiseRejectedResult => o.status === "rejected");
@@ -178,19 +205,29 @@ export function App() {
           const id = o.status === "fulfilled" ? o.value : conversations.current[w.id];
           if (id !== undefined) byWorker[w.id] = id;
         });
+        // The address can name any session: whose it is says which teammate opens. Back can move the address on meanwhile.
+        const ids = talking.map((w) => w.id);
+        let named: Address;
+        let owner: string | undefined;
+        do {
+          named = start.current!;
+          owner = landed || named.session === undefined ? undefined : (ids.find((id) => byWorker[id] === named.session) ?? (await sessionCalls.ownerOf(named.session, ids).catch(() => undefined)));
+        } while (named !== start.current);
+        if (!current || mine !== latest) return;
         conversations.current = byWorker;
         landedTalking.current = talking;
         setWorkers(roster);
-        setSessions(byWorker);
+        setMains(byWorker);
         if (waitingPick.current?.(talking)) waitingPick.current = null;
         if (landed) return;
         landed = true;
         setUnreachable(undefined);
-        const named = start.current ?? {};
-        setSelected((open) => open ?? (talking.some((w) => w.id === named.worker) ? named.worker : talking[0]?.id));
-        setPlaces((had) => placesAt(had, named));
-        setPopup((open) => open ?? fromAddress(named));
-        setScreen((open) => open ?? screenOf(named));
+        const at = placeOf(named, owner, byWorker, ids);
+        addressed.current = at.popup;
+        setOpen((had) => (had.worker === undefined ? at.open : had));
+        setPlaces((had) => placesAt(had, at.open.worker, named));
+        setPopup((had) => had ?? at.popup);
+        setScreen((had) => had ?? screenOf(named));
         setReady(true);
       }, failed);
     }, { onError: failed });
@@ -198,7 +235,7 @@ export function App() {
       current = false;
       stop();
     };
-  }, [calls, workforce, attempt]);
+  }, [calls, sessionCalls, workforce, attempt]);
 
   // The watch brings the new row and its conversation; the pick waits for them.
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
@@ -226,7 +263,7 @@ export function App() {
     await workforce.fire(worker);
     pickWhenLanded((talking) => {
       if (talking.some((w) => w.id === worker)) return false;
-      setSelected(talking[0]?.id);
+      openAt(talking[0]?.id);
       return true;
     });
   };
@@ -244,19 +281,25 @@ export function App() {
   const teammates = workers.filter(isTeammate);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
-  // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
-  const selectWorker = useCallback((id: string) => {
+  // A user's pick, of a teammate or one of its sessions: a step Back returns from, and it opens with the cursor in its composer.
+  const selectWorker = useCallback((id: string, session?: string) => {
     how.current = "push";
     setScreen(undefined);
-    setSelected(id);
-    const sessionId = conversations.current[id];
+    openAt(id, session);
+    const sessionId = session ?? openNow.current.beside[id] ?? conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
-  }, []);
+  }, [openAt]);
   /** A tab over a teammate's conversation, on `item` or on none. */
   const openTab = useCallback((id: string, tab: string, item?: string) => {
     how.current = "push";
     setPlaces((had) => ({ ...had, [id]: { tab, items: { ...had[id]?.items, [tab]: item } } }));
   }, []);
+  // One of a teammate's sessions, picked by name: its conversation, whatever tab was open over the last one.
+  const pickSession = useCallback((id: string, session: string) => {
+    selectWorker(id, session);
+    openTab(id, CONVERSATION);
+  }, [selectWorker, openTab]);
+  const startSession = useCallback(async (id: string) => pickSession(id, await sessionCalls.start(id)), [sessionCalls, pickSession]);
   const openScreen = useCallback((next: Screen) => {
     how.current = "push";
     setPopup(undefined);
@@ -289,8 +332,8 @@ export function App() {
   const [prefill, setPrefill] = useState<{ sessionId: string; text: string; n: number }>();
   // Counts every follow-up, so a composer that stayed open never mistakes a new one for the one it took.
   const followUps = useRef(0);
-  // Who filed the open task: the worker whose conversation it is, when that conversation is on the roster.
-  const filer = popup?.kind === "task" ? Object.entries(sessions).find(([, session]) => session === popup.sessionId)?.[0] : undefined;
+  // Who filed the open task: the teammate whose session it was filed in.
+  const filer = popup?.kind === "task" ? ownerOf(popup.sessionId) : undefined;
   const followUp = useMemo<FollowUp | undefined>(() => {
     if (filer === undefined || popup?.kind !== "task") return undefined;
     const session = popup.sessionId;
@@ -301,13 +344,13 @@ export function App() {
         setPopup(undefined);
         // The task may have been opened over a plugin's page: its conversation takes the page's place.
         setScreen(undefined);
-        setSelected(filer);
+        openAt(filer, session);
         openTab(filer, CONVERSATION);
         followUps.current += 1;
         setPrefill({ sessionId: session, text, n: followUps.current });
       },
     };
-  }, [filer, popup, nameOf, openTab]);
+  }, [filer, popup, nameOf, openTab, openAt]);
   // Taken once: a composer that remounts (a switch away and back) doesn't add the words again.
   const consumePrefill = useCallback(() => setPrefill(undefined), []);
   // A task the address named that its conversation doesn't hold: dropped, not a step.
@@ -325,6 +368,8 @@ export function App() {
   // The address leaves the conversation's tab out unless another would open without it.
   const namedTab = contentTab === CONVERSATION && firstTab === CONVERSATION ? undefined : contentTab;
 
+  // The open teammate's session, when it isn't its main one: the address leaves the main one out.
+  const beside = selected === undefined ? undefined : open.beside[selected];
   // Keep the address on what is open, once the roster is read.
   useEffect(() => {
     const task = popup?.kind === "task" ? popup : undefined;
@@ -333,11 +378,12 @@ export function App() {
       if (task === undefined && screen === undefined) how.current = "replace";
       return;
     }
-    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, ...(screen === "settings" ? { screen } : screen !== undefined ? { page: screen.key, item: screen.item } : { tab: namedTab, item: contentItem }) }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId ?? beside, task: task?.taskId, ...(screen === "settings" ? { screen } : screen !== undefined ? { page: screen.key, item: screen.item } : { tab: namedTab, item: contentItem }) }, how.current);
     how.current = "replace";
-  }, [ready, selected, popup, screen, namedTab, contentItem]);
+  }, [ready, selected, beside, popup, screen, namedTab, contentItem]);
   // Back and Forward: draw what the address names now.
   useEffect(() => {
+    let steps = 0;
     const onPop = () => {
       const named = readAddress();
       how.current = "replace";
@@ -347,15 +393,30 @@ export function App() {
         start.current = named;
         return;
       }
-      setSelected(named.worker !== undefined && talking.includes(named.worker) ? named.worker : talking[0]);
-      setPlaces((had) => placesAt(had, named));
-      setPopup(fromAddress(named));
-      setScreen(screenOf(named));
+      const draw = (owner: string | undefined) => {
+        const at = placeOf(named, owner, conversations.current, talking);
+        how.current = "replace";
+        openAt(at.open.worker, at.session);
+        setPlaces((had) => placesAt(had, at.open.worker, named));
+        addressed.current = at.popup;
+        setPopup(at.popup);
+        setScreen(screenOf(named));
+      };
+      const mine = ++steps;
+      const owner = named.session === undefined ? undefined : ownerOf(named.session);
+      if (named.session === undefined || owner !== undefined) return draw(owner);
+      // A session the page hasn't read yet; another step meanwhile takes over.
+      sessionCalls.ownerOf(named.session, talking).catch(() => undefined).then((found) => {
+        if (mine === steps) draw(found);
+      });
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  const sessionId = selected ? sessions[selected] : undefined;
+    return () => {
+      steps += 1;
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [openAt, ownerOf, sessionCalls]);
+  const sessionId = selected === undefined ? undefined : (beside ?? mains[selected]);
   // A teammate whose conversation didn't open with its roster opens when picked.
   const unopened = ready && worker !== undefined && sessionId === undefined ? worker.id : undefined;
   useEffect(() => {
@@ -364,7 +425,7 @@ export function App() {
     calls.open(unopened).then((id) => {
       if (!current || conversations.current[unopened] !== undefined) return;
       conversations.current = { ...conversations.current, [unopened]: id };
-      setSessions(conversations.current);
+      setMains(conversations.current);
     }, () => {});
     return () => {
       current = false;
@@ -458,6 +519,12 @@ export function App() {
     },
   });
 
+  // Every session ⌘K finds, closed ones too. A teammate's name opens it as it was left, so its main one is listed only beside others.
+  const found = teammates.flatMap((w) => {
+    const all = listed[w.id] ?? [];
+    return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed }));
+  });
+
   if (unreachable !== undefined) {
     return (
       <ConnectionScreen kind="unreachable" title="Can't reach the lab" failure={unreachable} onRetry={() => setAttempt((n) => n + 1)}>
@@ -475,18 +542,24 @@ export function App() {
           className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
           style={{ gridTemplateColumns: columns }}
         >
-          {/* One follower per conversation: every screen on it reads what it read. */}
-          {Object.values(sessions).map((id) => (
+          {/* One follower per conversation: every screen on it reads what it read. Each main session's, and the open one's. */}
+          {[...new Set([...Object.values(mains), ...(sessionId === undefined ? [] : [sessionId])])].map((id) => (
             <ConversationFollower key={id} sessionId={id} renderers={lineRenderers} />
+          ))}
+          {teammates.map((w) => (
+            <WorkerSessionsFollower key={w.id} worker={w.id} onRead={onListed} />
           ))}
           <WorkersList
             workers={teammates}
-            sessions={sessions}
+            mains={mains}
+            open={open.beside}
             selected={screen ? undefined : worker?.id}
             nameOf={nameOf}
             lookOf={lookOf}
             isCoding={isCoding}
             onSelect={selectWorker}
+            onPickSession={pickSession}
+            onStartSession={startSession}
             onHire={hire}
             hiring={hiring}
             onHiring={setHiring}
@@ -537,6 +610,18 @@ export function App() {
                 context={context}
                 harnesses={harnesses}
                 onRecheck={recheck}
+                sessionMenu={
+                  <SessionMenu
+                    worker={worker}
+                    sessionId={sessionId}
+                    onPick={(id) => selectWorker(worker.id, id)}
+                    onStart={async () => selectWorker(worker.id, await sessionCalls.start(worker.id))}
+                    // What is closed leaves the screen too: the main session takes its place.
+                    onClosed={() => selectWorker(worker.id, mains[worker.id])}
+                  />
+                }
+                // A session beside the main one is named after the first line written in it.
+                onSent={beside === undefined ? undefined : (text) => void sessionCalls.nameFrom(beside, text)}
                 // The lead is always pinned, so it has nothing to toggle.
                 pin={worker.id === LEAD_WORKER ? undefined : { pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
                 // The panel beside the conversation lists its tasks: View opens the panel (over the conversation on a narrow window) and brings that list into sight.
@@ -553,8 +638,8 @@ export function App() {
           {panelShown ? (
             <PanelPlace over={panelOver} placeRef={panelOverRef} onDismiss={dismissPanel}>
               <TeammatePanel
-                // One panel per teammate: an opened group or an edit doesn't carry over to another.
-                key={worker.id}
+                // One panel per session: an opened group or an edit doesn't carry over to another.
+                key={sessionId}
                 worker={worker}
                 sessionId={sessionId}
                 openTask={popup?.kind === "task" ? popup.taskId : undefined}
@@ -578,6 +663,13 @@ export function App() {
             open={switching}
             onOpenChange={setSwitching}
             teammates={teammates}
+            sessions={found}
+            onPickSession={(picked) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              setPopup(undefined);
+              pickSession(picked.worker.id, picked.id);
+            }}
             tabs={tabs}
             onPickTab={(tab) => {
               setSwitching(false);
@@ -687,16 +779,30 @@ interface Place {
   readonly items: Readonly<Record<string, string | undefined>>;
 }
 
-/** The places with the one an address names for its teammate; an address that names no tab opens the teammate on its first. */
-function placesAt(had: Readonly<Record<string, Place>>, named: Address): Readonly<Record<string, Place>> {
-  if (named.worker === undefined || named.page !== undefined || named.screen !== undefined) return had;
-  const { [named.worker]: _left, ...others } = had;
-  return named.tab === undefined ? others : { ...others, [named.worker]: { tab: named.tab, items: { [named.tab]: named.item } } };
+/** The places with the one an address names for its teammate `id`; an address that names no tab opens the teammate on its first. */
+function placesAt(had: Readonly<Record<string, Place>>, id: string | undefined, named: Address): Readonly<Record<string, Place>> {
+  if (id === undefined || named.worker === undefined || named.page !== undefined || named.screen !== undefined) return had;
+  const { [id]: _left, ...others } = had;
+  return named.tab === undefined ? others : { ...others, [id]: { tab: named.tab, items: { [named.tab]: named.item } } };
 }
 
-/** The task popup an address names, when the conversation it names is one of the teammates'. */
-function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {
-  if (address.session === undefined || address.task === undefined) return undefined;
-  if (!Object.values(conversations).includes(address.session)) return undefined;
-  return { kind: "task", sessionId: address.session, taskId: address.task };
+/** The teammate that is open, and the session open with each teammate since the page loaded, by worker id, where that isn't its main one. */
+interface Open {
+  readonly worker?: string;
+  readonly beside: Readonly<Record<string, string>>;
+}
+
+/**
+ * What an address opens: the session it names, with the teammate `owner` whose it is, and its task; without one,
+ * the main session of the teammate it names, else of the first of `talking`. A session nobody here has names nothing.
+ */
+function placeOf(named: Address, owner: string | undefined, mains: Readonly<Record<string, string>>, talking: readonly string[]): { open: Open; session?: string; popup?: Popup } {
+  const worker = owner ?? (named.worker !== undefined && talking.includes(named.worker) ? named.worker : talking[0]);
+  if (worker === undefined) return { open: { beside: {} } };
+  const session = owner === undefined ? mains[worker] : named.session;
+  return {
+    open: { worker, beside: session === undefined || session === mains[worker] ? {} : { [worker]: session } },
+    ...(session === undefined ? {} : { session }),
+    ...(owner === undefined || named.session === undefined || named.task === undefined ? {} : { popup: { kind: "task", sessionId: named.session, taskId: named.task } }),
+  };
 }

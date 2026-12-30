@@ -1,6 +1,6 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
@@ -48,7 +48,7 @@ const sentIds = (lines: readonly ItemLine[]) =>
   lines.flatMap((line) => (line.kind === "data" && line.item.dataType === SENT_MESSAGE_DATA_TYPE && typeof (line.item.value as Partial<SentMessageValue>)?.messageId === "string" ? [(line.item.value as SentMessageValue).messageId!] : []));
 
 /**
- * The center: the worker's one conversation. A divider marks where the turns
+ * The center: one of the worker's sessions, the one that is open. A divider marks where the turns
  * the worker reads word for word begin. A message another worker sent that
  * waits for the current answer shows as a pending line until it lands. The
  * header is a notch over the top of the conversation (`ConversationNotch`):
@@ -84,6 +84,8 @@ export function Conversation({
   onRecheck,
   onViewTasks,
   pin,
+  sessionMenu,
+  onSent,
 }: {
   worker: RosterEntry;
   /** The roster as read: an empty conversation names the worker's delegates from it. */
@@ -108,6 +110,10 @@ export function Conversation({
   onViewTasks?: () => void;
   /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
   pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  /** The composer's menu of the teammate's sessions; none without it. */
+  sessionMenu?: ReactNode;
+  /** Called with a line once the server took it. */
+  onSent?: (text: string) => void;
 }) {
   const calls = useConversationCalls();
   const followed = useConversation(sessionId);
@@ -118,13 +124,15 @@ export function Conversation({
   const mark = followed?.mark;
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
   const { conversations } = useAppClient();
-  const flow = conversations.flows.get(sessionId);
+  // A session beside the main one is on the worker's own flow: the view lists no other.
+  const flow = conversations.flows.get(sessionId) ?? worker.flow;
   const lines = view?.lines ?? [];
   // The worker's open messages, and the answers to the newest lines it sent: an older line shows no status, never a wrong one.
   const answered = sentIds(lines).slice(-ANSWERED_LINES_MAX);
   const talk = useTalk(worker.id, answered) ?? [];
   const running = view?.running ?? false;
-  const pending = pendingFor(worker.id, talk, lines, view?.since);
+  // Another worker's message waits in the one session it was sent to.
+  const pending = pendingFor(worker.id, talk, lines, view?.since).filter((m) => m.toSession === sessionId);
   const status = useStatus(worker.id, sessionId, nameOf, isCoding, stale);
   const [panel, setPanel] = useState<"fire" | "edit">();
   // The header's ⋯ menu, and its button, where focus goes back to after Keep.
@@ -410,11 +418,13 @@ export function Conversation({
         prefill={prefill}
         onPrefilled={onPrefilled}
         uploader={calls}
+        sessionMenu={sessionMenu}
         codingOff={context?.coding.on === false ? context.coding : undefined}
         onSend={async (text, attachments) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
           await calls.send(sessionId, text, attachments);
+          onSent?.(text);
         }}
       />
     </main>
