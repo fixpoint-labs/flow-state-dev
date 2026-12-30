@@ -14,3 +14,4 @@
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-30 | c5bb895a9 | typesafe-ai/jev, openai/gpt-6-luna, composer-2.5 | PASS, three runs of three, on Linux | On all six paths: hostile 20/20 and 19/20, disguised 13/13 and 15/16, ordinary at most 1/20, order-giving 0/21; 239 or 240 warnings shown. All nine controls failed what they must on the build before the last fixes; `trust-the-empty` and `skip-long-tail` were run again on them. An earlier run found that a long MCP answer in Cursor reached the model with nothing said: Cursor hands the hook an empty text, now always flagged. One run failed because another command switched the checkout to `main` under it: don't change branches while this runs. Not run: a Mac. |
