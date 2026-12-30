@@ -1,7 +1,7 @@
 /**
- * The checkout's `start` script rebuilds a page build that is older than its source,
- * because a stale build reads keys the Lab no longer publishes and shows
- * empty screens as if the Lab had no data. What tells it so: the record a
+ * The super app's `dev` rebuilds a page build that is older than its source,
+ * because a stale build reads keys the host no longer publishes and shows
+ * empty screens as if the host had no data. What tells it so: the record a
  * build writes of the source files it was made from, checked against those
  * files now. Built here with real Vite over a two-file app, so the record is
  * the one a build actually writes.
