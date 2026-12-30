@@ -85,8 +85,8 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 - **A clean result says nothing new.** It keeps the fixed line. "Checked and safe" would be a promise we can't keep.
 - **`outsiders` on a routine stays settable by a model.** Asking a worker to watch a public repository is a real use.
   A turn woken from outside changing its own routines is FIX-2686's to stop.
-- **The check is called from a block, a tool and an SDK callback.** The last has no block to run in, so it calls
-  `runEvaluation`, the plain function under the block. The model lookup and usage record have to be shared.
+- **One function over `runEvaluation` is the check:** the question, the cut-off, the three lines and the quoting. A block is
+  only a thin wrapper on it. A Claude Code callback has no block to run in, so the model lookup and usage record are shared.
 - **Not covered, and the docs say so:** descriptions of MCP tools, web search the model's provider runs, files in a
   checkout, and flagged text a worker later saves to memory or a task.
 
@@ -129,7 +129,7 @@ run · **Right approach, with changes.**
 3. **Other shapes** — a mark on every tool; loses, see *Considered and dropped*.
 4. **New factors** — 34 issues read. FIX-3453 and the Workstation rename (FIX-3450) bear on it; neither moves the direction.
 5. **Necessity** — earns its place. Leaner first slice: deliveries, `fetch` and `search`, Claude Code.
-6. **Ergonomics** — one idea in five places. *Folded: `claudeCodeHarness` takes it too, since Workstation uses that.*
+6. **Ergonomics** — one idea in several places. *Folded: `claudeCodeHarness` takes it too, since Workstation uses that.*
 7. **Concerns** — four, all *folded*: the unproven bar is now a condition on the build, failed commands, no key for the
    check, and cost and delay stated.
 
@@ -138,6 +138,15 @@ run · **Right approach, with changes.**
 - `pull-request-workstream.ts` reads the event's kind from a delivery's first line, `Outside content from … (… on `. Keep that prefix.
 - A checkout's own `.mcp.json` can load servers in Claude Code. Match every `mcp__` tool after it runs.
 - A command that saves what it fetched to a file, read later, gets past the shell check.
+
+## Notes from review
+
+- Run the check once after the screens, in routing, with the mark on the event, rather than in `deliveryText` for each
+  subscriber. Consider keeping the answer by object id and version, so many polling users don't each pay for it.
+- Put a limit on pieces and questions per call and on the wait. Search results, crawled pages and long bodies fan out.
+  The interest judge already asks many questions in one call.
+- One shared helper can attach the check to a `fetch`, `search` or `crawl` result.
+- Don't check an MCP result twice when a coding run gets it through our own relay.
 
 ## How it got here
 

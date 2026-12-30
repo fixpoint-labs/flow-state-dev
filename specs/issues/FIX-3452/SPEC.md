@@ -64,7 +64,7 @@ part this doesn't reach.
 + const github = operatorGitHub({ operator, token, reviewers, outsideText });
 
 - catalog: { search: search(), fetch: fetch() },
-+ catalog: { search: search({ outsideText }), fetch: fetch({ outsideText }) },
++ catalog: { search: search({ outsideText }), fetch: fetch({ outsideText }) },   // crawl takes it too
 
 - claudeCodeAgent({ … })
 + claudeCodeAgent({ …, outsideText })   // and claudeCodeHarness, which Workstation uses
@@ -121,12 +121,13 @@ says "this text was checked and is safe" is only more text.
 | The trusted reviewers list ([FIX-2873 D2](../FIX-2873/DECISIONS.md)) | **Leaves alone.** It says who is heard. A listed bot can still relay an attacker's text |
 | [FIX-2880](https://linear.app/fixpoint-labs/issue/FIX-2880): hold flagged reviews | **Superseded** by [D1](DECISIONS.md#d1). It closes when this spec is approved |
 | Claude Code's `PreToolUse` callbacks in our harness | **Builds on.** This adds the ones that run after a tool, whether it worked or failed |
-| Anything else that judges outside text | **None.** Searched `injection`, `untrusted`, `malicious`, `outside content` across `packages/` |
+| The trusted reviewers tool's judge, which asks if a message carries instructions copied from elsewhere, and refuses the edit if so | **Leaves alone.** Same family, another job: it guards one setting and stops the edit. Its question is a starting point for this one |
+| Anything else that judges outside text | **None.** Searched `injection`, `injected`, `untrusted`, `malicious`, `outside content` across `packages/` |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `utility.outsideTextCheck` | `utility-block`; `utility.analyzer` | A new utility under that row, composed from `evaluator`. `analyzer` writes prose; this needs a score |
-| An `outsideText` option on the GitHub provider, the web tools, `createMcpManager` and Claude Code | Naming a model on each, as `interestModel` does | One check passed around, so the question and the cut-off can't differ by tool |
+| An `outsideText` option on `operatorGitHub`, `fetch`, `search`, `crawl`, `createMcpManager`, `claudeCodeAgent` and `claudeCodeHarness` | Naming a model on each, as `interestModel` does | One check passed around, so the question and the cut-off can't differ by tool |
 | A "flagged" line in the conversation | The data line a run already writes (`claude-code-loaded`) | Composed: the same kind of line, one shape for every source. A delivery also gets a mark on its message, written by the server like its other marks |
 
 | The debt | |
@@ -135,14 +136,15 @@ says "this text was checked and is safe" is only more text.
 | **Adds** | A guess at which shell commands reach outside (`gh`, `curl`, `wget`), because Claude Code's shell is one tool. Permanent by design: a script can get past it. A standing line for Codex and Cursor, paid by FIX-3453 |
 | **Leaves** | A turn woken from outside still holds every tool (FIX-2686). The interest judge reads events before they are checked, and holds no tools |
 
-**Net: up, a little.** One new piece used in five places, against one duplicate removed.
+**Net: up, a little.** One new piece, run at three points (deliveries, tool and MCP results, Claude Code's callbacks) and
+turned on by an option in seven places, against one duplicate removed.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), short by two coding agents.** If wrong: tasks on Codex or
 Cursor meet hostile comments with no warning, and people think they are covered.
 
-**[The debt](#whats-already-here-and-the-debt), up a little:** one check used in five places. If wrong: each new
+**[The debt](#whats-already-here-and-the-debt), up a little:** one check, turned on in seven places. If wrong: each new
 way in has to remember to pass it.
 
 1. **[D1](DECISIONS.md#d1) · Flagged text is delivered with a warning, never held.** If wrong: a warned agent
