@@ -1,5 +1,5 @@
 /**
- * Loaded into the Teammates server ahead of its own code (`--import`). It
+ * Loaded into the Workstation server ahead of its own code (`--import`). It
  * changes nothing the server decides:
  *
  * - its calls to a provider go to the goal's stand-ins (`GOAL_STAND_INS`),

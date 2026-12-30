@@ -9,7 +9,7 @@
  * real install, with harness-manager's scripted harness under each harness id
  * (`GOAL_HARNESS=stub`), and no model key.
  *
- * - a: Teammates on kits. Its flows; a task filed from Lead's conversation,
+ * - a: Workstation on kits. Its flows; a task filed from Lead's conversation,
  *   whose *Code with* pick is Codex, runs on the codex entry and
  *   reaches review; the readiness view; the roster view for a user with no session.
  * - b: claude-code-style on kits starts; a planted `workforce/flows/notes.mts`
@@ -39,18 +39,18 @@ import {
   stopProcessGroup,
   type ModulePatch,
 } from "../../lib/index.mts";
-import { serveTeammatesFolder, teammatesFolder } from "../../teammates-lab/lab.mts";
+import { serveWorkstationFolder, workstationFolder } from "../../workstation-lab/lab.mts";
 
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
-const TEAMMATES = join(REPO_ROOT, "packages/teammates");
+const WORKSTATION = join(REPO_ROOT, "packages/workstation");
 const CCS = join(REPO_ROOT, "labs/claude-code-style");
 const KITS = "packages/engine/src/flowstate/kits.ts";
 const TMP = goalTmpDir("kits-workforce-and-harnesses-install-as-kits");
 const USER = "u_goal";
 /** The board's action on the conversation that files a task. */
 const CREATE_TASK = "createTask_tasks";
-/** Lead, and the coding worker whose file names Codex, in Teammates' own tree. */
+/** Lead, and the coding worker whose file names Codex, in Workstation's own tree. */
 const LEAD = "teammates.chief-of-staff";
 const CODER = "teammates.codex";
 /** The stray a person might leave in claude-code-style's workforce folder, and the folder it makes. */
@@ -155,33 +155,33 @@ await runGoal(async (failures, tell) => {
   const evidence: string[] = [];
   if (existsSync(STRAY_FOLDER)) throw new Error(`setup: ${STRAY_FOLDER} exists before the plant; claude-code-style's workforce folder holds no flows/`);
 
-  // ── a: Teammates on kits ──────────────────────────────────────────────
-  const teammatesDir = join(TMP, "teammates");
-  rmSync(teammatesDir, { recursive: true, force: true });
-  mkdirSync(teammatesDir, { recursive: true });
+  // ── a: Workstation on kits ──────────────────────────────────────────────
+  const workstationDir = join(TMP, "workstation");
+  rmSync(workstationDir, { recursive: true, force: true });
+  mkdirSync(workstationDir, { recursive: true });
   // The worker file is the source of the harness.
-  const coderFile = readFileSync(join(TEAMMATES, "workforce/teams/teammates/workers/codex/WORKER.md"), "utf8");
-  if (!/^harness: codex$/m.test(coderFile) || !/^flow: coder$/m.test(coderFile)) throw new Error("setup: Teammates' Codex worker no longer names `flow: coder` and `harness: codex`");
-  const teammatesFolderAt = workingFolder(teammatesDir);
-  // `teammates start` over its folder, as the shared Teammates lab starts it.
-  const teammates = await serveTeammatesFolder({ workdir: teammatesFolderAt, port: 47_000 + randomInt(0, 9_000), log: join(TMP, "teammates.log"), env: teammatesFolder(teammatesFolderAt, join(teammatesDir, "home"), labEnv({
-    TEAMMATES_USER: USER,
+  const coderFile = readFileSync(join(WORKSTATION, "workforce/teams/teammates/workers/codex/WORKER.md"), "utf8");
+  if (!/^harness: codex$/m.test(coderFile) || !/^flow: coder$/m.test(coderFile)) throw new Error("setup: Workstation's Codex worker no longer names `flow: coder` and `harness: codex`");
+  const workstationFolderAt = workingFolder(workstationDir);
+  // `flow-state start` over its folder, as the shared Workstation lab starts it.
+  const workstation = await serveWorkstationFolder({ workdir: workstationFolderAt, port: 47_000 + randomInt(0, 9_000), log: join(TMP, "workstation.log"), env: workstationFolder(workstationFolderAt, join(workstationDir, "home"), labEnv({
+    WORKSTATION_USER: USER,
     GOAL_HARNESS: "stub",
     GOAL_HARNESS_STEP_MS: "200",
   })) });
   try {
-    if (teammates.exited !== undefined) {
-      failures.push(`a:start: Teammates did not start (exit ${teammates.exited}): ${teammates.log().split("\n").filter((line) => /refus|can't|names no flow|problem/i.test(line)).slice(0, 4).join(" | ")}`);
+    if (workstation.exited !== undefined) {
+      failures.push(`a:start: Workstation did not start (exit ${workstation.exited}): ${workstation.log().split("\n").filter((line) => /refus|can't|names no flow|problem/i.test(line)).slice(0, 4).join(" | ")}`);
     } else {
-      const me = createClient({ userId: USER, baseUrl: teammates.origin });
+      const me = createClient({ userId: USER, baseUrl: workstation.origin });
       // a:flows: the kits' flows, and no lab-owned coding or readiness flow.
-      const flows = tell.over("a:flows", ((await (await fetch(`${teammates.origin}/api/flows`)).json()) as { flows: Array<{ id: string }> }).flows.map((flow) => flow.id));
+      const flows = tell.over("a:flows", ((await (await fetch(`${workstation.origin}/api/flows`)).json()) as { flows: Array<{ id: string }> }).flows.map((flow) => flow.id));
       for (const id of ["agent", "coder", "harnesses", "workforce-roster"]) if (!flows.includes(id)) failures.push(`a:flows: no "${id}" flow among ${JSON.stringify(flows)}`);
-      for (const id of ["teammates-coder", "harness-readiness"]) if (flows.includes(id)) failures.push(`a:flows: the lab still serves its own "${id}"`);
+      for (const id of ["workstation-coder", "harness-readiness"]) if (flows.includes(id)) failures.push(`a:flows: the lab still serves its own "${id}"`);
       evidence.push(`a:flows ${JSON.stringify(flows.sort())}`);
 
       // a:roster: Lead is listed for a user who has opened no session.
-      const fresh = createClient({ userId: "u_fresh", baseUrl: teammates.origin });
+      const fresh = createClient({ userId: "u_fresh", baseUrl: workstation.origin });
       const roster = tell.over("a:roster", (await fresh.view(rosterView, {})).value.map((entry) => entry.id));
       if (!roster.includes(LEAD)) failures.push(`a:roster: the roster view for a user with no session lists no ${LEAD}: ${JSON.stringify(roster)}`);
       const freshSessions = (await fresh.sessions.list({ userId: "u_fresh" })) as unknown[];
@@ -221,7 +221,7 @@ await runGoal(async (failures, tell) => {
       evidence.push(`a:readiness ${JSON.stringify(readiness)}`);
     }
   } finally {
-    stopProcessGroup(teammates.child);
+    stopProcessGroup(workstation.child);
   }
 
   // ── b: claude-code-style on kits, and a stray in its workforce folder ──

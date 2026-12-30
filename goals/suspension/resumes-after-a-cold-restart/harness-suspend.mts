@@ -2,17 +2,17 @@
  * Process A of the cold-restart goal check: dispatch until the gate suspends,
  * against an ON-DISK store so the suspension outlives this process.
  *
- * Copied into `apps/kitchen-sink` and run there as a real ESM file by run.mts
+ * Copied into `apps/testbed` and run there as a real ESM file by run.mts
  * (via `runHarness`) so the app's `@/*`
  * aliases and `@flow-state-dev/*` both resolve. Reports the ids the resume
  * process needs on a single `__GOAL__<json>` line.
  *
  * Persistence uses the engine's on-disk filesystem store — it provides the
  * checkpoint/suspension/lease stores and survives a process restart.
- * store-sqlite would work too but is not a kitchen-sink dependency, so it can't
+ * store-sqlite would work too but is not a testbed dependency, so it can't
  * be resolved from a file executed with that app as cwd.
  *
- * Excluded from `goals/tsconfig.json`: copied into kitchen-sink, so
+ * Excluded from `goals/tsconfig.json`: copied into testbed, so
  * `./flows/chat-agent/flow` resolves there and not in goals/.
  */
 import {

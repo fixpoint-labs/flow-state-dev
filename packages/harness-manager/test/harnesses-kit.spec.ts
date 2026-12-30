@@ -325,7 +325,7 @@ describe("the harness kit's cap on run time", () => {
 // FIX-2857.
 describe("the harness kit's branch prefix", () => {
   it("takes an app's own prefix", async () => {
-    const state = start([harnesses({ workspace, branchPrefix: "teammates/" }), workforce()], {
+    const state = start([harnesses({ workspace, branchPrefix: "workstation/" }), workforce()], {
       [harnesses.slots.harnesses]: [harness("codex", true)],
     }, tree(TEAM));
     await state.ready();
@@ -333,6 +333,6 @@ describe("the harness kit's branch prefix", () => {
   });
 
   it("refuses one that can't lead a branch, at the kit's config", () => {
-    expect(() => harnesses({ workspace, branchPrefix: "Teammates" })).toThrow(/branchPrefix/);
+    expect(() => harnesses({ workspace, branchPrefix: "Workstation" })).toThrow(/branchPrefix/);
   });
 });

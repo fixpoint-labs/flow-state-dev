@@ -2,7 +2,7 @@
 // save to the scope it is installed in, checked against its package.json → flowState.config, and read back through
 // kitSettings as the plugin reads them. Keys go through a route of their own, which never answers a
 // value and keeps none in the store. Only the folder's operator reaches any of it (FIX-3151's
-// conditions (a)-(d); the key-write limits are ported from #6321's teammates-admin tests).
+// conditions (a)-(d); the key-write limits are ported from #6321's workstation-admin tests).
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -240,8 +240,8 @@ describe("a plugin's settings, saved by the operator", () => {
 
 // FIX-3214: the list and the app's start give one answer per plugin, from the shared walk's gate.
 describe("the plugin list, through the start's gate", () => {
-  /** What the app's start walks: the sources a host builds for a trusted folder, as teammates' start does. */
-  // The start's own sources (`startSources`, what the Teammates start walks), so a change to them reaches both sides.
+  /** What the app's start walks: the sources a host builds for a trusted folder, as workstation's start does. */
+  // The start's own sources (`startSources`, what the Workstation start walks), so a change to them reaches both sides.
   async function startsRefusal(): Promise<{ notEnabled: Array<{ name: string; reason: string }>; problems: string[] }> {
     const filled = await fillSlotsFromFiles({}, startSources({ workingRoot: box.root, trust: await resolveTrust(box.root, []) }));
     return { notEnabled: [...filled.report.notEnabled], problems: [...filled.problems] };

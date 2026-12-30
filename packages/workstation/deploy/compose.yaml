@@ -1,0 +1,47 @@
+# Workstation on a server: http://<host>:8080, behind a sign-in.
+#
+#   docker compose up -d
+#   docker compose logs workstation     # the sign-in password, on the first start
+#
+# Put model keys in a .env file beside this one (or set them in the app's Settings once signed in).
+#
+# The sign-in password: the server keeps only its hash. Leave WORKSTATION_PASSWORD_HASH out and the
+# first start makes a password, prints it once to the log, and keeps its hash in the volume
+# (/data/sign-in.hash, beside the folder at /data/app). To choose your own, make its hash and
+# put it in that .env as WORKSTATION_PASSWORD_HASH (at least 10 characters):
+#   docker compose run --rm -T workstation flow-state hash-password <<< 'your password'
+# A restart signs everyone out.
+#
+# It won't start until that .env (the container's environment, not a key file in the volume, which it
+# ignores for these) says how the password reaches it, and the log says so:
+#   WORKSTATION_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
+#   WORKSTATION_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
+#
+# Moving from the older `teammates` image: put this file and the Dockerfile where the old ones were, then
+#   docker compose up -d --build --remove-orphans
+# It opens the same volume, and still reads the TEAMMATES_ names in your .env. # retired-name-refusal
+services:
+  workstation:
+    build: .
+    image: workstation:latest
+    # A crash restarts it; a folder it refuses (the layout from before .flow-state/) stops it, saying why.
+    restart: on-failure
+    ports:
+      - "8080:8080"
+    environment:
+      WORKSTATION_PASSWORD_HASH: ${WORKSTATION_PASSWORD_HASH:-${TEAMMATES_PASSWORD_HASH:-}} # retired-name-refusal
+      WORKSTATION_SECURE_COOKIE: ${WORKSTATION_SECURE_COOKIE:-${TEAMMATES_SECURE_COOKIE:-}} # retired-name-refusal
+      WORKSTATION_ALLOW_HTTP: ${WORKSTATION_ALLOW_HTTP:-${TEAMMATES_ALLOW_HTTP:-}} # retired-name-refusal
+      # With no value here, a key you do not set stays unset, so it can be added in Settings.
+      OPENAI_API_KEY:
+      ANTHROPIC_API_KEY:
+      AI_GATEWAY_API_KEY:
+      OPENROUTER_API_KEY:
+      CLAUDE_CODE_API_KEY:
+      GITHUB_TOKEN:
+    volumes:
+      - teammates-data:/data
+
+# Named before the app was called Workstation: another name would start an empty team beside the one you have.
+volumes:
+  teammates-data:

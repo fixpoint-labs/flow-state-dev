@@ -246,7 +246,7 @@ describe("in a mixed app, the listings show a worker's entries to the caller its
 });
 
 describe("with a host resolver, the listings show a worker's entries to the caller its own resolver accepts", () => {
-  /** A host that names every caller the same visitor, as the kitchen-sink app does. */
+  /** A host that names every caller the same visitor, as the testbed app does. */
   const visitorHost: ResolvePrincipalFn = () => ({ userId: VISITOR, orgId: "acme" });
 
   async function bootHosted() {
