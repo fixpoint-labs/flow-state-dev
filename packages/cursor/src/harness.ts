@@ -72,6 +72,8 @@ export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
   return {
     id: "cursor",
     label: "Cursor",
+    // Its hooks can't yet put a warning beside what it reads (FIX-3453).
+    readsUnchecked: true,
     ...(own === undefined ? {} : { access: own }),
     ...(typeof ownModel === "function" ? {} : { defaultModel: harnessModelOf(ownModel) }),
     agent: (feeds) =>
