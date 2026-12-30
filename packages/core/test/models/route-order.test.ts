@@ -249,6 +249,27 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(asked).toEqual(["openrouter", "vercel"]);
   });
 
+  // One slow check must not send every reply to another account, or to a backup model.
+  it("an evaluator that never answers leaves its account to the other models, and a spent one doesn't", async () => {
+    const { calls, options } = accounts();
+    let answer = () => new Promise<never>(() => {});
+    const openrouter = {
+      ...(options.gateways!.openrouter as object),
+      evaluationModel: (id: string) => ({ specificationVersion: "v4", provider: "openrouter", modelId: id, supportedQuestionTypes: ["boolean"], doEvaluate: () => answer() }),
+    };
+    const resolveModel = createModelResolver({ ...options, routeOrder: ["openrouter", "vercel"], gateways: { ...options.gateways, openrouter } } as CreateModelResolverOptions);
+    const check = () => runForTest(evaluator({ name: "judge", model: "typesafe-ai/jev", questions: { ok: boolean("Is it ok?") }, timeout: { stepMs: 20 } }), "state", createMockContext({ resolveModel }));
+
+    await expect(check()).rejects.toThrow("sent no answer");
+    await resolveModel(SONNET).generate({ messages });
+    expect(calls.splice(0)).toEqual(["openrouter anthropic/claude-sonnet-5.6"]);
+
+    answer = async () => { throw new APICallError({ message: "spent", url: "https://provider.example", requestBodyValues: {}, statusCode: 402 }); };
+    await expect(runForTest(evaluator({ name: "judge", model: "openai/gpt-6-luna", questions: { ok: boolean("Is it ok?") } }), "state", createMockContext({ resolveModel }))).rejects.toThrow("spent");
+    await resolveModel(SONNET).generate({ messages });
+    expect(calls).toEqual(["vercel anthropic/claude-sonnet-5.6"]);
+  });
+
   it("asks the gateway for a gateway-only evaluation model, even when the app brought its library", async () => {
     const resolveModel = createModelResolver({
       env: {},
