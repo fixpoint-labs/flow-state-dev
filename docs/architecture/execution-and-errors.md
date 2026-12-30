@@ -117,6 +117,8 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. Work a step does outside a tool does run again; `ctx.runOnce` guards it.
+
 ### Moving to the next account or model
 
 A list of models (an array, an intent, or the routes and `backupModels` of a resolver with ordered routing) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:

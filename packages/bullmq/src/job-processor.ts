@@ -5,8 +5,9 @@
  *
  * Non-retryable errors (validation, unknown flow/action, a session or request
  * another flow instance owns) are wrapped in BullMQ's UnrecoverableError so
- * they go straight to failed without retries. All other errors follow the
- * queue's retry/backoff config.
+ * they go straight to failed without retries. So is any error of a run that
+ * called a tool: a retry runs the turn from its start, and would call it
+ * again. All other errors follow the queue's retry/backoff config.
  *
  * A job that carries a place on a concurrency key (`leasePlace`) runs only in
  * that place's turn. Until then it waits by requeueing itself as a delayed
@@ -374,6 +375,9 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
     }
 
     let terminalPublished = false;
+    // Whether this attempt called a tool, read off the `tool_output` item that
+    // is emitted before the tool starts.
+    let calledTool = false;
     try {
       // Inside the `try`, like the organization check below: a turn check
       // that fails on the last attempt still settles the request and gives
@@ -423,6 +427,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
         startSequenceNumber,
         ...(hold !== undefined ? { signal: lost.signal } : {}),
         onItem: (item: OutputItem, kind: "added" | "updated" | "done") => {
+          if (item.type === "tool_output") calledTool = true;
           onItem?.(job.id ?? "unknown", item, kind);
           if (publisher) {
             publisher
@@ -444,7 +449,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
       }
 
       if (result.error) {
-        if (isNonRetryable(result.error)) {
+        if (isNonRetryable(result.error) || calledTool) {
           if (publisher) {
             await publisher.publishTerminal(result).catch(() => {});
             terminalPublished = true;
@@ -477,7 +482,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
       const terminalByName =
         (caught as Error | undefined)?.name === "FlowInstanceBindingMismatchError" ||
         (caught as Error | undefined)?.name === "OrgRequiredError";
-      const err = terminalByName
+      const err = terminalByName || calledTool
         ? new UnrecoverableError((caught as Error).message)
         : caught;
       // Publish the error terminal only when BullMQ will NOT retry this
