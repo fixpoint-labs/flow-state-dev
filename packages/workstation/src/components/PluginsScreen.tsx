@@ -18,6 +18,7 @@ import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, use
 import { errorText } from "@flow-state-dev/core/helpers";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
 import { useAppClient } from "../app";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import type { Look } from "../lib/looks";
@@ -72,6 +73,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const restart = useRestart();
   const steps = usePluginChanges(restart);
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
+  const added = useView(pluginAddsView, {}, { client, pollIntervalMs }).value;
   // Read once, purely (StrictMode runs an initializer twice); the request leaves the address after the first commit.
   const [previewWanted] = useState(() => pluginsRequest() === "preview");
   useEffect(() => {
@@ -94,7 +96,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
     for (const [worker, plugin] of Object.entries(context?.plugins ?? {})) (by[plugin] ??= []).push(worker);
     return by;
   }, [context?.plugins]);
-  const addsOf = (name: string) => context?.pluginAdds?.[name] ?? [];
+  const addsOf = (name: string) => added?.[name] ?? [];
   const waitingFor = (listed: Listed) => batch.find((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name);
 
   /** Run `work` with the screen busy, its failure shown. */
@@ -170,7 +172,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
       <div className={cn("mx-auto flex w-full flex-col gap-3 px-6", open === undefined && "max-w-4xl")}>
         {status}
         {settings.plugins !== undefined && !settings.folderTrusted ? <p role="status" className="text-sm text-text-2">This folder isn't trusted, so no plugin installs into it. Trust it with init first.</p> : null}
-        <WaitingBar batch={batch} busy={busy} onDiscard={() => setBatch([])} onReview={() => setReviewing(true)} />
+        <WaitingBar batch={batch} busy={busy} onDiscard={() => setBatch([])} onOpenReview={() => setReviewing(true)} />
         {restartNeeded && batch.length === 0 ? <p role="status" className="text-xs text-text-3">Approved. The plugins change when Workstation next restarts.</p> : null}
         {problem === undefined || reviewing || installing ? null : (
           <p role="alert" data-plugin-problem="" className="text-sm whitespace-pre-wrap text-destructive">
@@ -301,7 +303,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
 }
 
 /** The bar that gathers the changes waiting for approval. Nothing while none wait. */
-function WaitingBar({ batch, busy, onDiscard, onReview }: { batch: readonly PluginChange[]; busy: boolean; onDiscard: () => void; onReview: () => void }) {
+function WaitingBar({ batch, busy, onDiscard, onOpenReview }: { batch: readonly PluginChange[]; busy: boolean; onDiscard: () => void; onOpenReview: () => void }) {
   if (batch.length === 0) return null;
   const said = batch.map((change) => `${titleOf(change.name)} ${changeWords(change)}`).join(", ");
   return (
@@ -316,7 +318,7 @@ function WaitingBar({ batch, busy, onDiscard, onReview }: { batch: readonly Plug
       <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={onDiscard}>
         Discard
       </button>
-      <button type="button" className={cn(primary, "text-xs")} disabled={busy} onClick={onReview}>
+      <button type="button" className={cn(primary, "text-xs")} disabled={busy} onClick={onOpenReview}>
         Review and restart
       </button>
     </div>
@@ -355,7 +357,7 @@ function PluginTile({ icon, size = "md" }: { icon?: string; size?: "sm" | "md" |
   const mark = size === "lg" ? "size-6" : "size-4";
   return (
     <span aria-hidden className={cn("flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-text-2", box)}>
-      {icon === undefined ? <PuzzleIcon className={mark} /> : <img src={icon} alt="" className={cn("rounded-sm", mark)} />}
+      {icon === undefined ? <PuzzleIcon data-plugin-icon="none" className={mark} /> : <img src={icon} alt="" data-plugin-icon="own" className={cn("rounded-sm", mark)} />}
     </span>
   );
 }

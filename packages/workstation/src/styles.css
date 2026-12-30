@@ -287,8 +287,8 @@
  * `primary` in `TeammateForms.tsx`).
  */
 @layer components {
-  [data-plugin-icon] { @apply size-6 shrink-0 rounded-sm; }
-  [data-plugin-icon="none"] { @apply p-0.5 text-text-3; }
+  [data-plugin-approval] [data-plugin-icon] { @apply size-6 shrink-0 rounded-sm; }
+  [data-plugin-approval] [data-plugin-icon="none"] { @apply p-0.5 text-text-3; }
   [data-plugin-problem], [data-approval-problem] { @apply whitespace-pre-wrap text-destructive; }
   [data-plugin-approval] { @apply flex flex-wrap items-center gap-3 rounded-sm border border-border-strong p-3 text-sm; }
   [data-plugin-approval] > :not(button) { @apply basis-full; }

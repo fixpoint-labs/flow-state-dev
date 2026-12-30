@@ -26,7 +26,7 @@ import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
-import { recordingAdds, type PluginAdds } from "./plugin-adds.ts";
+import { pluginAddsFlow, recordingAdds, type PluginAdds } from "./plugin-adds.ts";
 import { FORMER, keepFolderSandbox, resolveSettings, type WorkstationConfig } from "./kit.ts";
 import { helperModel } from "./work-models.ts";
 
@@ -105,7 +105,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     folders,
     kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
     debugReads: settings.devtool && opened.local,
-    flows: [...admin.flows],
+    flows: [...admin.flows, pluginAddsFlow(pluginAdds)],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
@@ -124,7 +124,6 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
     pinned: settings.pinned,
-    pluginAdds,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),

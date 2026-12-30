@@ -56,10 +56,12 @@ const FOLDER = [
   listed("weekly-report", "refused", { version: "0.2.4", problem: "weekly-report isn't enabled." }),
   listed("models-gallery", "refused", { scope: "user", version: "0.2.2", enabled: { hash: "dddd3333" }, problem: "Its files changed since it was added, so it isn't loaded." }),
 ];
-const CONTEXT = { plugins: { "workstation.maker": "artifacts" }, pluginAdds: { artifacts: [{ kind: "sidebar", key: "artifacts", title: "Artifacts", icon: "layers" }] } };
+const CONTEXT = { plugins: { "workstation.maker": "artifacts" } };
+/** What each plugin adds to the rail, as the start recorded it. */
+const ADDS = { artifacts: [{ kind: "sidebar", key: "artifacts", title: "Artifacts", icon: "layers" }] };
 
 function server(answers: Record<string, unknown>) {
-  const all: Record<string, unknown> = { context: CONTEXT, ...answers };
+  const all: Record<string, unknown> = { context: CONTEXT, adds: ADDS, ...answers };
   return stubServer({ answer: (posted) => (typeof all[nameOf(posted)] === "function" ? (all[nameOf(posted)] as (posted: Posted) => unknown)(posted) : all[nameOf(posted)]) });
 }
 

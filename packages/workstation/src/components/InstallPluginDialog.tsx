@@ -222,10 +222,10 @@ function Preview({ install, busy, onChange }: { install: Install; busy: boolean;
     .filter((tree) => tree.run.length > 0);
   const files = allFiles ? install.files : install.files.slice(0, FILES_SHOWN);
   return (
-    <div data-plugin-preview={install.name}>
+    <div data-plugin-preview={install.name} data-change-kind="install" data-plugin={install.name}>
       <div className="flex items-start gap-3">
         <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border bg-card text-text-2">
-          {install.icon === undefined ? <PuzzleIcon className="size-6" /> : <img src={install.icon} alt="" className="size-6 rounded-sm" />}
+          {install.icon === undefined ? <PuzzleIcon data-plugin-icon="none" className="size-6" /> : <img src={install.icon} alt="" data-plugin-icon="own" className="size-6 rounded-sm" />}
         </span>
         <div className="min-w-0">
           <p className="flex items-center gap-2">
@@ -244,7 +244,11 @@ function Preview({ install, busy, onChange }: { install: Install; busy: boolean;
           <ul className="flex flex-col gap-1 text-sm text-text-2">
             {dependencies.map((dependency) => (
               <li key={dependency.name} data-dependency={dependency.name}>
-                {dependency.turnsOn ? "Turns on" : "Pulls in"} <span className="font-medium text-foreground">{titleOf(dependency.name)}</span> {dependency.version}, needed by {dependency.pulledInBy.map(titleOf).join(", ")}.
+                {dependency.turnsOn ? "Turns on" : "Pulls in"} <span className="font-medium text-foreground">{titleOf(dependency.name)}</span> {dependency.version}, needed by {dependency.pulledInBy.map(titleOf).join(", ")}.{" "}
+                {/* Each tree Apply enables is named by its hash, as the plugin's own is. */}
+                <span data-hash={dependency.hash} className="font-mono text-xs text-text-3">
+                  tree {dependency.hash.slice(0, 8)}
+                </span>
               </li>
             ))}
             {(install.waiting ?? []).map(({ name, by }) => (
@@ -292,7 +296,7 @@ function Preview({ install, busy, onChange }: { install: Install; busy: boolean;
             ))}
             {install.files.length > FILES_SHOWN ? (
               <li>
-                <button type="button" onClick={() => setAllFiles((was) => !was)} className="w-full px-3 py-1.5 text-left text-xs text-text-2 hover:bg-accent">
+                <button type="button" data-more-files="" onClick={() => setAllFiles((was) => !was)} className="w-full px-3 py-1.5 text-left text-xs text-text-2 hover:bg-accent">
                   {allFiles ? "Show fewer" : `+ ${install.files.length - FILES_SHOWN} more files`}
                 </button>
               </li>

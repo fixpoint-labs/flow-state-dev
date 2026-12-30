@@ -370,9 +370,12 @@ await goal("workstation-lab › Plugin Manager changes Workstation", { model: "t
 
     // The card's link opens the same staged draft on the Plugins screen.
     await card!.getByRole("link", { name: "Open this change on the Plugins screen" }).click();
-    const screen = page.locator(`[data-plugin-manager] ~ * [data-change-kind="install"][data-plugin="${draft}"], [data-plugin-approval] [data-change-kind="install"][data-plugin="${draft}"]`).first();
+    // There it is the install dialog's, in the same approval the card draws.
+    const screen = page.locator(`[role="dialog"] [data-plugin-approval] [data-change-kind="install"][data-plugin="${draft}"]`).first();
     const onScreen = await screen.waitFor({ timeout: 60_000 }).then(() => screen.locator("[data-hash]").getAttribute("data-hash"), () => null);
     check("built", onScreen === hash, `the card's link opened ${onScreen === null ? "no install" : `an install at ${onScreen}`} on the Plugins screen, not ${draft} at ${hash}`);
+    // Closed unapproved, so the conversation behind it can be used.
+    await page.keyboard.press("Escape");
 
     // Back in the conversation, the card stages and applies it.
     await openWorker(page, LEAD_NAME);

@@ -2,10 +2,13 @@
  * What each plugin adds to the left rail, as its kit's own `contributes` gives it at start: a
  * sidebar (`workstation.sidebars`) or a page (`workstation.pages`), each by key, title and icon. The
  * fills view lists a slot's fills without the kit that gave them, so the Plugins screen reads this
- * instead. Recorded from the call the start makes, never a second one.
+ * instead, through {@link pluginAddsFlow}'s view (`plugin-adds-ref.ts`). Recorded from the call the
+ * start makes, never a second one.
  */
-import type { KitInstance } from "@flow-state-dev/core";
+import { defineFlow, defineView, handler, type KitInstance } from "@flow-state-dev/core";
+import { z } from "zod";
 import { workstation } from "../kit.mts";
+import { PLUGIN_ADDS_FLOW } from "./plugin-adds-ref.ts";
 
 /** One thing a plugin adds to the rail. */
 export interface PluginAdd {
@@ -44,3 +47,24 @@ export function recordingAdds(kit: KitInstance, name: string, adds: PluginAdds):
     },
   };
 }
+
+const pluginAddsSchema = z.record(z.string(), z.array(z.object({ kind: z.enum(["sidebar", "page"]), key: z.string(), title: z.string(), icon: z.string().optional() })));
+
+/** The view of `adds`, as the start recorded them: the same for every caller, and read from no resource. */
+const pluginAddsViewOf = (adds: PluginAdds) =>
+  defineView({
+    scope: "user",
+    block: handler({
+      name: "plugin-adds",
+      description: "What each plugin adds to the left rail, by plugin name: its sidebars and pages, each by key, title and icon.",
+      inputSchema: z.object({}),
+      outputSchema: pluginAddsSchema,
+      execute: () => adds,
+    }),
+  });
+
+/** The view, for the page's ref (a type import: the page holds no block). */
+export type PluginAddsView = ReturnType<typeof pluginAddsViewOf>;
+
+/** The flow that serves `adds` as its `adds` view. Register what it returns. */
+export const pluginAddsFlow = (adds: PluginAdds) => defineFlow({ kind: PLUGIN_ADDS_FLOW, actions: {}, views: { adds: pluginAddsViewOf(adds) } })({ id: PLUGIN_ADDS_FLOW });

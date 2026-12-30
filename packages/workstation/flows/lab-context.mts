@@ -56,8 +56,6 @@ const appContextSchema = z.object({
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
   /** The plugin each worker came with, by worker id. A worker from anywhere else is absent. */
   plugins: z.record(z.string(), z.string()),
-  /** What each plugin adds to the left rail, by plugin name: a sidebar or a page, each by key, title and icon. A plugin that adds neither is absent. */
-  pluginAdds: z.record(z.string(), z.array(z.object({ kind: z.enum(["sidebar", "page"]), key: z.string(), title: z.string(), icon: z.string().optional() }))).optional(),
   /** The settings a `WORKSTATION_*` variable pins where Workstation was started, which the Settings screen can't change, each with the value it pins, as read. */
   pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.unknown() })).optional(),
 });
