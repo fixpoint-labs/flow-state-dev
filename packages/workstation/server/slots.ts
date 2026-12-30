@@ -4,7 +4,7 @@
  * around every one: a page's title, a section's header and fold, a sheet.
  *
  * Pages, sidebars, sections, content tabs, panel tabs and worker settings go lowest `order` first, the unordered ones last in
- * install order. The left rail's tabs, for pages and sidebars, stand in one order after the team's.
+ * install order. The left rail's tabs, for pages and sidebars, stand in one order after the built-in lists, until the user moves one.
  */
 import { slot } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
@@ -30,7 +30,7 @@ export const slots = {
   pages: slot.keyed(uiSlotValueWith({ ...tab, rail: z.boolean().optional() })),
   /** A list panel of the plugin's own; `opens` is the page picking its tab opens too, the two sharing that tab. */
   sidebars: slot.keyed(uiSlotValueWith({ ...tab, opens: z.string().min(1).optional() })),
-  /** A section of the default sidebar. */
+  /** A section of the default sidebar, *Direct Reports*. */
   sections: slot.keyed(uiSlotValueWith(placed)),
   /** An item under a section, keyed `<section>/<item>`, that may open a `page`, or a sheet (`opens`). */
   sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional(), page: z.string().min(1).optional() })),

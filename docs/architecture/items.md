@@ -53,7 +53,7 @@ Structural items ignore `itemVisibility` for visibility resolution. `itemVisibil
 
 ### External items — what the user sees
 
-**`message`** is the primary content item. Generators emit these automatically; any block can call `ctx.emit.message()`. Messages enter LLM history so future model calls know what was said. This is the item type you'll work with most. A handler-emitted message may carry `metadata` (`ctx.emit.message(text, { metadata })`): structured data for a client, opaque to the engine and never part of history. The emitting package owns its keys and exports their reader, as orchestration's `parseNotice` does for a task notice's line.
+**`message`** is the primary content item. Generators emit these automatically; any block can call `ctx.emit.message()`. Messages enter LLM history so future model calls know what was said. This is the item type you'll work with most. A handler-emitted message may carry `metadata` (`ctx.emit.message(text, { metadata })`): structured data for a client, opaque to the engine and never part of history. The emitting package owns its keys and exports their reader, as orchestration's `parseNotice` does for a task notice's line. A generator's reply that the model stopped short carries `finishReason`: `"length"` (it reached `maxTokens`) or `"content-filter"` (the provider's filter stopped it), stamped from the last step's finish on a reply with text. It is absent on a normal reply and never sent to a model. A reply the provider cut off (finish reason `interrupted`) is not a reply: the generator's model call fails or is retried.
 
 **`reasoning`** holds chain-of-thought output when a model produces thinking. Rendered as a collapsible block in the UI. Goes into LLM history.
 

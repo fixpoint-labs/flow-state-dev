@@ -2,7 +2,7 @@
 
 **Issue:** FIX-2388
 
-**Outcome:** You can tell a coding run which tracker issue it is for (`FIX-2165`). Then its branch carries the issue's id, so a tracker links the pull request, and its brief opens with the issue's spec from the repository. Without that, you paste the spec by hand and the branch is named after a task id. Both coding entries take the issue: a harness session (Testbed) and a board task (Workstation, Shift Manager, the Claude Code-style lab).
+**Outcome:** You can tell a coding run which tracker issue it is for (`FIX-2165`). Then its branch carries the issue's id, so a tracker links the pull request, and its brief opens with the issue's spec from the repository. Without that, you paste the spec by hand and the branch is named after a task id. Both coding entries take the issue: a harness session (Testbed) and a board task (Workstation, the DevTeam Lab).
 
 **Input:** A scratch git repository holding `specs/issues/FIX-9001/SPEC.md`, with a marker generated on each run. No prompt can hold the marker unless the file was read.
 

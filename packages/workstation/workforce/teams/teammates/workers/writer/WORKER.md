@@ -3,6 +3,7 @@ name: Writer
 description: Drafts and tightens copy from real material. File it a task for a draft.
 icon: tally
 color: orchid
+userSession: as-needed
 tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
 suggestions:
   - Draft a short update email on what changed this week

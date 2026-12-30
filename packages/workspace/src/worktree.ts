@@ -87,8 +87,15 @@ export interface WorktreeRequest {
   now: () => number;
   /** Called once a checkout is to be made (not on a hand-back), before anything touches `repo`. */
   prepare?: (left: () => number) => Promise<void>;
-  /** What a NEW branch is cut from. Called only when the branch does not exist yet. */
+  /** What a NEW branch is cut from. Called when the branch does not exist yet, or to name its base again (`cutUnrecorded`). */
   base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string; branch?: string }>;
+  /**
+   * The run's record holds no base, so an earlier provision cut the branch and
+   * failed before anyone wrote down where. A branch or checkout found already
+   * made then reports its base too: `base`'s ref, and the commit the branch's
+   * reflog says it was cut at. Never set for a branch the run did not cut.
+   */
+  cutUnrecorded?: boolean;
   ignored?: IgnoredDirectory;
 }
 
@@ -96,7 +103,7 @@ export interface WorktreeRequest {
 export interface Worktree {
   /** Whether this call made the tree (`git worktree add`), for a new branch or one that already existed. `false` for a hand-back. */
   created: boolean;
-  /** The ref a new branch was cut from. Only when `created`. */
+  /** The ref a new branch was cut from. Only when this call cut it, or the request said the cut is unrecorded. */
   baseRef?: string;
   /** The commit it was cut at, when the caller's `base` knew it. */
   baseCommit?: string;
@@ -239,6 +246,16 @@ export async function isAncestor(
   }
 }
 
+/** The commit the branch was created at, from its first reflog entry; `undefined` when the reflog doesn't say. */
+export async function reflogCut(git: (args: string[]) => Promise<string>, branch: string): Promise<string | undefined> {
+  const entries = (await git(["reflog", "show", "--format=%H%x09%gs", `refs/heads/${branch}`]).catch(() => "")).split("\n").filter(Boolean);
+  const first = entries.at(-1);
+  if (first === undefined) return undefined;
+  const [commit, subject = ""] = first.split("\t");
+  // An expired reflog's oldest entry is some later move, not the cut.
+  return subject.startsWith("branch: Created from") ? commit : undefined;
+}
+
 /**
  * Is every change in this tree a deletion? Porcelain status codes are two
  * columns; a tree whose every entry draws from `{" ", "D"}` has had files
@@ -352,7 +369,9 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   // other's `add` alone. The time queued counts against the deadline.
   mkdirSync(dirname(checkout), { recursive: true });
   writeFileSync(marker, "");
-  await queueBehind(adds, resolve(repo), () => git(repo, args, left()));
+  await queueBehind(adds, resolve(repo), () => git(repo, args, left())).catch((cause: unknown) => {
+    throw addFailed(cause);
+  });
   rmSync(marker, { force: true });
 
   // **A refusal here undoes what this call just made**, the one place clearing
@@ -378,7 +397,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   return base === undefined
-    ? { created: true }
+    ? { created: true, ...(await recoveredCut()) }
     : {
         created: true,
         baseRef: base.ref,
@@ -425,8 +444,25 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     // Re-checked on reuse: a run that deleted the rule leaves a checkout that
     // provisioned legally and is no longer safe to write into.
     if (request.ignored !== undefined) await assertIgnored(request.ignored, { checkoutStillAttached: true });
-    if (moved === undefined) return { created: false };
-    return "message" in moved ? { created: false, offBranch: moved } : { created: false, movedBack: moved };
+    const handed = { created: false, ...(await recoveredCut()) };
+    if (moved === undefined) return handed;
+    return "message" in moved ? { ...handed, offBranch: moved } : { ...handed, movedBack: moved };
+  }
+
+  /** Where an earlier provision cut the run's branch, when its record never got it (`cutUnrecorded`). */
+  async function recoveredCut(): Promise<Pick<Worktree, "baseRef" | "baseCommit" | "baseBranch">> {
+    if (request.cutUnrecorded !== true) return {};
+    const commit = await reflogCut((args) => git(repo, args, left()), branch);
+    if (commit === undefined) return {};
+    const { ref, branch: named } = await request.base(left);
+    return { baseRef: ref, baseCommit: commit, ...(named !== undefined ? { baseBranch: named } : {}) };
+  }
+
+  /** A failed `worktree add`: what git said, and how it ended when it said nothing. */
+  function addFailed(cause: unknown): Error {
+    const { message, stderr, code, signal } = cause as Error & { stderr?: string; code?: unknown; signal?: unknown };
+    const ended = stderr?.trim() ? "" : ` (git wrote no error; it ${signal != null ? `was stopped by ${String(signal)}` : `exited with ${String(code ?? "no code")}`})`;
+    return new Error(`could not make the checkout at ${checkout} on branch "${branch}": ${message.trim()}${ended}`, { cause });
   }
 
   /**

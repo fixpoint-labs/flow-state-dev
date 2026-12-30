@@ -26,6 +26,7 @@ export { harnessReadinessViewRef } from "./readiness-view-ref";
 export { codingBoardViewRef, recordedWorkViewRef, refreshPullRequests, runChangesViewRef } from "./coding-board-ref";
 export type { CodingBoardTask, CodingBoardView } from "./kit/coding-board";
 export type { RecordedWorkView } from "./recorded-work-view";
+export type { LandOn, WorkIn } from "./work-destination";
 export { landedOf, type LandedWork } from "./landed-work";
 export { harnessUsageViewRef, recheckHarnessUsage } from "./usage-view-ref";
 export { reviewDetail, type ReviewCheck, type ReviewCommit, type ReviewDetail, type ReviewFile, type ReviewLand, type ReviewPullRequest, type ReviewPullRequestTip, type ReviewScreenshot, type ReviewScreenshots, type ReviewWorkPullRequest } from "./review-detail";

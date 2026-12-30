@@ -26,13 +26,11 @@ import {
   type ModulePatch,
 } from "../../lib/index.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { errorReporterHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type LabErrorReporter } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { workerSessionId } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { LIST_TASKS_ACTION } from "../../../packages/shift-manager/src/lib/conversation-tasks.ts";
-import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
-import { groupedByWorker, itemAtRoute } from "../../../packages/shift-manager/src/lib/inbox-list.ts";
+import { errorReporterHarness, readyHarness } from "../../lib/devteam/harness.mts";
+import { LAB_ORG_ID, LAB_USER_ID, openLab, type Lab, type LabErrorReporter } from "../../lib/devteam/host.mts";
+import { workerSessionId } from "../../lib/devteam/ask.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
+import { connect, LIST_TASKS_ACTION } from "../../lib/lab-client.mts";
 import type { InboxSuspensionDetail as InboxAsk } from "@flow-state-dev/workforce/browser";
 import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import { createInboxClient, type InboxHold, type InboxItem } from "@flow-state-dev/orchestration/inbox";
@@ -42,7 +40,6 @@ import { createInboxClient, type InboxHold, type InboxItem } from "@flow-state-d
  * item the card's detail reads from the ask's own session (its draft).
  */
 type ReportAsk = { sessionId: string; hold: InboxHold<InboxAsk>; unanswerable: string | null; item: { data?: unknown } | undefined };
-import { parseRoute } from "../../../packages/shift-manager/src/lib/routes.ts";
 import { plantedAgentModel, plantedCoderRun, plantedCoderStatus, plantedCoordinatorModel, type KnownProject } from "./plant.mts";
 import { startRecordingTracker, type TrackerCall } from "./recording-tracker.mts";
 import { sleep } from "../../lib/time.mts";
@@ -59,7 +56,7 @@ const REPORTER_SRC = "packages/workforce/src/error-reporter/reporter.ts";
 const OWED = "packages/workforce/src/error-reporter/report-owed.ts";
 const COORDINATOR_SRC = "packages/workforce/src/coordinator/coordinator-flow.ts";
 const POST_SRC = "packages/workforce/src/coordinator/delegated-post.ts";
-const HOST = "packages/shift-manager/teams/devteam/host.mts";
+const HOST = "goals/lib/devteam/host.mts";
 
 // `fails` names the leg (the tag) a control must turn red, and the line it fails on.
 const CONTROLS: Record<string, { legs: string[]; does: string; fails: string; patches: ModulePatch[] }> = {
@@ -175,7 +172,7 @@ const REPORTER = "error-reporter";
 const FSD = { visibility: "shared" as const, id: "fsd" };
 /** The model the project coordinator runs, as its WORKER.md declares it. */
 const COORDINATOR_MODEL = /^model:\s*(\S+)\s*$/m.exec(
-  readFileSync(join(REPO_ROOT, "packages/shift-manager/teams/devteam/workforce/org/workers/project-coordinator/WORKER.md"), "utf8")
+  readFileSync(join(REPO_ROOT, "goals/lib/devteam/workforce/org/workers/project-coordinator/WORKER.md"), "utf8")
 )![1]!;
 const DRAFT_MS = 20 * 60_000;
 
@@ -275,11 +272,11 @@ interface Opened {
   close(): Promise<void>;
   /** Every report row. */
   rows(): Promise<ReportResourceState[]>;
-  /** Inbox's asks, as Shift Manager reads them, on report sessions. */
+  /** Inbox's asks, as an app reads them, on report sessions. */
   reportAsks(): Promise<ReportAsk[]>;
   /** Answer an ask the way Inbox's card does. */
   answer(ask: ReportAsk, data: Record<string, unknown>): Promise<void>;
-  /** Inbox's items, as Shift Manager reads them: workforce's inbox view. */
+  /** Inbox's items, as an app reads them: workforce's inbox view. */
   inbox(): Promise<InboxItem<InboxAsk>[]>;
   /** Send a message to the Shift Coordinator; the request id and whether it failed. */
   tellShiftCoordinator(message: string): Promise<{ requestId: string; failed: boolean; error?: string }>;
@@ -452,6 +449,20 @@ const readText = (text: string) => text.replace(/\]\([^)\s]*\)/g, "]").replace(/
 const inboxLinks = (text: string) =>
   [...text.matchAll(/\]\(((?:\.\/|\/)inbox\/[^)\s]+)\)/g)].map((m) => new URL(m[1]!, "http://lab.example/").pathname);
 
+/** The task a Lab link names (`/tasks/<board>/<task>`, with or without a tab after it). */
+const taskOfLink = (link: string) => {
+  const [head, board, task] = link.split(/[?#]/)[0]!.split("/").filter(Boolean).map(decodeURIComponent);
+  return head === "tasks" && board !== undefined ? task : undefined;
+};
+/** The ask an Inbox link names (`/inbox/<id>`): by the item's id, one of its holds' ids, or the session a lone ask waits in. */
+const itemOfLink = (inbox: readonly InboxItem<InboxAsk>[], link: string) => {
+  const id = decodeURIComponent(link.slice("/inbox/".length));
+  const waitsIn = (hold: InboxHold<InboxAsk>) => (hold.source.kind === "suspension" ? hold.source.sessionId : null);
+  return inbox.find((item) => item.id === id || item.holds.some((hold) => hold.id === id)) ?? inbox.find((item) => item.task === null && item.holds.some((hold) => waitsIn(hold) === id));
+};
+/** The worker that raised an ask no task holds. */
+const workerOfAsk = (hold: InboxHold<InboxAsk>) => hold.detail?.workerId;
+
 /** Any of `secrets` in `value`, by name. */
 function secretsIn(value: unknown, secrets: Record<string, string>): string[] {
   const text = JSON.stringify(value ?? null);
@@ -463,7 +474,7 @@ async function replayOf(issue: { title: string; description: string }): Promise<
   const cwd = join(SCRATCH, "replay");
   mkdirSync(cwd, { recursive: true });
   const prompt = [
-    "Below is a bug report filed against a Shift Manager Lab, a team of AI workers people chat with.",
+    "Below is a bug report filed against a Workforce Lab, a team of AI workers people chat with.",
     "You will reproduce it in a fresh Lab running the same code, by sending ONE chat message to ONE worker.",
     "A worker that runs one session per project (a project coordinator) also needs the project's id.",
     "Use only what the report says. Reply with only a JSON object, no fence: {\"worker\": \"<the worker's id>\", \"project\": \"<the project's id, or omit>\", \"message\": \"<the exact message to send>\"}",
@@ -668,13 +679,10 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
           const body = String((ask?.item as { data?: { body?: unknown } } | undefined)?.data?.body ?? "");
           // The task's link among whatever else the draft quotes (a source path, a route template).
           const links = [...body.matchAll(/(?<![\w.-])(\/tasks\/[^)\s`]+)/g)].map((m) => m[1]!);
-          const routes = links.map((l) => ({ l, route: parseRoute(l) }));
-          const hit = routes.find((r) => r.route?.level === "task" && r.route.taskId === harnessTask?.id);
-          const link = hit === undefined ? (links.length === 0 ? null : [links.join(" ")]) : [hit.l];
-          const route = hit?.route;
+          const opened = links.map(taskOfLink).find((id) => id !== undefined && id === harnessTask?.id);
           if (ask === undefined) fail("H", "its report is not in Inbox");
-          if (route?.level !== "task" || route.taskId !== harnessTask?.id) fail("H", `its link doesn't open the task: ${link?.[0] ?? "no link"}`);
-          else evidence.push(`leg H: one report in Inbox, its link opens task ${route.taskId}`);
+          if (opened === undefined) fail("H", `its link doesn't name the task: ${links.join(" ") || "no link"}`);
+          else evidence.push(`leg H: one report in Inbox, its link names task ${opened}`);
         }
 
         // ---- leg 7: errored with no thrown failure ------------------------------
@@ -908,7 +916,7 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
       if (leaked.length > 0) fail("Q", `a: no fingerprint in the reporter's conversation: ${leaked.length} item(s) hold one`);
       else if (items.length > 0) evidence.push(`leg Q a: no fingerprint in ${items.length} item(s) of the reporter's conversation`);
 
-      // b. A line says the report waits in Inbox and links to it; opened as Shift Manager opens it, the link shows that report's ask.
+      // b. A line says the report waits in Inbox and links to it; the link names that report's ask.
       const inbox = await lab.inbox();
       const askOf = (report: ReportResourceState | undefined) =>
         inbox.find((item) => item.task === null && item.holds.some((h) => h.source.kind === "suspension" && h.source.sessionId === report?.sessionId));
@@ -917,9 +925,8 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
       const opened = lines
         .filter((line) => /waiting in your inbox/i.test(line))
         .flatMap(inboxLinks)
-        .map((link) => ({ link, route: parseRoute(link) }))
-        .map(({ link, route }) => ({ link, item: route?.level === "inbox" ? itemAtRoute(inbox, route.item) : null }));
-      const opensIt = opened.find((o) => o.item !== null && o.item === manualItem);
+        .map((link) => ({ link, item: itemOfLink(inbox, link) }));
+      const opensIt = opened.find((o) => o.item !== undefined && o.item === manualItem);
       say(`leg Q b: ${opened.length} Inbox link(s) in a waiting line: ${opened.map((o) => `${o.link} → ${o.item?.id ?? "nothing"}`).join(", ") || "none"}`);
       if (manualItem === undefined) fail("Q", "b: the manual report's ask is in Inbox: it is not");
       if (opensIt === undefined) fail("Q", "b: a waiting line links to the report's Inbox item: none opens it");
@@ -943,19 +950,18 @@ await declared.it("an occurrence becomes one previewed report, filed as a reprod
         evidence.push("leg Q d: the Shift Coordinator named the waiting report by title, with its Inbox link");
       }
 
-      // e. Inbox, as Shift Manager draws it, shows the waiting reports together, each with its title, source and count.
-      const groups = groupedByWorker(inbox).filter((entry) => entry.kind === "group" && entry.worker === REPORTER);
+      // e. Each waiting report is one item of Inbox raised by the reporter, so an inbox can group them, with its title, source and count.
+      const raised = inbox.filter((item) => item.task === null && workerOfAsk(item.holds[0]!) === REPORTER);
       const reports = waiting?.map(askOf) ?? [];
-      const group = groups[0]?.kind === "group" ? groups[0] : undefined;
-      const together = group !== undefined && groups.length === 1 && reports.every((item) => item !== undefined && group.items.includes(item));
-      const described = group?.items.every((item) => {
+      const together = reports.length > 0 && reports.every((item) => item !== undefined && raised.includes(item));
+      const described = raised.every((item) => {
         const { ask } = item.holds[0]!;
         return (ask.title ?? "").startsWith("Error report: ") && /^From .+ · seen \d+ times?\./.test(ask.prompt.split("\n")[0] ?? "");
       });
-      say(`leg Q e: ${groups.length} ${REPORTER} group(s) in Inbox, ${group?.items.length ?? 0} item(s): ${group?.items.map((i) => `${i.holds[0]!.ask.title} / ${i.holds[0]!.ask.prompt.split("\n")[0]}`).join(" | ") ?? "none"}`);
-      if (!together) fail("Q", "e: Inbox shows the waiting reports together: it does not");
-      if (described !== true) fail("Q", "e: each waiting report shows its title, source and count: one does not");
-      if (together && described === true) evidence.push(`leg Q e: Inbox shows ${group!.items.length} waiting reports in one ${REPORTER} group, each with title, source and count`);
+      say(`leg Q e: ${raised.length} item(s) in Inbox raised by ${REPORTER}: ${raised.map((i) => `${i.holds[0]!.ask.title} / ${i.holds[0]!.ask.prompt.split("\n")[0]}`).join(" | ") || "none"}`);
+      if (!together) fail("Q", "e: Inbox holds every waiting report as the reporter's: it does not");
+      if (!described) fail("Q", "e: each waiting report shows its title, source and count: one does not");
+      if (together && described) evidence.push(`leg Q e: Inbox holds ${raised.length} waiting reports raised by ${REPORTER}, each with title, source and count`);
       await lab.close();
       lab = undefined;
     }

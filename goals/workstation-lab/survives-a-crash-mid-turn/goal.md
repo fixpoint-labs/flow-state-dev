@@ -12,7 +12,7 @@
 - `cut-turn`: within 150 s, `requests.interrupted()` lists the coding run's request, and its status does not read as running.
 - `task`: within 240 s (the board's two-minute lease, plus a sweep), the task's row reads a later attempt than before the kill, or an ending with a reason. The row is read with the board's `listTasks_tasks` read, which stores nothing and touches no board.
 
-**Anti-game:** every read goes through `@flow-state-dev/client`. A fresh store fails `conversation`. A group member left alive fails the crash itself (`crashAndRestart` throws; proven once in Shift Manager's `every-stop-is-one-inbox-item`, `wrapper-kill`). A row still on its first attempt, or ended with no reason, fails `task`. The lease and the sweep are the board's and the engine's own.
+**Anti-game:** every read goes through `@flow-state-dev/client`. A fresh store fails `conversation`. A group member left alive fails the crash itself (`crashAndRestart` throws). A row still on its first attempt, or ended with no reason, fails `task`. The lease and the sweep are the board's and the engine's own.
 
 **Model:** real, for the person's turn: the lab's default, `openai/gpt-6-luna`. The coding run is scripted.
 

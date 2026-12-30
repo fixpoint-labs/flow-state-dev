@@ -200,7 +200,6 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `claude-code` | `@flow-state-dev/claude-code` | |
 | `codex` | `@flow-state-dev/codex` | |
 | `cursor` | `@flow-state-dev/cursor` | |
-| `shift-manager` | `@flow-state-dev/shift-manager` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 | `app` | `@flow-state-dev/app` (subpaths only: `./host`, `./kit`) | |
 
