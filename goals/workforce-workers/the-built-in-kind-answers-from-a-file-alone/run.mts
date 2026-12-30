@@ -27,7 +27,7 @@
 import { readFileSync } from "node:fs";
 import { ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import {
-  KITCHEN_SINK,
+  TESTBED,
   fixturePath,
   gatewayModel,
   goalAttempts,
@@ -292,7 +292,7 @@ await goal("workforce-workers › it answers from a worker file alone", { model:
     evidence("both fixture trees match input.json, and the installation names no worker flow");
 
     const o = runHarness<Observation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
         FSD_ENV: "dev",

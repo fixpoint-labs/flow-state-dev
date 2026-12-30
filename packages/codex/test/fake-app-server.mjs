@@ -11,7 +11,8 @@
  * api-key · bedrock · refuse-limits · hang · exit. `FAKE_RATE_LIMITS` is the
  * JSON `account/rateLimits/read` answers with when signed in. `FAKE_MODEL_PAGES`
  * is a JSON array of `model/list` answers, one per page, the cursor the index.
- * `FAKE_APP_SERVER_LOG` gets one line per start and per request.
+ * `FAKE_APP_SERVER_LOG` gets one line per start and per request, and
+ * `DIRECT KEY` when it was started with an `OPENAI_API_KEY`.
  */
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -22,6 +23,7 @@ const note = (line) => {
   if (log) appendFileSync(log, `${line}\n`);
 };
 note(`START ${process.argv.slice(2).join(" ")}`);
+if (process.env.OPENAI_API_KEY !== undefined) note("DIRECT KEY");
 if (mode === "exit") process.exit(3);
 
 const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);

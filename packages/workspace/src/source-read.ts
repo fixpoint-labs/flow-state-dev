@@ -18,6 +18,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Script, createContext } from "node:vm";
 import picomatch from "picomatch";
+import { resourceFileInfo } from "@flow-state-dev/core/internal";
 import { getPatternPrefix } from "@flow-state-dev/core/types";
 import { WorkspaceRefusedError } from "./refused";
 import type { RunFiles } from "./run-source";
@@ -297,7 +298,8 @@ export async function readKeptFiles(projectId: string, files: RunFiles, request:
     const out: ReadableFile[] = [];
     for (const entry of await files.collection.list(within)) {
       const key = strip(entry.path);
-      if (!key.startsWith(within)) continue;
+      // The read view is text, so an entry whose content is a file is not in it.
+      if (!key.startsWith(within) || resourceFileInfo(entry) !== undefined) continue;
       out.push({ path: key.slice(within.length), read: () => entry.readContent() });
     }
     return out;

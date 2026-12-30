@@ -1,5 +1,5 @@
 /**
- * Which gateway routed an evaluation model, carried from the model resolver
+ * Which gateway and account serve an evaluation model, carried from the model resolver
  * to the evaluation seam.
  *
  * A generator's model is wrapped by the resolver, so the wrapper carries the
@@ -11,6 +11,8 @@
  * custom resolver returns, has no entry and reports no gateway.
  */
 
+import type { ModelAccount } from "../types/model";
+
 const gatewayByModel = new WeakMap<object, string>();
 
 /**
@@ -20,6 +22,19 @@ const gatewayByModel = new WeakMap<object, string>();
 export function markEvaluationModelGateway<TModel extends object>(model: TModel, gateway: string): TModel {
   gatewayByModel.set(model, gateway);
   return model;
+}
+
+const accountByModel = new WeakMap<object, ModelAccount>();
+
+/** Record the account calls of `model` are paid from. Returns the model unchanged. */
+export function markEvaluationModelAccount<TModel extends object>(model: TModel, account: ModelAccount): TModel {
+  accountByModel.set(model, account);
+  return model;
+}
+
+/** The account calls of `model` are paid from, when the model resolver recorded one. */
+export function evaluationModelAccount(model: object): ModelAccount | undefined {
+  return accountByModel.get(model);
 }
 
 const failureByModel = new WeakMap<object, (error: unknown) => void>();

@@ -4,7 +4,7 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { Catalog } from "../ui/fit";
-import { cutOff, type DayUsage, dayOf, EMPTY, type Kept, type PriceList, Refused, type Shown, shown } from "../ui/rules";
+import { cutOff, type DayUsage, dayOf, EMPTY, type Kept, type PriceList, Refused, type Shown, shown, type Source, withTries } from "../ui/rules";
 
 const id = z.string().min(1).max(200);
 const price = z.tuple([z.number(), z.number()]);
@@ -72,7 +72,7 @@ export const catalogResources = {
 
 const usageRecord = z.object({ worker: z.string().default(""), day: z.string().default(""), sources: z.array(z.unknown()).default([]) });
 /**
- * Workforce's own usage records, one for each teammate and UTC day, only ever read here. Its `workerUsage`
+ * Workforce's own usage records, one for each teammate and UTC day and one a day for what none of them did, only ever read here. Its `workerUsage`
  * view answers one sum for a period and a view can't read another view, while a task's cost needs the days
  * apart and the count on the tab needs the month's total. This is `workerUsageCollection` of
  * `@flow-state-dev/workforce`, spelled out because a plugin's server code can't import that package.
@@ -81,14 +81,18 @@ export const usageResources = {
   "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false }),
 } as const;
 const DAY = 86_400_000;
-/** What each teammate used on each of the last `days` UTC days, today included. */
-export async function readDays(ctx: BlockContext, days: number, at: number): Promise<DayUsage[]> {
+/** What each teammate used on each of the last `days` UTC days, today included, and what the tries and everything else did. */
+export async function readDays(ctx: BlockContext, days: number, at: number): Promise<readonly DayUsage[]> {
   const records = (ctx.resources as unknown as Record<string, { list(prefix: string): Promise<{ readonly state: unknown }[]> }>)["worker-usage"]!;
   const found = await Promise.all(Array.from({ length: days }, (_, back) => records.list(`${dayOf(at - back * DAY)}/`)));
-  return found.flat().flatMap(({ state }) => {
+  const all = found.flat().map(({ state }): DayUsage => {
     const { worker, day, sources } = usageRecord.parse(state ?? {});
-    return worker === "" ? [] : [{ worker, day, bySource: sources as DayUsage["bySource"] }];
+    // The records also hold the end of the key that was used, which no screen here needs.
+    return { worker, day, bySource: (sources as (Source & { key?: unknown })[]).map(({ key: _key, ...source }) => source) };
   });
+  const first = dayOf(at - (days - 1) * DAY);
+  const lately = (spent: Kept["spent"]) => spent.filter((one) => one.day >= first);
+  return withTries(all, lately(recordOf(ctx).state.spent), lately(readShown(ctx).spent));
 }
 
 /** This run of the server. A comparison doesn't outlive the run that asked the models. */

@@ -456,6 +456,14 @@ describe("a project with no repository reads its kept files", () => {
     expect(spawned).not.toHaveBeenCalled();
     expect(placesUnder()).toEqual([]);
   });
+  it("leaves out an entry whose content is a file, which it can't show as text", async () => {
+    const collection = createFakeCollection("project-files/**", { "p1/a.txt": "one\n" });
+    collection.setFile("p1/shot.png", "image/png");
+    const answer: RunSourceAnswer = { kind: "files", projectId: "p1", files: { collection, collectionId: "project-files" } };
+
+    expect(await host().readSource!(answer, { kind: "glob" })).toMatchObject({ paths: ["a.txt"] });
+    expect(await host().readSource!(answer, { kind: "read", path: "shot.png" })).toMatchObject({ status: "missing" });
+  });
   it("keeps only the matches it returns across files, and counts the rest exactly", async () => {
     const collection = createFakeCollection("project-files/**", {
       "p1/a.txt": "hit\n".repeat(250),

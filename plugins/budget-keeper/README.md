@@ -8,31 +8,32 @@ Use it once a week or before a bill arrives: read the total and where the month 
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.3.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/budget-keeper --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.4.0.fsd-plugin`, approve it and restart.
 3. Open **Budget Keeper** from the left rail. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 
-To compare cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
+To compare cheaper models with your own team, list them in **Settings**, under **Enabled models**. With one model there is nothing to compare, and **See a sample** shows how it works.
 
 Every comparison you judged stays under **Your comparisons**, up to the last 20. An open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick, and a budget you passed until you have seen it. **Stop** ends one that is running, and **Delete comparison** takes one away with its verdict.
 
 ## Pick a model for the work
 
-**Models** lists every model Teammates is set up with, and what uses each: the team, a teammate, a type of work in Settings, or a backup. Choose a kind of work, such as coding, legal or websites, and the list sorts by how well each model scores at it, next to its price and what your whole month would have cost on it. Open a model for its other scores, what it can read and how much it takes at once, and to compare it or give it to a teammate.
+**Models** lists every model Workstation is set up with, and what uses each: the team, a teammate, a type of work in Settings, or a backup. Choose a kind of work, such as coding, legal or websites, and the list sorts by how well each model scores at it, next to its price and what your whole month would have cost on it. Open a model for its other scores, what it can read and how much it takes at once, and to compare it or give it to a teammate.
 
 - **Better fits on your team** are models you have that score higher for no more money, or about the same for at least 30% less. One that is stronger but dearer, or cheaper but weaker, isn't called a better fit: the table shows the trade.
-- **Worth adding** does the same with up to three models you don't have. Whether your keys reach one shows in Teammates once you add it.
+- **Worth adding** does the same with up to three models you don't have. Whether your keys reach one shows in Workstation once you add it.
 
 The scores are others' tests, not Budget Keeper's. They come through [OpenRouter's public model list](https://openrouter.ai/models): indexes by [Artificial Analysis](https://artificialanalysis.ai/methodology/capability-indices), out of 100, and ratings by [Design Arena](https://designarena.org), where people pick the better of two results. An index is a model's best result at any reasoning level, so yours may do less at a lower one. Up to 3 points on an index, or 30 on a rating, count as level. A model without a score says so. No test there covers everyday writing or your own work, which is what **Compare** is for.
 
-Teammates' server reads the list when you open **Models** and the last read is over a day old. The request carries nothing about you, your team or its work, and the screen shows the day it was read.
+Workstation's server reads the list when you open **Models** and the last read is over a day old. The request carries nothing about you, your team or its work, and the screen shows the day it was read.
 
 ## Where the numbers come from
 
-- **Today** and **Yesterday** are UTC days, since that is how Teammates records usage. In California a day here begins at 4:00 PM, or 5:00 PM in summer. The screen says which hours of your own time each one covers.
-- **By provider** adds up the same costs by the company that makes each model. This month, with a budget set, it also says how much of the budget each took. Claude Code counts under Anthropic and Codex under OpenAI. Teammates doesn't record whether a call went straight to the maker or through a gateway such as OpenRouter, so a gateway's bill covers several of these.
-- **Tokens** are what Teammates recorded for each teammate, model and day, from before you added this too.
+- **Today** and **Yesterday** are UTC days, since that is how Workstation records usage. In California a day here begins at 4:00 PM, or 5:00 PM in summer. The screen says which hours of your own time each one covers.
+- **By provider** adds up the same costs by whose bill they are on: the company that makes the model, when the call used your own key with it, or a gateway such as OpenRouter or the Vercel AI Gateway. This month, with a budget set, it also says how much of the budget each took. Claude Code counts under Anthropic and Codex under OpenAI. Usage from before Workstation kept the provider shows as **Not recorded**.
+- **Everything else** is what no teammate used: other plugins, and small jobs of the app's own. It counts from when Workstation began to record it.
+- **Tokens** are what Workstation recorded for each teammate, model and day, from before you added this too.
 - **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read, and some models cost more for very long prompts. The screen says so where it suggests one of those.
 - **What has no price** is shown in tokens and left out of the total, and the screen says so. A teammate that is only partly priced reads "or more". A coding tool's cost counts only when the tool reported one, and work on your subscription isn't counted.
 - **Where the month is heading** is the total so far carried on at the same pace. It appears from the fourth day.

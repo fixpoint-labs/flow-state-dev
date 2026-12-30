@@ -312,11 +312,18 @@ var Refused = class extends Error {
 };
 var dayOf = (at) => new Date(at).toISOString().slice(0, 10);
 var monthOf = (at) => dayOf(at).slice(0, 7);
+var DAY = 864e5;
+function spanOf(period, at) {
+  const today = Math.floor(at / DAY) * DAY;
+  if (period === "yesterday") return { from: today - DAY, to: today };
+  const back = { today: 0, week: 6, month: daysThisMonth(at) - 1 }[period];
+  return { from: today - back * DAY, to: today + DAY };
+}
 var daysThisMonth = (at) => new Date(at).getUTCDate();
 var plainId = (model3) => model3.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{6}$/, "");
 var sameModel = (a, b) => plainId(a) === plainId(b);
 function modelName(model3) {
-  if (model3.startsWith("intent/")) return `Teammates' ${model3.slice(7)} model`;
+  if (model3.startsWith("intent/")) return `Workstation's ${model3.slice(7)} model`;
   const words = model3.slice(model3.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named.map((word) => /^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ").replace(/(\d) (\d)/g, "$1.$2");
@@ -359,6 +366,7 @@ function spendOf(usage, prices2) {
         id: source.source,
         kind: source.kind,
         billing: source.billing,
+        provider: source.provider ?? null,
         usd: source.costUsd ?? (priced === null ? null : costAt(priced.price, tokens3)),
         runs: source.runs,
         unreported: source.unreported,
@@ -399,26 +407,54 @@ function wholes(shares) {
   const up = new Set(shares.map((share, at) => ({ at, rest: share * 100 - down[at] })).sort((a, b) => b.rest - a.rest).slice(0, left).map((one) => one.at));
   return down.map((one, at) => one + (up.has(at) ? 1 : 0));
 }
-function triesUsage(spent, days2, at) {
-  const first = dayOf(at - (days2 - 1) * 864e5);
-  const bySource = /* @__PURE__ */ new Map();
-  for (const one of spent) {
-    if (one.day < first) continue;
-    const was = bySource.get(one.model);
-    bySource.set(one.model, {
-      source: one.model,
-      kind: "model",
-      billing: null,
-      costUsd: null,
-      runs: 0,
-      unreported: 0,
-      inputTokens: (was?.inputTokens ?? 0) + one.input,
-      outputTokens: (was?.outputTokens ?? 0) + one.output
-    });
-  }
-  return bySource.size === 0 ? null : { worker: TRIES, gone: false, bySource: [...bySource.values()] };
-}
 var TRIES = "budget-keeper/tries";
+var ELSEWHERE = "budget-keeper/elsewhere";
+var isUsed = (one) => one.inputTokens + one.outputTokens > 0 || one.runs > 0;
+function withTries(records, spent, known) {
+  const out = records.filter((one) => one.worker !== "");
+  for (const day of /* @__PURE__ */ new Set([...records.filter((one) => one.worker === "").map((one) => one.day), ...known.map((one) => one.day)])) {
+    let left = records.filter((one) => one.worker === "" && one.day === day).flatMap((one) => one.bySource);
+    const by = (model3) => (one) => one.kind === "model" && sameModel(one.source, model3);
+    const tries = known.filter((one) => one.day === day).map((one) => ({ source: one.model, kind: "model", billing: null, costUsd: null, runs: 0, unreported: 0, inputTokens: one.input, outputTokens: one.output, provider: left.find(by(one.model))?.provider ?? null }));
+    for (const { model: model3, input, output } of spent.filter((one) => one.day === day)) {
+      let [read, written] = [input, output];
+      left = left.map((one) => {
+        if (!by(model3)(one)) return one;
+        const next = { ...one, inputTokens: Math.max(0, one.inputTokens - read), outputTokens: Math.max(0, one.outputTokens - written) };
+        read -= one.inputTokens - next.inputTokens;
+        written -= one.outputTokens - next.outputTokens;
+        return next.inputTokens + next.outputTokens === 0 ? { ...next, runs: 0 } : next;
+      });
+    }
+    left = left.filter(isUsed);
+    if (left.length > 0) out.push({ day, worker: ELSEWHERE, bySource: left });
+    if (tries.length > 0) out.push({ day, worker: TRIES, bySource: tries });
+  }
+  return out;
+}
+function usageOver(days2, period, at, here, served = false) {
+  const { from, to } = spanOf(period, at);
+  const all = /* @__PURE__ */ new Map();
+  for (const { day, worker, bySource } of days2) {
+    if (Date.parse(day) < from || Date.parse(day) >= to) continue;
+    const mine = all.get(worker) ?? /* @__PURE__ */ new Map();
+    all.set(worker, mine);
+    for (const { provider, ...one } of bySource) {
+      const id2 = JSON.stringify([one.source, one.kind, one.billing, served ? provider : null]);
+      const was = mine.get(id2);
+      mine.set(id2, {
+        ...one,
+        ...served ? { provider } : {},
+        costUsd: sumOf([was?.costUsd ?? null, one.costUsd]),
+        runs: (was?.runs ?? 0) + one.runs,
+        unreported: (was?.unreported ?? 0) + one.unreported,
+        inputTokens: (was?.inputTokens ?? 0) + one.inputTokens,
+        outputTokens: (was?.outputTokens ?? 0) + one.outputTokens
+      });
+    }
+  }
+  return [...all].map(([worker, sources]) => ({ worker, gone: worker !== TRIES && worker !== ELSEWHERE && !here(worker), bySource: [...sources.values()] }));
+}
 function said(whole, share) {
   if (whole === 0 && share > 0) return "under 1%";
   if (whole === 100 && share < 1) return "over 99%";
@@ -484,7 +520,7 @@ function begin(now, asked) {
 }
 function cutOff(now, run) {
   const lost = (one) => one.run !== run && one.answers === null && one.failed === null;
-  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => lost(one) ? { ...one, failed: "Teammates stopped before both models had answered. Anything they cost until then isn't in your total." } : one) } : now;
+  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => lost(one) ? { ...one, failed: "Workstation stopped before both models had answered. Anything they cost until then isn't in your total." } : one) } : now;
 }
 function finish(now, asked, came, at) {
   const found = now.tries.find((one) => one.id === asked.id);
@@ -690,14 +726,17 @@ var usageRecord = z3.object({ worker: z3.string().default(""), day: z3.string().
 var usageResources = {
   "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false })
 };
-var DAY = 864e5;
+var DAY2 = 864e5;
 async function readDays(ctx, days2, at) {
   const records = ctx.resources["worker-usage"];
-  const found = await Promise.all(Array.from({ length: days2 }, (_, back) => records.list(`${dayOf(at - back * DAY)}/`)));
-  return found.flat().flatMap(({ state }) => {
+  const found = await Promise.all(Array.from({ length: days2 }, (_, back) => records.list(`${dayOf(at - back * DAY2)}/`)));
+  const all = found.flat().map(({ state }) => {
     const { worker, day, sources } = usageRecord.parse(state ?? {});
-    return worker === "" ? [] : [{ worker, day, bySource: sources }];
+    return { worker, day, bySource: sources.map(({ key: _key, ...source }) => source) };
   });
+  const first = dayOf(at - (days2 - 1) * DAY2);
+  const lately = (spent) => spent.filter((one) => one.day >= first);
+  return withTries(all, lately(recordOf(ctx).state.spent), lately(readShown(ctx).spent));
 }
 var RUN = crypto.randomUUID();
 var recordOf = (ctx) => ctx.resources.budgetKeeper;
@@ -838,12 +877,12 @@ var catalog = defineView({
 var dayInput = z4.object({ days: z4.number().int().min(1).max(31) });
 var days = defineView({
   scope: "user",
-  description: "What each teammate used on each of the last `days` UTC days, by model and coding tool.",
+  description: "What each teammate, the comparisons and everything else used on each of the last `days` UTC days, by model and coding tool.",
   block: handler({
     name: "budget-keeper-days",
     inputSchema: dayInput,
     outputSchema: z4.object({ days: z4.array(z4.object({ day: z4.string(), worker: z4.string(), bySource: z4.array(z4.any()) })) }),
-    resources: usageResources,
+    resources: { ...resources, ...usageResources },
     execute: async (input, ctx) => ({ days: await readDays(ctx, input.days, Date.now()) })
   })
 });
@@ -861,9 +900,8 @@ var waiting = defineView({
       const ready = kept.tries.filter((one) => stateOf(one, at) === "ready").length;
       if (!overUnseen(kept, Infinity, at)) return ready;
       const days2 = daysThisMonth(at);
-      const tries = triesUsage(kept.spent, days2, at);
-      const used = (await readDays(ctx, days2, at)).map((one) => ({ ...one, gone: false }));
-      const { usd } = spendOf(tries === null ? used : [...used, tries], pricesOf(kept.own, readList(ctx) ?? LISTED));
+      const used = usageOver(await readDays(ctx, days2, at), "month", at, () => true);
+      const { usd } = spendOf(used, pricesOf(kept.own, readList(ctx) ?? LISTED));
       return ready + (overUnseen(kept, usd, at) ? 1 : 0);
     }
   })
@@ -875,13 +913,13 @@ var createFlow = () => defineFlow({
 })({ id: "budget-keeper" });
 
 // ../../plugins/budget-keeper/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "budget-keeper",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "budget-keeper": { title: "Budget Keeper", icon: "wallet", waiting: "budget-keeper/waiting", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "budget-keeper": { title: "Budget Keeper", icon: "wallet", waiting: "budget-keeper/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

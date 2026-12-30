@@ -1,5 +1,5 @@
 /**
- * The goal's Teammates: the lab's own host (`packages/teammates/host.mts`) over the folder
+ * The goal's Workstation: the lab's own host (`packages/workstation/host.mts`) over the folder
  * `fsdev dev` runs in, on a scripted model, with one plugin, `team-digest`: a sidebar row and the
  * sheet it opens, which lists the team and its tasks and asks Writer for something.
  *
@@ -8,18 +8,18 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { defineKit } from "@flow-state-dev/core";
-import { openTeammates } from "../../../../packages/teammates/host.mts";
-import { teammates } from "../../../../packages/teammates/kit.mts";
-import { teammatesStore } from "../../../teammates-lab/lab.mts";
+import { openWorkstation } from "../../../../packages/workstation/host.mts";
+import { workstation } from "../../../../packages/workstation/kit.mts";
+import { workstationStore } from "../../../workstation-lab/lab.mts";
 
 const ui = (name: string) => new URL(`./ui/${name}.tsx`, import.meta.url).href;
 
 const teamDigest = defineKit({
   name: "team-digest",
-  requires: [teammates],
+  requires: [workstation],
   contributes: () => ({
-    [teammates.slots.sectionItems]: { "workers/team-digest": { opens: "team-digest/team", entry: ui("team-item") } },
-    [teammates.slots.sheets]: { "team-digest/team": { title: "Team digest", entry: ui("team-sheet") } },
+    [workstation.slots.sectionItems]: { "workers/team-digest": { opens: "team-digest/team", entry: ui("team-item") } },
+    [workstation.slots.sheets]: { "team-digest/team": { title: "Team digest", entry: ui("team-sheet") } },
   }),
   install: () => ({ flows: [] }),
 });
@@ -39,13 +39,13 @@ function answer(block: string | undefined, o: Asked) {
 const model = (modelId: string, block?: string) => ({ modelId, generate: async (o: Asked) => answer(block, o), generateStep: async (o: Asked) => answer(block, o) });
 
 const workdir = process.cwd();
-const store = teammatesStore(workdir);
+const store = workstationStore(workdir);
 mkdirSync(dirname(store), { recursive: true });
 
-export default await openTeammates({
+export default await openWorkstation({
   store,
   model: "test/scripted",
-  userId: process.env.TEAMMATES_USER!,
+  userId: process.env.WORKSTATION_USER!,
   workdir,
   runsRoot: `${dirname(store)}/runs`,
   scriptedHarnessStepMs: 200,

@@ -3,7 +3,7 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { LISTED } from "../ui/listed";
-import { apply, begin, comparable, daysThisMonth, finish, LONGEST, overUnseen, plainId, pricesOf, Refused, spendOf, stateOf, type Tokens, triesUsage } from "../ui/rules";
+import { apply, begin, comparable, daysThisMonth, finish, LONGEST, overUnseen, plainId, pricesOf, Refused, spendOf, stateOf, type Tokens, usageOver } from "../ui/rules";
 import { fetchCatalog } from "./catalog";
 import { fetchPrices } from "./prices";
 import { askedSchema, catalogResources, catalogSchema, editSchema, keep, keepCatalog, keepList, listSchema, priceResources, readDays, readKeptCatalog, readList, readShown, resources, RUN, shownSchema, usageResources } from "./store";
@@ -148,12 +148,12 @@ const catalog = defineView({
 const dayInput = z.object({ days: z.number().int().min(1).max(31) });
 const days = defineView({
   scope: "user",
-  description: "What each teammate used on each of the last `days` UTC days, by model and coding tool.",
+  description: "What each teammate, the comparisons and everything else used on each of the last `days` UTC days, by model and coding tool.",
   block: handler({
     name: "budget-keeper-days",
     inputSchema: dayInput,
     outputSchema: z.object({ days: z.array(z.object({ day: z.string(), worker: z.string(), bySource: z.array(z.any()) })) }),
-    resources: usageResources,
+    resources: { ...resources, ...usageResources },
     execute: async (input, ctx) => ({ days: await readDays(ctx, input.days, Date.now()) }) as never,
   }),
 });
@@ -173,9 +173,8 @@ const waiting = defineView({
       // The month is read only while passing the budget would be news.
       if (!overUnseen(kept, Infinity, at)) return ready;
       const days = daysThisMonth(at);
-      const tries = triesUsage(kept.spent, days, at);
-      const used = (await readDays(ctx, days, at)).map((one) => ({ ...one, gone: false }));
-      const { usd } = spendOf(tries === null ? used : [...used, tries], pricesOf(kept.own, readList(ctx) ?? LISTED));
+      const used = usageOver(await readDays(ctx, days, at), "month", at, () => true);
+      const { usd } = spendOf(used, pricesOf(kept.own, readList(ctx) ?? LISTED));
       return ready + (overUnseen(kept, usd, at) ? 1 : 0);
     },
   }),

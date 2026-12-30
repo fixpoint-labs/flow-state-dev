@@ -1,7 +1,7 @@
 /** Who costs what: the total, the budget, every teammate, the cheaper models each could run on, the costliest tasks and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Books, Task, Trying } from "./api";
-import { amountOf, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
+import { amountOf, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -21,7 +21,7 @@ function hoursOf(period: Period, at: number): string | null {
   if (period !== "today" && period !== "yesterday") return null;
   const { from, to } = spanOf(period, at);
   if (new Date(from).getHours() === 0 && new Date(from).getMinutes() === 0) return null;
-  return `${period === "today" ? `Since ${clock(from)}` : `From ${clock(from)} to ${clock(to)}`}, your time. Teammates counts days in UTC.`;
+  return `${period === "today" ? `Since ${clock(from)}` : `From ${clock(from)} to ${clock(to)}`}, your time. Workstation counts days in UTC.`;
 }
 const SHOWN_TASKS = 5;
 
@@ -38,7 +38,8 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const spend = useMemo(() => spendOf(usage[period], prices), [usage, period, prices]);
-  const nameOf = (worker: string) => (worker === TRIES ? "Comparing models" : books.teamOf(worker).name);
+  const served = useMemo(() => spendOf(books.served[period], prices), [books.served, period, prices]);
+  const nameOf = (worker: string) => (worker === TRIES ? "Comparing models" : worker === ELSEWHERE ? "Everything else" : books.teamOf(worker).name);
   const title = useRef<HTMLHeadingElement>(null);
   // Coming back from a comparison removes the button that was pressed, so the keyboard goes on from the headline.
   useEffect(() => {
@@ -58,7 +59,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   };
 
   const options = new Map(
-    spend.costs.filter((cost) => cost.worker !== TRIES && !cost.gone).map((cost) => [cost.worker, cheaperFor(cost, books.modelOf(cost.worker), books.available, prices, shown.tries)]),
+    spend.costs.filter((cost) => cost.worker !== TRIES && cost.worker !== ELSEWHERE && !cost.gone).map((cost) => [cost.worker, cheaperFor(cost, books.modelOf(cost.worker), books.available, prices, shown.tries)]),
   );
   // The best option of each teammate your picks don't speak against, largest saving first.
   const offers = [...options].flatMap(([worker, found]) => (found[0] === undefined || heldBack(found[0].verdict) ? [] : [{ worker, ...found[0] }])).sort((a, b) => b.usd - a.usd);
@@ -74,7 +75,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const download = () =>
     save(`team-costs-${slugOf(period)}`, [
       ["Teammate", "Model or tool", "Provider", "Tokens read", "Tokens written", "Cost in USD"],
-      ...spend.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, providerName(providerOf(source)), source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
+      ...served.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, providerName(providerOf(source)), source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
     ]);
 
   return (
@@ -149,7 +150,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       )}
         </div>
         <div className="bk-side">
-          <Providers spend={spend} budget={period === "month" ? shown.budget : null} />
+          <Providers spend={served} budget={period === "month" ? shown.budget : null} />
           <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
           <Judged books={books} nameOf={nameOf} onOpen={(one) => onTry({ worker: one.worker, id: one.id, period })} />
           <PriceList books={books} act={act} busy={busy} />
@@ -191,11 +192,12 @@ function Total({ spend, period, nameOf }: { spend: Spend; period: Period; nameOf
 /** What went to each provider, by the models used, and how much of a month's budget that took. */
 function Providers({ spend, budget }: { spend: Spend; budget: number | null }) {
   if (spend.costs.length === 0) return null;
+  const all = byProvider(spend);
   return (
     <section aria-label="By provider">
       <h3>By provider</h3>
       <ul className="bk-costs">
-        {byProvider(spend).map((one) => (
+        {all.map((one) => (
           <li key={one.provider ?? ""} className="bk-cost bk-provider">
             <span className="bk-who">
               <span>{providerName(one.provider)}</span>
@@ -215,7 +217,7 @@ function Providers({ spend, budget }: { spend: Spend; budget: number | null }) {
           </li>
         ))}
       </ul>
-      <p className="bk-dim bk-small">A provider here is the company that makes the model. If you pay through a gateway such as OpenRouter, that bill covers several of these: Teammates doesn't record which way a call went.</p>
+      <p className="bk-dim bk-small">Whoever served the calls, so whose bill it is on: the model's maker, or a gateway such as OpenRouter.{all.some((one) => one.provider === null) ? " Not recorded is mostly work from before Workstation kept this." : ""}</p>
     </section>
   );
 }
@@ -302,7 +304,7 @@ function NoOffer({ books, judgedAway, onSample }: { books: Books; judgedAway: bo
     <section className="bk-panel" aria-label="Cheaper models">
       <p className="bk-dim">
         {only ? (
-          <>Your team has one model to run on, so there is nothing cheaper to compare. Add one in Settings, under “Models a teammate can be given”.</>
+          <>Your team has one model to run on, so there is nothing cheaper to compare. Add one in Settings, under “Enabled models”.</>
         ) : judgedAway ? (
           <>No cheaper model to suggest: in your comparisons you preferred the ones your team runs on. Open a teammate above to compare again.</>
         ) : (
@@ -318,12 +320,13 @@ function CostEntry({ cost, name, books, options, onTry, period }: { cost: Cost; 
   const [open, setOpen] = useState(false);
   const id = useId();
   const tries = cost.worker === TRIES;
+  const teammate = !tries && cost.worker !== ELSEWHERE;
   const note = (to: string) => {
     const found = longNote(books.prices, books.modelOf(cost.worker), to);
     return found === null ? "" : ` · ${found}`;
   };
   const runs = cost.sources.some((source) => source.kind === "model");
-  const under = tries ? "Jobs you ran on two models" : cost.gone ? "Not on your team any more" : runs ? <><span className="bk-wide">Runs on </span>{modelName(books.modelOf(cost.worker))}</> : `Ran on ${cost.sources.map(sourceName).join(", ")}`;
+  const under = tries ? "Jobs you ran on two models" : !teammate ? "Other plugins and small jobs of the app's own" : cost.gone ? "Not on your team any more" : runs ? <><span className="bk-wide">Runs on </span>{modelName(books.modelOf(cost.worker))}</> : `Ran on ${cost.sources.map(sourceName).join(", ")}`;
   return (
     <li>
       <button type="button" className="bk-cost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
@@ -364,7 +367,7 @@ function CostEntry({ cost, name, books, options, onTry, period }: { cost: Cost; 
                   <th scope="row">
                     {sourceName(source)}
                     {source.billing === "subscription" ? <span className="bk-dim"> on your subscription</span> : null}
-                    {source.kind === "model" && !tries && !cost.gone && sameModel(source.id, books.teamModel) && !sameModel(source.id, books.modelOf(cost.worker)) ? <span className="bk-dim"> the team's model, which its memory uses</span> : null}
+                    {source.kind === "model" && teammate && !cost.gone && sameModel(source.id, books.teamModel) && !sameModel(source.id, books.modelOf(cost.worker)) ? <span className="bk-dim"> the team's model, which its memory uses</span> : null}
                     {source.unreported > 0 && !source.silent ? <span className="bk-dim"> {source.unreported} of {source.runs} runs didn't say what they used</span> : null}
                   </th>
                   <td>{source.silent ? "not reported" : tokenCount(source.input)}</td>
@@ -456,7 +459,7 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
           </li>
         ))}
       </ol>
-      <p className="bk-dim bk-small">{day ? "Tasks that last moved in this time, each with all it cost, earlier days too." : "Part of the total above, not on top of it."} Teammates records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.{rows.some(({ cost }) => cost?.how === "between") ? " Where those had different prices, as on the day of a switch, you see the least and the most it can have cost." : ""}</p>
+      <p className="bk-dim bk-small">{day ? "Tasks that last moved in this time, each with all it cost, earlier days too." : "Part of the total above, not on top of it."} Workstation records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.{rows.some(({ cost }) => cost?.how === "between") ? " Where those had different prices, as on the day of a switch, you see the least and the most it can have cost." : ""}</p>
     </section>
   );
 }

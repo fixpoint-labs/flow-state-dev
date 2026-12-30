@@ -1,4 +1,4 @@
-/** Budget Keeper's page in the main area (`teammates.pages`). The open comparison is in the address, so a reload, Back and a link land on it. */
+/** Budget Keeper's page in the main area (`workstation.pages`). The open comparison is in the address, so a reload, Back and a link land on it. */
 import { BudgetKeeper } from "./budget-keeper";
 import type { Links } from "./shared/page";
 

@@ -1,6 +1,6 @@
 # Logic Prototype
 
-A throwaway flow in `apps/kitchen-sink/flows/_prototypes/<name>/` that lets the user push a candidate block, pattern, mixin, or state model through cases by hand. Use this when the question is about **block contracts, sequencer composition, mixin shape, scope semantics, or item-emission patterns** — the kind of thing that looks reasonable on paper but only feels wrong once you run it.
+A throwaway flow in `apps/testbed/flows/_prototypes/<name>/` that lets the user push a candidate block, pattern, mixin, or state model through cases by hand. Use this when the question is about **block contracts, sequencer composition, mixin shape, scope semantics, or item-emission patterns** — the kind of thing that looks reasonable on paper but only feels wrong once you run it.
 
 The `fsdev run` NDJSON output is the state surface. There's no separate UI to build.
 
@@ -18,7 +18,7 @@ If the question is "what should this look like" — wrong branch. Use [UI.md](UI
 
 ### 1. State the question
 
-Before writing code, write down the question and the candidate shape you're prototyping. One paragraph, at the top of `apps/kitchen-sink/flows/_prototypes/<name>/README.md` (create the README; it'll get deleted with the prototype). A logic prototype that answers the wrong question is pure waste — make the question explicit so it can be checked later, whether the user is watching now or returning to it AFK.
+Before writing code, write down the question and the candidate shape you're prototyping. One paragraph, at the top of `apps/testbed/flows/_prototypes/<name>/README.md` (create the README; it'll get deleted with the prototype). A logic prototype that answers the wrong question is pure waste — make the question explicit so it can be checked later, whether the user is watching now or returning to it AFK.
 
 ### 2. Isolate the candidate in a portable module
 
@@ -37,11 +37,11 @@ Pick whichever construct best fits the question:
 - **A mixin** when the question is "what does the right `uses: [mixin]` surface look like for this set of tools/context/resources?"
 - **A pattern factory** when the question is "what's the right input shape for this reusable composition?"
 
-The throwaway shell is the kitchen-sink flow that wraps the candidate. The candidate itself is the bit worth keeping.
+The throwaway shell is the testbed flow that wraps the candidate. The candidate itself is the bit worth keeping.
 
 ### 3. Build a minimal flow + action that drives the candidate
 
-In `apps/kitchen-sink/flows/_prototypes/<name>/index.ts`:
+In `apps/testbed/flows/_prototypes/<name>/index.ts`:
 
 ```typescript
 import { defineFlow } from "@flow-state-dev/core";
@@ -63,11 +63,11 @@ export const prototypeFlow = defineFlow({
 });
 ```
 
-Register the flow in kitchen-sink's flow registry (or pass `--flow-dir apps/kitchen-sink/flows/_prototypes` to `fsdev run`).
+Register the flow in testbed's flow registry (or pass `--flow-dir apps/testbed/flows/_prototypes` to `fsdev run`).
 
 ### 4. Make it runnable in one command
 
-Add a script entry to `apps/kitchen-sink/package.json`:
+Add a script entry to `apps/testbed/package.json`:
 
 ```json
 {
@@ -110,6 +110,6 @@ When the prototype has done its job, the answer to the question is the only thin
 - **Don't add vitest specs.** A prototype that needs specs is no longer a prototype. If the question is shaped enough that you can write a spec for it, the answer is already known — move to `tdd`.
 - **Don't wire it to the real Vercel AI SDK** for the first invocations. Use `mockGenerator` so the loop is deterministic; if the question is specifically about provider behaviour, switch to a real provider for the last few invocations only.
 - **Don't generalise.** No "what if we wanted to support X later" in the candidate. The prototype answers one question.
-- **Don't blur the candidate and the kitchen-sink shell together.** If `candidate.ts` imports anything from the prototype's flow definition, it's no longer portable. The flow shell imports the candidate; nothing flows the other direction.
-- **Don't ship the kitchen-sink shell into the framework.** The shell is optimised for being driven by hand from `fsdev run`. The candidate block / pattern / mixin is the bit worth keeping; the shell gets deleted.
+- **Don't blur the candidate and the testbed shell together.** If `candidate.ts` imports anything from the prototype's flow definition, it's no longer portable. The flow shell imports the candidate; nothing flows the other direction.
+- **Don't ship the testbed shell into the framework.** The shell is optimised for being driven by hand from `fsdev run`. The candidate block / pattern / mixin is the bit worth keeping; the shell gets deleted.
 - **Don't let `_prototypes/` accumulate.** A prototype whose question has been answered should be gone by the next merge to main. The leading underscore is a signal, not a permanent home.

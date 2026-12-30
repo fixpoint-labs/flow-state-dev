@@ -64,7 +64,7 @@ function runTurn(root: string, scratch: string, env: Record<string, string>, leg
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
   const config = join(root, relative(REPO_ROOT, GOAL_DIR), "app", "fsdev.config.mts");
   const child = spawn("pnpm", ["fsdev", "run", "limits", leg, "--input-file", input, "--capture", capture, "--quiet", "--config", config], {
-    cwd: join(root, "apps", "kitchen-sink"),
+    cwd: join(root, "apps", "testbed"),
     env: { ...childEnv, ...env, GOAL_LEG: leg, GOAL_TMP: dir },
     stdio: ["ignore", "ignore", "pipe"],
     detached: true,

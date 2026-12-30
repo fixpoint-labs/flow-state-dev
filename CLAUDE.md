@@ -103,7 +103,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 3. `docs/contributing/architecture-reference.md` — Locked contracts quick reference
 4. `AGENTS.md` — Process protocol and code style rules
 
-**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for kitchen-sink in a browser only for UI-layer changes.
+**Verifying flow changes**: When you change flow logic, the default verification is `fsdev run` (see `AGENTS.md` → "Verifying flow changes during development"). Reach for `pnpm test` only for unit-level changes; reach for testbed in a browser only for UI-layer changes.
 
 **Read when relevant:**
 
@@ -154,7 +154,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@thought-fabric/core`              | Cognitive architecture primitives (attention, identity)                 |
 | `apps/devtool`                      | DevTool source app (builds into `@flow-state-dev/devtool`)              |
 | `apps/docs`                         | Documentation site (Docusaurus)                                         |
-| `apps/kitchen-sink`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
+| `apps/testbed`                 | Canonical reference app (Next.js): opens on a picker of modes. Flow State mode is a support desk on Workforce and the other subsystems it hosts; the coding harness modes (Claude Code, Codex, Cursor) each get their own address. Features with no job in it are proven by fixture hosts under `goals/` |
 | `apps/pattern-benchmark`            | Cross-pattern benchmark suite over a fixed task suite + model           |
 
 
@@ -271,7 +271,7 @@ Never dispatch a Claude agent as a stand-in for a bot review. Make sure Codex ha
 - Lifecycle hooks: past tense (`onStarted`, `onCompleted`, `onErrored`, `onFinished`)
 - Package boundary: `react` wraps `client` — no transport logic in react
 - Package boundary: `engine` never depends on `client` or `react`
-- Kitchen Sink is glue, not a feature home: `apps/kitchen-sink/CLAUDE.md` → "What belongs here, and what belongs in the framework".
+- Testbed is glue, not a feature home: `apps/testbed/CLAUDE.md` → "What belongs here, and what belongs in the framework".
 - Resources are declared on blocks, not wired per flow: a block's `resources` map bubbles up through sequencers and routers, and `defineFlow` merges it into the flow. Including a block in a flow installs its resources (session-scoped ones included), so a block that needs a resource is portable on its own. When a design asks "how does every flow get resource X?", the answer is a block (or mixin) that declares it. See `docs/architecture/state-and-scopes.md` → "Block-Level State" and `resources-and-client-data.md` → "Block-Level Resource Declarations".
 - Collection key resolution: `collection.create("key")` auto-prepends the pattern prefix. `ref.name` returns the full storage key (e.g., `"artifacts/my-doc"`). Strip the prefix for bare keys.
 - Resource mutations emit `resource_change` SSE events via `onResourceChanged` in `createScopeResourceRegistry`. These are transient items — `useSession` checks for them before the transient filter.

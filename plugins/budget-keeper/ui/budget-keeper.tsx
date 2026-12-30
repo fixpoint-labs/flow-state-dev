@@ -29,7 +29,7 @@ export function BudgetKeeper({ openTask, ...opened }: Links & Opened) {
   const sample = !early && (peek || (fresh && hidden === "shown"));
   return (
     <div className="bk-root">
-      {failed === undefined ? null : <Problem onRetry={refresh}>{books === undefined ? "The numbers didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{books === undefined ? "The numbers didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {books === undefined ? (
         failed === undefined ? (
           <Loading label="Loading what your team costs" />

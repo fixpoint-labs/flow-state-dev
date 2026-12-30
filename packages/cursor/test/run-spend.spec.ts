@@ -46,13 +46,13 @@ async function runReporting(block: ReturnType<typeof cursorAgent>, signal?: Abor
   return { reported, outcome, settled: settledOf(reported) };
 }
 
-/** The run's last report (the one that stands), its run id checked and dropped. */
+/** The run's last report (the one that stands), its run id checked, and the run id, model and key dropped. */
 function settledOf(reported: HarnessRunSpend[]) {
   const last = reported.at(-1);
   if (last === undefined) return [];
   expect(new Set(reported.map((r) => r.runId)).size).toBe(1);
   expect(typeof last.runId).toBe("string");
-  const { runId: _runId, model: _model, ...rest } = last;
+  const { runId: _runId, model: _model, key: _key, ...rest } = last;
   return [rest];
 }
 
@@ -69,6 +69,20 @@ describe("cursorAgent reports its run's spend", () => {
 
     expect(outcome).toBe("returned");
     expect(reported).toEqual([{ harness: "cursor", inputTokens: 1200, outputTokens: 300, costUsd: null, billing: null }]);
+  });
+
+  // FIX-3430.
+  it("names the key the run uses by its last four characters", async () => {
+    const block = cursorAgent({
+      ...GATE_OFF,
+      agent: { apiKey: "key-cursor-secret-aaaa" } as CursorAgentOptions["agent"],
+      resolveCursorClient: scripted(async function* () {
+        yield TURN_USAGE;
+      }),
+    });
+
+    const { reported } = await runReporting(block);
+    expect(reported.at(-1)?.key).toBe("aaaa");
   });
 
   it("keeps the turns a stopped run finished", async () => {

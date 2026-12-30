@@ -171,7 +171,7 @@ describe("restarting one app", () => {
     void lifecycle.start("one");
     await until(() => lifecycle.state.get("one") === "running");
     assert.equal((await lifecycle.restart("nope")).status, 404);
-    assert.equal((await lifecycle.restart("next")).status, 409, "Kitchen Sink-like apps reload themselves");
+    assert.equal((await lifecycle.restart("next")).status, 409, "Testbed-like apps reload themselves");
     const first = lifecycle.restart("one");
     assert.equal((await lifecycle.restart("one")).status, 409);
     assert.deepEqual(await first, { ok: true });

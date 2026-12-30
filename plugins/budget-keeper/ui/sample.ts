@@ -9,7 +9,7 @@ const HAIKU = "anthropic/claude-haiku-5-5";
 const SOL = "openai/gpt-6.2-sol";
 export const SAMPLE_MODELS = [SONNET, OPUS, HAIKU, SOL] as const;
 
-const model = (source: string, inputTokens: number, outputTokens: number): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens });
+const model = (source: string, inputTokens: number, outputTokens: number): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens, provider: source.split("/")[0]! });
 const usage = (scale: number): Usage[] => [
   { worker: "writer", gone: false, bySource: [model(OPUS, 980_000 * scale, 146_000 * scale)] },
   { worker: "researcher", gone: false, bySource: [model(SONNET, 1_010_000 * scale, 62_000 * scale)] },

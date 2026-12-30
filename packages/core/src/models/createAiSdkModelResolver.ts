@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
+import { applyThinkingBlockBinding } from "./thinking-binding";
 import { asRecord } from "./as-record";
 import {
   DEFAULT_MODEL_CALL_LIMIT_MS,
@@ -24,8 +25,10 @@ import {
   modelStallOf,
   modelStallReason,
 } from "../errors/model-stall";
-import { isRetryableError } from "./fallbackModel";
+import { isRetryableError, namedRetryWaitMs } from "./retry-rules";
+import { sleep } from "../helpers/sleep";
 import { moveOnFor } from "./move-on";
+import { isListCall } from "./prepared-model";
 import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
@@ -458,6 +461,8 @@ function buildAiSdkRequest(
     // generator's prepareStep slices the system prefix out of `messages`.
     allowSystemInMessages: true
   };
+  // A fallback list counts this model's attempts: one provider call, no SDK retries under it.
+  if (isListCall(options)) request.maxRetries = 0;
 
   // Compile block tools — include execute if provided (enables AI SDK auto-execution)
   const hasBlockTools = options.tools !== undefined && options.tools.length > 0;
@@ -601,6 +606,7 @@ function buildAiSdkRequest(
   // after the request is otherwise finalised. User-set markers from
   // `providerOptions` are never overwritten.
   applyCaching(request, options.caching, languageModel);
+  applyThinkingBlockBinding(request, languageModel);
 
   return { request, toolNameMap };
 }
@@ -1366,7 +1372,9 @@ function createGeneratorModelFromAiSdk(
   // SDK's default `isStepCount(1)` then guarantees exactly one provider
   // model call per invocation. See `asStepOptions` for the no-execute guard.
   model.generateStep = (options) => model.generate(asStepOptions(options));
-  model.streamStep = (options) => streamStepWithRetry(model, asStepOptions(options));
+  // A fallback list's call is retried by the list, which counts its attempts.
+  model.streamStep = (options) =>
+    isListCall(options) ? model.stream!(asStepOptions(options)) : streamStepWithRetry(model, asStepOptions(options));
 
   return model;
 }
@@ -1421,7 +1429,7 @@ async function* streamStepWithRetry(
       retried = true;
       console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);
       try {
-        await waitBeforeRetry(retryDelayMs(err), options.signal);
+        await sleep(retryDelayMs(err), options.signal, { onAbort: (reason) => reason });
       } catch (cancelled) {
         // Cancelled during the wait: the failed attempt was still billed.
         if (cancelled instanceof Error && attemptUsageOf(cancelled) === undefined) setAttemptUsage(cancelled, attemptUsageOf(err));
@@ -1432,29 +1440,10 @@ async function* streamStepWithRetry(
   }
 }
 
-/** The provider's retry-after when its error carries one (ms or seconds), else the default. */
+/** The provider's retry-after when its error names one, at most 30 s, else 2 s. */
 function retryDelayMs(error: Error): number {
-  const headers = (error.cause as { responseHeaders?: Record<string, string> } | undefined)?.responseHeaders;
-  const ms = Number(headers?.["retry-after-ms"]);
-  const seconds = Number(headers?.["retry-after"]);
-  const named = Number.isFinite(ms) && ms >= 0 ? ms : Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  const named = namedRetryWaitMs(error);
   return named === undefined ? MID_ANSWER_RETRY_DELAY_MS : Math.min(named, MID_ANSWER_RETRY_MAX_DELAY_MS);
-}
-
-/** Waits `ms`, or rejects with the signal's reason the moment the request is cancelled. */
-function waitBeforeRetry(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /** The AI SDK's generic "the stream produced no step" rejection. */

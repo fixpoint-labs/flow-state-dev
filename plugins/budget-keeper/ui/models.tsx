@@ -147,7 +147,7 @@ export function Models({ books, onTry }: { books: Books; onTry: (trying: Trying)
         <section aria-label="Worth adding">
           <h3>Worth adding</h3>
           <p className="bk-dim bk-small">
-            Models you don't have that score higher than one of yours {atWork(work)} for no more money, or about the same for much less. To use one, add its id in Settings, under “Models a teammate can be given”. Teammates then says whether your keys reach it.
+            Models you don't have that score higher than one of yours {atWork(work)} for no more money, or about the same for much less. To use one, add its id in Settings, under “Enabled models”. Workstation then says whether your keys reach it.
           </p>
           <ul className="bk-offers">
             {outside.map((one) => (
@@ -267,7 +267,7 @@ function Scores({ facts }: { facts: Facts }) {
 
 /** What can be done with a model from its own entry: try it for anybody who isn't on it yet. */
 function Give({ model, books, ...rest }: { model: Configured; books: Books } & Acting) {
-  if (!model.ready) return model.why === null ? <p className="bk-dim bk-small">To give it to a teammate, add it in Settings, under “Models a teammate can be given”.</p> : null;
+  if (!model.ready) return model.why === null ? <p className="bk-dim bk-small">To give it to a teammate, add it in Settings, under “Enabled models”.</p> : null;
   const others = books.team.filter(({ id }) => !sameModel(books.modelOf(id), model.id));
   return others.length === 0 ? null : <TryFor model={model.id} team={others} books={books} {...rest} />;
 }

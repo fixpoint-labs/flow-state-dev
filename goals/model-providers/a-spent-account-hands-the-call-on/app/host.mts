@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
-import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
+import { defineFlow, defineKit, generator, handler, sequencer } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 
 export interface HostOptions {
@@ -14,11 +14,17 @@ export interface HostOptions {
   model: string;
   routeOrder: string[];
   backupModels?: string[];
+  /** The model of the helper call ahead of the answer. Omitted, the turn's own. `false`: no helper call. */
+  helperModel?: string | false;
+  /** The model a kit's own flow (`plugged`) asks for, as a plugin's does. Omitted: no kit. */
+  pluginModel?: string;
+  allow?: string[];
+  routeFirst?: Record<string, string>;
   /** How long a call may go unanswered, in milliseconds, in place of the 4 minutes an app gets. */
   noReplyMs?: number;
 }
 
-export function buildHost({ model, routeOrder, backupModels, noReplyMs }: HostOptions) {
+export function buildHost({ model, routeOrder, backupModels, helperModel = model, pluginModel, allow, routeFirst, noReplyMs }: HostOptions) {
   const timeout = noReplyMs === undefined ? {} : { timeout: { firstChunkMs: noReplyMs, stepMs: noReplyMs } };
   const input = z.object({ message: z.string() });
   const lookup = handler({
@@ -39,19 +45,35 @@ export function buildHost({ model, routeOrder, backupModels, noReplyMs }: HostOp
     ...timeout,
     itemVisibility: { client: true, history: true },
   });
+  const turn = sequencer({ name: "turn", inputSchema: input });
   const asks = defineFlow({
     kind: "asks",
-    actions: { ask: sequencer({ name: "turn", inputSchema: input }).tap(helper).step(answer) },
+    actions: { ask: (helperModel === false ? turn : turn.tap(helper)).step(answer) },
   })();
+  const plugin = (named: string) =>
+    defineKit({
+      name: "plugged",
+      install: () => ({
+        flows: [
+          defineFlow({
+            kind: "plugged",
+            actions: { ask: generator({ name: "plugged-answer", model: named, inputSchema: input, prompt: "Answer.", user: (i: { message: string }) => i.message, itemVisibility: { client: true, history: true } }) },
+          })(),
+        ],
+      }),
+    });
 
   return createFlowState({
     flows: [asks],
+    ...(pluginModel !== undefined && { kits: [plugin(pluginModel)()] }),
     models: {
       default: model,
-      intents: { utility: [model] },
+      intents: { utility: [helperModel === false ? model : helperModel] },
       providers: { anthropic: createAnthropic({ apiKey: "goal" }), openai: createOpenAI({ apiKey: "goal" }) },
       routeOrder,
       ...(backupModels && { backupModels }),
+      ...(allow && { allow }),
+      ...(routeFirst && { routeFirst }),
       retryPolicy: { baseDelayMs: 10, maxDelayMs: 10 },
     },
     stores: { default: { primary: inMemoryStores() } },

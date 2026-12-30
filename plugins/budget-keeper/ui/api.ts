@@ -1,9 +1,9 @@
-/** What the screens read and change: the user's own numbers from Teammates and the plugin's record, or the sample, which only the page has. Both have one shape. */
+/** What the screens read and change: the user's own numbers from Workstation and the plugin's record, or the sample, which only the page has. Both have one shape. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { type Catalog, STALE } from "./fit";
 import { LISTED } from "./listed";
-import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type Period, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
+import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type Period, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, type Usage, usageOver } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -28,7 +28,7 @@ export interface Task {
   readonly updatedAt: number | null;
   readonly completedAt: number | null;
 }
-/** A model Teammates is set up with. */
+/** A model Workstation is set up with. */
 export interface Configured {
   readonly id: string;
   /** Whether a teammate can be given it: it is on the team's list, and an account that serves it has a key. */
@@ -67,6 +67,8 @@ export interface Books {
   readonly prices: Prices;
   readonly list: PriceList;
   readonly usage: Readonly<Record<Period, readonly Usage[]>>;
+  /** The same, with who served each model kept apart. */
+  readonly served: Books["usage"];
   /** What each teammate used on each day of every period. */
   readonly days: readonly DayUsage[];
   readonly tasks: readonly Task[];
@@ -79,7 +81,7 @@ export interface Books {
   /** The model a teammate runs on when it has none of its own. */
   readonly teamModel: string;
   readonly available: readonly string[];
-  /** Every model Teammates is set up with, and what each is for. */
+  /** Every model Workstation is set up with, and what each is for. */
   readonly models: readonly Configured[];
   readonly edit: (edit: Edit) => Done;
   /** Put a job to both models. Resolves once both answered. */
@@ -89,7 +91,7 @@ export interface Books {
   readonly refreshPrices: () => Done;
 }
 
-const DAY = 86_400_000;
+const PERIOD_IDS: readonly Period[] = ["today", "yesterday", "week", "month"];
 /** A teammate the roster doesn't know any more, by what is left of its id. */
 const formerly = (id: string): Teammate => {
   const words = id.slice(id.lastIndexOf(".") + 1).replace(/[-_]/g, " ");
@@ -127,24 +129,6 @@ function configured(context: Context, settings: Settings | undefined, team: read
 }
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
-/** This month's and this week's usage, tries included. */
-function useUsage(shown: Shown | undefined) {
-  const at = Date.now();
-  const days = daysThisMonth(at);
-  const month = useLive<{ workers: Usage[] }>(ROSTER, "workerUsage", { days }, 5_000);
-  const week = useLive<{ workers: Usage[] }>(ROSTER, "workerUsage", { days: 7 }, 5_000);
-  const today = Math.floor(at / DAY);
-  const usage = useMemo(() => {
-    if (month.value === undefined || week.value === undefined || shown === undefined) return undefined;
-    const withTries = (workers: readonly Usage[], over: number) => {
-      const tries = triesUsage(shown.spent, over, today * DAY);
-      return tries === null ? workers : [...workers, tries];
-    };
-    return { month: withTries(month.value.workers, days), week: withTries(week.value.workers, 7) };
-  }, [month.value, week.value, shown, days, today]);
-  return { usage, failed: month.failed ?? week.failed, refresh: () => (month.refresh(), week.refresh()) };
-}
-
 /** The plugin's own record and the prices in use. */
 function useRecord() {
   const show = useLive<Shown>("budget-keeper", "show");
@@ -165,15 +149,14 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
   const runRoster = useRun(ROSTER);
   const record = useRecord();
   const { shown, setAnswered, list, prices } = record;
-  const used = useUsage(shown);
   const roster = useLive<Listed[]>(ROSTER, "roster", {}, 5_000);
   const context = useLive<Context>("lab-context", "context", {}, 30_000);
-  // Only the person who runs Teammates may read these. Without them the page still has the team's list.
+  // Only the person who runs Workstation may read these. Without them the page still has the team's list.
   const settings = useLive<Settings>("app-admin", "settings", {}, 30_000);
   const daily = useLive<{ days: DayUsage[] }>("budget-keeper", "days", { days: Math.max(daysThisMonth(Date.now()), 7) }, 5_000);
   const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, 5_000);
-  const refresh = () => [record, used, roster, context, daily, inbox].forEach((one) => one.refresh());
-  const failed = record.failed ?? used.failed ?? roster.failed ?? context.failed ?? daily.failed ?? inbox.failed;
+  const refresh = () => [record, roster, context, daily, inbox].forEach((one) => one.refresh());
+  const failed = record.failed ?? roster.failed ?? context.failed ?? daily.failed ?? inbox.failed;
 
   const says = useCallback(
     async (action: string, input: Record<string, unknown>): Done => {
@@ -181,20 +164,21 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
         // Two models take seconds to write, so a try is asked after less often.
         const done = await run<{ shown: Shown; refused?: string }>(action, input, action === "try" ? 500 : 100);
         setAnswered(done.shown);
+        // A pick lets a comparison's cost into the days.
+        daily.refresh();
         return done.refused;
       } catch (error) {
         // It may have been kept and only the answer lost, so the next read decides.
         record.refresh();
-        return `Teammates didn't confirm that. ${errorText(error)}`;
+        return `Workstation didn't confirm that. ${errorText(error)}`;
       }
     },
-    [run, setAnswered, record.refresh],
+    [run, setAnswered, record.refresh, daily.refresh],
   );
 
-  const { usage } = used;
   const today = dayOf(Date.now());
   const books = useMemo((): Books | undefined => {
-    if (shown === undefined || usage === undefined || roster.value === undefined || context.value === undefined || daily.value === undefined || inbox.value === undefined) return undefined;
+    if (shown === undefined || roster.value === undefined || context.value === undefined || daily.value === undefined || inbox.value === undefined) return undefined;
     const team = roster.value.map(({ id, name, settings }): Teammate => ({
       id,
       name: name ?? formerly(id).name,
@@ -206,17 +190,14 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
     const modelOf = (worker: string) => teamOf(worker).model ?? teamModel;
     const here = (worker: string) => team.some((one) => one.id === worker);
     const { days } = daily.value;
-    const usedOn = (day: string): Usage[] => {
-      const tries = triesUsage(shown.spent.filter((one) => one.day === day), 1, Date.parse(day));
-      return [...days.filter((one) => one.day === day).map(({ worker, bySource }) => ({ worker, bySource, gone: !here(worker) })), ...(tries === null ? [] : [tries])];
-    };
+    const over = (served: boolean) => Object.fromEntries(PERIOD_IDS.map((period) => [period, usageOver(days, period, Date.parse(today), here, served)])) as unknown as Books["usage"];
     const setModel = async (worker: string, model: string): Done => {
       try {
         await runRoster("edit", { id: worker, settingsPatch: { model } });
         return undefined;
       } catch (error) {
         // It may have been made and only the answer lost: the next read shows which.
-        return `Teammates didn't confirm the switch. ${teamOf(worker).name}'s model is shown below. ${errorText(error)}`;
+        return `Workstation didn't confirm the switch. ${teamOf(worker).name}'s model is shown below. ${errorText(error)}`;
       } finally {
         roster.refresh();
       }
@@ -228,7 +209,8 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
       shown,
       prices,
       list,
-      usage: { ...usage, today: usedOn(today), yesterday: usedOn(dayOf(Date.parse(today) - DAY)) },
+      usage: over(false),
+      served: over(true),
       days,
       tasks: inbox.value.tasks,
       team,
@@ -269,7 +251,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
         }
       },
     };
-  }, [shown, usage, today, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
+  }, [shown, today, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
   return { books, failed, refresh };
 }
 
@@ -335,6 +317,7 @@ export function useSampleBooks(): Books {
       prices: pricesOf(kept.own, LISTED),
       list: LISTED,
       usage: SAMPLE_USAGE,
+      served: SAMPLE_USAGE,
       days: SAMPLE_USAGE.month.map(({ worker, bySource }) => ({ day: dayOf(Date.now()), worker, bySource })),
       tasks: SAMPLE_TASKS,
       team,

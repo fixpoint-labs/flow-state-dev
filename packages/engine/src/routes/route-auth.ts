@@ -188,6 +188,12 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     case "read_scope_entry":
     case "send_resource":
     case "flow_identity":
+    // The same rule, once per flow it spans: each flow's own door says whose
+    // cells to read (`debug-stored.ts`), behind the debug gate.
+    case "debug_list_stored":
+    case "debug_list_stored_records":
+    case "debug_get_stored_record":
+    case "debug_get_stored_content":
     // A view resolves its principal on the flow's path in its handler, as a
     // read does, never from the body, query or headers (BP-031). A session
     // view runs under the session binding checks (`view-routes.ts`).
@@ -210,6 +216,8 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     case "session_changes":
     case "get_resource_content":
     case "get_collection_item_content":
+    case "get_resource_file":
+    case "get_collection_item_file":
     case "create_collection_item":
     case "update_resource_content":
     case "delete_collection_item":

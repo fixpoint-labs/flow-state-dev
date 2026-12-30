@@ -9,7 +9,7 @@ export interface Tokens {
   readonly input: number;
   readonly output: number;
 }
-/** What one model or coding tool used for a teammate, as Teammates records it. `costUsd` only where a coding tool reported a charge. */
+/** What one model or coding tool used for a teammate, as Workstation records it. `costUsd` only where a coding tool reported a charge. */
 export interface Source {
   readonly source: string;
   readonly kind: "model" | "harness";
@@ -19,6 +19,8 @@ export interface Source {
   readonly unreported: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Who served a model's calls: its maker or a gateway. Only in a day's record, and `null` or missing when that wasn't kept. */
+  readonly provider?: string | null;
 }
 /** One teammate's recorded usage over a period. */
 export interface Usage {
@@ -92,7 +94,7 @@ export interface Kept {
   /** Prices the user typed. */
   readonly own: Readonly<Record<string, Price>>;
   readonly tries: readonly Try[];
-  /** What the tries themselves used. Teammates counts only teammates' work. */
+  /** What the tries themselves used. */
   readonly spent: readonly (Tokens & { readonly day: string; readonly model: string })[];
   readonly switches: readonly Switch[];
   readonly version: number;
@@ -111,12 +113,12 @@ const KEPT_DAYS = 90;
 /** A change that isn't made, with the reason in the user's words. */
 export class Refused extends Error {}
 
-/** The UTC day `at` falls on, as Teammates counts days. */
+/** The UTC day `at` falls on, as Workstation counts days. */
 export const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 /** The UTC month `at` falls in: "2026-12". */
 export const monthOf = (at: number): string => dayOf(at).slice(0, 7);
 const DAY = 86_400_000;
-/** What the costs can be shown for. All are whole UTC days, since Teammates records usage by them. */
+/** What the costs can be shown for. All are whole UTC days, since Workstation records usage by them. */
 export type Period = "today" | "yesterday" | "week" | "month";
 /** The UTC days of `period`: when the first began, and when the last ended or ends. */
 export function spanOf(period: Period, at: number): { readonly from: number; readonly to: number } {
@@ -142,7 +144,7 @@ export const sameModel = (a: string, b: string): boolean => plainId(a) === plain
 /** A model's name as shown: `openai/gpt-6-luna` is "GPT 6 Luna". */
 export function modelName(model: string): string {
   // A setting of the app's, not a model: which one it ran on isn't recorded.
-  if (model.startsWith("intent/")) return `Teammates' ${model.slice(7)} model`;
+  if (model.startsWith("intent/")) return `Workstation's ${model.slice(7)} model`;
   const words = model.slice(model.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named
@@ -209,6 +211,8 @@ export interface SourceCost extends Tokens {
   readonly id: string;
   readonly kind: "model" | "harness";
   readonly billing: Source["billing"];
+  /** Who served it, where that was asked for and kept. */
+  readonly provider: string | null;
   /** `null` when nothing says what it cost. */
   readonly usd: number | null;
   /** How often a coding tool ran, and how many of those runs didn't say what they used. */
@@ -257,6 +261,7 @@ export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
         id: source.source,
         kind: source.kind,
         billing: source.billing,
+        provider: source.provider ?? null,
         usd: source.costUsd ?? (priced === null ? null : costAt(priced.price, tokens)),
         runs: source.runs,
         unreported: source.unreported,
@@ -287,20 +292,15 @@ export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
 
 /** Who makes the models a coding tool runs, where it runs only theirs. */
 const TOOL_OF: Readonly<Record<string, string>> = { "claude-code": "anthropic", codex: "openai" };
-/** Who is behind a model or tool: a model's maker, whatever gateway its id names before it. `null` when the id doesn't say. */
-export function providerOf({ id, kind }: Pick<SourceCost, "id" | "kind">): string | null {
-  if (kind === "harness") return TOOL_OF[id] ?? id;
-  if (id.startsWith("intent/")) return null;
-  // "openai/x", "vercel:openai/x", or "openai:x" for a maker's own account.
-  return id.split(/[/:]/).at(-2)?.toLowerCase() ?? null;
-}
+/** Who was paid: whoever served a model's calls, its maker or a gateway, or the maker behind a coding tool. `null` when Workstation didn't record it. */
+export const providerOf = ({ id, kind, provider }: Pick<SourceCost, "id" | "kind" | "provider">): string | null => (kind === "harness" ? (TOOL_OF[id] ?? id) : provider);
 const PROVIDERS: Readonly<Record<string, string>> = {
-  openai: "OpenAI", deepseek: "DeepSeek", zai: "Z.ai", "z-ai": "Z.ai", minimax: "MiniMax", moonshotai: "Moonshot AI", xai: "xAI", "x-ai": "xAI", spacexai: "SpaceXAI", nvidia: "NVIDIA", stepfun: "StepFun",
+  openai: "OpenAI", vercel: "Vercel AI Gateway", openrouter: "OpenRouter", deepseek: "DeepSeek", zai: "Z.ai", "z-ai": "Z.ai", minimax: "MiniMax", moonshotai: "Moonshot AI", xai: "xAI", "x-ai": "xAI", spacexai: "SpaceXAI", nvidia: "NVIDIA", stepfun: "StepFun",
 };
 export const providerName = (id: string | null): string =>
-  id === null ? "Provider not recorded" : (PROVIDERS[id] ?? id.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "));
+  id === null ? "Not recorded" : (PROVIDERS[id] ?? id.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "));
 
-/** The same spend by who is behind each model, dearest first. */
+/** A spend, counted with who served it, by who was paid, dearest first. */
 export interface ProviderCost extends Tokens {
   readonly provider: string | null;
   readonly usd: number | null;
@@ -346,28 +346,64 @@ function wholes(shares: readonly number[]): readonly number[] {
   return down.map((one, at) => one + (up.has(at) ? 1 : 0));
 }
 
-/** What the tries used since `days` UTC days ago, today included, as usage of their own. */
-export function triesUsage(spent: Kept["spent"], days: number, at: number): Usage | null {
-  const first = dayOf(at - (days - 1) * 86_400_000);
-  const bySource = new Map<string, Source>();
-  for (const one of spent) {
-    if (one.day < first) continue;
-    const was = bySource.get(one.model);
-    bySource.set(one.model, {
-      source: one.model,
-      kind: "model",
-      billing: null,
-      costUsd: null,
-      runs: 0,
-      unreported: 0,
-      inputTokens: (was?.inputTokens ?? 0) + one.input,
-      outputTokens: (was?.outputTokens ?? 0) + one.output,
-    });
-  }
-  return bySource.size === 0 ? null : { worker: TRIES, gone: false, bySource: [...bySource.values()] };
-}
 /** The id the tries' own cost is listed under. */
 export const TRIES = "budget-keeper/tries";
+/** The id of what no teammate used: other plugins, and the app's own small jobs. */
+export const ELSEWHERE = "budget-keeper/elsewhere";
+const isUsed = (one: Source) => one.inputTokens + one.outputTokens > 0 || one.runs > 0;
+/**
+ * Workstation's records with the tries told apart. It counts them with everything else no teammate did
+ * (`worker` ""), so what they really used (`spent`) comes out of that, and only what the user may know
+ * of (`known`, see `shown`) goes back in, on a line of its own.
+ */
+export function withTries(records: readonly DayUsage[], spent: Kept["spent"], known: Kept["spent"]): readonly DayUsage[] {
+  const out = records.filter((one) => one.worker !== "");
+  for (const day of new Set([...records.filter((one) => one.worker === "").map((one) => one.day), ...known.map((one) => one.day)])) {
+    let left = records.filter((one) => one.worker === "" && one.day === day).flatMap((one) => one.bySource);
+    const by = (model: string) => (one: Source) => one.kind === "model" && sameModel(one.source, model);
+    const tries = known
+      .filter((one) => one.day === day)
+      .map((one): Source => ({ source: one.model, kind: "model", billing: null, costUsd: null, runs: 0, unreported: 0, inputTokens: one.input, outputTokens: one.output, provider: left.find(by(one.model))?.provider ?? null }));
+    for (const { model, input, output } of spent.filter((one) => one.day === day)) {
+      let [read, written] = [input, output];
+      left = left.map((one) => {
+        if (!by(model)(one)) return one;
+        const next = { ...one, inputTokens: Math.max(0, one.inputTokens - read), outputTokens: Math.max(0, one.outputTokens - written) };
+        read -= one.inputTokens - next.inputTokens;
+        written -= one.outputTokens - next.outputTokens;
+        return next.inputTokens + next.outputTokens === 0 ? { ...next, runs: 0 } : next;
+      });
+    }
+    left = left.filter(isUsed);
+    if (left.length > 0) out.push({ day, worker: ELSEWHERE, bySource: left });
+    if (tries.length > 0) out.push({ day, worker: TRIES, bySource: tries });
+  }
+  return out;
+}
+/** What each used over `period`, its days added up: by model and tool, and with `served` also by who served them. */
+export function usageOver(days: readonly DayUsage[], period: Period, at: number, here: (worker: string) => boolean, served = false): readonly Usage[] {
+  const { from, to } = spanOf(period, at);
+  const all = new Map<string, Map<string, Source>>();
+  for (const { day, worker, bySource } of days) {
+    if (Date.parse(day) < from || Date.parse(day) >= to) continue;
+    const mine = all.get(worker) ?? new Map<string, Source>();
+    all.set(worker, mine);
+    for (const { provider, ...one } of bySource) {
+      const id = JSON.stringify([one.source, one.kind, one.billing, served ? provider : null]);
+      const was = mine.get(id);
+      mine.set(id, {
+        ...one,
+        ...(served ? { provider } : {}),
+        costUsd: sumOf([was?.costUsd ?? null, one.costUsd]),
+        runs: (was?.runs ?? 0) + one.runs,
+        unreported: (was?.unreported ?? 0) + one.unreported,
+        inputTokens: (was?.inputTokens ?? 0) + one.inputTokens,
+        outputTokens: (was?.outputTokens ?? 0) + one.outputTokens,
+      });
+    }
+  }
+  return [...all].map(([worker, sources]) => ({ worker, gone: worker !== TRIES && worker !== ELSEWHERE && !here(worker), bySource: [...sources.values()] }));
+}
 
 /** "64%", never "0%" for something or "100%" for less than all. */
 export const percent = (share: number): string => said(Math.round(share * 100), share);
@@ -642,7 +678,7 @@ export function begin(now: Kept, asked: Pick<Try, "id" | "worker" | "name" | "jo
 /** The record as the server's run `run` finds it: a comparison another run was asking the models for was cut off when that one stopped. */
 export function cutOff(now: Kept, run: string): Kept {
   const lost = (one: Try) => one.run !== run && one.answers === null && one.failed === null;
-  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => (lost(one) ? { ...one, failed: "Teammates stopped before both models had answered. Anything they cost until then isn't in your total." } : one)) } : now;
+  return now.tries.some(lost) ? { ...now, tries: now.tries.map((one) => (lost(one) ? { ...one, failed: "Workstation stopped before both models had answered. Anything they cost until then isn't in your total." } : one)) } : now;
 }
 
 /** What came of a try: both answers, or why not. What it used counts either way, and also when it was stopped meanwhile. */
