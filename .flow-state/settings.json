@@ -1,5 +1,5 @@
 {
-  "teammates": {
+  "workstation": {
     "name": "flow-state-dev",
     "setup": "pnpm install --frozen-lockfile --prefer-offline",
     "checks": ["pnpm typecheck", "pnpm lint"]

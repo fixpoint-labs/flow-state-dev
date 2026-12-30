@@ -33,10 +33,10 @@
     "packages/app/src/host/plugins/host-library-hooks.ts",
     // The host process the plugin tests run under plain node by path.
     "packages/app/test/fixtures/*.mts",
-    // Teammates' built-in fills: the teammatesSidebar and coder kits name each by path as a
+    // Workstation's built-in fills: the workstationSidebar and coder kits name each by path as a
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
-    "packages/teammates/src/sidebar-fills/*.ts",
-    "packages/teammates/src/coder-fills/*.ts",
+    "packages/workstation/src/sidebar-fills/*.ts",
+    "packages/workstation/src/coder-fills/*.ts",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.
@@ -46,7 +46,7 @@
     // A fake Claude Code CLI the claude-code settings spec spawns by path.
     "packages/claude-code/test/sdk/fake-*.mjs",
 
-    "apps/kitchen-sink/flows/**/index.ts",
+    "apps/testbed/flows/**/index.ts",
     // Docusaurus seeds the config, sidebars and pages, not this theme module.
     "apps/docs/src/prismThemes.ts",
     // The API reference generator runs this in a child process per package, by path.
@@ -61,8 +61,8 @@
     "apps/super-app/record-server-inputs.mjs",
     // The desktop app's preload (`webPreferences.preload`) and its own pages' scripts and styles,
     // which Electron loads by path (`dist/preload.cjs`, and `<script>`/`<link>` in pages/*.html).
-    "apps/teammates-desktop/src/preload.ts",
-    "apps/teammates-desktop/pages/*.{js,css}",
+    "apps/workstation-desktop/src/preload.ts",
+    "apps/workstation-desktop/pages/*.{js,css}",
 
     "examples/*/test/**/*.{test,spec}.ts",
     // Neither a package.json entry nor seeded by the Next plugin.
@@ -72,9 +72,9 @@
     "labs/knowledge-hub/fsdev.config.ts",
     "labs/knowledge-hub/test/**/*.spec.ts",
     "labs/knowledge-hub/scripts/**/*.mts",
-    "packages/teammates/fsdev.config.mts",
+    "packages/workstation/fsdev.config.mts",
     // The publish check runs by path.
-    "packages/teammates/scripts/*.mjs",
+    "packages/workstation/scripts/*.mjs",
 
     // Loaded by `fsdev dev --config`, which no import reaches.
     "labs/claude-code-style/fsdev.config.mts",
@@ -110,7 +110,7 @@
   // Not analyzed. Specs and their PoCs aren't workspace code, and
   // `goals/_template` is copied to start a new goal. The rest runs somewhere
   // else, so its imports resolve against that place's paths and dependencies:
-  // goal harnesses and hosts run inside kitchen-sink, goal pages build inside an
+  // goal harnesses and hosts run inside testbed, goal pages build inside an
   // app's scratch copy, install-fsd templates are copied into a user's project,
   // and packed-install fixtures run against a packed install.
   "ignorePatterns": [
@@ -144,63 +144,63 @@
     "packages/ui/.storybook/shadcn/**",
     // The stock shadcn copies the Claude Code-style lab's registry imports are built on.
     "labs/claude-code-style/src/components/ui/**",
-    // The stock shadcn copies the Teammates lab and Shift Manager palettes are built on.
-    "packages/teammates/src/components/ui/**",
+    // The stock shadcn copies the Workstation lab and Shift Manager palettes are built on.
+    "packages/workstation/src/components/ui/**",
     "packages/shift-manager/src/components/ui/**",
     // What the tests of the plugins under `plugins/` share: each uses the part it needs.
-    "packages/teammates/test/example-plugin-*.ts",
-    // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
+    "packages/workstation/test/example-plugin-*.ts",
+    // Testbed's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
-    "apps/kitchen-sink/components/flow-state/request-recovery.tsx",
-    // Kitchen Sink's copy of the registry's run-changes, which the registry
+    "apps/testbed/components/flow-state/request-recovery.tsx",
+    // Testbed's copy of the registry's run-changes, which the registry
     // drift test requires installed; its Changes section imports it later.
-    "apps/kitchen-sink/components/flow-state/run-changes.tsx",
-    // Kitchen Sink's copy of the registry's run-checks, which the registry
+    "apps/testbed/components/flow-state/run-changes.tsx",
+    // Testbed's copy of the registry's run-checks, which the registry
     // drift test requires installed; its turn notice imports it later.
-    "apps/kitchen-sink/components/flow-state/run-checks.tsx",
-    // Kitchen Sink's byte copy of the registry's run report: its review-hold copy draws
+    "apps/testbed/components/flow-state/run-checks.tsx",
+    // Testbed's byte copy of the registry's run report: its review-hold copy draws
     // RunReportView; the parts and `reportCheckLines` are for apps that compose their own card.
-    "apps/kitchen-sink/components/flow-state/run-report.tsx",
-    // Kitchen Sink's byte copy of the registry's spend: its harness session draws
+    "apps/testbed/components/flow-state/run-report.tsx",
+    // Testbed's byte copy of the registry's spend: its harness session draws
     // the line; the copy's other formatters are for apps that show them apart.
-    "apps/kitchen-sink/components/flow-state/spend.tsx",
-    // Kitchen Sink's installed copy of the work-place chip, before an app view imports it.
-    "apps/kitchen-sink/components/flow-state/work-place.tsx",
-    // Kitchen Sink's copy of the registry's attachments, which
+    "apps/testbed/components/flow-state/spend.tsx",
+    // Testbed's installed copy of the work-place chip, before an app view imports it.
+    "apps/testbed/components/flow-state/work-place.tsx",
+    // Testbed's copy of the registry's attachments, which
     // its install list ships with message; a composer draws the strip once a client is passed.
-    "apps/kitchen-sink/components/flow-state/attachments.tsx",
-    // Kitchen Sink's byte copy of the registry's review card:
+    "apps/testbed/components/flow-state/attachments.tsx",
+    // Testbed's byte copy of the registry's review card:
     // its suspension cards import ReviewSuspension; the card's other exports are
     // for apps that draw holds.
-    "apps/kitchen-sink/components/flow-state/review-hold.tsx",
+    "apps/testbed/components/flow-state/review-hold.tsx",
     // The apps' byte copies of the registry's conversation lines and workforce lines: each
     // app's registry spreads the renderer maps; the single lines and types are for apps
     // that draw one line on its own.
-    "apps/kitchen-sink/components/flow-state/conversation-lines.tsx",
-    "apps/kitchen-sink/components/flow-state/workforce-lines.tsx",
-    // Kitchen Sink's byte copy of the registry's tool item: its steps line draws ToolGroup; the
+    "apps/testbed/components/flow-state/conversation-lines.tsx",
+    "apps/testbed/components/flow-state/workforce-lines.tsx",
+    // Testbed's byte copy of the registry's tool item: its steps line draws ToolGroup; the
     // re-exported label helpers and the parts' prop types are for apps that draw one call on their own.
-    "apps/kitchen-sink/components/flow-state/tool.tsx"
+    "apps/testbed/components/flow-state/tool.tsx"
   ],
 
-  // One named export, not a whole file. Kitchen Sink's byte
+  // One named export, not a whole file. Testbed's byte
   // copy of the registry's tool-grouping carries `toolRunOpen`, the open-while-running
   // rule the labs follow (specs/issues/FIX-2393/SPEC.md, "One step-run state"); the
   // registry's own ToolGroup keeps its `defaultOpen` prop, so the app doesn't call it.
-  // It also carries `knownToolVerbs`, the one tool lookup the Teammates lab's answering line reads.
+  // It also carries `knownToolVerbs`, the one tool lookup the Workstation lab's answering line reads.
   "ignoreExports": [
     // The copy's caps and verb map are the label's own constants, exported for apps that word their own labels.
-    { "file": "apps/kitchen-sink/components/flow-state/tool-grouping.ts", "exports": ["toolRunOpen", "knownToolVerbs", "TOOL_GROUP_DISTINCT_CAP", "TOOL_GROUP_INTENT_CAP", "TOOL_VERB_MAP"] },
-    // Kitchen Sink's copies of the registry's composer and message: the attach button,
+    { "file": "apps/testbed/components/flow-state/tool-grouping.ts", "exports": ["toolRunOpen", "knownToolVerbs", "TOOL_GROUP_DISTINCT_CAP", "TOOL_GROUP_INTENT_CAP", "TOOL_VERB_MAP"] },
+    // Testbed's copies of the registry's composer and message: the attach button,
     // the strip and the file row are for its composer once it passes a client.
-    { "file": "apps/kitchen-sink/components/flow-state/prompt-input.tsx", "exports": ["PromptInputAttachButton", "PromptInputAttachButtonProps", "PromptInputAttachments", "PromptInputAttachmentsProps"] },
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
-    // Kitchen Sink's byte copy of the registry's message: it re-exports `MessageResponseProps`
+    { "file": "apps/testbed/components/flow-state/prompt-input.tsx", "exports": ["PromptInputAttachButton", "PromptInputAttachButtonProps", "PromptInputAttachments", "PromptInputAttachmentsProps"] },
+    { "file": "apps/testbed/components/flow-state/message.tsx", "exports": ["MessageFiles"] },
+    // Testbed's byte copy of the registry's message: it re-exports `MessageResponseProps`
     // so installs that typed it from `message` keep compiling; the app itself doesn't name the type.
-    { "file": "apps/kitchen-sink/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
+    { "file": "apps/testbed/components/flow-state/message.tsx", "exports": ["MessageResponseProps"] },
     // The desktop goal's controls and the signal each must fail: the workflow reads them by path
-    // (`.github/workflows/teammates-desktop.yml`), which no import reaches.
-    { "file": "apps/teammates-desktop/scripts/controls.mjs", "exports": ["CONTROL_SIGNALS"] }
+    // (`.github/workflows/workstation-desktop.yml`), which no import reaches.
+    { "file": "apps/workstation-desktop/scripts/controls.mjs", "exports": ["CONTROL_SIGNALS"] }
   ],
 
   // Dead code fails `fallow audit` at its default severity. Complexity reports
@@ -232,9 +232,10 @@
     // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
     "@ai-sdk/gateway",
     "@openrouter/ai-sdk-provider",
-    // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Teammates ships the
-    // two its models use, so an install reaches both without one of its own.
+    // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Workstation ships the
+    // three whose keys Settings takes, so an install reaches each without one of its own.
     "@ai-sdk/anthropic",
+    "@ai-sdk/google",
     "@ai-sdk/openai"
   ]
 }

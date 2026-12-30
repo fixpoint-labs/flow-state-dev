@@ -98,6 +98,12 @@ export interface SearchConfig {
   topic?: "general" | "news";
   /** Explicit API keys. If omitted, auto-detect from env vars. */
   keys?: Partial<Record<SearchProviderName, string>>;
+  /**
+   * How long one search may take, in milliseconds, on every provider. Default
+   * 60s; `false` for no limit. A search past it is aborted and fails with
+   * `tool "search" timed out after <n>`.
+   */
+  timeoutMs?: number | false;
 }
 
 // --- Provider capability descriptor ---
@@ -133,6 +139,8 @@ export interface SearchProviderAdapter {
       /** Domain deny-list, where the provider supports it. */
       excludeDomains?: string[];
       apiKey: string;
+      /** The run's signal joined with the tool's limit; aborting it aborts the request where the provider can. */
+      signal?: AbortSignal;
     }
   ): Promise<SearchOutput>;
 }

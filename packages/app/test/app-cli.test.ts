@@ -200,12 +200,28 @@ describe("doctor", () => {
     expect(code).toBe(0);
   });
 
-  // FIX-3258: a row may depend on the folder (Teammates' coding state does), so readiness is asked for it.
+  // FIX-3258: a row may depend on the folder (Workstation's coding state does), so readiness is asked for it.
   it("asks the app's readiness for the folder doctor opened", async () => {
     await cli().run(["init", box.root], io());
     const readiness = vi.fn(async () => []);
     await cli({ readiness }).run(["doctor", box.root], io());
     expect(readiness).toHaveBeenCalledWith(box.root);
+  });
+
+  it("asks the app's readiness with the keys start would run it on: the trusted folder's, never over the shell's", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}", ".flow-state/.env": "NOTE_APP_TOKEN=from-folder\nPATH=/from-folder\n" });
+    const asked: (string | undefined)[] = [];
+    const readiness = async () => (asked.push(process.env.NOTE_APP_TOKEN, process.env.PATH), []);
+    // Unset, and put back as it was after the test.
+    vi.stubEnv("NOTE_APP_TOKEN", undefined);
+    try {
+      await cli({ readiness }).run(["doctor", box.root], io());
+      await cli().run(["init", box.root, "--trust"], io());
+      await cli({ readiness }).run(["doctor", box.root], io());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(asked).toEqual([undefined, process.env.PATH, "from-folder", process.env.PATH]);
   });
 
   it("names a key left in ~/.flow-state/.env as not read, and where this folder's keys go, without failing", async () => {
@@ -446,7 +462,7 @@ describe("init with gitRepository", () => {
 
     it("refuses a folder whose .git file points at the home repository", async () => {
       execFileSync("git", ["init", "-q", box.home]);
-      const folder = join(box.home, "Teammates");
+      const folder = join(box.home, "Workstation");
       mkdirSync(folder);
       writeFileSync(join(folder, ".git"), "gitdir: ../.git\n");
       await refused(folder);

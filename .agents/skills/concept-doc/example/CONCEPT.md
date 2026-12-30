@@ -344,7 +344,7 @@ A mailbox is a coordinator, so it's declared like any other worker: a `WORKER.md
 Two rules come with it:
 
 * **A standard coordinator can only name standard workers as delegates,** since those are the only workers every user is sure to have. A name that isn't one is refused at load. A user adds their own workers as delegates at runtime.
-* **An old** `MAILBOX.md` **is refused at load, by name,** with the conversion above in the message. The framework is pre-1.0, and all 32 files are in this repo's goals, labs and kitchen-sink, so a loud refusal costs less than reading two formats.
+* **An old** `MAILBOX.md` **is refused at load, by name,** with the conversion above in the message. The framework is pre-1.0, and all 32 files are in this repo's goals, labs and testbed, so a loud refusal costs less than reading two formats.
 
 The hard part is the 14 files with boards. Each one has to say whether its board was really a coordinator's working list (a session board) or shared work people track (a workstream on a project).
 

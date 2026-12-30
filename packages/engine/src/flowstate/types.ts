@@ -41,6 +41,14 @@ export interface FlowStateModelsConfig {
   providers?: CreateModelResolverOptions["providers"];
   providerPreference?: CreateModelResolverOptions["providerPreference"];
   keys?: CreateModelResolverOptions["keys"];
+  /** Who is asked to serve a model, in order: `"direct"` (the maker's own key) and gateway names. */
+  routeOrder?: CreateModelResolverOptions["routeOrder"];
+  /** Models to answer with when nobody in `routeOrder` can serve the one asked for. */
+  backupModels?: CreateModelResolverOptions["backupModels"];
+  /** A model's own first account, by model: its calls start there, then go through the rest of `routeOrder`. */
+  routeFirst?: CreateModelResolverOptions["routeFirst"];
+  /** The only models the app calls, as `maker/model`. Any other is refused by name. Omitted: any model. */
+  allow?: CreateModelResolverOptions["allow"];
 }
 
 /**

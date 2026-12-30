@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hashContent } from "@flow-state-dev/workspace";
 import { createBashTool } from "../src/bash/create-bash-tool";
 import { createBashMixin } from "../src/bash/mixin";
+import { refusalReason } from "../src/bash/projection-setup";
 import type { Sandbox, CommandResult } from "../src/bash/types";
 import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
@@ -1743,6 +1744,13 @@ describe("createBashBlocks", () => {
     expect(await (await artifacts.get("notes.md")).readContent()).toBe("edited");
   });
 
+
+  it("says a write was refused because the path holds a file, not that it changed", () => {
+    const reason = refusalReason({ kind: "conflict", path: "artifacts/shot.png", base: null, theirs: "file:image/png", ours: "h" });
+    expect(reason).toContain("is a file (image/png)");
+    expect(reason).not.toContain("changed");
+    expect(refusalReason({ kind: "conflict", path: "a.md", base: "b", theirs: "c", ours: "h" })).toContain("changed in its collection");
+  });
 
   it("refuses a write to a path another run is holding, and names it", async () => {
     const { createBashBlocks } = await import("../src/bash/blocks");

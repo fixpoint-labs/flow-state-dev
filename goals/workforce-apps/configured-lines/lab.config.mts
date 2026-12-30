@@ -1,6 +1,6 @@
 /**
- * The Lab both legs serve: the Teammates lab's own host (`packages/teammates/host.mts`)
- * on its own workers, with only the model scripted. Teammates serves it with `fsdev dev --config`, Shift
+ * The Lab both legs serve: the Workstation lab's own host (`packages/workstation/host.mts`)
+ * on its own workers, with only the model scripted. Workstation serves it with `fsdev dev --config`, Shift
  * Manager with its command's `--config`, each on its own store.
  *
  * Chief of Staff's turn is picked by the line it is handed:
@@ -17,7 +17,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import * as contractModule from "../../../labs/test-support/contract.ts";
-import { openTeammates } from "../../../packages/teammates/host.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
 import { ANSWER, ASK, CHIEF, RESEARCHER, TASK_GOAL } from "./ids.mts";
 
 // fsdev loads its config with a cache-busting query, under which `contract.ts` (no package type
@@ -43,9 +43,10 @@ const model = scriptedModels(
   {
     "agent-answer": async ({ said, signal }) => {
       if (/You are researcher[,.]/i.test(said)) {
-        // A task's brief, from Chief of Staff's filing: done in words, which ends the task.
-        if (said.includes(TASK_GOAL)) return { text: "Fixed the typo." };
-        return said.includes('"role":"tool"') ? { text: "Answered." } : { call: { name: "tell", args: { to: CHIEF, text: ANSWER } } };
+        // A task's brief, from Chief of Staff's filing: news for its filer, which lands in the conversation
+        // that filed it, then done in words, which ends the task. A plain message goes on the pair's own board.
+        if (!said.includes(TASK_GOAL)) return { text: "Noted." };
+        return said.includes('"role":"tool"') ? { text: "Fixed the typo." } : { call: { name: "tell", args: { to: CHIEF, text: ANSWER } } };
       }
       // A message landing from researcher: a turn of its own, answered in words.
       if (said.lastIndexOf(ANSWER) > Math.max(...Object.values(ASK).map((a) => said.lastIndexOf(`${a}-`)))) return { text: "Thanks, noted." };
@@ -70,7 +71,7 @@ const model = scriptedModels(
 const store = need("GOAL_STORE");
 mkdirSync(dirname(store), { recursive: true });
 
-export default await openTeammates({
+export default await openWorkstation({
   store,
   model: "test/scripted",
   userId: need("GOAL_USER"),

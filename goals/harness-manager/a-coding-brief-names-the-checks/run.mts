@@ -1,8 +1,8 @@
 /**
- * Goal check: the prompt Kitchen Sink and Shift Manager hand a coding agent
+ * Goal check: the prompt Testbed and Shift Manager hand a coding agent
  * names the check the app will run after it, by a command drawn fresh each
  * run. Model-free: each app's own wiring, with only the agent swapped for one
- * that records its prompt (`kitchen-sink.probe.mts`, `shift-manager.probe.mts`).
+ * that records its prompt (`testbed.probe.mts`, `shift-manager.probe.mts`).
  * One leg per app, on the goal DSL (`goals/lib/goal.mts`).
  *
  * Each probe runs inside the tree it grades, so `GOAL_COMMIT` grades another
@@ -10,7 +10,7 @@
  * the brief names no check, and must fail `brief` in both apps.
  *
  * Run:  pnpm tsx goals/harness-manager/a-coding-brief-names-the-checks/run.mts
- *       GOAL_COMMIT=<sha> (another tree) · GOAL_LEGS=kitchen-sink (a subset)
+ *       GOAL_COMMIT=<sha> (another tree) · GOAL_LEGS=testbed (a subset)
  *       GOAL_CONTROL=merge-base
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -23,7 +23,7 @@ import { goal, type LegContext } from "../../lib/goal.mts";
 import { placeProbe } from "./place-probe.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-type App = "kitchen-sink" | "shift-manager";
+type App = "testbed" | "shift-manager";
 
 /** This checkout, or a commit's own tree and install, kept across runs. */
 function treeFor(commit: string): { root: string; label: string } {
@@ -58,9 +58,9 @@ function promptsOf(app: App, root: string, scratch: string, check: { command: st
   // Copied to the same depth in another tree, so its relative imports reach that tree's code.
   const { path: placed, cleanup } = placeProbe(join(HERE, `${app}.probe.mts`), REPO_ROOT, root);
   const env: Record<string, string> = { ...(process.env as Record<string, string>), GOAL_CHECK: check.command, GOAL_CHECK_FILE: check.file };
-  if (app === "kitchen-sink") {
-    env.KITCHEN_SINK_HARNESS_WORKSPACE = gitRepository(join(scratch, "repo"), { [check.file]: "console.log('ok');\n", ".gitignore": ".flow-state/data/\n" });
-    env.KITCHEN_SINK_HARNESS_CHECKS = check.command;
+  if (app === "testbed") {
+    env.TESTBED_HARNESS_WORKSPACE = gitRepository(join(scratch, "repo"), { [check.file]: "console.log('ok');\n", ".gitignore": ".flow-state/data/\n" });
+    env.TESTBED_HARNESS_CHECKS = check.command;
     env.XDG_STATE_HOME = join(scratch, "state");
   }
   try {
@@ -94,12 +94,12 @@ async function briefNamesCheck(app: App, { tree, over, fail, check, evidence }: 
 }
 
 await goal("harness-manager › a coding brief names the checks", { model: "n/a", issue: "FIX-2502" })
-  .control("merge-base", { mustFail: ["kitchen-sink:brief", "shift-manager:brief"] })
+  .control("merge-base", { mustFail: ["testbed:brief", "shift-manager:brief"] })
   .setup(({ control, evidence }) => {
     const tree = treeFor(control === "merge-base" ? MERGE_BASE : (process.env.GOAL_COMMIT ?? ""));
     evidence(tree.label);
     return { tree };
   })
-  .leg("kitchen-sink", "Kitchen Sink's coding prompt names its check", (ctx) => briefNamesCheck("kitchen-sink", ctx))
+  .leg("testbed", "Testbed's coding prompt names its check", (ctx) => briefNamesCheck("testbed", ctx))
   .leg("shift-manager", "Shift Manager's coding prompt names its check", (ctx) => briefNamesCheck("shift-manager", ctx))
   .run();

@@ -87,7 +87,7 @@ describe("scope state defaults on load", () => {
     const ctx = await open(createInMemoryStores(), "req_fresh");
 
     expect(ctx.user.state).toMatchObject({ count: 0, prefs: { theme: "light" } });
-    // Nested inside an object default, as kitchen-sink's `features.search` reads it.
+    // Nested inside an object default, as testbed's `features.search` reads it.
     expect(ctx.session.state).toMatchObject({ mode: "chat", features: { search: false } });
     expect(ctx.org?.state.tier).toBe("free");
   });

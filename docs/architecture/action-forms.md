@@ -219,7 +219,9 @@ caller-addressed caller-chosen input. A deployment adds its **own**
 transports' sources with the `publicReentrySources` host option, since
 `InboundTransportAdapter.source` is an open string; it cannot add `webhook`,
 `task` or `internal`, because the reason each is excluded is a property of the
-framework rather than of the deployment.
+framework rather than of the deployment. A stored request with no source is
+refused too: the stores hand it back as written, and nothing says which
+transport it came through.
 
 A screen never copies this list to decide where to offer Retry. Each
 `SessionTurn` that `ctx.sessions.turns` reads carries `retryable`, set by the

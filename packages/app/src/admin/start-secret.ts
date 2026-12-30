@@ -3,10 +3,10 @@
  * The start secret: a random value the restart parent makes once per `start`,
  * writes to a file only the operator's account reads, puts in the address it
  * opens and in the launcher's `ready` event, and hands to each server it
- * starts. The admin flow's guarded actions and routes take a request only
- * when it carries the value as {@link APP_START_SECRET_HEADER}, so another
- * account on this computer, which reaches the local port but not the file, is
- * refused.
+ * starts. The admin flow's guarded actions and routes, and its settings and
+ * key writes where the host signs nobody in, take a request only when it
+ * carries the value as {@link APP_START_SECRET_HEADER}, so another account on
+ * this computer, which reaches the local port but not the file, is refused.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir } from "node:fs/promises";

@@ -8,7 +8,7 @@
  * design-system package's one import, whose unlayered values win over those
  * defaults, light by default and dark under `.dark`. Remove that one line and
  * Shift Manager draws the neutral defaults. Its text sizes are the design
- * system's type scale (`type.css`), imported on its own line: Kitchen Sink and
+ * system's type scale (`type.css`), imported on its own line: Testbed and
  * the docs load the look without it.
  *
  * Two names are Shift Manager's own, not the registry's: `sidebar` and

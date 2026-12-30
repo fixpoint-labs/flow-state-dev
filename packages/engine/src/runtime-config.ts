@@ -26,6 +26,7 @@ import type { DurabilityRetentionConfig } from "./durability/durability-sweeper"
 import type { ErrorCaptureHandler } from "./errors/error-capture";
 import type { RequestHostConstructionInputs } from "./context/types";
 import type { PrincipalResolver } from "./transports/types";
+import type { HostDiskState } from "./blobs/host-disk";
 
 export interface RuntimeConfig {
   modelResolver?: ModelResolver;
@@ -92,6 +93,13 @@ export interface RuntimeConfig {
    * held once per registry never answers to another host's resolver.
    */
   hostResolver?: PrincipalResolver;
+  // FIX-367.
+  /**
+   * Whether the host keeps its disk between requests. Set by the router, never
+   * by an app: a block's saved file is refused by it as an upload is
+   * (`blobs/host-disk.ts`). A queue worker has no router to read it from.
+   */
+  hostDisk?: HostDiskState;
   // FIX-999.
   /**
    * Resolved queued grace, carried here because three shipped paths

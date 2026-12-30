@@ -9,7 +9,7 @@ with known gaps documented in its own README.
 Where the three top-level app folders sit:
 
 - **[`apps/`](../apps/)** — framework infrastructure and reference apps (the
-  devtool, the docs site, kitchen-sink). Built to exercise or demonstrate the
+  devtool, the docs site, testbed). Built to exercise or demonstrate the
   framework itself.
 - **[`examples/`](../examples/)** — minimal, pedagogical. One flow, one concept,
   no production concerns.
@@ -23,7 +23,7 @@ Where the three top-level app folders sit:
 | [`knowledge-hub/`](knowledge-hub) | Incubation for the Knowledge Hub (FIX-882–884): typed capture into working-memory staging, a cron sweeper/manager that routes staged items into long-term OKF memory, and a personal workforce roster. The capture layer exists — `logActivity` into a user-scoped inbox with a deterministic mailroom pass (883/884 pending). The finished simple-wiki predecessor moved to [`examples/knowledge-base`](../examples/knowledge-base). |
 
 Shift Manager, the app a Workforce team is worked through, is published as
-[`@flow-state-dev/shift-manager`](../packages/shift-manager), and Teammates as
-[`@flow-state-dev/teammates`](../packages/teammates).
+[`@flow-state-dev/shift-manager`](../packages/shift-manager), and Workstation as
+[`@flow-state-dev/workstation`](../packages/workstation).
 
 Trading Desk now lives at https://github.com/fixpoint-labs/trading-desk.

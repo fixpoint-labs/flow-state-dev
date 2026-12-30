@@ -1,8 +1,8 @@
 # app-kit › what a plugin's screen shows opens: a teammate, a task, another sheet
 
 **Issue:** FIX-3398
-**Outcome:** A person presses a teammate, a task or an item in a plugin's sheet and lands on it, the way they do from Teammates' own lists.
-**Input:** `fixtures/lab.config.mts`: Teammates' own host (`packages/teammates/host.mts`) on a fresh store and a scripted model, with one plugin, `team-map`: a sidebar row whose sheet lists the team and its tasks from Teammates' own live views. Teammates' pages are built once from a copy of its source and know no plugin. Chief of Staff files the one task, on Writer, and Researcher's conversation is open when the sheet's rows are pressed. Held-out: any other teammate, task or item must pass too.
+**Outcome:** A person presses a teammate, a task or an item in a plugin's sheet and lands on it, the way they do from Workstation's own lists.
+**Input:** `fixtures/lab.config.mts`: Workstation's own host (`packages/workstation/host.mts`) on a fresh store and a scripted model, with one plugin, `team-map`: a sidebar row whose sheet lists the team and its tasks from Workstation's own live views. Workstation's pages are built once from a copy of its source and know no plugin. Chief of Staff files the one task, on Writer, and Researcher's conversation is open when the sheet's rows are pressed. Held-out: any other teammate, task or item must pass too.
 **Signal:**
 - `a:task`: the task's row opens that task with Writer's answer, over a conversation that didn't file it.
 - `a:sheet`: a row opens the plugin's other sheet, on its item, in this one's place.
@@ -15,7 +15,7 @@
 - `GOAL_CONTROL=first-teammate`: every teammate's row opens the first one. Must fail `a:teammate`.
 - `GOAL_CONTROL=open-conversation`: a task is looked for in the open conversation. Must fail `a:task`.
 
-Panel tabs and reply buttons get the same calls; `packages/teammates/test/plugin-links.test.tsx` covers them.
+Panel tabs and reply buttons get the same calls; `packages/workstation/test/plugin-links.test.tsx` covers them.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

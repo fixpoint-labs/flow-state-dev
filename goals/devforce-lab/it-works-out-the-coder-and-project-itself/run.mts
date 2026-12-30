@@ -137,7 +137,7 @@ async function quiet(lab: Lab): Promise<void> {
 /** The FSD repository as the ask meets it: the super app under apps/, Shift Manager under packages/. */
 const FSD_SEED = {
   "README.md": "# flow-state-dev\n\nThe framework's packages, its apps and its labs.\n",
-  "apps/super-app/package.json": `${JSON.stringify({ name: "@flow-state-dev/super-app", private: true, description: "Hosts Kitchen Sink, Shift Manager, Teammates and Claude Code Style behind one port, one sub-route each." }, null, 2)}\n`,
+  "apps/super-app/package.json": `${JSON.stringify({ name: "@flow-state-dev/super-app", private: true, description: "Hosts Testbed, Shift Manager, Workstation and Claude Code Style behind one port, one sub-route each." }, null, 2)}\n`,
   "packages/shift-manager/README.md": "# Shift Manager\n",
 };
 

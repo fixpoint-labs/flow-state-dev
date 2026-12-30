@@ -65,7 +65,7 @@ export interface WorkerFlowBuilder {
 /**
  * A setting a worker flow no longer takes, whose stored value may still say
  * something the flow must not lose: `drops` answers whether a stored `value`
- * is left out when the worker is read. One it keeps reaches the flow's own
+ * is left out when the worker is read, and a hire or an edit giving it is refused. One it keeps reaches the flow's own
  * settings schema, which refuses it by name.
  */
 export interface RetiredSetting {

@@ -137,6 +137,19 @@ export type GeneratorStepResult = {
   usage?: GeneratorModelUsage;
 };
 
+// FIX-3430.
+/**
+ * The account a model call was paid from: who was asked, and which of their
+ * keys. A key is named by its last four characters, so a replaced key is an
+ * account of its own; no more of it is ever carried.
+ */
+export interface ModelAccount {
+  /** The maker for a call on its own key (`anthropic`), or the gateway (`vercel`, `openrouter`). */
+  provider: string;
+  /** The key's last four characters, or `null` when the resolver was not told the key. */
+  key: string | null;
+}
+
 export type GeneratorModelResult = {
   text?: string;
   structuredOutput?: unknown;
@@ -169,6 +182,8 @@ export type GeneratorModelResult = {
    * items and on `BlockTraceItem`.
    */
   resolvedIdentity?: ModelIdentity;
+  /** The account the call was paid from. Counted, never stamped on an item. */
+  account?: ModelAccount;
 };
 
 export type GeneratorModelTool = {
@@ -219,6 +234,8 @@ export type GeneratorModelStreamChunk = {
    * candidate selection).
    */
   resolvedIdentity?: ModelIdentity;
+  /** The account the call is paid from. Counted, never stamped on an item. */
+  account?: ModelAccount;
 };
 
 /**
@@ -247,6 +264,20 @@ export type PrepareStepFn = (stepInfo: {
 }) => Promise<PrepareStepResult | undefined | void>;
 
 /**
+ * Limits on one model call, by the AI SDK's own keys, each in milliseconds:
+ * how long the model may send nothing before its first output
+ * (`firstChunkMs`), between outputs (`chunkMs`), and before an unstreamed call
+ * returns (`stepMs`). A streamed call is bounded by the first two only, so a
+ * long answer that keeps streaming never fails; an unstreamed call by
+ * `stepMs` only. A key left out keeps its default (4 minutes).
+ */
+export type GeneratorModelTimeout = {
+  firstChunkMs?: number;
+  chunkMs?: number;
+  stepMs?: number;
+};
+
+/**
  * Options common to every `GeneratorModel` call — single-step and
  * multi-step alike. One call's worth of request configuration: the
  * conversation, the tool dictionary, output/token/abort/provider knobs.
@@ -266,6 +297,11 @@ export type GeneratorModelCallOptions = {
    * defaults (auto breakpoints, 5m TTL, enabled).
    */
   caching?: CachingConfig;
+  /**
+   * Limits on the call ({@link GeneratorModelTimeout}); `false` sets none.
+   * Omitted, the AI SDK adapter applies its defaults, 4 minutes each.
+   */
+  timeout?: GeneratorModelTimeout | false;
 };
 
 /**
@@ -396,6 +432,14 @@ export type ModelResolver = ((
    * back to `extractProviderName`'s config-free guess when it is absent.
    */
   providerOf?(modelId: string): string;
+
+  /**
+   * Resolves a generator's list of models (`model: ["a", "b"]`) to one model
+   * that moves along it. Present when the resolver orders routes or has backup
+   * models, so every route of each model, then the backups, is one flat list.
+   * Without it, a generator builds the list from the models it resolves.
+   */
+  resolveList?(modelIds: string[], options?: ResolveModelCallOptions): GeneratorModel;
 
   /**
    * Turns the person's files on a call's user lines, held as references

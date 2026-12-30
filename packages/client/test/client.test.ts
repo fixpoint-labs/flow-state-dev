@@ -74,6 +74,28 @@ function brokenBody(status: number): Response {
   return new Response(body, { status, headers: { "content-type": "application/json" } });
 }
 
+describe("what a refusal says", () => {
+  const refusal = async (body: string, status = 409, statusText = "Conflict") => {
+    const client = createClient({ userId: "u1", fetcher: async () => new Response(body, { status, statusText }) });
+    return client.sessions.get("sess_1").then(() => undefined, (error: unknown) => error as ClientHttpError);
+  };
+
+  it.each([
+    ["its reason", { error: "Session is closed" }, "Session is closed"],
+    ["its words over its code", { error: "migration-required", message: "This session was written by an older build." }, "This session was written by an older build."],
+    ["its code when the words are empty", { error: "forbidden", message: "" }, "forbidden"],
+  ])("is the server's: %s", async (_case, body, said) => {
+    expect(await refusal(JSON.stringify(body))).toMatchObject({ name: "ClientHttpError", message: said, status: 409, body });
+  });
+
+  it.each([["an empty answer", ""], ["a proxy's page", "<html>Bad gateway</html>"], ["an answer with no words", '{"ok":false}'], ["null", "null"]])(
+    "is the status when the server gave no words: %s",
+    async (_case, body) => {
+      expect((await refusal(body))?.message).toBe("Request failed (409) Conflict");
+    }
+  );
+});
+
 describe("a body that fails to read", () => {
   it("rejects a successful call instead of resolving it as an absent record", async () => {
     // `getCollectionResourceState` answers `null` for an absent topic; a 200 whose
