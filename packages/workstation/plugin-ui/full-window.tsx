@@ -20,41 +20,50 @@ export function FullWindow({ title, icon, closeLabel = "Close", onClose, classNa
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     if (!frame.current!.contains(before)) frame.current!.focus();
-    const onKey = (event: KeyboardEvent) => {
-      const node = frame.current;
-      // A focused control that goes away leaves the keyboard on the page's body: that is still this window's.
-      const lost = document.activeElement === document.body;
-      if (node === null || !(lost || node.contains(document.activeElement))) return;
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
-        event.preventDefault();
-        close.current();
-      } else if (event.key === "Tab") {
-        // A disabled or hidden last stop would let Tab out.
-        const stops = [...node.querySelectorAll<HTMLElement>(STOPS)].filter((el) => !el.hasAttribute("disabled") && el.checkVisibility?.() !== false);
-        const edge = event.shiftKey ? stops[0] : stops.at(-1);
-        if (lost || document.activeElement === edge || document.activeElement === node) {
-          event.preventDefault();
-          (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
-        }
-      }
-    };
-    // With the keyboard on the page's body, what is beneath would take Escape for its own and close too.
+    // A focused control that goes away leaves the keyboard on the page's body. The key then never passes through
+    // the window's own handler, and what is beneath would take it, so the window on top takes it first.
     const onLost = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || document.activeElement !== document.body) return;
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      close.current();
+      if (document.activeElement !== document.body || [...document.querySelectorAll(".wsp-window")].at(-1) !== frame.current) return;
+      if (take(event, frame.current!)) event.stopImmediatePropagation();
     };
     window.addEventListener("keydown", onLost, true);
-    document.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onLost, true);
-      document.removeEventListener("keydown", onKey);
       before?.focus?.();
     };
   }, []);
+  /** Escape closes, and Tab comes round at either end. True for a key that is this window's alone. */
+  const take = (event: KeyboardEvent, node: HTMLElement) => {
+    if (event.isComposing || event.defaultPrevented) return false;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close.current();
+      return true;
+    }
+    if (event.key !== "Tab") return false;
+    // A disabled or hidden last stop would let Tab out.
+    const stops = [...node.querySelectorAll<HTMLElement>(STOPS)].filter((el) => !el.hasAttribute("disabled") && el.checkVisibility?.() !== false);
+    const at = document.activeElement;
+    if (at === document.body || at === node || at === (event.shiftKey ? stops[0] : stops.at(-1))) {
+      event.preventDefault();
+      (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+    }
+    return true;
+  };
   return createPortal(
-    <Screen {...look} ref={frame} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={className ? `wsp-window ${className}` : "wsp-window"}>
+    <Screen
+      {...look}
+      ref={frame}
+      // A React handler, because the panel or sheet that drew this window hears its keys through React too.
+      onKeyDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node) && take(event.nativeEvent, event.currentTarget)) event.stopPropagation();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      tabIndex={-1}
+      className={className ? `wsp-window ${className}` : "wsp-window"}
+    >
       <header className="wsp-window-bar">
         {icon}
         <h2>{title}</h2>
