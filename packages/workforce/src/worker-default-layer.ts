@@ -24,7 +24,7 @@
  *   history window, or past a 100,000-token budget, folded beside the worker's
  *   answer and handed to it as an `<earlier-conversation>` context section,
  *   with history read from after the summary's mark. Core's `historySummary`,
- *   with the summarizer the Teammates lab proved, run on the worker's own
+ *   with the summarizer the Workstation lab proved, run on the worker's own
  *   model. An answer whose first model call overflows compacts and answers
  *   once more, and the flows' `compact` action folds on request. A short
  *   conversation pays one store read per turn and no model call. An app that
@@ -146,7 +146,7 @@ interface LayerConfig {
   skills?: { activateTool?: boolean };
 }
 
-// Moved from the Teammates lab (FIX-2500 D1): the summarizer the fold ask passed on.
+// Moved from the Workstation lab (FIX-2500 D1): the summarizer the fold ask passed on.
 /** What the default summary is told to keep. Named, or a small model summarizes the newer turns alone and drops the summary so far. */
 const HISTORY_SUMMARY_OBJECTIVES = [
   "The input's `summary` is the summary so far and `turns` are newer turns: write one summary of both, never of the turns alone.",

@@ -2,7 +2,7 @@
  * task-board › a settled task reaches the board (FIX-2429).
  *
  * Real `serve()` hosts on bound ports, real WebSocket clients, and the board
- * views as the apps run them: the Teammates lab's own hooks over
+ * views as the apps run them: the Workstation lab's own hooks over
  * harness-manager's coding board view (`useTasks`, a task card's read, and
  * `useTaskDetail`, an open popup's read of one task), rendered by react-dom
  * over happy-dom, a live read of the merged `listTasks_tasks` view and nothing else
@@ -15,7 +15,7 @@
  *   a  — on a bus that crosses (FIX-2426's crossing double): a conversation
  *        files a task its delegate runs in a task session, and a step for
  *        itself (a task for `"self"`); each settles. Each view shows the task
- *        completed (and, for Teammates, its run's link) within 1 s of the
+ *        completed (and, for Workstation, its run's link) within 1 s of the
  *        store; the merged view shows the step completed within 1 s. Over a 10 s window with a task
  *        open, a reply streaming in the conversation, and a task filed and
  *        settled in a second conversation of the same user, each view makes
@@ -28,7 +28,7 @@
  *
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=whole-topic      the lab views hear the whole session topic (no `hears`): a's 0-reads must FAIL,
- *                                 on Teammates' card read and its popup's `taskId` read as on the merged view.
+ *                                 on Workstation's card read and its popup's `taskId` read as on the merged view.
  */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ import {
   workforceTree,
   workforceFolders,
 } from "../../lib/index.mts";
-import { AppProvider as TeammatesProvider, useTaskDetail, useTasks } from "../../../packages/teammates/src/app/index.ts";
+import { AppProvider as WorkstationProvider, useTaskDetail, useTasks } from "../../../packages/workstation/src/app/index.ts";
 import { watchMergedBoard } from "./merged-view.mts";
 import { goal } from "../../lib/goal.mts";
 
@@ -82,10 +82,10 @@ const DOER_MS = 1_500;
 /** How long a step's turn takes. */
 const STEP_MS = 1_500;
 /** Each view's pace where push can miss a change: today's. */
-const PACE = { teammates: 1_500, "teammates-popup": 1_500, "merged-view": 2_000, "board-list": 3_000 } as const;
+const PACE = { workstation: 1_500, "workstation-popup": 1_500, "merged-view": 2_000, "board-list": 3_000 } as const;
 type ViewName = keyof typeof PACE;
 
-/** Where the Teammates lab's hooks hear a view's answer: `useView`'s shared watch, which keeps the answer's `hears`. */
+/** Where the Workstation lab's hooks hear a view's answer: `useView`'s shared watch, which keeps the answer's `hears`. */
 const VIEW_WATCH = "packages/client/src/view/view.ts";
 const MERGED_VIEW = "goals/task-board/a-settled-task-reaches-the-board/merged-view.mts";
 
@@ -199,7 +199,7 @@ function buildHost(name: string, stores: StoreAdapter): FlowState {
       });
     return kind === "desk" ? flowOf(deskTurn) : flowOf(doerTurn);
   };
-  // The harness kit serves harness-manager's coding board view, which the Teammates lab reads; no task here runs on a harness.
+  // The harness kit serves harness-manager's coding board view, which the Workstation lab reads; no task here runs on a harness.
   const workspace = localWorkspaceHost({ root: join(tmpdir(), "a-settled-task-runs"), remotes: { allow: [] }, source: () => ({ kind: "repo", repo: tmpdir() }) });
   const coder = { id: "codex", label: "Codex", agent: scriptedHarness({ stepEveryMs: 1 }).slot, readiness: async () => ({ ready: true }), pass: [] };
   return createFlowState({
@@ -275,18 +275,18 @@ function personOn(state: FlowState) {
 type Shown = { at: number; rows: Map<string, { status: string; run?: string }> };
 type View = { name: ViewName; shown: Shown[]; reads(): number; close(): void };
 
-/** What a Teammates read showed: each row's status and its run's session, as the coding board view answers it. */
+/** What a Workstation read showed: each row's status and its run's session, as the coding board view answers it. */
 const shownOf = (tasks: readonly CodingBoardTask[]): Shown => ({
   at: Date.now(),
   rows: new Map(tasks.map((t) => [t.id, { status: t.status, ...(t.run?.sessionId !== undefined ? { run: t.run.sessionId } : {}) }]))
 });
 
 /**
- * The Teammates lab's hooks on one tab, rendered: a task card's read of the conversation's board
+ * The Workstation lab's hooks on one tab, rendered: a task card's read of the conversation's board
  * (`useTasks`), or, with `open`, an open popup's read of that one task (`useTaskDetail`), which the
  * lab's `AppProvider` hands the tab's client at the lab's own pace.
  */
-function teammatesOn(on: Host, conversation: string, open?: string) {
+function workstationOn(on: Host, conversation: string, open?: string) {
   const t = tab(on);
   const shown: Shown[] = [];
   function Cards() {
@@ -300,13 +300,13 @@ function teammatesOn(on: Host, conversation: string, open?: string) {
     return null;
   }
   const root = createRoot(happy.document.createElement("div") as unknown as Element);
-  root.render(createElement(TeammatesProvider, { client: t.client, pollIntervalMs: PACE.teammates }, open === undefined ? createElement(Cards) : createElement(Popup, { taskId: open })));
+  root.render(createElement(WorkstationProvider, { client: t.client, pollIntervalMs: PACE.workstation }, open === undefined ? createElement(Cards) : createElement(Popup, { taskId: open })));
   return { shown, reads: () => t.counted.reads, close: () => root.unmount() };
 }
 
 function viewsOn(on: Host, conversation: string, open: string): View[] {
-  const teammates = teammatesOn(on, conversation);
-  const popup = teammatesOn(on, conversation, open);
+  const workstation = workstationOn(on, conversation);
+  const popup = workstationOn(on, conversation, open);
 
   const ccs = tab(on);
   const cShown: Shown[] = [];
@@ -343,8 +343,8 @@ function viewsOn(on: Host, conversation: string, open: string): View[] {
   void read();
 
   return [
-    { name: "teammates", ...teammates },
-    { name: "teammates-popup", ...popup },
+    { name: "workstation", ...workstation },
+    { name: "workstation-popup", ...popup },
     { name: "merged-view", shown: cShown, reads: () => ccs.counted.reads, close: stopCcs },
     { name: "board-list", shown: lShown, reads: () => list.counted.reads, close: () => subscription.close() }
   ];
@@ -438,7 +438,7 @@ await goal("task-board › a settled task reaches the board", { model: "n/a", is
     mustFail: ["a:0-reads"],
     legs: ["a"],
   })
-  .leg("a", "on a bus that crosses: each view shows a settled task (and Teammates its run's link) within 1 s of the store, the merged view a self step within 1 s, and 0 board reads over a 10 s busy window", async ({ fail, over, evidence, defer }) => {
+  .leg("a", "on a bus that crosses: each view shows a settled task (and Workstation its run's link) within 1 s of the store, the merged view a self step within 1 s, and 0 board reads over a 10 s busy window", async ({ fail, over, evidence, defer }) => {
     const on = await host("a", memory(crossingBus()), { serve: true });
     defer(() => on.handle!.close());
     const person = tab(on).client;
@@ -447,7 +447,7 @@ await goal("task-board › a settled task reaches the board", { model: "n/a", is
     const store = storeWatch(on);
     defer(store.stop);
 
-    // A task held open: the window below has a task open, and Teammates' popup open on it.
+    // A task held open: the window below has a task open, and Workstation's popup open on it.
     const held = `held-${RUN_STAMP}`;
     const before = taps.length;
     const views = viewsOn(on, conversation, held);
@@ -494,11 +494,11 @@ await goal("task-board › a settled task reaches the board", { model: "n/a", is
         else latencies.push(`${view.name} ${shown - completedAt} ms`);
       }
     }
-    const teammates = views.find((v) => v.name === "teammates")!;
+    const workstation = views.find((v) => v.name === "workstation")!;
     if (linkedAt !== undefined) {
-      const shown = await shownAt(teammates, task, (row) => row.run !== undefined, 4_000);
-      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
-      else latencies.push(`teammates link ${shown - linkedAt} ms`);
+      const shown = await shownAt(workstation, task, (row) => row.run !== undefined, 4_000);
+      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `workstation showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
+      else latencies.push(`flow-state link ${shown - linkedAt} ms`);
     }
     if (latencies.length > 0) evidence(`task shown ${latencies.join(", ")}`);
 
@@ -566,8 +566,8 @@ await goal("task-board › a settled task reaches the board", { model: "n/a", is
     }
     if (linkedAt !== undefined) {
       const shown = await shownAt(views[0]!, task, (row) => row.run !== undefined, 4_000);
-      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `teammates showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
-      else latencies.push(`teammates link ${shown - linkedAt} ms`);
+      if (shown === undefined || shown - linkedAt >= 1_000) fail("within-1s", `workstation showed the run's link ${shown === undefined ? "never (4 s)" : `${shown - linkedAt} ms`} after the store (bound 1000)`);
+      else latencies.push(`flow-state link ${shown - linkedAt} ms`);
     }
     if (latencies.length > 0) evidence(`settled on p2 (${db.source}), shown ${latencies.join(", ")}`);
     views.forEach((v) => v.close());

@@ -3,7 +3,7 @@
  * and the verdict log: `goal.md`.
  *
  * Real Cursor, three legs, each in a throwaway git repository:
- * - **k** Kitchen Sink's `/cursor` session flow, driven as the page drives it:
+ * - **k** Testbed's `/cursor` session flow, driven as the page drives it:
  *   `turn`, then a line mid-turn through `sendLine` (the page's own code).
  * - **h** a harness manager over Cursor: `steer` on the task mid-step.
  * - **w** a turn waiting on a background subagent, steered during the wait.
@@ -41,9 +41,9 @@ import { testFlow } from "@flow-state-dev/testing";
 import { loadFixture } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { seedRepo } from "../../../packages/harness-manager/test/fixtures.ts";
-import { CURSOR_SESSION, cursorSessionFlow } from "../../../apps/kitchen-sink/lib/cursor-mode.ts";
-import { sendLine, type LineOutcome } from "../../../apps/kitchen-sink/lib/harness-line.ts";
-import { locateSessionWorktree } from "../../../apps/kitchen-sink/lib/harness-worktree.ts";
+import { CURSOR_SESSION, cursorSessionFlow } from "../../../apps/testbed/lib/cursor-mode.ts";
+import { sendLine, type LineOutcome } from "../../../apps/testbed/lib/harness-line.ts";
+import { locateSessionWorktree } from "../../../apps/testbed/lib/harness-worktree.ts";
 import { harnessTaskId } from "../../../packages/harness-manager/src/workspace.ts";
 
 interface Fixture {
@@ -88,16 +88,16 @@ async function until(predicate: () => boolean | Promise<boolean>, what: string, 
 const holds = (file: string, token: string) => existsSync(file) && readFileSync(file, "utf8").includes(token);
 
 /**
- * Kitchen Sink's Cursor session flow on a real Cursor, and a send that drives
- * it as the page does. `KITCHEN_SINK_TEST_MODE=1` lets `GOAL_CONTROL` reach
- * the flow's own feed; `KITCHEN_SINK_REAL_HARNESS=1` keeps the real SDK.
+ * Testbed's Cursor session flow on a real Cursor, and a send that drives
+ * it as the page does. `TESTBED_TEST_MODE=1` lets `GOAL_CONTROL` reach
+ * the flow's own feed; `TESTBED_REAL_HARNESS=1` keeps the real SDK.
  */
-function kitchenSinkSession(name: string) {
+function testbedSession(name: string) {
   const repo = scratchRepo(name);
-  process.env.KITCHEN_SINK_HARNESS_WORKSPACE = repo;
+  process.env.TESTBED_HARNESS_WORKSPACE = repo;
   process.env.XDG_STATE_HOME = realpathSync(mkdtempSync(join(tmpdir(), `steer-goal-${name}-state-`)));
-  process.env.KITCHEN_SINK_TEST_MODE = "1";
-  process.env.KITCHEN_SINK_REAL_HARNESS = "1";
+  process.env.TESTBED_TEST_MODE = "1";
+  process.env.TESTBED_REAL_HARNESS = "1";
   const flow = cursorSessionFlow();
   const stores = createInMemoryStores();
   const sessionId = `s-steer-goal-${name}`;
@@ -126,15 +126,15 @@ function kitchenSinkSession(name: string) {
 }
 
 await goal("cursor-harness › it takes a steer mid-turn", { model: fixture.model, needs: ["CURSOR_API_KEY"] })
-  // No run offers a steer: Kitchen Sink holds no offer, and the manager is built without `onSteerable`.
+  // No run offers a steer: Testbed holds no offer, and the manager is built without `onSteerable`.
   // Each leg's line then waits for a turn of its own, so what that turn does is the model's call.
   .control("no-live-steer", {
     mustFail: ["k:taken", "w:taken", "h:live"],
     alsoRed: ["k:one-turn", "k:recorded", "w:token", "h:one-run", "h:attempts", "h:token"],
   })
-  .leg("k", "Kitchen Sink's /cursor: a line typed mid-turn joins the running turn", async ({ check }) => {
+  .leg("k", "Testbed's /cursor: a line typed mid-turn joins the running turn", async ({ check }) => {
     const token = `k-${randomUUID()}`;
-    const ks = kitchenSinkSession("k");
+    const ks = testbedSession("k");
     const first = ks.run("turn", { prompt: slowTask() });
     await until(() => existsSync(join(ks.worktree(), "step-1.txt")), "k: the turn's first file");
     const { outcome, pending } = await ks.line(steerLine(token));
@@ -149,7 +149,7 @@ await goal("cursor-harness › it takes a steer mid-turn", { model: fixture.mode
   })
   .leg("w", "a turn waiting on its background work takes a line during the wait", async ({ check }) => {
     const token = `w-${randomUUID()}`;
-    const ks = kitchenSinkSession("w");
+    const ks = testbedSession("w");
     const first = ks.run("turn", {
       prompt:
         "Start one background subagent whose only job is to run the shell command `sleep 60` and then create a file " +

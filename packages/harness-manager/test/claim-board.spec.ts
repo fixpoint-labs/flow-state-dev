@@ -95,18 +95,18 @@ describe("a manager reading its board from the claim", () => {
     await plain.runAttempt(CONVERSATIONS, "t1", "conv-a");
     const derived = (await plain.record(topic))!.branch!;
 
-    const lab = claimHost({ mode: "claim", manager: { branchPrefix: "teammates/" } });
+    const lab = claimHost({ mode: "claim", manager: { branchPrefix: "workstation/" } });
     await lab.seed(seed);
     const { result } = await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     expect(result.error, messageOf(result.error)).toBeUndefined();
     const branch = (await lab.record(topic))!.branch!;
-    expect(branch).toBe(`teammates/${derived.slice("fsd/".length)}`);
-    expect(basename(lab.seen[0]!.cwd)).toBe(branch.slice("teammates/".length));
+    expect(branch).toBe(`workstation/${derived.slice("fsd/".length)}`);
+    expect(basename(lab.seen[0]!.cwd)).toBe(branch.slice("workstation/".length));
     expect(execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: lab.seen[0]!.cwd, encoding: "utf8" }).trim()).toBe(branch);
   }, 60_000);
 
   it("refuses at construction a prefix that can't lead a branch", () => {
-    for (const bad of ["teammates", "Teammates/", "a b/", "../x/", "a//", `${"x".repeat(40)}/`]) {
+    for (const bad of ["workstation", "Workstation/", "a b/", "../x/", "a//", `${"x".repeat(40)}/`]) {
       expect(() => claimHost({ mode: "claim", manager: { branchPrefix: bad } }), bad).toThrow(/branchPrefix/);
     }
   });
@@ -334,7 +334,7 @@ describe("a follow-up of a finished coding task", () => {
 
   // Without its branch, a task told to finish a pull request starts from main and opens a second one beside it.
   it("starts a task that names an open pull request at that pull request's head, and tells the run", async () => {
-    const BRANCH = "teammates/earlier-work";
+    const BRANCH = "workstation/earlier-work";
     const asked: Array<number | null | undefined> = [];
     const started: number[] = [];
     let repo = "";

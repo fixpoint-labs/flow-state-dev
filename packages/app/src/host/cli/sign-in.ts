@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { hashPassword, isLoopbackHost, isPasswordHash, plainHttpRefusal } from "@flow-state-dev/node/sign-in";
+import { variablePrefix } from "../../keys";
 import { AppHostError } from "../server/host-error";
 import type { AppHostSignIn } from "../server/serve-host";
 
@@ -30,12 +31,12 @@ const MIN_PASSWORD_LENGTH = 10;
  * @returns `hash` (`<APP>_PASSWORD_HASH`), `secureCookie`, `allowHttp` and `trustProxy`.
  */
 export function signInVariables(app: string) {
-  const prefix = app.toUpperCase().replace(/-/g, "_");
+  const prefix = variablePrefix(app);
   return {
-    hash: `${prefix}_PASSWORD_HASH`,
-    secureCookie: `${prefix}_SECURE_COOKIE`,
-    allowHttp: `${prefix}_ALLOW_HTTP`,
-    trustProxy: `${prefix}_TRUST_PROXY`,
+    hash: `${prefix}PASSWORD_HASH`,
+    secureCookie: `${prefix}SECURE_COOKIE`,
+    allowHttp: `${prefix}ALLOW_HTTP`,
+    trustProxy: `${prefix}TRUST_PROXY`,
   } as const;
 }
 
@@ -43,25 +44,28 @@ export function signInVariables(app: string) {
  * The sign-in `start` serves `workingRoot` behind on `host`, or `undefined`
  * for none (loopback, no hash).
  *
+ * @param command The command the refusals name. Default: `app`.
  * @param launched The launch environment (`launchEnv()`), never `process.env` after a folder's keys.
  * @throws AppHostError (exit 2) off loopback with no hash, for a hash that doesn't read, and off
  *   loopback over plain HTTP unless `<APP>_SECURE_COOKIE=1` or `<APP>_ALLOW_HTTP=1`.
  */
 export function hostSignIn(options: {
   app: string;
+  command?: string;
   host: string;
   workingRoot: string;
   launched: Readonly<Record<string, string>>;
 }): AppHostSignIn | undefined {
   const { app, host, launched } = options;
+  const command = options.command ?? app;
   const names = signInVariables(app);
   const hash = launched[names.hash] ?? "";
-  const make = `Make one with \`${app} hash-password\` and set ${names.hash} where ${app} is started (a service's environment, or the container's); it is never read from a folder's .env.`;
+  const make = `Make one with \`${command} hash-password\` and set ${names.hash} where ${app} is started (a service's environment, or the container's); it is never read from a folder's .env.`;
   if (hash === "") {
     if (isLoopbackHost(host)) return undefined;
-    throw new AppHostError(`${app} start signs no one in without ${names.hash}, so it binds loopback only, not ${host}. ${make}`, EXIT_REFUSED);
+    throw new AppHostError(`${command} start signs no one in without ${names.hash}, so it binds loopback only, not ${host}. ${make}`, EXIT_REFUSED);
   }
-  if (!isPasswordHash(hash)) throw new AppHostError(`${names.hash} isn't a hash from \`${app} hash-password\`. ${make}`, EXIT_REFUSED);
+  if (!isPasswordHash(hash)) throw new AppHostError(`${names.hash} isn't a hash from \`${command} hash-password\`. ${make}`, EXIT_REFUSED);
   const secureCookie = launched[names.secureCookie] === "1";
   const refusal = plainHttpRefusal(host, {
     secureCookie,

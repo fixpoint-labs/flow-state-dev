@@ -2,7 +2,7 @@
  * Goal check for FIX-3370: whoever opens a session can turn off some of its
  * agent's tools for that session, and the model can't use them there. Held for
  * a plain `defineFlow` agent that declares the state itself (leg a) and for a
- * Teammates worker (leg b). See goal.md for the contract.
+ * Workstation worker (leg b). See goal.md for the contract.
  *
  * Run: pnpm tsx goals/core/a-session-with-tools-turned-off/run.mts
  * Control: GOAL_CONTROL=ignore-option (opens the session without the state; must FAIL `a:nothing-written`, `b:nothing-written`)
@@ -16,7 +16,7 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { z } from "zod";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { openTeammates } from "../../../packages/teammates/host.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
 import { RUN_STAMP, actingAs, gatewayModel, goalAttempts, goalModel, silentLogger, stripIntentOverrides, untilIdle } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 
@@ -30,8 +30,8 @@ const FACT = `Gate code ${Math.floor(100_000 + Math.random() * 900_000)}`;
 stripIntentOverrides();
 
 async function realResolver(): Promise<ModelResolver> {
-  // `goals/` cannot resolve the gateway package; kitchen-sink's node_modules can.
-  const ksRequire = createRequire(new URL("../../../apps/kitchen-sink/package.json", import.meta.url));
+  // `goals/` cannot resolve the gateway package; testbed's node_modules can.
+  const ksRequire = createRequire(new URL("../../../apps/testbed/package.json", import.meta.url));
   const { createGateway } = (await import(ksRequire.resolve("@ai-sdk/gateway"))) as { createGateway: (options: { apiKey: string }) => unknown };
   return createModelResolver({ gateways: { vercel: createGateway({ apiKey: process.env.AI_GATEWAY_API_KEY! }) as never }, defaultModel: MODEL, intents: { chat: [MODEL] }, env: {} });
 }
@@ -139,12 +139,12 @@ await goal("core › a session with tools turned off", { model: MODEL, issue: "F
       { off: ["saveNote"], write: `Save a note that says exactly: ${TITLE}`, read: "Read the office whiteboard and tell me what it says.", readTool: "readBoard" },
     );
   })
-  .leg("b", "a Teammates worker, Chief of Staff", async ({ resolver, ...ctx }) => {
+  .leg("b", "a Workstation worker, Chief of Staff", async ({ resolver, ...ctx }) => {
     const repo = join(ctx.scratch, RUN_STAMP, "repo");
     mkdirSync(repo, { recursive: true });
     execFileSync("git", ["init", "-q", repo]);
-    const host = await openTeammates({
-      store: join(ctx.scratch, RUN_STAMP, "teammates.sqlite"),
+    const host = await openWorkstation({
+      store: join(ctx.scratch, RUN_STAMP, "workstation.sqlite"),
       model: MODEL,
       userId: USER,
       workdir: repo,

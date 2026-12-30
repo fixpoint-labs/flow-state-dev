@@ -14,7 +14,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, serveTeammatesFolder, sleep, startTeammates, teammatesFolder } from "../../teammates-lab/lab.mts";
+import { itemsOf, serveWorkstationFolder, sleep, startWorkstation, workstationFolder } from "../../workstation-lab/lab.mts";
 import { standIns } from "../providers.mts";
 
 const USER = "u_goal";
@@ -47,10 +47,10 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
       ...DIRECT,
       CLAUDE_CODE_API_KEY: HARNESS_KEY,
       CLAUDE_CODE_OAUTH_TOKEN: "",
-      TEAMMATES_MODEL: "anthropic/claude-sonnet-5-6",
+      WORKSTATION_MODEL: "anthropic/claude-sonnet-5-6",
       // Claude Code calls Anthropic itself, so it is told where the stand-in is.
       ANTHROPIC_BASE_URL: `${providers.url}/api.anthropic.com`,
-      TEAMMATES_PASS: "ANTHROPIC_BASE_URL",
+      WORKSTATION_PASS: "ANTHROPIC_BASE_URL",
       NO_PROXY: "127.0.0.1,localhost",
       no_proxy: "127.0.0.1,localhost",
       GOAL_STAND_INS: providers.url,
@@ -63,7 +63,7 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
     git("init", "-q", "-b", "main");
     // A coding run branches from the folder's last commit.
     git("commit", "-q", "--allow-empty", "-m", "Start");
-    const lab = await startTeammates(scratch, USER, env, workdir);
+    const lab = await startWorkstation(scratch, USER, env, workdir);
     defer(() => stopProcessGroup(lab.child));
     return { providers, env, workdir, lab, starts };
   })
@@ -91,7 +91,7 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
     // `pass` names a direct key: the server doesn't start, and says which name.
     for (const name of ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"]) {
       const workdir = join(scratch, `pass-${name}`);
-      const refused = await serveTeammatesFolder({ workdir, env: { ...teammatesFolder(workdir, join(scratch, "home"), { TEAMMATES_USER: USER, ...env }), TEAMMATES_PASS: name }, port: Number(new URL(lab.origin).port) + 1, log: join(scratch, `${name}.log`) });
+      const refused = await serveWorkstationFolder({ workdir, env: { ...workstationFolder(workdir, join(scratch, "home"), { WORKSTATION_USER: USER, ...env }), WORKSTATION_PASS: name }, port: Number(new URL(lab.origin).port) + 1, log: join(scratch, `${name}.log`) });
       if (refused.exited === undefined) stopProcessGroup(refused.child);
       check(`pass-refused:${name}`, (refused.exited ?? 0) !== 0 && refused.log().includes(name), `exited ${refused.exited}: ${refused.log().slice(-400)}`);
     }
@@ -139,7 +139,7 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
     // The order is read at start.
     stopProcessGroup(lab.child);
     await sleep(1_000);
-    const again = await startTeammates(scratch, USER, env, workdir);
+    const again = await startWorkstation(scratch, USER, env, workdir);
     defer(() => stopProcessGroup(again.child));
     const after = await say(again.origin);
     includes("after", after.reply, `ANSWER-openrouter-${nonce}`, "the reply after the change");

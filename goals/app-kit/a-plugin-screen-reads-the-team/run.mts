@@ -2,15 +2,15 @@
  * Goal: a plugin's screen reads the team and its tasks, and reaches a teammate's own conversation,
  * through Workforce's client. See goal.md.
  *
- * Model-free (scripted), real host, real browser. Teammates' pages are built once from a copy of the
+ * Model-free (scripted), real host, real browser. Workstation's pages are built once from a copy of the
  * package's source, knowing no plugin (a control's patch lands only in that copy, and is printed).
- * The host is Teammates' own served by `fsdev dev` over those pages, with the plugin
+ * The host is Workstation's own served by `fsdev dev` over those pages, with the plugin
  * `fixtures/lab.config.mts` installs.
  *
  * Signals:
  *   a:team     the sheet names the teammates the sidebar does, and Writer among them
  *   a:tasks    a task filed in a conversation is in the sheet, then done, with no reload
- *   a:message  what the sheet asks Writer is in the conversation Teammates opens for Writer
+ *   a:message  what the sheet asks Writer is in the conversation Workstation opens for Writer
  *
  * Controls:
  *   GOAL_CONTROL=no-library     the page doesn't supply Workforce's client: must FAIL all three
@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ASKED = "What did you finish this week?";
 const NO_LIBRARY: PagePatch[] = [{ file: "src/main.tsx", from: '"@flow-state-dev/workforce/browser": workforce,', to: "", why: "the page doesn't supply Workforce's client" }];
@@ -29,12 +29,12 @@ const NO_LIBRARY: PagePatch[] = [{ file: "src/main.tsx", from: '"@flow-state-dev
 await goal("app-kit › a plugin's screen reads the team", { model: "n/a", issue: "FIX-3412" })
   .control("no-library", { mustFail: ["a:team", "a:tasks", "a:message"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "no-library" ? NO_LIBRARY : [], say);
+    const pages = buildWorkstationPages(scratch, control === "no-library" ? NO_LIBRARY : [], say);
     const folder = join(scratch, "folder");
-    const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
+    const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
     const served = await host({
-      name: "Teammates",
+      name: "Workstation",
       command: repoPath("node_modules", ".bin", "tsx"),
       args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
       cwd: folder,

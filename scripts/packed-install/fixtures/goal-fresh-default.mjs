@@ -29,10 +29,14 @@
  * one indented line per failed case. A crash outside a case is the harness's
  * `error`.
  */
-import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
+import * as core from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { z } from "zod";
+
+const { defineFlow, handler } = core;
+// The control's pinned packages still name a mixin a capability.
+const defineMixin = core.defineMixin ?? core.defineCapability;
 
 const KIND = "goal-fresh-default";
 const failures = [];

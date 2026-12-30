@@ -224,7 +224,8 @@ function normalizeBaseUrl(baseUrl: string | undefined): string {
   return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 }
 
-function parseBody(text: string): unknown {
+/** A response's text as the value it holds: its JSON, else the text itself; `undefined` when it is empty. */
+export function parseBody(text: string): unknown {
   if (text.trim().length === 0) return undefined;
   try {
     return JSON.parse(text);

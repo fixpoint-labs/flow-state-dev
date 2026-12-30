@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readResourceContentTool, writeResourceContentTool } from "../src/tools/resource-content-tools";
 import type { BlockContext } from "../src/types/block";
+import { RESOURCE_FILE_SEAM } from "../src/types/resource-file-seam";
 import { createMockContext, runForTest } from "./helpers";
 
 // A recorded writeContent call, so write tests can assert the body reached the ref.
@@ -107,6 +108,13 @@ describe("readResourceContentTool", () => {
     expect(result).toEqual({ uri: "session/soul", content: "rendered" });
   });
 
+  it("says a file is a file, with its type, name and size, so the agent doesn't take it for empty", async () => {
+    const ctx = makeCtx([{ path: "shot", llmReadable: true }], [], []);
+    const file = { mediaType: "image/png", filename: "shot.png", size: 12 };
+    (ctx.resources.list()[0] as any)[RESOURCE_FILE_SEAM] = () => file;
+    expect(await runForTest(readTool, { uri: "session/shot" }, ctx)).toEqual({ uri: "session/shot", content: null, file });
+  });
+
   it("throws when the collection has not opted into llmReadable", async () => {
     const writes: WriteCall[] = [];
     const ctx = makeCtx(
@@ -165,6 +173,20 @@ describe("writeResourceContentTool", () => {
     await expect(
       runForTest(writeTool, { uri: "session/artifacts/memo-1", content: "x" }, ctx),
     ).rejects.toThrow("Writable resource not found for uri: session/artifacts/memo-1");
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses to put text over a file, so the agent doesn't replace a picture it couldn't read", async () => {
+    const writes: WriteCall[] = [];
+    const ctx = makeCtx(
+      [{ path: "shot", content: null, llmReadable: true, llmWritable: true }],
+      [],
+      writes,
+    );
+    (ctx.resources.list()[0] as any)[RESOURCE_FILE_SEAM] = () => ({ mediaType: "image/png", size: 12 });
+    await expect(runForTest(writeTool, { uri: "session/shot", content: "x" }, ctx)).rejects.toThrow(
+      "session/shot is a file (image/png), which text can't replace.",
+    );
     expect(writes).toEqual([]);
   });
 });

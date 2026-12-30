@@ -15,6 +15,7 @@ import type {
   OrgScopeHandle,
   RequestScopeHandle,
   ResourceConfig,
+  ResourceFile,
   ResourceRef,
   ResourceRegistry,
   ResourceCollectionConfig,
@@ -152,6 +153,13 @@ import {
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { mergeOwnKeyRecords, ownKeyRecord } from "../resources/own-key-record";
 import {
+  contentTextOf,
+  readContentFile,
+  contentForIncarnation,
+  resourceContentWriter,
+  type ContentAddress
+} from "../resources/resource-content";
+import {
   isSharedToLineage,
   reachHasFlag,
   resolveOwnershipFlag,
@@ -195,6 +203,7 @@ import {
   userBlobOwner,
   type ResolvedAttachment
 } from "../blobs/attachments";
+import { requireKeptFiles } from "../blobs/host-disk";
 import type { BlobStore } from "../blobs/types";
 import type { AttachmentAccepts } from "@flow-state-dev/core/attachments";
 import { resolveHistoryFiles } from "./history-files";
@@ -1745,13 +1754,16 @@ export async function createExecutionContext<
     return mergeOwnKeyRecords(...results);
   };
 
+  // What the session's own content is read through: a file another incarnation of its id saved reads as none.
+  const storedContent = contentForIncarnation(stores.content, () => sessionRecord.incarnationToken);
+
   const loadScopeContentByBuckets = async (
     scope: ContentScopeType,
     configs: Record<string, ResourceConfig | ResourceCollectionConfig>
   ): Promise<Record<string, string>> => {
     const groups = partitionConfigsByScopeId(scope, configs);
     const readContent = (id: string, sub: Record<string, ResourceConfig | ResourceCollectionConfig>) =>
-      loadDeclaredScopeContent(stores.content, storageScopeOf(scope, id), id, sub);
+      loadDeclaredScopeContent(storedContent, storageScopeOf(scope, id), id, sub);
     const results = await Promise.all(
       [...groups].map(async ([scopeId, sub]) =>
         adoptionFallback(
@@ -1815,10 +1827,6 @@ export async function createExecutionContext<
       flow,
       requestRecord as RequestRecord
     )) as typeof requestRecord;
-  } else if (requestRecord.source === undefined) {
-    // Pre-FIX-438 records read from a store that hasn't been migrated
-    // default to the HTTP source. New writes always carry the field.
-    requestRecord = { ...requestRecord, source: "http" };
   }
 
   if (requestRecord === undefined) {
@@ -2097,7 +2105,11 @@ export async function createExecutionContext<
     deletedState: deletedStateKeys[scope],
     deletedContent: deletedContentKeys[scope],
     scopeIdOf: (storageKey) => resolveResourceStorageScopeId(scope, storageKey),
-    storageScopeOf: (scopeId) => storageScopeOf(scope, scopeId)
+    storageScopeOf: (scopeId) => storageScopeOf(scope, scopeId),
+    // Read on use, at session scope only: a view with no session refuses a read of the record.
+    get incarnation() {
+      return sessionRecord.incarnationToken;
+    }
   });
 
   // FIX-688 Slice 3: per-scope on-demand loaders backing lazy collection
@@ -2106,6 +2118,7 @@ export async function createExecutionContext<
   const makeLazyLoad = (cell: ResourceCell): ScopeLazyLoad | undefined => {
     if (scopeIdentityId(cell.scope) === undefined) return undefined; // scope absent this request (org)
     const { stateRef, contentRef, versionRef } = cell;
+    const cellContent = contentForIncarnation(stores.content, () => cell.incarnation);
     return {
       async getInstance(storageKey: string): Promise<LazyLoadOutcome> {
         if (storageKey in stateRef.current) return { fetched: false, durationMs: 0 }; // already loaded
@@ -2123,7 +2136,7 @@ export async function createExecutionContext<
           const started = Date.now();
           const [row, content] = await Promise.all([
             stores.resourceState.get(cell.storageScopeOf(scopeId), scopeId, storageKey),
-            stores.content.get(cell.storageScopeOf(scopeId), scopeId, storageKey)
+            cellContent.get(cell.storageScopeOf(scopeId), scopeId, storageKey)
           ]);
           durationMs = Date.now() - started;
           fetched = true;
@@ -2158,7 +2171,7 @@ export async function createExecutionContext<
           // sibling owns at a different address.
           const [rawRows, rawContent] = await Promise.all([
             stores.resourceState.getByPrefix(cell.storageScopeOf(scopeId), scopeId, keyPrefix),
-            stores.content.getByPrefix(cell.storageScopeOf(scopeId), scopeId, keyPrefix)
+            cellContent.getByPrefix(cell.storageScopeOf(scopeId), scopeId, keyPrefix)
           ]);
           const rows = retainOwnedKeys(cell.scope, scopeId, rawRows, cell.scopeIdOf);
           const content = retainOwnedKeys(cell.scope, scopeId, rawContent, cell.scopeIdOf);
@@ -2303,7 +2316,7 @@ export async function createExecutionContext<
         // those here would shadow the child-owned row for the rest of the request.
         const [rawState, rawContent] = await Promise.all([
           loadDeclaredResourceState(stores.resourceState, storageScopeOf(scope, scopeId), scopeId, subConfig),
-          loadDeclaredScopeContent(stores.content, storageScopeOf(scope, scopeId), scopeId, subConfig)
+          loadDeclaredScopeContent(storedContent, storageScopeOf(scope, scopeId), scopeId, subConfig)
         ]);
         const stateSeed = retainOwnedKeys(scope, scopeId, rawState);
         const contentSeed = retainOwnedKeys(scope, scopeId, rawContent);
@@ -2426,8 +2439,16 @@ export async function createExecutionContext<
   // `resolveResourceStorageScopeId(scope, key)` (each resource persists to its
   // own isolation bucket); the in-memory cache stays keyed by the resource key
   // regardless of which bucket backs it.
+  const hostDisk = options.effectiveRuntimeConfig?.hostDisk;
+  const contentWriter = resourceContentWriter(stores, hostDisk);
   const makeKeyPersisters = (cell: ResourceCell) => {
     const { stateRef, versionRef, contentRef } = cell;
+    const contentAddress = (key: string): ContentAddress | undefined => {
+      const scopeId = cell.scopeIdOf(key);
+      if (scopeId === undefined) return undefined;
+      const scopeType = cell.storageScopeOf(scopeId);
+      return { scopeType, scopeId, key, ...(scopeType === "session" ? { incarnation: cell.incarnation } : {}) };
+    };
     return {
       // FIX-663; FIX-992 (D10).
       /**
@@ -2627,16 +2648,24 @@ export async function createExecutionContext<
        * would cost the same round trip as the write and still race it.
        */
       persistResourceContentKey: async (key: string, content: string): Promise<void> => {
-        const scopeId = cell.scopeIdOf(key);
-        if (scopeId === undefined) return;
-        await stores.content.set(cell.storageScopeOf(scopeId), scopeId, key, content);
-        contentRef.current[key] = content;
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        contentRef.current[key] = await contentWriter.writeText(address, content);
       },
+      persistResourceFileKey: async (key: string, file: ResourceFile): Promise<void> => {
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        contentRef.current[key] = await contentWriter.writeFile(address, file, { userId, orgId: resolvedOrgId });
+      },
+      readResourceFileKey: async (key: string): Promise<ResourceFile | undefined> => {
+        const address = contentAddress(key);
+        return address === undefined ? undefined : readContentFile(stores, address);
+      },
+      // By address, loaded or not: the entry goes with it, so nothing would name a file left behind.
       deleteResourceContentKey: async (key: string): Promise<void> => {
-        const scopeId = cell.scopeIdOf(key);
-        // Load-state check, as in `deleteResourceKey` above.
-        if (scopeId === undefined || !(key in contentRef.current)) return;
-        await stores.content.delete(cell.storageScopeOf(scopeId), scopeId, key);
+        const address = contentAddress(key);
+        if (address === undefined) return;
+        await contentWriter.delete(address);
         delete contentRef.current[key];
         cell.deletedContent.add(key);
       }
@@ -3128,8 +3157,8 @@ export async function createExecutionContext<
     (ref: string): string | null => {
       for (const { scope, read } of scopes) {
         viewDependencies?.resource(scope, ref, { key: ref });
-        const content = read()[ref];
-        if (typeof content === "string") return content;
+        const content = contentTextOf(read()[ref]);
+        if (content !== undefined) return content;
       }
       return null;
     };
@@ -3221,14 +3250,14 @@ export async function createExecutionContext<
     blobs === undefined
       ? undefined
       : {
-          keep: (files) =>
-            copyAttachments(blobs, files, {
+          keep: async (files) =>
+            copyAttachments(requireKeptFiles(blobs, hostDisk), files, {
               owner: userOwner,
               send: `keep:${requestId}:${(keptSends += 1)}`,
               read: (file) => readOnce(blobs, file)
             }),
           // New files a block made, owned and read exactly as the copies above.
-          store: (files) => storeAttachments(blobs, files, { owner: userOwner, send: `keep:${requestId}:${(keptSends += 1)}`, uploader: runUser }),
+          store: async (files) => storeAttachments(requireKeptFiles(blobs, hostDisk), files, { owner: userOwner, send: `keep:${requestId}:${(keptSends += 1)}`, uploader: runUser }),
           // Only what this flow kept for this user: a reference to anything else is left alone.
           discard: (files) => discardAttachments(blobs, files, { owner: userOwner, user: runUser })
         };
@@ -4412,6 +4441,7 @@ export async function createExecutionContext<
       ...(attachmentSeam !== undefined ? { [ATTACHMENT_SEAM]: attachmentSeam } : {}),
       ...(userAttachmentSeam !== undefined ? { [USER_ATTACHMENT_SEAM]: userAttachmentSeam } : {}),
       settings: options.settings ?? {},
+      _flowToolDefaults: flow.tools?.defaults,
       ...(options.dataRoot !== undefined ? { dataRoot: options.dataRoot } : {}),
       // A view's run only (FIX-2625 D1): the change it may answer for.
       ...(options.view !== undefined ? { view: options.view } : {}),
@@ -4932,7 +4962,9 @@ export async function createExecutionContext<
             requestSpendLedger.reportHarnessRun(run);
             const at = harnessSpendOfBlock.findIndex((reported) => reported.runId === run.runId);
             if (at >= 0) harnessSpendOfBlock.splice(at, 1);
-            harnessSpendOfBlock.push({ ...run });
+            // A trace is read outside the server, so no part of a key goes on it.
+            const { key: _key, ...traced } = run;
+            harnessSpendOfBlock.push(traced);
           },
           pending: () => requestSpendLedger.pending(),
           total: () => requestSpendLedger.total()

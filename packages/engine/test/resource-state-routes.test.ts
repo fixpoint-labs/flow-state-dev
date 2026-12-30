@@ -651,6 +651,7 @@ describe("client projection shapes (FIX-580)", () => {
       id: sessionId,
       flowKind: "projection-flow",
       userId: "user_1",
+      orgId: DEFAULT_ORG_ID,
       state: {},
       journal: [],
       version: 0,

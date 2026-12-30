@@ -99,3 +99,63 @@ export type DebugCollectionResourcesResponse = {
   items: DebugCollectionResource[];
   nextCursor: string | null;
 };
+
+/**
+ * One user or org resource, or collection, as the store holds it for the
+ * caller, found with no session. Flows that share one stored resource give one
+ * entry; `flow` and `ref` address it in the record and content reads.
+ */
+export type DebugStoredResource = {
+  /** The declaring flow that addresses this entry: the first one the caller may use. */
+  flow: string;
+  /** The name `flow` gives the resource. */
+  ref: string;
+  scope: "user" | "org";
+  /** A single resource's storage key, or a collection's pattern. */
+  key: string;
+  isCollection: boolean;
+  /** Every flow that declares it, `flow` included. */
+  declaredBy: string[];
+  /** Whether `flow` keeps its own copy, apart from other flows' (`flowIsolation`). */
+  isolated: boolean;
+  /** The collection reads the app's own store, so nothing is counted or listed here. */
+  projected?: true;
+  /** How many records are stored: 0 or 1 for a single resource. */
+  recordCount: number;
+  /** Bytes the store holds for the records: their state as JSON plus their text. A file's own bytes are not counted. */
+  bytes: number;
+  /** Fields the definition marks secret. No read sends their values. */
+  secret: string[];
+  writable?: boolean;
+  llmWritable?: boolean;
+};
+
+/** One record in a stored resource's listing: its name and size. Its value is a read of its own. */
+export type DebugStoredRecord = {
+  topic: string;
+  storageKey: string;
+  /** Bytes the store holds for it: its state as JSON plus its text. A file's own bytes are kept elsewhere and not counted; opening the record gives its size. */
+  bytes: number;
+};
+
+/** One page of a stored resource's records, in key order. */
+export type DebugStoredRecordsResponse = {
+  items: DebugStoredRecord[];
+  nextCursor: string | null;
+};
+
+/** A stored record no running flow declares, such as a removed plugin's. Its value isn't sent: nothing says which fields are secret. */
+export type DebugUndeclaredRecord = {
+  scope: "user" | "org";
+  storageKey: string;
+  bytes: number;
+};
+
+/** Every user and org resource the caller has here, and the records nothing declares. */
+export type DebugStoredResourcesResponse = {
+  generatedAt: string;
+  resources: DebugStoredResource[];
+  /** Sorted by scope, then key. Cut at the host's count limit; `undeclaredCount` is the whole number. */
+  undeclared: DebugUndeclaredRecord[];
+  undeclaredCount: number;
+};

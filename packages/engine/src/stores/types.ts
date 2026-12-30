@@ -193,8 +193,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * Provenance of the inbound transport that produced this request.
    * Set from `InboundRequestEnvelope.source`. Open string —
    * documented known-set: `http` | `mcp` | `webhook` | `scheduled` |
-   * `notification`. Reads of records persisted before this field existed
-   * default to `"http"` in the store implementations.
+   * `notification`.
    */
   source: string;
   status: RequestStatus;
@@ -1291,6 +1290,13 @@ export interface ContentStore {
 
   /** Delete all content for a scope instance. Used during scope record deletion. */
   deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void>;
+
+  /**
+   * The keys `getByPrefix` would answer, each with its content's size in
+   * bytes, without reading the content. Absent on a store that can't: the
+   * engine then measures what `getByPrefix` reads (`stores/stored-sizes.ts`).
+   */
+  sizes?(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
 }
 
 /**
@@ -1704,6 +1710,13 @@ export interface ResourceStateStore {
    * and the permanent brick the other order causes.
    */
   purgeTombstones(scopeType: StorageScopeType, scopeId: string): Promise<void>;
+
+  /**
+   * The live keys `getByPrefix` would answer, each with its state's size in
+   * bytes as the store holds it, without reading any state. Absent on a store
+   * that can't, as on {@link ContentStore.sizes}.
+   */
+  sizes?(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>>;
 
   /**
    * The index verbs, when this store keeps index entries. Absent on a store

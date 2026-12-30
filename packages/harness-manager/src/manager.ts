@@ -506,7 +506,7 @@ export interface ManagerOptions {
   harnessAccess?: HarnessAccess;
   /**
    * What each run's branch starts with, so a branch says which app cut it
-   * (`teammates/`): lower-case letters and digits with single `-` or `_`,
+   * (`workstation/`): lower-case letters and digits with single `-` or `_`,
    * ending in `/`. Default `fsd/`. A run already on a branch keeps it.
    */
   branchPrefix?: string;

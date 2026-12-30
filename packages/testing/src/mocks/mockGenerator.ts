@@ -324,7 +324,7 @@ export function createMockModelResolver(options: {
             // observable without driving the mock's tool-execute loop (see
             // module docstring + `runScript` terminal handling). For
             // observability parity with the streaming branch in production —
-            // and so kitchen-sink-style tool-group UIs can render their
+            // and so testbed-style tool-group UIs can render their
             // placeholder rows — we still emit `tool_call_delta` chunks for
             // each call here. The framework-compiled tool's `execute` is
             // invoked best-effort so its `emitToolOutputAround` wrapper

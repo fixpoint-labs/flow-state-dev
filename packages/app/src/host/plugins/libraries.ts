@@ -5,17 +5,22 @@
  *
  * - {@link readLibraries} reads what the card shows, before anything runs: each library the
  *   lockfile installs (not a dev or peer one, which `--omit` leaves out), and whether it carries an
- *   install script (`hasInstallScript`). A plugin with libraries and no lockfile, a `.npmrc` in its
- *   tree, a lockfile npm can't install from, or an entry that links to a folder is refused by name.
+ *   install script (`hasInstallScript`). A plugin with libraries and no lockfile, a `.npmrc` or an
+ *   `npm-shrinkwrap.json` in its tree, a lockfile npm can't install from, or an entry that links to a
+ *   folder is refused by name.
  * - {@link installLibraries} runs after the yes, never before, in a copy of the shown tree it
- *   first checks still hashes to the hash shown: `npm ci --omit=dev --omit=peer`, with
- *   `--ignore-scripts` unless the caller allows scripts, against one registry named on the command
- *   line, with empty user and global npm config, a temp `HOME` (so a fresh cache) and no token in
- *   its environment. It hands back the installed tree, `node_modules` included, and its hash: what
- *   the enable records, so a changed `node_modules` fails the gate.
+ *   first checks still hashes to the hash shown: `npm ci --omit=dev --omit=peer --ignore-scripts`,
+ *   against one registry named on the command line, with empty user and global npm config, a temp
+ *   `HOME` (so a fresh cache) and no token in its environment. It then holds what npm laid down to
+ *   what the card listed, since npm reads more than the lockfile (a dependency named by address).
+ *   Only then, and only when the caller allows the libraries' install scripts, it
+ *   installs once more with them on, from the cache that first install filled: npm runs the scripts
+ *   of the libraries it was held to, and leaves out an optional one whose script fails. It hands
+ *   back the installed tree, `node_modules` included, and its hash: what the enable records, so a
+ *   changed `node_modules` fails the gate.
  *
- * Which hosts the lockfile may send npm to is `add`'s check (`librariesOf`), run before
- * the card is shown.
+ * Where the lockfile may send npm is `add`'s check (`librariesOf`, by {@link isRegistryAddress}),
+ * run before the card is shown.
  */
 import { constants, existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -23,17 +28,23 @@ import { delimiter, join, posix } from "node:path";
 import { PLUGIN_INSTALLED_MAX_BYTES, PLUGIN_LIBRARIES_DIR, PLUGIN_LOCKFILE } from "@flow-state-dev/core/flow-state-dir";
 import { hashFiles, listFiles } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
+import { valid } from "semver";
 import { hostUserFolder } from "../../scopes";
 import { getAt, readSettingsFile } from "../../settings";
 import type { PluginManifest } from "./manifest";
 
 /** The npm config file no plugin's tree may hold: its author, not the person adding it, would configure npm. */
 const NPMRC = ".npmrc";
+/** The lockfile npm installs from before the one the card is read from. */
+const SHRINKWRAP = "npm-shrinkwrap.json";
+/** A library's name as npm publishes one: with no character that would change the address built from it. */
+const LIBRARY_NAME = /^(?:@[\w.~-]+\/)?[\w.~-]+$/;
 /** The longest `npm ci` may take. */
 const NPM_TIMEOUT_MS = 10 * 60_000;
 
 /** One library a plugin's lockfile installs, as the card lists it. */
 export interface PluginLibrary {
+  /** The name it is published under: for an alias (`"pad": "npm:left-pad@1"`), the library's own. */
   readonly name: string;
   readonly version: string;
   /** Whether it carries an install script: one that runs at Add only when scripts are allowed. */
@@ -44,11 +55,16 @@ export interface PluginLibrary {
 export interface LibraryPlan {
   readonly libraries: readonly PluginLibrary[];
   /** Each address npm would fetch a library from, by library. */
-  readonly resolved: readonly { readonly name: string; readonly url: string }[];
+  readonly resolved: readonly { readonly library: PluginLibrary; readonly url: string }[];
 }
+
+/** Where npm records what it laid down, in the lockfile's own shape. */
+const INSTALLED_LOCKFILE = ".package-lock.json";
 
 /** A lockfile entry, as npm writes one under `packages`. */
 interface LockEntry {
+  /** Written only where it differs from the folder's: an alias. */
+  readonly name?: unknown;
   readonly version?: unknown;
   readonly resolved?: unknown;
   readonly link?: unknown;
@@ -61,14 +77,17 @@ interface LockEntry {
  * What the lockfile of the plugin at `tree` (`files` its listing, `manifest` its `package.json`)
  * installs; `undefined` for a plugin with no libraries, which needs no npm. `label` names it.
  *
- * @throws Error naming a `.npmrc` in the tree, a missing lockfile, one that isn't npm's v2 or v3
- *   shape, or an entry that links to a folder.
+ * @throws Error naming a `.npmrc` or an `npm-shrinkwrap.json` in the tree, a missing lockfile, one
+ *   that isn't npm's v2 or v3 shape, or an entry that links to a folder or names no published library.
  */
 export function readLibraries(tree: string, files: readonly string[], manifest: PluginManifest, label: string): LibraryPlan | undefined {
   if (Object.keys(manifest.dependencies ?? {}).length === 0) return undefined;
   const npmrc = files.filter((file) => posix.basename(file) === NPMRC);
   if (npmrc.length > 0) {
     throw new Error(`${label} holds ${npmrc.map((file) => `"${file}"`).join(", ")}: npm is never configured by a plugin's tree, since its author, not the person adding it, wrote it. Delete it and pack again.`);
+  }
+  if (files.includes(SHRINKWRAP)) {
+    throw new Error(`${label} holds "${SHRINKWRAP}": npm would install from it, not from the ${PLUGIN_LOCKFILE} its card is read from. Delete it and pack again.`);
   }
   if (!files.includes(PLUGIN_LOCKFILE)) {
     throw new Error(`${label} has libraries in package.json's "dependencies" and no ${PLUGIN_LOCKFILE}: a plugin with libraries ships its lockfile, so what installs is what the card shows. Run npm install in its folder, then pack it again.`);
@@ -83,23 +102,62 @@ export function readLibraries(tree: string, files: readonly string[], manifest: 
     throw new Error(`${label}'s ${PLUGIN_LOCKFILE} has no "packages": it is npm's lockfile version 2 or 3 that installs a plugin's libraries. Run npm install in its folder with npm 7 or later.`);
   }
   const libraries: PluginLibrary[] = [];
-  const resolved: { name: string; url: string }[] = [];
+  const resolved: { library: PluginLibrary; url: string }[] = [];
   const packages = lock.packages as Record<string, LockEntry>;
   // Every entry npm ci lays down, nested ones too, not only the direct dependencies: the card
   // shows all of what is installed, and each one's resolved address is checked.
   for (const [path, value] of Object.entries(packages)) {
     if (path === "") continue;
-    const at = path.lastIndexOf(`${PLUGIN_LIBRARIES_DIR}/`);
-    const name = at < 0 ? path : path.slice(at + PLUGIN_LIBRARIES_DIR.length + 1);
+    const name = libraryName(path, value);
     // A folder dependency (`file:`) in peerDependencies: npm links it, and flags the folder it links to (keyed by its path from the plugin) as a peer.
     if (value.link === true && typeof value.resolved === "string" && packages[posix.normalize(value.resolved)]?.peer === true) continue;
     if (value.link === true) throw new Error(`${label}'s ${PLUGIN_LOCKFILE} links "${name}" to a folder (${String(value.resolved)}): a plugin's libraries install from the registry, never a folder.`);
     // Left out by `--omit=dev --omit=peer`: never fetched, never installed.
     if (value.dev === true || value.peer === true) continue;
-    libraries.push({ name, version: typeof value.version === "string" ? value.version : "", installScript: value.hasInstallScript === true });
-    if (typeof value.resolved === "string") resolved.push({ name, url: value.resolved });
+    const version = String(value.version);
+    if (!LIBRARY_NAME.test(name) || valid(version) === null) throw new Error(`${label}'s ${PLUGIN_LOCKFILE} lists "${name}" at version "${version}", which no registry serves. Run npm install in its folder, then pack it again.`);
+    const library = { name, version, installScript: value.hasInstallScript === true };
+    libraries.push(library);
+    if (value.resolved !== undefined) resolved.push({ library, url: String(value.resolved) });
   }
   return { libraries, resolved };
+}
+
+/** The library a lockfile entry installs: the name it carries, an alias's, else what follows its path's last `node_modules/`. */
+function libraryName(path: string, { name }: LockEntry): string {
+  if (typeof name === "string") return name;
+  const at = path.lastIndexOf(`${PLUGIN_LIBRARIES_DIR}/`);
+  return at < 0 ? path : path.slice(at + PLUGIN_LIBRARIES_DIR.length + 1);
+}
+
+/**
+ * Whether `url` is where `registry` serves this version of this library. The host alone is not
+ * enough: a lockfile can name one library and give the address of another on the same registry.
+ */
+export function isRegistryAddress(url: string, { name, version }: Pick<PluginLibrary, "name" | "version">, registry: string): boolean {
+  return url === `${registry.replace(/\/$/, "")}/${name}/-/${posix.basename(name)}-${version}.tgz`;
+}
+
+/**
+ * Hold what npm laid down in `tree` to `shown`, the libraries the card listed: each by name and
+ * version, from its own address on `registry`. One with no address recorded is that library too:
+ * npm asked the registry for the name and version, or found it inside a listed library's archive.
+ * An optional library left out for this platform is fine.
+ *
+ * @throws Error naming the first library that isn't one of them, or came from elsewhere.
+ */
+function checkInstalled(tree: string, shown: readonly PluginLibrary[], label: string, registry: string): void {
+  // Every library left out: npm lays down nothing, and records nothing.
+  if (!existsSync(join(tree, PLUGIN_LIBRARIES_DIR))) return;
+  const listed = new Set(shown.map((library) => `${library.name}@${library.version}`));
+  const { packages } = JSON.parse(readFileSync(join(tree, PLUGIN_LIBRARIES_DIR, INSTALLED_LOCKFILE), "utf8")) as { packages: Record<string, LockEntry> };
+  for (const [path, entry] of Object.entries(packages)) {
+    // A folder a peer links to is recorded by its own path: npm puts nothing of it in the tree.
+    if (!path.startsWith(`${PLUGIN_LIBRARIES_DIR}/`)) continue;
+    const [name, version, from] = [libraryName(path, entry), String(entry.version), entry.resolved];
+    if (listed.has(`${name}@${version}`) && (from === undefined || isRegistryAddress(String(from), { name, version }, registry))) continue;
+    throw new Error(`${label}: npm installed "${name}@${version}"${from === undefined ? "" : ` from ${String(from)}`}, which its card didn't show, so nothing is added. The plugin's ${PLUGIN_LOCKFILE} isn't all that npm installs it from.`);
+  }
 }
 
 /**
@@ -117,15 +175,16 @@ export function hostNpm(label: string): string {
 }
 
 /**
- * Install the libraries of the shown tree at `tree` (`files`, hashing to `hash`) into a copy
- * under `work`, as the module header says, and hand back the installed tree: its folder, every
- * file in it with `node_modules`, and its hash.
+ * Install the libraries of the shown tree at `tree` (`files`, hashing to `hash`, its card listing
+ * `libraries`) into a copy under `work`, as the module header says, and hand back the installed
+ * tree: its folder, every file in it with `node_modules`, and its hash.
  *
- * @throws Error when the copy no longer hashes to `hash`, npm fails, it writes a link, or the
- *   installed tree passes `PLUGIN_INSTALLED_MAX_BYTES`; each names `label`.
+ * @throws Error when the copy no longer hashes to `hash`, npm fails or lays down a library the
+ *   card didn't list, it writes a link, or the installed tree passes `PLUGIN_INSTALLED_MAX_BYTES`;
+ *   each names `label`.
  */
 export async function installLibraries(
-  shown: { readonly tree: string; readonly files: readonly string[]; readonly hash: string },
+  shown: { readonly tree: string; readonly files: readonly string[]; readonly hash: string; readonly libraries: readonly PluginLibrary[] },
   { work, label, registry, scripts }: { readonly work: string; readonly label: string; readonly registry: string; readonly scripts: boolean },
 ): Promise<{ tree: string; files: readonly string[]; hash: string }> {
   const npm = hostNpm(label);
@@ -148,14 +207,11 @@ export async function installLibraries(
   const globalconfig = join(root, "global.npmrc");
   await writeFile(userconfig, "");
   await writeFile(globalconfig, "");
-  try {
-    await run(
+  const runNpm = (...args: string[]) =>
+    run(
       npm,
       [
-        "ci",
-        "--omit=dev",
-        "--omit=peer",
-        ...(scripts ? [] : ["--ignore-scripts"]),
+        ...args,
         `--registry=${registry}`,
         `--userconfig=${userconfig}`,
         `--globalconfig=${globalconfig}`,
@@ -168,11 +224,13 @@ export async function installLibraries(
       ],
       // The child's environment is the workspace base (no credential), with a HOME of its own: no npm token reaches it.
       { cwd: tree, timeoutMs: NPM_TIMEOUT_MS, env: { HOME: home, npm_config_cache: join(home, ".npm") } },
-    );
-  } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr?.trim();
-    throw new Error(`${label}: npm ci could not install its libraries: ${stderr || (error as Error).message}`, { cause: error });
-  }
+    ).catch((error: { stderr?: string; message: string }) => {
+      throw new Error(`${label}: npm ${args[0]} could not install its libraries: ${error.stderr?.trim() || error.message}`, { cause: error });
+    });
+  const install = ["ci", "--omit=dev", "--omit=peer"];
+  await runNpm(...install, "--ignore-scripts");
+  checkInstalled(tree, shown.libraries, label, registry);
+  if (scripts) await runNpm(...install, "--prefer-offline");
   await writeFile(manifestPath, shownManifest);
   if (scripts) await removeCommandLinks(join(tree, PLUGIN_LIBRARIES_DIR));
   const { files, refused } = await listFiles(tree, new Set(), { droppings: true });
