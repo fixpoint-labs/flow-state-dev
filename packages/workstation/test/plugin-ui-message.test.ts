@@ -20,6 +20,16 @@ describe("messageTeammate", () => {
 
     const second = await workforce.startSession(CHIEF);
     expect((await messageTeammate(client, CHIEF, "And these.", { sessionId: second.id })).sessionId).toBe(second.id);
+
+    // A plugin's own conversation, at an id the plugin chose: its first message makes it.
+    const own = await messageTeammate(client, CHIEF, "Hello.", { sessionId: "my-plugin-1" });
+    expect((await client.flow(own.flow).request(own.requestId).result()).status).toBe("completed");
+  });
+
+  it("takes a second one on a new install, while the first is still storing the user", async () => {
+    const { client } = await openHost(scratch(false), OFF);
+    const first = await messageTeammate(client, CHIEF, "One.");
+    expect((await messageTeammate(client, CHIEF, "Two.")).sessionId).toBe(first.sessionId);
   });
 
   it("says the teammate is gone, in words a screen can show", async () => {
