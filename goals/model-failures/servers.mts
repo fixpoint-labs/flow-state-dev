@@ -1,5 +1,5 @@
 /**
- * The mid-answer goal's local model server, speaking OpenAI's chat
+ * The model-failures goals' local model server, speaking OpenAI's chat
  * completions streaming format on a free loopback port.
  *
  * The request's `model` field is `<script>.<reading>`: the script says what
@@ -23,7 +23,8 @@ export interface Say {
   citation(url: string, title: string): Promise<void>;
   error(kind: "overloaded" | "invalid"): void;
   finish(reason: "stop" | "tool_calls"): void;
-  status(code: number): void;
+  /** An HTTP error before any output; `headers` default to a 50 ms `retry-after-ms`. */
+  status(code: number, headers?: Record<string, string>): void;
   /** One raw SSE event, for a script that speaks another format (the Responses API). */
   raw(body: unknown): void;
   end(): void;
@@ -36,6 +37,8 @@ export interface ModelServer {
   calls: Map<string, number>;
   /** Request bodies received, by model id, in order. */
   bodies: Map<string, Array<Record<string, unknown>>>;
+  /** When each call arrived (ms since epoch), by model id, in order. */
+  times: Map<string, number[]>;
   close(): Promise<void>;
 }
 
@@ -47,8 +50,10 @@ const ERRORS = {
 /** Gap between text pieces, so an answer streams over several frames. */
 const PIECE_MS = 40;
 
-function sayOn(res: ServerResponse, model: string): Say {
+function sayOn(res: ServerResponse, model: string, streamed: boolean): Say {
   let open = false;
+  // An unstreamed call (`stream: false`) gets its text as one JSON completion at `finish`.
+  let buffered = "";
   const head = () => {
     if (open) return;
     open = true;
@@ -63,6 +68,10 @@ function sayOn(res: ServerResponse, model: string): Say {
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   return {
     async text(...parts) {
+      if (!streamed) {
+        buffered += parts.join("");
+        return;
+      }
       for (const part of parts) {
         chunk({ role: "assistant", content: part });
         await wait(PIECE_MS);
@@ -82,12 +91,17 @@ function sayOn(res: ServerResponse, model: string): Say {
       res.end();
     },
     finish(reason) {
+      if (!streamed) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "goal", object: "chat.completion", created: 0, model, choices: [{ index: 0, message: { role: "assistant", content: buffered }, finish_reason: reason }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
+        return;
+      }
       chunk({}, reason);
       send({ id: "goal", object: "chat.completion.chunk", created: 0, model, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
       res.end("data: [DONE]\n\n");
     },
-    status(code) {
-      res.writeHead(code, { "content-type": "application/json", "retry-after-ms": "50" });
+    status(code, headers = { "retry-after-ms": "50" }) {
+      res.writeHead(code, { "content-type": "application/json", ...headers });
       res.end(JSON.stringify({ error: { message: `status ${code}`, type: "rate_limit", code: "rate_limited" } }));
     },
     raw: send,
@@ -100,6 +114,7 @@ function sayOn(res: ServerResponse, model: string): Say {
 export async function modelServer(scripts: Record<string, Script>): Promise<ModelServer> {
   const calls = new Map<string, number>();
   const bodies = new Map<string, Array<Record<string, unknown>>>();
+  const times = new Map<string, number[]>();
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -109,12 +124,13 @@ export async function modelServer(scripts: Record<string, Script>): Promise<Mode
       const n = (calls.get(model) ?? 0) + 1;
       calls.set(model, n);
       bodies.set(model, [...(bodies.get(model) ?? []), body]);
+      times.set(model, [...(times.get(model) ?? []), Date.now()]);
       const script = scripts[model.split(".")[0]!];
       if (script === undefined) {
         res.writeHead(400).end();
         return;
       }
-      void script(n, sayOn(res, model)).catch(() => res.destroy());
+      void script(n, sayOn(res, model, body.stream === true)).catch(() => res.destroy());
     });
   });
   server.keepAliveTimeout = 0;
@@ -124,6 +140,7 @@ export async function modelServer(scripts: Record<string, Script>): Promise<Mode
     url: `http://127.0.0.1:${port}`,
     calls,
     bodies,
+    times,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
