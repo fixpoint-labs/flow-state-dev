@@ -10,20 +10,20 @@ import { cutFromOriginDefault } from "./origin-base.ts";
 
 /**
  * The workspace host for `workdir`. Coding on: each run a worktree of it, with `setup` and the agents'
- * pieces (`agents`). Off in a repository: the same repository, for the read tools alone. Off with no
+ * pieces (`agents`), or that folder's own checkout for a run of `live`'s user that asks for it. Off in a repository: the same repository, for the read tools alone. Off with no
  * repository: a host that cuts nothing, whose every read answers, as the read tools' refused result,
  * that this install has no working folder, why, and what to do.
  */
 export function codingWorkspace(
   coding: CodingState,
-  options: { runsRoot: string; workdir: string; setup?: WorkspaceSetup; agents?: Pick<LocalRepoWorkspaceHostOptions, "onRemoved" | "pullRequestsAs"> },
+  options: { runsRoot: string; workdir: string; setup?: WorkspaceSetup; agents?: Pick<LocalRepoWorkspaceHostOptions, "onRemoved" | "pullRequestsAs">; live?: LocalRepoWorkspaceHostOptions["live"] },
 ): WorkspaceHost {
   const { runsRoot, workdir } = options;
   if (!coding.on && coding.repository === null) {
     const message = `This install has no working folder: ${coding.reason}. ${coding.remedy}`;
     return localWorkspaceHost({ root: runsRoot, remotes: { allow: [] }, source: () => ({ kind: "refused", reason: "no-working-folder", message }) });
   }
-  const running = coding.on ? { ...(options.setup === undefined ? {} : { setup: options.setup }), ...options.agents } : {};
+  const running = coding.on ? { ...(options.setup === undefined ? {} : { setup: options.setup }), ...options.agents, ...(options.live === undefined ? {} : { live: options.live }) } : {};
   return cutFromOriginDefault(localRepoWorkspaceHost({ root: runsRoot, repo: workdir, ...running }), runsRoot, workdir);
 }
 
