@@ -1,4 +1,4 @@
-// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `teammates-admin` flow into the app kit's.
+// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `workstation-admin` flow into the app kit's.
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
@@ -19,12 +19,13 @@
 // FIX-3151's conditions: (a) operator only, (b) the key-write limits, (c) restart and `changed` are
 // the host's (FIX-3181), (d) writes serialized per folder.
 import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { isDeepStrictEqual, parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { PLUGIN_MAX_BYTES, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { keyEnding } from "@flow-state-dev/core/internal";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { PrincipalResolutionError } from "@flow-state-dev/engine";
@@ -33,7 +34,7 @@ import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-s
 import { z } from "zod";
 import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
-import { resolveScopes, scopeFolderOf } from "../scopes";
+import { resolveScopes, scopeFolderOf, startWhere } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
 import { readEnables, resolveTrust } from "../trust";
@@ -83,6 +84,13 @@ export interface AppAdminOptions {
   readonly operator: string | (SettingsPrincipal & { orgId: string });
   /** The app's own kit, whose settings (`settings.json` → its key, default its name) the screen edits too. */
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
+  /**
+   * The app's own settings that apply as soon as they are saved through the guarded flow, whose start
+   * secret a restart needs too. A save there that changes only `settings` asks for no restart: `apply` is
+   * handed the merged settings as saved, whole, and takes these from them. Every other setting, a save
+   * through the settings flow, and an edit to the file by hand still wait for one.
+   */
+  readonly live?: { readonly settings: readonly string[]; readonly apply: (saved: Record<string, unknown>) => void };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
   /**
@@ -98,9 +106,17 @@ export interface AppAdminOptions {
   readonly restart?: () => void;
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
-   * route needs it. Absent: they are all refused.
+   * route needs it, and so does a settings save and a key write unless {@link AppAdminOptions.signsIn}
+   * or the host serves many principals. Absent, as under `fsdev dev`: every guarded one is refused,
+   * and a settings save or a key write is left to the host's own resolver.
    */
   readonly startSecret?: string;
+  /**
+   * Whether the host signs callers in with a password. Without it every account on this computer
+   * that reaches the port is the operator, so a save needs the start secret too. The host decides
+   * it, never a request. Default `false`.
+   */
+  readonly signsIn?: boolean;
   /**
    * Whether a git address may be staged: the host decides it from where it listens, whom it serves
    * and its proxy setting (loopback, one principal, no trusted proxy), never from a request. Default `false`.
@@ -131,6 +147,7 @@ const pluginNamed = z.object({ scope: z.enum(["user", "folder"]), name: z.string
 /** The guarded flow's actions and routes, by the label the resolver reads: each needs the start secret. */
 const GUARDED: ReadonlySet<string> = new Set([
   APP_ADMIN_RESTART,
+  APP_ADMIN_SAVE,
   APP_PLUGIN_STAGE,
   APP_PLUGIN_PREVIEW,
   APP_PLUGIN_APPLY,
@@ -148,7 +165,11 @@ const GUARDED: ReadonlySet<string> = new Set([
  * read is left to the host's resolver alone.
  */
 function needsStartSecret(context: PrincipalResolutionContext): boolean {
-  if (GUARDED.has(context.envelope.action)) return true;
+  return GUARDED.has(context.envelope.action) || isWrite(context);
+}
+
+/** Whether a request to an admin flow is anything but a plain read. */
+function isWrite(context: PrincipalResolutionContext): boolean {
   const method = context.request?.method ?? "POST";
   return method !== "GET" && method !== "HEAD";
 }
@@ -192,6 +213,12 @@ function setsMarked(fields: readonly SettingsField[] | null, value: unknown): bo
   return fields.some((field) => record[field.key] !== undefined && (field.trustedOnly === true || setsMarked(field.fields ?? null, record[field.key])));
 }
 
+/** Whether `next` differs from `was` in no key but `keys`. */
+function changesOnly(keys: readonly string[], was: unknown, next: Record<string, unknown>): boolean {
+  const before = (typeof was === "object" && was !== null ? was : {}) as Record<string, unknown>;
+  return Object.keys({ ...before, ...next }).every((key) => keys.includes(key) || isDeepStrictEqual(before[key], next[key]));
+}
+
 function buildFlow(options: AppAdminOptions, state: AdminState) {
   const view = <O extends z.ZodTypeAny>(name: string, description: string, outputSchema: O, read: (from: ReadFrom) => Promise<z.infer<O>>) =>
     defineView({
@@ -204,45 +231,15 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
         execute: async (_input: unknown, ctx: Caller) => read(await state.readFrom(ctx)),
       }),
     });
-  const action = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) => ({
-    block: handler({
-      name: `app-admin-${name}`,
-      description,
-      inputSchema,
-      outputSchema,
-      execute: async (input: z.infer<I>, ctx: Caller) => run(input, await state.readFrom(ctx)),
-    }),
-  });
 
+  const { startSecret } = options;
+  const writesNeedSecret = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
   return defineFlow({
     kind: APP_ADMIN_FLOW,
+    ...(writesNeedSecret ? { authentication: saveAuthentication(state, startSecret) } : {}),
     actions: {
-      [APP_ADMIN_SAVE]: action(
-        "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
-        z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
-        saveAnswer,
-        async ({ plugin, scope, value }, from) => {
-          let target: { kit: { kitName: string; configSchema: z.ZodTypeAny }; key: string; trustedOnly: boolean };
-          if (plugin === undefined) {
-            const kit = options.kit;
-            if (kit === undefined) throw new Error("This app's admin flow names no settings of its own: name a plugin.");
-            target = { kit, key: kit.key ?? kit.kitName, trustedOnly: Object.keys(trustedOnlyValues(kit.configSchema, value)).length > 0 };
-          } else {
-            const listed = (await listPlugins(from)).find((entry) => entry.name === plugin && entry.scope === scope);
-            if (listed === undefined) throw new Error(`No plugin "${plugin}" is installed in the ${scope} scope.`);
-            if (listed.state !== "ready") throw new Error(listed.problem ?? `"${plugin}" is ${listed.state}.`);
-            if (listed.config === null) throw new Error(`"${plugin}" has no settings.`);
-            target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
-          }
-          const settings = kitSettings(target.kit, { key: target.key });
-          await state.inTurn(from, scope, () => settings.write(from, scope, value));
-          state.saved = true;
-          // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
-          return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
-        },
-      ),
-      [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
+      [APP_ADMIN_SAVE]: saveAction(options, state),
+      [APP_ADMIN_CLEAR_FAILURE]: operatorAction(state, "clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
         if (options.dataRoot !== undefined) clearLastFailure(options.dataRoot);
         return { ok: true as const };
       }),
@@ -271,7 +268,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
         keyFile: installKeyFile(from) ?? null,
       })),
@@ -290,6 +287,51 @@ function operatorAction<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(state: A
       execute: async (input: z.infer<I>, ctx: Caller) => run(input, await state.readFrom(ctx)),
     }),
   };
+}
+
+/**
+ * The action that saves one settings key, on both admin flows. Only the guarded flow hands it `guarded`, the
+ * app's `live` settings: a save that carried no start secret waits for a restart, which needs one.
+ */
+function saveAction(options: AppAdminOptions, state: AdminState, guarded?: AppAdminOptions["live"]) {
+  return operatorAction(
+    state,
+    "save-settings",
+    "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
+    z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
+    saveAnswer,
+    async ({ plugin, scope, value }, from) => {
+      let target: { kit: { kitName: string; configSchema: z.ZodTypeAny }; key: string; trustedOnly: boolean };
+      if (plugin === undefined) {
+        const kit = options.kit;
+        if (kit === undefined) throw new Error("This app's admin flow names no settings of its own: name a plugin.");
+        target = { kit, key: kit.key ?? kit.kitName, trustedOnly: Object.keys(trustedOnlyValues(kit.configSchema, value)).length > 0 };
+      } else {
+        const listed = (await listPlugins(from)).find((entry) => entry.name === plugin && entry.scope === scope);
+        if (listed === undefined) throw new Error(`No plugin "${plugin}" is installed in the ${scope} scope.`);
+        if (listed.state !== "ready") throw new Error(listed.problem ?? `"${plugin}" is ${listed.state}.`);
+        if (listed.config === null) throw new Error(`"${plugin}" has no settings.`);
+        target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
+      }
+      const settings = kitSettings(target.kit, { key: target.key });
+      await state.inTurn(from, scope, async () => {
+        const live = plugin === undefined ? guarded : undefined;
+        const was = live === undefined ? undefined : await settings.readScope(from, scope);
+        if (live === undefined || !changesOnly(live.settings, was, value)) {
+          await settings.write(from, scope, value);
+          state.saved = true;
+          return;
+        }
+        await state.writeApplied(from, scope, target.key, async () => {
+          await settings.write(from, scope, value);
+          // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
+          if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
+        });
+      });
+      // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
+      return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
+    },
+  );
 }
 
 /**
@@ -317,6 +359,7 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         setTimeout(restart, 250);
         return { ok: true as const };
       }),
+      [APP_ADMIN_SAVE]: saveAction(options, state, options.live),
       [APP_PLUGIN_STAGE]: action(
         "stage-plugin",
         "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",
@@ -388,16 +431,47 @@ const DEFAULT_RESOLVER_REFUSED =
  * plain read is the host resolver's alone.
  */
 async function guardResolver(state: AdminState, secret: string | undefined, context: PrincipalResolutionContext) {
-  const host = state.hostResolver;
-  if (host === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  const host = boundResolver(state);
   if (isDefaultBodyUserIdPrincipalResolver(host)) throw new PrincipalResolutionError(DEFAULT_RESOLVER_REFUSED, { status: 403 });
   if (needsStartSecret(context)) {
     if (secret === undefined) throw new PrincipalResolutionError("This server was started without a start secret, so it takes no restart or plugin change. Start it with its app's start command.", { status: 403 });
-    if (!carriesStartSecret(context.request?.headers, secret)) {
-      throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
-    }
+    requireStartSecret(secret, context);
   }
   return host(context);
+}
+
+/** The settings flow's views: read with POST, as every view is, and changing nothing. A view not named here needs the start secret. */
+const SETTINGS_VIEWS: ReadonlySet<string> = new Set([APP_ADMIN_SETTINGS_VIEW, APP_ADMIN_KEYS_VIEW]);
+
+// b′ (2026-12-14): a host on the development-default resolver keeps its settings saves as they are.
+/**
+ * The settings flow's authentication where the host signs nobody in: any write to the flow, a retry
+ * included, and the keys route need the start secret before the host's own resolver names the
+ * caller. A view or a plain read is the host resolver's alone. Read per request, so a host on the
+ * development-default resolver, known only once the routes are bound, stays on that resolver.
+ */
+function saveAuthentication(state: AdminState, secret: string) {
+  const resolvePrincipal: PrincipalResolver = (context) => {
+    if (isWrite(context) && !SETTINGS_VIEWS.has(context.envelope.action)) requireStartSecret(secret, context);
+    return boundResolver(state)(context);
+  };
+  return {
+    get resolvePrincipal() {
+      return isDefaultBodyUserIdPrincipalResolver(state.hostResolver) ? undefined : resolvePrincipal;
+    },
+  };
+}
+
+/** The host's own resolver. @throws PrincipalResolutionError (503) before the admin routes are bound. */
+function boundResolver(state: AdminState): PrincipalResolver {
+  if (state.hostResolver === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  return state.hostResolver;
+}
+
+/** Refuse a request that doesn't carry `secret`. @throws PrincipalResolutionError (401). */
+function requireStartSecret(secret: string, context: PrincipalResolutionContext): void {
+  if (carriesStartSecret(context.request?.headers, secret)) return;
+  throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
 }
 
 /** Where each of `names` is set for this read, highest source first; never a value. */
@@ -407,10 +481,10 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
   // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
-    if (launch[name] !== undefined) return { name, from: "environment" as const };
+    if (launch[name] !== undefined) return { name, from: "environment" as const, ending: keyEnding(launch[name]) };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
-    if (holder === undefined) return { name, from: null };
-    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
+    if (holder === undefined) return { name, from: null, ending: null };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const), ending: keyEnding(holder.vars[name]) };
   });
 }
 
@@ -432,6 +506,12 @@ interface AdminState {
   readFrom(caller: Caller): Promise<ReadFrom>;
   /** Run `write` once every earlier write to `scope`'s folder has finished. */
   inTurn<T>(from: ReadFrom, scope: SettingsScope, write: () => Promise<T>): Promise<T>;
+  /**
+   * Run `write`, which saves `key` in `scope`'s settings file and applies it here: the file as written then
+   * waits for no restart, unless it already did, or something else in it changed meanwhile. When `write`
+   * fails, what it saved waits for one.
+   */
+  writeApplied(from: ReadFrom, scope: SettingsScope, key: string, write: () => Promise<void>): Promise<void>;
   /** Run `change` once every earlier plugin change to this folder (a stage, an Apply, on, off, remove) has finished. */
   pluginTurn<T>(change: () => Promise<T>): Promise<T>;
   /** The host's own resolver, as the routes' bindings found it: the guarded flow's resolver reads it. */
@@ -474,7 +554,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     const keyFile = installKeyFile(from);
     return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
   };
-  const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const startRead: ReadFrom = { ...startWhere(options.workingRoot, options.principals), trust: { trusted: false } };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
   const isOperatorUser = (who: { userId?: string; orgId?: string } | undefined): boolean =>
@@ -498,6 +578,14 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       const folder = scopeFolderOf(from, scope);
       if (folder === undefined) throw new Error(`This read has no ${scope} scope.`);
       return writes.runExclusive(folder, write);
+    },
+    writeApplied: async (from, scope, key, write) => {
+      const file = join(scopeFolderOf(from, scope)!, SETTINGS_FILE); // `inTurn` refused a scope this read lacks.
+      const others = otherSettings(file, key); // Read before the fingerprint, so a change between the two counts as waiting.
+      const waited = startedFrom.get(file) !== fingerprint(file);
+      await write();
+      const written = fingerprint(file);
+      if (!waited && isDeepStrictEqual(otherSettings(file, key), others)) startedFrom.set(file, written);
     },
     pluginTurn: (change) => writes.runExclusive(stageSlot(options.workingRoot), change),
   };
@@ -624,6 +712,13 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     },
   };
   return { flows: [buildFlow(options, state), buildGuardedFlow(options, state)], adapter };
+}
+
+/** What the settings file holds beside `key`; empty when there is no file. */
+function otherSettings(file: string, key: string): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  const { [key]: _saved, ...others } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  return others;
 }
 
 /** A file's size and modified time, or `-` when it doesn't exist: enough to tell it changed. */

@@ -1,9 +1,9 @@
 /**
  * Repo-anchored paths and per-run scratch names.
  *
- * Goal runners reach into sibling workspaces (`apps/kitchen-sink`,
+ * Goal runners reach into sibling workspaces (`apps/testbed`,
  * `examples/hello-chat`). Each used to spell that as
- * `fileURLToPath(new URL("../../../apps/kitchen-sink", import.meta.url))` — a
+ * `fileURLToPath(new URL("../../../apps/testbed", import.meta.url))` — a
  * hardcoded `../../../` that silently breaks the third nesting level the README
  * explicitly allows. These resolve from the workspace root instead, so a goal's
  * depth doesn't matter.
@@ -37,8 +37,8 @@ export function repoPath(...segments: string[]): string {
   return join(REPO_ROOT, ...segments);
 }
 
-/** `apps/kitchen-sink` — the app whose node_modules resolve `@flow-state-dev/*` + `@/*`. */
-export const KITCHEN_SINK: string = repoPath("apps", "kitchen-sink");
+/** `apps/testbed` — the app whose node_modules resolve `@flow-state-dev/*` + `@/*`. */
+export const TESTBED: string = repoPath("apps", "testbed");
 /** `examples/hello-chat` — the chat harness example. */
 export const HELLO_CHAT: string = repoPath("examples", "hello-chat");
 /** `examples/guides/routing-with-evaluators` — the Routing with evaluators guide's companion example. */

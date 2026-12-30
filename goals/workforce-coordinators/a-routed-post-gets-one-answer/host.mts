@@ -2,7 +2,7 @@
  * A fresh app with a routed support coordinator, as a new app would write it.
  *
  * Everything here comes from the published packages and the team's files: no
- * kitchen-sink code, and no dispatcher or router of the app's own. The
+ * testbed code, and no dispatcher or router of the app's own. The
  * coordinators are worker files (`flow: coordinator`); the routed one says
  * `routing: best-fit` and names its `fallback:`. The app registers
  * Workforce's `coordinator` flow once, with the built-in `agent` as the flow

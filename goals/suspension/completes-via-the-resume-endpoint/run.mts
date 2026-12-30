@@ -1,11 +1,11 @@
 /** What this run proves is `goal.md` beside this file. */
-import { KITCHEN_SINK, loadFixture, runHarness } from "../../lib/index.mts";
+import { TESTBED, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 const fixture = loadFixture<{ request: string; note: string }>(import.meta.url, "approval.json");
 
 /**
- * What `harness.mts` saw driving kitchen-sink's flow router. The router needs the
+ * What `harness.mts` saw driving testbed's flow router. The router needs the
  * app's `@/*` aliases, which resolve only with the app as cwd, so the harness
  * drives and this file grades.
  */
@@ -24,7 +24,7 @@ interface Observation {
 await goal("suspension › it completes via the resume endpoint", { model: "n/a", issue: "FIX-276" })
   .it("a request approved through the resume endpoint completes, and a re-fetched replay carries the resumed items", ({ check, equal, includes, evidence }) => {
     const r = runHarness<Observation>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: {
         FSD_ENV: "dev",

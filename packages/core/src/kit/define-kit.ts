@@ -299,6 +299,15 @@ type ConfigOutput<C> = C extends z.ZodTypeAny ? z.output<C> : Record<string, nev
 /** What an `install` returns: the flows the kit serves, and what it does once the app serves them. */
 export interface KitInstallation {
   readonly flows: readonly FlowInstance<any, any>[];
+  // FIX-3430.
+  /**
+   * Framework-facing, for something every request of the app must do: handed
+   * each flow the app's kits install, this kit's own and every other's, once
+   * all have installed, and returns the flow to serve: the one it was given,
+   * or a copy under the same id with more on it. A flow the app lists in
+   * `createFlowState`'s own `flows` is served as given.
+   */
+  readonly everyFlow?: (flow: FlowInstance<any, any>) => FlowInstance<any, any>;
   /**
    * Runs once per process, once the app serves: its router is built, or a
    * job-queue worker starts processing. Never in a process that only resolves
@@ -367,7 +376,7 @@ export interface KitDefinition<
    * holds this kit's own slots fully filled, the app's `fill` included.
    *
    * Filling a slot nothing declares is refused. `hasSlot` says whether an
-   * installed kit declares one, by its key (`"teammates.pages"`), for a kit
+   * installed kit declares one, by its key (`"workstation.pages"`), for a kit
    * that also runs beside a version of the other kit without it.
    */
   readonly contributes?: (input: {

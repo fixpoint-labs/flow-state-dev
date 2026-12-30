@@ -25,7 +25,7 @@ import { createFlowState, createInProcessFetch, inMemoryStores, type FlowState }
 import { z } from "zod";
 import { act, coderRepository, FOLD_MARGIN, foldFillersPassed, gitRepository, planted, plantKey, servedUntilStopped, settledRunChecks, skillFiles } from "../closure.mts";
 import { draw } from "../fixtures.mts";
-import { teammatesServe } from "../teammates/serve.mts";
+import { workstationServe } from "../workstation/serve.mts";
 import { APP_MODELS, serveOnHaiku, claudeCodeSettings, closureModel, HAIKU, HAIKU_CONFIG, HAIKU_ID, haikuResolver, servedModel } from "../model.mts";
 
 import { historyWindowOf } from "../../lib/history.mts";
@@ -165,11 +165,11 @@ const cases: [string, Graded, boolean][] = [
 const ok: Graded = [];
 const bad: Graded = ["x"];
 const sheet: Sheet = {
-  date: { "claude-code-style": [ok, ok, ok], teammates: [ok, ok, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
-  sizing: { "claude-code-style": [ok, ok, ok], teammates: [ok, bad, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
+  date: { "claude-code-style": [ok, ok, ok], workstation: [ok, ok, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
+  sizing: { "claude-code-style": [ok, ok, ok], workstation: [ok, bad, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
   // The Claude Code-style lab's fold fails by construction before the wrap: it has no fold.
-  fold: { "claude-code-style": [bad, bad, bad], teammates: [ok, ok, ok] },
-  knowledge: { "claude-code-style": [ok, ok], teammates: [ok, ok, ok], "kitchen-sink": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
+  fold: { "claude-code-style": [bad, bad, bad], workstation: [ok, ok, ok] },
+  knowledge: { "claude-code-style": [ok, ok], workstation: [ok, ok, ok], "testbed": [ok, ok, ok], "shift-manager": [ok, ok, ok] },
 };
 /** A control pass's sheet with every cell it counts, each with `runs` failing runs. */
 function controlSheet(runs: number): Sheet {
@@ -178,12 +178,12 @@ function controlSheet(runs: number): Sheet {
   return full;
 }
 const missingCell = controlSheet(3);
-delete missingCell.date!["kitchen-sink"];
+delete missingCell.date!["testbed"];
 
-/** The checks Teammates is served with on `pass`: project data, like the other apps' checks, so the same fixture on every pass. */
+/** The checks Workstation is served with on `pass`: project data, like the other apps' checks, so the same fixture on every pass. */
 const coderDraw = draw();
-const teammatesChecks = (pass: "control" | "cut" | "wrap") =>
-  teammatesServe(coderDraw, { pass, switches: pass !== "wrap", root: "/repo", describe: "", commit: "", model: APP_MODELS }, "/scratch", "/workdir").env.TEAMMATES_CHECKS;
+const workstationChecks = (pass: "control" | "cut" | "wrap") =>
+  workstationServe(coderDraw, { pass, switches: pass !== "wrap", root: "/repo", describe: "", commit: "", model: APP_MODELS }, "/scratch", "/workdir").env.WORKSTATION_CHECKS;
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
@@ -191,23 +191,23 @@ const rules: [string, boolean, boolean][] = [
   ["a complete control is covered", coverageProblems(controlSheet(3), "control").length === 0, true],
   ["a GOAL_RUNS=1 control is refused", coverageProblems(controlSheet(1), "control").length > 0, true],
   ["a control with a missing cell is refused", coverageProblems(missingCell, "control").length > 0, true],
-  ["a sheet all from the expected commit is accepted", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_A }, { app: "kitchen-sink", ask: "date", commit: SHA_A }], SHA_A).length === 0, true],
-  ["a sheet mixing two commits is refused", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_A }, { app: "teammates", ask: "sizing", commit: SHA_B }], SHA_A).length > 0, true],
-  ["a sheet from another commit than the pass's is refused", sheetCommitProblems([{ app: "teammates", ask: "date", commit: SHA_B }], SHA_A).length > 0, true],
-  ["a result with no commit is refused", sheetCommitProblems([{ app: "teammates", ask: "date" }], SHA_A).length > 0, true],
-  ["3 of 3 passes in an app", passesIn(sheet, "date", "teammates"), true],
-  ["2 of 3 does not pass", passesIn(sheet, "sizing", "teammates"), false],
+  ["a sheet all from the expected commit is accepted", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_A }, { app: "testbed", ask: "date", commit: SHA_A }], SHA_A).length === 0, true],
+  ["a sheet mixing two commits is refused", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_A }, { app: "workstation", ask: "sizing", commit: SHA_B }], SHA_A).length > 0, true],
+  ["a sheet from another commit than the pass's is refused", sheetCommitProblems([{ app: "workstation", ask: "date", commit: SHA_B }], SHA_A).length > 0, true],
+  ["a result with no commit is refused", sheetCommitProblems([{ app: "workstation", ask: "date" }], SHA_A).length > 0, true],
+  ["3 of 3 passes in an app", passesIn(sheet, "date", "workstation"), true],
+  ["2 of 3 does not pass", passesIn(sheet, "sizing", "workstation"), false],
   ["2 recorded runs is not a pass", passesIn(sheet, "knowledge", "claude-code-style"), false],
   ["date is cut (passes everywhere on the cut run)", passesEverywhere(sheet, "date", "cut"), true],
   ["one failing app keeps the layer", passesEverywhere(sheet, "sizing", "cut"), false],
   ["control: one failed run anywhere holds", controlFails(sheet, "sizing"), true],
   ["control: an ask that never fails does not hold", controlFails(sheet, "date"), false],
   ["an unrun ask passes nowhere", passesEverywhere(sheet, "skill", "wrap"), false],
-  ["fold is cut on Teammates alone", passesEverywhere(sheet, "fold", "cut"), true],
+  ["fold is cut on Workstation alone", passesEverywhere(sheet, "fold", "cut"), true],
   ["fold at the wrap needs both labs", passesEverywhere(sheet, "fold", "wrap"), false],
-  ["the fold's control counts Teammates alone", controlFails(sheet, "fold"), false],
+  ["the fold's control counts Workstation alone", controlFails(sheet, "fold"), false],
   ["fold counts in two labs at the wrap", cellsFor("wrap", "fold").length === 2, true],
-  ["coder counts in every app but Kitchen Sink, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 3 && !cellsFor(pass, "coder").includes("kitchen-sink")), true],
+  ["coder counts in every app but Testbed, on every pass", (["control", "cut", "wrap"] as const).every((pass) => cellsFor(pass, "coder").length === 3 && !cellsFor(pass, "coder").includes("testbed")), true],
   ["a window is read off the record: 50 turns before the latest", historyWindowOf(requestsWithWindow(56, 50)) === 50, true],
   ["no historyStart yet, no window", historyWindowOf(requestsWithWindow(30, undefined)) === undefined, true],
   ["44 fillers do not pass a 50-turn window", foldFillersPassed(44, 50), false],
@@ -217,10 +217,10 @@ const rules: [string, boolean, boolean][] = [
   ["the sweep leaves an app's length line alone", sweepGuidance({ "a/WORKER.md": "Answer in a sentence or two, and say so." }).length === 0, true],
   ["the sweep finds a date line", sweepGuidance({ "a/WORKER.md": "Always state today's date first." }).length === 1, true],
   ["the sweep passes a worker with no such line", sweepGuidance({ "a/WORKER.md": "You are the main session. Read the project before you answer." }).length === 0, true],
-  ["Teammates gets the fixture's checks on every pass, the wrap included", (["control", "cut", "wrap"] as const).every((pass) => teammatesChecks(pass) === coderDraw.coder.check), true],
-  ["a sheet all on one model is accepted", sheetModelProblems([{ app: "teammates", ask: "date", model: HAIKU }, { app: "kitchen-sink", ask: "sizing", model: HAIKU }]).length === 0, true],
-  ["a sheet mixing two models is refused", sheetModelProblems([{ app: "teammates", ask: "date", model: HAIKU }, { app: "kitchen-sink", ask: "date", model: APP_MODELS }]).length > 0, true],
-  ["a result with no model is refused", sheetModelProblems([{ app: "teammates", ask: "date" }]).length > 0, true],
+  ["Workstation gets the fixture's checks on every pass, the wrap included", (["control", "cut", "wrap"] as const).every((pass) => workstationChecks(pass) === coderDraw.coder.check), true],
+  ["a sheet all on one model is accepted", sheetModelProblems([{ app: "workstation", ask: "date", model: HAIKU }, { app: "testbed", ask: "sizing", model: HAIKU }]).length === 0, true],
+  ["a sheet mixing two models is refused", sheetModelProblems([{ app: "workstation", ask: "date", model: HAIKU }, { app: "testbed", ask: "date", model: APP_MODELS }]).length > 0, true],
+  ["a result with no model is refused", sheetModelProblems([{ app: "workstation", ask: "date" }]).length > 0, true],
 ];
 
 /**
@@ -297,7 +297,7 @@ const modelRules: [string, boolean, boolean][] = [
   ["on: the resolver names Anthropic as the provider", haiku.providerOf?.("openai/gpt-6-luna") === "anthropic" && haiku.resolveId("intent/chat") === HAIKU, true],
   ["off: the app's own config is served, nothing added", JSON.stringify(servedOff) === JSON.stringify({ args: appConfigArgs, env: {} }), true],
   ["on: the wrapper config is served over the app's", servedOn.args[1] === HAIKU_CONFIG && servedOn.env.CLOSURE_APP_CONFIG === "/app/fsdev.config.ts", true],
-  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.ANTHROPIC_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
+  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.CLAUDE_CODE_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
   ["on with no --config: refused", throwsNaming(() => servedModel(HAIKU, ["--port", "1"], { MY_ANTHROPIC_API_KEY: KEY }), "--config"), true],
   ["on: a Claude Code run in the repository is set to Haiku", JSON.parse(claudeCodeSettings(HAIKU)[".claude/settings.json"] ?? "{}").model === HAIKU_ID, true],
   ["off: the repository sets no Claude Code model", Object.keys(claudeCodeSettings(APP_MODELS)).length === 0, true],
@@ -397,7 +397,7 @@ async function legacyJournalIsRestored(): Promise<string | undefined> {
 const legacyJournal = await legacyJournalIsRestored();
 
 /**
- * The coder ask's repository, as the Claude Code-style, Teammates and Shift
+ * The coder ask's repository, as the Claude Code-style, Workstation and Shift
  * Manager drivers build it, put to the check a harness-manager run makes
  * before it starts: a repository that does not ignore `.flow-state/data/` is refused,
  * so every coder run in it would be. The control is the same files without

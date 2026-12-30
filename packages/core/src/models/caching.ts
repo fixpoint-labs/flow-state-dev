@@ -15,6 +15,7 @@
 
 import type { CachingConfig } from "../types/model";
 import { asRecord } from "./as-record";
+import { detectProviderFamily } from "./provider-family";
 
 export type { CachingConfig, CachingTtl, CachingBreakpointMode } from "../types/model";
 
@@ -34,14 +35,6 @@ export const DEFAULT_CACHING_CONFIG: Required<CachingConfig> = {
 const MIN_CACHEABLE_CHARS = 1024 * 4;
 
 /**
- * Detected provider family. Drives which marker flavor we emit:
- * - `anthropic` / `openrouter` → message + tool `providerOptions.anthropic.cacheControl`
- * - `gateway` → request-level `providerOptions.gateway.caching: 'auto'`
- * - anything else → no-op (implicit caching)
- */
-type ProviderFamily = "anthropic" | "openrouter" | "gateway" | "other";
-
-/**
  * Applies cache markers to an AI SDK request in place based on the
  * framework's caching config and the resolved language model's provider.
  * Called by `buildAiSdkRequest` right before dispatch. Safe to call with
@@ -56,6 +49,8 @@ export function applyCaching(
   if (!effective.enabled) return;
   if (effective.breakpoints === "manual") return;
 
+  // `anthropic` / `openrouter` take message markers, `gateway` a request-level
+  // `caching: 'auto'`, and anything else caches implicitly.
   const family = detectProviderFamily(languageModel);
   if (family === "other") return;
 
@@ -85,26 +80,6 @@ function resolveEffectiveCaching(
     breakpoints: config.breakpoints ?? DEFAULT_CACHING_CONFIG.breakpoints,
     ttl: config.ttl ?? DEFAULT_CACHING_CONFIG.ttl,
   };
-}
-
-/**
- * Detects the provider family from an AI SDK language model. AI SDK
- * language models expose `provider` as `<name>.<submode>` (e.g.
- * `anthropic.chat`, `gateway.chat`). Gateway instances always report as
- * `gateway.*` even when they route to Anthropic underneath, which is the
- * signal we use to delegate breakpoint placement to the gateway.
- */
-function detectProviderFamily(languageModel: unknown): ProviderFamily {
-  const provider = (languageModel as { provider?: unknown } | undefined)?.provider;
-  if (typeof provider !== "string") return "other";
-
-  const dotIndex = provider.indexOf(".");
-  const name = (dotIndex > 0 ? provider.slice(0, dotIndex) : provider).toLowerCase();
-
-  if (name === "anthropic") return "anthropic";
-  if (name === "openrouter") return "openrouter";
-  if (name === "gateway") return "gateway";
-  return "other";
 }
 
 /**

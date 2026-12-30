@@ -11,7 +11,7 @@
  *
  *   Shift Manager      over the run-lab (scripted runs): Shift Coordinator, Tasks,
  *                      two tasks' Sessions, Inbox; day and night
- *   Teammates          Chief of Staff's conversation and panel on the scripted
+ *   Workstation          Chief of Staff's conversation and panel on the scripted
  *                      harness: one coding task accepted (its popup's Result,
  *                      the conversation's result line unfolded) and one waiting
  *                      for review (its popup, the Needs you card), each run
@@ -27,7 +27,7 @@
  * the browser, so the store and the seeded sessions are the same.
  *
  * Built on the goal DSL: each lab is a leg, so a signal's tag names its lab
- * (`teammates:c`).
+ * (`workstation:c`).
  *
  * Signals:
  *   a  every feed body and every composer computes to the body step (16px)
@@ -36,13 +36,13 @@
  *      `eslint-disable-next-line fsd/no-hardcoded-text-size` line sets)
  *   c  with the type file's body step at 17px, every feed body and composer
  *      computes to 17px
- *   d  (Teammates) no heading inside drawn Markdown computes larger than the
+ *   d  (Workstation) no heading inside drawn Markdown computes larger than the
  *      text around it; a card's title is no Markdown, so it is exempt
  *
  * Controls:
- *   GOAL_CONTROL=drop-import          Teammates' copy drops its type-file import:
- *                                     must fail teammates:c, and only it
- *   GOAL_CONTROL=drop-import:<lab>    the same for `shift-manager`, `teammates`
+ *   GOAL_CONTROL=drop-import          Workstation's copy drops its type-file import:
+ *                                     must fail workstation:c, and only it
+ *   GOAL_CONTROL=drop-import:<lab>    the same for `shift-manager`, `workstation`
  *                                     or `claude-code-style`: must fail <lab>:c
  *   GOAL_BASELINE=<git ref>           each lab's `src/` from that ref (one-time
  *                                     evidence: `main` before this change
@@ -59,24 +59,24 @@ import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type In
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { boardOf, startLab as startClaudeCodeStyle } from "../../claude-code-style-lab/lab.mts";
-import { startTeammates } from "../../teammates-lab/lab.mts";
+import { startWorkstation } from "../../workstation-lab/lab.mts";
 import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { pickShift, startShiftManager } from "../../lib/shift-manager.mts";
 import { NO_MODEL } from "../../lib/task-signals.mts";
 
-type LabName = "shift-manager" | "teammates" | "claude-code-style";
+type LabName = "shift-manager" | "workstation" | "claude-code-style";
 const LABS: Record<LabName, { name: string; dir: string }> = {
   "shift-manager": { name: "Shift Manager", dir: repoPath("packages", "shift-manager") },
-  teammates: { name: "Teammates", dir: repoPath("labs", "teammates") },
+  workstation: { name: "Workstation", dir: repoPath("packages", "workstation") },
   "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
 };
 
 const BASELINE = process.env.GOAL_BASELINE;
 /** The lab whose copy a `drop-import` control drops the type file's import from. */
 const droppedBy = (control: string): LabName | undefined =>
-  control === "" ? undefined : control === "drop-import" ? "teammates" : (control.replace(/^drop-import:/, "") as LabName);
+  control === "" ? undefined : control === "drop-import" ? "workstation" : (control.replace(/^drop-import:/, "") as LabName);
 
 const SCRATCH = goalTmpDir("labs-read-one-type-scale");
 const SHOTS = join(SCRATCH, "shots");
@@ -173,8 +173,10 @@ function buildLab(lab: LabName, dropped: LabName | undefined): { pages: string; 
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
   const diff: string[] = [];
+  const styles = join(root, "src", "styles.css");
+  // Workstation's stylesheet names the registry it scans for classes from the repository's root.
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
   if (dropped === lab) {
-    const styles = join(root, "src", "styles.css");
     const css = readFileSync(styles, "utf8");
     if (css.split(TYPE_IMPORT).length !== 2) throw new Error(`setup [${lab}]: the drop-import control has no "${TYPE_IMPORT.trim()}" line to remove in src/styles.css`);
     writeFileSync(styles, css.replace(TYPE_IMPORT, ""));
@@ -381,7 +383,7 @@ async function gradeLab(
             if (c.size !== want) fail(want === 16 ? "a" : "c", `[${where}]: composer ${c.el} is ${c.size}px, not the body step's ${want}px`);
           }
           if (want === 16) glyphs.push(...r.allowed.map((a) => a.size));
-          if (lab === "teammates") {
+          if (lab === "workstation") {
             for (const h of r.headings) {
               headings.push(`${view.name}:${h.text}`);
               if (h.size > h.around) fail("d", `[${where}${want === 17 ? " · 17px" : ""}]: heading "${h.text}" (${h.el}) is ${h.size}px over its text's ${h.around}px`);
@@ -395,7 +397,7 @@ async function gradeLab(
     const leg = want === 16 ? "a" : "c";
     over(`${leg} · ${name} feed bodies`, bodies);
     over(`${leg} · ${name} composers`, composers);
-    if (lab === "teammates") over(`d · ${name} Markdown headings (${pass})`, headings);
+    if (lab === "workstation") over(`d · ${name} Markdown headings (${pass})`, headings);
     const allowed = glyphs.length === 0 ? "" : `, ${glyphs.length} glyph(s) at ${[...new Set(glyphs)].join("/")}px let through by the lint's exceptions`;
     evidence(`${name} ${pass}: ${bodies.length} feed bodies, ${composers.length} composers read${allowed}`);
   }
@@ -489,8 +491,8 @@ const task = (title: string, lead: string, changed: string) => ({ title, changed
 const DONE = task("Tidy the README", "The README is in order.", "The README's lines now read top to bottom.");
 const WAITING = task("Order the README sections", "The sections are in order.", "The README's sections now follow the install path.");
 
-async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
-  const dir = join(SCRATCH, "teammates", "data");
+async function workstation(browser: Browser, built: ReturnType<typeof buildLab>, grader: Grader) {
+  const dir = join(SCRATCH, "workstation", "data");
   const workdir = join(dir, "workdir");
   mkdirSync(workdir, { recursive: true });
   writeFileSync(join(workdir, "README.md"), "# Team\n");
@@ -503,7 +505,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
   // The scripted coder ends each run with the report this goal writes before it: a scratch patch, applied as the lab loads.
   const final = join(dir, "final-message.md");
   const patch = modulePatchEnv([{ module: "packages/harness-manager/src/scripted-harness.ts", from: String.raw`finalMessage: \(run\) => scriptedReport\(run, reportsAs\),`, to: `finalMessage: () => process.getBuiltinModule("node:fs").readFileSync(process.env.GOAL_FINAL_FILE, "utf8"),` }], REPO_ROOT);
-  const lab = await startTeammates(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
+  const lab = await startWorkstation(dir, user, { GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "300", ...NO_MODEL, ...patch, GOAL_FINAL_FILE: final }, workdir, built.pages);
   try {
     const fsd = createClient({ userId: user, baseUrl: lab.origin });
     const filer = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
@@ -521,16 +523,16 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
         const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);
         if (held !== undefined) return held;
       }
-      throw new Error(`setup [Teammates]: "${title}" never waited for its review`);
+      throw new Error(`setup [Workstation]: "${title}" never waited for its review`);
     };
     const done = await file(DONE.title, DONE.report);
     const runFlow = (await fsd.sessions.get(done.run!.sessionId)).flowId ?? null;
     const [item] = inboxItems({ rows: [{ ...done, board: session.id, holder: { sessionId: session.id, action: taskActionName("updateTask", "tasks") } }], suspensions: [], flowOf: (s) => (s === session.id ? flow : runFlow) });
     const hold = item?.holds.find((h) => h.ask.kind === "review");
-    if (hold === undefined) throw new Error("setup [Teammates]: the Inbox reads no review to accept");
+    if (hold === undefined) throw new Error("setup [Workstation]: the Inbox reads no review to accept");
     await createInboxClient(fsd).answerOne(hold, { value: { verdict: "accepted" } });
     for (const until = Date.now() + 60_000; (await tasks()).find((t) => t.title === DONE.title)?.status !== "done"; await sleep(500)) {
-      if (Date.now() > until) throw new Error(`setup [Teammates]: "${DONE.title}" never completed on its accept`);
+      if (Date.now() > until) throw new Error(`setup [Workstation]: "${DONE.title}" never completed on its accept`);
     }
     await file(WAITING.title, WAITING.report);
     // A user's line in two conversations, sent from the composer. No model answers; the line stays.
@@ -541,7 +543,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
     await roster.first().waitFor({ timeout: 30_000 });
     const names = await roster.evaluateAll((els) => els.map((e) => e.getAttribute("data-worker") ?? ""));
     const second = names.find((n) => n !== filer.name);
-    if (second === undefined) throw new Error("setup [Teammates]: the roster lists no second teammate");
+    if (second === undefined) throw new Error("setup [Workstation]: the roster lists no second teammate");
     for (const who of [filer.name, second]) {
       await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
       // Its composer is named by a label element, not an aria-label.
@@ -598,7 +600,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
       },
       { name: "second-teammate", open: conversation(second) },
     ];
-    await gradeLab(browser, "teammates", built, views, [{ name: "dark", scheme: "dark" }], grader, SHOTS);
+    await gradeLab(browser, "workstation", built, views, [{ name: "dark", scheme: "dark" }], grader, SHOTS);
   } finally {
     stopProcessGroup(lab.child);
   }
@@ -721,13 +723,13 @@ async function claudeCodeStyle(browser: Browser, built: ReturnType<typeof buildL
 
 const DRIVES: Array<[LabName, typeof shiftManager]> = [
   ["shift-manager", shiftManager],
-  ["teammates", teammates],
+  ["workstation", workstation],
   ["claude-code-style", claudeCodeStyle],
 ];
 
 let declared = goal("design-system › the labs read one type scale", { model: "n/a" })
-  // Teammates' copy drops its type-file import: only the 17px pass can tell.
-  .control("drop-import", { mustFail: ["teammates:c"] });
+  // Workstation's copy drops its type-file import: only the 17px pass can tell.
+  .control("drop-import", { mustFail: ["workstation:c"] });
 for (const lab of Object.keys(LABS) as LabName[]) declared = declared.control(`drop-import:${lab}`, { mustFail: [`${lab}:c`] });
 let built = declared.setup(async ({ control, defer, say: log }) => {
   log(`scratch ${SCRATCH}${control ? ` · control ${control}` : ""}${BASELINE ? ` · baseline ${BASELINE}` : ""}`);

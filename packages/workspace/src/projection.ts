@@ -33,6 +33,7 @@
  * property that made persisting it a follow-up rather than a requirement.
  */
 import { createHash } from "node:crypto";
+import { resourceFileInfo } from "@flow-state-dev/core/internal";
 import { getPatternPrefix } from "@flow-state-dev/core/types";
 import type { FlushOutcome, FlushReport, Mount, Place, ProjectedEntryState } from "./types";
 import { PlaceUnreadableError } from "./types";
@@ -187,11 +188,18 @@ export function createProjection({
     return rows;
   }
 
-  /** What the collection holds at `key`, or `null`. */
-  async function theirContent(mount: Mount, key: string): Promise<string | null> {
+  /**
+   * The hash of what the collection holds at `key`, or `undefined` for nothing.
+   * A file is `file:<media type>`, which equals no hash: the projection carries
+   * text, so it never lays a file down, writes over one, or deletes one.
+   */
+  async function theirHashAt(mount: Mount, key: string): Promise<string | undefined> {
     const existing = await mount.collection.getOptional(key);
-    if (existing === undefined) return null;
-    return await existing.readContent();
+    if (existing === undefined) return undefined;
+    const file = resourceFileInfo(existing);
+    if (file !== undefined) return `file:${file.mediaType}`;
+    const content = await existing.readContent();
+    return content === null ? undefined : hashContent(content);
   }
 
   async function hydrate(): Promise<void> {
@@ -318,8 +326,7 @@ export function createProjection({
         continue;
       }
 
-      const theirs = await theirContent(mount, entryKey(mount, key));
-      const theirHash = theirs === null ? undefined : hashContent(theirs);
+      const theirHash = await theirHashAt(mount, entryKey(mount, key));
 
       if (theirHash === base) {
         await mount.collection.delete(entryKey(mount, key));
@@ -396,8 +403,7 @@ export function createProjection({
       return { kind: "contested", path };
     }
 
-    const theirs = await theirContent(mount, entry);
-    const theirHash = theirs === null ? undefined : hashContent(theirs);
+    const theirHash = await theirHashAt(mount, entry);
 
     if (base === undefined && theirHash === undefined) {
       await commit(mount, entry, local, now);
