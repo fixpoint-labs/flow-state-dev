@@ -1,4 +1,4 @@
-/** Time Machine's page (`teammates.pages`). While "How it stood" is shown, its day is in the address once the handle rests, so a reload, Back and a link land on it. */
+/** Time Machine's page (`workstation.pages`). While "How it stood" is shown, its day is in the address once the handle rests, so a reload, Back and a link land on it. */
 import type { Openers } from "./shared/page";
 import { Screen } from "./screen";
 

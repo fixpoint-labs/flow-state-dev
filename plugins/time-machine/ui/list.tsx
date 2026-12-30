@@ -65,7 +65,7 @@ export function Entry({ at, main, side, tone, onDay, children }: { at: number; m
   );
 }
 
-/** A task's title, which opens the task where Teammates offers that. */
+/** A task's title, which opens the task where Workstation offers that. */
 export function TaskTitle({ task, openTask }: { task: Task } & Openers) {
   if (openTask === undefined) return task.title;
   return (

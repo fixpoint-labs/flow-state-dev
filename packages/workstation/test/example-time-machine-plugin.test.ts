@@ -1,5 +1,5 @@
 /**
- * The `time-machine` example plugin in the real Teammates host: what is packed, how the past is put
+ * The `time-machine` example plugin in the real Workstation host: what is packed, how the past is put
  * together from what conversations recorded, and the links a user makes. Its screens:
  * `example-time-machine-ui.test.tsx`.
  */
@@ -415,7 +415,7 @@ describe("time-machine plugin", () => {
     expect(page!.error).toBeUndefined();
   });
 
-  it("reads what Teammates itself recorded: the message, the task it led to, and the question left open", async () => {
+  it("reads what Workstation itself recorded: the message, the task it led to, and the question left open", async () => {
     const ask = { kind: "question", prompt: "Run the backup first?" };
     const { resolver } = scriptedModel([callTool("createTask", { assignee: "teammates.writer", title: "Move the list", goal: "Move it.", askUser: [ask] }), say("Filed.")]);
     let app = await openPlugin(SLUG, { model: resolver });

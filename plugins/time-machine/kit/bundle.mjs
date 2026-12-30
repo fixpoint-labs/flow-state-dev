@@ -56,13 +56,13 @@ var show = defineView({
 var createFlow = () => defineFlow({ kind: "time-machine", actions: { link: { inputSchema: linkSchema, block: link } }, views: { show } })({ id: "time-machine" });
 
 // ../../plugins/time-machine/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "time-machine",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "time-machine": { title: "Time Machine", icon: "history", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "time-machine": { title: "Time Machine", icon: "history", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

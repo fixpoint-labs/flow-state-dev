@@ -199,7 +199,7 @@ export function useStoredLinks(): HeldLinks {
           setAnswered(done.output as Links);
         } catch (error) {
           // It may have been stored and only the answer lost, so the next read decides.
-          setProblem(`Teammates didn't confirm that link. ${errorText(error)}`);
+          setProblem(`Workstation didn't confirm that link. ${errorText(error)}`);
           refresh();
         }
         setWaiting((now) => now.filter((one) => one !== edit));

@@ -614,7 +614,7 @@
   }
 }
 
-/* On a phone the page is a narrow strip beside Teammates' own rails. */
+/* On a phone the page is a narrow strip beside Workstation's own rails. */
 @container (max-width: 260px) {
   .tm-entry {
     grid-template-columns: minmax(0, 1fr);

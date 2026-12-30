@@ -66,7 +66,7 @@ async function failTheMove(app: OpenedPlugin) {
 type Given = { item?: string; openTask?: (task: unknown) => void };
 const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
   const [app, Page] = await Promise.all([openPlugin(SLUG, options), loadScreen<Given & { openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
-  /** The page as Teammates draws it: its item is held outside it. */
+  /** The page as Workstation draws it: its item is held outside it. */
   function Opened({ item: first, openTask = () => undefined }: Given) {
     const [item, setItem] = useState(first);
     return <Page item={item} openPage={(_page, next) => setItem(next)} openTask={openTask} />;
@@ -96,7 +96,7 @@ describe("time-machine screens", () => {
     await screen.findByText("Sample.", {}, later);
     expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("2 decisions, 3 finished, 1 failed, 1 stopped, 2 under way, 1 waiting on you.")).toBeTruthy();
-    // Open work is counted, and listed only in the copy: Teammates shows it itself.
+    // Open work is counted, and listed only in the copy: Workstation shows it itself.
     expect(screen.queryByText("Should we offer them a free month?")).toBeNull();
     expect(part("Failed").getByText(/8 days before, you said: “Skip the backup/)).toBeTruthy();
     // A shorter time holds less.
@@ -355,7 +355,7 @@ describe("time-machine screens", () => {
     await goBack();
     press("Choose something else");
     press(/The old list is slow/);
-    expect(await screen.findByText(/didn't confirm that link. Teammates isn't answering/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn't confirm that link. Workstation isn't answering/, {}, later)).toBeTruthy();
     expect(await screen.findByText("Answered in this task before it failed", {}, later)).toBeTruthy();
   }, 30_000);
 });

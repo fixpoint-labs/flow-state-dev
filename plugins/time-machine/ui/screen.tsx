@@ -28,10 +28,10 @@ export function Screen({ openTask, ...address }: Address & Openers) {
   const { history, progress } = past;
   const showing = history === undefined ? "loading" : (sample ?? (isEmpty(history) && !sampleHidden())) ? "sample" : isEmpty(history) ? "nothing" : "real";
   const missing = `${past.unread === 1 ? "1 conversation" : `${past.unread} conversations`} couldn’t be read, so some days may miss things.`;
-  const gaps = [past.unread === 0 ? "" : missing, past.failed === undefined ? "" : "This may be out of date: Teammates wasn’t answering."].filter(Boolean).join(" ");
+  const gaps = [past.unread === 0 ? "" : missing, past.failed === undefined ? "" : "This may be out of date: Workstation wasn’t answering."].filter(Boolean).join(" ");
   return (
     <div className="tm-root">
-      {past.failed === undefined ? null : <Problem onRetry={past.refresh}>{history === undefined ? "Your history didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {past.failed === undefined ? null : <Problem onRetry={past.refresh}>{history === undefined ? "Your history didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {history === undefined ? (
         past.failed === undefined ? (
           <>
