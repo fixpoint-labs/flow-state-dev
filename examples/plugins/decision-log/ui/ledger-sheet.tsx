@@ -307,7 +307,7 @@ export default function LedgerSheet() {
           <strong>{decisions.length === 0 ? "No decisions recorded yet" : "No matching decisions"}</strong>
           <p>
             {decisions.length === 0
-              ? "Click “+ New decision” above or ask Archivist in the Experts list to record your first architectural or product decision."
+              ? "Click “+ New decision” above or ask Archivist, under Sessions, to record your first architectural or product decision."
               : "Try clearing the search query or switching the status filter."}
           </p>
         </div>

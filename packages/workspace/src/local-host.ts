@@ -115,7 +115,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { readPullRequest } from "./branch-pull-requests";
+import { gitHubLogin, readPullRequest } from "./branch-pull-requests";
 import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
@@ -186,6 +186,12 @@ const HOLDER_SUFFIX = ".holder";
  * whose directory has gone missing.
  */
 const NESTED_LAYOUT_MARKER = "fsd-nested-place";
+/** How many uncommitted paths a `live-dirty` refusal names. */
+const MAX_DIRTY_NAMED = 5;
+
+/** The paths `git status --porcelain` lists, as it prints them (a trimmed first line included). */
+const uncommittedPaths = (porcelain: string): string[] => porcelain.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim().replace(/^\S+\s+/, "")]));
+
 /** The branches `./preview` builds (`preview/<user>`): a live checkout on one is refused. */
 const PREVIEW_PREFIX = "preview/";
 /** This host's identity, in its root. Dot-prefixed, so no place is named over it. */
@@ -342,6 +348,15 @@ export interface LeftBehind {
 
 /** Which place a run gets, named by its caller. */
 export interface PlaceRequest {
+  // FIX-3110.
+  /**
+   * What a run in the repository's own checkout (`RepoRunSource.live`) needs
+   * of it, checked before anything runs there. `clean`: no uncommitted change,
+   * else refused `live-dirty`, so a run never starts over the user's edits.
+   * `branch`: the branch the run began on, else refused `live-moved`. Read for
+   * a live run alone; absent, neither is checked.
+   */
+  live?: { clean?: boolean; branch?: string };
   // FIX-2997.
   /**
    * How far a run in this place reaches. Absent: the host's `access`, else
@@ -367,6 +382,13 @@ export interface PlaceRequest {
    * is the tip it was checked out at.
    */
   existing?: boolean;
+  /**
+   * The run's record holds no base for `branch`: an earlier provision may have
+   * cut it and failed before the caller could record where. A branch or
+   * checkout found already made then reports its `repo.baseRef` and
+   * `repo.baseCommit` as a new one does. Never read beside `existing`.
+   */
+  cutUnrecorded?: boolean;
   /**
    * A directory inside the checkout that the repository must keep out of git.
    * A checkout whose repository tracks the caller's files there, or does not
@@ -483,7 +505,7 @@ export interface WorkspacePlace {
      * named). Only when `created`.
      */
     baseRef?: string;
-    /** The commit it was cut at. Only when `created`. */
+    /** The commit it was cut at, when `created`; the commit a live checkout is on. */
     baseCommit?: string;
     /**
      * The branch `baseRef` named when the run's branch was cut: for `"HEAD"`,
@@ -782,6 +804,12 @@ export interface WorkspaceHost {
    * `pull-request-unreadable` when GitHub can't say.
    */
   pullRequestStart?(repo: string, number: number, options?: { readonly gh?: string }): Promise<PullRequestStart>;
+  /**
+   * Whether the account this host pushes as opened pull request `number` of
+   * `repo`. Rejects when GitHub can't say, and for a repository
+   * `pullRequestStart` refuses as `pull-request-unsupported`.
+   */
+  openedPullRequest?(repo: string, number: number, options?: { readonly gh?: string }): Promise<boolean>;
 }
 
 /** An open pull request a run starts on: {@link WorkspaceHost.pullRequestStart}. */
@@ -1218,7 +1246,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const clone = join(root, CLONES_DIR, `${remote.cloneKey}.git`);
     const shown = redactRemote(remote.url);
@@ -1235,6 +1263,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         env,
         deadline,
         now,
+        cutUnrecorded: cutUnrecorded && !existing,
         ...(ignored !== undefined ? { ignored } : {}),
         prepare: async (left) => {
           made = await ensureClone(remote, clone, left);
@@ -1294,7 +1323,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const worktree = await provisionWorktree({
       repo,
@@ -1305,6 +1334,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       branch,
       deadline,
       now,
+      cutUnrecorded: cutUnrecorded && !existing,
       ...(ignored !== undefined ? { ignored } : {}),
       // Read before anything is made, so a ref the repository doesn't have,
       // or a base that has split from its upstream, fails naming it and
@@ -1776,7 +1806,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           "one without the other has no key prefix to keep them under.",
       );
     }
-    if (answer.live === true) return await provisionLive(answer, dir, deadline);
+    if (answer.live === true) return await provisionLive(answer, dir, deadline, request);
     const branch = request.branch;
     if (branch === undefined || !isPlainBranch(branch)) {
       throw new Error(`a repository run needs a plain branch name to cut; got ${JSON.stringify(branch)}.`);
@@ -1799,7 +1829,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
             branch,
             request.ignored,
             deadline,
-            request.existing === true,
+            request,
           );
           const place: WorkspacePlace = { kind: "repo", dir, cwd: dir, repo, origin: repo.created ? "new" : "live" };
           const placed = await withSetup(place, `${dir}${LOCAL_SETUP_SUFFIX}`, request, deadline);
@@ -1820,7 +1850,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           branch,
           request.ignored,
           deadline,
-          request.existing === true,
+          request,
         );
         oweSetup(repo, join(dir, SETUP_MARKER));
         writeFileSync(join(await git(join(dir, CHECKOUT_DIR), ["rev-parse", "--absolute-git-dir"], remainingBudget(deadline, now)), NESTED_LAYOUT_MARKER), "");
@@ -1873,7 +1903,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           ...(made.heldDir !== undefined ? { heldDir: made.heldDir } : {}),
         };
       } else {
-        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
         origin = repo.created ? "new" : "live";
       }
       oweSetup(repo, join(dir, SETUP_MARKER));
@@ -1893,9 +1923,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * A live checkout (`RepoRunSource.live`): the listed repository's own
    * checkout, as it stands, with any kept files in the place's `project/`.
    * Refused for a repository the host does not list, and while the checkout
-   * is on a preview branch (`./preview`) or on no branch.
+   * is on a preview branch (`./preview`) or on no branch, and as the request's
+   * `live` asks. Its `repo.baseCommit` is the commit it is on now.
    */
-  async function provisionLive(answer: RepoRunSource, dir: string, deadline: number): Promise<WorkspacePlace> {
+  async function provisionLive(answer: RepoRunSource, dir: string, deadline: number, request: PlaceRequest): Promise<WorkspacePlace> {
     const local = localRepository(answer.repo);
     if (local === undefined) {
       throw new WorkspaceRefusedError("live-unlisted", `a live checkout must be a repository this host lists in localRepositories; ${answer.repo} is not.`);
@@ -1909,7 +1940,29 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           : `${local} is on the preview (${branch}), which a build rewrites. Switch it back to a branch of your own, then start again.`,
       );
     }
-    const place: WorkspacePlace = { kind: "repo", dir, cwd: local, repo: { remote: answer.repo, clone: local, branch, created: false }, origin: "live" };
+    const wanted = request.live?.branch;
+    if (wanted !== undefined && branch !== wanted) {
+      throw new WorkspaceRefusedError("live-moved", `${local} is on ${branch}, and this work began on ${wanted}. Switch it back to ${wanted}, then try again.`);
+    }
+    const left = () => remainingBudget(deadline, now);
+    if (request.ignored !== undefined) {
+      const { ignored } = request;
+      await writeExcludeRule((args) => git(local, args, left()), local, ignored.rule);
+      const problem = await ignoredProblem(local, ignored, (args) => git(local, args, left()));
+      if (problem !== undefined) throw new WorkspaceRefusedError("live-not-ignored", problem);
+    }
+    if (request.live?.clean === true) {
+      const dirty = uncommittedPaths(await git(local, ["status", "--porcelain", "--untracked-files=normal"], left()));
+      if (dirty.length > 0) {
+        const more = dirty.length > MAX_DIRTY_NAMED ? ` and ${dirty.length - MAX_DIRTY_NAMED} more` : "";
+        throw new WorkspaceRefusedError(
+          "live-dirty",
+          `${local} has uncommitted changes (${dirty.slice(0, MAX_DIRTY_NAMED).join(", ")}${more}), and a run there would mix with them. Commit or stash them, then try again.`,
+        );
+      }
+    }
+    const baseCommit = await git(local, ["rev-parse", "HEAD"], left());
+    const place: WorkspacePlace = { kind: "repo", dir, cwd: local, repo: { remote: answer.repo, clone: local, branch, created: false, baseCommit }, origin: "live" };
     if (answer.projectId !== undefined && answer.files !== undefined) {
       const { projectId, files } = answer;
       await locked(join(dir, LOCK_SUFFIX), deadline, () => provisionFiles(dir, PROJECT_DIR, projectId, files));
@@ -1976,7 +2029,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // holding was on.
     const live = isLive(dir);
     if (recorded?.host == null || (recorded.host === hostId() && live)) {
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       const base =
         repo.baseCommit ?? held?.base ?? (await mergeBase(checkout, recorded?.baseRef ?? answer.baseRef, left));
       return { repo, origin: repo.created ? "new" : "live", base };
@@ -1993,7 +2046,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       // Nothing held, or held work its owner has answered for: start again
       // from the base, and lay the snapshot out beside the checkout.
       if (existsSync(clone)) await locked(cloneLock, deadline, () => branchAside(clone, branch, [], left));
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       let heldDir: string | undefined;
       if (held !== null) {
         // A pack that cannot be read, or is not the one recorded, leaves no
@@ -2629,8 +2682,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
-  /** `WorkspaceHost.pullRequestStart`. */
-  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+  /** The listed repository `asked` names, its one GitHub remote, and how `gh` reads it: as the account it is pushed as, which may be the only one here that can see it. */
+  function gitHubRepositoryOf(asked: string, number: number, gh: string | undefined) {
     const unsupported = (why: string) => new WorkspaceRefusedError("pull-request-unsupported", `A run can't start on pull request #${number}: ${why}.`);
     const repo = localRepository(asked);
     if (repo === undefined) throw unsupported(`${redactRemote(asked)} isn't a repository listed on this machine`);
@@ -2639,10 +2692,21 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const named = remoteName === undefined ? undefined : (options.pullRequestRepo ?? repoOf)(pins!.remotes.get(remoteName)!);
     if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
     const [forge, owner, name] = named.split("/") as [string, string, string];
-    const repository = `${owner}/${name}`;
-    // Read as the account it is pushed as, which may be the only one here that can see it.
     const { GH_TOKEN: token } = ghTokenOf(options, named);
-    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) });
+    return { unsupported, remoteName, forge, repository: `${owner}/${name}`, as: { cwd: repo, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) } };
+  }
+
+  /** `WorkspaceHost.openedPullRequest`. */
+  async function openedPullRequest(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<boolean> {
+    const { repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const [{ author }, login] = await Promise.all([readPullRequest({ ...as, number, repository }), gitHubLogin(as)]);
+    return author?.toLowerCase() === login.toLowerCase();
+  }
+
+  /** `WorkspaceHost.pullRequestStart`. */
+  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+    const { unsupported, remoteName, forge, repository, as } = gitHubRepositoryOf(asked, number, gh);
+    const read = await readPullRequest({ ...as, number, repository });
     if (read.merged || read.state !== "open") {
       throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
     }
@@ -2885,6 +2949,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     pullRequestRepository: repositoryFor,
     baseTip,
     pullRequestStart,
+    openedPullRequest,
     async checkpoint(place, recorded) {
       const holding = place.holding;
       if (heldWork === undefined || holding === undefined || place.kind !== "repo") return null;

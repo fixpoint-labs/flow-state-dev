@@ -109,16 +109,12 @@ describe("a plugin's own model call", () => {
     expect(asked).toEqual(["team"]);
   }, 60_000);
 
-  // Off means it can't run: hiding it from the pickers would leave a plugin spending on it.
-  it("is refused by name, with no call made, for a model that is off or that nobody listed", async () => {
+  // Off means nothing is spent on it, not that the job stops: the team's own model does the work, as it does when no key reaches the one chosen.
+  it("runs a type of work on the team's model when the one chosen for it is off or nobody listed it", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     const call = await openTeam({ model: "openai/gpt-6-sol", modelsOff: ["openai/gpt-6.2-astra"], planModel: "openai/gpt-6.2-astra", codeModel: "openai/unheard-of", reasonModel: "openai:gpt-6.2-astra" });
-    for (const [intent, model] of [["plan", "gpt-6.2-astra"], ["code", "unheard-of"], ["reason", "gpt-6.2-astra"]] as const) {
-      const result = await call(intent);
-      expect(result.status).toBe("failed");
-      expect(JSON.stringify(result)).toMatch(new RegExp(`${model}.*not allowed in this app`));
-    }
-    expect(asked).toEqual([]);
+    for (const intent of ["plan", "code", "reason"] as const) await call(intent);
+    expect(asked).toEqual(["gpt-6-sol", "gpt-6-sol", "gpt-6-sol"]);
   }, 60_000);
 
   // An install's own list is the whole list: a shipped model it leaves out doesn't run. An entry nothing can call is offered as unavailable, and must not stop the app.
@@ -126,9 +122,10 @@ describe("a plugin's own model call", () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     const call = await openTeam({ model: "openai/gpt-6-sol", models: ["openai/planner", "no-maker"], planModel: "openai/planner", codeModel: "openai/gpt-6.2-sol" });
     await call("plan");
-    expect(JSON.stringify(await call("code"))).toMatch(/gpt-6.2-sol.*not allowed in this app/);
-    await call("utility"); // the shipped helper model is off the list, so the team's own answers
-    expect(asked).toEqual(["planner", "gpt-6-sol"]);
+    // Neither the model chosen for code nor the shipped helper model is on the list, so the team's own answers.
+    await call("code");
+    await call("utility");
+    expect(asked).toEqual(["planner", "gpt-6-sol", "gpt-6-sol"]);
   }, 60_000);
 
   // Turning a model off is how someone stops paying for it, so it can't wait for a restart.
@@ -137,14 +134,23 @@ describe("a plugin's own model call", () => {
     const { call, save } = await openLiveTeam({ model: "openai/gpt-6-sol", planModel: "openai/planner", modelsAdded: ["openai/planner"], codeModel: "openai/coder" }, true);
     await call("plan");
     await call("utility");
-    expect(JSON.stringify(await call("code"))).toMatch(/coder.*not allowed in this app/);
-    expect(asked.splice(0)).toEqual(["planner", "gpt-6-luna"]);
+    await call("code"); // its model isn't on the list yet, so the team's own answers
+    expect(asked.splice(0)).toEqual(["planner", "gpt-6-luna", "gpt-6-sol"]);
 
     expect((await save({ modelsAdded: ["openai/coder"], modelsOff: ["openai/gpt-6-luna"] })).status).toBe("completed");
-    expect(JSON.stringify(await call("plan"))).toMatch(/planner.*not allowed in this app/);
-    await call("code");
-    await call("utility"); // its model is off now, so the team's own answers
-    expect(asked).toEqual(["coder", "gpt-6-sol"]);
+    // The models for planning and helper calls are off now, so the team's own answers.
+    for (const intent of ["plan", "code", "utility"] as const) await call(intent);
+    expect(asked).toEqual(["gpt-6-sol", "coder", "gpt-6-sol"]);
+  }, 60_000);
+
+  // A new team model waits for a restart and the list of models doesn't: together they must not leave the running team with no model.
+  it("keeps answering on the model it started on after Settings picks another and turns that one off", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const { call, save } = await openLiveTeam({ model: "openai/gpt-6-sol" }, true);
+    expect((await save({ model: "openai/gpt-6.2-sol" })).status).toBe("completed");
+    expect((await save({ model: "openai/gpt-6.2-sol", modelsOff: ["openai/gpt-6-sol"] })).status).toBe("completed");
+    await call("chat");
+    expect(asked).toEqual(["gpt-6-sol"]);
   }, 60_000);
 
   it("fails naming the provider and its key when no key reaches the team's model", async () => {

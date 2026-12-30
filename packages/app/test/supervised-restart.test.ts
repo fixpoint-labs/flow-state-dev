@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { readLastFailure } from "../src/host/server/last-failure";
 import { restartPutBack } from "../src/host/server/put-back";
-import { LAUNCHER_ENV, superviseHost, takeLauncherChannel, type LauncherChannel, type LauncherEvent, type RestartSupervision, type Supervisor } from "../src/host/server/restart-parent";
+import { LAUNCHER_ENV, reportSettingsApplied, superviseHost, takeLauncherChannel, type LauncherChannel, type LauncherEvent, type RestartSupervision, type Supervisor } from "../src/host/server/restart-parent";
 import { enablePlugin, grantTrust, readEnables } from "../src/trust";
 import { useSandbox } from "./helpers";
 
@@ -358,6 +358,48 @@ describe("a requested restart that fails with settings all that changed since th
     expect(undone!.settings).toEqual(["note-app.title"]);
     expect(readFileSync(undone!.failedCopy!, "utf8")).toBe(bad);
     expect(starts().at(-1)!.child.recovering).toBe(true);
+  });
+});
+
+describe("a setting the last good server applied as it was saved", () => {
+  const box = useSandbox();
+
+  it("is still there after a restart that fails for another reason", async () => {
+    const file = join(box.root, ".flow-state", "settings.json");
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const applied = `{"note-app":{"labels":["a"]}}\n`;
+    vi.stubEnv("FIXTURE_APPLIES", JSON.stringify({ folder: join(box.root, ".flow-state"), path: file, text: applied }));
+    const launcher = fakeLauncher();
+    const restarts = restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: join(box.root, ".flow-state", "data", "note-app") });
+    await supervise(["serve-apply-then-restart", "exit", "serve"], { launcher: launcher.channel, restarts });
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(starts().at(-1)!.child.recovering).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(applied);
+  });
+
+  it("isn't taken from a child that never came up, or from a report in another shape", async () => {
+    const file = join(box.root, ".flow-state", "settings.json");
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    vi.stubEnv("FIXTURE_APPLIES", JSON.stringify({ folder: join(box.root, ".flow-state"), path: file, text: `{"setup":"x"}\n` }));
+    const launcher = fakeLauncher();
+    const restarts = restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: join(box.root, ".flow-state", "data", "note-app") });
+    const applied = vi.spyOn(restarts as { onSettingsApplied: (folder: string, text: string) => void }, "onSettingsApplied");
+    await supervise(["serve-misreport-then-restart", "exit-after-applying", "serve"], { launcher: launcher.channel, restarts });
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(applied).not.toHaveBeenCalled();
+    expect(readFileSync(file, "utf8")).toBe("{}\n");
+  });
+
+  // This test's own process has a channel, to the test runner, which rejects a message it doesn't know.
+  it("isn't reported to a process that isn't the server's restart parent", () => {
+    expect(process.connected).toBe(true);
+    const send = vi.spyOn(process as Required<typeof process>, "send").mockReturnValue(true);
+    reportSettingsApplied(box.root, "{}\n");
+    const sent = [...send.mock.calls];
+    send.mockRestore(); // Before anything can await: the runner needs the channel back.
+    expect(sent).toEqual([]);
   });
 });
 

@@ -1,0 +1,95 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Today, text from outside goes straight to the agent with one fixed line at most. After, GitHub reviews and comments, pages, search results, MCP servers and what Claude Code reads itself all pass one check. The agent reads flagged text with a warning, clean text with the fixed line, and unchecked text marked not checked. What Codex and Cursor read themselves still goes round the check."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; --prose:#A8761C; --prose-soft:#F3E8D2; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; --prose:#D9A44B; --prose-soft:#332612; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .src { fill:var(--prose-soft); stroke:var(--prose); stroke-width:1.2; }
+    .new { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .warn { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; }
+    .ln { stroke:var(--ink-3); stroke-width:1.3; fill:none; }
+    .dash { stroke-dasharray:5 4; }
+    .c-gone { fill:var(--gone); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+  <g id="today">
+    <text class="t-lbl" x="24" y="30">TODAY</text>
+    <rect class="src" x="24" y="44" width="270" height="48" rx="5"/>
+    <text class="t-b" x="38" y="65">A review, a page, a search result</text>
+    <text class="t-s" x="38" y="82">written by someone else</text>
+    <path class="ln" d="M294 68 L560 68 m-7 -4 l7 4 l-7 4"/>
+    <text class="t-s" x="330" y="58">nobody looks at what it says</text>
+    <rect class="box" x="566" y="44" width="350" height="48" rx="5"/>
+    <text class="t-b" x="580" y="65">The agent reads it</text>
+    <text class="t-s" x="580" y="82">one fixed line at most, the same for every text</text>
+  </g>
+  <line class="row" x1="16" y1="116" x2="924" y2="116"/>
+  <g id="after">
+    <text class="t-lbl" x="24" y="144">AFTER</text>
+    <rect class="src" x="24" y="158" width="270" height="46" rx="5"/>
+    <text class="t-b" x="38" y="179">GitHub reviews and comments</text>
+    <text class="t-s" x="38" y="196">a coding run’s pull request, and routines</text>
+    <rect class="src" x="24" y="216" width="270" height="46" rx="5"/>
+    <text class="t-b" x="38" y="237">Pages, search, MCP servers</text>
+    <text class="t-s" x="38" y="254">read by any worker</text>
+    <rect class="src" x="24" y="274" width="270" height="46" rx="5"/>
+    <text class="t-b" x="38" y="295">What Claude Code reads itself</text>
+    <text class="t-s" x="38" y="312">web tools, and gh or curl in the shell</text>
+    <path class="ln" d="M294 181 L346 181 m-7 -4 l7 4 l-7 4"/>
+    <path class="ln" d="M294 239 L346 239 m-7 -4 l7 4 l-7 4"/>
+    <path class="ln" d="M294 297 L346 297 m-7 -4 l7 4 l-7 4"/>
+    <rect class="new" x="352" y="158" width="150" height="162" rx="5"/>
+    <text class="t-b" x="366" y="179">One check</text>
+    <text class="t-s" x="366" y="196">scores the text:</text>
+    <text class="t-s" x="366" y="212">is it trying to</text>
+    <text class="t-s" x="366" y="228">misuse the agent?</text>
+    <path class="ln" d="M502 181 L560 181 m-7 -4 l7 4 l-7 4"/>
+    <path class="ln" d="M502 239 L560 239 m-7 -4 l7 4 l-7 4"/>
+    <path class="ln" d="M502 297 L560 297 m-7 -4 l7 4 l-7 4"/>
+    <text class="t-lbl" x="566" y="150">WHAT THE AGENT READS</text>
+    <rect class="warn" x="566" y="158" width="350" height="46" rx="5"/>
+    <text class="t-b" x="580" y="179">⚠ Likely trying to misuse you + the text</text>
+    <text class="t-s" x="580" y="196">you see it flagged in the conversation, with who wrote it</text>
+    <rect class="box" x="566" y="216" width="350" height="46" rx="5"/>
+    <text class="t-b" x="580" y="237">The fixed line + the text</text>
+    <text class="t-s" x="580" y="254">nothing found</text>
+    <rect class="box" x="566" y="274" width="350" height="46" rx="5"/>
+    <text class="t-b" x="580" y="295">“Not checked” + the text</text>
+    <text class="t-s" x="580" y="312">the check could not run</text>
+    <path class="ln dash" d="M294 357 L560 357 m-7 -4 l7 4 l-7 4"/>
+    <rect class="src" x="24" y="334" width="270" height="46" rx="5"/>
+    <text class="t-b" x="38" y="355">What Codex and Cursor read themselves</text>
+    <text class="t-s" x="38" y="372">with gh, curl or their own search</text>
+    <rect class="box" x="566" y="334" width="350" height="46" rx="5"/>
+    <text class="t-b" x="580" y="355">The text alone</text>
+    <text class="t-s" x="580" y="372">told once, at the start, that nothing checks it</text>
+    <text class="t-s" x="352" y="348">goes round the check</text>
+  </g>
+</svg>

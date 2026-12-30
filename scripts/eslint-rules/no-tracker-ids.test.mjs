@@ -108,8 +108,8 @@ describe("the repo's eslint.config.mjs", () => {
     }
   });
 
-  it("covers the three roots that ship from outside src", async () => {
-    for (const file of ["packages/shift-manager/cli/bin.ts", "packages/cursor/runtime/child.mjs", "apps/devtool/src/App.tsx"]) {
+  it("covers the two roots that ship from outside src", async () => {
+    for (const file of ["packages/cursor/runtime/child.mjs", "apps/devtool/src/App.tsx"]) {
       assert.deepEqual(await level(file), [2], file);
     }
   });

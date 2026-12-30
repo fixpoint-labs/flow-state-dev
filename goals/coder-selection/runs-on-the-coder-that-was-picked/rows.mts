@@ -25,7 +25,7 @@ export type Leg = (context: LegContext) => Promise<void>;
 /** A child goal the closure runs again, by a short name. */
 export const CHILD_GOALS = {
   "own-coder": { path: "harness-manager/a-task-runs-on-its-own-coder/run.mts", env: {} },
-  "shared-flow": { path: "shift-manager/its-coder-is-the-shared-flow/run.mts", env: {} },
+  "shared-flow": { path: "devforce-lab/its-coder-is-the-shared-flow/run.mts", env: {} },
   "fits-its-flow": { path: "workforce/a-task-fits-its-flow/run.mts", env: {} },
 } as const satisfies Record<string, { path: string; env: Record<string, string> }>;
 export type ChildGoal = keyof typeof CHILD_GOALS;
@@ -62,9 +62,9 @@ export const ROWS: Record<string, RowSpec> = {
   b6s: { leg: "b", proves: "a steer runs its task's frozen mode, whatever the live default", own: true, rollUps: [] },
   b8: { leg: "b", proves: "a run from before the freeze starts a fresh session, and its door is refused by name", own: false, rollUps: [ownCoder("Resume")] },
   b9: { leg: "b", proves: "a plan session is only ever continued as a plan run", own: true, rollUps: [] },
-  c1: { leg: "c", proves: "Shift Manager's coders are the shared flow, each on its own agent", own: true, rollUps: [sharedFlow("ran-on-its-harness", "coder-flow-run", "\\w+:settled", "\\w+:setup")] },
-  c2: { leg: "c", proves: "Shift Manager's readiness and its coder take one list of harnesses", own: false, rollUps: [sharedFlow("readiness-equals-coder", "hire-refused")] },
-  c3: { leg: "c", proves: "Shift Manager's two modes; a mode that isn't registered, or lacks what it needs, is refused", own: true, rollUps: [ownCoder("Mode"), ownCoder("Refused")] },
+  c1: { leg: "c", proves: "the DevTeam Lab's coders are the shared flow, each on its own agent", own: true, rollUps: [sharedFlow("ran-on-its-harness", "coder-flow-run", "\\w+:settled", "\\w+:setup")] },
+  c2: { leg: "c", proves: "the DevTeam Lab's readiness and its coder take one list of harnesses", own: false, rollUps: [sharedFlow("readiness-equals-coder", "hire-refused")] },
+  c3: { leg: "c", proves: "the DevTeam Lab's two modes; a mode that isn't registered, or lacks what it needs, is refused", own: true, rollUps: [ownCoder("Mode"), ownCoder("Refused")] },
   d1: { leg: "d", proves: "a task runs on the coder it is assigned to, and can't carry an agent or a plan setting", own: false, rollUps: [ownCoder("Coder"), ownCoder("Refused")] },
   d3: { leg: "d", proves: "a model the coder's agent doesn't list is refused at filing; one that can't be checked at the claim is refused by name, and the default runs", own: true, rollUps: [ownCoder("Model")] },
   d4: { leg: "d", proves: "a coder on a read-only agent only plans", own: false, rollUps: [ownCoder("Plan")] },

@@ -1,5 +1,5 @@
 /**
- * Shift Manager's theme: complete in both variants, one highlighter, and fenced out
+ * The app theme: complete in both variants, one highlighter, and fenced out
  * of FSD's packages.
  *
  * The fence reads its values from `shift-manager.css`, so a value added to the
@@ -112,7 +112,7 @@ describe("evening", () => {
 });
 
 describe("the two shell surfaces", () => {
-  // Shift Manager's own names for v2's sidebar and inspector surfaces (v2:15-16): not registry
+  // The theme's own names for v2's sidebar and inspector surfaces (v2:15-16): not registry
   // tokens, so the registry list above never covers them.
   const SURFACES = ["--sidebar", "--inspector"];
   const all = (variant: "light" | "dark") => Object.values(registryTokenDefaults()[variant]).map(toRgb);

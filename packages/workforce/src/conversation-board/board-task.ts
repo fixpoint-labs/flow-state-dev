@@ -2,7 +2,7 @@
 /**
  * A conversation board's task, as a browser reads it: the one mapper from a
  * stored ledger entry to the fields a screen shows. The inbox view answers its
- * tasks through it, and Shift Manager's snapshot read delegates to it, so the
+ * tasks through it, and an app's own read can delegate to it, so the
  * two never read an entry differently (the title falling back to the goal,
  * what counts as a hold, a run link with all three values or none).
  *
@@ -52,7 +52,7 @@ export type BoardTask = z.infer<typeof boardTaskSchema>;
 
 /**
  * Whether a task is finished: done or cancelled. A failed task is not;
- * it still needs someone. Shift Manager's DONE column is the same set.
+ * it still needs someone.
  */
 export function isFinished(status: string): boolean {
   return status === "done" || status === "cancelled";

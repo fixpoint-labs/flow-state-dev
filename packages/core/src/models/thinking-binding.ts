@@ -12,7 +12,7 @@ import { detectProviderFamily } from "./provider-family";
  * a dash-normalised id so a gateway's dotted id (`claude-opus-5.5`) and a
  * dated id (`claude-opus-5-5-20261101`) both match.
  */
-const PRESERVED_THINKING_MODEL = /claude-(?:fable-5-[12]|opus-5-5|sonnet-5-5)(?![0-9])/;
+const PRESERVED_THINKING_MODEL = /claude-(?:fable-5-[12]|(?:opus|sonnet)-5-[56])(?![0-9])/;
 
 /**
  * Asks Anthropic to drop a stale thinking block rather than reject the request.

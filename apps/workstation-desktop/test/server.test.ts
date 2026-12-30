@@ -2,6 +2,7 @@
 // page, how it stops the command, and the question it puts. Run against a stand-in command, since
 // what's graded is the window's half; the app host's half is the app package's own tests.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,10 +36,10 @@ async function until(check: () => boolean, ms = 10_000): Promise<void> {
   }
 }
 
-async function start(plan: string) {
+async function start(plan: string, ports?: readonly number[]) {
   const states: ServerState[] = [];
   const env = { ...process.env, FAKE_PLAN: plan, FAKE_LOG: join(dir, "log"), ELECTRON_RUN_AS_NODE: "1" };
-  running = await startServer({ node: process.execPath, command: FAKE, folder: join(dir, "team"), env: launchEnv(env, [], delimiter), onChange: (state) => states.push(state) });
+  running = await startServer({ node: process.execPath, command: FAKE, folder: join(dir, "team"), ports, env: launchEnv(env, [], delimiter), onChange: (state) => states.push(state) });
   return states;
 }
 
@@ -72,6 +73,31 @@ describe("starting Workstation", () => {
     await until(() => states.some((state) => state.status === "ready"));
     expect(secrets[states.findIndex((state) => state.status === "ready")]).toBe("s3cret");
     expect(JSON.stringify(states)).not.toContain("s3cret");
+  });
+
+  // FIX-3286: the browser keeps the page's choices by its address, port included.
+  it("comes back on the address it had, so what the page remembers is still there", async () => {
+    const readyAt = (states: ServerState[]) => states.flatMap((state) => (state.status === "ready" ? [state.origin] : []))[0];
+    const first = await start("ready");
+    await until(() => readyAt(first) !== undefined);
+    const origin = readyAt(first)!;
+    await running!.stop();
+    const again = await start("ready", [Number(new URL(origin).port)]);
+    await until(() => readyAt(again) !== undefined);
+    expect(readyAt(again)).toBe(origin);
+  });
+
+  it("passes over a port another process holds: it opens on one that is free, and never on the holder's page", async () => {
+    const holder = createServer((_req, res) => res.end("someone else"));
+    const port = await new Promise<number>((resolve) => holder.listen(0, "127.0.0.1", () => resolve((holder.address() as { port: number }).port)));
+    try {
+      const states = await start("ready", [port]);
+      await until(() => states.some((state) => state.status === "ready"));
+      const ready = states.find((state) => state.status === "ready")!;
+      expect((ready as { origin: string }).origin).not.toBe(`http://127.0.0.1:${port}`);
+    } finally {
+      holder.close();
+    }
   });
 
   it("leaves the page when `start` reports a restart", async () => {

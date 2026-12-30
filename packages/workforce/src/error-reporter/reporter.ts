@@ -128,7 +128,7 @@ export interface ErrorReporterOptions {
   readonly filter?: (event: FinalFailureEvent) => boolean;
   /** Values no report may hold, beside the environment's keys and the operator's MCP keys. */
   readonly secrets?: () => readonly string[];
-  /** Links for an occurrence (a devtool trace, a Shift Manager page), by label. */
+  /** Links for an occurrence (a devtool trace, an app page), by label. */
   readonly links?: (ids: OccurrenceIds) => Record<string, string>;
   /**
    * The link that opens a report's Inbox item, built from the report's own
