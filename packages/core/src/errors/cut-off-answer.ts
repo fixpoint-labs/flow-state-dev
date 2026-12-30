@@ -10,7 +10,7 @@
 const CUT_OFF_ANSWER_NAME = "ModelCutOffError";
 
 /** The message a cut-off answer fails with. */
-export const CUT_OFF_ANSWER_MESSAGE =
+const CUT_OFF_ANSWER_MESSAGE =
   "The provider stopped the answer before it finished (finish reason: interrupted).";
 
 /** A cut-off answer's error. Retryable, as a dropped stream is. */

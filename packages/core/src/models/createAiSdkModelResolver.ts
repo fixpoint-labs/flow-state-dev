@@ -1343,6 +1343,8 @@ function createGeneratorModelFromAiSdk(
       // A cut-off answer (finish reason `interrupted`: the provider's stream
       // ended with no completion signal) is a provider failure too, whether or
       // not text had shown, so the half answer is never passed off as whole.
+      // Unlike an error part, it is retried on the step even before any text:
+      // the SDK's own retries never see a cut-off.
       if (finishChunk.finishReason === "interrupted") {
         const cutOff = cutOffAnswerError();
         throw failedAttempt(new Error(cutOff.message, { cause: cutOff }), {
