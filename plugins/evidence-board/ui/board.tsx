@@ -22,7 +22,7 @@ export function Board({ open, onOpen, openTeammate }: { open: string | undefined
     <div ref={keepsFocus}>
       {/* A new element for each screen, so that each starts at its beginning. */}
       <div key={open ?? ""} className="eb-root">
-        {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn't answering." : "The board didn't load."}</Problem>}
+        {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn't answering." : "The board didn't load."}</Problem>}
         {!held.loaded ? (
           held.failed === undefined ? (
             <Loading label="Loading the board" />

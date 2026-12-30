@@ -22,7 +22,7 @@ afterEach(async () => {
 
 const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
   const [app, Page] = await Promise.all([openPlugin(SLUG, options), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
-  /** The page as Teammates draws it: `openPage` puts the item in the address, which draws it again. */
+  /** The page as Workstation draws it: `openPage` puts the item in the address, which draws it again. */
   function Opened({ item: first, ...links }: { item?: string }) {
     const [item, setItem] = useState(first);
     return <Page {...links} item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
@@ -167,7 +167,7 @@ describe("evidence-board screens", () => {
     press("Add an answer");
     fill("One possible answer", "Postgres");
     press("Add");
-    expect(await screen.findByText(/^Not saved yet: Teammates isn't answering/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/^Not saved yet: Workstation isn't answering/, {}, later)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Which database?" })).toBeTruthy();
     down = false;
     await waitFor(async () => expect((await stored(app)).questions).toMatchObject([{ text: "Which database?", answers: [{ text: "Postgres" }] }]), { timeout: 10_000 });

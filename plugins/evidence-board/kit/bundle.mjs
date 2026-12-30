@@ -528,16 +528,16 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/evidence-board/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file2) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file2);
 var index_default = defineKit({
   name: "evidence-board",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
-    [TEAMMATES.slots.pages]: { "evidence-board": { title: "Evidence Board", icon: "scale", waiting: "evidence-board/waiting", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { "evidence-board/weigh": { title: "Weigh the evidence", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { "evidence-board": { title: "Evidence Board", icon: "scale", waiting: "evidence-board/waiting", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "evidence-board/weigh": { title: "Weigh the evidence", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`): it opens the board with that reply in hand. */
+/** The button under a teammate's reply (`workstation.replyButtons`): it opens the board with that reply in hand. */
 import type { ComponentType, ReactNode } from "react";
 import { hold } from "./held-reply";
 

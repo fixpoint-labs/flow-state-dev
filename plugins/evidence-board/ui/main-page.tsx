@@ -1,4 +1,4 @@
-/** The board across the main content area (`teammates.pages`). The open question is in the address. */
+/** The board across the main content area (`workstation.pages`). The open question is in the address. */
 import { Board } from "./board";
 import type { Links } from "./shared/page";
 

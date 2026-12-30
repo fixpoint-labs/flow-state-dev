@@ -151,7 +151,7 @@ export function useStoredBoard(): Held & { readonly loaded: boolean; readonly fa
   );
   const settled = useCallback(() => line.current, []);
   const held = useHeld(board, commit, settled);
-  const problem = away && waiting.length > 0 ? "Not saved yet: Teammates isn't answering. Keep this page open and your changes are saved when it does." : held.problem;
+  const problem = away && waiting.length > 0 ? "Not saved yet: Workstation isn't answering. Keep this page open and your changes are saved when it does." : held.problem;
   return { ...held, problem, loaded: base !== undefined, failed, refresh };
 }
 

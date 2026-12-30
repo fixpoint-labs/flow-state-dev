@@ -8,8 +8,8 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/evidence-board --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/evidence-board --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Evidence Board** from the left rail. A sample is open. Set the doubted evidence aside and the favored answer changes.
 4. Type a question of your own, press **Start**, then **Have Analyst start**. Or add the answers and evidence yourself.
 
@@ -27,7 +27,7 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 One teammate comes with the plugin, on a team of its own called Evidence Board.
 
-- **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source and the source's own words. Web search needs a search key in Teammates; without one, Analyst can still open pages it knows and read your project. It reads project files as they were last committed.
+- **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source and the source's own words. Web search needs a search key in Workstation; without one, Analyst can still open pages it knows and read your project. It reads project files as they were last committed.
 - **Challenge the answer** has it try to prove the favored answer wrong, starting with the requirements it has to meet, in a conversation that hasn't seen the search, so it doesn't defend its own work.
 
 Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.

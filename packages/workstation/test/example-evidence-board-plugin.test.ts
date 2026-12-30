@@ -1,5 +1,5 @@
 /**
- * The `evidence-board` example plugin in the real Teammates host: what is packed, the rules that
+ * The `evidence-board` example plugin in the real Workstation host: what is packed, the rules that
  * say what the evidence favors and what that depends on, and what Analyst can and can't do. Its
  * screens: `example-evidence-board-ui.test.tsx`.
  */
