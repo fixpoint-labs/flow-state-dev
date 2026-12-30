@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ItemLine } from "@flow-state-dev/react";
 import type { MessageItem } from "@flow-state-dev/core/items";
+import { textOf } from "./lines";
 import { cn } from "../lib/utils";
 
 /** One part of the conversation: the line that starts it, and its first words. */
@@ -14,12 +15,14 @@ export type Chapter = { id: string; title: string };
 /** The most ticks drawn: a longer conversation shows the ones around where you are, and the list holds them all. */
 export const TICKS_MAX = 12;
 
+/** How far past its resting place a line still counts as reached, so one just picked is the one marked. */
+const REACHED_WITHIN = 8;
+
 /** A line of yours each starts one: named by its first line of words, or by its files when it has none. */
 export function chaptersOf(lines: readonly ItemLine[]): Chapter[] {
   return lines.flatMap((line) => {
     if (line.kind !== "user") return [];
-    const words = (line.item as MessageItem).content.map((part) => ("text" in part && typeof part.text === "string" ? part.text : "")).join("");
-    return [{ id: line.id, title: words.split("\n").find((l) => l.trim() !== "")?.trim() ?? "Attached files" }];
+    return [{ id: line.id, title: textOf(line.item as MessageItem).split("\n").find((l) => l.trim() !== "")?.trim() ?? "Attached files" }];
   });
 }
 
@@ -32,16 +35,16 @@ export function ticksAround(count: number, at: number): { from: number; to: numb
 
 /**
  * The chapter on screen: the last whose line has reached the top of `scroller`, `gap` below its edge, or the
- * last of all once the reader is at the end. `lineOf` finds a chapter's element.
+ * last of all once the reader is at the end. `count`: how many there are.
  */
-function useChapterAt(scroller: HTMLElement | null, chapters: readonly Chapter[], gap: number, atEnd: boolean): number {
+function useChapterAt(scroller: HTMLElement | null, count: number, gap: number, atEnd: boolean): number {
   const [at, setAt] = useState(0);
   useEffect(() => {
     if (scroller === null) return;
     let frame: number | undefined;
     const read = () => {
       frame = undefined;
-      const edge = scroller.getBoundingClientRect().top + gap + 8;
+      const edge = scroller.getBoundingClientRect().top + gap + REACHED_WITHIN;
       const tops = Array.from(scroller.querySelectorAll<HTMLElement>("[data-sent-line]"), (el) => el.getBoundingClientRect().top);
       setAt(Math.max(0, tops.filter((top) => top <= edge).length - 1));
     };
@@ -54,8 +57,8 @@ function useChapterAt(scroller: HTMLElement | null, chapters: readonly Chapter[]
       scroller.removeEventListener("scroll", later);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [scroller, chapters, gap]);
-  return atEnd ? chapters.length - 1 : Math.min(at, chapters.length - 1);
+  }, [scroller, count, gap]);
+  return atEnd ? count - 1 : Math.min(at, count - 1);
 }
 
 /** The ticks and their list; nothing for a conversation with fewer than two chapters. */
@@ -69,7 +72,7 @@ export function Chapters({ chapters, scroller, gap, atEnd, onPick }: {
   atEnd: boolean;
   onPick: (id: string) => void;
 }) {
-  const at = useChapterAt(scroller, chapters, gap, atEnd);
+  const at = useChapterAt(scroller, chapters.length, gap, atEnd);
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const current = useRef<HTMLButtonElement>(null);
