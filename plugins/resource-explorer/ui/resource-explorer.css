@@ -1,4 +1,4 @@
-/* The plugin's own styles. Every class starts with "rx-"; colours are Teammates' variables. */
+/* The plugin's own styles. Every class starts with "rx-"; colours are Workstation' variables. */
 .rx-page {
   padding: 20px 24px;
   container: rx-page / inline-size;
@@ -46,7 +46,7 @@
   text-decoration: underline;
 }
 
-/* The list beside the page: its rows look like Teammates' own. */
+/* The list beside the page: its rows look like Workstation' own. */
 .rx-root.rx-side {
   gap: var(--s3);
 }

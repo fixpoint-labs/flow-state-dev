@@ -16,10 +16,10 @@ const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)
 /** A thrown value in words. */
 export function errorText(error: unknown): string {
   const text = error instanceof Error && error.message !== "" ? error.message : String(error);
-  return UNREACHABLE.test(text) ? "Teammates isn't answering. Try again in a moment." : text;
+  return UNREACHABLE.test(text) ? "Workstation isn't answering. Try again in a moment." : text;
 }
 
-/** What Teammates hands every page, sheet, panel tab, content tab, reply button and card to open other things with. `item` is one short id. */
+/** What Workstation hands every page, sheet, panel tab, content tab, reply button and card to open other things with. `item` is one short id. */
 export type Links = {
   readonly openPage: (key: string, item?: string) => void;
   readonly openTeammate: (workerId: string) => void;

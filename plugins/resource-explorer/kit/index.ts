@@ -3,17 +3,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 
 export default defineKit({
   name: "resource-explorer",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "resource-explorer": { title: "Resource Explorer", icon: "archive", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "resource-explorer": { title: "Resource Explorer", icon: "archive", opens: "resource-explorer", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.pages]: { "resource-explorer": { title: "Resource Explorer", icon: "archive", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "resource-explorer": { title: "Resource Explorer", icon: "archive", opens: "resource-explorer", entry: ui("main-list.tsx") } },
   }),
   install: () => ({ flows: [] }),
 });

@@ -1,4 +1,4 @@
-/** The page (`teammates.pages`): an overview of everything stored, or one resource with its records. Teammates draws the bar above it. */
+/** The page (`workstation.pages`): an overview of everything stored, or one resource with its records. Workstation draws the bar above it. */
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { MOST, resourceAt, useRecord, useRecords, useStorage, useStored, useText } from "./api";
 import { JsonTree } from "./json-tree";

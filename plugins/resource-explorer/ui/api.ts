@@ -5,7 +5,7 @@ import { useFlowContext } from "@flow-state-dev/react";
 import type { Address, OpenRecord, Resource, StoredRecord } from "./model";
 import { errorText, usePageClient } from "./shared/page";
 
-/** Why a read has no answer, when the reason isn't a fault: the DevTool is off, or this Teammates can't do it yet. */
+/** Why a read has no answer, when the reason isn't a fault: the DevTool is off, or this Workstation can't do it yet. */
 export type Closed = "off" | "old";
 type Failure = { closed?: Closed; words: string };
 
@@ -14,7 +14,7 @@ function failureOf(error: unknown): Failure {
   const code = (error as { body?: { error?: string } } | null)?.body?.error;
   if (status === 403 && code?.startsWith("debug_endpoints")) return { closed: "off", words: "The DevTool is off." };
   // An older server has no such route; one that has it names what it didn't find.
-  if (status === 404 && code?.endsWith("_not_found") !== true) return { closed: "old", words: "Teammates is too old." };
+  if (status === 404 && code?.endsWith("_not_found") !== true) return { closed: "old", words: "Workstation is too old." };
   return { words: errorText(error) };
 }
 
@@ -25,7 +25,7 @@ const GIVE_UP_MS = 60_000;
 const inTime = <T>(read: () => Promise<T>): Promise<T> => {
   let timer: ReturnType<typeof setTimeout>;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Teammates took more than a minute to answer.")), GIVE_UP_MS);
+    timer = setTimeout(() => reject(new Error("Workstation took more than a minute to answer.")), GIVE_UP_MS);
   });
   return Promise.race([Promise.resolve().then(read), late]).finally(() => clearTimeout(timer));
 };
@@ -69,7 +69,7 @@ function useRead<T>(key: string, read: (client: Client) => Promise<T>) {
 }
 
 const supported = (client: Client): Client["debug"] => {
-  if (typeof (client.debug as Partial<Client["debug"]> | undefined)?.fetchStoredRecord !== "function") throw Object.assign(new Error("Teammates is too old."), { status: 404 });
+  if (typeof (client.debug as Partial<Client["debug"]> | undefined)?.fetchStoredRecord !== "function") throw Object.assign(new Error("Workstation is too old."), { status: 404 });
   return client.debug;
 };
 

@@ -160,8 +160,8 @@ describe("resource-explorer screens", () => {
     expect(await main.findByRole("heading", { name: "The DevTool is off" })).toBeTruthy();
   });
 
-  it("says Teammates needs an update where the read doesn't exist", async () => {
+  it("says Workstation needs an update where the read doesn't exist", async () => {
     const { main } = await show(async () => json({ error: "not_found" }, 404));
-    expect(await main.findByRole("heading", { name: "Teammates needs an update" })).toBeTruthy();
+    expect(await main.findByRole("heading", { name: "Workstation needs an update" })).toBeTruthy();
   });
 });

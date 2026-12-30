@@ -1,4 +1,4 @@
-/** The `resource-explorer` example plugin in the real Teammates host: what is packed and what it adds. Its screens: `example-resource-explorer-ui.test.tsx`. */
+/** The `resource-explorer` example plugin in the real Workstation host: what is packed and what it adds. Its screens: `example-resource-explorer-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 

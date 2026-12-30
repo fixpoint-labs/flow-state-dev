@@ -38,8 +38,8 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
 
 /** Why there is nothing to show yet, and how to change that. `short` for the list. */
 export function ClosedNote({ closed, short, onRetry }: { closed: Closed; short?: boolean; onRetry?: () => void }) {
-  const title = closed === "off" ? "The DevTool is off" : "Teammates needs an update";
-  const words = closed === "off" ? "Resource Explorer reads through the DevTool. In Settings, under Developer, turn on Show the DevTool, then restart. It works only on this computer, without a sign-in." : "This version of Teammates can’t list what it stores yet. Update it, then come back.";
+  const title = closed === "off" ? "The DevTool is off" : "Workstation needs an update";
+  const words = closed === "off" ? "Resource Explorer reads through the DevTool. In Settings, under Developer, turn on Show the DevTool, then restart. It works only on this computer, without a sign-in." : "This version of Workstation can’t list what it stores yet. Update it, then come back.";
   if (short) return <p className="rx-quiet">{title}.</p>;
   return (
     <div className="rx-welcome">

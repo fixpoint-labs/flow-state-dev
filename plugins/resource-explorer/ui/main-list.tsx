@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): every resource by name, yours and your organization's. What it opens is on the page. */
+/** The list beside the page (`workstation.sidebars`): every resource by name, yours and your organization's. What it opens is on the page. */
 import { useState } from "react";
 import { useStored } from "./api";
 import { addressOf, byName, LEFT_BEHIND, matches, nameOf, PAGE, readAddress, type Resource } from "./model";
