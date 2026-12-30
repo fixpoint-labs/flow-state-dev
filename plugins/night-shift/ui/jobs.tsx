@@ -1,12 +1,11 @@
 /** The job list: add jobs and start them, answer what they ask, and take the checked results away. */
 import { type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, putAside, takeAside, useHands, useJobs, useKept, useSeen } from "./api";
 import { Entry, Line, Sure } from "./entry";
 import { asCsv, asMarkdown } from "./export";
 import { inOrder, isMoving, type Job, LONGEST, MOST_JOBS, see, type Seen, tally } from "./rules";
 import { SAMPLE } from "./sample";
-import type { Links } from "./shared/page";
-import { Announce, Button, Problem } from "./shared/parts";
 import "./night-shift.css";
 
 /** Writes a job and picks who does it. The words and the pick are kept in this browser until the job is on the list. */
@@ -49,11 +48,11 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
   return (
     <form className="ns-composer" onSubmit={submit}>
       <label htmlFor="ns-job">What needs doing?</label>
-      <textarea id="ns-job" ref={field} className="ns-field" rows={2} maxLength={LONGEST.text} value={text} placeholder="Compare the three hosting options for the new site" onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
+      <textarea id="ns-job" ref={field} className="wsp-field" rows={2} maxLength={LONGEST.text} value={text} placeholder="Compare the three hosting options for the new site" onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} />
       <div className="ns-composer-foot">
         <label>
           For{" "}
-          <select className="ns-field" aria-label="Who does it" value={hand?.to ?? ""} disabled={hands === undefined} onChange={(event) => setPicked(event.target.value)}>
+          <select className="wsp-field" aria-label="Who does it" value={hand?.to ?? ""} disabled={hands === undefined} onChange={(event) => setPicked(event.target.value)}>
             {hands?.map((one) => (
               <option key={one.to} value={one.to}>
                 {one.toName}
@@ -185,12 +184,12 @@ function useWide(node: HTMLElement | null): boolean {
 }
 
 export interface JobsProps {
-  readonly links: Links;
+  readonly openTask: WorkstationLinks["openTask"];
   /** The job that is open beside the list, and how to open another. Where there is no space for that, every job is drawn whole, in the list. */
   readonly item?: string;
   readonly onOpen: (id: string) => void;
 }
-export function Jobs({ links, item, onOpen }: JobsProps) {
+export function Jobs({ openTask, item, onOpen }: JobsProps) {
   const held = useJobs();
   const { list, busy } = held;
   const { seen, ready } = useSeen(list, true);
@@ -234,15 +233,11 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
 
   if (!held.loaded || !ready)
     return held.failed === undefined ? (
-      <div className="ns-root" role="status" aria-label="Loading your jobs">
-        <div className="ns-loading" aria-hidden>
-          <i />
-          <i />
-          <i />
-        </div>
-      </div>
+      <Screen className="ns-root">
+        <Loading label="Loading your jobs" />
+      </Screen>
     ) : (
-      <div className="ns-root" role="alert">
+      <Screen className="ns-root" role="alert">
         <header className="ns-head">
           <h2 className="ns-headline">Can't reach Workstation</h2>
           <p>Your jobs are kept. Check that Workstation is running, then try again.</p>
@@ -252,7 +247,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
             Try again
           </Button>
         </span>
-      </div>
+      </Screen>
     );
 
   const [title, under] = wordsOf(held, seen);
@@ -275,16 +270,10 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     localStorage.setItem("night-shift.to", job.to);
     setFocus((n) => n + 1);
   };
-  const entry = (one: Seen, beside: boolean) => <Entry key={one.job.id} one={one} held={held} primary={beside ? one.is === "needs" : one === firstNeed} beside={beside} links={links} onEdit={(job) => void edit(job)} />;
+  const entry = (one: Seen, beside: boolean) => <Entry key={one.job.id} one={one} held={held} primary={beside ? one.is === "needs" : one === firstNeed} beside={beside} openTask={openTask} onEdit={(job) => void edit(job)} />;
   const sample = list.jobs.length === 0 && hidden === "" ? <Sample onHide={() => setHidden("yes")} /> : null;
   return (
-    <div
-      ref={place}
-      tabIndex={-1}
-      className="ns-root"
-      data-wide={wide || undefined}
-      onFocus={onFocus}
-    >
+    <Screen ref={place} tabIndex={-1} className="ns-root" data-wide={wide || undefined} onFocus={onFocus}>
       <div className="ns-main">
         {held.failed === undefined ? null : <Problem onRetry={held.refresh}>Workstation isn't answering, so this may be out of date.</Problem>}
         {held.problem === undefined ? null : <Problem onClose={held.dismiss}>{held.problem}</Problem>}
@@ -321,6 +310,6 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
         {wide ? null : sample}
       </div>
       {wide ? <div className="ns-side">{open === undefined ? sample : <section aria-label="The open job">{entry(open, true)}</section>}</div> : null}
-    </div>
+    </Screen>
   );
 }

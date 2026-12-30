@@ -1,10 +1,9 @@
 /** One job on the list: where it stands, what came of it and the words that show it, and what the user can do about it. */
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useKept } from "./api";
 import { judge } from "./export";
 import { isMoving, type Job, plain, readInPart, type Seen, STATUS, wordCount } from "./rules";
-import { Button } from "./shared/parts";
-import type { Links } from "./shared/page";
 
 /** The time, with the day once that isn't today. */
 const when = (at: number): string => {
@@ -65,7 +64,7 @@ function Words({ keep, label, placeholder, send, busy, primary, focus = false, o
   };
   return (
     <form className="ns-answer" onSubmit={(event) => void submit(event)}>
-      <input ref={field} className="ns-field" aria-label={label} placeholder={placeholder} value={text} maxLength={2_000} onChange={(event) => setText(event.target.value)} />
+      <input ref={field} className="wsp-field" aria-label={label} placeholder={placeholder} value={text} maxLength={2_000} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" look={primary ? "primary" : undefined} disabled={busy || text.trim() === ""}>
         {busy ? "Sending" : send}
       </Button>
@@ -136,9 +135,9 @@ export function Line({ one, open, onOpen }: { one: Seen; open: boolean; onOpen: 
 }
 
 /** `beside`: it stands on its own beside the list, with its answer open. */
-export type EntryProps = { one: Seen; held?: Held; primary?: boolean; beside?: boolean; links?: Links; onEdit?: (job: Job) => void };
+export type EntryProps = { one: Seen; held?: Held; primary?: boolean; beside?: boolean; openTask?: WorkstationLinks["openTask"]; onEdit?: (job: Job) => void };
 /** Without `held` it is only to look at. */
-export function Entry({ one, held, primary = false, beside = false, links = {}, onEdit }: EntryProps) {
+export function Entry({ one, held, primary = false, beside = false, openTask, onEdit }: EntryProps) {
   const { job, is, line, at, wait } = one;
   const Root = beside ? "article" : "li";
   const title = useId();
@@ -153,9 +152,7 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
     </div>
   );
   const by = judge(one);
-  const { openTask, openTeammate } = links;
   const elsewhere = wait?.takes === "elsewhere" ? wait : undefined;
-  const go = elsewhere === undefined ? undefined : openTask !== undefined && job.taskId !== null ? () => openTask({ sessionId: elsewhere.sessionId, taskId: job.taskId! }) : openTeammate === undefined ? undefined : () => openTeammate(job.to);
   /** Its question is answered here, so calling it off stands beside that. */
   const answering = is === "needs" && elsewhere === undefined;
   const drop = () => void held?.drop(job);
@@ -168,7 +165,7 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
         {line === "" ? null : <p className="ns-entry-line">{line}</p>}
         {quote === null ? null : (
           <blockquote className="ns-quote">
-            <span className="ns-hidden">From {job.toName}'s answer: </span>“{quote}”
+            <span className="wsp-hidden">From {job.toName}'s answer: </span>“{quote}”
           </blockquote>
         )}
         {by === "" ? null : (
@@ -210,10 +207,9 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
                 {open ? callOff : null}
               </Words>
             ) : null}
-            {elsewhere === undefined ? null : go === undefined ? <p className="ns-by">This version of Workstation can't open the question from here. Update it, or call the job off.</p> : null}
             {open && !answering ? (
               <div className="ns-acts">
-                {go === undefined ? null : <Button onClick={go}>See the question</Button>}
+                {elsewhere === undefined ? null : <Button onClick={() => openTask?.({ sessionId: elsewhere.sessionId, taskId: job.taskId! })}>See the question</Button>}
                 {/* Nothing is going any more, or not yet, so there is nothing to call off. */}
                 {is === "checking" || job.taskId === null ? (
                   <Button look="quiet" disabled={busy} onClick={drop} aria-describedby={title}>

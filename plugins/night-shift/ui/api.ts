@@ -1,19 +1,11 @@
 /** The job list as the screens hold it, and everything they do to it: adding, handing jobs over, answering, calling off. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { conversationWith, errorText, newId, type OwnConversation, teammateOf, useLive, usePageClient, useRun } from "./shared/page";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { CHECKER, jobsConversation, teammateOf } from "./conversation";
 import { caughtUp, type Edit, firstLine, goOn, type Job, labelOf, type Live, type NewJob, type JobList, BRIEF, NO_JOBS, see, type Seen, type Wait } from "./rules";
 
-export const CHECKER = "night-shift.checker";
-/**
- * Where the jobs are filed, and where the checker hears them end: a conversation of the list's own, beside the one the user
- * can have with it. An answer read there may hold anything, so all the checker can do there is read and sign off. The screens
- * file and call off tasks themselves, which this leaves alone.
- */
-export const JOBS: OwnConversation = {
-  name: "night-shift/jobs",
-  disabledTools: ["askSession", "askUser", "createTask", "tell", "updateTask"],
-};
 const ROSTER = "workforce-roster";
 
 /** Somebody a job can go to. */
@@ -50,7 +42,7 @@ const waitOf = (sessionId: string) => (hold: Hold): Wait => {
 /** The jobs as they stand; `ready` once the task list was read. Reads it only once jobs were started, or `always`. */
 export function useSeen(list: JobList, always = false): { seen: readonly Seen[]; ready: boolean } {
   const on = list.startedAt !== null;
-  const { value: inbox, failed } = useLive<Inbox>(ROSTER, "inbox", { done: true }, on || always);
+  const { value: inbox, failed } = useLive<Inbox>(ROSTER, "inbox", { done: true }, { enabled: on || always });
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!on) return;
@@ -75,7 +67,7 @@ export const useListRead = () => useLive<JobList>("night-shift", "show");
 
 /** Run one action of the checker's board, as the user: of the jobs' conversation, or of the one a task is in. What the board refuses is thrown in its own words, without the code before them. */
 async function onBoard(client: Client, action: string, input: Record<string, unknown>, at?: string): Promise<Record<string, unknown>> {
-  const { flow, sessionId: jobs } = await conversationWith(client, CHECKER, JOBS);
+  const { flow, sessionId: jobs } = await jobsConversation(client);
   const sessionId = at ?? jobs;
   const sent = await client.flow(flow).send(action, input, { sessionId });
   const done = await client.flow(flow).request(sent.id).result({ pollMs: 100 });
@@ -97,7 +89,7 @@ const inTurn = async <T,>(work: () => Promise<T>): Promise<T> => navigator.locks
 
 /** Hand `job` to its teammate: a task on the checker's board. Answers its id. */
 async function handOver(client: Client, job: Job, words: string | undefined): Promise<string> {
-  const { flow, sessionId } = await conversationWith(client, CHECKER, JOBS);
+  const { flow, sessionId } = await jobsConversation(client);
   // An earlier hand-over may have gone through with only its answer lost. Never the same one twice.
   const label = labelOf(job);
   const tasks = await tasksNow(client);
@@ -107,10 +99,12 @@ async function handOver(client: Client, job: Job, words: string | undefined): Pr
   if (!delegates.some((one) => one.worker === job.to)) await onBoard(client, "addDelegate", { worker: job.to });
   const file = async (work: Record<string, unknown>) =>
     String((await onBoard(client, "createTask_tasks", { context: BRIEF, labels: [label], metadata: { nightShift: { job: job.id, key: job.next } }, ...work })).taskId);
-  const afresh = { goal: job.text, assignee: job.to };
+  // A coder's work stays on this computer: by default Workstation opens a pull request with nobody asked. A follow-up goes where its task did.
+  const to = { assignee: job.to, ...((await teammateOf(client, job.to)).flow === "coder" ? { input: { landOn: "local-branch" } } : {}) };
+  const afresh = { goal: job.text, ...to };
   if (job.taskId === null) return file(afresh);
   // Its task is gone, or in another conversation, where this board can't follow it up.
-  if (!tasks.some((task) => task.id === job.taskId && task.ownerSessionId === sessionId)) return file({ goal: goOn(job, words), assignee: job.to });
+  if (!tasks.some((task) => task.id === job.taskId && task.ownerSessionId === sessionId)) return file({ goal: goOn(job, words), ...to });
   return file({ goal: goOn(job, words), followUpOf: job.taskId }).catch((error: unknown) => {
     // Called off before it ran: there is nothing to go on from.
     if (/never ran/.test(errorText(error))) return file(afresh);
@@ -179,7 +173,7 @@ export interface Held {
 }
 
 export function useJobs(): Held {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun("night-shift");
   const { value, failed, refresh } = useListRead();
   const [answered, setAnswered] = useState<JobList>();

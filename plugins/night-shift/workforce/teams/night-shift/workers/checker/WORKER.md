@@ -3,6 +3,7 @@ name: Job Checker
 description: Hands out the jobs on your job list, and checks each result against what you asked for.
 icon: visor
 color: slate
+userSession: as-needed
 delegates: [teammates.researcher, teammates.writer]
 tools: [readJobList, signOffJob]
 ---

@@ -228,7 +228,7 @@ describe("night-shift screens", () => {
     expect(await screen.findByText(/didn't allow copying/)).toBeTruthy();
   }, 30_000);
 
-  it("hands a coding job to the coder that was picked", async () => {
+  it("hands a coding job to the coder that was picked, and keeps its work on this computer", async () => {
     const { app, show } = await open();
     show();
     await drop("Add a line to the README", "Codex");
@@ -236,6 +236,10 @@ describe("night-shift screens", () => {
     // The test's working folder has no commit to start a change from, so the coder takes the task and says why it stopped.
     await headline("1 blocked");
     expect((await tasksOf(app)).map((task) => task.assignee)).toEqual(["teammates.codex"]);
+    // Nobody asked for a pull request, and Workstation opens one by default: a job's work stays on this computer.
+    const [{ ownerSessionId: sessionId }] = (await tasksOf(app)) as unknown as [{ ownerSessionId: string }];
+    const board = (await app.client().view(viewRef("harnesses", "codingBoard"), { sessionId } as never)).value as { destination: unknown }[];
+    expect(board.map((task) => task.destination)).toEqual([{ workIn: "worktree", landOn: "local-branch", pullRequest: null }]);
   }, 60_000);
 
   it("gives the checker nothing to act with when an answer tells it to", async () => {

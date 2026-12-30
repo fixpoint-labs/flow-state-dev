@@ -1,8 +1,8 @@
 /** One line in the sidebar's team, only while a job waits for the user (`workstation.sectionItems`). */
-import { Launch } from "./shared/parts";
-import "./night-shift.css";
 import { useListRead, useSeen } from "./api";
+import { PluginIcon } from "./icon";
 import { NO_JOBS } from "./rules";
+import "./night-shift.css";
 
 export default function Waits() {
   const { value } = useListRead();
@@ -11,7 +11,11 @@ export default function Waits() {
   if (need === 0) return null;
   return (
     <a className="ns-waits" href="?page=night-shift">
-      <Launch name="Job List" line={<mark className="ns-chip">{need === 1 ? "1 needs you" : `${need} need you`}</mark>} />
+      <PluginIcon size={34} />
+      <span>
+        Job List
+        <mark className="ns-chip">{need === 1 ? "1 needs you" : `${need} need you`}</mark>
+      </span>
     </a>
   );
 }
