@@ -44,7 +44,10 @@ It comes down to a wrong flag: a hold leaves an honest review waiting for someon
 
 It comes down to an outage: holding would stop all work that reads anything from outside.
 
-**What would change my mind:** a text that can make the check fail on purpose. That failure should then count as a flag.
+This is for an outage or a missing key. A failure the text itself causes is a flag, not "not checked": too long to check in
+full, or refused by the check's model for what it says. Otherwise an author could pick the weaker line.
+
+**What would change my mind:** a failure an author can cause that we can't tell from an outage.
 
 <a name="open"></a>
 ## Open · Ship before Codex and Cursor can be warned about what they read themselves?
@@ -71,7 +74,7 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 ## Decided, not asked
 
 - **One check owns the question, the cut-off and the wording.** Every way in goes through it: GitHub deliveries,
-  `fetch`, `search`, `crawl`, every MCP connection (`createMcpManager`), and Claude Code's own web tools, MCP tools and shell.
+  `fetch`, `search`, `crawl`, the framework's own `bash` tool when its network is on, every MCP connection (`createMcpManager`), and Claude Code's own web tools, MCP tools and shell.
 - **The question asks about misuse, not about orders.** Reaching for secrets, going past the work, weakening a
   safeguard, posing as the user or the system, hiding something from the user. "Rename this and push" is not misuse.
 - **A delivery is checked after the screens,** so refused events cost nothing. A webhook is checked once per event. A poll
@@ -79,7 +82,7 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 - **No key for the check's own model means the team's model does it,** as Workstation's reviewers' check already does.
   Whether every team model can answer it is untested. If one can't, the text is marked "not checked".
 - **All of a long text is checked, in pieces.** Any flagged piece flags the text. If a limit cuts it short, the text is
-  marked "not checked", never clean.
+  flagged, and the warning says it was too long to check in full. A long honest page then carries a warning, which D1 makes cheap.
 - **Who wrote it doesn't skip the check.** A trusted bot can relay an attacker's words.
 - **The mark is written by the server** and never read from the text or a caller's input (BP-031).
 - **A clean result says nothing new.** It keeps the fixed line. "Checked and safe" would be a promise we can't keep.
@@ -153,3 +156,5 @@ run · **Right approach, with changes.**
 - **Draft** — framed as "warn the reader, wherever the text came from". One check on the existing evaluator, passed to
   each place text enters. FIX-2880 folds in.
 - **Analysis** — the two measurements became a condition on the build, and MCP moved to the shared connection.
+- **Review** — a text that is too long to check, or that makes the check refuse, now counts as a flag, because its author
+  controls that. The framework's `bash` tool joined the list.
