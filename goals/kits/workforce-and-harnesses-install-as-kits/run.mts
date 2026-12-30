@@ -2,27 +2,25 @@
  * Goal check: an app installs workforce and the coding harnesses with one
  * config object each, and gets every worker, the roster view, one coding
  * worker flow and the readiness view, with no host wiring; no host or goal
- * calls the old install calls, and every file in `workforce/` is used or
- * refused.
+ * calls the old install calls, and every file in `workforce/` is used.
  *
- * Model-free: each lab is served by `fsdev serve` over its own config, the
+ * Model-free: Workstation is served by `flow-state start`, the
  * real install, with harness-manager's scripted harness under each harness id
  * (`GOAL_HARNESS=stub`), and no model key.
  *
  * - a: Workstation on kits. Its flows; a task filed from Lead's conversation,
  *   whose *Code with* pick is Codex, runs on the codex entry and
  *   reaches review; the readiness view; the roster view for a user with no session.
- * - b: claude-code-style on kits starts; a planted `workforce/flows/notes.mts`
- *   stops it, named; the claim census reads 0 unclaimed.
+ * - b: the claim census reads 0 unclaimed.
  * - c: the callers count reads 0 outside workforce.
  *
  * Run: pnpm tsx goals/kits/workforce-and-harnesses-install-as-kits/run.mts
- * Controls: GOAL_CONTROL=drop-kit-fills | skip-unknown (see goal.md)
+ * Controls: GOAL_CONTROL=drop-kit-fills (see goal.md)
  */
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
@@ -41,10 +39,7 @@ import {
 } from "../../lib/index.mts";
 import { serveWorkstationFolder, workstationFolder } from "../../workstation-lab/lab.mts";
 
-const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
-const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 const WORKSTATION = join(REPO_ROOT, "packages/workstation");
-const CCS = join(REPO_ROOT, "labs/claude-code-style");
 const KITS = "packages/engine/src/flowstate/kits.ts";
 const TMP = goalTmpDir("kits-workforce-and-harnesses-install-as-kits");
 const USER = "u_goal";
@@ -53,24 +48,14 @@ const CREATE_TASK = "createTask_tasks";
 /** Lead, and the coding worker whose file names Codex, in Workstation's own tree. */
 const LEAD = "teammates.chief-of-staff";
 const CODER = "teammates.codex";
-/** The stray a person might leave in claude-code-style's workforce folder, and the folder it makes. */
-const STRAY = join(CCS, "workforce/flows/notes.mts");
-const STRAY_FOLDER = dirname(STRAY);
-/**
- * How the refusal names it. Nothing else under `flows/` is claimed, so the
- * claim pass names the topmost entry no reader used: the folder holding it.
- */
-const STRAY_NAMED = 'kit "workforce": "flows" is not used';
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 
-/** Each control degrades the one behaviour it names, in the engine the labs run. */
+/** Each control degrades the one behaviour it names, in the engine Workstation runs. */
 const CONTROLS: Record<string, ModulePatch[]> = {
   // Drop every kit's slot contribution: `coder` is never registered, and the codex worker is refused at hire.
   "drop-kit-fills": [
-    { module: KITS, from: "const given = kit\\.definition\\.contributes\\(\\{ config: kit\\.config, slots: own as never \\}\\);", to: "const given: Record<string, unknown> = {};" },
+    { module: KITS, from: "const given = kit\\.definition\\.contributes\\(\\{ config: kit\\.config, slots: own as never, hasSlot: \\(key\\) => declared\\.has\\(key\\) \\}\\);", to: "const given: Record<string, unknown> = {};" },
   ],
-  // Pass every entry a reader did not claim, as a loader that skips a stray file would.
-  "skip-unknown": [{ module: KITS, from: "await opened\\.unclaimed\\(\\)", to: "await opened.unclaimed().then(() => [])" }],
 };
 const control = process.env.GOAL_CONTROL;
 if (control !== undefined && control !== "" && CONTROLS[control] === undefined) {
@@ -85,40 +70,6 @@ function labEnv(extra: Record<string, string>): Record<string, string> {
   delete env.AI_GATEWAY_API_KEY;
   delete env.FSDEV_DEFAULT_MODEL;
   return env;
-}
-
-interface Served {
-  child: ChildProcess;
-  origin: string;
-  /** Everything the server wrote, so far. */
-  log: () => string;
-  /** Set when the server exited before it answered. */
-  exited?: number;
-}
-
-/** `fsdev serve` over the config in `cwd`; resolves once it answers, or once it has exited. */
-async function serve(name: string, cwd: string, env: Record<string, string>): Promise<Served> {
-  const port = 47_000 + randomInt(0, 9_000);
-  const origin = `http://127.0.0.1:${port}`;
-  let log = "";
-  const child = spawn(TSX, [FSDEV, "serve", "--port", String(port), "--host", "127.0.0.1"], { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env });
-  const keep = (chunk: Buffer) => {
-    log += chunk.toString();
-    writeFileSync(join(TMP, `${name}.log`), log);
-  };
-  child.stdout!.on("data", keep);
-  child.stderr!.on("data", keep);
-  const served: Served = { child, origin, log: () => log };
-  for (const until = Date.now() + 180_000; Date.now() < until; await sleep(1_000)) {
-    if (child.exitCode !== null) {
-      served.exited = child.exitCode;
-      return served;
-    }
-    const answered = await fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
-    if (answered) return served;
-  }
-  stopProcessGroup(child);
-  throw new Error(`setup: ${name} neither answered nor exited within 180s; log tail:\n${log.slice(-2000)}`);
 }
 
 /** Wait until no request of `client`'s user is still running, for up to `ms`. Every store read comes after. */
@@ -153,7 +104,6 @@ type TaskEntry = { id: string; status: string; run?: { sessionId: string } | nul
 await runGoal(async (failures, tell) => {
   if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
   const evidence: string[] = [];
-  if (existsSync(STRAY_FOLDER)) throw new Error(`setup: ${STRAY_FOLDER} exists before the plant; claude-code-style's workforce folder holds no flows/`);
 
   // ── a: Workstation on kits ──────────────────────────────────────────────
   const workstationDir = join(TMP, "workstation");
@@ -224,31 +174,7 @@ await runGoal(async (failures, tell) => {
     stopProcessGroup(workstation.child);
   }
 
-  // ── b: claude-code-style on kits, and a stray in its workforce folder ──
-  const ccsEnv = (name: string) =>
-    labEnv({ CLAUDE_CODE_STYLE_DATA: join(TMP, name), CLAUDE_CODE_STYLE_USER: USER, CLAUDE_CODE_STYLE_HARNESS: "stub", CLAUDE_CODE_STYLE_REPOSITORIES: "" });
-  const ccs = await serve("claude-code-style", CCS, ccsEnv("ccs-data"));
-  try {
-    if (ccs.exited !== undefined) {
-      failures.push(`b:start: claude-code-style did not start (exit ${ccs.exited}): ${ccs.log().slice(-600)}`);
-    } else {
-      const readiness = tell.over("b:start", (await createClient({ userId: USER, baseUrl: ccs.origin }).view(harnessReadinessViewRef("harnesses"), {})).value.map((entry) => entry.harness));
-      evidence.push(`b:start claude-code-style answers, readiness ${JSON.stringify(readiness)}`);
-    }
-  } finally {
-    stopProcessGroup(ccs.child);
-  }
-  mkdirSync(STRAY_FOLDER, { recursive: true });
-  writeFileSync(STRAY, "// a note left beside the worker flows\nexport {};\n");
-  try {
-    const strayed = await serve("claude-code-style-stray", CCS, ccsEnv("ccs-stray-data"));
-    stopProcessGroup(strayed.child);
-    if (strayed.exited === undefined) failures.push("b:stray: claude-code-style started beside workforce/flows/notes.mts");
-    else if (!strayed.log().includes(STRAY_NAMED)) failures.push(`b:stray: it stopped, but its refusal doesn't name the planted folder: ${strayed.log().slice(-600)}`);
-    else evidence.push(`b:stray refused (exit ${strayed.exited}): ${strayed.log().split("\n").find((line) => line.includes(STRAY_NAMED))?.trim()}`);
-  } finally {
-    rmSync(STRAY_FOLDER, { recursive: true, force: true });
-  }
+  // ── b: every file in a workforce folder is claimed ────────────────────
   const census = spawnSync("node", [join(REPO_ROOT, "specs/issues/FIX-2627/poc/claim-census/census.mjs")], { encoding: "utf8" });
   const classified = Number(/files classified: (\d+)/.exec(census.stdout)?.[1] ?? 0);
   const unclaimed = /UNCLAIMED \((\d+)\)/.exec(census.stdout)?.[1];
@@ -269,5 +195,3 @@ await runGoal(async (failures, tell) => {
   console.error(`read:\n${evidence.map((line) => `  ${line}`).join("\n")}`);
   return { failures, evidence: evidence.join("\n") };
 });
-
-rmSync(STRAY_FOLDER, { recursive: true, force: true });

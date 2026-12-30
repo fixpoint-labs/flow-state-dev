@@ -8,7 +8,7 @@
  * Nothing here writes to the checkout under test, and nothing is committed:
  *
  * - A **profile patch** edits a copy of the DevTeam profile
- *   (`packages/shift-manager/teams/devteam/`), made beside the original so
+ *   (`goals/lib/devteam/`), made beside the original so
  *   every package and relative import resolves as it does for the shipped
  *   install. The copy is deleted when the run ends.
  * - A **module patch** edits one source module as the served process loads
@@ -25,7 +25,7 @@ import { pathToFileURL } from "node:url";
 import { assertPatched, describePatches, modulePatchEnv, type ModulePatch as Rewrite } from "../../../lib/module-patch.mts";
 
 /** The DevTeam profile inside a checkout. */
-export const profileOf = (root: string) => join(root, "packages", "shift-manager", "teams", "devteam");
+export const profileOf = (root: string) => join(root, "goals", "lib", "devteam");
 
 /** One edit to a scratch copy of the DevTeam profile. */
 export type ProfilePatch = { name: string; apply(profile: string): void };

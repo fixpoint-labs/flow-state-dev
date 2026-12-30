@@ -76,13 +76,8 @@
     // The publish check runs by path.
     "packages/workstation/scripts/*.mjs",
 
-    // Loaded by `fsdev dev --config`, which no import reaches.
-    "labs/claude-code-style/fsdev.config.mts",
-    // The layout tests' page: their Vite server loads it from index.html beside it.
-    "labs/claude-code-style/test/layout/page.tsx",
-    // DevTeam's two profiles, loaded by `fsdev dev --config` (and Shift Manager), which no import reaches.
-    "packages/shift-manager/teams/devteam/fsdev.config.mts",
-    "packages/shift-manager/teams/devteam/fsd.fsdev.config.mts",
+    // DevTeam, the sample team the goals share, loaded by `fsdev dev --config`, which no import reaches.
+    "goals/lib/devteam/fsdev.config.mts",
     // Loaded by `fsdev serve --config` when a closure pass runs on one model.
     "goals/closure-smarter-agents/haiku.config.mts",
 
@@ -142,11 +137,8 @@
   "ignoreFindings": [
     "packages/ui/registry/**",
     "packages/ui/.storybook/shadcn/**",
-    // The stock shadcn copies the Claude Code-style lab's registry imports are built on.
-    "labs/claude-code-style/src/components/ui/**",
-    // The stock shadcn copies the Workstation lab and Shift Manager palettes are built on.
+    // The stock shadcn copies Workstation's registry imports are built on.
     "packages/workstation/src/components/ui/**",
-    "packages/shift-manager/src/components/ui/**",
     // What the tests of the plugins under `plugins/` share: each uses the part it needs.
     "packages/workstation/test/example-plugin-*.ts",
     // Testbed's byte copy of the registry's request-recovery: its failed-turn

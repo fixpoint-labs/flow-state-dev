@@ -42,7 +42,7 @@ export function rule(css: string, selectors: string): Declarations {
 }
 
 /**
- * Every value in the stylesheet a copy of which would carry Shift Manager's look
+ * Every value in the stylesheet a copy of which would carry the app theme's look
  * into another package: colour literals (lowercased) and the quoted font
  * family names. Generic families (`ui-monospace`, `sans-serif`) are not ours
  * and not collected, and neither are the font imports' paths.

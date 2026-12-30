@@ -42,7 +42,7 @@ import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { HARNESS_USAGE } from "./usage-keys";
 import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runTaskBoardSegment } from "./workspace";
 
-/** What the door takes: the line. Shift Manager builds it without knowing the kind. */
+/** What the door takes: the line. A caller builds it without knowing the kind. */
 export const sessionDoorInputSchema = z.object({ message: z.string() });
 
 /** What the door did: steered the open task, or answered the line. */

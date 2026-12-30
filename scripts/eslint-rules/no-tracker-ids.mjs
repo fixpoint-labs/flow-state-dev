@@ -23,13 +23,12 @@ const SOURCE = "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}";
 /**
  * The files the rule reads, derived from the publish set rather than listed:
  * every package's `src` except the ones `validate-publish-set.mjs` holds out,
- * plus the three roots that ship from outside `src`. A package that starts
+ * plus the two roots that ship from outside `src`. A package that starts
  * publishing is covered with no edit here.
  */
 export const SHIPPED_SOURCE = {
   files: [
     `packages/*/src/**/${SOURCE}`,
-    `packages/shift-manager/cli/**/${SOURCE}`,
     `packages/cursor/runtime/**/${SOURCE}`,
     // `@flow-state-dev/devtool`'s `dist-client` is built from here.
     `apps/devtool/src/**/${SOURCE}`,

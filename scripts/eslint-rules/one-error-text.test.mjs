@@ -90,6 +90,6 @@ describe("fsd/one-error-text", () => {
 
   it("through the repo's config, allows the standalone scripts spawned by path", async () => {
     assert.equal((await lintAt("packages/cursor/runtime/copy.mjs", JS_COPY)).length, 0);
-    assert.equal((await lintAt("packages/shift-manager/teams/devteam/acceptance-check.mjs", JS_COPY)).length, 0);
+    assert.equal((await lintAt("goals/lib/devteam/acceptance-check.mjs", JS_COPY)).length, 0);
   });
 });

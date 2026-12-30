@@ -1,8 +1,8 @@
 /**
  * The inventory rules every app on workforce is graded by, read off its files,
  * and the ratchet that holds each app to a checked-in allowlist that only
- * shrinks. Claude Code-style, Workstation and Shift Manager each call it from
- * their `pnpm test` with their own settings ({@link AppInventory}), and the
+ * shrinks. Workstation calls it from
+ * its `pnpm test` with its own settings ({@link AppInventory}), and the
  * epic's closure goal (`goals/kits/an-app-is-config-ui-and-small-flows/`)
  * grades the same rules, so an app has one inventory, not two.
  *
