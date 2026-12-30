@@ -1,21 +1,21 @@
 # Super app
 
-Hosts Kitchen Sink, Shift Manager, Teammates and Claude Code Style behind one
+Hosts Testbed, Shift Manager, Workstation and Claude Code Style behind one
 port, one sub-route each, with a sign-in in front of all of them.
 
 ```bash
-pnpm build                       # builds everything, plus Kitchen Sink under /kitchen-sink and the DevTool page
+pnpm build                       # builds everything, plus Testbed under /testbed and the DevTool page
 SUPER_APP_USERNAME=ops SUPER_APP_PASSWORD=… SUPER_APP_SECURE_COOKIE=1 pnpm serve   # port 80, all interfaces, HTTPS in front
-pnpm super-app:dev               # http://localhost:8080, Kitchen Sink on `next dev`
+pnpm super-app:dev               # http://localhost:8080, Testbed on `next dev`
 ```
 
 | Route                 | App               | Behind it        |
 | --------------------- | ----------------- | ---------------- |
 | `/`                   | Landing page      | the proxy        |
 | `/sign-in`            | Sign-in           | the proxy        |
-| `/kitchen-sink`       | Kitchen Sink      | `127.0.0.1:3110` |
+| `/testbed`       | Testbed      | `127.0.0.1:3110` |
 | `/shift-manager/`     | Shift Manager     | `127.0.0.1:3120` |
-| `/teammates/`         | Teammates         | `127.0.0.1:3130` |
+| `/workstation/`         | Workstation         | `127.0.0.1:3130` |
 | `/claude-code-style/` | Claude Code Style | `127.0.0.1:3140` |
 | `/devtool/`           | DevTool           | the proxy        |
 
@@ -32,7 +32,7 @@ follows these settings has deployed and answered at its `*.up.railway.app` addre
 | Build command | `pnpm build` |
 | Start command | `PORT=8080 pnpm serve` |
 | Public domain | generate one with target port `8080` |
-| Variables | `SUPER_APP_USERNAME`, `SUPER_APP_PASSWORD`, `SUPER_APP_SECURE_COOKIE=1`, `SUPER_APP_TEAMMATES_FOLDER` on the volume (for example `/fsdev/flow-state-dev`), and the model keys the apps read (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY`, ...). Add `SUPER_APP_SECRET` so sign-ins survive a redeploy. `TEAMMATES_WORKDIR` and `TEAMMATES_APP` are no longer read: with either set, Teammates is not started and the log names it |
+| Variables | `SUPER_APP_USERNAME`, `SUPER_APP_PASSWORD`, `SUPER_APP_SECURE_COOKIE=1`, `SUPER_APP_WORKSTATION_FOLDER` on the volume (for example `/fsdev/flow-state-dev`), and the model keys the apps read (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY`, ...). Add `SUPER_APP_SECRET` so sign-ins survive a redeploy. `WORKSTATION_WORKDIR` and `WORKSTATION_APP` are no longer read: with either set, Workstation is not started and the log names it |
 
 The first build takes about eight minutes: it installs 51 workspace packages, compiles
 `better-sqlite3` from source on Node 24, and builds every package and app.
@@ -42,19 +42,19 @@ Things that differ from a laptop:
 - The proxy sends each app `Host: 127.0.0.1:<port>` and puts the public hostname in
   `X-Forwarded-Host`. Without that, Shift Manager (and the other labs) answer `403 Forbidden`:
   they bind only on loopback and refuse a public `Host` header.
-- Teammates runs as `teammates start <folder>`, on one folder the super app names:
-  `SUPER_APP_TEAMMATES_FOLDER`, or, unset, this checkout. The build has no `.git` folder, so set
+- Workstation runs as `flow-state start <folder>`, on one folder the super app names:
+  `SUPER_APP_WORKSTATION_FOLDER`, or, unset, this checkout. The build has no `.git` folder, so set
   it to a path on the volume (for example `/fsdev/flow-state-dev`). On start the super app leaves
   that variable as you set it, and makes the path a shallow checkout of this repository on first
   start when the folder is missing or empty. The checkout's committed `.flow-state/` makes it a
-  Teammates folder, and Teammates keeps its data in it, under `.flow-state/data/teammates/`.
-  Later starts, crash restarts and redeploys keep the existing checkout, including Teammates
+  Workstation folder, and Workstation keeps its data in it, under `.flow-state/data/workstation/`.
+  Later starts, crash restarts and redeploys keep the existing checkout, including Workstation
   worktrees, branches and unpushed commits, without running git in it. To get a fresh clone,
   delete the folder on the volume. A non-empty folder without `.git` is left alone and reported as an error.
   A checkout cloned before the repository committed `.flow-state/settings.json` is refused by
-  `teammates start`, by name; pull it, or delete the folder for a fresh clone. The super app never
-  trusts the folder (`teammates init --trust`), so its `setup`, `checks` and `.env` stay unread.
-- A key typed on Teammates' Settings lives in the container's `~/.flow-state/`, which a redeploy
+  `flow-state start`, by name; pull it, or delete the folder for a fresh clone. The super app never
+  trusts the folder (`flow-state init --trust`), so its `setup`, `checks` and `.env` stay unread.
+- A key typed on Workstation's Settings lives in the container's `~/.flow-state/`, which a redeploy
   loses. Keep keys in Railway's variables.
   The other apps start while that clone runs. The runtime image needs `git`; `railpack.json`
   installs it. In `deploy.aptPackages`, `"..."` [keeps the provider’s packages](https://railpack.com/config/file/#array-extending) and adds `git`.
@@ -63,7 +63,7 @@ Things that differ from a laptop:
   a classic token with the `repo` scope.
 - By default, the other apps' data lives under `.fsdev/` in the deployed app tree, which is ephemeral. To keep
   it, mount a volume and point each app's data variable at it (`CLAUDE_CODE_STYLE_DATA`,
-  `STORE_TYPE` and `FSD_DB_URL` for Kitchen Sink).
+  `STORE_TYPE` and `FSD_DB_URL` for Testbed).
   A volume that is mounted but that no variable names is never written to.
 - No coding harness is signed in on a fresh service; the apps' start-up lines say which harnesses
   they found.
@@ -78,7 +78,7 @@ link opens straight on an app.
 
 The page talks to each app through the flow API the proxy already serves at
 `/<app>/api/flows`, so it needs nothing from the apps themselves. It opens an
-app as the user that app declares: Kitchen Sink's one user, and for a lab the
+app as the user that app declares: Testbed's one user, and for a lab the
 `userId` (and token, if any) its pages carry. With none declared, the panel's own
 user editor decides. It sits behind the same sign-in as everything else.
 
@@ -103,7 +103,7 @@ replacing `node_modules` under a running server would break it.
 
 Workspace packages need no build here. Each one's runtime entry is its `src/`
 (`dist/` is types and publish output), so the pages bundle package source, the
-labs run it through `tsx`, and Kitchen Sink transpiles it. A package edit reaches
+labs run it through `tsx`, and Testbed transpiles it. A package edit reaches
 a page through the page rebuild below (the build records package source files among
 the ones it was made from). A lab's server side reads package source when it
 starts, so it needs a restart: see [Server changes](#server-changes).
@@ -137,14 +137,14 @@ stopped on a bad edit can be started again once it's fixed.
 The button sends `POST /__super/restart/<id>` with an `x-super-app-restart: 1`
 header, behind the same sign-in as everything else. A request without the header
 is refused, so a form on another page can't trigger one. Only the labs can be
-restarted, and only in `pnpm super-app:dev`: Kitchen Sink's `next dev` reloads itself.
+restarted, and only in `pnpm super-app:dev`: Testbed's `next dev` reloads itself.
 
 The record is written by a preload on the server step
 (`record-server-inputs.mjs`, `tsx --import`) into
 `node_modules/.cache/super-app/server-inputs/<id>/build-inputs.json`, the same
 shape as a page build's record. `lifecycle.mjs` checks it and runs the restart.
 Files a server reads without importing them (a `WORKER.md`) aren't recorded.
-`teammates start` runs the app kit's restart parent, which re-runs itself as the
+`flow-state start` runs the app kit's restart parent, which re-runs itself as the
 child that serves; there the child records and the parent records nothing
 (`SUPER_APP_SERVER_INPUTS_CHILD`).
 
@@ -158,16 +158,16 @@ child that serves; there the child records and the parent records nothing
 | `SUPER_APP_SECRET` | random per process | Signs the session cookie. Set it so sign-ins survive a restart. |
 | `SUPER_APP_SECURE_COOKIE` | off | `1` says HTTPS is in front of this server: the cookie is marked `Secure`. Off loopback, this or `SUPER_APP_ALLOW_HTTP` is required. |
 | `SUPER_APP_ALLOW_HTTP` | off | `1` serves plain HTTP off loopback anyway. Use it only on a network you trust: the password and cookie cross it unencrypted. |
-| `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `teammates,shift-manager`. |
-| `SUPER_APP_TEAMMATES_FOLDER` | this checkout | The folder Teammates opens (`teammates start <folder>`). An absolute path; cloned from this repository when missing or empty. |
-| `SUPER_APP_TEAMMATES_REPO`, `SUPER_APP_TEAMMATES_BRANCH` | this repository, `main` | What that clone fetches. |
+| `SUPER_APP_ONLY` | all | Comma-separated app ids to start, e.g. `workstation,shift-manager`. |
+| `SUPER_APP_WORKSTATION_FOLDER` | this checkout | The folder Workstation opens (`flow-state start <folder>`). An absolute path; cloned from this repository when missing or empty. |
+| `SUPER_APP_WORKSTATION_REPO`, `SUPER_APP_WORKSTATION_BRANCH` | this repository, `main` | What that clone fetches. |
 
 Each app also reads its own settings (models, data folders, harness sign-ins);
 see its README. They load `.env.local` the way they do standalone.
 
 ## How it works
 
-- **Sign-in** (`@flow-state-dev/node/sign-in`, shared with `teammates serve`).
+- **Sign-in** (`@flow-state-dev/node/sign-in`, shared with `flow-state serve`).
   Until a request carries the session cookie `POST /sign-in` sets,
   a page load is sent to `/sign-in` and everything else (API calls, assets,
   streams, WebSocket upgrades) gets `401`. The cookie is `HttpOnly`,
@@ -185,9 +185,9 @@ see its README. They load `.env.local` the way they do standalone.
 - **No sign-in** is allowed only for `pnpm super-app:dev` on loopback, and then the proxy
   answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, so a
   web page can't reach the apps by rebinding its own domain to this machine.
-- **Kitchen Sink** is a Next app, and Next reads `basePath` at build time, so
+- **Testbed** is a Next app, and Next reads `basePath` at build time, so
   `pnpm build` builds it a second time into `.next-super-app` with
-  `KITCHEN_SINK_BASE_PATH=/kitchen-sink`. Its root-served `.next` build is untouched.
+  `TESTBED_BASE_PATH=/testbed`. Its root-served `.next` build is untouched.
 - **The labs** serve at the root of their own port. Their pages build with
   relative asset URLs against a `<base href="/">`, which the proxy rewrites to
   the app's prefix; the pages read their API's base from it
@@ -214,7 +214,7 @@ port.
 
 ## Limits
 
-- The labs run as they run standalone: Teammates as `teammates start`, the others as
+- The labs run as they run standalone: Workstation as `flow-state start`, the others as
   `fsdev dev --app`. Each `fsdev dev --app` lab still
   starts its own DevTool on a random loopback port, which isn't proxied and which
   nothing here uses; use `/devtool/` instead. Their in-app "Open trace" links point
@@ -225,13 +225,13 @@ port.
   browser refresh loads the new build. Nothing runs between builds:
   `vite build --watch` held about 1.5GB a page and grew with each rebuild until
   it ran out of heap. Vite's dev client loads from absolute
-  paths that can't live under a prefix. Kitchen Sink keeps `next dev` HMR. A
+  paths that can't live under a prefix. Testbed keeps `next dev` HMR. A
   lab's server side is never restarted for you: it is marked changed and waits
   for its Restart button ([Server changes](#server-changes)).
 - The button is an inline script, so a `Content-Security-Policy` an app sets
   that forbids inline scripts would stop it showing, with no error on the page.
   None of the hosted apps sets one.
-- Kitchen Sink's Bull Board (`REDIS_URL` set) mounts at `/api/admin/queues`
+- Testbed's Bull Board (`REDIS_URL` set) mounts at `/api/admin/queues`
   without the prefix and isn't reachable through the proxy.
 - A lab page's relative URLs resolve against its `<base href>`, so a
   hash-only link (`href="#section"`) opens `/<prefix>/#section`, not the

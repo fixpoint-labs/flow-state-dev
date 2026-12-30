@@ -44,6 +44,11 @@ export function resolveScopes(where: Where): { path: string; scope: SettingsScop
   return [{ path: principalFolder(join(hostUserFolder(), PRINCIPALS_DIR), where.principal), scope: "user" }, folder];
 }
 
+/** What a start over `workingRoot` reads: no user scope on a host that serves many, whose start is nobody's. */
+export function startWhere(workingRoot: string, principals: Where["principals"]): Where {
+  return principals === "multi" ? { workingRoot, principal: null, principals } : { workingRoot };
+}
+
 /** One scope's folder, from {@link resolveScopes}; `undefined` when the read has no user scope. */
 export function scopeFolderOf(where: Where, scope: SettingsScope): string | undefined {
   return resolveScopes(where).find((entry) => entry.scope === scope)?.path;

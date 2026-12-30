@@ -35,7 +35,7 @@ registry into a fresh app, loads this stylesheet and reads what a browser paints
 ## The type scale
 
 `type.css` gives Tailwind's text steps their sizes for the Labs. Each lab imports it after the
-look; `shift-manager.css` does not, so Kitchen Sink and the docs keep Tailwind's own sizes.
+look; `shift-manager.css` does not, so Testbed and the docs keep Tailwind's own sizes.
 
 ```css
 @import "@flow-state-dev/design-system/type.css";

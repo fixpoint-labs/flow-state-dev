@@ -22,7 +22,7 @@
     { "path": "./packages/orchestration" },
     { "path": "./packages/projects" },
     { "path": "./examples/hello-chat" },
-    { "path": "./apps/kitchen-sink" },
+    { "path": "./apps/testbed" },
     { "path": "./packages/ui" }
   ]
 }

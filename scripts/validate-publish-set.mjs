@@ -48,7 +48,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
  * Packages that must never reach npm, by workspace directory under `packages/`.
  *
  * `@thought-fabric/core` is a library we build and consume in-repo but have
- * chosen not to publish — the only consumer is the private kitchen-sink app,
+ * chosen not to publish — the only consumer is the private testbed app,
  * over a workspace link. It keeps its publish metadata so the decision is one
  * line to reverse; that metadata is exactly why the flag needs a guard.
  *

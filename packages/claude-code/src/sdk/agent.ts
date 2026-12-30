@@ -6,7 +6,7 @@
  * completion, pipes each streamed message through `translate` → `emit` into
  * FSD items, records the new session id and run handle, and returns the handle.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
 import {
@@ -936,6 +936,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           outputTokens: spent?.outputTokens ?? null,
           costUsd,
           billing: runBilling.value,
+          key: runBilling.value === "api-key" ? keyEnding(queryOptions.env?.ANTHROPIC_API_KEY) : null,
         });
       };
 

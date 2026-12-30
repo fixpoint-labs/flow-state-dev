@@ -1,13 +1,11 @@
 /**
  * Central block execution entrypoint: dispatch, retry, and error normalization.
  */
-import type { BlockContext, BlockDefinition, BlockOutputHint, GeneratorModelResultPayload, ModelIdentity } from "@flow-state-dev/core/types";
-import { asRuntime } from "@flow-state-dev/core/types";
-import type { BlockTraceItem } from "@flow-state-dev/core/items";
+import type { BlockContext, BlockDefinition, BlockOutputHint } from "@flow-state-dev/core/types";
 import type { MixinRef } from "@flow-state-dev/core";
 import { SuspensionError } from "@flow-state-dev/core";
 import { getBaseMixin } from "@flow-state-dev/core/mixin";
-import { resolveActiveStatusMessage, cacheTokensOf, buildBlockInstanceId, ROOT_BLOCK_PATH, runRescue } from "@flow-state-dev/core/internal";
+import { resolveActiveStatusMessage, buildBlockInstanceId, ROOT_BLOCK_PATH, runRescue, runRecordingModelResult } from "@flow-state-dev/core/internal";
 import { normalizeError } from "../errors/normalize-error";
 import { getResponseItems } from "./internal/response";
 import {
@@ -25,8 +23,6 @@ import type {
 } from "./types";
 import { createExecutionMetadata } from "./types";
 
-type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
-
 /**
  * Dispatches block execution to the runtime for each supported block kind.
  *
@@ -39,74 +35,20 @@ async function executeByKind(
   block: BlockDefinition,
   input: unknown,
   ctx: ExecuteBlockContext
-): Promise<{ output: unknown; modelUsage?: GeneratorModelUsageMeta; modelIdentity?: ModelIdentity }> {
+): Promise<unknown> {
   // Declarative activeStatusMessage → emit.status. Fires before the block
   // actually runs so the in-flight indicator updates as soon as each block
   // enters execution. Nested sequencer/router children trigger their own
   // resolution via the core sequencer/router code paths.
   resolveActiveStatusMessage(block, input, ctx);
-  if (block.kind === "generator" || block.kind === "evaluator") {
-    // Generators and evaluators report usage and the model that answered
-    // through the same runtime hook; one capture serves both. The kinds
-    // differ only in what runs around the block (below).
-    let modelUsage: GeneratorModelUsageMeta | undefined;
-    let modelIdentity: ModelIdentity | undefined;
-    const runtimeHooks = {
-      ...ctx._runtimeHooks,
-      onGeneratorModelResult: (payload: GeneratorModelResultPayload) => {
-        // A ledger-only report (a step, or an evaluator called as a tool) is
-        // not this block's row: forward it, and leave the row alone.
-        if (payload.countsIn !== "ledger" && payload.identity !== undefined) {
-          modelIdentity = payload.identity;
-        }
-        if (payload.countsIn !== "ledger" && payload.usage !== undefined) {
-          const cache = cacheTokensOf(payload.usage, payload.providerMetadata);
-          modelUsage = {
-            model: payload.model,
-            promptTokens: payload.usage.promptTokens,
-            completionTokens: payload.usage.completionTokens,
-            totalTokens: payload.usage.totalTokens,
-            providerMetadata: payload.providerMetadata,
-            cacheReadTokens: cache.read,
-            cacheCreationTokens: cache.creation
-          };
-        }
-        ctx._runtimeHooks?.onGeneratorModelResult?.(payload);
-      },
-    };
-    const generatorCtx = {
-      ...ctx,
-      _runtimeHooks: runtimeHooks
-    };
-
-    if (block.kind === "evaluator") {
-      // An evaluator makes one call and streams nothing: no output hint to
-      // forward.
-      const output = await asRuntime(block).run(input, generatorCtx as any);
-      return { output, modelUsage, modelIdentity };
-    }
-
-    const output = await asRuntime(block).run(input, generatorCtx as any);
-
-    // FIX-480: streaming-text generators write `_blockOutputHint` on
-    // their ctx to signal a ref-to-message `block_trace.output`. The spread
-    // above creates a new object, so the hint write doesn't propagate
-    // naturally — forward it back to the outer ctx so executeBlock's
-    // hint capture path picks it up.
-    const generatorHint = (generatorCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
-    if (generatorHint !== undefined) {
-      ctx._blockOutputHint = generatorHint;
-    }
-
-    return { output, modelUsage, modelIdentity };
-  }
-
   if (
     block.kind === "handler" ||
+    block.kind === "generator" ||
+    block.kind === "evaluator" ||
     block.kind === "sequencer" ||
     block.kind === "router"
   ) {
-    return { output: await asRuntime(block).run(input, ctx as any) };
+    return runRecordingModelResult(block, input, ctx);
   }
 
   throw new Error(`Unknown block kind "${String(block.kind)}"`);
@@ -172,7 +114,7 @@ export async function executeBlock(
   let attempt = -1;
 
   try {
-    const run = async (): Promise<{ output: unknown; modelUsage?: GeneratorModelUsageMeta; modelIdentity?: ModelIdentity }> => {
+    const run = async (): Promise<unknown> => {
       attempt += 1;
       const currentInstanceId = buildBlockInstanceId(requestId, blockPath, attempt);
       const attemptMetadata = {
@@ -223,13 +165,7 @@ export async function executeBlock(
 
       const executeCore = async (): Promise<unknown> => {
         if (options.ctx._withExecutionScope === undefined) {
-          const result = await executeByKind(
-            options.block,
-            options.input,
-            options.ctx
-          );
-          scopedExecutionResult = result;
-          return result.output;
+          return executeByKind(options.block, options.input, options.ctx);
         }
         return options.ctx._withExecutionScope(
           {
@@ -274,12 +210,8 @@ export async function executeBlock(
             if (childIdentity !== undefined) {
               childIdentity.attempt = attempt;
             }
-            // executeByKind returns `{ output, modelUsage }`; unwrap so
-            // _withExecutionScope sees the raw block output. modelUsage is
-            // forwarded to the caller via the closure-captured slot below.
-            let result: { output: unknown; modelUsage?: GeneratorModelUsageMeta; modelIdentity?: ModelIdentity };
             try {
-              result = await executeByKind(
+              return await executeByKind(
                 options.block,
                 options.input,
                 scopedCtx as ExecuteBlockContext
@@ -331,35 +263,11 @@ export async function executeBlock(
               }
               throw error;
             }
-            scopedExecutionResult = result;
-            // Stash modelUsage on the scoped ctx so the unified `output`
-            // phase capture in createExecutionContext picks it up when
-            // patching the block_trace row.
-            if (result.modelUsage !== undefined) {
-              (scopedCtx as { _generatorModelUsage?: GeneratorModelUsageMeta })._generatorModelUsage = result.modelUsage;
-            }
-            // Stash resolved model identity similarly; consumed by the
-            // output-phase trace capture so BlockTraceItem.model surfaces
-            // even when the generator emits no items.
-            if (result.modelIdentity !== undefined) {
-              (scopedCtx as { _generatorModelIdentity?: ModelIdentity })._generatorModelIdentity = result.modelIdentity;
-            }
-            return result.output;
           }
         );
       };
 
-      let scopedExecutionResult: { output: unknown; modelUsage?: GeneratorModelUsageMeta; modelIdentity?: ModelIdentity } | undefined;
-
-      // executeCore returns the raw output via the _withExecutionScope path
-      // (unwraps via scopedExecutionResult). The non-scope test path also
-      // returns the unwrapped output here.
-      const executionResult = {
-        output: await executeCore(),
-        modelUsage: scopedExecutionResult?.modelUsage,
-        modelIdentity: scopedExecutionResult?.modelIdentity
-      };
-
+      const output = await executeCore();
 
       logRuntimeEvent(
         logger,
@@ -368,22 +276,18 @@ export async function executeBlock(
         {
           ...createExecutionLogContext(attemptMetadata),
           durationMs: Date.now() - startedAt,
-          output: summarizeForLog(executionResult.output)
+          output: summarizeForLog(output)
         }
       );
 
-      return {
-        output: executionResult.output,
-        modelUsage: executionResult.modelUsage,
-        modelIdentity: executionResult.modelIdentity
-      };
+      return output;
     };
 
     const retryPolicy = mergeRetryPolicy(
       options.block.config.retry,
       options.retry
     );
-    const executionResult =
+    const output =
       retryPolicy === undefined
         ? await run()
         : await retryWithPolicy(run, retryPolicy, {
@@ -431,7 +335,7 @@ export async function executeBlock(
     options.ctx._blockOutputHint = undefined;
 
     return {
-      output: executionResult.output,
+      output,
       items: getResponseItems(options.ctx.response),
       durationMs: Date.now() - startedAt
     };

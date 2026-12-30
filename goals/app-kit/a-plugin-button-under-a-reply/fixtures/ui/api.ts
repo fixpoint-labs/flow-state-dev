@@ -10,7 +10,7 @@ export interface Note {
   readonly text: string;
 }
 
-/** What Teammates draws a reply button with: the plugin writes its own type, as an installed one does. */
+/** What Workstation draws a reply button with: the plugin writes its own type, as an installed one does. */
 export interface ReplyButtonProps extends Note {
   readonly openSheet: (key: string, item?: string) => void;
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;

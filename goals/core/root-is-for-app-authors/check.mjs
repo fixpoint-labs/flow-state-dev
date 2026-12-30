@@ -46,8 +46,10 @@ function after(read) {
   const on = (sub, name) => entries.get(sub)?.has(name) ?? false;
   const publicSubs = [...entries.keys()].filter((k) => !/(^|\/)internal(\/|$)/.test(k));
   const rows = MOVED.filter(([m]) => m !== "benchmark");
-  for (const [move, row] of rows) {
-    // A row a later change renamed is read under its new name (MOVED_RENAMES), and under both on the entries it left.
+  for (const [listed, row] of rows) {
+    // A row a later change removed (null in MOVED_RENAMES) is held to what an `unexport` row is.
+    const move = MOVED_RENAMES[row] === null ? "unexport" : listed;
+    // A row a later change renamed is read under its new name, and under both on the entries it left.
     const name = MOVED_RENAMES[row] ?? row;
     for (const sub of [".", "./types"]) for (const n of new Set([row, name])) if (on(sub, n)) failures.push(`moved-gone: \`${n}\` (${move}) is on ${sub === "." ? "the root" : "core/types"}`);
     if (move === "harness" && !on("./harness", name)) failures.push(`moved-gone: \`${name}\` is not on core/harness`);
@@ -83,7 +85,7 @@ if (args.includes("--control")) {
     [engineIndex]: real(engineIndex) + "\nexport const zzGoalSiblingOnly = 1;\n",
     "packages/orchestration/src/zz-goal-plant.ts": `import { zzGoalSiblingOnly } from "@flow-state-dev/engine";\nvoid zzGoalSiblingOnly;\n`,
     "goals/zz-goal-plant/run.mts": `import { zzGoalGoalOnly } from "@flow-state-dev/core";\nvoid zzGoalGoalOnly;\n`,
-    "apps/kitchen-sink/zz-goal-plant.ts": `import type { RequestHost } from "@flow-state-dev/core/internal";\n`,
+    "apps/testbed/zz-goal-plant.ts": `import type { RequestHost } from "@flow-state-dev/core/internal";\n`,
     "labs/zz-goal-plant/seams.ts": `const seams = await import("@flow-state-dev/engine/internal");\n`,
     // A README line listing bare names, no code form: the hollow pass a dump would be.
     "packages/core/README.md": real("packages/core/README.md") + "\nzzGoalReadmeDump zzGoalNobody\n",
@@ -92,7 +94,7 @@ if (args.includes("--control")) {
     "a consumer-less core root name": "zzGoalNobody",
     "a sibling-only engine root name": "zzGoalSiblingOnly",
     "a goal-only core root name": "zzGoalGoalOnly",
-    "an app `import type` of core/internal": "apps/kitchen-sink/zz-goal-plant.ts",
+    "an app `import type` of core/internal": "apps/testbed/zz-goal-plant.ts",
     "an app `import()` of engine/internal": "labs/zz-goal-plant/seams.ts",
     "a README line listing bare names": "zzGoalReadmeDump",
     "a moved name re-added to the root": "`recordPullRequests` (harness) is on the root",
