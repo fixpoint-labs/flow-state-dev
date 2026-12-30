@@ -244,11 +244,10 @@ export async function handleDebugListStoredRecords(
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
   const sizes = await storedSizes(ctx.stores, found.scope, found.cellId, found.prefix);
-  const wanted = (params.get("topic") ?? "").toLowerCase();
   const { page, nextCursor } = pageDebugKeys({
     keys: [...sizes.keys()].filter((key) => belongsTo(found, key)),
     topicOf: (storageKey) => topicOf(found, storageKey),
-    matches: (topic) => topic.toLowerCase().includes(wanted),
+    topicFilter: params.get("topic"),
     limit,
     after
   });
