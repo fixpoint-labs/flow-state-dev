@@ -1,9 +1,10 @@
 /** One tested change: what got worse, the evidence for it, and what to do with it. */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { type Actions, type Live, useClock, useTested } from "./api";
 import { modelName } from "./models";
 import { type Answer, type Call, checkWords, countsOf, diff, failures, markdown, missing, MORE, moved, ownOf, progress, resultOf, type Run, sameVersion, SIDES, silent, slips, stateOf, stillMissed, summaryOf, tally, tellingPair, type Tested, titleOf, VERDICT, type Verdict, verdictOf, worstFirst } from "./rules";
-import { Announce, Button, Loading, Problem, Sure } from "./shared/parts";
+import { Sure } from "./sure";
 import { Words } from "./words";
 
 export function Result({ id, worker, live, onEdit, writing, ...rest }: { id: string; /** Whose page this is: not the result's own teammate once that one left. */ worker: string; live: Live | undefined; actions: Actions; toTop: () => void; onClose: () => void; onEdit: (run: Run) => void; /** Whether another change to this teammate is half-written. */ writing: (run: Run) => boolean }) {
@@ -94,7 +95,7 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
         </div>
       )}
       {state === "done" && failing > 0 ? (
-        <div className="it-note" data-tone="problem">
+        <div className="wsp-note" data-tone="problem">
           <span>{failing === 1 ? "One answer failed" : `${failing} answers failed`}: {whyFailed(run)}</span>
           {more("Try those again")}
         </div>
@@ -103,9 +104,9 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
         <>
           <Announce>{titleOf(run)}</Announce>
           {nothing ? null : <Few run={run} />}
-          {moved && run.outcome === null ? <p className="it-note">{run.name} was changed since this test. Edit the change to test it on what {run.name} has now.</p> : null}
-          {here ? null : <p className="it-note">{run.name} isn't on your team any more.</p>}
-          {doubtful === 0 || nothing || run.outcome !== null ? null : <p className="it-note">{doubtful === 1 ? "One request is too close to call or unclear. Read its answers" : `${doubtful} requests are too close to call or unclear. Read their answers`} before you apply this.</p>}
+          {moved && run.outcome === null ? <p className="wsp-note">{run.name} was changed since this test. Edit the change to test it on what {run.name} has now.</p> : null}
+          {here ? null : <p className="wsp-note">{run.name} isn't on your team any more.</p>}
+          {doubtful === 0 || nothing || run.outcome !== null ? null : <p className="wsp-note">{doubtful === 1 ? "One request is too close to call or unclear. Read its answers" : `${doubtful} requests are too close to call or unclear. Read their answers`} before you apply this.</p>}
           <div className="it-actions">
             {inUse ? (
               <Button disabled={busy} onClick={() => void act(() => actions.put(run, "undone"))}>
@@ -131,7 +132,7 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
             <Copy run={run} />
           </div>
           {asked && writing ? (
-            <div className="it-note" role="group" aria-label="Replace the change you're writing">
+            <div className="wsp-note" role="group" aria-label="Replace the change you're writing">
               <span>You're writing another change to {run.name}. Editing this one replaces it.</span>
               <Button autoFocus onClick={() => setAsked(false)}>
                 Keep mine
@@ -404,7 +405,7 @@ function AnswerCard({ title, answer, test }: { title: string; answer: Answer | u
               const met = mark?.met ?? null;
               return (
                 <li key={check.id} data-met={met ?? "unknown"}>
-                  <span className="it-hidden">{met === null ? "Couldn't tell: " : met ? "Passes: " : "Fails: "}</span>
+                  <span className="wsp-hidden">{met === null ? "Couldn't tell: " : met ? "Passes: " : "Fails: "}</span>
                   <span>
                     {checkWords(check)}
                     {mark?.quote ? <q>{mark.quote}</q> : mark?.why ? <span className="it-dim"> {mark.why}</span> : null}

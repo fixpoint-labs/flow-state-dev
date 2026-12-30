@@ -1,12 +1,13 @@
 /** Everything the plugin shows: the first time a sample, then a teammate's page, a request or a result. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem, SampleNote, Welcome } from "@flow-state-dev/workstation/plugin-ui";
 import { type Actions, type Done, type Draft, draftKey, readDraft, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser, writeDraft } from "./api";
 import { Home } from "./home";
+import { PluginIcon } from "./icon";
 import { RequestForm } from "./request";
 import { Change, Result, Tests } from "./result";
 import { type Call, change, countsOf, headline, type Kept, ownOf, type Run, type Saved } from "./rules";
 import { SAMPLE } from "./sample";
-import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import "./instruction-tests.css";
 
 /** What is open: nothing for a teammate's page, or a request or a result by its id. */
@@ -141,7 +142,7 @@ function Picker({ team, teammate, onPick }: { team: readonly Teammate[]; teammat
   return (
     <div className="it-picker">
       <label htmlFor="it-teammate">Teammate</label>
-      <select id="it-teammate" className="it-field" value={teammate.id} onChange={(event) => onPick(event.target.value)}>
+      <select id="it-teammate" className="wsp-field" value={teammate.id} onChange={(event) => onPick(event.target.value)}>
         {team.map((one) => (
           <option key={one.id} value={one.id}>
             {one.name}
@@ -161,6 +162,7 @@ function First({ onStart, picker }: { onStart: () => void; picker: ReactNode }) 
   return (
     <>
       <Welcome
+        icon={<PluginIcon size={44} />}
         title="Test a change to a teammate's instructions"
         body={
           <>

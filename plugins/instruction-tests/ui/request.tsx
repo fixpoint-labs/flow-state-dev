@@ -1,9 +1,10 @@
 /** One saved request: its words, what the answer may draw on, and what a good answer must do. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Actions, type FromReply, readReply, type ReplyRef, type RequestDraft, savedWords, type Teammate, useDraft, useFinished, usePageClient } from "./api";
+import { useClient } from "@flow-state-dev/react";
+import { Button, errorText, Loading, newId, Problem } from "@flow-state-dev/workstation/plugin-ui";
+import { type Actions, type FromReply, readReply, type ReplyRef, type RequestDraft, savedWords, type Teammate, useDraft, useFinished } from "./api";
 import { type Check, checkWords, decide, type Kind, LONGEST, MOST, problemWith, type Saved } from "./rules";
-import { errorText, newId } from "./shared/page";
-import { Button, Loading, Problem, Sure } from "./shared/parts";
+import { Sure } from "./sure";
 import { Words } from "./words";
 
 const EMPTY_FORM: RequestDraft = { request: "", material: "", checks: [] };
@@ -16,7 +17,7 @@ const ADD: readonly [Kind, string][] = [
 ];
 
 export function RequestForm({ teammate, saved, from, actions, onClose }: { teammate: Teammate; saved?: Saved; from?: ReplyRef; actions: Actions; onClose: () => void }) {
-  const client = usePageClient();
+  const client = useClient();
   const key = `instruction-tests.request.${client.userId}.${saved?.id ?? from?.reply ?? `new.${teammate.id}`}`;
   const [draft, setDraft] = useDraft<RequestDraft>(key);
   const [reply, setReply] = useState<FromReply | { problem: string } | undefined>();
@@ -97,14 +98,14 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
       <div className="it-field-group">
         <label htmlFor="it-request">Request</label>
         {saved === undefined && from === undefined && form.request === "" ? <Ideas teammate={teammate} onPick={(request) => set({ request })} /> : null}
-        <textarea id="it-request" className="it-field" rows={3} value={form.request} maxLength={LONGEST.request} placeholder={`What you ask ${teammate.name}`} onChange={(event) => set({ request: event.target.value })} />
+        <textarea id="it-request" className="wsp-field" rows={3} value={form.request} maxLength={LONGEST.request} placeholder={`What you ask ${teammate.name}`} onChange={(event) => set({ request: event.target.value })} />
       </div>
       <div className="it-field-group">
         <label htmlFor="it-material">Facts the answer needs</label>
         <p className="it-dim" id="it-material-hint">
           In a test, {teammate.name} can't open files, search or remember. Paste any prices, dates or notes it needs.
         </p>
-        <textarea id="it-material" aria-describedby="it-material-hint" className="it-field" rows={form.material === "" ? 2 : 8} value={form.material} onChange={(event) => set({ material: event.target.value })} />
+        <textarea id="it-material" aria-describedby="it-material-hint" className="wsp-field" rows={form.material === "" ? 2 : 8} value={form.material} onChange={(event) => set({ material: event.target.value })} />
       </div>
       <fieldset className="it-field-group">
         <legend>What a good answer must do</legend>
@@ -137,7 +138,7 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
         )}
       </fieldset>
       {stale ? (
-        <div className="it-note">
+        <div className="wsp-note">
           <span>This request was changed after you started editing it. Saving replaces it with what you see here.</span>
           <Button onClick={() => setDraft(undefined)}>Show the saved one</Button>
         </div>
@@ -198,7 +199,7 @@ function CheckRow({ check, focus, reply, onChange, onRemove }: { check: Check; f
       <input
         ref={field}
         id={`it-check-${check.id}`}
-        className="it-field"
+        className="wsp-field"
         data-counts={counts || undefined}
         {...(counts ? { type: "number", min: 1, max: 10_000, inputMode: "numeric" as const } : { type: "text", maxLength: LONGEST.words, placeholder })}
         value={counts ? (check.count ?? "") : check.words}

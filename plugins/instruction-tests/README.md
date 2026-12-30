@@ -8,7 +8,7 @@ You save a few requests you really make of a teammate, and what a good answer to
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/instruction-tests --out /tmp`. In Workstation, open **Settings**, then **Plugins**, add `/tmp/instruction-tests-1.1.2.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/instruction-tests --out /tmp`. In Workstation, open **Settings**, then **Plugins**, add `/tmp/instruction-tests-1.2.0.fsd-plugin`, approve it and restart.
 2. Open **Instruction Tests** on the left. The first screen holds a sample result to look around in.
 3. Press **Add your first request**. Write "Tell a customer their order is late", add a **Word limit** of 60, and save.
 4. Under **Additional instructions**, write "Be warm, and show that you understand how the customer feels." Press **Test this change**.

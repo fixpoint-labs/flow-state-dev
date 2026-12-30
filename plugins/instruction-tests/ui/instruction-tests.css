@@ -1,4 +1,4 @@
-/* Instruction Tests' own layout. Shared parts are in shared/shared.css; colour comes from Workstation's variables. */
+/* Instruction Tests' own layout. The shared parts (`wsp-`) and their look are Workstation's; colour comes from its variables. */
 .it-root {
   container-type: inline-size;
   gap: var(--s5);
@@ -73,7 +73,7 @@
 .it-end {
   margin-left: auto;
 }
-.it-welcome {
+.it-root .wsp-welcome {
   padding: var(--s5) var(--s4) var(--s2);
 }
 .it-picker {
@@ -85,7 +85,7 @@
   width: 200px;
   min-width: 0;
 }
-.it-welcome-body {
+.it-root .wsp-welcome-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -142,7 +142,7 @@
 }
 
 /* Forms */
-.it-root .it-field {
+.it-root .wsp-field {
   border-color: color-mix(in srgb, var(--ink4) 75%, transparent);
 }
 .it-field-group {
@@ -154,7 +154,7 @@
   padding: 0;
   border: 0;
 }
-textarea.it-field {
+.it-root textarea.wsp-field {
   min-height: 72px;
   line-height: 1.5;
   resize: vertical;
@@ -178,7 +178,7 @@ textarea.it-field {
 }
 .it-chips button,
 .it-tabs button,
-.it-call > button:not(.it-btn) {
+.it-call > button:not(.wsp-btn) {
   min-height: 32px;
   padding: 4px 12px;
   border: 1px solid var(--line2);
@@ -193,7 +193,7 @@ textarea.it-field {
 }
 .it-chips button:hover,
 .it-tabs button:hover,
-.it-call > button:not(.it-btn):hover:not(:disabled) {
+.it-call > button:not(.wsp-btn):hover:not(:disabled) {
   border-color: var(--line3);
   background: var(--wash2);
 }
@@ -238,15 +238,15 @@ textarea.it-field {
   border-radius: var(--radius-lg);
   background: var(--card);
 }
-.it-checks-edit .it-field {
+.it-checks-edit .wsp-field {
   flex: 1 1 180px;
   width: auto;
   min-width: 0;
 }
-.it-checks-edit .it-field[data-counts] {
+.it-checks-edit .wsp-field[data-counts] {
   flex: 0 0 88px;
 }
-.it-checks-edit .it-btn {
+.it-checks-edit .wsp-btn {
   margin-left: auto;
 }
 .it-met {
@@ -656,14 +656,14 @@ textarea.it-field {
     color: var(--ink3);
     font-weight: 400;
   }
-  .it-welcome {
+  .it-root .wsp-welcome {
     padding-inline: 0;
   }
 }
 @media (pointer: coarse) {
   .it-chips button,
   .it-tabs button,
-  .it-call > button:not(.it-btn) {
+  .it-call > button:not(.wsp-btn) {
     min-height: 40px;
     min-width: 40px;
   }

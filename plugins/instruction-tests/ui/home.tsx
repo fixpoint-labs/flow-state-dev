@@ -1,10 +1,10 @@
 /** A teammate's page: the change to test, its saved requests, and the changes tested before. */
 import { useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { type Actions, type Draft, draftKey, type Live, sameModel, type Teammate, useClock, useDraft, useUser } from "./api";
 import { modelName } from "./models";
 import { checkWords, type Kept, LONGEST, MOST, OUTCOME, ownOf, ROUNDS, sameVersion, type Saved, SIDES, stateOf, type Summary, type Verdict, VERDICT, type Version } from "./rules";
 import { day, Pill } from "./result";
-import { Button, Loading, Problem } from "./shared/parts";
 
 export function Home({ teammate, live, failed, retry, models, kept, actions, onRequest, onResult }: {
   teammate: Teammate;
@@ -145,7 +145,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
         <label htmlFor="it-words">{label}</label>
         <textarea
           id="it-words"
-          className="it-field"
+          className="wsp-field"
           rows={Math.min(14, Math.max(4, Math.ceil(words.length / 80) + words.split("\n").length))}
           maxLength={LONGEST.instructions}
           value={words}
@@ -156,7 +156,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
       {options.length < 2 ? <p className="it-dim">To compare models too, add another one under Settings.</p> : (
         <div className="it-field-group">
           <label htmlFor="it-model">Model</label>
-          <select id="it-model" className="it-field" value={model} onChange={(event) => set({ model: event.target.value === version.model ? undefined : event.target.value })}>
+          <select id="it-model" className="wsp-field" value={model} onChange={(event) => set({ model: event.target.value === version.model ? undefined : event.target.value })}>
             {options.map((one) => (
               <option key={one} value={one}>
                 {modelName(one)}
@@ -166,7 +166,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
           </select>
         </div>
       )}
-      {stale ? <p className="it-note">{teammate.name}'s instructions were changed after you started this. Your text would replace them. “Undo my edits” starts from what {teammate.name} has now.</p> : null}
+      {stale ? <p className="wsp-note">{teammate.name}'s instructions were changed after you started this. Your text would replace them. “Undo my edits” starts from what {teammate.name} has now.</p> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {runs ? null : <Problem>{`${teammate.name} is on ${modelName(version.model)}, which is turned off in Settings or has no key.`}</Problem>}
       <div className="it-actions">

@@ -1,9 +1,10 @@
 /** What the screens read and change: the plugin's own record, the team, and the teammate a tested change is put on. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { modelName, sameModel } from "./models";
 import { type Call, type Check, type Kept, LONGEST, type Outcome, ownOf, type Run, sameVersion, type Saved, type Version } from "./rules";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
 const FLOW = "instruction-tests";
 const ROSTER = "workforce-roster";
@@ -94,7 +95,7 @@ export interface Actions {
 type Answered = { kept: Kept; refused?: string };
 
 export function useActions(onDone: () => void): Actions {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const roster = useRun(ROSTER);
   return useMemo(() => {
@@ -304,7 +305,7 @@ export interface Draft {
   readonly base: string;
 }
 export const draftKey = (user: string, worker: string) => `instruction-tests.change.${user}.${worker}`;
-export const useUser = () => usePageClient().userId;
+export const useUser = () => useClient().userId;
 export interface RequestDraft {
   readonly request: string;
   readonly material: string;
@@ -324,4 +325,4 @@ export function useClock(on: boolean): number {
   }, [on]);
   return now;
 }
-export { sameModel, usePageClient };
+export { sameModel };
