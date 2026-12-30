@@ -31,13 +31,13 @@ function worktree() {
   git(repo, "commit", "-q", "--allow-empty", "-m", "base");
   const base = git(repo, "rev-parse", "HEAD");
   const path = join(root, "state home", "it's here");
-  git(repo, "worktree", "add", "-q", "-b", "kitchen-sink/claude-code-session/s1", path, "HEAD");
+  git(repo, "worktree", "add", "-q", "-b", "testbed/claude-code-session/s1", path, "HEAD");
   for (const subject of ["first change", "second change"]) {
     writeFileSync(join(path, `${subject}.txt`), subject);
     git(path, "add", ".");
     git(path, "commit", "-q", "-m", subject);
   }
-  return { repo, base, path, branch: "kitchen-sink/claude-code-session/s1" };
+  return { repo, base, path, branch: "testbed/claude-code-session/s1" };
 }
 
 describe("where a run's work went", () => {

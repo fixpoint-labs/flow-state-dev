@@ -6,7 +6,7 @@
  * FIX-847 moved the emit into the `responseAuditor` pattern: when it surfaces
  * results it emits an `audit-annotation` data item, which is what a UI card
  * renders off. The harness runs the REAL `biasAnalyzer` (the same one
- * apps/kitchen-sink wires into `responseAuditor`) over a held-out, deliberately
+ * apps/testbed wires into `responseAuditor`) over a held-out, deliberately
  * one-sided response, through the real block engine, with a real model bound
  * via the gateway. Whether the real analyzer's model call scores this response
  * above threshold is inherently probabilistic, so this file retries a bounded
@@ -15,7 +15,7 @@
  * not a workaround for FIX-847's emit (that's deterministic given a surfaced
  * result, and is covered directly by the `*.spec.ts` unit tests).
  *
- * The harness runs with cwd = apps/kitchen-sink so `@flow-state-dev/*`,
+ * The harness runs with cwd = apps/testbed so `@flow-state-dev/*`,
  * `@thought-fabric/core`, and `@ai-sdk/gateway` resolve (goals/ is not that
  * app). This file owns the assertions and the retry loop, on the goal DSL
  * (`goals/lib/goal.mts`).
@@ -23,7 +23,7 @@
  * Run: pnpm tsx goals/response-auditor/emits-audit-annotation/run.mts
  */
 import {
-  KITCHEN_SINK,
+  TESTBED,
   gatewayModel,
   goalAttempts,
   goalModel,
@@ -52,7 +52,7 @@ await goal("response-auditor › it emits-audit-annotation", { model: MODEL, iss
 
     for (let i = 1; i <= MAX_ATTEMPTS; i++) {
       last = runHarness<Observation>({
-        app: KITCHEN_SINK,
+        app: TESTBED,
         harness: new URL("./harness.mts", import.meta.url),
         env: {
           GOAL_MODEL: MODEL,

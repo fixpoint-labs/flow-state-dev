@@ -2,7 +2,7 @@
 /**
  * Bring up every hosted app and the proxy in front of them.
  *
- *     node apps/super-app/run.mjs dev     # root `pnpm super-app:dev`: Kitchen Sink on `next dev`, the labs' pages rebuilt first
+ *     node apps/super-app/run.mjs dev     # root `pnpm super-app:dev`: Testbed on `next dev`, the labs' pages rebuilt first
  *     node apps/super-app/run.mjs serve   # root `pnpm serve`: what `pnpm build` built
  *
  * Settings, from the environment:
@@ -20,10 +20,10 @@
  *   set, or the start is refused: the password would cross the network in the clear.
  * - `SUPER_APP_ALLOW_HTTP=1`: serve plain HTTP off loopback anyway, on a
  *   network you trust.
- * - `SUPER_APP_ONLY=kitchen-sink,teammates`: start only these apps.
- * - `SUPER_APP_TEAMMATES_FOLDER`: the folder Teammates opens (`teammates start
+ * - `SUPER_APP_ONLY=testbed,workstation`: start only these apps.
+ * - `SUPER_APP_WORKSTATION_FOLDER`: the folder Workstation opens (`flow-state start
  *   <folder>`), cloned from this repository when missing or empty
- *   (`teammates-folder.mjs`). Unset: this checkout.
+ *   (`workstation-folder.mjs`). Unset: this checkout.
  *
  * The DevTool page at `/devtool/` is built into `dist/` (`pnpm build:devtool`):
  * `dev` builds it and rebuilds it (and the labs' pages) as the source changes,
@@ -48,7 +48,7 @@ import { createProxy } from "./proxy.mjs";
 import { rebuildOnChange } from "./rebuild.mjs";
 import { reclaimPort } from "./reclaim.mjs";
 import { resolveSettings } from "./settings.mjs";
-import { ensureTeammatesFolder } from "./teammates-folder.mjs";
+import { ensureWorkstationFolder } from "./workstation-folder.mjs";
 import { installWorkspace } from "./workspace.mjs";
 
 const mode = process.argv[2];
@@ -190,20 +190,20 @@ const start = (id) => {
   if (!lifecycle.stopping && !blocked.has(id)) void lifecycle.start(id);
 };
 // The folder's clone can take a while. Start every other app first.
-for (const app of apps) if (app.id !== "teammates") start(app.id);
-if (apps.some((a) => a.id === "teammates")) {
+for (const app of apps) if (app.id !== "workstation") start(app.id);
+if (apps.some((a) => a.id === "workstation")) {
   // Before the clone, so a stale setting doesn't pay for one.
   const retired = ["TEAMMATES_WORKDIR", "TEAMMATES_APP"].find((name) => process.env[name] !== undefined); // retired-name-refusal
-  // The operator names the path (`SUPER_APP_TEAMMATES_FOLDER`); we only clone there.
+  // The operator names the path (`SUPER_APP_WORKSTATION_FOLDER`); we only clone there.
   const folder = retired !== undefined
-    ? { status: "error", reason: `${retired} is no longer read; name Teammates' folder in SUPER_APP_TEAMMATES_FOLDER` }
-    : await ensureTeammatesFolder({
+    ? { status: "error", reason: `${retired} is no longer read; name Workstation's folder in SUPER_APP_WORKSTATION_FOLDER` }
+    : await ensureWorkstationFolder({
         log: (line) => process.stdout.write(`[super-app] ${line}\n`),
         warn: (line) => process.stderr.write(`[super-app] ${line}\n`),
       });
   if (folder.status === "error") {
-    process.stderr.write(`[super-app] Teammates will fail to start: ${folder.reason}\n`);
+    process.stderr.write(`[super-app] Workstation will fail to start: ${folder.reason}\n`);
   } else {
-    start("teammates");
+    start("workstation");
   }
 }

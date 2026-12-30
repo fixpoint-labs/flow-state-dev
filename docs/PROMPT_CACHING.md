@@ -26,7 +26,7 @@ Call paths inspected:
 | `utility.*` (analyzer, summarizer, classifier, router, advisor, etc.) | `packages/core/src/utility/*.ts` | No — all build on top of `generator()` |
 | `@flow-state-dev/orchestration` context injection | `packages/orchestration/src/skills/context-fn.ts` | No — composed through `generator()` |
 | `@flow-state-dev/patterns` (supervisor, plan-and-execute, blackboard, reactive blackboard, etc.) | `packages/patterns/src/*.ts` | No — all use the generator block |
-| Kitchen-sink app, hello-chat example | `apps/kitchen-sink`, `examples/hello-chat` | No |
+| Testbed app, hello-chat example | `apps/testbed`, `examples/hello-chat` | No |
 
 The only place `providerOptions` was set intentionally was the `thinking-*` presets, which enabled Anthropic extended thinking via `providerOptions.anthropic.thinking`. That unblocked thinking without interacting with caching.
 

@@ -16,10 +16,13 @@
  *   FSD_CONTROL=any-repository pnpm --filter @flow-state-dev/projects exec vitest run test/projects.test.ts
  *     The repository check admits every value: the invalid-repository test fails.
  */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import type { ResourceCollectionRef } from "@flow-state-dev/core/types";
-import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
+import { createFlowState, createInProcessFetch, filesystemStores, inMemoryStores } from "@flow-state-dev/engine";
 import type { StoreRegistry } from "@flow-state-dev/engine";
 import type { StorageScopeType } from "@flow-state-dev/engine/host";
 import { createMockModelResolver } from "@flow-state-dev/testing";
@@ -67,13 +70,14 @@ const inspect = handler({
 /** Writes one project file, as a run's sync back does. */
 const seedProjectFile = handler({
   name: "seed-project-file",
-  inputSchema: z.object({ key: z.string(), content: z.string() }),
+  inputSchema: z.object({ key: z.string(), content: z.string(), asFile: z.boolean().optional() }),
   outputSchema: z.object({}),
   resources: { "project-files": projectFiles },
   execute: async (input, ctx) => {
     const files = ctx.resources["project-files"] as unknown as ResourceCollectionRef;
     const ref = await files.create(input.key, { path: input.key, hash: "seeded", updatedAt: "2026-10-04T00:00:00.000Z" });
-    await ref.writeContent(input.content);
+    if (input.asFile === true) await ref.writeFile({ bytes: new TextEncoder().encode(input.content), mediaType: "image/png" });
+    else await ref.writeContent(input.content);
     return {};
   }
 });
@@ -542,6 +546,16 @@ describe("a project's files", () => {
     await h.ok("alice", "lab", lab, "seedProjectFile", { key: "apollo/café.md", content: "café" });
     expect((await h.ok("alice", "lab", lab, "readProjectFiles", { project: { visibility: "shared", id: "apollo" } })).files).toEqual([
       { path: "café.md", size: 5 }
+    ]);
+  });
+
+  it("lists an entry whose content is a file, with its size, so a picture isn't missing from the project", async () => {
+    const h = await boot({ primary: filesystemStores({ rootDir: mkdtempSync(join(tmpdir(), "fsd-projects-")) }) });
+    await apollo(h);
+    const lab = await h.openSession("alice", "lab");
+    await h.ok("alice", "lab", lab, "seedProjectFile", { key: "apollo/shot.png", content: "pixels", asFile: true });
+    expect((await h.ok("alice", "lab", lab, "readProjectFiles", { project: { visibility: "shared", id: "apollo" } })).files).toEqual([
+      { path: "shot.png", size: 6 }
     ]);
   });
 

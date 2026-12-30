@@ -102,7 +102,7 @@ export interface PluginApprovalProps {
   readonly problem?: string;
   /** Whether approving also restarts: the button says so. */
   readonly restarts?: boolean;
-  /** The app's name, as a draft that reaches nothing says it: *Reaches nothing outside Teammates*. Default `"the app"`. */
+  /** The app's name, as a draft that reaches nothing says it: *Reaches nothing outside Workstation*. Default `"the app"`. */
   readonly appName?: string;
   readonly onApprove: () => void;
   readonly onDiscard: () => void;

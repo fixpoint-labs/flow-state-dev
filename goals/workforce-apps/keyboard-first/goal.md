@@ -2,9 +2,9 @@
 
 **Issue:** FIX-2401
 
-**Outcome:** In the Claude Code-style and Teammates labs a person switches, starts and gets back to typing without the mouse. In Shift Manager, Jump to reaches every place the sidebar does, finds a worker or a task by its id or board, and behaves as a dialog: Tab stays inside, and Esc puts focus back where it was.
+**Outcome:** In the Claude Code-style and Workstation labs a person switches, starts and gets back to typing without the mouse. In Shift Manager, Jump to reaches every place the sidebar does, finds a worker or a task by its id or board, and behaves as a dialog: Tab stays inside, and Esc puts focus back where it was.
 
-**Input:** each app on a fresh, empty data folder from its own config. Claude Code-style: one project made through its picker's form by keys, then two sessions the run opens and titles. Teammates: its shipped roster, plus one teammate the run hires. Shift Manager: the DevTeam profile, plus a private project and one task for it on the board of a conversation with the EM, created through the Lab's HTTP routes as its owner. The coder is found by its **id**, read from the DevTeam tree at run time, never by its shown name; the task by its **board ref**, never its title. **Held out:** no app source names the project, workstream, session titles or the hired teammate.
+**Input:** each app on a fresh, empty data folder from its own config. Claude Code-style: one project made through its picker's form by keys, then two sessions the run opens and titles. Workstation: its shipped roster, plus one teammate the run hires. Shift Manager: the DevTeam profile, plus a private project and one task for it on the board of a conversation with the EM, created through the Lab's HTTP routes as its owner. The coder is found by its **id**, read from the DevTeam tree at run time, never by its shown name; the task by its **board ref**, never its title. **Held out:** no app source names the project, workstream, session titles or the hired teammate.
 
 **Signal:** Playwright drives all three apps by key presses only (`ControlOrMeta` for ⌘/Ctrl) and reads the page after each step: what has focus (`document.activeElement` and its `data-composer`, `data-session-id`, `data-worker-id`), the route, `aria-current`/`aria-selected`, `aria-activedescendant`, and whether a dialog is open. Every step starts with focus on a non-text element (a list entry or a sidebar entry), so a palette's focus restore can't land it in a composer. The run never calls `click()`, and a browser dialog box opening fails the step it opened in.
 
@@ -16,7 +16,7 @@
   - *a5*: `?` opens the key list, which names ⌘K, Ctrl+K, Alt+↑, Alt+↓, `/`, `?`, ← and →; Esc closes it and focus is back on the list's *New session*.
   - *a6*: the view switch has one element with `tabindex="0"`; Tab reaches it and the next Tab leaves it; → selects and focuses Projects.
   - *a7*: `x/?[` typed into the composer stays as text, and no key list opens.
-- **b, Teammates:**
+- **b, Workstation:**
   - *b1*: ⌘K, a teammate's name, Enter: its conversation is open and its composer (carrying its session id) is active. A role can name another teammate ("asks researcher…"), so the run arrows down to the asked-for one, as a person would.
   - *b2*: Alt+↓ opens the next teammate, in the order the sidebar draws them.
   - *b3*: ⌘K *Hire*, Enter puts focus in the hire dialog's name; name, role and instructions typed and Hire pressed by keys: the teammate joins the roster, opened.

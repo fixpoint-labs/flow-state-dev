@@ -2,7 +2,7 @@
 // FIX-3227: the Plugins screen. It changes nothing until the operator approves the batch it shows,
 // and an approved batch is one Apply (named by the hash the preview showed) and one restart. The
 // guarded flow's actions and routes are stood in here; the real ones are admin.test.ts's, and a real
-// browser's against `teammates start` is the goal check's.
+// browser's against `flow-state start` is the goal check's.
 import { ClientHttpError } from "@flow-state-dev/client";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, createElement } from "react";
@@ -424,7 +424,7 @@ describe("PluginManager", () => {
     expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
   });
 
-  // Teammates renders under StrictMode: its remount aborts the first preview's wait, so the remounted effect must ask again.
+  // Workstation renders under StrictMode: its remount aborts the first preview's wait, so the remounted effect must ask again.
   it("opened at a preview under StrictMode, still shows the staged install and no problem", async () => {
     answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
     const { container } = render(createElement(StrictMode, null, createElement(PluginManager, { settings: settings(), openPreview: true })));
@@ -464,7 +464,7 @@ describe("PluginManager", () => {
       applyPlugin: { ok: true, name: "weather", hash: "h-draft", scope: "user" },
     };
     const onRestart = vi.fn(async () => {});
-    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart, openPreview: true, appName: "Teammates" }));
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart, openPreview: true, appName: "Workstation" }));
     const approval = await vi.waitFor(() => {
       const found = container.querySelector("[data-plugin-approval]");
       if (found === null) throw new Error("no approval yet");
@@ -496,8 +496,8 @@ describe("PluginManager", () => {
     answers = {
       previewPlugin: { ok: true, name: "time-teller", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "h-time", source: "draft time-teller", replaces: {}, draft: { name: "time-teller", scope: "folder", base: null, changes: [], reach } },
     };
-    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart: vi.fn(async () => {}), openPreview: true, appName: "Teammates" }));
-    await vi.waitFor(() => expect(container.querySelector("[data-reach-none]")?.textContent).toBe("Reaches nothing outside Teammates"));
+    const { container } = render(createElement(PluginManager, { settings: settings(), onRestart: vi.fn(async () => {}), openPreview: true, appName: "Workstation" }));
+    await vi.waitFor(() => expect(container.querySelector("[data-reach-none]")?.textContent).toBe("Reaches nothing outside Workstation"));
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect((screen.getByRole("button", { name: "Approve and restart" }) as HTMLButtonElement).disabled).toBe(false);
   });

@@ -85,7 +85,7 @@ describe("plain HTTP off loopback", () => {
 
 describe("SUPER_APP_ONLY", () => {
   it("starts only the apps it names", () => {
-    assert.deepEqual(resolveSettings("dev", { SUPER_APP_ONLY: "teammates, shift-manager" }).apps.map((a) => a.id), ["shift-manager", "teammates"]);
+    assert.deepEqual(resolveSettings("dev", { SUPER_APP_ONLY: "workstation, shift-manager" }).apps.map((a) => a.id), ["shift-manager", "workstation"]);
   });
 
   it("refuses a name that isn't hosted", () => {

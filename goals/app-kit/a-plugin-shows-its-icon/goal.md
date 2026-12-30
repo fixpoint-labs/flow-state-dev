@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3368
 **Outcome:** A person tells plugins apart by their own pictures, before and after installing one, and no picture can do anything but be looked at.
-**Input:** The real `teammates start` over a fresh trusted folder, and three packs made by the real `pack`: the `decision-log` example with its own icon, a plugin that names none, and one whose SVG carries a script, an `onload` and a remote picture pointing at a local server. Held-out: any other SVG's or PNG's colors must pass too.
+**Input:** The real `flow-state start` over a fresh trusted folder, and three packs made by the real `pack`: the `decision-log` example with its own icon, a plugin that names none, and one whose SVG carries a script, an `onload` and a remote picture pointing at a local server. Held-out: any other SVG's or PNG's colors must pass too.
 **Signal:**
 - `a:approval`: the example's colors are drawn on its approval, before anything is installed.
 - `a:list`: after the approved restart they are drawn on its row.

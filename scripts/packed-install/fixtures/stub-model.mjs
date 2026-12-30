@@ -12,7 +12,7 @@
  * question is a likely yes. Anything else is a 404.
  *
  * `handle` takes an `answer(model)` for a caller that grades which model a turn
- * asked for (the Teammates install goal), and hands `onServed` each call's
+ * asked for (the Workstation install goal), and hands `onServed` each call's
  * `{ path, model, key, stream }`, `key` the bearer key it carried. A caller that
  * drives a tool takes `toolCall(body)` too: when it answers `{ name, arguments }`
  * for a Responses API request, that step calls the tool instead of answering text.

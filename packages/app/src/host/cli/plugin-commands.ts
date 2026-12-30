@@ -22,26 +22,28 @@ const EXIT_USAGE = 2;
 
 /** What the plugin commands need from the CLI that mounts them. */
 export interface PluginCommandsOptions {
-  /** The app's name, for the `add` lines `share` prints. */
-  readonly app: string;
+  /** The app's command, for the `add` lines `share` prints. */
+  readonly command: string;
   /** The folder `add` writes to when none is named and this one isn't an app's. */
   readonly defaultFolder: string;
+  /** The default folder the app had under its old name (`FormerName.defaultFolder`). */
+  readonly formerDefaultFolder?: string;
   /** Whether the app serves one person or many: on `"multi"`, `add --scope user` is refused. */
   readonly principals: Principals;
 }
 
 /** `add`, `pack`, `share` and `link`, as `AppCommand`s. */
-export function pluginCommands({ app, defaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share" | "link", AppCommand>> {
+export function pluginCommands({ command, defaultFolder, formerDefaultFolder, principals }: PluginCommandsOptions): Readonly<Record<"add" | "pack" | "share" | "link", AppCommand>> {
   return {
     add: {
       summary: "Add a plugin, shown first: <source> [folder] (--scope folder|user)",
       options: { scope: { type: "string" } },
       async run({ values, positionals }, io) {
         const [source, folder] = positionals;
-        if (source === undefined) throw new AppHostError(`Name the plugin to add: ${app} add <pack.fsd-plugin | https or ssh git URL> [folder]`, EXIT_USAGE);
+        if (source === undefined) throw new AppHostError(`Name the plugin to add: ${command} add <pack.fsd-plugin | https or ssh git URL> [folder]`, EXIT_USAGE);
         const scope = values.scope ?? "folder";
         if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
-        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
+        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder, formerDefaultFolder });
         const canPrompt = io.prompt !== undefined;
         const added = await plugin(() =>
           addPlugin(source, {
@@ -93,12 +95,12 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
         const shared = await plugin(() => sharePlugin(dir, outDir));
         if (shared.moved !== undefined) io.write(shared.moved);
         io.write(`Packed: ${shared.file}`);
-        io.write(`Add it from the file: ${app} add ${shellQuote(shared.file)}`);
+        io.write(`Add it from the file: ${command} add ${shellQuote(shared.file)}`);
         if (shared.remote === undefined) return 0;
         // The remote is whatever `origin` says: printed as a command only when `add` admits it, and quoted.
         const admitted = admittedRemote(shared.remote);
         if ("refused" in admitted) io.write(`The folder's git remote can't be shared as a command: ${escapeControls(admitted.refused)}`);
-        else io.write(`Add it from git: ${app} add ${shellQuote(shared.remote)}`);
+        else io.write(`Add it from git: ${command} add ${shellQuote(shared.remote)}`);
         return 0;
       },
     },
@@ -107,10 +109,10 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
       options: { scope: { type: "string" } },
       async run({ values, positionals }, io) {
         const [dir, folder] = positionals;
-        if (dir === undefined) throw new AppHostError(`Name the plugin's source folder: ${app} link <plugin-dir> [folder]`, EXIT_USAGE);
+        if (dir === undefined) throw new AppHostError(`Name the plugin's source folder: ${command} link <plugin-dir> [folder]`, EXIT_USAGE);
         const scope = values.scope ?? "folder";
         if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
-        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder });
+        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder, formerDefaultFolder });
         const canPrompt = io.prompt !== undefined;
         const linked = await plugin(() =>
           linkPlugin(resolve(io.cwd, dir), {
@@ -138,9 +140,9 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
   };
 
   /** `pack`'s and `share`'s plugin folder and output folder, against the io's folder. */
-  function packArgs(command: string, positionals: readonly string[], out: unknown, io: AppCliIo): { dir: string; outDir: string } {
+  function packArgs(name: string, positionals: readonly string[], out: unknown, io: AppCliIo): { dir: string; outDir: string } {
     const [dir] = positionals;
-    if (dir === undefined) throw new AppHostError(`Name the plugin folder: ${app} ${command} <plugin-dir> [--out dir]`, EXIT_USAGE);
+    if (dir === undefined) throw new AppHostError(`Name the plugin folder: ${command} ${name} <plugin-dir> [--out dir]`, EXIT_USAGE);
     return { dir: resolve(io.cwd, dir), outDir: resolve(io.cwd, typeof out === "string" ? out : ".") };
   }
 }

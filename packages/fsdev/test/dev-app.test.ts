@@ -165,7 +165,7 @@ describe("fsdev dev --app <dir>", () => {
     expect(stderr).toContain("DevTool assets not found");
   });
 
-  // A product served through fsdev's app hook (Teammates) shows its users no DevTool, and with no
+  // A product served through fsdev's app hook (Workstation) shows its users no DevTool, and with no
   // DevTool to read it, the anonymous debug surface stays closed on loopback too.
   it("with devtool: false, serves the app alone, hands the page no address, and leaves the debug surface closed", async () => {
     const server = await dev({ config: unauthConfig, app: await pagesDir(), devtool: false });

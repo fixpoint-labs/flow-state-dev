@@ -1,6 +1,6 @@
 /**
  * The fence around the example. It may use only published FSD packages and
- * must never build its own classifier: no lab, no kitchen-sink, no intent
+ * must never build its own classifier: no lab, no testbed, no intent
  * classifier, no generator. And its collection grants no client content
  * edits, which would change a body without classifying it.
  */
