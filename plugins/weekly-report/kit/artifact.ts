@@ -1,6 +1,6 @@
 /**
- * A finished report as an artifact, when the Artifacts plugin is there: it keeps the versions, and the user can export
- * it or ask for a change. The page here always shows the report as it was counted, whatever becomes of the artifact.
+ * A report as an artifact, once the user asks for it and the Artifacts plugin is there: it keeps the versions, and the
+ * user can export it or ask for a change. The page here always shows the report as it was counted, whatever becomes of the artifact.
  */
 import { dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
@@ -36,7 +36,7 @@ const prepare = handler({
     };
   },
 });
-/** Runs `save` in Artifacts' own flow and waits for its answer, also with no window open. */
+/** Runs `save` in Artifacts' own flow and waits for its answer. */
 const save = dispatcher({ name: "saveArtifact", flowKind: "artifacts", action: "save", inputSchema: saveSchema, session: { key: () => "weekly-report" }, wait: true });
 const answer = (ended: unknown) => savedSchema.safeParse((ended as { output?: unknown } | null)?.output).data ?? { ok: false };
 const unsaved = handler({ name: "unsaved", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });

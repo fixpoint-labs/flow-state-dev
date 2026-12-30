@@ -104,11 +104,11 @@ describe("weekly-report page", () => {
     expect(within(figure).getByText("#9 Gift cards")).toBeTruthy();
     fireEvent.pointerOver(screen.getByText("5 pull requests reached main"));
     expect(lit()).toEqual([]);
-    // Without Artifacts there is nothing to open it in.
-    expect(screen.queryByRole("button", { name: "Open in Artifacts" })).toBeNull();
+    // Without Artifacts there is nowhere to save it.
+    expect(screen.queryByRole("button", { name: /Artifacts/ })).toBeNull();
   }, 30_000);
 
-  it("opens the report in Artifacts as it stands there, and gives it anew only when it was deleted", async () => {
+  it("saves the report to Artifacts on a press, and then opens what was saved until it is written again or deleted there", async () => {
     fakeGitHub(WEEK);
     const artifacts = fakeArtifacts();
     beside.kits = [artifacts.kit];
@@ -116,19 +116,37 @@ describe("weekly-report page", () => {
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: writingModel(() => WRITTEN).resolver }), loadPage(opened)]);
     page(app, <Page />);
     await setUp();
-    await waitFor(() => expect(artifacts.kept).toHaveLength(1), SLOW);
+    const button = (name: string) => screen.findByRole("button", { name }, SLOW);
+    await button("Write again");
+    await button("Save to Artifacts");
+    expect(artifacts.kept).toEqual([]);
+    press("Save to Artifacts");
+    await screen.findByText("Saved to Artifacts.", undefined, SLOW);
+    await button("Open in Artifacts");
     const first = artifacts.kept[0]!.id;
-    await screen.findByRole("button", { name: "Write again" }, SLOW);
-    // The report read says by now where it is kept.
-    await new Promise((done) => setTimeout(done, 2_500));
+    expect(opened).toEqual([]);
     press("Open in Artifacts");
     await waitFor(() => expect(opened).toEqual([`artifacts ${first}`]), SLOW);
     expect(artifacts.kept[0]!.versions).toHaveLength(1);
+
+    press("Write again");
+    await button("Save to Artifacts");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save to Artifacts" }) as HTMLButtonElement).disabled).toBe(false), SLOW);
+    press("Save to Artifacts");
+    await screen.findByText("Saved to Artifacts as a new version.", undefined, SLOW);
+    await button("Open in Artifacts");
+    expect(artifacts.kept.map((one) => one.versions.length)).toEqual([2]);
+
+    // Deleted there: nothing is saved behind the user's back.
     artifacts.kept.length = 0;
     press("Open in Artifacts");
-    await waitFor(() => expect(opened[1]).toBe(`artifacts ${artifacts.kept[0]?.id}`), SLOW);
-    expect(opened[1]).not.toBe(opened[0]);
-  }, 30_000);
+    await screen.findByText(/It was deleted in Artifacts/, undefined, SLOW);
+    expect(artifacts.kept).toEqual([]);
+    press("Save to Artifacts");
+    await button("Open in Artifacts");
+    expect(artifacts.kept).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+  }, 40_000);
 
   it("shows another week on request only, and brings this one up to date", async () => {
     const github = fakeGitHub(WEEK);

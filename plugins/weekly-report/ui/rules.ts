@@ -41,8 +41,10 @@ export interface Report {
   readonly wording: "model" | "titles" | "none";
   /** GitHub said that its own answer may be incomplete. */
   readonly partial: boolean;
-  /** The artifact it is also kept as, by the Artifacts plugin. */
+  /** The artifact the user saved it as, in the Artifacts plugin. */
   readonly artifact: string | null;
+  /** It was written again since it was saved. */
+  readonly behind: boolean;
 }
 
 export const DAY = 86_400_000;

@@ -663,7 +663,8 @@ var reportSchema = z.object({
   open: z.object({ total: z.number(), drafts: z.number(), still: z.array(pull.extend({ since: z.number() })), stillTotal: z.number() }).nullable(),
   wording: z.enum(["model", "titles", "none"]),
   partial: z.boolean(),
-  artifact: z.string().nullable().default(null)
+  artifact: z.string().nullable().default(null),
+  behind: z.boolean().default(false)
 });
 var shelfSchema = z.object({
   repository: z.string().nullable(),
@@ -690,11 +691,11 @@ async function keepReport(ctx, report2) {
   const key = keyOf(report2.repository, report2.week);
   const old = await weeklyChanges.getOptional(key);
   if (old === void 0) await weeklyChanges.create(key, report2);
-  else await update(old, ({ artifact = null }) => ({ state: { ...report2, artifact }, result: null }));
+  else await update(old, ({ artifact = null }) => ({ state: { ...report2, artifact, behind: artifact !== null }, result: null }));
 }
 async function linkArtifact(ctx, repository, week, artifact) {
   const report2 = await stored(ctx).weeklyChanges.getOptional(keyOf(repository, week));
-  if (report2 !== void 0) await update(report2, (now) => ({ state: { ...now, artifact }, result: null }));
+  if (report2 !== void 0) await update(report2, (now) => ({ state: { ...now, artifact, behind: false }, result: null }));
 }
 
 // ../../plugins/weekly-report/kit/artifact.ts
@@ -834,7 +835,8 @@ async function gather(repository, week, now) {
       open: all === void 0 ? null : { total: all.total_count, drafts: drafts.total_count, still: still.items.map((item) => ({ ...pullOf(item), since: Date.parse(item.updated_at) })), stillTotal: still.total_count },
       wording: "none",
       partial: [...pages, aside, all, drafts, still].some((page) => page?.incomplete_results === true),
-      artifact: null
+      artifact: null,
+      behind: false
     },
     given: read2.map((item) => ({ n: item.number, title: item.title, body: firstWords(plainBody(item.body ?? ""), each) }))
   };
@@ -871,7 +873,6 @@ ${plain(pull2.body)}
 
 // ../../plugins/weekly-report/kit/flow.ts
 var doneSchema = z4.object({ refused: z4.string().optional() });
-var keptSchema = doneSchema.extend({ kept: z4.object({ repository: z4.string(), week: weekSchema }).optional() });
 var makeInput = z4.object({ week: weekSchema.nullable() });
 var gatheredSchema = z4.object({
   began: z4.number(),
@@ -919,7 +920,7 @@ var unwritten = handler2({ name: "unwritten", inputSchema: z4.unknown(), outputS
 var keep = handler2({
   name: "keep",
   inputSchema: saidSchema.nullable(),
-  outputSchema: keptSchema,
+  outputSchema: doneSchema,
   parentInputSchema: gatheredSchema,
   resources,
   execute: async (said, ctx) => {
@@ -936,11 +937,11 @@ ${pull2.body}` })));
       // The name as GitHub writes it, should it have been renamed.
       made: [...shelf2.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at, total }].sort((a, b) => a.at - b.at).slice(-200)
     }));
-    return { kept: { repository, week } };
+    return {};
   }
 });
 var writeUp = sequencer2({ name: "writeUp", inputSchema: gatheredSchema }).stepIf((input) => input.given.length > 0, write.rescue([{ block: unwritten }])).map((said) => saidSchema.safeParse(said).data ?? null).step(keep);
-var make2 = sequencer2({ name: "make", inputSchema: makeInput }).step(read).step(writeUp).tapIf((done) => done.kept !== void 0, (done) => done.kept, share.rescue([{ block: unwritten }])).map(({ refused }) => refused === void 0 ? {} : { refused });
+var make2 = sequencer2({ name: "make", inputSchema: makeInput }).step(read).step(writeUp);
 var find = handler2({
   name: "find",
   description: "Which GitHub repository the folder Workstation works in came from.",

@@ -127,6 +127,7 @@ export async function gather(repository: string, week: string, now: number): Pro
       wording: "none",
       partial: [...pages, aside, all, drafts, still].some((page) => page?.incomplete_results === true),
       artifact: null,
+      behind: false,
     },
     given: read.map((item) => ({ n: item.number, title: item.title, body: firstWords(plainBody(item.body ?? ""), each) })),
   };

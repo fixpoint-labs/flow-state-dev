@@ -203,7 +203,7 @@ describe("the packed plugin", () => {
     expect(report).toMatchObject({ total: 7, asideTotal: 3, lines: [{ pulls: [21] }] });
   });
 
-  it("gives each finished report to Artifacts, with every figure in it and nothing a title could run", async () => {
+  it("saves a report to Artifacts only when asked, with every figure in it and nothing a title could run", async () => {
     const hostile = "</script><img src=x onerror=alert(1)> \"quoted\"";
     const github = fakeGitHub([...WEEK, { number: 13, title: `feat: ${hostile}`, merged: inLast(110), files: { "packages/<b>cart</b>/a.ts": 1 } }]);
     const artifacts = fakeArtifacts();
@@ -212,6 +212,10 @@ describe("the packed plugin", () => {
     const app = await open(model);
     // The hourly run's own input: no window is open.
     expect(await run(app, "make", { week: null })).toEqual({});
+    expect(artifacts.kept).toEqual([]);
+    expect(await reportOf(app)).toMatchObject({ artifact: null, behind: false });
+    await run(app, "share", { repository: "Acme/shop", week: LAST });
+    // Saving costs no model call.
     expect(model.prompts).toHaveLength(1);
     expect(artifacts.kept).toMatchObject([{ title: expect.stringMatching(/^Weekly report, shop, /), versions: [expect.any(String)] }]);
     const { id, versions } = artifacts.kept[0]!;
@@ -231,11 +235,14 @@ describe("the packed plugin", () => {
     file.querySelector(".wk-lines li")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
     expect([...doc.querySelectorAll(".wk-stack [data-on]")].map((square) => square.getAttribute("data-n"))).toEqual(["12"]);
 
-    // Written again it is a version more; deleted there, a new one; and asking for it by hand does the same.
+    // Written again, the saved one is left alone until it is asked for: then it is a version more. Deleted there, a new one.
     github.pulls = WEEK;
     await run(app, "make", { week: LAST });
+    expect(artifacts.kept.map((one) => one.versions.length)).toEqual([1]);
+    expect(await reportOf(app)).toMatchObject({ artifact: id, behind: true });
+    await run(app, "share", { repository: "Acme/shop", week: LAST });
     expect(artifacts.kept.map((one) => one.versions.length)).toEqual([2]);
-    expect((await reportOf(app))!.artifact).toBe(id);
+    expect(await reportOf(app)).toMatchObject({ artifact: id, behind: false });
     artifacts.kept.length = 0;
     const { artifact } = await run(app, "share", { repository: "Acme/shop", week: LAST });
     expect(artifact).not.toBe(id);
@@ -243,7 +250,7 @@ describe("the packed plugin", () => {
     expect((await reportOf(app))!.artifact).toBe(artifact);
   });
 
-  it("makes the same report without Artifacts, and says so when it is asked to open it there", async () => {
+  it("makes the same report without Artifacts, and says so when it is asked to save it there", async () => {
     fakeGitHub(WEEK);
     const app = await open(writingModel(() => WRITTEN));
     expect(await run(app, "make", { week: null })).toEqual({});
@@ -399,6 +406,7 @@ describe("what is copied", () => {
     wording: "model",
     partial: false,
     artifact: null,
+    behind: false,
   };
   it("keeps a name in code marks as code", () => {
     const named = { ...report, lines: [{ section: "can" as const, text: "Run `keep_<cart>` or *it*", pulls: [1] }] };

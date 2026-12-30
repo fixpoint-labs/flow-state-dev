@@ -45,5 +45,6 @@ export const sampleReport = (week: string): Report => {
     wording: "model",
     partial: false,
     artifact: null,
+    behind: false,
   };
 };

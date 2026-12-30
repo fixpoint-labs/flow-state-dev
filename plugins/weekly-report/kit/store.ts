@@ -21,6 +21,7 @@ export const reportSchema = z.object({
   wording: z.enum(["model", "titles", "none"]),
   partial: z.boolean(),
   artifact: z.string().nullable().default(null),
+  behind: z.boolean().default(false),
 });
 export const shelfSchema = z.object({
   repository: z.string().nullable(),
@@ -61,10 +62,10 @@ export async function keepReport(ctx: BlockContext, report: Report): Promise<voi
   const key = keyOf(report.repository, report.week);
   const old = await weeklyChanges.getOptional(key);
   if (old === undefined) await weeklyChanges.create(key, report);
-  // Written again, it stays the same artifact.
-  else await update(old, ({ artifact = null }) => ({ state: { ...report, artifact }, result: null }));
+  // Written again, it stays the same artifact, which now has an older one.
+  else await update(old, ({ artifact = null }) => ({ state: { ...report, artifact, behind: artifact !== null }, result: null }));
 }
 export async function linkArtifact(ctx: BlockContext, repository: string, week: string, artifact: string): Promise<void> {
   const report = await stored(ctx).weeklyChanges.getOptional(keyOf(repository, week));
-  if (report !== undefined) await update(report, (now) => ({ state: { ...now, artifact }, result: null }));
+  if (report !== undefined) await update(report, (now) => ({ state: { ...now, artifact, behind: false }, result: null }));
 }

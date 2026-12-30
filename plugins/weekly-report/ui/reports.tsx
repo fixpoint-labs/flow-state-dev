@@ -111,6 +111,7 @@ function Week({ repository, week, shelf, now, refresh, onArtifact }: { repositor
   const { ask, busy, problem } = useAsk();
   const sharing = useAsk();
   const { hasArtifacts, isThere } = useArtifacts();
+  const [gone, setGone] = useState<string>();
   const started = useRef(false);
   const making = busy || (isMaking(shelf, now) && shelf.making!.week === week);
   const make = (which: string | null) =>
@@ -130,17 +131,24 @@ function Week({ repository, week, shelf, now, refresh, onArtifact }: { repositor
   const trouble = said === undefined || making ? null : <Problem onRetry={() => make(week)}>{said}</Problem>;
   if (report === undefined) return failed === undefined ? <Loading label="Loading the report" /> : <Problem onRetry={reread}>This report didn’t load.</Problem>;
   if (report !== null) {
-    // Opening adds no version, so one that was changed there stays the newest. A report that isn't there, or no more, is given to it now.
+    const { artifact } = report;
+    const saved = artifact !== null && artifact !== gone;
+    // Only a press saves it. Opening adds no version, so one that was changed there stays the newest.
+    const save = async () => {
+      const { ok } = await sharing.ask("share", { repository, week });
+      reread();
+      return !ok ? "" : saved ? "Saved to Artifacts as a new version." : "Saved to Artifacts.";
+    };
     const open = async () => {
-      if (await isThere(report.artifact)) return onArtifact(report.artifact!);
-      const { artifact } = await sharing.ask("share", { repository, week });
-      if (artifact !== undefined) onArtifact(artifact);
+      if (await isThere(artifact)) return onArtifact(artifact!), "";
+      setGone(artifact!);
+      return "It was deleted in Artifacts. You can save it again.";
     };
     return (
       <>
         {trouble}
-        {sharing.problem === undefined ? null : <Problem onRetry={() => void open()}>{sharing.problem}</Problem>}
-        <Document report={report} artifact={hasArtifacts ? { busy: sharing.busy, open: () => void open() } : undefined} again={{ busy: making, run: openWeeks(weekOf(now)).includes(week) ? () => make(week) : undefined }} />
+        {sharing.problem === undefined ? null : <Problem onRetry={() => void save()}>{sharing.problem}</Problem>}
+        <Document report={report} artifact={hasArtifacts ? { busy: sharing.busy, wait: making, ...(saved && !report.behind ? { open } : { save }) } : undefined} again={{ busy: making, run: openWeeks(weekOf(now)).includes(week) ? () => make(week) : undefined }} />
       </>
     );
   }

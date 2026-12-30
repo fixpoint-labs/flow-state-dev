@@ -10,8 +10,8 @@ interface DocumentProps {
   readonly report: Report;
   /** Absent for the sample, whose pull requests are nowhere. */
   readonly again?: { readonly busy: boolean; /** Absent for a week too long ago to be written again. */ readonly run: (() => void) | undefined };
-  /** Opens it in Artifacts. Absent without that plugin. */
-  readonly artifact?: { readonly busy: boolean; readonly open: () => void } | undefined;
+  /** Saves it to Artifacts, or opens what was saved. Each answers with what to tell the user. Absent without that plugin. */
+  readonly artifact?: { readonly busy: boolean; readonly wait: boolean; readonly save?: () => Promise<string>; readonly open?: () => Promise<string> } | undefined;
 }
 export function Document({ report, again, artifact }: DocumentProps) {
   const root = useRef<HTMLElement>(null);
@@ -29,14 +29,19 @@ export function Document({ report, again, artifact }: DocumentProps) {
 function Bar({ report, again, artifact }: DocumentProps) {
   const [said, setSaid] = useState("");
   const [byHand, setByHand] = useState<string>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const tell = (text: string) => {
+    clearTimeout(timer.current);
+    setSaid(text);
+    timer.current = setTimeout(() => setSaid(""), 5_000);
+  };
   const copy = async (markdown: boolean) => {
     const text = asMarkdown(report);
     try {
       if (markdown || typeof ClipboardItem === "undefined") await navigator.clipboard.writeText(text);
       else await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([asHtml(report)], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
       setByHand(undefined);
-      setSaid(markdown ? "Copied as Markdown." : "Copied.");
-      setTimeout(() => setSaid(""), 2_500);
+      tell(markdown ? "Copied as Markdown." : "Copied.");
     } catch {
       setByHand(text);
     }
@@ -55,8 +60,8 @@ function Bar({ report, again, artifact }: DocumentProps) {
             </Button>
           )}
           {artifact === undefined ? null : (
-            <Button look="quiet" disabled={artifact.busy} onClick={artifact.open}>
-              {artifact.busy ? "Opening…" : "Open in Artifacts"}
+            <Button look="quiet" disabled={artifact.busy || artifact.wait} onClick={() => void (artifact.save ?? artifact.open)!().then(tell)}>
+              {artifact.busy ? "Saving…" : artifact.save === undefined ? "Open in Artifacts" : "Save to Artifacts"}
             </Button>
           )}
           <Button look="quiet" data-extra onClick={() => void copy(true)}>

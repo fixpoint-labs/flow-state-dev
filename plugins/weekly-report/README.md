@@ -17,7 +17,7 @@ Last week's report is there when you open the page, and your past reports are in
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.2.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.3.0.fsd-plugin`, approve it and restart.
 3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
 4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
 5. Press a number behind a line. It opens the pull request.
@@ -27,9 +27,9 @@ It needs a GitHub sign-in that can read the repository: `gh auth login`, or `GIT
 
 ## With the Artifacts plugin
 
-When Artifacts is installed (a version that takes reports from another plugin), each finished report is also kept there, the ones made overnight too. **Open in Artifacts** shows it. There you can export it as a web page or PDF, ask Maker for a change, and go back to any version. **Write again** adds a version.
+When Artifacts is installed (a version that takes reports from another plugin), a report has a **Save to Artifacts** button. Use it for a week you want to restyle, export as a web page or PDF, or keep a version of. Nothing is saved there until you press it, and saving uses no model. The button then becomes **Open in Artifacts**. After **Write again** it offers to save once more, as a new version.
 
-The page here always shows the report as it was counted. A change made in Artifacts stays in Artifacts, and nobody checks the figures in it. Without Artifacts, everything else works the same.
+This page stays the home of all your reports, and always shows them as they were counted. A change made in Artifacts stays in Artifacts, and nobody checks the figures in it. Without Artifacts, everything else works the same.
 
 ## How a report is made
 
