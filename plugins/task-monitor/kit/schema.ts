@@ -1,0 +1,38 @@
+/** The stored state's shape. The rules over it are in `ui/rules.ts`, shared with the screens. */
+import { z } from "zod";
+import { AREA_KEYS, CAUSES, EMPTY, RULES, type State } from "../ui/rules";
+
+const id = z.string().max(300);
+const words = (most: number) => z.string().max(most);
+const area = z.enum(AREA_KEYS as [(typeof AREA_KEYS)[number], ...typeof AREA_KEYS]);
+export const areaOrOther = z.union([area, z.literal("other")]);
+const rule = z.enum(Object.keys(RULES) as [keyof typeof RULES, ...(keyof typeof RULES)[]]);
+
+export const signalSchema = z.object({ key: id, rule, area, at: z.number(), sessionId: id, worker: id, turn: id, taskId: id, title: words(200), detail: words(400) });
+export const filedSchema = z.object({ taskId: id, sessionId: id, worker: id, at: z.number(), title: words(200), goal: words(400), after: words(400), said: words(400), status: words(40) });
+export const evidenceSchema = z.object({ ref: z.string().max(10), at: z.number(), who: words(120), text: words(900) });
+const stepSchema = z.object({ at: z.number(), who: z.string(), quote: z.string(), says: z.string(), wrong: z.boolean() });
+export const causeSchema = z.enum(Object.keys(CAUSES) as [keyof typeof CAUSES, ...(keyof typeof CAUSES)[]]);
+export const findingSchema = z.object({ summary: z.string(), steps: z.array(stepSchema), cause: causeSchema, why: z.string(), sure: z.enum(["high", "medium", "low"]), rule: z.string(), change: z.string() });
+export const caseSchema = z.object({
+  id, at: z.number(), area: areaOrOther, note: z.string(), sessionId: id, worker: id, turn: id, taskId: id, title: z.string(),
+  state: z.enum(["looking", "found", "failed"]), since: z.number(), problem: z.string(), finding: findingSchema.nullable(), settled: z.boolean(),
+});
+const fixSchema = z.object({ id, at: z.number(), caseId: id, area: areaOrOther, worker: id, text: z.string() });
+export const reviewSchema = z.object({ needed: z.enum(["yes", "no", "unsure"]), why: z.string() });
+
+export const stateSchema = z.object({
+  signals: z.array(signalSchema).default([]),
+  dismissed: z.array(z.string()).default([]),
+  filed: z.array(filedSchema).default([]),
+  reviews: z.record(reviewSchema).default({}),
+  cases: z.array(caseSchema).default([]),
+  fixes: z.array(fixSchema).default([]),
+  lookedAt: z.number().default(0),
+  seenAt: z.number().default(0),
+  sample: z.boolean().default(false),
+});
+export const parseState = (value: unknown): State => {
+  const read = stateSchema.safeParse(value);
+  return read.success ? (read.data as State) : EMPTY;
+};
