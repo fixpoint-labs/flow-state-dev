@@ -62,13 +62,15 @@ export async function messageTeammate(client: Client, worker: string, message: s
   const team = await workforce.roster();
   const found = team.find((entry) => entry.id === worker && !entry.standard) ?? team.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
-  if (sessionId !== undefined) {
-    await client.flow(found.flow).createSession({ sessionId, state: { workerId: worker } }).catch((error: { status?: number }) => {
-      if (error.status !== 409) throw error; // 409: it is already there.
-    });
-  }
   const to = sessionId ?? (await workforce.ensureWorkerSession({ worker })).id;
-  const { requestId } = await workforce.send(to, message);
+  const { requestId } = await workforce.send(to, message).catch(async (error: { status?: number }) => {
+    // 404: a conversation of the caller's own that isn't there yet, and nothing was sent.
+    if (sessionId === undefined || error.status !== 404) throw error;
+    await client.flow(found.flow).createSession({ sessionId, state: { workerId: worker } }).catch((late: { status?: number }) => {
+      if (late.status !== 409) throw late; // 409: another message made it meanwhile.
+    });
+    return workforce.send(to, message);
+  });
   return { flow: found.flow, sessionId: to, requestId };
 }
 
