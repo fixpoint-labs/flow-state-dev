@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): all findings, then each review, the newest first. */
+/** The list beside the page (`workstation.sidebars`): all findings, then each review, the newest first. */
 import { useMemo } from "react";
 import { useShown } from "./api";
 import { type Finding, foundIn, groupOf, type Past, reviewsOf, stand } from "./rules";

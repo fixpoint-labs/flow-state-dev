@@ -419,7 +419,7 @@ var TEST = /(?:^|\/)(?:__tests__|__mocks__|tests?|specs?|e2e|fixtures|mocks?|sto
 function projectFolder(ctx) {
   const data = ctx.dataRoot;
   const at = data === void 0 ? -1 : `${data}${sep}`.lastIndexOf(`${sep}.flow-state${sep}`);
-  if (data === void 0 || at === -1) throw new Refused("Teammates isn\u2019t open on a folder, so there is no code to review.");
+  if (data === void 0 || at === -1) throw new Refused("Workstation isn\u2019t open on a folder, so there is no code to review.");
   return resolve(data.slice(0, at) || sep);
 }
 async function placeOf2(root, path) {
@@ -597,7 +597,7 @@ function fetchOnce(url, origin) {
   appAddress(url.origin);
   const dial = (host) => new Promise((done, fail) => {
     const request2 = get(
-      { host, port: url.port === "" ? 80 : Number(url.port), path: `${url.pathname}${url.search}`, agent: false, headers: { host: url.host, accept: "*/*", "user-agent": "Teammates Security Review", ...origin === null ? {} : { origin } } },
+      { host, port: url.port === "" ? 80 : Number(url.port), path: `${url.pathname}${url.search}`, agent: false, headers: { host: url.host, accept: "*/*", "user-agent": "Workstation Security Review", ...origin === null ? {} : { origin } } },
       (response) => {
         let size2 = 0;
         const parts = [];
@@ -743,7 +743,7 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/security-review/kit/areas.ts
-var SHOWS = /(?:^|[-_.])(?:examples?|demos?|samples?|playgrounds?|sandbox|kitchen-sink|storybook)$/i;
+var SHOWS = /(?:^|[-_.])(?:examples?|demos?|samples?|playgrounds?|sandbox|kitchen-sink|test-?bed|storybook)$/i;
 var CHECKS2 = /(?:^|[-_.])(?:tests?|testing|benchmarks?|bench|evals?|evaluations?|test-(?:support|utils|helpers))$/i;
 var GOALS = /^goals$/i;
 var DOCS = /^(?:docs?|documentation)$/i;
@@ -1449,14 +1449,14 @@ var createFlow = () => defineFlow({
 })({ id: "security-review" });
 
 // ../../plugins/security-review/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };
 var ui = (file) => join2(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "security-review",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", opens: "security-review", entry: ui("main-list.tsx") } }
+    [WORKSTATION.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", opens: "security-review", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

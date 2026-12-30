@@ -286,19 +286,19 @@ describe("security-review plugin", () => {
     write("goals/package.json", "{}");
     write("goals/run.ts", OPEN);
     write("apps/shop/package.json", "{}");
-    write("apps/shop/index.ts", 'import { all } from "../../lib/all";\nimport { help } from "../kitchen-sink/help";\n');
-    write("apps/kitchen-sink/package.json", "{}");
-    write("apps/kitchen-sink/help.ts", "export const help = 1;\n");
-    write("apps/kitchen-sink/uses.ts", 'import { all } from "../../lib/all";\n');
+    write("apps/shop/index.ts", 'import { all } from "../../lib/all";\nimport { help } from "../testbed/help";\n');
+    write("apps/testbed/package.json", "{}");
+    write("apps/testbed/help.ts", "export const help = 1;\n");
+    write("apps/testbed/uses.ts", 'import { all } from "../../lib/all";\n');
     write("lib/all.ts", "export const all = 1;\n");
     const before = await it.project();
-    expect(before.areas.map(({ path, why, all }) => [path, why !== "", all.files])).toEqual([["apps/kitchen-sink", true, 0], ["apps/shop", false, 1], ["goals", true, 0], ["lib", false, 1]]);
+    expect(before.areas.map(({ path, why, all }) => [path, why !== "", all.files])).toEqual([["apps/shop", false, 1], ["apps/testbed", true, 0], ["goals", true, 0], ["lib", false, 1]]);
     expect(before).toMatchObject({ files: 2, unread: ["apps/shop/index.ts", "lib/all.ts"] });
     await it.review();
     expect(done()).toEqual(["apps/shop/index.ts", "lib/all.ts"]);
     // Code that is left out goes along only where tested code uses it.
-    expect(new Set(near)).toEqual(new Set(["apps/kitchen-sink/help.ts"]));
-    expect((await it.show()).register.review).toMatchObject({ files: 2, left: ["apps/kitchen-sink", "goals"], note: "" });
+    expect(new Set(near)).toEqual(new Set(["apps/testbed/help.ts"]));
+    expect((await it.show()).register.review).toMatchObject({ files: 2, left: ["apps/testbed", "goals"], note: "" });
 
     // Ticked, it's due and tested. Unticked again, what was found there is out of the way and not asked about.
     await it.tick("goals", true);
@@ -318,7 +318,7 @@ describe("security-review plugin", () => {
     write("apps/late/x.ts", "export const x = 1;\n");
     expect(await it.project()).toMatchObject({ choices: { goals: false, lib: false, apps: true }, files: 4 });
     await it.review(true);
-    expect(done()).toEqual(["apps/kitchen-sink/help.ts", "apps/kitchen-sink/uses.ts", "apps/late/x.ts", "apps/shop/index.ts"]);
+    expect(done()).toEqual(["apps/late/x.ts", "apps/shop/index.ts", "apps/testbed/help.ts", "apps/testbed/uses.ts"]);
   }, 60_000);
 
   it("gives a review's instructions to both readers, for that review only, and lets them loosen nothing", async () => {

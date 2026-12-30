@@ -4,17 +4,17 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 
 export default defineKit({
   name: "security-review",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", opens: "security-review", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", opens: "security-review", entry: ui("main-list.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

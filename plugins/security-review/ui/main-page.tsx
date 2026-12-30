@@ -1,4 +1,4 @@
-/** Security Review's page in the main area (`teammates.pages`). What is open is in the address: a finding or a tab, a review, or a finding within a review. */
+/** Security Review's page in the main area (`workstation.pages`). What is open is in the address: a finding or a tab, a review, or a finding within a review. */
 import { SecurityReview } from "./register";
 import type { Links } from "./shared/page";
 import { placeAt, placeIn } from "./place";

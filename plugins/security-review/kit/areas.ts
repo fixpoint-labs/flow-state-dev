@@ -2,7 +2,7 @@
 import type { Area } from "../ui/rules";
 
 /** A package that is there to show or to check the others. */
-const SHOWS = /(?:^|[-_.])(?:examples?|demos?|samples?|playgrounds?|sandbox|kitchen-sink|storybook)$/i;
+const SHOWS = /(?:^|[-_.])(?:examples?|demos?|samples?|playgrounds?|sandbox|kitchen-sink|test-?bed|storybook)$/i;
 const CHECKS = /(?:^|[-_.])(?:tests?|testing|benchmarks?|bench|evals?|evaluations?|test-(?:support|utils|helpers))$/i;
 const GOALS = /^goals$/i;
 const DOCS = /^(?:docs?|documentation)$/i;
