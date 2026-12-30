@@ -7,7 +7,7 @@ import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
-import { codingDrainBudgetMs, harnesses, type LandOn, type WorkDestination, type WorkIn } from "@flow-state-dev/harness-manager/kit";
+import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
@@ -21,7 +21,7 @@ import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
-import { codersMixin } from "./server/coders.ts";
+import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
@@ -36,7 +36,7 @@ export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
 
 /** What {@link openWorkstation} builds the host from; the README's "The host" says what each sets. */
-export interface WorkstationOptions {
+export interface WorkstationOptions extends CodingPlaceOptions {
   store: string;
   model: string;
   /** The only models the app calls (`createModelResolver`'s `allow`), and the ones a teammate can be given beside `model`. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
@@ -85,10 +85,6 @@ export interface WorkstationOptions {
   claudeUserSettings?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`workstation.codexSandbox`). Default off. */
   codexSandbox?: boolean;
-  /** Where a coding task works when it doesn't say (`workstation.codingWorkIn`). Default `worktree`. */
-  codingWorkIn?: WorkIn;
-  /** Where a worktree task's commits go when it doesn't say (`workstation.codingLandOn`). Default `pull-request`. */
-  codingLandOn?: LandOn;
   /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */
   debugReads?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
@@ -136,7 +132,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
-  const destination: WorkDestination = { workIn: options.codingWorkIn ?? "worktree", landOn: options.codingLandOn ?? "pull-request" };
+  const destination = codingPlaceOf(options);
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const listed = () => (typeof options.models === "function" ? options.models() : (options.models ?? []));
   const models = () => [...new Set([options.model, ...listed()])].filter(canReply);

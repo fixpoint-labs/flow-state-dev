@@ -6,7 +6,7 @@
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { CODER_FLOW, type WorkDestination } from "@flow-state-dev/harness-manager/kit";
+import { CODER_FLOW, type LandOn, type WorkDestination, type WorkIn } from "@flow-state-dev/harness-manager/kit";
 import { turnDelegates, workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { harnessName } from "../src/lib/harness-name.ts";
 
@@ -31,6 +31,19 @@ export function codersMixin(installation: () => WorkerInstallation | undefined, 
     return lines.length === 0 ? {} : { coders: lines.join("\n") };
   };
   return defineMixin({ name: "workstation:coders", presets: { context: { context: [coders] }, default: ["context"] } });
+}
+
+/** Where a coding task works and lands when it doesn't say, as the host is given it. */
+export interface CodingPlaceOptions {
+  /** Where it works (`workstation.codingWorkIn`). Default `worktree`. */
+  codingWorkIn?: WorkIn;
+  /** Where a worktree task's commits go (`workstation.codingLandOn`). Default `pull-request`. */
+  codingLandOn?: LandOn;
+}
+
+/** The place `options` names, with the defaults for what it leaves out. */
+export function codingPlaceOf(options: CodingPlaceOptions): WorkDestination {
+  return { workIn: options.codingWorkIn ?? "worktree", landOn: options.codingLandOn ?? "pull-request" };
 }
 
 /** Where a coding task works and lands when it doesn't say, so a teammate names either only when the user wants another. */
