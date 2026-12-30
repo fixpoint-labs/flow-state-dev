@@ -16,7 +16,7 @@
  * - {@link readClosedPullRequest}: one entry read again when the close of a
  *   pull request the session follows is heard, its state and title written back.
  * - {@link refreshOpenPullRequests}: every not-ended entry of every one of the
- *   user's sessions read again, for a missed close (the Teammates list's refresh).
+ *   user's sessions read again, for a missed close (the Workstation list's refresh).
  * - {@link pullRequestsVerdict}: hold, complete, or cancel.
  */
 import {

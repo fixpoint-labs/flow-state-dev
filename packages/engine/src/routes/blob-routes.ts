@@ -8,17 +8,17 @@
  * readable as text, a PDF within its page cap, with its text stored beside it
  * (`../blobs/pdf-text.ts`).
  *
- * The read route serves images inline and every other type as a download,
- * always with `nosniff`, so a file can't be run as a page whatever it holds.
+ * The read route answers with {@link fileResponse}, so a file can't be run as a
+ * page whatever it holds.
  */
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
-import { ATTACHMENT_LIMITS, formatKilobytes, isAttachmentMediaType, isTextAttachmentType, normalizeMediaType, toBlobRef } from "@flow-state-dev/core/attachments";
+import { ATTACHMENT_IMAGE_TYPES, ATTACHMENT_LIMITS, formatKilobytes, isAttachmentMediaType, isTextAttachmentType, normalizeMediaType, toBlobRef } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { readableIn, sessionBlobOwner, type BlobReadScope } from "../blobs/attachments";
 import { PdfTooManyPagesError, PdfUnreadableError, extractPdfText, pdfTextBlobId } from "../blobs/pdf-text";
-import { newBlobId } from "../blobs/shared";
+import { cleanFilename, newBlobId } from "../blobs/shared";
 import { resolveSessionStorageKey } from "../stores/scope-keys";
-import type { HostDiskState } from "../blobs/host-disk";
+import { fileKeepingRefusal, type HostDiskState } from "../blobs/host-disk";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
 import type { ResolvedPrincipal } from "../transports/types";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
@@ -51,14 +51,8 @@ const notConfigured = (): Response =>
 export async function handleUploadBlob(request: Request, ctx: UploadBlobContext): Promise<Response> {
   const blobs = ctx.stores.blobs;
   if (blobs === undefined) return notConfigured();
-  if (!ctx.hostDisk.persists && blobs.local) {
-    return jsonResponse(501, {
-      error: "attachments_unavailable",
-      message:
-        "This host does not keep its disk between requests, so attachments stored on it would be lost. " +
-        "Name a hosted blob store in the profile's `blobs` slot."
-    });
-  }
+  const refusal = fileKeepingRefusal(blobs, ctx.hostDisk);
+  if (refusal !== undefined) return jsonResponse(501, { error: refusal.code, message: refusal.message });
 
   const url = new URL(request.url);
   const userId = ctx.principal?.userId ?? getString(url.searchParams.get("userId"));
@@ -141,14 +135,23 @@ export async function handleGetBlob(
   if (found === undefined || !readableIn(found.record, scope)) {
     return unknownBlobResponse();
   }
-  const { record, bytes } = found;
-  const inline = record.mediaType.startsWith("image/");
-  const disposition = `${inline ? "inline" : "attachment"}${record.filename === undefined ? "" : `; filename*=UTF-8''${encodeURIComponent(record.filename)}`}`;
-  return new Response(bytes as Uint8Array<ArrayBuffer>, {
+  return fileResponse({ ...found.record, bytes: found.bytes });
+}
+
+/**
+ * A stored file as an HTTP answer, for the attachment route and the resource
+ * file routes: only the image types a message can carry open in the browser.
+ * Every other type is a download (an SVG or HTML file can carry a script), and
+ * no type is sniffed.
+ */
+export function fileResponse(file: { bytes: Uint8Array; mediaType: string; filename?: string }): Response {
+  const inline = (ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(file.mediaType);
+  const disposition = `${inline ? "inline" : "attachment"}${file.filename === undefined ? "" : `; filename*=UTF-8''${encodeURIComponent(file.filename)}`}`;
+  return new Response(file.bytes as Uint8Array<ArrayBuffer>, {
     status: 200,
     headers: {
-      "content-type": record.mediaType,
-      "content-length": String(bytes.byteLength),
+      "content-type": file.mediaType,
+      "content-length": String(file.bytes.byteLength),
       "content-disposition": disposition,
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-cache"
@@ -232,14 +235,4 @@ async function readCapped(request: Request, limit: number): Promise<Uint8Array |
     offset += chunk.byteLength;
   }
   return bytes;
-}
-
-/** A filename as a person sees it: no folders, no control characters, at most 255 characters. */
-function cleanFilename(raw: string | null): string | undefined {
-  const base = (raw ?? "").split(/[\\/]/).pop() ?? "";
-  // eslint-disable-next-line no-control-regex
-  // Cut by code point: a cut through a surrogate pair leaves a name that
-  // `encodeURIComponent` throws on, and the file could never be downloaded.
-  const clean = Array.from(base.replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, 255).join("");
-  return clean.length === 0 ? undefined : clean;
 }

@@ -1,4 +1,4 @@
-// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `teammates-admin` flow into the app kit's.
+// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `workstation-admin` flow into the app kit's.
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with
@@ -25,6 +25,7 @@ import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contr
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { PLUGIN_MAX_BYTES, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { keyEnding } from "@flow-state-dev/core/internal";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { PrincipalResolutionError } from "@flow-state-dev/engine";
@@ -33,7 +34,7 @@ import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-s
 import { z } from "zod";
 import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
-import { resolveScopes, scopeFolderOf } from "../scopes";
+import { resolveScopes, scopeFolderOf, startWhere } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
 import { readEnables, resolveTrust } from "../trust";
@@ -105,9 +106,17 @@ export interface AppAdminOptions {
   readonly restart?: () => void;
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
-   * route needs it. Absent: they are all refused.
+   * route needs it, and so does a settings save and a key write unless {@link AppAdminOptions.signsIn}
+   * or the host serves many principals. Absent, as under `fsdev dev`: every guarded one is refused,
+   * and a settings save or a key write is left to the host's own resolver.
    */
   readonly startSecret?: string;
+  /**
+   * Whether the host signs callers in with a password. Without it every account on this computer
+   * that reaches the port is the operator, so a save needs the start secret too. The host decides
+   * it, never a request. Default `false`.
+   */
+  readonly signsIn?: boolean;
   /**
    * Whether a git address may be staged: the host decides it from where it listens, whom it serves
    * and its proxy setting (loopback, one principal, no trusted proxy), never from a request. Default `false`.
@@ -156,7 +165,11 @@ const GUARDED: ReadonlySet<string> = new Set([
  * read is left to the host's resolver alone.
  */
 function needsStartSecret(context: PrincipalResolutionContext): boolean {
-  if (GUARDED.has(context.envelope.action)) return true;
+  return GUARDED.has(context.envelope.action) || isWrite(context);
+}
+
+/** Whether a request to an admin flow is anything but a plain read. */
+function isWrite(context: PrincipalResolutionContext): boolean {
   const method = context.request?.method ?? "POST";
   return method !== "GET" && method !== "HEAD";
 }
@@ -218,21 +231,15 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
         execute: async (_input: unknown, ctx: Caller) => read(await state.readFrom(ctx)),
       }),
     });
-  const action = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) => ({
-    block: handler({
-      name: `app-admin-${name}`,
-      description,
-      inputSchema,
-      outputSchema,
-      execute: async (input: z.infer<I>, ctx: Caller) => run(input, await state.readFrom(ctx)),
-    }),
-  });
 
+  const { startSecret } = options;
+  const writesNeedSecret = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
   return defineFlow({
     kind: APP_ADMIN_FLOW,
+    ...(writesNeedSecret ? { authentication: saveAuthentication(state, startSecret) } : {}),
     actions: {
       [APP_ADMIN_SAVE]: saveAction(options, state),
-      [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
+      [APP_ADMIN_CLEAR_FAILURE]: operatorAction(state, "clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
         if (options.dataRoot !== undefined) clearLastFailure(options.dataRoot);
         return { ok: true as const };
       }),
@@ -261,7 +268,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
         keyFile: installKeyFile(from) ?? null,
       })),
@@ -424,16 +431,47 @@ const DEFAULT_RESOLVER_REFUSED =
  * plain read is the host resolver's alone.
  */
 async function guardResolver(state: AdminState, secret: string | undefined, context: PrincipalResolutionContext) {
-  const host = state.hostResolver;
-  if (host === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  const host = boundResolver(state);
   if (isDefaultBodyUserIdPrincipalResolver(host)) throw new PrincipalResolutionError(DEFAULT_RESOLVER_REFUSED, { status: 403 });
   if (needsStartSecret(context)) {
     if (secret === undefined) throw new PrincipalResolutionError("This server was started without a start secret, so it takes no restart or plugin change. Start it with its app's start command.", { status: 403 });
-    if (!carriesStartSecret(context.request?.headers, secret)) {
-      throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
-    }
+    requireStartSecret(secret, context);
   }
   return host(context);
+}
+
+/** The settings flow's views: read with POST, as every view is, and changing nothing. A view not named here needs the start secret. */
+const SETTINGS_VIEWS: ReadonlySet<string> = new Set([APP_ADMIN_SETTINGS_VIEW, APP_ADMIN_KEYS_VIEW]);
+
+// b′ (2026-12-14): a host on the development-default resolver keeps its settings saves as they are.
+/**
+ * The settings flow's authentication where the host signs nobody in: any write to the flow, a retry
+ * included, and the keys route need the start secret before the host's own resolver names the
+ * caller. A view or a plain read is the host resolver's alone. Read per request, so a host on the
+ * development-default resolver, known only once the routes are bound, stays on that resolver.
+ */
+function saveAuthentication(state: AdminState, secret: string) {
+  const resolvePrincipal: PrincipalResolver = (context) => {
+    if (isWrite(context) && !SETTINGS_VIEWS.has(context.envelope.action)) requireStartSecret(secret, context);
+    return boundResolver(state)(context);
+  };
+  return {
+    get resolvePrincipal() {
+      return isDefaultBodyUserIdPrincipalResolver(state.hostResolver) ? undefined : resolvePrincipal;
+    },
+  };
+}
+
+/** The host's own resolver. @throws PrincipalResolutionError (503) before the admin routes are bound. */
+function boundResolver(state: AdminState): PrincipalResolver {
+  if (state.hostResolver === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  return state.hostResolver;
+}
+
+/** Refuse a request that doesn't carry `secret`. @throws PrincipalResolutionError (401). */
+function requireStartSecret(secret: string, context: PrincipalResolutionContext): void {
+  if (carriesStartSecret(context.request?.headers, secret)) return;
+  throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
 }
 
 /** Where each of `names` is set for this read, highest source first; never a value. */
@@ -443,10 +481,10 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
   // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
-    if (launch[name] !== undefined) return { name, from: "environment" as const };
+    if (launch[name] !== undefined) return { name, from: "environment" as const, ending: keyEnding(launch[name]) };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
-    if (holder === undefined) return { name, from: null };
-    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
+    if (holder === undefined) return { name, from: null, ending: null };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const), ending: keyEnding(holder.vars[name]) };
   });
 }
 
@@ -516,7 +554,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     const keyFile = installKeyFile(from);
     return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
   };
-  const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const startRead: ReadFrom = { ...startWhere(options.workingRoot, options.principals), trust: { trusted: false } };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
   const isOperatorUser = (who: { userId?: string; orgId?: string } | undefined): boolean =>

@@ -9,7 +9,7 @@
  *
  * Skill activation in this package is **skill-only** — what skill (if
  * any) does this turn need? Other classification dimensions (e.g. the
- * kitchen-sink thinking-style auto-router) live in their own pipelines and
+ * testbed thinking-style auto-router) live in their own pipelines and
  * compose alongside skillActivator if a flow wants both.
  */
 

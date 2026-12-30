@@ -5,7 +5,7 @@
  * everything, then records where it ran and what `git status --porcelain`
  * read, in `GOAL_C_RECORD`. The question carries `GOAL_C_STAMP`.
  *
- * The real `teammates` command takes no harness of a goal's, so the run
+ * The real `flow-state` command takes no harness of a goal's, so the run
  * patches the scripted coder's `duringRun` to call this (see run.mts).
  */
 import { execFileSync } from "node:child_process";
@@ -17,7 +17,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 
 /**
  * The question file this run asks in: the one its brief names, or, for a brief that names none
- * (Teammates' default mode), the manager's own place for this attempt's first run.
+ * (Workstation's default mode), the manager's own place for this attempt's first run.
  */
 function markerOf(run: StubRun): string {
   const dir = ASK_MARKER_DIR.split(/[\\/]/).join("/");

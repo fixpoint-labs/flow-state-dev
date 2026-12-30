@@ -136,6 +136,9 @@ function readOnlyRefusal(what: string): FlowError {
  */
 const READ_VERBS = new Set([
   "get",
+  // A file's record, and its bytes.
+  "head",
+  "read",
   "list",
   "getAll",
   "getByPrefix",
@@ -243,6 +246,7 @@ function readOnlyStores(stores: StoreRegistry, requestId: string): StoreRegistry
     traces: scratch.traces,
     suspensions: refusingWrites("suspension", stores.suspensions),
     leases: refusingWrites("lease", stores.leases),
+    ...(stores.blobs !== undefined ? { blobs: refusingWrites("blob", stores.blobs) } : {}),
     ...(stores.wakes !== undefined ? { wakes: refusingWrites("wake", stores.wakes) } : {})
   };
 }

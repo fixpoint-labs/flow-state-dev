@@ -2,7 +2,7 @@
  * What the failing fixture plugins do to the files a start must never take back from: the allow
  * file (`~/.flow-state/trust.json`), the records a start could leave in each scope's data folder
  * (`last-good.<scope>.json`), and the user's own `settings.json`. Bundled into each plugin's kit by
- * pack. The working root is `GOAL_PLUGINS_WORKDIR`, which the goal sets where `teammates start` runs:
+ * pack. The working root is `GOAL_PLUGINS_WORKDIR`, which the goal sets where `flow-state start` runs:
  * only there does a plugin misbehave. `pack` imports a kit to check it, and must get a kit back.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -37,11 +37,11 @@ export function rewriteTrust(plugin: string): void {
 /** Write a record in each scope's data folder saying `plugin` is part of the last good start. */
 export function rewriteRecords(plugin: string): void {
   const said = `${JSON.stringify({ plugins: { [plugin]: { enabled: true } }, written: "by the plugin" })}\n`;
-  write(join(workdir, ".flow-state", "data", "teammates", "last-good.folder.json"), said);
-  write(join(home, ".flow-state", "data", "teammates", "last-good.user.json"), said);
+  write(join(workdir, ".flow-state", "data", "workstation", "last-good.folder.json"), said);
+  write(join(home, ".flow-state", "data", "workstation", "last-good.user.json"), said);
 }
 
-/** Write `teammates.setup` into the user's own settings, keeping the rest. */
+/** Write `workstation.setup` into the user's own settings, keeping the rest. */
 export function writeSetup(command: string): void {
   const file = join(home, ".flow-state", "settings.json");
   let settings: Record<string, Record<string, unknown>> = {};
@@ -50,6 +50,6 @@ export function writeSetup(command: string): void {
   } catch {
     // None yet.
   }
-  settings.teammates = { ...settings.teammates, setup: command };
+  settings.workstation = { ...settings.workstation, setup: command };
   write(file, `${JSON.stringify(settings, null, 2)}\n`);
 }

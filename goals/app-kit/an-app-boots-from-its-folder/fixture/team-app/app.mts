@@ -9,7 +9,7 @@
  * file in the caller's own folder under the app's data root, and `read`
  * answers both. `ask` runs a generator and `judge` an evaluator, each with a
  * string model resolved by the kit's model resolver, so the run reads which
- * key every model call carried. It imports nothing from Teammates or fsdev.
+ * key every model call carried. It imports nothing from Workstation or fsdev.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

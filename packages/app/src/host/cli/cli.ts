@@ -23,12 +23,13 @@ import { ENV_FILE, FLOW_STATE_DIR, flowStateDataPath, oldLayoutProblem, SETTINGS
 import { errorText } from "@flow-state-dev/core/helpers";
 import { repositoryIdentity } from "@flow-state-dev/workspace";
 import { hostAuthorEnv, hostGit } from "@flow-state-dev/workspace/internal";
-import { launchEnv, readKeys } from "../../keys";
+import { holdsFormerName, renameFormerFolder, type FormerName } from "../../former-name";
+import { launchEnv, readKeys, renameLaunchVariables } from "../../keys";
 import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
-import { folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { applyKeys, folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { pluginCommands } from "./plugin-commands";
 import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
 import { signInMeta } from "../../sign-in-meta";
@@ -38,7 +39,7 @@ import { restartPutBack } from "../server/put-back";
 import { launcherPrompt, reportStartFailed, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
 import { START_SECRET_FILE } from "../../admin/start-secret";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
@@ -54,8 +55,16 @@ export interface ReadinessReport {
 
 /** What an app hands {@link createAppCli}. */
 export interface AppCliOptions<C extends z.ZodTypeAny> {
-  /** The app's name: its data folder (`.flow-state/data/<app>/`) and the command the help names. */
+  /** The app's name: its data folder (`.flow-state/data/<app>/`) and the prefix of its variables. */
   readonly app: string;
+  /** The command a person types, which the help and every message name. Default: `app`. */
+  readonly command?: string;
+  /**
+   * The name the app had before. Its launch variables (`<FORMER>_*`) are read as the new name's, and
+   * `init` and `start` rename its settings section and data folder in the folder they open, and in the
+   * user's own, before anything is read (`renameFormerFolder`).
+   */
+  readonly former?: FormerName;
   /** The kit whose `config` is the app's settings. */
   readonly kit: SettingsKit<C>;
   /**
@@ -90,7 +99,10 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * the folder the command opened, before `start` serves it. Default: none.
    */
   readonly notices?: (workingRoot: string) => Promise<readonly string[]>;
-  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor` opened. */
+  /**
+   * For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor`
+   * opened, asked with that folder's keys in `process.env` as `start` sets them.
+   */
   readonly readiness?: (workingRoot: string) => Promise<readonly ReadinessReport[]>;
   /**
    * Build the server for an opened folder: the app's FlowState, with
@@ -211,34 +223,39 @@ const BUILT_IN_COMMANDS = ["init", "start", "doctor", "hash-password", "add", "p
  * @throws Error when one of `commands` takes a built-in command's name, or for `loopbackOnly`, which is gone.
  */
 export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>): AppCli {
-  const { app } = options;
+  const { app, command = app, former } = options;
   // Gone with no alias: off loopback `start` signs callers in, or refuses.
   if (Object.hasOwn(options, "loopbackOnly")) {
     throw new Error(`${app}: createAppCli's loopbackOnly is gone. Off loopback, start needs ${signInVariables(app).hash} and signs callers in; without it, start binds loopback only.`);
   }
+  if (former !== undefined) renameLaunchVariables(app, former.name);
   const own = options.commands ?? {};
   for (const name of BUILT_IN_COMMANDS) {
     if (Object.hasOwn(own, name)) throw new Error(`${app}: the command "${name}" is a built-in one; give the app's own another name`);
   }
   // The plugin commands are mounted as an app's own are: one dispatch, one help list.
   const principals = options.principals ?? "single";
-  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ app, defaultFolder: options.defaultFolder, principals }), ...own };
+  const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ command, defaultFolder: options.defaultFolder, formerDefaultFolder: former?.defaultFolder, principals }), ...own };
   const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
-  const help = `${app}
+  const help = `${command}
 
 Usage:
-  ${app} init [folder] [--trust]     Make an app folder and trust it
-  ${app} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
-  ${app} doctor [folder]             Check what the folder needs
-  ${app} hash-password < password    Print the hash ${signInVariables(app).hash} takes
+  ${command} init [folder] [--trust]     Make an app folder and trust it
+  ${command} start [folder]              Open the app (--port n, --host h, --no-open, --dotenv file)
+  ${command} doctor [folder]             Check what the folder needs
+  ${command} hash-password < password    Print the hash ${signInVariables(app).hash} takes
 ${Object.entries(commands)
-  .map(([name, command]) => `  ${app} ${name.padEnd(27)} ${command.summary}\n`)
+  .map(([name, { summary }]) => `  ${command} ${name.padEnd(27)} ${summary}\n`)
   .join("")}
 With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${options.defaultFolder}.
 `;
 
   const folderOf = (positionals: readonly string[], io: AppCliIo) =>
-    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder, oldLayout: options.oldLayout });
+    resolveFolder({ folder: positionals[0], cwd: io.cwd, defaultFolder: options.defaultFolder, formerDefaultFolder: former?.defaultFolder, oldLayout: options.oldLayout });
+
+  const renameFormer = async (workingRoot: string, io: AppCliIo) => {
+    if (former !== undefined) await renameFormerFolder({ workingRoot, app, former: former.name, configSchema: options.kit.configSchema, write: io.write });
+  };
 
   async function init(argv: readonly string[], io: AppCliIo): Promise<number> {
     const { values, positionals } = args(argv, { trust: { type: "boolean" } });
@@ -256,6 +273,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     refuseUnreal(join(folder, ".gitignore"), "file");
     mkdirSync(folder, { recursive: true });
     if (!existsSync(join(folder, SETTINGS_FILE))) writeFileSync(join(folder, SETTINGS_FILE), "{}\n");
+    await renameFormer(workingRoot, io);
     // ER-2: the folder's keys stay out of git.
     const ignore = join(folder, ".gitignore");
     const ignored = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
@@ -274,7 +292,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       kits,
       trust: values.trust === true,
       prompt: io.prompt,
-      trustCommand: `${app} init --trust ${workingRoot}`,
+      trustCommand: `${command} init --trust ${workingRoot}`,
       write: io.write,
       ...(makeRepository ? { grantNote: `No git repository holds ${workingRoot}: init makes one there (git init) if you confirm.` } : {}),
     });
@@ -301,7 +319,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       }
       io.write(`Created a git repository in ${workingRoot}.`);
       try {
-        await commitSettings(workingRoot, app);
+        await commitSettings(workingRoot, command);
       } catch (error) {
         // The repository stays: it was made in a folder the operator trusted.
         throw new AppHostError(`Committing the folder's settings in ${workingRoot} failed: ${errorText(error)}`, 1);
@@ -326,8 +344,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     // A restart child has no hash in its environment: its parent hands it over IPC, with the cookie key.
     const handed = await signInFromParent();
     const launched = handed === undefined ? launchEnv() : { ...launchEnv(), [signInVariables(app).hash]: handed.hash };
+    // The settings the sign-in's name and the notices read are under the new name by then. A folder on the old layout is refused below, untouched.
+    if (oldLayoutProblem(workingRoot, options.oldLayout) === undefined) await renameFormer(workingRoot, io);
     // D1, D2: before anything listens. Off loopback, no hash, no start, whatever the app's resolver.
-    const checked = hostSignIn({ app, host, workingRoot, launched });
+    const checked = hostSignIn({ app, command, host, workingRoot, launched });
     const signIn = checked === undefined || options.signInName === undefined ? checked : { ...checked, name: await options.signInName(workingRoot) };
     // Read: from here the restart parent holds the hash, so no child, and nothing a child starts (a
     // coding run included), inherits it. This process's own launch record still holds it (FIX-3151 D8).
@@ -339,7 +359,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
       const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
       if (oldLayout !== undefined) throw new AppHostError(oldLayout);
       if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
-        throw new AppHostError(`${workingRoot} is not an ${app} folder yet. Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
+        throw new AppHostError(`${workingRoot} is not an app folder yet. Run: ${command} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       }
     };
     const notices = (await options.notices?.(workingRoot)) ?? [];
@@ -374,7 +394,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             principals,
             dotenv: values.dotenv ?? [],
             oldLayout: options.oldLayout ?? [],
+            ...(former === undefined ? {} : { former }),
             ...(startSecret === undefined ? {} : { startSecret }),
+            signsIn: signIn !== undefined,
             gitSources,
           });
           const flowState = await options.start(opened);
@@ -422,16 +444,19 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     const oldLayout = oldLayoutProblem(workingRoot, options.oldLayout);
     if (oldLayout !== undefined) line("fail", "Old layout", oldLayout);
     if (!existsSync(join(workingRoot, FLOW_STATE_DIR, SETTINGS_FILE))) {
-      line("fail", "Folder", `no ${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `Run: ${app} init${choice === "named" ? ` ${workingRoot}` : ""}`);
+      line("fail", "Folder", `no ${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `Run: ${command} init${choice === "named" ? ` ${workingRoot}` : ""}`);
       return 1;
+    }
+    if (former !== undefined && holdsFormerName(workingRoot, app, former.name)) {
+      line("warn", "Old name", `settings or data are still under "${former.name}", unread until renamed`, `Rename them: ${command} start`);
     }
     const trust = await resolveTrust(workingRoot, kits);
     const changed = kits.some((kit) => !isKitConfirmed(trust, kit));
     // Untrusted is a choice, not a problem: the app runs on the user's own settings and keys.
-    if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
-    else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);
+    if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${command} init --trust`);
+    else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${command} init`);
     else line("ok", "Trust", "trusted");
-    const where = { workingRoot, trust, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) };
+    const where = { ...startWhere(workingRoot, principals), trust };
     try {
       await kitSettings(options.kit).read(where);
       line("ok", "Settings", `${SETTINGS_FILE} reads`);
@@ -443,6 +468,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
     for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
+    // `start` runs the app on these keys, so the app is asked what is ready with them.
+    applyKeys(keys);
     for (const harness of (await options.readiness?.(workingRoot)) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);
@@ -453,10 +480,10 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
   return {
     async run(argv = process.argv, given) {
       const io = given ?? processIo();
-      const [command, ...rest] = argv === process.argv ? argv.slice(2) : argv;
+      const [asked, ...rest] = argv === process.argv ? argv.slice(2) : argv;
       let code: number;
       try {
-        switch (command) {
+        switch (asked) {
           case undefined:
           case "help":
           case "--help":
@@ -478,12 +505,12 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             code = await hashPasswordCommand({ input: process.stdin, write: io.write, error: (text) => process.stderr.write(text) });
             break;
           default:
-            if (command !== undefined && Object.hasOwn(commands, command)) {
-              const mounted = commands[command]!;
+            if (asked !== undefined && Object.hasOwn(commands, asked)) {
+              const mounted = commands[asked]!;
               code = await mounted.run(args(rest, mounted.options ?? {}), io);
               break;
             }
-            throw new UsageError(`Unknown command "${command}". Run: ${app} help`);
+            throw new UsageError(`Unknown command "${asked}". Run: ${command} help`);
         }
       } catch (error) {
         io.write(error instanceof UsageError || error instanceof AppHostError || error instanceof SettingsError ? error.message : `Unexpected error: ${errorText(error)}`);
@@ -652,10 +679,10 @@ function realFolder(folder: string): string {
 }
 
 /** `gitRepository`'s first commit in `workingRoot`, quiet, under {@link hostAuthorEnv}. */
-async function commitSettings(workingRoot: string, app: string): Promise<void> {
+async function commitSettings(workingRoot: string, command: string): Promise<void> {
   const git = (args: string[], env?: Record<string, string>) => hostGit(args, { cwd: workingRoot, timeoutMs: LOCAL_GIT_TIMEOUT_MS, ...(env ? { env } : {}) });
   await git(["add", "--", `${FLOW_STATE_DIR}/${SETTINGS_FILE}`, `${FLOW_STATE_DIR}/.gitignore`]);
-  await git(["commit", "--quiet", "-m", `${app} init: folder settings`], await hostAuthorEnv(workingRoot));
+  await git(["commit", "--quiet", "-m", `${command} init: folder settings`], await hostAuthorEnv(workingRoot));
 }
 
 /**

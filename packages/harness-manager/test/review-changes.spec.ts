@@ -114,7 +114,7 @@ interface SeenStep {
 }
 
 /** The branch a `switches-commits-pushes` run names for itself. */
-const OWN_BRANCH = "teammates/its-own-name";
+const OWN_BRANCH = "workstation/its-own-name";
 
 /** The line a teammate puts first in `tracked.txt` on the upstream, while a `merges-base` run adds one last. */
 const TEAMMATE_LINE = "a teammate's line";
@@ -172,7 +172,7 @@ function stubHarness(script: Step[], seen: SeenStep[], upstream: string, finalMe
           git(cwd, "merge", "-q", "--no-edit", "-m", "merge main", "FETCH_HEAD");
         }
         // The run moves its work to a branch it names itself, as a coder did to get past a refused push.
-        if (step === "commits-renames") execFileSync("git", ["branch", "-m", "teammates/tidy-task-list"], { cwd });
+        if (step === "commits-renames") execFileSync("git", ["branch", "-m", "workstation/tidy-task-list"], { cwd });
         return {
           source: "stub/test",
           status: "completed" as const,
@@ -1310,8 +1310,8 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       await h.answer({ verdict: "accepted", land: "pull-request" });
       const done = await h.until((t) => t.status === "done", "the landing from the moved branch");
 
-      expect(done.output).toMatchObject({ landed: { kind: "pull-request", branch: "teammates/tidy-task-list", url: PR_URL } });
-      expect(git(h.remote, "rev-parse", "refs/heads/teammates/tidy-task-list")).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
+      expect(done.output).toMatchObject({ landed: { kind: "pull-request", branch: "workstation/tidy-task-list", url: PR_URL } });
+      expect(git(h.remote, "rev-parse", "refs/heads/workstation/tidy-task-list")).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       expect(await h.pullRequests(done.run!.sessionId!)).toEqual([`${OBSERVED_PULL_REQUESTS}/github.com/acme/widgets/42`]);
       // Nothing for the coder to fix: one step.
       expect(h.seen).toHaveLength(1);
@@ -1742,9 +1742,9 @@ process.stdout.write(out);
       await acceptedOnto42(h);
       await h.start();
       const done = await h.until((t) => t.status === "done", "the landing onto #42");
-      expect(done.output).toMatchObject({ landed: { kind: "pull-request", number: 42, branch: "teammates/tidy-task-list", existing: true } });
+      expect(done.output).toMatchObject({ landed: { kind: "pull-request", number: 42, branch: "workstation/tidy-task-list", existing: true } });
       const cwd = h.seen[0]!.cwd;
-      expect(git(h.remote, "rev-parse", "refs/heads/teammates/tidy-task-list")).toBe(git(cwd, "rev-parse", "HEAD"));
+      expect(git(h.remote, "rev-parse", "refs/heads/workstation/tidy-task-list")).toBe(git(cwd, "rev-parse", "HEAD"));
     } finally {
       await h.dispose();
     }
@@ -1762,7 +1762,7 @@ process.stdout.write(out);
       const detail = reviewDetail((await h.stop(h.review(again)!))?.data);
       expect(detail?.landFailed?.land).toBe("pull-request");
       expect(detail?.landAttempts?.at(-1)?.message).toMatch(/#42 is open and isn't one of this run's, so nothing was pushed/);
-      expect(() => git(h.remote, "rev-parse", "--verify", "--quiet", "refs/heads/teammates/tidy-task-list")).toThrow();
+      expect(() => git(h.remote, "rev-parse", "--verify", "--quiet", "refs/heads/workstation/tidy-task-list")).toThrow();
       expect(ghCalls().slice(calls).filter((call) => call.startsWith("pr create"))).toEqual([]);
       expect((await h.runRecord())?.landedPullRequests ?? []).toEqual([]);
     } finally {

@@ -107,7 +107,7 @@ Every goal repeats the same scaffolding around the part that is actually its own
 | `verdict`    | `runGoal` / `pass` / `fail` / `tell.over` — the one PASS / FAIL / CAN'T TELL format and exit protocol (0 / 1 / 3); `pnpm --filter @flow-state-dev/goals check:run-goal-verdict` guards it |
 | `fixture`    | `loadFixture(import.meta.url, "x.json")`, `fixturePath`, `fixtureDir` |
 | `env`        | `intentFreeEnv` / `stripIntentOverrides` — the **prefix** strip of `FSDEV_INTENT_*` + `FSDEV_DEFAULT_MODEL` |
-| `paths`      | `KITCHEN_SINK` / `HELLO_CHAT` (repo-anchored, not `../../../`), `goalTmpDir`, `goalSessionId` |
+| `paths`      | `TESTBED` / `HELLO_CHAT` (repo-anchored, not `../../../`), `goalTmpDir`, `goalSessionId` |
 | `capture`    | `runFsdev` (input goes by `--input-file`, so quotes, apostrophes and newlines in fixtures are fine; `pnpm --filter @flow-state-dev/goals check:run-fsdev-input` guards it), `readCapture` (latest snapshot per id), `messageText` |
 | `driver`     | `runHarness` — run a sibling `harness.mts` inside an app; `writeGoalReport` — a host that can import `goals/lib` prints its `__GOAL__` line with it and awaits it before `process.exit`, which drops a write still queued on a pipe. A host its runner copies into an older checkout (`GOAL_COMMIT`) keeps an inline flushed write instead, since that checkout's `goals/lib` may not have it |
 | `durable`    | `durableStores`, `registryFor`, `approvePending`, `approvalContext`, `silentLogger` |
@@ -117,7 +117,7 @@ Every goal repeats the same scaffolding around the part that is actually its own
 | `crash-reads` | `readConversation`, `readCutTurn`, `readTaskAfterCrash` — after `crashAndRestart`, what a crash goal reads back with the public client: the conversation kept, the cut turn listed by `requests.interrupted()` and not running, the task on a later attempt or ended with a reason. Each returns `undefined` or the FAIL sentence. **Not re-exported from `index.mts`**: import `../../lib/crash-reads.mts` |
 | `module-patch` | `runPatchedGoal` reruns the current goal with source patches applied at load time and verifies they reached the code under test. Use `modulePatchEnv`, `describePatches` and `assertPatched` when the patches must reach a separately launched host. A missing patch target stops the run at setup with `control patch target not found` (exit 4). |
 | `checkout` | `checkoutFor` serves the current tree or an archived commit with its own workspace install for before-state controls. |
-| `kitchen-sink` | Builds and serves Kitchen Sink, starts its development server on real or scripted harnesses, and provides the browser locators used by the goal runners. |
+| `testbed` | Builds and serves Testbed, starts its development server on real or scripted harnesses, and provides the browser locators used by the goal runners. |
 | `client-actions` | `actingAs(router, userId)` drives an in-process host as a verified caller. The host's `resolvePrincipal` reads the caller from `x-user`. `untilIdle` waits for the host to settle. `waitForRequestStatus` reads one request's status after it leaves in-progress. |
 | `postgres` | `startPostgres({ slug, settings? })` — a real Postgres for a goal that grades what crosses between processes: `FSD_DB_URL` (with a scratch database on it when the role may make one), or a throwaway cluster from `initdb` and `pg_ctl` on a free port, run as the `postgres` user under root; `query` runs setup and `pg_terminate_backend`, `log` is a started cluster's server log (read it with `log_statement` in `settings`), `stop` removes it. PGlite can't stand in: it can't `LISTEN` across processes. For a goal that grades a store's reads by the database's own plan: `recordingExecutor(pool)` (a store executor that keeps each statement it `sent`, to `EXPLAIN` afterwards) and `flattenPlan` (an `EXPLAIN (FORMAT JSON)` plan as a list of `PlanNode`s). **Not re-exported from `index.mts`** (it loads `pg`); import `../../lib/postgres.mts` directly |
 | `peers` | `forkPeer(module, name, env)` and, in the forked module, `servePeer(commands)` — real processes (`child_process.fork`, under the same loader and control patches) driven over IPC: `call` a named command, hear what the peer `push`es. One process with two registries is not two processes. **Not re-exported from `index.mts`**; import `../../lib/peers.mts` directly |
@@ -135,7 +135,7 @@ Some goals need code that resolves both an app's `@/*` aliases and its `@flow-st
 Two constraints worth knowing:
 
 - A harness whose imports are relative to the app it is copied into (`./lib/flowstate`, `./flows/chat-agent/flow`) is excluded by name in `goals/tsconfig.json`. Every other harness is typechecked with the rest of `goals/`.
-- It runs as a **real file**, not `tsx -e`. `tsx -e` compiles to CJS, so top-level await anywhere in the import graph is a hard error — and kitchen-sink's `flowstate` chain has one.
+- It runs as a **real file**, not `tsx -e`. `tsx -e` compiles to CJS, so top-level await anywhere in the import graph is a hard error — and testbed's `flowstate` chain has one.
 - It **cannot import `goals/lib`**. The copy runs from the app's root, so a relative path back here does not resolve, and making `@flow-state-dev/goals` a dependency of the app to fix that would couple the app to its own test corpus. A harness that needs a `goals/lib` helper copies it in.
 
 ## Running
@@ -183,7 +183,7 @@ A goal is retired when the rule it proved no longer exists, and the line says wh
 Retired by FIX-1183, when a goal that can't tell stopped counting as a pass. Each proved nothing another check doesn't:
 
 - `plan-and-execute/carries-original-data-to-workers`: it never had a runner, so it never told anything. The pattern's mocked specs stay in CI.
-- `chat-agent/answers-a-factual-question`: it graded whether the model knows a capital. The framework half, a kitchen-sink turn through `fsdev run` on a real model, is proven by every kitchen-sink goal that runs a turn, e.g. `cli-principal/runs-in-the-apps-organization`.
+- `chat-agent/answers-a-factual-question`: it graded whether the model knows a capital. The framework half, a testbed turn through `fsdev run` on a real model, is proven by every testbed goal that runs a turn, e.g. `cli-principal/runs-in-the-apps-organization`.
 - `suspension/resumes-and-completes-after-approval`: its whole signal (the approved output carries the request and the note; the request completes) is leg (b) of `suspension/resumes-after-a-cold-restart`, which proves it after a restart too.
 - `workforce-conventions/files-alone-produce-the-roster`: a loader call graded on the data it returns, with no model. `packages/workforce/test/read-workforce-directory.test.ts` proves the same reads in CI.
 - `workforce-conventions/documents-come-from-files-alone`: the same, for `resources/`; `packages/workforce/test/read-resources-directory.test.ts` proves those reads in CI.
@@ -213,6 +213,6 @@ Retired by FIX-2086, when a person's words reached a coding run as a steer on it
 
 Retired by FIX-1792, when a mailbox became a coordinator worker file:
 
-- `kitchen-sink-talk/lists-a-filed-case-without-a-reload`: the escalation feature is removed, not replaced (FIX-1792 BR-14; product owner, 2026-10-06), so nothing files a case and there is no list to show one (BR-24). It last passed on `main` at 57d2c10e9.
+- `testbed-talk/lists-a-filed-case-without-a-reload`: the escalation feature is removed, not replaced (FIX-1792 BR-14; product owner, 2026-10-06), so nothing files a case and there is no list to show one (BR-24). It last passed on `main` at 57d2c10e9.
 - `workforce-conventions/a-mailbox-holds-the-work-a-seat-drains`: its mailbox subjects are gone (BR-24). The legs that still had a subject are proven elsewhere: V8's subset drain by `coordinators/files-tasks-down-the-owners-chain` leg c, and V14's writer half by `coordinators/hands-each-post-to-its-delegates`. V2's kind spread went with the generated map of mailbox kinds. V10's vocabulary table refused "worker" and "agent", which are now the product's words, so it is superseded rather than moved. The app half had been red since P1 removed its mailboxes folder.
 - `workforce-mailboxes/a-pre-rename-lab-is-refused-by-name`: the pre-rename refusal is removed, along with the mailboxes it guarded (D2, BR-24).

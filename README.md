@@ -27,7 +27,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` checks your Node version, builds the pages and starts Flow State's app, Teammates, on this clone. Open the address it prints as `App:` (`http://localhost:4200` by default). Workers answer on a model, so export a model key in your shell first, such as `export OPENAI_API_KEY=...`. The keys are listed under [Run a starter](#run-a-starter).
+`pnpm dev` checks your Node version, builds the pages and starts Flow State's app, Workstation, on this clone. Open the address it prints as `App:` (`http://localhost:4200` by default). Workers answer on a model, so export a model key in your shell first, such as `export OPENAI_API_KEY=...`. The keys are listed under [Run a starter](#run-a-starter).
 
 Where to go next depends on what you're here for:
 
@@ -39,7 +39,7 @@ Where to go next depends on what you're here for:
 
 A starter is a complete app: React pages, a team of workers, and the flows they run on. Every starter runs on the same backend packages, so what differs between them is mostly the UI and the workers' files.
 
-- **[Teammates](packages/teammates)** (`packages/teammates`): a small team you talk to one at a time. Lead, researcher and writer each keep one long conversation, message each other where you can see it, and hand code changes to a coding agent (Claude Code, Codex or Cursor) that runs in the background. You can hire teammates of your own from the page. The teammates are listed on the left, and choosing one opens its conversation.
+- **[Workstation](packages/workstation)** (`packages/workstation`): a small team you talk to one at a time. Lead, researcher and writer each keep one long conversation, message each other where you can see it, and hand code changes to a coding agent (Claude Code, Codex or Cursor) that runs in the background. You can hire teammates of your own from the page. The teammates are listed on the left, and choosing one opens its conversation.
 - **[Claude Code-style agent](labs/claude-code-style)** (`labs/claude-code-style`): one conversation driving an agent loop. The main session answers questions about your project itself and starts background tasks for the long pieces. Code changes go to a coding agent. In threads mode, where each request runs as a task in a session of its own, a run that changed files waits for you to accept it or ask for changes.
 
 Shift Manager, an app for working a whole team's asks, tasks and workstreams, is in progress. An early version is in [`packages/shift-manager`](packages/shift-manager), where several screens are placeholders; see its [docs](https://flow-state.dev/docs/shift-manager/overview).
@@ -48,7 +48,7 @@ The starters run from a clone of this repository. They are workspace packages th
 
 ## Run a starter
 
-`pnpm dev` runs Teammates. The Claude Code-style starter runs from the same clone:
+`pnpm dev` runs Workstation. The Claude Code-style starter runs from the same clone:
 
 ```bash
 pnpm --filter @flow-state-dev/claude-code-style dev
@@ -62,21 +62,21 @@ Set keys in your shell, or in a `.env.local` at the repository root. A fresh clo
 
 | Key | Needed for |
 | --- | --- |
-| One model key: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` | The model every worker answers on. Both starters default to OpenAI models (Teammates' helper calls always use one), so `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY` works as is. For another provider, install its package at the repository root, such as `pnpm add -w @ai-sdk/anthropic` (or `@ai-sdk/google`, `@openrouter/ai-sdk-provider`), and change the model setting. See [Setting up models](https://flow-state.dev/docs/getting-started/setting-up-models) and each starter's Run it section ([Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it)). |
+| One model key: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` | The model every worker answers on. Both starters default to OpenAI models (Workstation's helper calls always use one), so `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY` works as is. For another provider, install its package at the repository root, such as `pnpm add -w @ai-sdk/anthropic` (or `@ai-sdk/google`, `@openrouter/ai-sdk-provider`), and change the model setting. See [Setting up models](https://flow-state.dev/docs/getting-started/setting-up-models) and each starter's Run it section ([Workstation](docs/contributing/workstation-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it)). |
 | Claude Code signed in (an API key or a Claude subscription), or `CLAUDE_CODE_API_KEY` | Coding tasks on Claude Code. The Claude Code-style starter's default coder runs on it. |
 | Codex signed in (`codex login`, with an API key or a ChatGPT sign-in), or `CODEX_API_KEY` | Coding tasks on Codex. |
-| Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Teammates' default coder runs on it. |
-| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` | Optional. Teammates' researcher uses one to search the web. |
+| Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Workstation's default coder runs on it. |
+| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` | Optional. Workstation's researcher uses one to search the web. |
 
 You only need the coding-agent sign-ins for the coding workers. At startup each starter logs which coding agents this machine can run and what to run for any that can't.
 
-Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Teammates works in the repository holding the folder it is started in. The full list of settings, and a first conversation to try, is in each starter's README: [Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
+Both starters keep their data in a SQLite file under `.fsdev/`, so conversations and tasks survive a restart. By default, coding tasks work on the clone the starter runs from, so in your fork they change your fork's code. Each task runs in a git worktree on a branch of its own, and your checked-out branch and files aren't touched. Workstation works in the repository holding the folder it is started in. The full list of settings, and a first conversation to try, is in each starter's README: [Workstation](docs/contributing/workstation-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it).
 
 ## Make it yours
 
 Most of what makes a starter itself lives in plain files you can edit.
 
-**Workers are `WORKER.md` files.** Each one sits in its own folder under the starter's `workforce/teams/<team>/workers/<name>/`. The frontmatter says who the worker is and what it can use; the body is its instructions. Here is Teammates' researcher, from [`packages/teammates/workforce/teams/teammates/workers/researcher/WORKER.md`](packages/teammates/workforce/teams/teammates/workers/researcher/WORKER.md):
+**Workers are `WORKER.md` files.** Each one sits in its own folder under the starter's `workforce/teams/<team>/workers/<name>/`. The frontmatter says who the worker is and what it can use; the body is its instructions. Here is Workstation's researcher, from [`packages/workstation/workforce/teams/teammates/workers/researcher/WORKER.md`](packages/workstation/workforce/teams/teammates/workers/researcher/WORKER.md):
 
 ```md
 ---
@@ -93,7 +93,7 @@ search the web with `search` and `fetch`. Say where each fact came from: the fil
 page's URL.
 ```
 
-`description` is the only required key. `name` is the display name, `tools` lists the tools it may call, and `flow` picks which flow it runs on. A starter's flow can accept its own settings on top: Teammates reads `icon` and `color` for the worker list, and its coding workers name a `harness:` (`claude-code`, `codex` or `cursor`). Add a folder and you've added a worker. Edit the body and its instructions change on the next start.
+`description` is the only required key. `name` is the display name, `tools` lists the tools it may call, and `flow` picks which flow it runs on. A starter's flow can accept its own settings on top: Workstation reads `icon` and `color` for the worker list, and its coding workers name a `harness:` (`claude-code`, `codex` or `cursor`). Add a folder and you've added a worker. Edit the body and its instructions change on the next start.
 
 **The team is `TEAM.md`.** It sits at the top of the team's folder and holds what every worker on the team is told, such as which codebase they work on.
 
@@ -159,7 +159,7 @@ Apps, starters and examples run against package source, so a package edit shows 
 
 ```
 packages/   published packages
-apps/       docs site, DevTool source, kitchen-sink, and other maintained apps
+apps/       docs site, DevTool source, testbed, and other maintained apps
 labs/       the starters and other experimental apps
 examples/   small, copy-able examples
 plugins/    first-party FSD app-plugin source

@@ -116,7 +116,7 @@ function refusedFromFolder(name: string): boolean {
   return REFUSED_LOWER.has(name.toLowerCase()) || FOLDER_ENV_REFUSED.pattern.test(name);
 }
 
-const launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(process.env));
+let launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(process.env));
 
 /**
  * The process environment as it was when the app kit was first loaded, before
@@ -127,6 +127,32 @@ const launch: Readonly<Record<string, string>> = Object.freeze(definedOnly(proce
  */
 export function launchEnv(): Readonly<Record<string, string>> {
   return launch;
+}
+
+/**
+ * Take the launch variables an app's old name prefixed as the new name's: each `<FORMER>_X` becomes
+ * `<APP>_X`, in `process.env` and in {@link launchEnv}, unless `<APP>_X` is set to something too, which wins. The
+ * old name is removed either way, so a password's hash under it reaches no child process. Names each
+ * one it took through `write`; a second call finds none.
+ */
+export function renameLaunchVariables(app: string, former: string, write: (line: string) => void = (line) => process.stderr.write(`${line}\n`)): void {
+  const prefix = variablePrefix(app);
+  const old = variablePrefix(former);
+  const renamed: Record<string, string> = { ...launch };
+  for (const [name, value] of Object.entries(launch)) {
+    if (!name.startsWith(old)) continue;
+    const next = `${prefix}${name.slice(old.length)}`;
+    if (!renamed[next]) process.env[next] = renamed[next] = value;
+    delete renamed[name];
+    delete process.env[name];
+    write(`${name} is now ${next}. The old name still works for now; rename it where it is set.`);
+  }
+  launch = Object.freeze(renamed);
+}
+
+/** What an app's own variables start with: its name upper-cased, `-` as `_`, then `_`. */
+export function variablePrefix(app: string): string {
+  return `${app.toUpperCase().replace(/-/g, "_")}_`;
 }
 
 function definedOnly(env: Readonly<Record<string, string | undefined>>): Record<string, string> {

@@ -121,7 +121,7 @@ export interface CoderFlowOptions {
   idleTimeoutMs?: number;
   /** A cap on one run's wall-clock time, however busy its harness is. Default 4 hours; `0` turns it off. */
   runTimeoutMs?: number;
-  /** What each run's branch starts with: the app's own name, such as `teammates/`. Default `fsd/`. */
+  /** What each run's branch starts with: the app's own name, such as `workstation/`. Default `fsd/`. */
   branchPrefix?: string;
   /**
    * Builds the follower each pull request a run records is handed to, on the
