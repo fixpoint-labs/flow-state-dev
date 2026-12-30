@@ -95,9 +95,9 @@ keeps the older releases; the page links to them instead of repeating them.
 
 ## Setup (once)
 
-- Make **Release docs cover this release** and **User docs change only at release** required checks
-  on `main`. The gate job is skipped on every PR but the Version Packages PR, which a required check
-  treats as passing.
+- Make **Release docs cover this release** and **PR title, description and labels** (the job that
+  runs "User docs change only at release") required checks on `main`. The gate job is skipped on
+  every PR but the Version Packages PR, which a required check treats as passing.
 - `CHANGESETS_TOKEN` must be set for `release.yml` to open the Version Packages PR, and the gate
   only runs because that PR is opened with it.
 - `ANTHROPIC_API_KEY` for the **Release docs** workflow, if you want the button.

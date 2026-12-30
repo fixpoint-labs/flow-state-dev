@@ -7,6 +7,16 @@ name: Workstation desktop
 # Every control must fail its signal before the PASS counts.
 #
 # The DMG is ad-hoc signed. Signing with a Developer ID and notarizing are not wired yet.
+#
+# Where each leg runs. Linux on a GitHub runner, every time. Apple silicon on the team's own Mac
+# (a self-hosted runner, labelled `self-hosted` and `macOS`), on PRs and main: a hosted Mac took
+# hours to come. Intel only on main and by dispatch, on a hosted runner, since no Intel Mac of ours
+# runs jobs. A pull request from a fork never reaches the self-hosted Mac: this repository is
+# public, and the job would run outside code on it. Nothing waits on this workflow (main has no
+# required checks and the merge queue runs no workflow), so an asleep Mac only delays its result.
+#
+# A PR runs it only when the app, its goal, what it carries (packages/app, packages/workstation) or
+# this workflow changes; a lockfile-only change waits for main.
 on:
   pull_request:
     paths:
@@ -14,7 +24,6 @@ on:
       - "goals/workstation-desktop/**"
       - "packages/app/**"
       - "packages/workstation/**"
-      - "pnpm-lock.yaml"
       - ".github/workflows/workstation-desktop.yml"
   push:
     branches: [main]
@@ -25,10 +34,12 @@ on:
       - "packages/workstation/**"
       - "pnpm-lock.yaml"
       - ".github/workflows/workstation-desktop.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A run on main finishes: a Mac runner takes hours to come, and the next merge would cancel it first.
+  # A run on main finishes: the Intel leg's hosted Mac takes hours to come, and the next merge would
+  # cancel it first.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -36,14 +47,14 @@ jobs:
     name: Self-check (${{ matrix.name }})
     strategy:
       fail-fast: false
+      # Picked by event (see the header): a fork's PR gets Linux only, any other PR adds Apple silicon,
+      # main and a dispatch add Intel.
       matrix:
-        include:
-          - name: linux-x64
-            runner: ubuntu-latest
-          - name: macos-arm64
-            runner: macos-latest
-          - name: macos-x64
-            runner: macos-15-intel
+        include: >-
+          ${{ fromJSON(
+          github.event_name != 'pull_request' && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS"]},{"name":"macos-x64","runner":"macos-15-intel"}]'
+          || github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":["self-hosted","macOS"]}]'
+          || '[{"name":"linux-x64","runner":"ubuntu-latest"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -87,9 +98,11 @@ jobs:
           echo "WORKSTATION_DESKTOP_APP=$RUNNER_TEMP/workstation/workstation" >> "$GITHUB_ENV"
       # The app adds Homebrew's folders to the server's PATH on macOS; a system Node there could
       # stand in for the bundled one, so none is left there. The runner's own Node (setup-node's)
-      # runs the goal and isn't in them.
+      # runs the goal and isn't in them. Not on the self-hosted Mac, whose Node is a person's own:
+      # there the goal's `a:bundled-node`, which reads each Node process's executable, still fails
+      # a server that runs Homebrew's Node.
       - name: No system Node where the app looks for tools (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: |
           for dir in /opt/homebrew/bin /usr/local/bin; do
             if [ -e "$dir/node" ]; then sudo mv "$dir/node" "$dir/node.moved-by-the-goal"; fi

@@ -16,7 +16,7 @@
  * Site code (`apps/docs/src`, config, scripts) is not prose and is not guarded.
  *
  * Labels are an input, so CI runs this in its own workflow that also triggers on
- * `labeled`/`unlabeled` (`.github/workflows/user-docs-scope.yml`).
+ * `labeled`/`unlabeled` (`.github/workflows/pr-checks.yml`).
  *
  * Cases are exercised in `packages/core/test/user-docs-scope-check.test.ts`.
  * No dependencies, so CI runs it without an install.
