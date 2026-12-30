@@ -25,9 +25,9 @@ import { handler } from "@flow-state-dev/core";
 import type { HarnessBlock } from "@flow-state-dev/core/harness";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { commitScriptedWork, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { LAB_TREE, labCoderWorkerId, openLab, readDevTeamTree } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
+import { commitScriptedWork, readyHarness } from "../../lib/devteam/harness.mts";
+import { LAB_TREE, labCoderWorkerId, openLab, readDevTeamTree } from "../../lib/devteam/host.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
 
 const STORE = process.env.CLOSURE_HOOKS_STORE;
 if (STORE === undefined || STORE === "") throw new Error("CLOSURE_HOOKS_STORE names no store file");

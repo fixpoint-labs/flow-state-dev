@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 
-/** Where the rows live, one per message, at user scope. **Pinned**: persisted, and read by Shift Manager's Messages view. */
+/** Where the rows live, one per message, at user scope. **Pinned**: persisted, and read by an app's messages view. */
 export const WORKER_MESSAGES_PATTERN = "workforce/messages/*";
 
 /** The accessor a flow declares the log under. */

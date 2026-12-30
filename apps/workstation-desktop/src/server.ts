@@ -1,11 +1,13 @@
 /**
  * The window's side of the one command every route runs: `flow-state init` for the first run and
- * `flow-state start --port 0`, each started over the launcher channel (`FSDEV_LAUNCHER=ipc`, the
+ * `flow-state start`, each started over the launcher channel (`FSDEV_LAUNCHER=ipc`, the
  * app host's). Plain Node, no Electron, so it is tested on its own.
  *
  * - **Only a reported loopback page.** `start` reports the port its serving child bound, after the
- *   listen, as `ready`; the window loads that and nothing else. It picks no port and probes none, so
- *   a process that holds or takes a port is never loaded in the server's place.
+ *   listen, as `ready`; the window loads that and nothing else. It never connects to a port to find
+ *   out who is there, so a process that holds or takes a port is never loaded in the server's place.
+ * - **The same address again.** What the page remembers (pins, theme, what is read) is kept by its
+ *   address, so `start` is asked for a port it served on before. One that is taken is passed over.
  * - **Leaving the page.** `restarting`, `exited` and the channel closing each make the state not
  *   ready, and only the next `ready` makes it ready again.
  * - **Stopping.** `stop()` closes the channel; `start` then stops its server, drains and exits. A
@@ -137,16 +139,25 @@ export function initFolder(
   });
 }
 
-/** A loopback port free now, for the `trust-healthz` control only. */
-function pickPort(): Promise<number> {
+/** Bind loopback `port` (`0` for any) and release it: the port bound, or a rejection when it can't be. */
+function bindOnce(port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once("error", reject);
-    probe.listen({ host: "127.0.0.1", port: 0 }, () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
+    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => {
+      const bound = (probe.address() as { port: number }).port;
+      probe.close(() => resolve(bound));
     });
   });
+}
+
+/** The first of `ports` that is free now, else `0`: `start` then picks one. */
+async function firstFree(ports: readonly number[]): Promise<number> {
+  for (const port of ports) {
+    const free = await bindOnce(port).then(() => true, () => false);
+    if (free) return port;
+  }
+  return 0;
 }
 
 /** Resolves once `/healthz` on `port` answers 200, for the `trust-healthz` control only. */
@@ -168,12 +179,14 @@ function healthy(port: number, alive: () => boolean): Promise<void> {
 }
 
 /**
- * Start `flow-state start <folder> --port 0 --no-open` and follow its reports: `onChange` hears each
- * state. Under the `trust-healthz` control build, the window picks the port itself and counts a
+ * Start `flow-state start <folder> --port <port> --no-open` and follow its reports: `onChange` hears each
+ * state. The port is the first of `ports` that is free, else `start`'s own pick. Under the `trust-healthz` control build, the window picks the port itself and counts a
  * `/healthz` answer as ready instead.
  */
 export async function startServer(
   o: CommandOptions & {
+    /** The ports this folder's page was served on before, the first one first. */
+    readonly ports?: readonly number[];
     /** Each state, and with `ready` the start secret `start` reported: main's only, never put in the state. */
     readonly onChange: (state: ServerState, startSecret?: string) => void;
   },
@@ -185,7 +198,7 @@ export async function startServer(
     o.onChange(next, startSecret);
   };
   const trustHealthz = GOAL_CONTROL === "trust-healthz";
-  const port = trustHealthz ? await pickPort() : 0;
+  const port = (await firstFree(o.ports ?? [])) || (trustHealthz ? await bindOnce(0) : 0);
   const child = command(o, ["start", o.folder, "--port", String(port), "--no-open"], log);
   let exited = false;
   const done = new Promise<void>((resolve) => {

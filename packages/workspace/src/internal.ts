@@ -29,12 +29,15 @@ export { scratchDiff } from "./safe-git";
 export { branchHead, pathsCommittedUnder } from "./run-commits";
 // The host's info/exclude line for a run's files, which harness-manager names.
 export { writeExcludeRule } from "./worktree";
-export { MAX_COPIED_BYTES, treeChangedSince, workingTreeChanged } from "./working-tree";
+export { MAX_COPIED_BYTES, treeChangedSince, uncommittedFiles, workingTreeChanged } from "./working-tree";
 
 // The one read of a file a run wrote: no link at its end, a regular file, a byte cap.
 // Harness-manager reads the files a run leaves for it through this; its spec
 // brief opens through `openRegularFile` because it cuts a long file rather than refusing it.
 export { openRegularFile, readRegularFileBounded, type RegularFileRefusal } from "./regular-file";
+
+// Whether a lease still holds its lock: harness-manager keeps the user's own checkout past a step.
+export { holds as holdsLock } from "./lock";
 
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.

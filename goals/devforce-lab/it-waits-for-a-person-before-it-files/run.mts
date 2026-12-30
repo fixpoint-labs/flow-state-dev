@@ -54,13 +54,13 @@ import {
   openLab,
   type Lab,
   type OpenLabOptions,
-} from "../../../packages/shift-manager/teams/devteam/host.mts";
+} from "../../lib/devteam/host.mts";
 import { harnessStub, type StubRun } from "@flow-state-dev/harness-manager";
-import { BASE_REF, commitAll, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { RAISE_ASK_STEP, raiseAsk, workerSessionId } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { ASK_ENTRY } from "../../../packages/shift-manager/teams/devteam/worker-config.mts";
+import { BASE_REF, commitAll, createScratchRepo } from "../../lib/devteam/scratch-repo.mts";
+import { RAISE_ASK_STEP, raiseAsk, workerSessionId } from "../../lib/devteam/ask.mts";
+import { ASK_ENTRY } from "../../lib/devteam/worker-config.mts";
 import { sleep } from "../../lib/time.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 stripIntentOverrides();
@@ -78,7 +78,7 @@ const { feature, wait } = fixture;
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 
-const LAB_ROOT = fileURLToPath(new URL("../../../packages/shift-manager/teams/devteam", import.meta.url));
+const LAB_ROOT = fileURLToPath(new URL("../../../goals/lib/devteam", import.meta.url));
 const EM_SESSION = workerSessionId(fixture.coordinatorSeat);
 
 /** What the coder's run "did": write a file and commit it, so the row can settle done. */
@@ -172,7 +172,7 @@ function messagesOf(requests: Array<{ items?: any[] }>): string[] {
     .map((i) => JSON.stringify(i.content ?? i.text ?? i));
 }
 
-/** Answer through the engine's resume route, as Shift Manager does. */
+/** Answer through the engine's resume route, as a person's page does. */
 async function answer(
   lab: Lab,
   ask: PendingAsk,

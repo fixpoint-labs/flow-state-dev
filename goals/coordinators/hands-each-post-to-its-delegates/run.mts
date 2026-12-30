@@ -8,8 +8,8 @@
  * DevTeam Shift Coordinator reaches its delegate by one Jev call with no turn of
  * its own, and its own jobs still reach its turn (FIX-1833). See goal.md.
  *
- * - Legs a to d, f, g and h (`devteam.mts`): Shift Manager's DevTeam install, served
- *   by its own command over a fresh store, with Alice and Bob through the
+ * - Legs a to d, f, g and h (`devteam.mts`): The DevTeam install, served
+ *   by `fsdev dev` over a fresh store, with Alice and Bob through the
  *   shipped clients, the Shift Coordinator's turn on the real model its file
  *   names, and best fit's route on Jev (`typesafe-ai/jev`), as the host names it.
  * - Leg e (`leg-e.mts`): a goal-local coordinator tree on the real engine and
@@ -32,7 +32,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { REPO_ROOT, RUN_STAMP, goalTmpDir, intentFreeEnv, keysServing, runGoal } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
-import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager } from "../../lib/shift-manager.mts";
+import { devteamDir, devteamShiftCoordinatorModel, serveLab } from "../../lib/lab-server.mts";
 import { CONTROL_NAMES, CONTROLS, controlEnv, describePatch, type Control } from "./controls/patches.mts";
 import { SHIFT_COORDINATOR, shiftCoordinatorDefaults, devteamLegs, loadShipped, type Asks, type LegResult, type Person } from "./devteam.mts";
 
@@ -210,7 +210,7 @@ await runGoal(async () => {
     const shiftCoordinatorModel = devteamShiftCoordinatorModel(checkout.root);
     // Best fit's route model, as the commit's DevTeam host names it.
     const routeModel =
-      /routeModel:\s*"([^"]+)"/.exec(readFileSync(join(checkout.root, "packages", "shift-manager", "teams", "devteam", "host.mts"), "utf8"))?.[1] ?? "none named";
+      /routeModel:\s*"([^"]+)"/.exec(readFileSync(join(devteamDir(checkout.root), "host.mts"), "utf8"))?.[1] ?? "none named";
     const routeModels: string[] = [];
     for (const [what, model] of [["the Shift Coordinator's model", shiftCoordinatorModel], ["best fit's route model", routeModel]] as const) {
       const modelKeys = keysServing(model);
@@ -218,15 +218,13 @@ await runGoal(async () => {
         return { failures: [`blocked: no key here serves ${what}, ${model}; none of ${modelKeys.join(", ")} is set`], evidence: "" };
       }
     }
-    const profile = join(checkout.root, "packages", "shift-manager", "teams", "devteam");
+    const profile = devteamDir(checkout.root);
     const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }> };
     const users = host.LAB_USERS;
     if (users?.owner === undefined || users.member === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner and member");
     const alice: Person = { label: "Alice", ...users.owner };
     const bob: Person = { label: "Bob", ...users.member };
     const defaults = shiftCoordinatorDefaults(checkout.root);
-    say(`building Shift Manager's pages`);
-    const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
     const shipped = await loadShipped(checkout.root);
     // Retry until a leg first passes, over the model's flakiness: each attempt
     // is a fresh store and a fresh Lab, and runs only the legs still red. Every
@@ -238,13 +236,12 @@ await runGoal(async () => {
       const storeDir = join(SCRATCH, "stores", `${RUN_STAMP}-${label}`);
       const store = join(storeDir, "devteam.sqlite");
       mkdirSync(storeDir, { recursive: true });
-      const served = await startShiftManager({
+      const served = await serveLab({
         scratch: SCRATCH,
         label: `devteam-${label}`,
         config: join(profile, "fsdev.config.mts"),
-        pages,
         env: { DEVTEAM_STORE: store, ...env },
-        root: join(checkout.root, "packages", "shift-manager"),
+        root: checkout.root,
         tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
         timeoutMs: 180_000,
       });
