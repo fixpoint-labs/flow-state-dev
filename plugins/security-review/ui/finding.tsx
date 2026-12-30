@@ -283,7 +283,7 @@ function Live({ held, finding, main }: { held: Held; finding: Finding; main: boo
             event.preventDefault();
             try {
               const origin = appAddress(address);
-              if (new URL(origin).port === location.port && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) throw new Refused("That’s Teammates itself. Give the address of your own app.");
+              if (new URL(origin).port === location.port && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) throw new Refused("That’s Workstation itself. Give the address of your own app.");
               setRefused(undefined);
               void held.edit({ do: "app", app: origin });
             } catch (error) {
@@ -467,7 +467,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
           <Copy look={main ? "primary" : undefined} text={() => work.goal}>
             Copy instructions
           </Copy>
-          <span className="sr-quiet">For your own editor or coding agent. No coder is ready in Teammates.</span>
+          <span className="sr-quiet">For your own editor or coding agent. No coder is ready in Workstation.</span>
         </div>
       ) : looking ? (
         <div className="sr-give">

@@ -11,7 +11,7 @@ function fetchOnce(url: URL, origin: string | null): Promise<Answer> {
   const dial = (host: string) =>
     new Promise<Answer>((done, fail) => {
       const request = get(
-        { host, port: url.port === "" ? 80 : Number(url.port), path: `${url.pathname}${url.search}`, agent: false, headers: { host: url.host, accept: "*/*", "user-agent": "Teammates Security Review", ...(origin === null ? {} : { origin }) } },
+        { host, port: url.port === "" ? 80 : Number(url.port), path: `${url.pathname}${url.search}`, agent: false, headers: { host: url.host, accept: "*/*", "user-agent": "Workstation Security Review", ...(origin === null ? {} : { origin }) } },
         (response) => {
           let size = 0;
           const parts: Buffer[] = [];

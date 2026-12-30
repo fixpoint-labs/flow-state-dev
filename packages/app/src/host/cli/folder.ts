@@ -14,8 +14,9 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
-import { installKeyFile, launchEnv, readKeys, type ReadKeysResult } from "../../keys";
-import { dataDir } from "../../scopes";
+import { renameFormerFolder, type FormerName } from "../../former-name";
+import { installKeyFile, launchEnv, readKeys, renameLaunchVariables, type ReadKeysResult } from "../../keys";
+import { dataDir, startWhere } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
@@ -58,12 +59,15 @@ function expandHome(path: string): string {
  * `OLD_LAYOUT` or a path of `oldLayout`), so the command refuses it by name
  * instead of opening the default past it; else the app's own default folder.
  * The test is the settings file, not `.flow-state/`: fsdev and every app
- * create `.flow-state/data/` wherever they run.
+ * create `.flow-state/data/` wherever they run. `formerDefaultFolder`, the default an app had under its
+ * old name, is opened while it is an app folder and the new default isn't one.
  */
-export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string; oldLayout?: readonly string[] }): { workingRoot: string; choice: FolderChoice } {
+export function resolveFolder(o: { folder?: string; cwd: string; defaultFolder: string; formerDefaultFolder?: string; oldLayout?: readonly string[] }): { workingRoot: string; choice: FolderChoice } {
   if (o.folder !== undefined) return { workingRoot: resolve(o.cwd, expandHome(o.folder)), choice: "named" };
   if (existsSync(join(o.cwd, FLOW_STATE_DIR, SETTINGS_FILE)) || oldLayoutProblem(o.cwd, o.oldLayout) !== undefined) return { workingRoot: resolve(o.cwd), choice: "here" };
-  return { workingRoot: resolve(o.cwd, expandHome(o.defaultFolder)), choice: "default" };
+  const [folder, former] = [o.defaultFolder, o.formerDefaultFolder].map((path) => (path === undefined ? undefined : resolve(o.cwd, expandHome(path))));
+  const isApp = (root: string) => existsSync(join(root, FLOW_STATE_DIR, SETTINGS_FILE));
+  return { workingRoot: former !== undefined && !isApp(folder!) && isApp(former) ? former : folder!, choice: "default" };
 }
 
 /** The banner line naming the folder a command opened, and why that one. */
@@ -136,6 +140,8 @@ export function applyKeys(read: ReadKeysResult): void {
  * A file skipped for want of trust, a name refused from one, or the ignored
  * `~/.flow-state/.env`, is named on stderr.
  *
+ * With `former`, what the app's old name left in the folder is renamed first (`renameFormerFolder`).
+ *
  * @throws AppHostError when the folder holds the old layout: core's `OLD_LAYOUT`, or a path of `oldLayout`.
  * @throws SettingsError when the settings don't validate.
  */
@@ -147,22 +153,27 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   dotenv?: readonly string[];
   /** Paths, relative to the folder, of the app's own layout before `.flow-state/`: refused by name beside core's `OLD_LAYOUT`. */
   oldLayout?: readonly string[];
+  /** The name the app had before. */
+  former?: FormerName;
   /** Where the skip and refusal lines go. Default stderr. */
   write?: (line: string) => void;
   /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
   startSecret?: string;
+  /** Whether the host signs callers in with a password: without it, a settings save and a key write need the start secret too. Default `false`. */
+  signsIn?: boolean;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
   const write = o.write ?? ((line: string) => process.stderr.write(`${line}\n`));
+  if (o.former !== undefined) renameLaunchVariables(o.app, o.former.name, write);
   const launched = launchEnv();
   const { workingRoot } = o;
   const oldLayout = oldLayoutProblem(workingRoot, o.oldLayout);
   if (oldLayout !== undefined) throw new AppHostError(oldLayout);
+  if (o.former !== undefined) await renameFormerFolder({ workingRoot, app: o.app, former: o.former.name, configSchema: o.kit.configSchema, write });
   const trust = await resolveTrust(workingRoot, [o.kit]);
-  const multi = o.principals === "multi";
   // Start-up reads no principal's user scope on a multi-principal host (`principal: null`).
-  const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const where = { ...startWhere(workingRoot, o.principals), trust };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
@@ -187,6 +198,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
+      signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };

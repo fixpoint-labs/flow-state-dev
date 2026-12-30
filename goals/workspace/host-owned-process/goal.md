@@ -26,7 +26,7 @@ the one in the removed worktree ignores SIGTERM.
 - **stopped-before-removal**: the port answers just before `fsdev worktrees --remove`; after it,
   the worktree is gone, the port is closed, and no member of the group runs, though the server
   ignores SIGTERM.
-- **live-in-checkout**: the named user's Kitchen Sink session works in the checkout itself.
+- **live-in-checkout**: the named user's Testbed session works in the checkout itself.
 - **other-user-worktree**: another user's session gets a worktree under the host's root, and the
   checkout's status and HEAD are unchanged.
 - **preview-refused-while-held**: while the live session holds the checkout in use, the real

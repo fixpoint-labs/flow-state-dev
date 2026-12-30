@@ -119,8 +119,8 @@ describe("package.json, as the walk's gate asks about it", () => {
   });
 
   it("fills nothing for a flowState key FSD doesn't read, naming it, or a name other than its folder's", async () => {
-    const unknownKey = plugin({}, { flowState: { teammates: ">=1" } });
-    expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"teammates" is not a flowState key/);
+    const unknownKey = plugin({}, { flowState: { workstation: ">=1" } });
+    expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"workstation" is not a flowState key/);
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
   });
 });

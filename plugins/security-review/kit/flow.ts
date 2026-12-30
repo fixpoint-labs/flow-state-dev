@@ -2,7 +2,7 @@
  * The register's flow. `show` and `project` are what the screens read. `review` reads the files that are
  * due, `test` looks at one finding again, `edit` is every other change.
  *
- * Blocks that carry source are transient, so the project's code isn't kept among the run's items. Teammates'
+ * Blocks that carry source are transient, so the project's code isn't kept among the run's items. Workstation'
  * own log of a run's events still holds the prompts. They are written after keys are hidden.
  */
 import { basename } from "node:path";

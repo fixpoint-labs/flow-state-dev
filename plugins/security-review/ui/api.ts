@@ -31,7 +31,7 @@ export interface Held extends Shown {
 const standings = ({ register, seen }: Shown): ReadonlyMap<string, Standing> => new Map(register.findings.map((finding) => [finding.id, stand(finding, seen[finding.id])]));
 
 const FLOW = "security-review";
-/** Read again every `everyMs` while the window is in view. Teammates tells the page when the register changes, but not when a file does. */
+/** Read again every `everyMs` while the window is in view. Workstation tells the page when the register changes, but not when a file does. */
 function useFresh(refresh: () => void, everyMs: number) {
   useEffect(() => {
     const timer = setInterval(() => document.visibilityState !== "hidden" && refresh(), everyMs);
@@ -61,7 +61,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   const [noModels, setNoModels] = useState<string>();
   // The app's one list, the same that Settings and a teammate's form pick from. It can change with no restart.
   const { value: context, failed: noList } = useLive<{ models: readonly Enabled[] }>("lab-context", "context");
-  // Once is enough: another choice in Settings restarts Teammates, and the page with it.
+  // Once is enough: another choice in Settings restarts Workstation, and the page with it.
   const readModels = useCallback(() => {
     setNoModels(undefined);
     run<{ models: Team | null }>("readers").then((answer) => setModels(answer.models), (error: unknown) => setNoModels(errorText(error)));

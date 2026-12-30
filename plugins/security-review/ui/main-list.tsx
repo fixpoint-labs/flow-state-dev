@@ -10,7 +10,7 @@ import "./security-review.css";
 const PAGE = "security-review";
 
 export default function MainList({ page, openPage }: { page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }) {
-  // Teammates keeps this mounted while another list is shown, and a file that changed can wait a little.
+  // Workstation keeps this mounted while another list is shown, and a file that changed can wait a little.
   const { value, failed, refresh } = useShown(15_000);
   const rows = useMemo(() => {
     if (value === undefined) return undefined;

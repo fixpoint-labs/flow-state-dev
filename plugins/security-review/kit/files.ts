@@ -1,5 +1,5 @@
 /**
- * The project's source, read only and with its keys hidden. Only the folder Teammates is open on,
+ * The project's source, read only and with its keys hidden. Only the folder Workstation is open on,
  * never a file that holds secrets, and never through a link that leads out.
  */
 import { execFile } from "node:child_process";
@@ -24,11 +24,11 @@ const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex
 const MADE = /\.min\.|\.d\.[cm]?ts$|\.bundle\./i;
 const TEST = /(?:^|\/)(?:__tests__|__mocks__|tests?|specs?|e2e|fixtures|mocks?|stories)\/|\.(?:test|spec|stories|e2e)\.|(?:^|\/)(?:test_[^/]+|[^/]+_test)\.\w+$/i;
 
-/** The folder Teammates is open on. */
+/** The folder Workstation is open on. */
 export function projectFolder(ctx: BlockContext): string {
   const data = ctx.dataRoot;
   const at = data === undefined ? -1 : `${data}${sep}`.lastIndexOf(`${sep}.flow-state${sep}`);
-  if (data === undefined || at === -1) throw new Refused("Teammates isn’t open on a folder, so there is no code to review.");
+  if (data === undefined || at === -1) throw new Refused("Workstation isn’t open on a folder, so there is no code to review.");
   return resolve(data.slice(0, at) || sep);
 }
 

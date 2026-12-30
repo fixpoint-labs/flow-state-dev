@@ -1,7 +1,7 @@
 /**
- * The right panel's Decisions tab (`teammates.slots.panelTabs` → `decisions`): every decision,
+ * The right panel's Decisions tab (`workstation.slots.panelTabs` → `decisions`): every decision,
  * listed as the Tasks tab lists tasks. Sections by status, *Proposed* and *Accepted* open,
- * *Superseded* and *Rejected* closed, each with its count; each decision a card (Teammates'
+ * *Superseded* and *Rejected* closed, each with its count; each decision a card (Workstation's
  * `SheetItem`) that opens it in the `decision-log/decision` sheet beside the panel, or closes it
  * when it is the open one. *Open decision log* opens the full ledger. The log is the team's, so the
  * tab shows the same for every teammate.
@@ -10,7 +10,7 @@ import { useState, type ComponentType, type ReactNode } from "react";
 import "./decision-log.css";
 import { useDecisionLogView, type DecisionEntry, type DecisionStatus } from "./api";
 
-/** What Teammates draws a panel tab with (`TeammatesPanelTabProps`), the parts this tab uses. */
+/** What Workstation draws a panel tab with (`WorkstationPanelTabProps`), the parts this tab uses. */
 type PanelTabProps = {
   readonly openSheet: (key: string, item?: string) => void;
   readonly SheetItem: ComponentType<{ sheet: string; item: string; label?: string; children: ReactNode }>;

@@ -14,7 +14,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, sleep, startTeammates } from "../../teammates-lab/lab.mts";
+import { itemsOf, sleep, startWorkstation } from "../../workstation-lab/lab.mts";
 import type { HostOptions } from "../a-spent-account-hands-the-call-on/app/host.mts";
 import { turn } from "../a-spent-account-hands-the-call-on/app/turn.mts";
 import { standIns, type Reply } from "../providers.mts";
@@ -56,11 +56,11 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     process.env.OPENROUTER_API_KEY = "goal";
     const providers = await standIns();
     defer(() => providers.close());
-    /** Teammates over `workdir`, its provider calls sent to the stand-ins. */
-    const teammates = async (scratch: string, workdir: string, env: Record<string, string>) => {
+    /** Workstation over `workdir`, its provider calls sent to the stand-ins. */
+    const workstation = async (scratch: string, workdir: string, env: Record<string, string>) => {
       // `undefined` leaves a name out of the server's environment; an empty value would count as set there.
       const keys = Object.fromEntries(DIRECT_API_KEY_NAMES.map((name) => [name, undefined])) as unknown as Record<string, string>;
-      const lab = await startTeammates(
+      const lab = await startWorkstation(
         scratch,
         USER,
         { ...keys, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", GOAL_STAND_INS: providers.url, GOAL_CLAUDE_STARTS: join(scratch, "claude-starts.ndjson"), NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${new URL("../each-key-does-one-job/in-server.mjs", import.meta.url).href}`.trim(), ...env },
@@ -86,7 +86,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
       await page.locator("li[data-model]").first().waitFor({ timeout: 60_000 });
       return page;
     };
-    return { providers, teammates, tell, settings };
+    return { providers, workstation, tell, settings };
   })
   .leg("off", "a model that is off, or that nobody listed, is refused by name, with no call to it", async ({ providers, check, equal, includes, evidence }) => {
     const base = { model: SONNET, routeOrder: OWN_FIRST, allow: ALLOW, helperModel: false } satisfies HostOptions;
@@ -111,7 +111,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     }
     evidence("a teammate, a helper, a plugin, the backup slot and an openrouter: name, each with both models: refused by name, no call to it");
   })
-  .leg("first", "a model asks its own first provider, then the normal order", async ({ providers, scratch, teammates, settings, check, equal, includes, evidence }) => {
+  .leg("first", "a model asks its own first provider, then the normal order", async ({ providers, scratch, workstation, settings, check, equal, includes, evidence }) => {
     const host = { model: SONNET, routeOrder: OWN_FIRST, allow: ALLOW, helperModel: false, routeFirst: { [dotted("anthropic/claude-sonnet-5-6")]: "openrouter" } } satisfies HostOptions;
     providers.script((account) => answered(account));
     includes("asked-first", (await turn(host)).text, `openrouter-${nonce}`, "the stored answer");
@@ -129,15 +129,15 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     check("stops:failed", !stopped.success, `completed with "${stopped.text}"`);
     equal("stops:one-call", providers.calls(), ["openrouter anthropic/claude-sonnet-5.6"], "the calls the providers got");
 
-    // Out of the order, as Teammates' settings say it.
+    // Out of the order, as Workstation's settings say it.
     providers.script((account) => answered(account));
     includes("left-out", (await turn({ ...host, routeOrder: ["direct", "vercel"] })).text, `anthropic-${nonce}`, "the stored answer");
     equal("left-out:calls", providers.calls(), ["anthropic claude-sonnet-5-6"], "the calls the providers got");
     const dir = join(scratch, "first");
     const workdir = join(dir, "workdir");
     mkdirSync(join(workdir, ".flow-state"), { recursive: true });
-    writeFileSync(join(workdir, ".flow-state", "settings.json"), JSON.stringify({ teammates: { model: SONNET, routeOrder: ["direct"], routeFirst: { [SONNET]: "openrouter" } } }));
-    const lab = await teammates(dir, workdir, { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" });
+    writeFileSync(join(workdir, ".flow-state", "settings.json"), JSON.stringify({ workstation: { model: SONNET, routeOrder: ["direct"], routeFirst: { [SONNET]: "openrouter" } } }));
+    const lab = await workstation(dir, workdir, { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" });
     const page = await settings(lab.origin);
     const entry = page.locator(`li[data-model="${SONNET}"]`);
     await entry.getByText("out of the order").waitFor();
@@ -145,11 +145,11 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     await page.screenshot({ path: join(scratch, "first.png"), fullPage: true });
     evidence("OpenRouter answered for the one model; a 402 there went to Anthropic after one call, a 400 stopped, and out of the order it got nothing and Settings said so");
   })
-  .leg("fresh", "a new install with one key has the shipped list, and one turned off there can't run", async ({ providers, scratch, teammates, tell, settings, check, equal, includes, evidence }) => {
+  .leg("fresh", "a new install with one key has the shipped list, and one turned off there can't run", async ({ providers, scratch, workstation, tell, settings, check, equal, includes, evidence }) => {
     const dir = join(scratch, "fresh");
     const workdir = join(dir, "workdir");
     const key = { OPENROUTER_API_KEY: "o" };
-    const lab = await teammates(dir, workdir, key);
+    const lab = await workstation(dir, workdir, key);
     const page = await settings(lab.origin);
     const listed = await page.locator("li[data-model]").evaluateAll((entries) => entries.map((entry) => [entry.getAttribute("data-model"), (entry.querySelector("input[type=checkbox]") as HTMLInputElement).checked]));
     equal("list", listed, MODEL_LIST.map(({ id }) => [id, true]), "the models in Settings, and whether each is on");
@@ -167,12 +167,12 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     const file = join(workdir, ".flow-state", "settings.json");
     const saved = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
     for (const until = Date.now() + 30_000; Date.now() < until && !saved().includes("modelsOff"); ) await sleep(200);
-    equal("saves-only-the-change", JSON.parse(saved() || "{}").teammates, { modelsOff: ["anthropic/claude-opus-5-6"] }, "what was saved");
+    equal("saves-only-the-change", JSON.parse(saved() || "{}").workstation, { modelsOff: ["anthropic/claude-opus-5-6"] }, "what was saved");
     stopProcessGroup(lab.child);
     await sleep(1_000);
 
     // The list is read at start.
-    const again = await teammates(dir, workdir, key);
+    const again = await workstation(dir, workdir, key);
     providers.script((account) => answered(account));
     const refused = await tell(again.origin, writer);
     equal("off:no-call", providers.calls().filter((call) => call.includes("opus")), [], "the calls for the model that is off");

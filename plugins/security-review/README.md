@@ -6,8 +6,8 @@ Finds security holes in the project you have open, and keeps each one until you 
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/security-review --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.1.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/security-review --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.2.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
@@ -44,7 +44,7 @@ A review finds some holes, never all. It doesn't check the packages you depend o
 
 - The source files of the folder you opened, sent to the models named on the screen. Known kinds of keys and passwords are replaced by `[hidden]` first. `.env` and key files are never opened. An unusual secret can slip through.
 - Live requests go only to `localhost`, whatever the address resolves to. They are GET requests with no sign-in, and redirects aren't followed.
-- Teammates keeps a log of model requests in your project's `.flow-state` folder, so that log holds the code that was sent.
+- Workstation keeps a log of model requests in your project's `.flow-state` folder, so that log holds the code that was sent.
 
 ## Choosing the models
 
@@ -58,4 +58,4 @@ On the screen, for each review. **Model** and **Compare with** list the models e
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Your findings and reviews stay in Teammates' own store, and nothing shows them. To delete them, open **Coverage** and press **Delete all findings** first.
+**Settings**, **Plugins**, **Remove**. Your findings and reviews stay in Workstation' own store, and nothing shows them. To delete them, open **Coverage** and press **Delete all findings** first.

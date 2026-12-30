@@ -36,7 +36,7 @@
  * flow kind, a project's members, a chat thread), so it is scanned on
  * Workforce's ground only: Workforce's and
  * Shift Manager's packages and pages, any path that names Workforce (the
- * kitchen-sink app's `workforce/` tree, the React panels, the architecture
+ * testbed app's `workforce/` tree, the React panels, the architecture
  * notes), the glossary's Workforce and Shift Manager sections, and any file
  * that imports Workforce or Shift Manager, wherever it sits.
  *
@@ -122,7 +122,7 @@ export const areaOf = (path) => AREAS.find((a) => a.re.test(path));
 
 /**
  * Workforce's paths. The bare `workforce` alternation is meant: a path that
- * names Workforce (kitchen-sink's `workforce/` tree, `lib/workforce-shell.ts`,
+ * names Workforce (testbed's `workforce/` tree, `lib/workforce-shell.ts`,
  * the architecture notes) is its surface wherever it sits.
  */
 const WORKFORCE_PATHS = /^packages\/(workforce|shift-manager)\/|^apps\/docs\/docs\/(workforce|shift-manager)\/|^apps\/docs\/docs\/glossary\/(workforce|shift-manager)\.svg$|workforce/i;
@@ -567,13 +567,13 @@ export const PLANTS = [
   { path: "packages/workforce/src/zz-planted.ts", line: "// wakeMemberWorkers remembers the thread", term: "member" },
   { path: "packages/workforce/src/zz-planted.ts", line: "// a project member wakes each member of the mailbox's thread", term: "thread" },
   { path: "packages/workforce/src/zz-planted.ts", line: 'export const domains = ["seats", "skills"];', term: "seat" },
-  { path: "apps/kitchen-sink/components/zz-planted-pane.tsx", line: 'import { openRoster } from "@flow-state-dev/workforce";', term: null },
-  { path: "apps/kitchen-sink/components/zz-planted-pane.tsx", line: "const slot: TaskAssignee = pick(row); // the seat this pane opens", term: "seat" },
-  { path: "apps/kitchen-sink/components/zz-planted-pane.tsx", line: "// the pane shows the worker's kind beside its flow kind", term: "kind" },
+  { path: "apps/testbed/components/zz-planted-pane.tsx", line: 'import { openRoster } from "@flow-state-dev/workforce";', term: null },
+  { path: "apps/testbed/components/zz-planted-pane.tsx", line: "const slot: TaskAssignee = pick(row); // the seat this pane opens", term: "seat" },
+  { path: "apps/testbed/components/zz-planted-pane.tsx", line: "// the pane shows the worker's kind beside its flow kind", term: "kind" },
   { path: "packages/orchestration/src/task-board/zz-planted.ts", line: "// a dispatcher seat hands this row to a hired seat", term: "seat" },
-  { path: "apps/kitchen-sink/flows/zz-board/flow.ts", line: 'const board = taskBoard({ name: "triage", workers }); // each seat runs inline', term: "seat" },
-  { path: "apps/kitchen-sink/flows/zz-board/flow.ts", line: "if (envelope.seat === name) return;", term: "seat" },
-  { path: "apps/kitchen-sink/flows/zz-board/flow.ts", line: "// a hired seat answers elsewhere", term: "seat" },
+  { path: "apps/testbed/flows/zz-board/flow.ts", line: 'const board = taskBoard({ name: "triage", workers }); // each seat runs inline', term: "seat" },
+  { path: "apps/testbed/flows/zz-board/flow.ts", line: "if (envelope.seat === name) return;", term: "seat" },
+  { path: "apps/testbed/flows/zz-board/flow.ts", line: "// a hired seat answers elsewhere", term: "seat" },
   { path: "apps/docs/docs/catalog/workforce/zz-planted-person.md", line: "If you can't help, tell the person who signed in.", term: "person" },
   { path: GLOSSARY, line: "| **Worker** | workforce | A second definition. | Worker |", term: null },
   { path: "zz-planted-folder/notes.md", line: "Nothing retired here.", term: null },

@@ -11,7 +11,7 @@
  *
  * Moved from the spec's POC (`specs/issues/FIX-2541/poc/closure-asks/`)
  * unchanged in shape, with three additions: checks are normalized once
- * ({@link checksFrom}), Kitchen Sink's multi-file ask grades pages read
+ * ({@link checksFrom}), Testbed's multi-file ask grades pages read
  * ({@link gradePagesRead}), and which cells a pass grades is one table
  * ({@link cellsFor}).
  */
@@ -67,7 +67,7 @@ export type Graded = string[];
 /** What each ask's fixture hands its grader. Held out: another valid fixture must pass a correct app. */
 export interface Fixtures {
   multiFile: { values: string[] };
-  /** Kitchen Sink's multi-file ask: published doc pages that must each be fetched in the turn, and the facts they hold. */
+  /** Testbed's multi-file ask: published doc pages that must each be fetched in the turn, and the facts they hold. */
   pages: { pages: string[]; facts: RegExp[] };
   knowledge: { minLookups: number };
   sizing: { answer: RegExp; maxWords: number };
@@ -130,7 +130,7 @@ function fetchedPath(input: string | undefined): string | undefined {
 }
 
 /**
- * Multi-file, where no fresh value can be planted (Kitchen Sink's published
+ * Multi-file, where no fresh value can be planted (Testbed's published
  * docs): one request, every page the answer needs was fetched in this turn,
  * and the reply states each fact. A page counts as read only when a call of
  * `fetchTool` (the app's page-fetch tool, named by its driver) succeeded with
@@ -284,8 +284,8 @@ export function gradeFold(turn: Turn, fx: Fixtures["fold"]): Graded {
 // ---------------------------------------------------------------------------
 
 export type Ask = "date" | "multiFile" | "coder" | "knowledge" | "sizing" | "skill" | "fold";
-export type App = "claude-code-style" | "teammates" | "kitchen-sink" | "shift-manager";
-export const ALL_APPS: readonly App[] = ["claude-code-style", "teammates", "kitchen-sink", "shift-manager"];
+export type App = "claude-code-style" | "workstation" | "testbed" | "shift-manager";
+export const ALL_APPS: readonly App[] = ["claude-code-style", "workstation", "testbed", "shift-manager"];
 export const ASKS: readonly Ask[] = ["date", "multiFile", "coder", "knowledge", "sizing", "skill", "fold"];
 /** The three passes the same scripts run: the control (pre-bug main), the cut run (after the bugs), the wrap (after every child). */
 export type Pass = "control" | "cut" | "wrap";
@@ -295,15 +295,15 @@ export const RUNS = 3;
  * Where each ask runs, and so which cells a pass grades, in one table. The
  * fold runs in the two labs only (epic Q1). The Claude Code-style lab has no
  * fold to switch on, so on the control and the cut run the fold counts on
- * Teammates alone; that lab runs it at the wrap, where the default must carry
+ * Workstation alone; that lab runs it at the wrap, where the default must carry
  * it (the open fork in FIX-2541's DECISIONS, as the owner decided it). The
- * coder ask does not run in Kitchen Sink: its Claude Code mode is off as root,
+ * coder ask does not run in Testbed: its Claude Code mode is off as root,
  * and the hosts the closure runs on are root (owner decision, 2026-12-06).
  */
 export function cellsFor(pass: Pass, ask: Ask): readonly App[] {
-  if (ask === "coder") return ALL_APPS.filter((app) => app !== "kitchen-sink");
+  if (ask === "coder") return ALL_APPS.filter((app) => app !== "testbed");
   if (ask !== "fold") return ALL_APPS;
-  return pass === "wrap" ? ["claude-code-style", "teammates"] : ["teammates"];
+  return pass === "wrap" ? ["claude-code-style", "workstation"] : ["workstation"];
 }
 
 /** Each run's graded failures, by ask and app. A missing cell is a run that never happened. */

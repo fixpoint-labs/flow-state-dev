@@ -64,7 +64,7 @@ The seams and the tests for either discipline are the implementer's. The spec's 
 Other skills the spec author should reach for when relevant:
 
 - **`zoom-out`** — when sub-agents land in an unfamiliar area of the codebase during Step 2. Asks for a terse map in FSD vocabulary (flow / actions / blocks / mixins / scopes / items / boundaries / callers). Faster than re-reading the docs cold.
-- **`prototype`** — when a design question can't be answered from existing code alone. If you find yourself unable to decide between two block shapes / mixin surfaces / state models in Step 4 (Synthesize), pause and run a LOGIC prototype against the candidate. For UI questions about devtool / kitchen-sink / renderer changes, run a UI prototype. The prototype's NOTES.md becomes input to the spec; don't ship a spec that hand-waves through a question a one-day prototype would have answered.
+- **`prototype`** — when a design question can't be answered from existing code alone. If you find yourself unable to decide between two block shapes / mixin surfaces / state models in Step 4 (Synthesize), pause and run a LOGIC prototype against the candidate. For UI questions about devtool / testbed / renderer changes, run a UI prototype. The prototype's NOTES.md becomes input to the spec; don't ship a spec that hand-waves through a question a one-day prototype would have answered.
 - **`settle-claim`** — not `prototype`: a review thread has looped on a factual claim, and a throwaway POC returns a verdict (Step 6.5's **Settle** disposition). `prototype` is yours, for when you are undecided (Step 4).
 - **`adhd`** — when the candidate set itself is too narrow: it *generates* alternatives where `prototype` and `settle-claim` judge ones you hold. Triggers here: Step 3.5's *third move* stall, and a Step 4 design question where the two shapes on the table may not be the only two. 8 sub-agent calls. Survivors go **back through Step 3.5's necessity bar**.
 - **`improve-codebase-architecture`** — when Step 2 codebase analysis surfaces shallow-module / mixin-shaped / pattern-shaped friction in the area being touched. The spec stays scoped to the issue, but the friction is filed as an issue through `issue-manager` and named in `SPEC.md`'s debt table, *Leaves* row — *"<area> has a deepening opportunity (see candidate X); not in scope for this spec, follow up via `improve-codebase-architecture`" (FIX-N).*
@@ -320,7 +320,7 @@ Before drafting, check whether the research has surfaced a **design question tha
 
 - Two plausible block / pattern / mixin shapes that exercise different runtime behaviours
 - A state model that "looks fine on paper" but you can't tell whether scope boundaries handle edge cases correctly
-- A UI choice for devtool / kitchen-sink / renderer changes where the answer needs to be seen, not described
+- A UI choice for devtool / testbed / renderer changes where the answer needs to be seen, not described
 
 **First ask which kind of question it is**, because the two have different instruments and reaching for the wrong one burns a day. If you can name the candidates and just can't pick between them, build one — that's [`prototype`](../prototype/SKILL.md). If you suspect the candidates aren't the only ones — the shapes all feel like variations of one idea — the set is too narrow, and building any member of it won't fix that: run [`adhd`](../adhd/SKILL.md) first, then prototype the survivor. That order matters; diverging *after* you've prototyped the wrong shape is what wastes the day.
 
@@ -337,7 +337,7 @@ answered produces wasted implementation work. Two routes, and the difference is 
   look, or two shapes in contention. The default is still *no POC*.
 - **[`prototype`](../prototype/SKILL.md) — the private route.** You're exploring, undecided,
   and nobody else needs to see it: a throwaway flow in
-  `apps/kitchen-sink/flows/_prototypes/`, answer captured in `NOTES.md`, brought back as
+  `apps/testbed/flows/_prototypes/`, answer captured in `NOTES.md`, brought back as
   input. Use it when the question is *yours* rather than the reviewer's.
 
 **Protect POC code in review, and expect to.** Automated reviewers will treat it as production

@@ -42,7 +42,7 @@ export function SecurityReview({ links, place }: Omit<Shared, "held">) {
   if (sample) return <Opened {...all} held={played} onRemove={remove} />;
   return (
     <>
-      {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.held === undefined ? "This didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.held === undefined ? "This didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {stored.held === undefined ? stored.failed === undefined ? <Loading /> : null : <Opened {...all} held={stored.held} onSample={() => setSample(true)} />}
     </>
   );
@@ -56,7 +56,7 @@ function Opened({ onSample, ...all }: Shared & { onSample?: () => void; onRemove
 
 function First({ held, onSample }: { held: Held; onSample: () => void }) {
   const { project } = held;
-  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Teammates on your project’s folder.` : !canRead(held) ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
+  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Workstation on your project’s folder.` : !canRead(held) ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
   return (
     <>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}

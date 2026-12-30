@@ -8,7 +8,7 @@
  * See goal.md for the contract.
  *
  * The lab has no summary fold to switch on, so the fold ask runs here at the
- * wrap alone; on the control and the cut run it counts on Teammates
+ * wrap alone; on the control and the cut run it counts on Workstation
  * (`asks.mts` → `cellsFor`).
  *
  * Real path, real model: the lab served by `fsdev serve` from its own config
@@ -43,7 +43,7 @@ const driver: AppDriver = {
       cwd: p.root,
       args: ["--config", join(lab(p.root), "fsdev.config.mts")],
       logTo: join(scratch, "server.log"),
-      // The host's checks are the operator's data, as Teammates' working folder's are: a fixture, not a switch.
+      // The host's checks are the operator's data, as Workstation's working folder's are: a fixture, not a switch.
       env: { CLAUDE_CODE_STYLE_DATA: data, CLAUDE_CODE_STYLE_USER: USER, CLAUDE_CODE_STYLE_CHECKS: d.coder.check },
       model: p.model,
     });
