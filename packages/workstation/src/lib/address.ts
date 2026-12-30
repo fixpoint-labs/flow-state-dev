@@ -4,14 +4,13 @@
  * task's popup is open, `&session=<id>&task=<id>`: the conversation the task
  * was filed in (devtool's `SESSION_ADDRESS_PARAM`, so links agree across
  * apps) and the task. A message's popup is not in the address.
- * `?screen=` names a screen open in the conversation's place: `settings`.
+ * `?screen=` names a screen open in the conversation's place: `settings` or `plugins`.
  * `?page=<key>`, with `&item=<id>` when it was opened on one thing, names a plugin's page open there.
  * `&tab=<key>`, beside the teammate, names the tab open over its conversation, a plugin's or `conversation`, and `&item=<id>`
  * then what that tab was opened on.
  * `&plugins=preview` is a one-off request from another window (the desktop, after
- * it stages a dropped pack): the Plugins section opens at that preview, and the
- * request leaves the address once read. `&plugins=open` (the desktop's Plugins
- * menu) only brings the Plugins section into view, and leaves the address too.
+ * it stages a dropped pack): the Plugins screen opens its install dialog at that
+ * preview, and the request leaves the address once read.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -49,7 +48,7 @@ export function readAddress(): Address {
   const screen = param(search, SCREEN);
   const named: Address = session === undefined || task === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, task };
   const page = param(search, PAGE);
-  // A screen and a page take the same place: Settings wins an address that names both.
+  // A screen and a page take the same place: a screen wins an address that names both.
   if (screen !== undefined) return { ...named, screen };
   if (page !== undefined) return { ...named, page, item: param(search, ITEM) };
   const tab = param(search, TAB);
@@ -75,16 +74,14 @@ export function writeAddress(address: Address, how: AddressWrite): void {
 const PLUGINS = "plugins";
 
 /**
- * What the address requests of the Plugins section, read once: `open` (the desktop's Plugins menu:
- * bring it into view), `preview` (open it at the staged preview), or `undefined`. Pure: a state
- * initializer can read it.
+ * Whether the address requests the Plugins screen open at the staged preview (`plugins=preview`),
+ * read once. Pure: a state initializer can read it.
  */
-export function pluginsRequest(): "open" | "preview" | undefined {
-  const asked = new URLSearchParams(window.location.search).get(PLUGINS);
-  return asked === "open" || asked === "preview" ? asked : undefined;
+export function pluginsRequest(): "preview" | undefined {
+  return new URLSearchParams(window.location.search).get(PLUGINS) === "preview" ? "preview" : undefined;
 }
 
-/** Take the Plugins request off the address, so a reload doesn't preview or scroll again. */
+/** Take the Plugins request off the address, so a reload doesn't preview again. */
 export function clearPluginsRequest(): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has(PLUGINS)) return;
@@ -93,13 +90,13 @@ export function clearPluginsRequest(): void {
 }
 
 /**
- * The address that asks for the Plugins section at the staged preview (the desktop's, after a pack
+ * The address that asks for the Plugins screen at the staged preview (the desktop's, after a pack
  * is opened), from the page's address `href`: its own parameters are kept, so the teammate that was
- * open is open again when the person leaves Settings.
+ * open is open again when the person leaves Plugins.
  */
 export function pluginPreviewAddress(href: string): string {
   const url = new URL(href);
-  url.searchParams.set(SCREEN, "settings");
+  url.searchParams.set(SCREEN, "plugins");
   url.searchParams.delete(PAGE);
   url.searchParams.delete(TAB);
   url.searchParams.delete(ITEM);

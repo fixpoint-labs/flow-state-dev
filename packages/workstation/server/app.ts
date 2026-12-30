@@ -26,6 +26,7 @@ import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
+import { recordingAdds, type PluginAdds } from "./plugin-adds.ts";
 import { FORMER, keepFolderSandbox, resolveSettings, type WorkstationConfig } from "./kit.ts";
 import { helperModel } from "./work-models.ts";
 
@@ -93,10 +94,12 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
   const folders = startSources(where);
   const plugins: KitInstance[] = [];
+  // What each plugin adds to the rail, recorded as the start plans the kits, for the Plugins screen.
+  const pluginAdds: PluginAdds = {};
   for (const { name, kit } of await pluginKits(folders)) {
     // A plugin kit with no `config` takes none.
     const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
-    plugins.push(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance));
+    plugins.push(recordingAdds(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance), name, pluginAdds));
   }
   return openWorkstation({
     folders,
@@ -121,6 +124,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
     pinned: settings.pinned,
+    pluginAdds,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),

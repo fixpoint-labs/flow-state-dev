@@ -281,34 +281,28 @@
 }
 
 /*
- * The Plugins section of Settings: the app kit's `PluginManager` and `PluginApproval` draw bare
- * elements marked with data attributes, and this lab dresses them as its other Settings forms
- * (`field`, `plain` and `primary` in `TeammateForms.tsx`).
+ * The Plugins screen's parts the app kit draws as bare elements marked with data attributes:
+ * `PluginApproval` (the review, and a draft's install) and `PluginSettingsPage` (a plugin's own
+ * settings, in its panel). This lab dresses them as its other forms (`field`, `plain` and
+ * `primary` in `TeammateForms.tsx`).
  */
 @layer components {
-  [data-plugin-manager] { @apply flex flex-col gap-4 text-sm; }
-  [data-plugin-manager] button { @apply rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent disabled:opacity-40; }
-  [data-plugin-empty] { @apply text-text-3; }
-  [data-plugin-manager] > ul:empty { @apply hidden; }
-  [data-plugin-manager] > ul { @apply flex flex-col divide-y divide-border; }
-  [data-plugin-row] { @apply flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0; }
   [data-plugin-icon] { @apply size-6 shrink-0 rounded-sm; }
   [data-plugin-icon="none"] { @apply p-0.5 text-text-3; }
-  [data-plugin-row] > span:first-of-type { @apply mr-auto font-medium text-foreground; }
-  [data-plugin-row] > span + span { @apply basis-full text-xs text-destructive; }
-  [data-waits-for-approval] { @apply basis-full text-xs text-text-3; }
-  [data-plugin-install] { @apply flex flex-col gap-3; }
-  [data-plugin-install] > button { @apply self-start; }
-  [data-plugin-install] form { @apply flex items-end gap-2; }
-  [data-plugin-install] form label { @apply flex flex-1 flex-col gap-1 text-text-2; }
-  [data-plugin-install] input[name="git"] { @apply rounded-sm border border-border-strong bg-card px-2 py-1.5 font-mono text-xs text-foreground; }
   [data-plugin-problem], [data-approval-problem] { @apply whitespace-pre-wrap text-destructive; }
-  [data-restart-needed] { @apply text-xs text-text-3; }
-  [data-plugin-approval] { @apply flex flex-wrap items-center gap-3 rounded-sm border border-border-strong p-3; }
+  [data-plugin-approval] { @apply flex flex-wrap items-center gap-3 rounded-sm border border-border-strong p-3 text-sm; }
   [data-plugin-approval] > :not(button) { @apply basis-full; }
+  [data-plugin-approval] > button { @apply rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent disabled:opacity-40; }
   [data-plugin-approval] h4 { @apply flex items-center gap-2 font-medium text-foreground; }
   [data-plugin-approval] section { @apply flex flex-col gap-1 text-text-2; }
   [data-plugin-approval] ul { @apply max-h-48 overflow-auto font-mono text-xs; }
   [data-plugin-approval] [role="note"] { @apply text-xs text-text-3; }
   [data-plugin-approval] button[data-approve] { @apply border-transparent bg-brand font-semibold text-brand-foreground hover:bg-brand; }
+  /* Its heading and key line repeat what the panel says above it. */
+  [data-plugin-settings-panel] > section > h3, [data-plugin-settings-panel] > section > h3 + p { @apply hidden; }
+  [data-plugin-settings-panel] form { @apply flex flex-col gap-3 text-sm; }
+  [data-plugin-settings-panel] label { @apply flex flex-col gap-1 text-xs font-medium text-text-2; }
+  [data-plugin-settings-panel] input:not([type="checkbox"]), [data-plugin-settings-panel] select, [data-plugin-settings-panel] textarea { @apply rounded-sm border border-border-strong bg-card px-2 py-1.5 text-sm font-normal text-foreground; }
+  [data-plugin-settings-panel] form > button[type="submit"] { @apply self-end rounded-sm bg-brand px-3 py-1.5 font-semibold text-brand-foreground disabled:opacity-40; }
+  [data-plugin-settings-panel] [data-needs-init] { @apply mt-2 text-xs text-text-3; }
 }

@@ -1,5 +1,5 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PuzzleIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import { useAppClient, useConversation, useTasks } from "../app";
@@ -48,7 +48,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  *
  * The rail holds the Workstation mark, the teammates pinned to it (`pins`: the lead, and the ones
  * you pinned from a conversation's header; ⌥0 opens the first), its tabs below a divider (*Direct Reports*, *Sessions*, and each
- * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Settings and the panel's fold at its foot. The pins and the tabs
+ * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Plugins, Settings and the panel's fold at its foot. The pins and the tabs
  * are each in the order you drag them into. A list's tab or a
  * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
  * panel; any other opens it on that sidebar, with the page it names in the main area. A page's tab
@@ -95,6 +95,7 @@ export function WorkersList({
   onToggle,
   onClose,
   settings,
+  plugins,
   onOpenSheet,
   pins = [],
   onMovePin = () => undefined,
@@ -129,6 +130,8 @@ export function WorkersList({
   onClose?: () => void;
   /** The Settings screen's button at the rail's foot: whether it is open, and how to open it. None without it. */
   settings?: { readonly open: boolean; readonly onOpen: () => void };
+  /** The Plugins screen's button, beside Settings: whether it is open, and how to open it. None without it. */
+  plugins?: { readonly open: boolean; readonly onOpen: () => void };
   /** Open the sheet a section's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
   /** The teammates pinned to the rail, by worker id, in rail order; ids no longer on the roster are skipped. */
@@ -211,23 +214,26 @@ export function WorkersList({
       ))}
     </ul>
   );
-  // Settings and the panel's fold, at the rail's foot.
-  const settingsButton = settings === undefined ? null : (
-    <RailTip side="right" label="Settings">
-    <button
-      type="button"
-      aria-current={settings.open ? "page" : undefined}
-      aria-label="Settings"
-      onClick={() => {
-        settings.onOpen();
-        if (overlay) onClose?.();
-      }}
-      className={cn(RAIL_BUTTON, settings.open && RAIL_ON)}
-    >
-      <SettingsIcon aria-hidden className="size-4" />
-    </button>
-    </RailTip>
-  );
+  // Plugins, Settings and the panel's fold, at the rail's foot.
+  const screenButton = (screen: { readonly open: boolean; readonly onOpen: () => void } | undefined, label: string, icon: ReactNode) =>
+    screen === undefined ? null : (
+      <RailTip side="right" label={label}>
+      <button
+        type="button"
+        aria-current={screen.open ? "page" : undefined}
+        aria-label={label}
+        onClick={() => {
+          screen.onOpen();
+          if (overlay) onClose?.();
+        }}
+        className={cn(RAIL_BUTTON, screen.open && RAIL_ON)}
+      >
+        {icon}
+      </button>
+      </RailTip>
+    );
+  const pluginsButton = screenButton(plugins, "Plugins", <PuzzleIcon aria-hidden className="size-4" />);
+  const settingsButton = screenButton(settings, "Settings", <SettingsIcon aria-hidden className="size-4" />);
   const foldButton = onToggle === undefined ? null : (
     <RailTip side="right" label={collapsed ? "Open sidebar" : "Collapse sidebar"}>
     <button
@@ -299,6 +305,7 @@ export function WorkersList({
                 needsYou={(key) => anyWaits(lists[key].all)}
               />
             </div>
+            {pluginsButton}
             {settingsButton}
             {foldButton}
           </nav>

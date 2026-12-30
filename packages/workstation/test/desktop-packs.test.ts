@@ -24,7 +24,7 @@ describe("a pack the desktop hands the page", () => {
   it("is sent as bytes to the upload route under its file name, then opens the Plugins screen's preview", async () => {
     const calls = io(Response.json({ ok: true, source: "standup-0.1.0.fsd-plugin" }));
     // The page's own place is kept: closing Settings goes back to the teammate that was open.
-    expect(await stageOpenedPack(calls, "standup 0.1.0.fsd-plugin", bytes)).toEqual({ kind: "preview", address: "/?worker=teammates.chief-of-staff&screen=settings&plugins=preview" });
+    expect(await stageOpenedPack(calls, "standup 0.1.0.fsd-plugin", bytes)).toEqual({ kind: "preview", address: "/?worker=teammates.chief-of-staff&screen=plugins&plugins=preview" });
     expect(calls.fetcher).toHaveBeenCalledTimes(1);
     const [url, init] = calls.fetcher.mock.calls[0]!;
     expect(url).toBe(`/lab${APP_PLUGIN_UPLOAD_PATH}?name=standup%200.1.0.fsd-plugin`);
@@ -69,8 +69,8 @@ describe("packs that arrive together", () => {
     expect(await take("b.fsd-plugin", bytes)).toEqual({ kind: "refused", reason: ONE_PACK_AT_A_TIME });
     expect(stage).toHaveBeenCalledTimes(1);
     expect(stage.mock.calls[0]![0]).toBe("a.fsd-plugin");
-    finish({ kind: "preview", address: "/?screen=settings&plugins=preview" });
-    expect(await first).toEqual({ kind: "preview", address: "/?screen=settings&plugins=preview" });
+    finish({ kind: "preview", address: "/?screen=plugins&plugins=preview" });
+    expect(await first).toEqual({ kind: "preview", address: "/?screen=plugins&plugins=preview" });
     const later = take("c.fsd-plugin", bytes);
     finish({ kind: "preview", address: "/x" });
     await later;

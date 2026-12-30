@@ -1124,6 +1124,10 @@ describe("a plugin with plugin dependencies, from the page", () => {
     const listed = (await op.plugins()).plugins;
     expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ stopsLoading: ["notes-extra"] });
     expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ removeOffers: ["tally"] });
+    // And each row's version, the plugins it needs, and the enable it is held to, for the Plugins screen to show.
+    expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ version: "2.1.3", enabled: { hash: output.dependencies[0]!.hash, source: "npm:tally@2.1.3" } });
+    expect(listed.find((plugin) => plugin.name === "tally")?.needs).toBeUndefined();
+    expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ needs: ["tally", "base"], enabled: { hash: output.hash } });
     expect((await op.change("removePlugin", { scope: "folder", name: "notes-extra", alsoRemove: ["tally"] })).status).toBe("completed");
     expect(existsSync(join(folderScope(), "plugins/tally"))).toBe(false);
     expect(await readEnables(folderScope())).toEqual({});
