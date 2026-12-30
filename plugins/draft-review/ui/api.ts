@@ -1,13 +1,14 @@
 /** Draft Review's data as its screens read and change it. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { errorText, type Links as AppLinks, newId, useLive, usePageClient, useRun } from "./shared/page";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, newId, useLive, useRun, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Edit, latest, type Line, Refused, type Review, sending, type Source, type Version } from "./rules";
 
 const FLOW = "draft-review";
 
 /** What the page is handed to open other things with. */
-export type Links = AppLinks & { readonly openPage: (key: string, item?: string) => void };
+export type Links = Pick<WorkstationLinks, "openPage">;
 
 /** Stands in the page's address where a review's id would, for pasting a new draft. */
 export const NEW = "new";
@@ -73,7 +74,7 @@ interface Entry {
  * answer, which can be newer than a read that began before it; `going` a round sent but not begun.
  */
 export function useReview(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const { value, failed, refresh } = useLive<{ review: Review | null; versions: readonly { n: number; at: number }[] }>(FLOW, "show", { id });
   const [answered, setAnswered] = useState<Review>();

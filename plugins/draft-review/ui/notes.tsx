@@ -1,9 +1,9 @@
 /** What stands beside the document: comments with their answers, changes nobody asked for, and the box a comment is written in. */
 import { type FormEvent, type ReactNode, useEffect, useRef } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useEscape } from "./keys";
 import { shortOf } from "./redline";
 import { type Change, type Comment, isUnasked, isWhole, MOST } from "./rules";
-import { Button } from "./shared/parts";
 
 const short = (text: string, most = 90) => (text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, "")}…` : text);
 /** What went and what came, without a comma or a stop they start with. */
@@ -42,7 +42,7 @@ export function Writer({ label, value, save, placeholder, hint, rows = 3, paragr
   return (
     <form className="rv-writer" onSubmit={submit}>
       <textarea
-        ref={field} className="rv-field" data-paragraph={paragraph} aria-label={label} placeholder={placeholder} rows={rows} value={value} maxLength={paragraph === undefined ? MOST.comment : undefined}
+        ref={field} className="wsp-field" data-paragraph={paragraph} aria-label={label} placeholder={placeholder} rows={rows} value={value} maxLength={paragraph === undefined ? MOST.comment : undefined}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event);

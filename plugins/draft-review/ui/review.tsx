@@ -1,5 +1,6 @@
 /** One review: the document, what is said about it beside it, and the next thing to do above it. */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, SampleNote, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, type Links, useArtifacts, useSaveToArtifacts, useVersion } from "./api";
 import { type Beside, Margin } from "./beside";
 import { useEscape } from "./keys";
@@ -9,8 +10,6 @@ import { ago, copyText, count, download } from "./out";
 import { type Mark, Paper } from "./paper";
 import { type Block, type Change, changesOf, type Comment, documentOf, type Edit, isChange, isLocked, isOpen, isSettled, isUnasked, latest, openOf, placeOf, quoteFrom, rangeOf, refit, type Span, textOf, type Version, wordsOf } from "./rules";
 import { spanOf } from "./selection";
-import { errorText, newId } from "./shared/page";
-import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
 
 /** What is being written: a new comment, a reply, a comment's new words, or a paragraph's. One at a time. */
 type Desk =
@@ -415,7 +414,7 @@ export function Review({ held, remove, onRemoveSample, links }: ReviewProps) {
         }}
       />
       {unsaved.map((one, at) => (
-        <div key={at} role="alert" className="rv-note" data-tone="problem">
+        <div key={at} role="alert" className="wsp-note" data-tone="problem">
           <span>This wasn't saved: “{one.text}”</span>
           {one.kind === "edit" || still ? <Button onClick={() => void copy(one.text)}>Copy</Button> : (
             <Button
@@ -431,7 +430,7 @@ export function Review({ held, remove, onRemoveSample, links }: ReviewProps) {
         </div>
       ))}
       {problem === undefined ? null : (
-        <div role="alert" className="rv-note" data-tone="problem">
+        <div role="alert" className="wsp-note" data-tone="problem">
           <span>{problem}</span>
           <Button look="quiet" onClick={clearProblem}>Dismiss</Button>
         </div>

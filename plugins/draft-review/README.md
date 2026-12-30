@@ -17,7 +17,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.7.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.8.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
@@ -37,7 +37,7 @@ It runs on the team's model: the one under **Model** in Settings. A model picked
 - What a round sends to the model stays in Workstation's own log in the project, also after you delete the review.
 - If Workstation stops while a version is being written, your comments come back as unsent after about a minute.
 - On the keyboard: Up and Down go through paragraphs, Enter comments on one, E edits it, and Ctrl or Cmd with Enter saves.
-- It adds one teammate, Draft Review, in a team of its own. It runs no model and has no tools: it opens the text of a task or a message as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
+- It adds one teammate, Draft Review, in a team of its own. The sidebar leaves it out, because its drafts are on the page. It runs no model and has no tools: it opens the text of a task or a message as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
 
 ## Remove it
 

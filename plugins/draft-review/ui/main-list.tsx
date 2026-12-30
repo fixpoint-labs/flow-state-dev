@@ -1,8 +1,8 @@
 /** The drafts, beside the page (`workstation.sidebars`): what waits for the user first, then what is under review, then what was approved. */
+import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/plugin-ui";
 import { NEW, useList } from "./api";
 import { count } from "./out";
 import { type Line, looksOf, wantsYou } from "./rules";
-import { Button, Loading, Problem } from "./shared/parts";
 import "./draft-review.css";
 
 /** Where a review stands, in a few words. */
@@ -36,7 +36,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
       </section>
     );
   return (
-    <div className="rv-root rv-side">
+    <Screen accent="iris" className="rv-side">
       <Button onClick={() => openPage("draft-review", NEW)}>New draft</Button>
       {failed === undefined ? null : <Problem onRetry={refresh}>{reviews === undefined ? "Your drafts didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {reviews === undefined && failed === undefined ? <Loading /> : null}
@@ -44,6 +44,6 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
       {group("Waiting for you", newest.filter(wantsYou))}
       {group("In review", newest.filter((line) => !wantsYou(line) && !approved(line)))}
       {group("Approved", newest.filter(approved))}
-    </div>
+    </Screen>
   );
 }

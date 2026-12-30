@@ -1,12 +1,12 @@
 /** Draft Review's page: the review that is open, a place to paste a new one, or the way to either. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Button, Loading, Problem, Welcome, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { type Links, NEW, useList, useReview, useRunner, useSample } from "./api";
 import { useEscape } from "./keys";
 import { Review } from "./review";
 import { MOST } from "./rules";
 import { sample } from "./sample";
-import { errorText, newId } from "./shared/page";
-import { Button, Loading, Problem, Welcome } from "./shared/parts";
 import "./draft-review.css";
 
 /** Stands in an address where a review's id would. */
@@ -31,7 +31,7 @@ function Stored({ id, onOpen, links }: { id: string; onOpen: (id?: string) => vo
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>{held === undefined ? "This review didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {gone ? (
-        <Welcome title="This review was deleted" actions={<Button look="primary" onClick={() => onOpen(NEW)}>New draft</Button>}>
+        <Welcome icon={<PluginIcon size={64} />} title="This review was deleted" actions={<Button look="primary" onClick={() => onOpen(NEW)}>New draft</Button>}>
           The reply it came from is still in its conversation.
         </Welcome>
       ) : held === undefined ? (
@@ -50,6 +50,7 @@ function Start({ onOpen }: { onOpen: (id: string) => void }) {
   const none = reviews.length === 0;
   return (
     <Welcome
+      icon={<PluginIcon size={64} />}
       title={none ? "Comment on a draft, get back a version that answers you" : "Pick a draft from the list"}
       actions={
         <>
@@ -102,7 +103,7 @@ function Sure({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
   return (
     <span className="rv-actions" role="group" aria-label="Delete this review and all its versions?">
       <span className="rv-meta">Delete this review?</span>
-      <button ref={no} type="button" className="rv-btn" onClick={onNo}>Keep</button>
+      <button ref={no} type="button" className="wsp-btn" onClick={onNo}>Keep</button>
       <Button look="danger" onClick={onYes}>Delete</Button>
     </span>
   );
@@ -150,7 +151,7 @@ function Paste({ onOpen, onCancel }: { onOpen: (id: string) => void; onCancel: (
   return (
     <form className="rv-paste" onSubmit={(event) => void submit(event)}>
       <label htmlFor="rv-paste">Paste the document, as Markdown or plain text</label>
-      <textarea id="rv-paste" ref={field} className="rv-field" rows={16} value={text} onChange={(event) => setText(event.target.value)} />
+      <textarea id="rv-paste" ref={field} className="wsp-field" rows={16} value={text} onChange={(event) => setText(event.target.value)} />
       {long ? <p className="rv-warn">That's {text.length.toLocaleString()} characters. A review can hold {MOST.text.toLocaleString()}.</p> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="rv-actions">

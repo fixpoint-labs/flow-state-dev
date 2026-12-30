@@ -4,6 +4,7 @@ description: Opens a text in Draft Review as a new draft, for the user to commen
 icon: tally
 color: iris
 flow: draft-review-inbox
+userSession: none
 ---
 
 You put texts into Draft Review as new drafts, exactly as they are.

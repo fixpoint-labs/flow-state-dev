@@ -1,7 +1,7 @@
 /** The button under a teammate's reply (`workstation.replyButtons`): open it as a document to review. */
 import { type ComponentType, type ReactNode, useState } from "react";
+import { useClient } from "@flow-state-dev/react";
 import { startOf, useList, useRunner } from "./api";
-import { usePageClient } from "./shared/page";
 
 interface Props {
   readonly openPage: (key: string, item?: string) => void;
@@ -17,7 +17,7 @@ const DRAFT_WORDS = 40;
 export default function ReplyEntry({ ReplyButton, openPage, ...reply }: Props) {
   const { reviews } = useList();
   const run = useRunner();
-  const client = usePageClient();
+  const client = useClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const open = (id: string) => openPage("draft-review", id);

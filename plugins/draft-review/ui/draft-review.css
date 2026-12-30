@@ -364,12 +364,12 @@
   align-items: center;
   gap: var(--s1);
 }
-.rv-card .rv-btn {
+.rv-card .wsp-btn {
   min-height: 28px;
   padding: 0 var(--s2);
   font-size: 12.5px;
 }
-.rv-card .rv-btn[data-look="quiet"]:first-child {
+.rv-card .wsp-btn[data-look="quiet"]:first-child {
   margin-left: calc(var(--s2) * -1);
 }
 .rv-unsent {
@@ -393,7 +393,7 @@
   font-weight: 700;
 }
 @media (pointer: coarse) {
-  .rv-card .rv-btn {
+  .rv-card .wsp-btn {
     min-height: 44px;
   }
 }
@@ -410,16 +410,16 @@
   flex-direction: column;
   gap: var(--s2);
 }
-.rv-writer .rv-field {
+.rv-writer .wsp-field {
   resize: vertical;
 }
-.rv-writer .rv-field[data-paragraph] {
+.rv-writer .wsp-field[data-paragraph] {
   field-sizing: content;
   max-height: 60vh;
   font-size: 15px;
   line-height: 1.6;
 }
-.rv-writer .rv-field[data-paragraph="code"] {
+.rv-writer .wsp-field[data-paragraph="code"] {
   font: 13px/1.55 var(--font-mono);
 }
 
@@ -468,7 +468,7 @@
   gap: var(--s4);
   padding: var(--s2);
 }
-.rv-side > .rv-btn {
+.rv-side > .wsp-btn {
   align-self: flex-start;
   margin-left: var(--s2);
 }
