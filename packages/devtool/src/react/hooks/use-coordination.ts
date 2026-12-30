@@ -35,7 +35,7 @@ export type CoordinationReads = {
 };
 
 /** A request summary as the coordination model takes it. */
-export function toCoordinationRequest(request: SessionRequestSummary): CoordinationRequest {
+function toCoordinationRequest(request: SessionRequestSummary): CoordinationRequest {
   const endedAt = request.completedAtMs ?? request.failedAtMs;
   return {
     id: request.id,

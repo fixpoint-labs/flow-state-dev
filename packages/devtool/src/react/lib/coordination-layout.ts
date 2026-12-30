@@ -20,9 +20,9 @@ export type EventLine = { event: CoordinationEvent; group?: undefined } | { even
 
 export const isHandover = (event: CoordinationEvent): boolean => event.kind === "handover" || event.kind === "result";
 /** Failed or refused. */
-export const isFailure = (event: CoordinationEvent): boolean => event.status === "failed" || event.status === "refused";
+const isFailure = (event: CoordinationEvent): boolean => event.status === "failed" || event.status === "refused";
 /** Sent from here and with nothing back yet. */
-export const isStillOut = (event: CoordinationEvent): boolean =>
+const isStillOut = (event: CoordinationEvent): boolean =>
   !event.inbound && (event.status === "waiting" || (event.kind === "handover" && event.status === "running"));
 
 export function matchesFilter(event: CoordinationEvent, filter: CoordinationFilter): boolean {
