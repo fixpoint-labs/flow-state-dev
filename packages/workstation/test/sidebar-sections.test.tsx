@@ -3,14 +3,14 @@
  * The left side is driven by the `workstation` kit's slots, the built-in fills included. The
  * default sidebar is a stack of sections: a plugin's section sits in the same frame as the team
  * list (title, fold, remembered open state), its items open their sheets as a task opens, and an
- * app that withholds a built-in section doesn't get it. A plugin's own sidebar puts the rail
- * beside the panel, Team first and the plugin's icon after; with nothing but the default sidebar
- * there is no rail. The fills are stood in (`ui-fills.ts`); the real build and import are the goal
+ * app that withholds a built-in section doesn't get it. A plugin's own sidebar has its icon on the
+ * rail, after the two built-in lists' until the user moves it. The fills are stood in (`ui-fills.ts`); the real build and import are the goal
  * check's.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/components/App";
+import { LEAD_WORKER } from "../src/lib/roster";
 import { scriptedServer } from "./scripted-server";
 import { stubServer, TestProvider } from "./stub-server";
 import { setUiFills } from "./ui-fills";
@@ -24,7 +24,7 @@ beforeEach(() => window.localStorage.clear());
 
 const sidebar = () => document.querySelector<HTMLElement>('nav[aria-label="Workers"]')!;
 /** The sections drawn in the default sidebar, in order, by their frame's key. */
-const sectionKeys = () => [...sidebar().querySelectorAll<HTMLElement>("[data-sidebar-section]")].map((el) => el.dataset.sidebarSection);
+const sectionKeys = () => [...sidebar().querySelectorAll<HTMLElement>("[data-default-sidebar] [data-sidebar-section]")].map((el) => el.dataset.sidebarSection);
 const section = (key: string) => within(sidebar()).getByTestId(`sidebar-${key}`);
 const rail = () => screen.getByRole("navigation", { name: "Rail" });
 /** The sidebars on the rail, in order, by name. */
@@ -33,9 +33,9 @@ const railSidebars = () => [...rail().querySelectorAll<HTMLElement>("[data-rail-
 const openSidebar = async (name: string) => fireEvent.click(await within(await screen.findByRole("navigation", { name: "Rail" })).findByRole("button", { name }));
 const pluginSidebar = (key: string) => sidebar().querySelector<HTMLElement>(`[data-plugin-sidebar="${key}"]`)!;
 
-function renderApp() {
+function renderApp(plugins: Record<string, string> = {}) {
   render(
-    <TestProvider server={scriptedServer({ speed: 0.05 })} client={stubServer({}).client}>
+    <TestProvider server={scriptedServer({ speed: 0.05, plugins })} client={stubServer({}).client}>
       <App />
     </TestProvider>,
   );
@@ -46,16 +46,16 @@ const spendItem = () => <span>Spend by teammate</span>;
 const spendSheet = () => <p>Lead spent $8, Researcher $4.</p>;
 
 describe("the default sidebar's sections", () => {
-  it("draws a plugin's section in the frame the built-in sections have, placed by its order, with no rail", async () => {
+  it("draws a plugin's section in the frame the built-in sections have, placed by its order", async () => {
     setUiFills([{ slot: "sections", key: "usage", title: "Usage", fields: { order: 15 }, component: usageBody }]);
-    renderApp();
-    await waitFor(() => expect(sectionKeys()).toEqual(["workers", "usage", "contributors"]));
+    renderApp({ [LEAD_WORKER]: "newsroom" });
+    await waitFor(() => expect(sectionKeys()).toEqual(["workers", "usage", "plugins"]));
     expect(within(section("usage")).getByText("Spend this week: $12")).toBeTruthy();
-    // A section is part of the default sidebar, so there is still only one thing to show: no rail.
-    expect(screen.queryByRole("navigation", { name: "Rail" })).toBeNull();
+    // A section is part of the default sidebar: it has no place of its own on the rail.
+    expect(railSidebars()).toEqual(["Direct Reports", "Sessions"]);
     // The frame is Workstation': a header that folds the body away, remembered like the built-ins'.
     const header = within(section("usage")).getByRole("button", { name: "Usage" });
-    const teamHeader = within(section("workers")).getByRole("button", { name: "Team" });
+    const teamHeader = within(section("workers")).getByRole("button", { name: "Direct Reports" });
     expect(teamHeader.className).toBe(header.className);
     fireEvent.click(header);
     expect(header.getAttribute("aria-expanded")).toBe("false");
@@ -128,26 +128,24 @@ describe("the default sidebar's sections", () => {
     const workers = section("workers");
     expect(workers.contains(item)).toBe(true);
     // After the team list's rows.
-    const lead = within(workers).getByRole("list", { name: "Team" });
+    const lead = within(workers).getByRole("list", { name: "Direct Reports" });
     expect(lead.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(item);
     expect(await within(await screen.findByRole("dialog", { name: "Spend" })).findByText("Lead spent $8, Researcher $4.")).toBeTruthy();
   });
 
   it("leaves out a built-in section the app withholds, and draws the rest as before", async () => {
-    setUiFills([], ["contributors"]);
-    renderApp();
-    // The team list as it is with Experts drawn: the lead, who hands work on.
-    await waitFor(() => expect([...within(section("workers")).getByRole("list", { name: "Team" }).querySelectorAll<HTMLElement>("[data-worker]")].map((el) => el.dataset.worker)).toEqual(["Lead"]));
+    setUiFills([], ["plugins"]);
+    renderApp({ [LEAD_WORKER]: "newsroom" });
+    await waitFor(() => expect(sidebar().querySelector('[data-sessions-sidebar] [data-worker="Writer"]')).toBeTruthy());
     expect(sectionKeys()).toEqual(["workers"]);
-    expect(within(sidebar()).queryByRole("button", { name: /^Experts/ })).toBeNull();
   });
 
   it("doesn't draw an item whose section isn't drawn, and says so", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    setUiFills([{ slot: "sectionItems", key: "contributors/spend", component: spendItem }], ["contributors"]);
+    setUiFills([{ slot: "sectionItems", key: "plugins/spend", component: spendItem }], ["plugins"]);
     renderApp();
-    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('"contributors/spend" names a section that isn\'t drawn')));
+    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('"plugins/spend" names a section that isn\'t drawn')));
     expect(screen.queryByText("Spend by teammate")).toBeNull();
     warn.mockRestore();
   });
@@ -168,26 +166,26 @@ describe("the default sidebar's sections", () => {
     const alert = await within(sidebar()).findByRole("alert");
     expect(alert.closest("[data-sidebar-section]")?.getAttribute("data-sidebar-section")).toBe("broken");
     expect(alert.textContent).toContain("the plugin's section blew up");
-    expect(within(section("workers")).getByRole("list", { name: "Team" })).toBeTruthy();
+    expect(within(section("workers")).getByRole("list", { name: "Direct Reports" })).toBeTruthy();
     vi.mocked(console.error).mockRestore();
   });
 });
 
 describe("a plugin's own sidebar", () => {
-  it("puts the rail beside the panel, Team first and the plugin's sidebar after, and shows the one picked", async () => {
+  it("has its place on the rail, after the built-in lists, and shows the one picked", async () => {
     setUiFills([{ slot: "sidebars", key: "usage", title: "Usage", component: usageBody }]);
     renderApp();
-    await waitFor(() => expect(railSidebars()).toEqual(["Team", "Usage"]));
+    await waitFor(() => expect(railSidebars()).toEqual(["Direct Reports", "Sessions", "Usage"]));
     // Its icon is its title's initial.
     expect(within(rail()).getByRole("button", { name: "Usage" }).textContent).toBe("U");
-    // Team is open first: the plugin's sidebar is drawn, out of sight.
+    // Direct Reports is open first: the plugin's sidebar is drawn, out of sight.
     expect(pluginSidebar("usage").hidden).toBe(true);
     await openSidebar("Usage");
     expect(pluginSidebar("usage").hidden).toBe(false);
     expect(within(pluginSidebar("usage")).getByText("Spend this week: $12")).toBeTruthy();
     // The default sidebar's sections are out of sight, still drawn, so their rows keep reporting.
     expect(section("workers").closest("[hidden]")).not.toBeNull();
-    await openSidebar("Team");
+    await openSidebar("Direct Reports");
     expect(section("workers").closest("[hidden]")).toBeNull();
     expect(pluginSidebar("usage").hidden).toBe(true);
   });
@@ -195,8 +193,8 @@ describe("a plugin's own sidebar", () => {
   it("opens a plugin sidebar with Alt and its place on the rail, and remembers the open one across a reload", async () => {
     setUiFills([{ slot: "sidebars", key: "usage", title: "Usage", component: usageBody }]);
     renderApp();
-    await waitFor(() => expect(railSidebars()).toEqual(["Team", "Usage"]));
-    fireEvent.keyDown(document.body, { key: "™", code: "Digit2", altKey: true });
+    await waitFor(() => expect(railSidebars()).toEqual(["Direct Reports", "Sessions", "Usage"]));
+    fireEvent.keyDown(document.body, { key: "£", code: "Digit3", altKey: true });
     await waitFor(() => expect(pluginSidebar("usage").hidden).toBe(false));
     expect(within(rail()).getByRole("button", { name: "Usage" }).getAttribute("aria-pressed")).toBe("true");
     cleanup();
@@ -205,20 +203,20 @@ describe("a plugin's own sidebar", () => {
     expect(section("workers").closest("[hidden]")).not.toBeNull();
   });
 
-  it("doesn't draw a plugin sidebar keyed as the default one, and says so", async () => {
+  it("doesn't draw a plugin sidebar keyed as a built-in list, and says so", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     setUiFills([
-      { slot: "sidebars", key: "team", title: "Impostor", component: usageBody },
+      { slot: "sidebars", key: "sessions", title: "Impostor", component: usageBody },
       { slot: "sidebars", key: "usage", title: "Usage", component: usageBody },
     ]);
     renderApp();
-    await waitFor(() => expect(railSidebars()).toEqual(["Team", "Usage"]));
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyed "team"'));
-    expect(sidebar().querySelector('[data-plugin-sidebar="team"]')).toBeNull();
+    await waitFor(() => expect(railSidebars()).toEqual(["Direct Reports", "Sessions", "Usage"]));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('keyed "sessions"'));
+    expect(sidebar().querySelector('[data-plugin-sidebar="sessions"]')).toBeNull();
     warn.mockRestore();
   });
 
-  it("draws a plugin sidebar that throws as its error inside its own sidebar, and Team carries on", async () => {
+  it("draws a plugin sidebar that throws as its error inside its own sidebar, and Direct Reports carries on", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     setUiFills([
       {
@@ -234,8 +232,8 @@ describe("a plugin's own sidebar", () => {
     await openSidebar("Broken");
     const alert = await within(pluginSidebar("broken")).findByRole("alert");
     expect(alert.textContent).toContain("the plugin's sidebar blew up");
-    await openSidebar("Team");
-    expect(within(section("workers")).getByRole("list", { name: "Team" })).toBeTruthy();
+    await openSidebar("Direct Reports");
+    expect(within(section("workers")).getByRole("list", { name: "Direct Reports" })).toBeTruthy();
     vi.mocked(console.error).mockRestore();
   });
 });

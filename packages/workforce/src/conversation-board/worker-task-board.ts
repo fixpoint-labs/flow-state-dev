@@ -39,7 +39,7 @@ import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery
 import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-received-entry";
 import { recheckRecipient } from "../messages/send-message";
 import { fileScheduledTaskEntry } from "../schedules/file-scheduled-task";
-import { FILE_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
+import { FILE_SCHEDULED_TASK_ENTRY, FILE_WORKER_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
 import {
   ROUTED_FROM_STATE_KEY,
   TASK_TITLE_STATE_KEY,
@@ -54,6 +54,7 @@ import { taskInputSourceOf } from "../task-input/checked-ledger";
 import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { checkTaskEntry } from "./task-admission";
 import { TASK_SETTLED_ENTRY } from "./board-entries";
+import { defineQuestionWithdrawal } from "./question-withdrawal";
 import { userWaits } from "./user-waits";
 import { taskProgress } from "./task-progress";
 import { steerTurnEntry } from "./steer";
@@ -221,7 +222,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   // One entry for a worker turn's `uses`: every tool a worker's turn is offered over this board.
   const turnTools = defineMixin({
     name: "workerTurnTools",
-    uses: [board.tools, userWaits, taskProgress, taskSteers, delegates.toolsMixin, messages]
+    uses: [board.tools, userWaits, defineQuestionWithdrawal(() => options.flowKind), taskProgress, taskSteers, delegates.toolsMixin, messages]
   });
 
   return {
@@ -231,7 +232,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
-    /** Every tool a worker's turn is offered: the task tools, `askUser`, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
+    /** Every tool a worker's turn is offered: the task tools, `askUser`, `cancelQuestion` while a question waits, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
     turnTools,
     // FIX-2131; FIX-3300.
     /**
@@ -300,12 +301,15 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
      * the two a manager is checked for; a check of the session's waiting task
      * (`CHECK_TASK_ENTRY`); the turn a late steer is owed (`STEER_TURN_ENTRY`);
      * a worker's message (`onMessageReceived`), which always wakes its turn;
-     * and a scheduled task's filing (`fileScheduledTask`), through the
+     * and a scheduled task's filing (`fileScheduledTask`, or
+     * `fileWorkerScheduledTask` for a routine a worker made), through the
      * board's own `createTask_tasks`.
      *
      * @param turns The turns the entries wake ({@link WorkerTaskBoardTurns}).
      */
     entries(turns: WorkerTaskBoardTurns) {
+      const fileScheduled = (byWorker: boolean) =>
+        fileScheduledTaskEntry(board.actions[SCREEN_FILING_ACTION]!, async (ctx) => soleTaskDelegate(await delegates.taskDelegates(ctx)), byWorker);
       return {
         // One pass at a time per session (FIX-2078): a second waits its turn,
         // and runs once the first ends.
@@ -346,9 +350,8 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
                 landsOnly: (ctx, message) => message.forward?.as === "inferred" && (options.inferredWork?.(ctx) ?? "observe") === "off"
               })
             }),
-        [FILE_SCHEDULED_TASK_ENTRY]: fileScheduledTaskEntry(board.actions[SCREEN_FILING_ACTION]!, async (ctx) =>
-          soleTaskDelegate(await delegates.taskDelegates(ctx))
-        )
+        [FILE_SCHEDULED_TASK_ENTRY]: fileScheduled(false),
+        [FILE_WORKER_SCHEDULED_TASK_ENTRY]: fileScheduled(true)
       };
     }
   };

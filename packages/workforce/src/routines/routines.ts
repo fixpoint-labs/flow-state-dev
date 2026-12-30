@@ -33,7 +33,7 @@ import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "../schedules/keys";
+import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER, WORKER_TASK_SCHEDULE_HANDLER } from "../schedules/keys";
 import {
   clockProblem,
   removeSchedule,
@@ -510,7 +510,8 @@ async function saveRoutine(ctx: BlockContext, caller: Caller, deps: VerbDeps, in
     // Saving turns it on: a save is the user (or a worker) asking for it now.
     const schedule: StoredSchedule = {
       cron,
-      kind: TASK_SCHEDULE_HANDLER,
+      // Whose filing each fire is: a worker can't schedule past what the user would confirm.
+      kind: caller.by === "worker" ? WORKER_TASK_SCHEDULE_HANDLER : TASK_SCHEDULE_HANDLER,
       input: { ...input.task, filer },
       enabled: true,
       ...(timezone === undefined ? {} : { timezone }),

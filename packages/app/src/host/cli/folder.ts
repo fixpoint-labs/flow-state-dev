@@ -22,7 +22,7 @@ import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
 import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow";
 import { AppHostError } from "../server/host-error";
-import { requestRestart } from "../server/restart-parent";
+import { reportSettingsApplied, requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
 
 /** A kit whose `config` is the app's settings. */
@@ -88,6 +88,12 @@ export interface OpenedFolder<S = unknown> {
   readonly dataRoot: string;
   /** The process environment before any env file was read. */
   readonly launchEnv: Readonly<Record<string, string>>;
+  /**
+   * Whether only this machine's own user reaches the server, as `start` decided from its bind: a
+   * loopback host, one user, no sign-in and no proxy. `false` where nobody said so. What reads the
+   * whole server, such as the DevTool's debug reads, opens only then.
+   */
+  readonly local: boolean;
   /**
    * The model resolver to build the server with: core's `createModelResolver`
    * over `process.env`, the install's keys, for every principal the host serves.
@@ -163,6 +169,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   signsIn?: boolean;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;
+  /** {@link OpenedFolder.local}: `start` decides it from its own bind and sign-in. Default `false`. */
+  local?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
   const write = o.write ?? ((line: string) => process.stderr.write(`${line}\n`));
   if (o.former !== undefined) renameLaunchVariables(o.app, o.former.name, write);
@@ -197,9 +205,10 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       principals: o.principals,
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
+      onApplied: reportSettingsApplied,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
       signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
-  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };
+  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, local: o.local === true, models, uiFills, admin };
 }

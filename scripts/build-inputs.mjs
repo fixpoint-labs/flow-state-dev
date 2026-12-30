@@ -2,7 +2,7 @@
  * Tells a page build that is older than its source from one that isn't.
  *
  * A Vite build of a checked-in app is a snapshot. Whatever serves it later
- * (Shift Manager's start script, `fsdev dev` serving the DevTool) has no way to
+ * (the super app, `fsdev dev` serving the DevTool) has no way to
  * know the source moved on since, so a rename in the source leaves the served
  * page reading keys the server no longer publishes, and the page reports that
  * as a data problem.

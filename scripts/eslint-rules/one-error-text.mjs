@@ -27,7 +27,7 @@ export const ERROR_TEXT_SOURCE = {
     "apps/testbed/components/flow-state/**",
     // Standalone scripts spawned by path, which import no workspace package.
     "packages/cursor/runtime/*.mjs",
-    "packages/shift-manager/teams/devteam/acceptance-check.mjs",
+    "goals/lib/devteam/acceptance-check.mjs",
   ],
 };
 

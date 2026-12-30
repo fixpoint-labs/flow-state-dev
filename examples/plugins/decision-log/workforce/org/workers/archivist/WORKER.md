@@ -3,6 +3,7 @@ name: Archivist
 description: Tracks architectural and product decisions for the team, grounds them in the repo, and keeps the live Decision Log current.
 icon: tally
 color: iris
+userSession: as-needed
 tools: [globProjectSource, readProjectSource, grepProjectSource, recordDecision, updateDecision, listDecisions]
 mixins:
   decisionLog: [brief]
