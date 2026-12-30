@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ANY_FLOW: PagePatch[] = [{ file: "src/components/TeammateScreen.tsx", from: "fill.fields.flow === worker.flow", to: "true", why: "a screen shows for every flow's teammates" }];
 const FORGET_TAB: PagePatch[] = [{ file: "src/components/App.tsx", from: "{ tab: namedTab, item: contentItem }", to: "{ tab: namedTab }", why: "the address leaves the open tab's record out" }];
@@ -58,12 +58,11 @@ await goal("app-kit › a flow draws its main content in Workstation", { model: 
   })
   .leg("a", "the flow's teammate opens on the flow's own screen, and no other changes", async ({ page, context, errors, equal, check, evidence }) => {
     const shots = process.env.GOAL_SHOTS;
-    const workers = page.locator('nav[aria-label="Workers"]');
     const tabs = page.locator('[role="tablist"][aria-label$="screens"] [role="tab"]');
     const composers = page.locator("textarea[data-composer]");
     const contract = (on: typeof page) => on.locator("[data-contract] h2").textContent({ timeout: 10_000 }).catch(() => null);
 
-    await workers.getByRole("button", { name: /^Desk/ }).click({ timeout: 60_000 });
+    await openTeammate(page, "Desk");
     const screen = page.locator('section[aria-label="Contracts"]');
     await screen.locator("table").waitFor({ timeout: 15_000 });
     const opened = [await tabs.allTextContents(), await screen.locator("tbody tr").count(), await composers.count(), new URL(page.url()).searchParams.get("tab")];
@@ -92,7 +91,7 @@ await goal("app-kit › a flow draws its main content in Workstation", { model: 
     await page.waitForTimeout(500);
     if (equal("record", [there, await screen.locator("table").count()], ["Globex", 1], "the contract a second window opened on, and the table after Back")) evidence("record: Globex in a second window, and Back returns to the table");
 
-    await workers.getByRole("button", { name: /^Writer/ }).click();
+    await openTeammate(page, "Writer");
     await page.locator('main[aria-label="Conversation"]').waitFor({ timeout: 10_000 });
     await page.waitForTimeout(500);
     if (equal("others", [await tabs.count(), await screen.count(), await composers.count()], [0, 0, 1], "tabs, the desk's screen and composers at Writer")) evidence("others: Writer has its conversation and no tabs");

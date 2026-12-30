@@ -419,7 +419,7 @@ describe("a dispatch into a key-derived child", () => {
     return createRequestHost({
       stores,
       flow: from,
-      identity: { userId: "alice", tenantId: undefined, orgId: ORG, sessionId: "parent", lineageId: "lin_parent" },
+      identity: { userId: "alice", tenantId: undefined, orgId: ORG, sessionId: "parent", requestId: "req_parent", lineageId: "lin_parent" },
       dispatchOperation: async () => ({ requestId: "req_child" }),
       liveness: { staleThresholdMs: 60_000, heartbeatIntervalMs: 10_000, staleSweepIntervalMs: 30_000 },
       resolveFlow: (id) => (id === target.id ? target : undefined)

@@ -1,8 +1,9 @@
 /**
  * What a failed model call means for the next account or model in a list:
  * whether the call moves on, why (in the few words a person reads), and how
- * long the account that failed is passed over. "Worth another try of the same
- * model" is a different question, answered by `isRetryableError`.
+ * long the account that failed is passed over. The one reading of a provider
+ * failure: whether to ask the same model again (`isRetryableError`) and the
+ * error a failed turn reports (the engine's `classifyProviderError`) build on it.
  */
 import type { ModelIdentity } from "@flow-state-dev/contracts";
 import { asRecord } from "./as-record";

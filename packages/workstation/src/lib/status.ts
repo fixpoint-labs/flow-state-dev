@@ -1,7 +1,8 @@
 /**
  * The line under a teammate's name: what it is doing right now, from real
  * state only. First, how many things it needs from you (an approval it asked
- * for and you haven't answered, or a task of its that waits on you), counted,
+ * for and you haven't answered, or a task of its that waits on you), as
+ * workforce's inbox view answers it for every session, counted,
  * never what they ask: the conversation's cards say that. Then it is
  * answering in its conversation (a running request), a coding task it
  * started is running (its task, or work it filed, holds a live lease), a coding task of
@@ -9,24 +10,27 @@
  * two minutes after), or it is idle. Nothing is guessed: with none of those,
  * it is idle.
  */
+import { useMemo } from "react";
 import { useView, type ItemLine } from "@flow-state-dev/react";
-import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
-import { suspendForUserKindOf } from "@flow-state-dev/core/types";
-import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, workerSessionsViewRef, type ListedTurn, type ListedWorkerSession, type SentMessageValue } from "@flow-state-dev/workforce/browser";
+import type { ToolOutputItem } from "@flow-state-dev/core/items";
+import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, sessionTurnsViewRef, type InboxViewValue, type ListedTurn, type ListedWorkerSession, type SentMessageValue } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { toolBaseName } from "@flow-state-dev/ui/components/tool-naming.ts";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { attemptStartedAt, elapsedText, holdOf, taskStanding, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { attemptStartedAt, elapsedText, taskStanding, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
+import { useInbox, useWorkerSessions } from "./sessions";
 import { taskPresentation } from "./task-presentation";
 import { age, useNow } from "./use-watch";
 
 /** Everything the line is read from. */
 export interface StatusInputs {
-  /** Whether a turn runs in its default conversation, and when its last turn ended or started, in ms (0: none yet). */
+  /** Whether a turn runs, and when its last turn ended or started, in ms (0: none yet). */
   activity: { running: boolean; lastActiveAt: number } | undefined;
+  /** What waits on you there ({@link needsOf}). */
+  needs: readonly Need[];
   /** The conversation's lines. */
   lines: readonly ItemLine[];
   tasks: readonly CodingBoardTask[];
@@ -51,37 +55,36 @@ export interface Status {
   state: BotStatus;
 }
 
-/** An approval, question or review it asked you for that you haven't answered yet. */
-const openWait = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension" }> =>
-  line.kind === "suspension" && suspendForUserKindOf(line.item) !== undefined && line.resolution === undefined;
+/** One thing that waits on you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and the session it waits in. */
+export type Need = { key: string; text: string; kind: "approval" | "question" | "task"; sessionId: string };
 
 /**
- * Whether a task waits on you: open, with a hold it asked you to answer, as
- * `taskStanding` calls it *waiting*. What {@link needsOf} counts for the
- * status line and the notifications.
+ * Everything that waits on you, oldest first, each in the session you answer it
+ * in: an open approval or question in its own, a task in the one that filed it.
+ * The one rule for "needs you", in every session, open on screen or not: the
+ * status line, a session's and a teammate's marks, the tab's title and the
+ * notifications all read it. A wait in a run with no session is nobody's here.
  */
-const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
+export function needsOf(inbox: Pick<InboxViewValue, "items" | "tasks"> | undefined): Need[] {
+  return (inbox?.items ?? []).flatMap(({ task, holds }): Need[] => {
+    // An item's holds are never empty; its oldest is what the task asks first.
+    const hold = holds[0]!;
+    const text = hold.ask.prompt;
+    if (task !== null) {
+      const filedIn = inbox!.tasks.find((each) => each.boardRef === task.board && each.id === task.taskId)?.ownerSessionId;
+      return filedIn === undefined ? [] : [{ key: `waiting:${task.taskId}:${hold.id}`, text, kind: "task", sessionId: filedIn }];
+    }
+    const sessionId = hold.detail?.sessionId;
+    if (sessionId == null || hold.source.kind !== "suspension") return [];
+    const kind = hold.ask.kind === "approval" ? "approval" : "question";
+    return [{ key: `${kind}:${hold.source.suspensionId}`, text, kind, sessionId }];
+  });
+}
 
-/** One thing a teammate needs from you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
-export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "question" } | { kind: "task"; task: CodingBoardTask });
-
-/**
- * What a teammate needs from you, oldest first: each open approval, then each
- * task that waits on you. The one rule for "needs you": the status line, the
- * row's badge, the tab's title and the notifications all read it.
- */
-export function needsOf({ lines, tasks }: Pick<StatusInputs, "lines" | "tasks">): Need[] {
-  return [
-    ...lines.flatMap((line): Need[] => {
-      if (!openWait(line)) return [];
-      const { suspensionId, message } = line.item as SuspensionItem;
-      return [suspendForUserKindOf(line.item) === "approval" ? { key: `approval:${suspensionId}`, text: message, kind: "approval" } : { key: `question:${suspensionId}`, text: message, kind: "question" }];
-    }),
-    ...tasks.flatMap((t): Need[] => {
-      const hold = holdOf(t);
-      return waitsOnYou(t) && hold !== undefined ? [{ key: `waiting:${t.id}:${hold.id}`, text: hold.ask.prompt, kind: "task", task: t }] : [];
-    }),
-  ];
+/** {@link needsOf}, live; `undefined` until read. The same list while the inbox's answer holds. */
+export function useNeeds(): readonly Need[] | undefined {
+  const inbox = useInbox();
+  return useMemo(() => (inbox === undefined ? undefined : needsOf(inbox)), [inbox]);
 }
 
 /** When a task ended, as its row reads it; absent while it runs, or when the row says nothing. */
@@ -110,7 +113,7 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
 export function statusOf(inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
   const { activity, lines, tasks, now } = inputs;
   const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
-  const needs = needsOf(inputs).length;
+  const needs = inputs.needs.length;
   // The bot keeps its own look: the yellow mark is the sidebar's *you* chip, never the avatar.
   if (needs > 0) return { ...plain(`Needs you · ${needs}`, activity?.running ? "running" : "idle"), needsYou: true };
   if (activity?.running) {
@@ -257,35 +260,36 @@ export function answeringText(step: Status, startedAt: number | undefined, now: 
 }
 
 /**
- * Whether a worker is busy, from workforce's views: a turn running in its
- * default conversation (the worker sessions view), and when its last turn
+ * Whether a worker is busy in session `sessionId`, from workforce's views: a turn running there
+ * (the worker sessions view), and when its last turn
  * ended (completed, failed or aborted), else started (the session turns view, whose turns leave the board's
  * passes out). Never the session's `updatedAt`, which a board pass moves.
- * Idle with no default conversation yet; `undefined` until the reads land.
+ * Idle in a session not listed yet; `undefined` until the reads land.
  */
-export function activityOf(sessions: readonly ListedWorkerSession[] | undefined, turns: readonly ListedTurn[] | undefined): StatusInputs["activity"] {
+export function activityOf(sessions: readonly ListedWorkerSession[] | undefined, sessionId: string | undefined, turns: readonly ListedTurn[] | undefined): StatusInputs["activity"] {
   if (sessions === undefined) return undefined;
-  const conversation = sessions.find((s) => s.isDefault);
+  const conversation = sessions.find((s) => s.id === sessionId);
   if (conversation === undefined) return { running: false, lastActiveAt: 0 };
   if (turns === undefined) return undefined;
   const last = turns.at(-1);
   return { running: conversation.running, lastActiveAt: last === undefined ? 0 : (last.endedAt ?? last.startedAt) };
 }
 
-/** {@link activityOf}, live, for `worker`. */
-export function useActivity(worker: string): StatusInputs["activity"] {
+/** {@link activityOf}, live, for `worker` in `sessionId`. */
+export function useActivity(worker: string, sessionId: string | undefined): StatusInputs["activity"] {
   const { client, pollIntervalMs } = useAppClient();
-  const sessions = useView(workerSessionsViewRef(), { worker }, { client, pollIntervalMs }).value;
-  const conversation = sessions?.find((s) => s.isDefault);
-  const turns = useView(sessionTurnsViewRef(), { sessionId: conversation?.id ?? "" }, { client, pollIntervalMs, enabled: conversation !== undefined }).value;
-  return activityOf(sessions, turns);
+  const sessions = useWorkerSessions(worker);
+  const listed = sessions?.some((s) => s.id === sessionId) === true;
+  const turns = useView(sessionTurnsViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: listed }).value;
+  return activityOf(sessions, sessionId, turns);
 }
 
-/** A teammate's status line, live, with its tone and whether it asks you to act. Its age holds while `stale`. */
+/** What a teammate is doing in session `sessionId`, live, as its status line, with its tone and whether it asks you to act. Its age holds while `stale`. */
 export function useStatus(worker: string, sessionId: string | undefined, nameOf: (id: string) => string, isCoding: (id: string) => boolean, stale = false): Status {
   const now = useNow(undefined, !stale);
-  const activity = useActivity(worker);
+  const activity = useActivity(worker, sessionId);
+  const needs = (useNeeds() ?? []).filter((need) => need.sessionId === sessionId);
   const view = useConversation(sessionId)?.view;
   const tasks = useTasks(sessionId).value ?? [];
-  return statusOf({ activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
+  return statusOf({ activity, needs, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
 }

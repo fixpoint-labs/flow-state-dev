@@ -1,8 +1,10 @@
-// FIX-3321 D6: Plugin Manager turns a plugin off or removes it only on your Approve, on a card.
+// FIX-3321 D6: Plugin Manager adds, turns on, turns off or removes a plugin only on your Approve, on a card.
 /**
  * Plugin Manager's change card: what its `offerPluginChange` puts in a conversation, a plugin's name,
- * its scope and the change (`off` or `remove`), and nothing else. The card holds no change logic of
- * its own: it draws the app kit's one approve view, `PluginApproval`, for that one change, and
+ * its scope and the change (`on`, `off` or `remove`), or its `offerPluginAdd`, a git address, and
+ * nothing else. The two that put code in the app, adding and turning on, are first shown and then
+ * approved by the hash shown, with the draft card's own steps (`ShownSteps`). For the other two the
+ * card holds no change logic of its own: it draws the app kit's one approve view, `PluginApproval`, for that one change, and
  * Approve is the Plugins screen's own steps (`usePluginChanges`): the guarded turn-off or remove,
  * then the app's restart, which reloads the page. After the reload the card reads from the settings
  * view whether the plugin is off or gone.
@@ -15,8 +17,9 @@ import type { DataItem } from "@flow-state-dev/core/items";
 import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useRestart } from "./AppScreen";
+import { readApplied, ShownOutcome, ShownSteps } from "./PluginDraftCard";
 
-/** The change a card asks for, read from its item. */
+/** A turn-off or a remove a card asks for, read from its item: approved as it is, with no code to show. */
 type OfferedChange = PluginChange & { kind: "off" | "remove" };
 
 /** What the card keeps across the restart's reload: the change it made. */
@@ -37,11 +40,15 @@ function readDone(item: DataItem): DoneRecord | undefined {
 /** The card's look: a bordered card in the conversation's width, as the draft card's. */
 const CARD = "w-full overflow-hidden rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-(--shadow-card)";
 
-/** `item`'s change, read as untrusted data: `undefined` for anything but a named plugin and `off` or `remove`. */
-function changeOf(item: DataItem): OfferedChange | undefined {
-  const value = item.value as { plugin?: unknown; scope?: unknown; change?: unknown };
+/** A plugin a card adds or turns on, read from its item: shown before it is approved. */
+type OfferedCode = { readonly kind: "add"; readonly git: string } | { readonly kind: "on"; readonly name: string; readonly scope: "user" | "folder" };
+
+/** `item`'s change, read as untrusted data: `undefined` for anything but a git address to add, or a named plugin and `on`, `off` or `remove`. */
+function changeOf(item: DataItem): OfferedChange | OfferedCode | undefined {
+  const value = item.value as { plugin?: unknown; scope?: unknown; change?: unknown; git?: unknown };
+  if (value.change === "add") return typeof value.git === "string" && value.git !== "" ? { kind: "add", git: value.git } : undefined;
   if (typeof value.plugin !== "string" || value.plugin === "") return undefined;
-  if (value.change !== "off" && value.change !== "remove") return undefined;
+  if (value.change !== "on" && value.change !== "off" && value.change !== "remove") return undefined;
   return { kind: value.change, name: value.plugin, scope: value.scope === "user" ? "user" : "folder" };
 }
 
@@ -53,6 +60,7 @@ export function PluginChangeCard({ item, offers }: { item: DataItem; offers: boo
   const change = changeOf(item);
   const [done, setDone] = useState(() => readDone(item));
   if (change === undefined) return null;
+  if (change.kind === "add" || change.kind === "on") return <CodeCard item={item} change={change} offers={offers} />;
   const verb = change.kind === "off" ? "Turn off" : "Remove";
   return (
     <section aria-label={`${verb} plugin ${change.name}`} data-line="plugin-change" data-change={change.kind} className={CARD}>
@@ -65,6 +73,37 @@ export function PluginChangeCard({ item, offers }: { item: DataItem; offers: boo
         <ChangeOutcome done={done} />
       ) : (
         <ChangeSteps item={item} change={change} onDone={setDone} />
+      )}
+    </section>
+  );
+}
+
+/** The card for a plugin added or turned on: its files first, on the operator's press, then their Approve. */
+function CodeCard({ item, change, offers }: { item: DataItem; change: OfferedCode; offers: boolean }) {
+  const [applied, setApplied] = useState(() => readApplied(item));
+  const title = change.kind === "add" ? `Add the plugin at ${change.git}` : `Turn on plugin ${change.name}`;
+  return (
+    <section aria-label={title} data-line="plugin-change" data-change={change.kind} className={CARD}>
+      <p className="font-semibold break-words text-foreground">
+        {title} <span className="font-normal text-text-3">({change.kind === "on" && change.scope === "user" ? "yours, in every folder" : "this folder"})</span>
+      </p>
+      {!offers ? (
+        <p className="mt-1 text-text-2">Open the conversation it was offered in to see it and approve it.</p>
+      ) : applied !== undefined ? (
+        <ShownOutcome applied={applied} />
+      ) : (
+        <ShownSteps
+          item={item}
+          onApplied={setApplied}
+          show={async (steps) => {
+            if (change.kind === "on") return steps.shownTurnOn({ scope: change.scope, name: change.name });
+            const source = await steps.stage({ git: change.git });
+            const staged = await steps.stagedInstall();
+            // The slot is shared: another card's Show the change can replace it between these two calls.
+            if (staged.source !== source) throw new Error(`The preview now holds ${staged.name} from ${staged.source}, not this plugin: another change was shown since. Show this change again.`);
+            return staged;
+          }}
+        />
       )}
     </section>
   );
@@ -145,12 +184,12 @@ function ChangeOutcome({ done }: { done: DoneRecord }) {
     return listed === undefined ? (
       <p data-plugin-change-outcome="removed" className="mt-1 text-foreground">Removed {done.name}.</p>
     ) : (
-      <p data-plugin-change-outcome="still-there" className="mt-1 text-text-2">Approved, but {done.name} is still installed. Restart Workstation to finish.</p>
+      <p data-plugin-change-outcome="still-there" className="mt-1 text-text-2">Approved, but {done.name} is installed. Restart Workstation to finish, unless you added it again since.</p>
     );
   }
   return listed?.state === "ready" ? (
-    <p data-plugin-change-outcome="still-on" className="mt-1 text-text-2">Approved, but {done.name} still runs. Restart Workstation to finish.</p>
+    <p data-plugin-change-outcome="still-on" className="mt-1 text-text-2">Approved, but {done.name} is on. Restart Workstation to finish, unless you turned it on again since.</p>
   ) : (
-    <p data-plugin-change-outcome="off" className="mt-1 text-foreground">Turned off {done.name}. Its files stay; turn it back on from the Plugins screen.</p>
+    <p data-plugin-change-outcome="off" className="mt-1 text-foreground">Turned off {done.name}. Its files stay: ask Plugin Manager to turn it back on, or do it on the Plugins screen.</p>
   );
 }

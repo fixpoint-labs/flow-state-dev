@@ -27,6 +27,13 @@
  *   f.empty  a first send made while the view draws an empty state in place of the feed: the line lands near
  *            the top, and the long reply grows past the bottom edge with `scrollTop` moving no more than 1px,
  *            and the arrow shows
+ *
+ * Workstation's conversation follows (`follow`), so there three of them read the other way:
+ *
+ *   b        the reply grows past the bottom edge and the view ends at its end, with no arrow
+ *   c        a wheel turned up mid-reply, then no move for the rest of it, and the arrow shows
+ *   d        a line that isn't the person's lands: the view is at its end, with no arrow
+ *
  *   g        (registry/send) a send whose landing holds no line of the person's: `scrollTop` moves no more than 1px
  *
  * Built on the goal DSL: each surface is a leg, its id the surface's, so a signal's tag reads
@@ -35,7 +42,7 @@
  * starts with it, controls included.
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/conversation-scroll/sent-line-rises-reply-stays/run.mts
- * Control: GOAL_CONTROL=main-rule | no-reserve | mount-history | main-registry, same command (goal.md → Controls).
+ * Control: GOAL_CONTROL=main-rule | no-reserve | mount-history | no-follow | main-registry, same command (goal.md → Controls).
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -73,9 +80,10 @@ type Signal = "a.short" | "a.long" | "b" | "c" | "d" | "e" | "f.empty" | "g";
 /**
  * Each control serves the hook patched (`build.mts`), or the registry items as on `main`, and must fail exactly
  * these signals, on every surface that has them. `only`: the control changes only the surfaces whose id starts with it.
+ * `followFails`: the signals it must also fail on a surface that follows.
  * `ungraded`: signals whose outcome the control does not fix, allowed red but not required.
  */
-const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; ungraded?: Signal[] }> = {
+const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; ungraded?: Signal[]; followFails?: Signal[] }> = {
   // The registry's own rule: ScrollOnNewRequest goes to the end on any new request, over a 70dvh last group.
   "main-registry": {
     why: `the registry items as on main (${REGISTRY_BEFORE}): ScrollOnNewRequest, the 50px rule and the 70dvh last group`,
@@ -85,7 +93,8 @@ const CONTROLS: Record<string, { why: string; fails: Signal[]; only?: string; un
     // nudges it up to 3px as the reply grows, and sometimes not at all: run to run, the same code reads either.
     ungraded: ["b"],
   },
-  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f.empty", "g"] },
+  "main-rule": { why: "useJumpToLatest as it was before this change (581142fb): a send goes to the end", fails: ["a.short", "a.long", "f.empty", "g"], followFails: ["b", "d"] },
+  "no-follow": { why: "useJumpToLatest ignores `follow`: new content stays below", fails: [], followFails: ["b", "d"], only: "workstation/" },
   // The person's line lands before its reply starts, so with no space it can't reach the top under either length.
   "no-reserve": { why: "useJumpToLatest keeps no space under the sent line", fails: ["a.short", "a.long"] },
   // A send made before the feed mounts is not kept for the line the feed mounts with: the reply scrolls as history.
@@ -107,14 +116,14 @@ type Send = { composer: string; key: string } | "goal" | "none";
 /**
  * `first`: the surface makes one send, the conversation's first, while the view draws the text `first` in place of the feed.
  */
-type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: string; unmarked?: true };
-/** `unmarked`: the page offers `goal.unmarked()`, a send whose landing has no line of the person's (signal g). */
+type Surface = { id: string; app: string; query: string; feed: string; send: Send; first?: string; unmarked?: true; follows?: true };
+/** `follows`: a reader at the end is kept there. `unmarked`: the page offers `goal.unmarked()`, a send whose landing has no line of the person's (signal g). */
 const SURFACES: Surface[] = [
   { id: "registry/send", app: "registry", query: "send", feed: '[role="log"]', send: { composer: '[data-testid="message-input"]', key: "Enter" }, unmarked: true },
   { id: "registry/read-only", app: "registry", query: "read-only", feed: '[role="log"]', send: "none" },
   { id: "devtool/stream", app: "devtool", query: "stream", feed: ".overflow-auto.bg-fs-surface", send: "goal" },
   { id: "devtool/first-send", app: "devtool", query: "first-send", feed: ".overflow-auto.bg-fs-surface", send: "goal", first: "No requests yet" },
-  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: 'textarea[placeholder^="Message Helper"]', key: "Enter" } },
+  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: 'textarea[placeholder^="Message Helper"]', key: "Enter" }, follows: true },
   { id: "workstation/popup", app: "workstation", query: "popup", feed: '[role="dialog"] div.overflow-y-auto', send: "none" },
 ];
 
@@ -263,6 +272,9 @@ async function landed(page: Page, surface: Surface, text: string): Promise<Read>
 }
 
 const nearTop = (r: Read, limit = NEAR_TOP) => r.lineTop !== null && r.lineTop >= -0.5 && r.lineTop <= limit;
+/** At the end of the feed, with nothing to jump to: where a view that follows keeps its reader. */
+const keptAtEnd = (r: Read) => r.height - r.top - r.view <= 1 && !r.arrow;
+const ending = (r: Read) => `${(r.height - r.top - r.view).toFixed(0)}px from the end; arrow ${r.arrow ? "shown" : "not shown"}`;
 const where = (r: Read) => (r.lineTop === null ? "the line is not in the feed" : `the line's top is ${r.lineTop.toFixed(0)}px below the feed's top (view ${r.view}px)`);
 
 // ---- one surface -------------------------------------------------------------------
@@ -327,7 +339,8 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       grade("a.long", nearTop(r2, topSlack), where(r2));
       const { drift, last } = await driftUntilDone(page, surface.feed, r2.top);
       const below = last.height - last.top - last.view > 40;
-      grade("b", drift <= 1 && last.arrow && below, `scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`);
+      if (surface.follows) grade("b", drift > 40 && keptAtEnd(last), `scrollTop moved ${drift.toFixed(0)}px with the reply; ${ending(last)}`);
+      else grade("b", drift <= 1 && last.arrow && below, `scrollTop moved ${drift.toFixed(1)}px while the reply grew; ${below ? "content below the view" : "no content below the view"}; arrow ${last.arrow ? "shown" : "not shown"}`);
 
       // c: a wheel mid-reply, then nothing moves.
       const wheeled = `goal line ${stamp} wheel`;
@@ -336,11 +349,11 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
       await page.waitForTimeout(700);
       const box = await page.locator(surface.feed).boundingBox();
       await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-      await page.mouse.wheel(0, 120);
+      await page.mouse.wheel(0, surface.follows ? -120 : 120);
       const after = await settled(page, surface.feed, 300);
       const stillBusy = await busy(page);
       const c = await driftUntilDone(page, surface.feed, after.top);
-      grade("c", stillBusy && c.drift <= 1, `${stillBusy ? "wheel mid-reply" : "the reply had ended before the wheel"}; scrollTop moved ${c.drift.toFixed(1)}px after it`);
+      grade("c", stillBusy && c.drift <= 1 && (!surface.follows || c.last.arrow), `${stillBusy ? "wheel mid-reply" : "the reply had ended before the wheel"}; scrollTop moved ${c.drift.toFixed(1)}px after it`);
     } else {
       // b on a view that never sends: the worker writes while the reader is at the end.
       await goal(page, "reply", "long");
@@ -357,7 +370,8 @@ async function runSurface(browser: Browser, origin: string, surface: Surface): P
     await goal(page, "background");
     await page.waitForTimeout(600);
     const bg = await settled(page, surface.feed, 200);
-    grade("d", Math.abs(bg.top - before.top) <= 1 && bg.arrow, `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; arrow ${bg.arrow ? "shown" : "not shown"}`);
+    if (surface.follows) grade("d", bg.top - before.top > 40 && keptAtEnd(bg), `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; ${ending(bg)}`);
+    else grade("d", Math.abs(bg.top - before.top) <= 1 && bg.arrow, `scrollTop ${before.top.toFixed(0)} → ${bg.top.toFixed(0)}; arrow ${bg.arrow ? "shown" : "not shown"}`);
 
     // g: the page says the person sent, and what lands has no line of theirs: nothing rises, nothing moves.
     if (surface.unmarked) {
@@ -421,13 +435,13 @@ const signalsOf = (surface: Surface): Signal[] =>
 const DECLARED = SURFACES.filter((s) => s.id.startsWith(process.env.GOAL_ONLY ?? ""));
 const inScope = (only = "") => DECLARED.filter((s) => s.id.startsWith(only));
 /** `signals` as tags, on every surface in scope that has them. */
-const tagsOf = (signals: Signal[], only?: string) =>
-  inScope(only).flatMap((surface) => signalsOf(surface).filter((signal) => signals.includes(signal)).map((signal) => `${surface.id}:${signal}`));
+const tagsOf = (signals: Signal[], only?: string, followed: Signal[] = []) =>
+  inScope(only).flatMap((surface) => signalsOf(surface).filter((signal) => signals.includes(signal) || (surface.follows && followed.includes(signal))).map((signal) => `${surface.id}:${signal}`));
 
 let declared = defineGoal("conversation-scroll › a sent line rises, and its reply stays in view", { model: "n/a", issue: "FIX-2360" });
 for (const [name, control] of Object.entries(CONTROLS)) {
   declared = declared.control(name, {
-    mustFail: tagsOf(control.fails, control.only),
+    mustFail: tagsOf(control.fails, control.only, control.followFails),
     alsoRed: tagsOf(control.ungraded ?? [], control.only),
     // A control that changes only some surfaces runs only those: on the rest it changes nothing, so its reds could not show.
     ...(control.only === undefined ? {} : { legs: inScope(control.only).map((s) => s.id) }),

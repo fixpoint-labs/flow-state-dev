@@ -16,11 +16,10 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { approval as approvalItem, answered, linesOf } from "./lines";
 import { App } from "../src/components/App";
-import { codingTask, hold as openHold } from "./stub-server";
+import { codingTask, hold as openHold, inboxOfBoard } from "./stub-server";
 import { createNotifier, teammateAttention, titleFor, useNotifyToggle } from "../src/lib/attention";
-import { ENDING_SHOWN_MS, freshEndings, needsOf, statusOf, type StatusInputs } from "../src/lib/status";
+import { ENDING_SHOWN_MS, freshEndings, needsOf, statusOf, type Need, type StatusInputs } from "../src/lib/status";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 
 const NOW = 1_000_000_000;
@@ -28,28 +27,23 @@ const coder = (id: string) => id === "cursor";
 const named = (id: string) => id;
 /** A coding board row, running on `cursor` unless `over` says otherwise. */
 const task = (id: string, over: Partial<CodingBoardTask>): CodingBoardTask => codingTask({ id, assignee: "cursor", title: `Task ${id}`, goal: "g", status: "running", ...over });
-const approval = (resolution?: string) => linesOf([approvalItem("ap", "q", "s", "Publish the draft?"), ...(resolution ? [answered("ar", "q", "s", resolution)] : [])])[0]!;
-const inputs = (over: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], tasks: [], now: NOW, ...over });
+const approval: Need = { key: "approval:s", text: "Publish the draft?", kind: "approval", sessionId: "s1" };
+/** What the tasks named wait on you for, and `needs` beside them, as the inbox answers it. */
+const inputs = ({ needs = [], ...over }: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], tasks: [], now: NOW, ...over, needs: [...needs, ...needsOf(inboxOfBoard({ s1: [...(over.tasks ?? [])] }))] });
 const status = (over: Partial<StatusInputs>) => statusOf(inputs(over), named, coder);
 
 describe("the status line puts what needs you first", () => {
   it("an approval you haven't answered, even while the teammate is answering", () => {
-    expect(status({ lines: [approval()], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "running" });
+    expect(status({ needs: [approval], activity: { running: true, lastActiveAt: NOW } as StatusInputs["activity"] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "running" });
     // Answered, it needs nothing.
-    expect(status({ lines: [approval("approved")] }).needsYou).toBe(false);
-  });
-
-  it("an approval a store kept from core 0.2.0, under its old reason, still needs your OK", () => {
-    // A store written before the reason was renamed holds the stop under its old name; it is the same yes.
-    const stored = linesOf([approvalItem("ap", "q", "s", "Publish the draft?", "human_approval")])[0]!; // retired-name-refusal: a stop core 0.2.0 stored
-    expect(status({ lines: [stored] })).toMatchObject({ text: "Needs you · 1", needsYou: true });
+    expect(status({}).needsYou).toBe(false);
   });
 
   it("a task that waits on you, above the same task running", () => {
     const asks = task("t1", { asks: [openHold("question", "Which branch?")] });
     // Counted, never its question: the conversation's card says what it asks (FIX-3034).
     expect(status({ tasks: [asks] })).toEqual({ text: "Needs you · 1", tone: "text-muted-foreground", needsYou: true, state: "idle" });
-    expect(status({ tasks: [asks], lines: [approval()] }).text).toBe("Needs you · 2");
+    expect(status({ tasks: [asks], needs: [approval] }).text).toBe("Needs you · 2");
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t1");
     // The bot follows the line: blue-eyed while a run works; it is never yellow, the sidebar's chip is.
     expect(status({ tasks: [task("t1", { leaseUntil: NOW + 60_000 })] }).state).toBe("running");
@@ -190,7 +184,7 @@ describe("the notifier", () => {
 
   it("a task's second hold on you is a new need, not the first one again", () => {
     const hold = (holdId: string) => task("t1", { asks: [openHold("question", "Which branch?", { id: holdId })] });
-    const keys = (t: CodingBoardTask) => needsOf({ lines: [], tasks: [t] }).map((n) => n.key);
+    const keys = (t: CodingBoardTask) => needsOf(inboxOfBoard({ s1: [t] })).map((n) => n.key);
     expect(keys(hold("h1"))).not.toEqual(keys(hold("h2")));
   });
 });

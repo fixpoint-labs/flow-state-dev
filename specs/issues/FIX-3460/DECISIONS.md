@@ -31,13 +31,13 @@ pinned ([D4](../../epics/FIX-3458/DECISIONS.md#d4)). These are the calls it left
 It comes down to a plugin teammate you use daily: one shared place keeps it in a fold.
 
 <a name="d2"></a>
-## D2 · A new hire starts under Sessions, and so do the teammates we ship
+## D2 · A new hire starts under Sessions, and so do Researcher and Writer
 
 | | |
 |---|---|
-| **Instead of** | *Direct Reports* picked first in the form, and set on the teammates we ship |
-| **Because** | A worker that doesn't say is `as-needed` everywhere else: a file, a plugin, and a teammate that Chief of Staff hires. With one default, a teammate goes to the same place however it was hired. The field shows the choice before you hire. Of the ones we ship, you talk to Chief of Staff every day, and it files work on the rest |
-| **Locks in** | On a fresh install *Direct Reports* holds only Chief of Staff. Researcher, Writer and Plugin Manager are under *Sessions*. The app opens the list the new teammate is in, so you see where it went. A teammate hired before this is under *Sessions* until you change it. Changing the list of one we ship is an edit like any other: it makes your own copy, marked edited, that later changes to the shipped one don't reach, and *Reset* undoes the list with the rest |
+| **Instead of** | *Direct Reports* picked first in the form, and set on every teammate we ship |
+| **Because** | A worker that doesn't say is `as-needed` everywhere else: a file, a plugin, and a teammate that Chief of Staff hires. With one default, a teammate goes to the same place however it was hired. The field shows the choice before you hire. Of the ones we ship, Chief of Staff and Plugin Manager run work with you and file it as tasks: Chief of Staff for anything, Plugin Manager for plugins. Researcher and Writer do the work themselves |
+| **Locks in** | On a fresh install *Direct Reports* holds Chief of Staff and Plugin Manager. Researcher and Writer are under *Sessions*. The app opens the list the new teammate is in, so you see where it went. A teammate hired before this is under *Sessions* until you change it. Changing the list of one we ship is an edit like any other: it makes your own copy, marked edited, that later changes to the shipped one don't reach, and *Reset* undoes the list with the rest |
 
 **What would change my mind:** most people switch the field to *Direct Reports*.
 
@@ -70,8 +70,8 @@ It comes down to finding an item on a full rail: in one mixed order, teammates a
 
 ## Decided, not asked
 
-- **The values we ship.** Chief of Staff is `ongoing` and Plugin Builder is `none`, as today.
-  Researcher, Writer and Plugin Manager say `as-needed`, which is how they already behave. So does
+- **The values we ship.** Chief of Staff and Plugin Manager are `ongoing`, and Plugin Builder is
+  `none`. Researcher and Writer say `as-needed`, which is how they already behave. So does
   the example plugin's Archivist. The three coders run only tasks, so theirs say `none`,
   the one value the server takes for them.
 - **A plugin that doesn't say** is `as-needed`. The skill that writes a plugin's worker says to
