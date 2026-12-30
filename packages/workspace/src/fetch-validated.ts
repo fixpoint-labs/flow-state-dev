@@ -22,6 +22,7 @@
  *   off at a byte cap instead of buffered whole.
  */
 import { Agent } from "undici";
+import { withDeadline } from "@flow-state-dev/core/helpers";
 import {
   assertPublicHttpUrl,
   BlockedUrlError,
@@ -80,8 +81,11 @@ export interface FetchValidatedOptions {
   allowedHosts?: readonly string[];
   /** The `Accept` header sent; default, an HTML page's. */
   accept?: string;
-  /** Overrides the deadline. Tests only. */
-  timeoutMs?: number;
+  /**
+   * The deadline in milliseconds, for the redirect chain and the body together;
+   * default 30s. `false` sets none, for a caller that bounds the fetch itself.
+   */
+  timeoutMs?: number | false;
   /** Overrides the byte cap. Tests only. */
   maxBytes?: number;
   /**
@@ -127,9 +131,34 @@ export async function fetchValidated(
   url: string,
   options: FetchValidatedOptions = {},
 ): Promise<ValidatedFetchResult> {
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const deadlineAt = timeoutMs === false ? undefined : Date.now() + timeoutMs;
   const maxBytes = options.maxBytes ?? MAX_BODY_BYTES;
+  const { response, finalUrl } = await withDeadline(
+    (signal) => followRedirects(url, options, signal),
+    { signal: options.signal, timeoutMs, label: `fetch of ${url}` },
+  );
+  // The body is read later, under what is left of the same deadline.
+  const read = () =>
+    withDeadline((signal) => readCapped(response, finalUrl, maxBytes, signal), {
+      signal: options.signal,
+      timeoutMs: deadlineAt === undefined ? false : Math.max(1, deadlineAt - Date.now()),
+      label: `fetch of ${url}`,
+    });
+  return {
+    response,
+    finalUrl,
+    readBody: async () => new TextDecoder().decode(await read()),
+    readBytes: read,
+  };
+}
+
+/** Each hop, checked, up to the response that is not a redirect. */
+async function followRedirects(
+  url: string,
+  options: FetchValidatedOptions,
+  signal: AbortSignal | undefined,
+): Promise<{ response: Response; finalUrl: string }> {
   const allowedHosts = options.allowedHosts && new Set(options.allowedHosts.map(allowedHostKey));
   let currentUrl = url;
 
@@ -157,15 +186,7 @@ export async function fetchValidated(
       const location = REDIRECT_STATUSES.has(response.status)
         ? response.headers.get("location")
         : null;
-      if (location === null) {
-        const finalUrl = currentUrl;
-        return {
-          response,
-          finalUrl,
-          readBody: async () => new TextDecoder().decode(await readCapped(response, finalUrl, maxBytes)),
-          readBytes: () => readCapped(response, finalUrl, maxBytes),
-        };
-      }
+      if (location === null) return { response, finalUrl: currentUrl };
 
       // Release the redirect body rather than leaving it unread — including the
       // one that exhausts the budget, or an endless redirect chain would strand a
@@ -187,20 +208,28 @@ export async function fetchValidated(
   }
 }
 
-/** Reads `response`'s body as bytes, refusing past `maxBytes`. */
-async function readCapped(response: Response, url: string, maxBytes: number): Promise<Uint8Array> {
+/** Reads `response`'s body as bytes, refusing past `maxBytes`, and stops reading when `signal` aborts. */
+async function readCapped(response: Response, url: string, maxBytes: number, signal: AbortSignal | undefined): Promise<Uint8Array> {
   if (response.body === null) return new Uint8Array();
   const reader = response.body.getReader();
+  const onAbort = () => void reader.cancel(signal!.reason).catch(() => {});
+  signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let bytes = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks);
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel();
-      throw new ResponseTooLargeError(url, maxBytes);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks);
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        throw new ResponseTooLargeError(url, maxBytes);
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    // With no deadline the signal is the caller's long-lived one, so a
+    // listener left behind here would pile up, one per page read.
+    signal?.removeEventListener("abort", onAbort);
   }
 }

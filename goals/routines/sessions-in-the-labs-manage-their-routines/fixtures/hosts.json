@@ -9,7 +9,7 @@
     "afterDelete": "Approved once CI is green."
   },
   "hosts": {
-    "teammates": {
+    "workstation": {
       "worker": "teammates.chief-of-staff",
       "flow": "agent",
       "assignee": "teammates.researcher",

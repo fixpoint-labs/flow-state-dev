@@ -45,7 +45,7 @@ and "the shape is obvious" is a complete reason to skip (tenet 3 — earn every 
    in the repo, where prose describes it but nobody can tell if it holds together.
 3. **The ergonomics only become visible in code.** The diff in `SPEC.md` looked fine and you
    don't believe it.
-4. **It has a look.** Any devtool, renderer, or kitchen-sink surface where the reviewer's
+4. **It has a look.** Any devtool, renderer, or testbed surface where the reviewer's
    real question is *what does it look like* — a question no paragraph answers.
 5. **Two shapes are genuinely in contention** and side-by-side would settle it → build
    variants (below).

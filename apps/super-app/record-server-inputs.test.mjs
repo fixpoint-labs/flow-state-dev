@@ -57,7 +57,7 @@ describe("record-server-inputs", () => {
   });
 
   it("under a restart parent, records what the child that serves loaded, not the parent", () => {
-    // `teammates start` re-runs itself as a child, as the app kit's restart parent does: the child serves, so a
+    // `flow-state start` re-runs itself as a child, as the app kit's restart parent does: the child serves, so a
     // change to a module only it loads must mark the app changed.
     writeFileSync(join(dir, "parent-only.mts"), "export const p = 1;");
     writeFileSync(join(dir, "flow.mts"), "export const v = 1;");

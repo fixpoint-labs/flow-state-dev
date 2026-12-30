@@ -4,7 +4,7 @@
  *
  * Real path, no model, out of CI: harness-manager's session flow behind the
  * engine's HTTP router, its workspace the workspace package's local host over
- * a real clone of a bare remote on disk, listed as Kitchen Sink lists its own.
+ * a real clone of a bare remote on disk, listed as Testbed lists its own.
  * The harness is a stub that commits one file per turn. Every assertion reads
  * git or the session's stored state, never what the host reports. Built on the
  * goal DSL: legs a, b, d and c run in that order (d attaches to b's session),

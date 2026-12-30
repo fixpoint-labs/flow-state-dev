@@ -25,7 +25,7 @@
  * lab starts (a coding agent, say) doesn't record into the same file.
  *
  * With `SUPER_APP_SERVER_INPUTS_CHILD=1` the step runs the app kit's restart
- * parent (`teammates start`), which loads the preload too and re-runs itself as
+ * parent (`flow-state start`), which loads the preload too and re-runs itself as
  * the child that serves. The parent, the process without the app kit's
  * `FSDEV_DEV_WATCH_CHILD`, records nothing and leaves both variables for that
  * child and each restart of it.

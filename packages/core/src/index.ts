@@ -373,6 +373,7 @@ export type {
   EvaluatorOutput,
   EvaluatorQuestion,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreAnswer,
   ScoreQuestion
 } from "./types/evaluation";

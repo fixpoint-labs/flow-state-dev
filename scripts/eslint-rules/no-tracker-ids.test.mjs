@@ -121,7 +121,7 @@ describe("the repo's eslint.config.mjs", () => {
   });
 
   it("leaves out what never publishes, tests outside src, and unpublished apps", async () => {
-    for (const file of [...neverPublish.map((dir) => `packages/${dir}/src/a.ts`), "packages/core/test/a.test.ts", "apps/kitchen-sink/app/page.tsx"]) {
+    for (const file of [...neverPublish.map((dir) => `packages/${dir}/src/a.ts`), "packages/core/test/a.test.ts", "apps/testbed/app/page.tsx"]) {
       assert.equal(await level(file), undefined, file);
     }
   });

@@ -26,7 +26,7 @@
  * default except pull requests: `recordPlan` writes Codex's confirmed to-do
  * list into core's plan record.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
 import {
@@ -341,6 +341,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   // token; anything else (a ChatGPT sign-in, a key the CLI finds itself) is
   // not this block's to know.
   const billing: HarnessBilling | null = clientOptions?.apiKey ? "api-key" : null;
+  // The CLI uses a key in its environment over any saved sign-in, so that key names the run too (FIX-3430).
+  const spendKey = keyEnding(clientOptions?.apiKey ?? (clientOptions?.env ?? process.env).CODEX_API_KEY);
 
   // Declares `accepts` (core's harness contract): the image types a turn may
   // carry, read by a host before it starts the turn.
@@ -461,6 +463,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           outputTokens: usage?.outputTokens ?? null,
           costUsd: null,
           billing,
+          key: spendKey,
         });
       reportSpend();
       // The turn's images, in a folder of the turn's own outside the checkout,

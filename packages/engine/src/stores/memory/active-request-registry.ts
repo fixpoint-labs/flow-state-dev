@@ -1,5 +1,4 @@
 import type { ActiveRequestEntry, ActiveRequestRegistry } from "../types";
-import { withActiveRequestSourceDefault } from "../shared";
 
 export class InMemoryActiveRequestRegistry implements ActiveRequestRegistry {
   // FIX-999.
@@ -33,23 +32,19 @@ export class InMemoryActiveRequestRegistry implements ActiveRequestRegistry {
     const stale: ActiveRequestEntry[] = [];
     for (const entry of this.entries.values()) {
       if (entry.lastHeartbeatAt < cutoff) {
-        stale.push(withActiveRequestSourceDefault({ ...entry }));
+        stale.push({ ...entry });
       }
     }
     return stale;
   }
 
   async listAll(): Promise<ActiveRequestEntry[]> {
-    return Array.from(this.entries.values()).map((e) =>
-      withActiveRequestSourceDefault({ ...e })
-    );
+    return Array.from(this.entries.values()).map((e) => ({ ...e }));
   }
 
   async get(requestId: string): Promise<ActiveRequestEntry | undefined> {
     const entry = this.entries.get(requestId);
-    return entry === undefined
-      ? undefined
-      : withActiveRequestSourceDefault({ ...entry });
+    return entry === undefined ? undefined : { ...entry };
   }
 }
 
