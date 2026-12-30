@@ -1,4 +1,4 @@
-/** The `pull-request-manager` plugin's page and list, built as Teammates builds them, over the real host and a stand-in GitHub. */
+/** The `pull-request-manager` plugin's page and list, built as Workstation builds them, over the real host and a stand-in GitHub. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -12,7 +12,7 @@ const SLUG = "pull-request-manager";
 // The shared host names no models beside the team's. Here Settings has one more.
 vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
-  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, models: ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"] }) };
+  return { ...host, openWorkstation: (options: Parameters<typeof host.openWorkstation>[0]) => host.openWorkstation({ ...options, models: ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"] }) };
 });
 const SLOW = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
@@ -27,7 +27,7 @@ afterEach(async () => {
 const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEvent.click(within(at).getByRole("button", { name }));
 const list = () => screen.getByRole("navigation", { name: "Pull requests" });
 const main = () => screen.getByRole("main");
-/** The page and the list beside it, as Teammates draws them: what is open is the address's. */
+/** The page and the list beside it, as Workstation draws them: what is open is the address's. */
 async function draw(pulls: FakePull[], script: Parameters<typeof reviewers>[0] = { find: () => [] }): Promise<{ app: OpenedPlugin; calls: ReturnType<typeof reviewers>["calls"]; world: ReturnType<typeof fakeGitHub> }> {
   const world = fakeGitHub(pulls);
   const { resolver, calls } = reviewers(script);

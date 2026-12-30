@@ -20,7 +20,7 @@ const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)
 /** A thrown value in words. */
 export function errorText(error: unknown): string {
   const text = error instanceof Error && error.message !== "" ? error.message : String(error);
-  return UNREACHABLE.test(text) ? "Teammates isn't answering. Try again in a moment." : text;
+  return UNREACHABLE.test(text) ? "Workstation isn't answering. Try again in a moment." : text;
 }
 
 /** A new id with `prefix`. `randomUUID` is missing on a page served over plain HTTP from another machine. */
@@ -33,7 +33,7 @@ export function newId(prefix: string): string {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, pollIntervalMs = 2_000) {
   const client = usePageClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Teammates isn't answering.") : undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Workstation isn't answering.") : undefined, refresh };
 }
 
 /** Run an action of flow `flow`; resolves with its answer once it finished. */
@@ -50,7 +50,7 @@ export function useRun(flow: string) {
   );
 }
 
-/** What Teammates hands every page, sheet, panel tab, content tab, reply button and card to open other things with. `item` is one short id. */
+/** What Workstation hands every page, sheet, panel tab, content tab, reply button and card to open other things with. `item` is one short id. */
 export type Links = {
   readonly openPage: (key: string, item?: string) => void;
   readonly openTeammate: (workerId: string) => void;

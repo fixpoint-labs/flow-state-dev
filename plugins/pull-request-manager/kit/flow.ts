@@ -1,10 +1,10 @@
 /**
- * The plugin's flow. `board` and `pull` are what the screens read. `refresh` reads GitHub, and Teammates runs it every
+ * The plugin's flow. `board` and `pull` are what the screens read. `refresh` reads GitHub, and Workstation runs it every
  * quarter of an hour too. `review` has one to three models read a pull request, each on its own, and then check what
  * the others found.
  *
  * What a review reads stays in this server's memory while it runs: only its findings are kept. Blocks that carry it are
- * transient, so it isn't among the run's items either. Teammates' own log of a run's events does hold the prompts.
+ * transient, so it isn't among the run's items either. Workstation's own log of a run's events does hold the prompts.
  */
 import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
@@ -96,7 +96,7 @@ const refresh = sequencer({ name: "refresh", inputSchema: z.object({}) })
 
 const find = handler({
   name: "find",
-  description: "Which GitHub repository the folder Teammates works in came from.",
+  description: "Which GitHub repository the folder Workstation works in came from.",
   inputSchema: z.object({ folder: z.string().max(4_000) }),
   outputSchema: z.object({ repository: z.string().nullable() }),
   execute: async ({ folder }) => ({ repository: (await repositoryOf(folder)) ?? null }),

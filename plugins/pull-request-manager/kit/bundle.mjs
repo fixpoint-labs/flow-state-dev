@@ -283,12 +283,12 @@ var Unread = class extends Error {
 };
 var TooMuch = class extends Error {
 };
-var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 var API = "https://api.github.com";
 var token;
 async function call(path, body) {
   token ??= readOperatorGitHubToken().token;
-  if (token === void 0) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
+  if (token === void 0) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
   let answer;
   try {
     answer = await fetch(`${API}${path}`, {
@@ -303,11 +303,11 @@ async function call(path, body) {
   const said = await answer.json().then((json) => typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : "", () => "");
   if (answer.status === 401) {
     token = void 0;
-    throw new Unread(`GitHub refused the sign-in Teammates has. ${SIGN_IN}`);
+    throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer.status === 429 || answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after"))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer.status === 403) throw new Unread(`The sign-in Teammates has may not read this.${said}`);
-  if (answer.status === 404) throw new Unread("GitHub doesn\u2019t show that to the sign-in Teammates has. Check the name, and that the sign-in can read it.");
+  if (answer.status === 403) throw new Unread(`The sign-in Workstation has may not read this.${said}`);
+  if (answer.status === 404) throw new Unread("GitHub doesn\u2019t show that to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   if (answer.status >= 502 && answer.status <= 504) throw new TooMuch("GitHub took too long to answer. Try again in a moment.");
   throw new Unread(`GitHub answered with an error (${answer.status}). Try again in a moment.${said}`);
 }
@@ -416,7 +416,8 @@ async function allThreads(id, threads) {
 async function openPulls(repository, wait = 3e3) {
   const [owner, name] = repository.split("/");
   const found = /* @__PURE__ */ new Map();
-  let [first, after, main, total, viewer] = [25, null, "main", 0, ""];
+  let [first, after, main, viewer] = [25, null, "main", ""];
+  let total;
   for (; ; ) {
     let page;
     try {
@@ -428,7 +429,7 @@ async function openPulls(repository, wait = 3e3) {
       continue;
     }
     const { data, refused } = page;
-    if (data.repository === null) throw new Unread(`GitHub doesn\u2019t show ${repository} to the sign-in Teammates has. Check the name, and that the sign-in can read it.`);
+    if (data.repository === null) throw new Unread(`GitHub doesn\u2019t show ${repository} to the sign-in Workstation has. Check the name, and that the sign-in can read it.`);
     const { pullRequests, defaultBranchRef } = data.repository;
     [main, total, viewer] = [defaultBranchRef?.name ?? main, pullRequests.totalCount, data.viewer.login];
     pullRequests.nodes.forEach((node, at) => {
@@ -809,7 +810,7 @@ var sortRest = sequencer({ name: "sortRest", transient: true, inputSchema: unsor
 var refresh = sequencer({ name: "refresh", inputSchema: z3.object({}) }).step(readGitHub).tapIf((read2) => read2.pulls.length > 0, sortRest).map(({ refused }) => refused === void 0 ? {} : { refused });
 var find = handler({
   name: "find",
-  description: "Which GitHub repository the folder Teammates works in came from.",
+  description: "Which GitHub repository the folder Workstation works in came from.",
   inputSchema: z3.object({ folder: z3.string().max(4e3) }),
   outputSchema: z3.object({ repository: z3.string().nullable() }),
   execute: async ({ folder }) => ({ repository: await repositoryOf(folder) ?? null })
@@ -1207,16 +1208,16 @@ var createFlow = () => defineFlow({
 })({ id: "pull-request-manager" });
 
 // ../../plugins/pull-request-manager/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var NAME = "pull-request-manager";
 var TAB = { title: "Pull Request Manager", icon: "git-branch" };
 var index_default = defineKit({
   name: NAME,
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { [NAME]: { ...TAB, entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/waiting`, opens: NAME, entry: ui("main-list.tsx") } }
+    [WORKSTATION.slots.pages]: { [NAME]: { ...TAB, entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/waiting`, opens: NAME, entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

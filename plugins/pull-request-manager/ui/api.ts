@@ -5,7 +5,7 @@ import { type Board, isDue, type Reviewed } from "./rules";
 import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
 export const PAGE = "pull-request-manager";
-/** `everyMs`: how often it is read when Teammates doesn't say by itself that it changed. */
+/** `everyMs`: how often it is read when Workstation doesn't say by itself that it changed. */
 export const useBoard = (everyMs?: number) => useLive<Board>(PAGE, "board", {}, everyMs);
 export const useReviewed = (n: number) => useLive<Reviewed | null>(PAGE, "pull", { n });
 
@@ -103,7 +103,7 @@ export function useModels(): { models: readonly Enabled[]; team: string | null }
   return value === undefined || team === undefined ? undefined : { models: value.models, team };
 }
 
-/** The repository of the folder Teammates works in: undefined while it is looked for, null when it has none. */
+/** The repository of the folder Workstation works in: undefined while it is looked for, null when it has none. */
 export function useOwnRepository(): string | null | undefined {
   const client = usePageClient();
   const run = useRun(PAGE);

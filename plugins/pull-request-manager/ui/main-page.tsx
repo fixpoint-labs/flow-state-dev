@@ -1,4 +1,4 @@
-/** The plugin's page in the main area (`teammates.pages`). The address names the pull request that is open. */
+/** The plugin's page in the main area (`workstation.pages`). The address names the pull request that is open. */
 import { type FormEvent, useState } from "react";
 import { PAGE, useAct, useBoard, useFreshBoard, useNow, useOwnRepository } from "./api";
 import { Overview } from "./overview";
@@ -34,7 +34,7 @@ export default function MainPage({ item, openPage }: Links & { readonly item?: s
   };
   return (
     <div className="prm-root prm-page">
-      {read.failed === undefined ? null : <Problem onRetry={read.refresh}>{board === undefined ? `This didn’t load. ${read.failed}` : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {read.failed === undefined ? null : <Problem onRetry={read.refresh}>{board === undefined ? `This didn’t load. ${read.failed}` : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {board === undefined ? (
         read.failed === undefined ? <Loading label="Loading pull requests" /> : null
       ) : board.repository === null ? (
@@ -87,7 +87,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
         GitHub repository
         <input className="prm-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
       </label>
-      <p className="prm-quiet">Read with the GitHub sign-in this Teammates already has. Nothing is written to GitHub.</p>
+      <p className="prm-quiet">Read with the GitHub sign-in this Workstation already has. Nothing is written to GitHub.</p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="prm-buttons">
         <Button type="submit" look="primary" disabled={busy || value.trim() === ""}>

@@ -6,10 +6,10 @@ Shows which open pull requests can be merged and what each of the others still n
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/pull-request-manager-1.0.1.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/pull-request-manager-1.0.2.fsd-plugin`, approve it and restart.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
-4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Teammates already has.
+4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 
 ## Where a pull request stands
 
@@ -43,7 +43,7 @@ A review can miss things, and it lists the files it didn't read. No finding isn'
 - Requests to GitHub, which only read. The plugin never comments, approves, merges or closes.
 - The title, description and changed files of a pull request, sent to the models you chose. Titles and labels of those that nothing else sorts go to the team's small model.
 - What an author wrote is marked as material to examine, and the models get no tools, so a hostile pull request can't make one act. It could still mislead a model, so read outside contributions yourself.
-- Teammates keeps a log of model requests in its data folder, so that log holds the code that was sent.
+- Workstation keeps a log of model requests in its data folder, so that log holds the code that was sent.
 
 ## Limits
 

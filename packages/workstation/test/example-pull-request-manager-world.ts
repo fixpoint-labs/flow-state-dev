@@ -83,7 +83,7 @@ interface Script {
 }
 /** Which models can be reached is read from the keys. These are made up, and no call leaves the test. */
 export function madeUpKeys(): void {
-  for (const key of ["OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"]) vi.stubEnv(key, undefined);
+  for (const key of ["OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "WORKSTATION_MODEL", "WORKSTATION_MODELS"]) vi.stubEnv(key, undefined);
   for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) vi.stubEnv(key, "made-up");
 }
 /** Models that play the reviewers. `calls` holds what each was told. */

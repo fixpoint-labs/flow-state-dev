@@ -1,4 +1,4 @@
-/** What the plugin needs from GitHub, read with the sign-in Teammates already has. It only ever reads. */
+/** What the plugin needs from GitHub, read with the sign-in Workstation already has. It only ever reads. */
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
@@ -12,14 +12,14 @@ export class Unread extends Error {}
 /** GitHub gave up on a question that was too big. */
 class TooMuch extends Error {}
 
-const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 const API = "https://api.github.com";
 let token: string | undefined;
 
 async function call(path: string, body?: unknown): Promise<unknown> {
   // Kept while it works: asking `gh` starts a program.
   token ??= readOperatorGitHubToken().token;
-  if (token === undefined) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
+  if (token === undefined) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
   let answer: Response;
   try {
     answer = await fetch(`${API}${path}`, {
@@ -34,11 +34,11 @@ async function call(path: string, body?: unknown): Promise<unknown> {
   const said = await answer.json().then((json: { message?: unknown }) => (typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : ""), () => "");
   if (answer.status === 401) {
     token = undefined;
-    throw new Unread(`GitHub refused the sign-in Teammates has. ${SIGN_IN}`);
+    throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer.status === 429 || (answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after")))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer.status === 403) throw new Unread(`The sign-in Teammates has may not read this.${said}`);
-  if (answer.status === 404) throw new Unread("GitHub doesn’t show that to the sign-in Teammates has. Check the name, and that the sign-in can read it.");
+  if (answer.status === 403) throw new Unread(`The sign-in Workstation has may not read this.${said}`);
+  if (answer.status === 404) throw new Unread("GitHub doesn’t show that to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   if (answer.status >= 502 && answer.status <= 504) throw new TooMuch("GitHub took too long to answer. Try again in a moment.");
   throw new Unread(`GitHub answered with an error (${answer.status}). Try again in a moment.${said}`);
 }
@@ -208,7 +208,8 @@ export interface Listed {
 export async function openPulls(repository: string, wait = 3_000): Promise<Listed> {
   const [owner, name] = repository.split("/");
   const found = new Map<number, { node: Node; withheld: boolean }>();
-  let [first, after, main, total, viewer] = [25, null as string | null, "main", 0, ""];
+  let [first, after, main, viewer] = [25, null as string | null, "main", ""];
+  let total: number;
   for (;;) {
     let page: Asked<Page>;
     try {
@@ -220,7 +221,7 @@ export async function openPulls(repository: string, wait = 3_000): Promise<Liste
       continue;
     }
     const { data, refused } = page;
-    if (data.repository === null) throw new Unread(`GitHub doesn’t show ${repository} to the sign-in Teammates has. Check the name, and that the sign-in can read it.`);
+    if (data.repository === null) throw new Unread(`GitHub doesn’t show ${repository} to the sign-in Workstation has. Check the name, and that the sign-in can read it.`);
     const { pullRequests, defaultBranchRef } = data.repository;
     [main, total, viewer] = [defaultBranchRef?.name ?? main, pullRequests.totalCount, data.viewer.login];
     pullRequests.nodes.forEach((node, at) => {

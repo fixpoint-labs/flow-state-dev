@@ -1,4 +1,4 @@
-/** The list beside the page (`teammates.sidebars`): every open pull request, by where it stands. */
+/** The list beside the page (`workstation.sidebars`): every open pull request, by where it stands. */
 import { useMemo } from "react";
 import { PAGE, useBoard } from "./api";
 import { rowsOf, STATES } from "./rules";
@@ -8,7 +8,7 @@ import "./pull-request-manager.css";
 
 export default function MainList({ page, openPage }: { page?: { readonly key: string; readonly item?: string }; openPage: (key: string, item?: string) => void }) {
   const here = page?.key === PAGE;
-  // Teammates keeps this mounted while another list is shown.
+  // Workstation keeps this mounted while another list is shown.
   const { value: board, failed, refresh } = useBoard(here ? 5_000 : 60_000);
   const rows = useMemo(() => (board === undefined ? [] : rowsOf(board)), [board]);
   if (board === undefined) return <div className="prm-root prm-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
