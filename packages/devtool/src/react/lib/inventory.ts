@@ -30,20 +30,26 @@ export const WORKER_INVENTORY_PATTERN = "inventory/workers/*";
 const INVENTORY_PAGE_SIZE = 200;
 
 /**
- * The ref of the browser-readable worker inventory on this flow.
+ * The ref of the browser-readable collection stored under `pattern` on this
+ * flow.
  *
  * The manifest lists only collections with some client affordance, so one
  * declared with no browser read at all is indistinguishable here from one not
- * declared. Either way there is no tab.
+ * declared. Either way there is nothing to read.
  */
-export function workerInventoryRef(manifest: ResourceManifest): string | undefined {
+export function readableCollectionRef(manifest: ResourceManifest, pattern: string): string | undefined {
   const entry = manifest.resources.find(
     (resource) =>
       resource.kind === "collection" &&
-      resource.pattern === WORKER_INVENTORY_PATTERN &&
+      resource.pattern === pattern &&
       resource.client.state?.read === true,
   );
   return entry?.ref;
+}
+
+/** The ref of the browser-readable worker inventory on this flow. */
+export function workerInventoryRef(manifest: ResourceManifest): string | undefined {
+  return readableCollectionRef(manifest, WORKER_INVENTORY_PATTERN);
 }
 
 /** The outcome of reading the worker inventory. See the module header. */

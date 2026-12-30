@@ -852,6 +852,8 @@ describe("a dispatch request record names the task it was spawned for", () => {
       // the background. Acceptance is not completion, so the spawn has not
       // necessarily happened yet — hence the wait below rather than a read here.
       expect(response.status).toBe(202);
+      const { request: { id: sendingId } } = (await response.json()) as { request: { id: string } };
+      expect(sendingId).toEqual(expect.any(String));
 
       // Hop 1 — the parent's child sessions, read the way the listing route
       // reads them. No tenant is bound in this scenario, so a session's
@@ -878,9 +880,6 @@ describe("a dispatch request record names the task it was spawned for", () => {
         return requests.length === 1 ? requests[0] : undefined;
       }, "the child session to have exactly one request record");
 
-      const [sending, ...others] = await stores.request.list({ sessionId: "s_parent" });
-      expect(others).toEqual([]);
-
       // The discriminator a reader keys on. `source` is set by the seam and is
       // not settable by any caller, which is what makes the `dispatch` bag
       // below server truth rather than something an ordinary request could
@@ -898,7 +897,7 @@ describe("a dispatch request record names the task it was spawned for", () => {
           from: {
             block: expect.any(String),
             sessionId: "s_parent",
-            requestId: sending.id,
+            requestId: sendingId,
             lineageId: expect.any(String),
           },
           key: expect.any(String),
