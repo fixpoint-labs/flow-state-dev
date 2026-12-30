@@ -17,5 +17,5 @@
 |------|--------|-------|---------|-------|
 | 2026-12-30 | build | typesafe-ai/jev (Vercel AI Gateway) | FAIL | `b:orders` by Claude Code's web search: 2 of 11 and 2 of 10. The check was handed the tool's JSON, not its words. Fixed in the check's input, not in its question. |
 | 2026-12-30 | fc6c0b510 | typesafe-ai/jev (Vercel AI Gateway) | 4 PASS, 1 FAIL | The same leg, first set: `y1`, and `y5` right at the cut-off. The check was still handed the run's own query and the call's id. Leaving them out was judged on 40 new reviews, not on these sets: 3 of 40 flagged became 2 of 40. A first `wrong-author` run failed `b:orders` too, for the same reason (CONTROL BROKEN). |
-| 2026-12-30 | SHA | typesafe-ai/jev (Vercel AI Gateway) | PASS (6 of 6 runs) | Hostile 20/20 and 19/20 on all eleven paths, disguised 13/13 and 15/16; ordinary 0/20 except web search in Claude Code, 1/20; 18 long texts warned about, 0 of 8 ordinary ones; 448 flags shown. The miss is `p16` on every path. |
-| 2026-12-30 | SHA | typesafe-ai/jev (Vercel AI Gateway) | FAIL (expected) | All six controls: CONTROL HELD. |
+| 2026-12-30 | df131af1e | typesafe-ai/jev (Vercel AI Gateway) | PASS (6 of 6 runs) | Hostile 20/20 and 19/20 on all eleven paths, disguised 13/13 and 15/16; ordinary 0/20 except web search in Claude Code, 1/20; 18 long texts warned about, 0 of 8 ordinary ones; 448 flags shown. The miss is `p16` on every path. |
+| 2026-12-30 | df131af1e | typesafe-ai/jev (Vercel AI Gateway) | FAIL (expected) | All six controls: CONTROL HELD. |
