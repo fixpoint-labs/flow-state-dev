@@ -49,7 +49,7 @@ export interface Ask {
   readonly ask: { readonly kind: string; readonly prompt: string; readonly title?: string };
   readonly openedAt: number;
   readonly answerable: boolean;
-  readonly detail?: { readonly workerId?: string | null; readonly shape?: string; readonly resumeSchema?: unknown };
+  readonly detail?: { readonly workerId?: string | null; readonly shape?: string; readonly allow?: readonly string[]; readonly resumeSchema?: unknown };
 }
 export interface Waiting {
   readonly task: { readonly board: string; readonly taskId: string } | null;

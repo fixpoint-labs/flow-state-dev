@@ -474,6 +474,29 @@ describe("my-work screens", () => {
       expect(heard.some((all) => all.includes("Lisbon, for 40"))).toBe(true);
     }, 60_000);
 
+    it("skips a question, and never calls one that ended without an answer answered", async () => {
+      const { show } = await open(
+        teamModel(({ last, steps, all }) => {
+          if (last.includes("Never mind")) return steps === 0 ? callTool("cancelQuestion", { id: /susp_[\w-]+/.exec(all)?.[0] ?? "none" }) : say("Closed it.");
+          if (last.includes("Find a") && steps === 0) return callTool("askUser", { questions: [{ kind: "question", prompt: `Which city for the ${last.includes("venue") ? "venue" : "hotel"}?` }] });
+          return say(all.includes('"skipped":true') || all.includes("skipped") ? "I looked everywhere." : "I stopped there.");
+        }),
+      );
+      show();
+      await request("Find a venue");
+      await screen.findByLabelText("Which city for the venue?", {}, { timeout: 15_000 });
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      expect(await screen.findByText(`Skipped. ${CHIEF} goes on without your answer.`, {}, later)).toBeTruthy();
+      expect(within(await section("Ready for you")).getByText("I looked everywhere.")).toBeTruthy();
+      // The teammate withdraws the next one, once told in words.
+      await request("Find a hotel");
+      await screen.findByLabelText("Which city for the hotel?", {}, { timeout: 15_000 });
+      await request("Never mind, close that");
+      await waitFor(() => expect(screen.queryByLabelText("Which city for the hotel?")).toBeNull(), { timeout: 15_000 });
+      expect(screen.queryByText(/Answered/)).toBeNull();
+      expect(screen.queryByText(/couldn’t answer/)).toBeNull();
+    }, 60_000);
+
     /** Two questions on one task. */
     const twice = () =>
       open(teamModel(({ last, steps }) => (last.includes("Find a venue") && steps === 0 ? callTool("createTask", { assignee: WRITER, title: "Find a venue", goal: "Search", askUser: ["Which city?", "How many?"].map((prompt) => ({ kind: "question", prompt })) }) : say("On it."))));

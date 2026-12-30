@@ -7,7 +7,7 @@ One place for the work you hand to your team. It shows what needs you, what is r
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.3.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.4.0.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
@@ -18,7 +18,7 @@ Nothing to hand over yet? **Watch a sample** shows the list with an invented tea
 
 | Part | What is in it |
 | --- | --- |
-| Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it |
+| Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it. **Skip** lets a teammate go on without your answer, where it can |
 | Ready for you | Each finished request with its answer, the pieces it was made from, and any that failed with the reason |
 | Set aside | Questions you put away with **Set aside**, and those of teammates who are no longer on your team. **Bring back** returns one of yours. They stay open in Workstation |
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |

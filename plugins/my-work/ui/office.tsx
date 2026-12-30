@@ -1,8 +1,8 @@
 /** My Work, a page of its own: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion } from "./shared/page";
-import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
-import { type Office, PresenceOf, useNow, useOffice } from "./api";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, errorText, useReducedMotion, type WorkstationLinks, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { type Office, PresenceOf, tell, useNow, useOffice } from "./api";
 import { useKept, useKeptList } from "./kept";
 import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
@@ -14,7 +14,7 @@ import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
 /** Which of its two views is open is in the address, so a reload or a link lands on it. */
-export default function MyWork({ item, openPage, ...links }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
+export default function MyWork({ item, openPage, ...links }: WorkstationPageProps) {
   const view = item === "floor" ? "floor" : "work";
   const onView = useCallback((next: string) => openPage("my-work", next === "floor" ? "floor" : undefined), [openPage]);
   const live = useOffice();
@@ -33,7 +33,7 @@ export default function MyWork({ item, openPage, ...links }: Links & { item?: st
     if (back && !sample) sampleButton.current?.focus({ preventScroll: true });
   }, [back, sample]);
   return (
-    <div className="of-root" role="group" aria-label="My Work">
+    <Screen accent="amber" className="of-root" role="group" aria-label="My Work">
       {/* The list only needs the main conversation. The drawing shows everyone. */}
       {facts?.team.map((one) => (view === "floor" || one.id === LEAD ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
       {work.sessions.map(({ session, since }) => (
@@ -55,7 +55,7 @@ export default function MyWork({ item, openPage, ...links }: Links & { item?: st
         <RealOffice onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
         </WithSummaries>
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -87,7 +87,7 @@ interface Sent {
 }
 
 function useRequest(conversation: string | undefined, onHand: (one: Handed) => void, facts: Facts | undefined) {
-  const client = usePageClient();
+  const client = useClient();
   const still = useReducedMotion();
   const [text, setText] = useKept("my-work.request", "");
   const [busy, setBusy] = useState(false);
@@ -125,7 +125,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
     setFailure(undefined);
     try {
       const at = Date.now();
-      const { flow, sessionId, requestId } = await messageTeammate(client, LEAD, message, conversation);
+      const { flow, sessionId, requestId } = await tell(client, LEAD, message, { sessionId: conversation });
       const mine: Sent = { id: requestId, title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
       onHand({ id: requestId, session: sessionId, lead: LEAD, title: message, at });
       if (following.current?.signal.aborted) return;
@@ -170,7 +170,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
   return { text, setText, busy, problem, failure, send, sent, land, clear, answered, setAnswered };
 }
 
-interface RealProps extends Links {
+interface RealProps extends Pick<WorkstationLinks, "openTask" | "openTeammate"> {
   /** The drawing is on show, not the list of work. */
   readonly onFloor: boolean;
   readonly onView: (view: string) => void;
@@ -252,7 +252,7 @@ function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, req
             }}
           /> : <WorkLine work={work} desks={desks} />}
           {onFloor || isNew ? (
-            <button ref={sampleButton} type="button" className="of-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
+            <button ref={sampleButton} type="button" className="wsp-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
               Watch a sample
             </button>
           ) : null}
@@ -326,7 +326,7 @@ function RequestBox({ label, form, request, problem, suggest }: { label: string;
         }}
       >
         <label htmlFor="of-request">{label}</label>
-        <input ref={field} id="of-request" className="of-field" placeholder="What should they do?" value={text} onChange={(event) => setText(event.target.value)} />
+        <input ref={field} id="of-request" className="wsp-field" placeholder="What should they do?" value={text} onChange={(event) => setText(event.target.value)} />
         <Button type="submit" look="primary" disabled={text.trim() === ""}>
           {busy && text === "" ? "Handing it over" : "Hand it over"}
         </Button>
@@ -443,7 +443,7 @@ function SampleOffice({ onEnd, onView, moved }: SampleProps) {
           <Views onFloor onView={onView} />
         </header>
         <div ref={doorway} className="of-request" data-sample>
-          <p className="of-field">{SAMPLE_REQUEST}</p>
+          <p className="wsp-field">{SAMPLE_REQUEST}</p>
         </div>
         <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} />
       </div>

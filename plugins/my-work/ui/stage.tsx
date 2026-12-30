@@ -1,6 +1,6 @@
 /** The office on the page: its floors, a button over every desk, and the papers that fly between them. */
 import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Announce } from "./shared/parts";
+import { Announce } from "@flow-state-dev/workstation/plugin-ui";
 import { useNow } from "./api";
 import { Bot } from "./bot";
 import { Floor, LIT, place, planOf, spot } from "./floor";

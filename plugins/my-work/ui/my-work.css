@@ -124,10 +124,10 @@
 .of-question [role="status"]:focus {
   outline: none;
 }
-.of-request .of-field {
+.of-request .wsp-field {
   min-height: 40px;
 }
-.of-request .of-btn {
+.of-request .wsp-btn {
   min-height: 40px;
 }
 .of-request[data-sample] {
@@ -308,7 +308,7 @@
   border-bottom: 1px solid var(--line);
   font-size: 13.5px;
 }
-.of-pieces > li > .of-btn,
+.of-pieces > li > .wsp-btn,
 .of-stand {
   margin-left: auto;
 }
@@ -871,7 +871,7 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-lg);
   background: var(--bg);
-  animation: of-appear var(--move) var(--ease);
+  animation: wsp-appear var(--move) var(--ease);
 }
 .of-panel header {
   display: grid;
@@ -964,7 +964,7 @@
 .of-ended .of-task {
   flex: 0 1 auto;
 }
-.of-ended .of-btn {
+.of-ended .wsp-btn {
   margin-left: auto;
 }
 .of-said {
@@ -1034,7 +1034,7 @@
 .of-table th {
   font-weight: 600;
 }
-.of-long + .of-btn {
+.of-long + .wsp-btn {
   align-self: flex-start;
 }
 .of-long[data-cut] {
@@ -1043,7 +1043,7 @@
   mask-image: linear-gradient(#000 75%, transparent);
 }
 /* A long button breaks its words before it leaves a narrow card. */
-.of-people > .of-btn {
+.of-people > .wsp-btn {
   white-space: normal;
 }
 .of-people {
@@ -1070,7 +1070,10 @@
   grid-template-columns: 1fr auto;
   gap: var(--s2);
 }
-.of-talk .of-note {
+.of-question form:has(button + button) {
+  grid-template-columns: 1fr auto auto;
+}
+.of-talk .wsp-note {
   grid-column: 1 / -1;
 }
 .of-panel .of-open {
@@ -1154,11 +1157,11 @@
   font-size: 13px;
 }
 /* The folding buttons line up with the text above them. */
-.of-asked > .of-btn,
-.of-long + .of-btn {
+.of-asked > .wsp-btn,
+.of-long + .wsp-btn {
   margin-left: calc(-1 * var(--s3));
 }
-.of-who > .of-btn,
+.of-who > .wsp-btn,
 .of-who > .of-people {
   margin-left: auto;
 }
@@ -1168,7 +1171,7 @@
   gap: var(--s3);
   min-width: 0;
 }
-.of-asked > .of-btn {
+.of-asked > .wsp-btn {
   align-self: flex-start;
 }
 .of-asked > .of-said:first-child {

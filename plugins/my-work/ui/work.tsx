@@ -1,14 +1,13 @@
 /** The office as a list of work: what needs you, what is ready to read, and what is under way. */
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSessionFeed } from "@flow-state-dev/react";
-import type { Office } from "./api";
+import { useClient, useSessionFeed } from "@flow-state-dev/react";
+import { Announce, Button, useLive, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { type Office, tell } from "./api";
 import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, type Recorded, rescues, sessionsOf, type Trail, trailOf, type Turn } from "./jobs";
 import { isLong, plain, titleOf } from "./gist";
 import { hasDraft, useDraft, useKeptList } from "./kept";
 import { Asked, ENDING, Gist, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
 import { behind, type Facts, isAbout, isOpen, keyOf, LEAD, span, type Desk, type Task, type Teammate, to } from "./rules";
-import { type Links, messageTeammate, useLive, usePageClient } from "./shared/page";
-import { Announce, Button } from "./shared/parts";
 import { Rich } from "./rich";
 import { Face } from "./stage";
 
@@ -84,7 +83,7 @@ const ITEMS = ["message", "data", "error"];
 const PAGES = 15;
 /** Follows one conversation for as long as it is drawn, and reads it back to the request before `since`. */
 export function Listen({ session, since, hear }: { session: string; since: number; hear: Work["hear"] }) {
-  const client = usePageClient();
+  const client = useClient();
   const feed = useSessionFeed(session, { client: client as never, itemTypes: ITEMS });
   const { value: turns, failed: noTurns } = useLive<Turn[]>("workforce-roster", "sessionTurns", { sessionId: session });
   const items = feed?.items as readonly Said[] | undefined;
@@ -119,7 +118,7 @@ export function Listen({ session, since, hear }: { session: string; since: numbe
   return null;
 }
 
-interface Props extends Links {
+interface Props extends Partial<WorkstationLinks> {
   readonly work: Work;
   readonly facts: Facts;
   readonly desks: readonly Desk[];
@@ -296,7 +295,7 @@ const Who = ({ who, note, name = who?.name ?? "Someone who left", children }: { 
   </p>
 );
 
-interface CardProps extends Links {
+interface CardProps extends Partial<WorkstationLinks> {
   readonly job: Job;
   readonly team: readonly Teammate[];
   readonly now: number;
@@ -502,7 +501,7 @@ function Copy({ text }: { text: string }) {
 
 /** What should be different. It goes to whoever put the work together, in the conversation that holds it. */
 function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: Handed) => void }) {
-  const client = usePageClient();
+  const client = useClient();
   const { busy, problem, run } = useSend();
   // Nothing came of it, so the same words go again, unless you change them.
   const again = job.state === "lost" && job.answer === undefined && job.pieces.length === 0;
@@ -514,14 +513,14 @@ function Change({ job, name, onSent }: { job: Job; name: string; onSent: (one: H
     void run(async () => {
       const at = Date.now();
       const words = again ? message : changeOf(job, message);
-      const sent = await messageTeammate(client, job.lead, words, job.session);
+      const sent = await tell(client, job.lead, words, { sessionId: job.session });
       setText("");
       onSent({ id: sent.requestId, session: sent.sessionId, lead: job.lead, title: words, at, of: job.key });
     });
   };
   return (
     <form className="of-talk" onSubmit={send}>
-      <input className="of-field" autoFocus aria-label={`What should ${name} change?`} placeholder={`Tell ${name} what to change`} value={text} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" autoFocus aria-label={`What should ${name} change?`} placeholder={`Tell ${name} what to change`} value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
         {busy ? "Sending" : "Send"}
       </Button>

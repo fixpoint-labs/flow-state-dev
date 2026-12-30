@@ -1,9 +1,8 @@
 /** A desk, opened: what waits on you, what its teammate is doing, what comes next, what it finished, and a way to talk to it. */
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { useSessionFeed } from "@flow-state-dev/react";
-import { errorText, type Links, messageTeammate, usePageClient } from "./shared/page";
-import { Button, Problem } from "./shared/parts";
-import { answer, answerableHere, isTyped, type Presence } from "./api";
+import { useClient, useSessionFeed } from "@flow-state-dev/react";
+import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { type Answer, answer, answerableHere, canSkip, isTyped, type Presence, tell } from "./api";
 import { type Handed, rescueOf } from "./jobs";
 import { useDraft } from "./kept";
 import { gist, isLong, reviewOf, titleOf } from "./gist";
@@ -12,7 +11,7 @@ import { useSummary } from "./summaries";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
 
-interface Props extends Links {
+interface Props extends Partial<WorkstationLinks> {
   readonly desk: Desk;
   readonly team: readonly Teammate[];
   readonly presence?: Presence;
@@ -143,7 +142,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 export const Quiet = ({ children }: { children: ReactNode }) => <p className="of-quiet">{children}</p>;
 
-export function TaskTitle({ task, openTask }: { task: Task } & Pick<Links, "openTask">) {
+export function TaskTitle({ task, openTask }: { task: Task } & Pick<Partial<WorkstationLinks>, "openTask">) {
   return openTask === undefined ? (
     <span className="of-task">{titleOf(task.title)}</span>
   ) : (
@@ -215,16 +214,16 @@ export function useSend() {
 }
 
 /** `play`: takes the answer in the sample, and nothing is sent. `blocks`: how many open tasks can’t start until it is answered. `request`: what you had asked for when it came up. */
-export function Question({ ask, about, name, sample, play, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; play?: (answer: string) => void; request?: string; blocks?: number } & Links) {
-  const client = usePageClient();
+export function Question({ ask, about, name, sample, play, request, blocks = 0, openTask, openTeammate }: { ask: Desk["asks"][number]["ask"]; about: Task | undefined; name: string; sample: boolean; play?: (answer: string) => void; request?: string; blocks?: number } & Partial<WorkstationLinks>) {
+  const client = useClient();
   const { busy, problem, sent, run } = useSend();
-  const [no, setNo] = useState(false);
+  const [how, setHow] = useState<"no" | "skipped">();
   const [text, setText] = useDraft(ask.id);
   const field = `of-answer-${ask.id}`;
   const typed = !sample && !sent && answerableHere(ask) && isTyped(ask);
-  const say = (said: Parameters<typeof answer>[2]) => {
+  const say = (said: Answer) => {
     if (busy) return;
-    setNo("yes" in said && !said.yes);
+    setHow("skip" in said ? "skipped" : "yes" in said && !said.yes ? "no" : undefined);
     void run(async () => (play !== undefined && "text" in said ? play(said.text) : answer(client, ask, said))).then((ok) => ok && setText(""));
   };
   // A No to an approval kept on the task cancels it, unless whoever asked said otherwise. One asked midway doesn't say which.
@@ -239,7 +238,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
         <Quiet>In the sample, this one answers itself.</Quiet>
       ) : sent ? (
         <p role="status" tabIndex={-1} ref={(line) => line?.focus({ preventScroll: true })}>
-          {no ? (cancels ? "Answered. The task is cancelled." : "Answered with a No.") : more ? "Answered. Another question about this is still open." : `Answered. ${name} can go on.`}
+          {how === "skipped" ? `Skipped. ${name} goes on without your answer.` : how === "no" ? (cancels ? "Answered. The task is cancelled." : "Answered with a No.") : more ? "Answered. Another question about this is still open." : `Answered. ${name} can go on.`}
         </p>
       ) : !answerableHere(ask) ? (
         <span className="of-people">
@@ -267,10 +266,15 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
             if (text.trim() !== "") say({ text: text.trim() });
           }}
         >
-          <input id={field} aria-labelledby={`${field}-asked`} className="of-field" value={text} placeholder="Your answer" readOnly={busy} onChange={(event) => setText(event.target.value)} />
+          <input id={field} aria-labelledby={`${field}-asked`} className="wsp-field" value={text} placeholder="Your answer" readOnly={busy} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
             {busy ? "Sending" : "Answer"}
           </Button>
+          {play === undefined && canSkip(ask) ? (
+            <Button look="quiet" disabled={busy} onClick={() => say({ skip: true })}>
+              Skip
+            </Button>
+          ) : null}
         </form>
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
@@ -281,7 +285,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
 /** What went wrong, and one press that puts it to whoever handed the task out. */
 /** `askedAt`: when you last pressed it, here or in another window. `of`: the work the task is a piece of. */
 export function Rescue({ task, team, sample, silent, askedAt = 0, of, onHand }: { task: Task; team: readonly Teammate[]; sample: boolean; silent: boolean; askedAt?: number; of?: string; onHand?: (one: Handed) => void }) {
-  const client = usePageClient();
+  const client = useClient();
   const { busy, problem, sent, run } = useSend();
   const helper = team.find((one) => one.id === from(task) && one.talks);
   const why = task.error ?? "No reason was given.";
@@ -291,7 +295,7 @@ export function Rescue({ task, team, sample, silent, askedAt = 0, of, onHand }: 
     const at = Date.now();
     const words = rescueOf(task, silent);
     // It isn't sent with the task's title or error: a teammate wrote those, and it goes out as your words.
-    const { requestId, sessionId } = await messageTeammate(client, helper!.id, words, task.ownerSessionId);
+    const { requestId, sessionId } = await tell(client, helper!.id, words, { sessionId: task.ownerSessionId });
     onHand?.({ id: requestId, session: sessionId, lead: helper!.id, title: words, at, of });
   };
   return (
@@ -326,7 +330,7 @@ function answerTo(items: readonly Said[], id: string): readonly Said[] {
 }
 /** The last thing said in a conversation: live, and `undefined` until it was read. Requests and tasks share a conversation, so `pick` narrows it to the words of one. */
 function useLastSaid(conversation: string | undefined, pick?: (items: readonly Said[]) => readonly Said[]): string | null | undefined {
-  const client = usePageClient();
+  const client = useClient();
   const feed = useSessionFeed(conversation, { client: client as never, itemTypes: ["message"] });
   if (feed?.items === undefined) return undefined;
   const items = feed.items as readonly Said[];
@@ -370,7 +374,7 @@ function LastSaid({ title, conversation, answers, onRead }: { title: string; con
 
 export const ENDING: Record<string, string> = { done: "Done", failed: "Failed", cancelled: "Cancelled" };
 /** A finished task, with its answer on request. The answer is in the conversation the task ran in. */
-function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links, "openTask">) {
+function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Partial<WorkstationLinks>, "openTask">) {
   const [open, setOpen] = useState(false);
   return (
     <li>
@@ -399,17 +403,17 @@ export function Result({ conversation, turn }: { conversation: string; turn: str
 
 /** A line straight to this teammate, in its own conversation. Its answer shows above as it is written. */
 function Talk({ who, conversation }: { who: Teammate; conversation: string | undefined }) {
-  const client = usePageClient();
+  const client = useClient();
   const { busy, problem, run } = useSend();
   const [text, setText] = useState("");
   const send = (event: FormEvent) => {
     event.preventDefault();
     const message = text.trim();
-    if (message !== "") void run(() => messageTeammate(client, who.id, message, conversation)).then((ok) => ok && setText((now) => (now.trim() === message ? "" : now)));
+    if (message !== "") void run(() => tell(client, who.id, message, { sessionId: conversation })).then((ok) => ok && setText((now) => (now.trim() === message ? "" : now)));
   };
   return (
     <form className="of-talk" onSubmit={send}>
-      <input className="of-field" aria-label={`Message ${who.name}`} placeholder={`Ask ${who.name} directly`} value={text} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" aria-label={`Message ${who.name}`} placeholder={`Ask ${who.name} directly`} value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" disabled={busy || text.trim() === ""}>
         Send
       </Button>

@@ -1,6 +1,6 @@
 /** One line about each long text on show, written by the small helper model and kept, so each is written once. */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, useLive, useRun } from "./shared/page";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
