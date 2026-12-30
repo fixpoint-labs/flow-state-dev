@@ -1,0 +1,248 @@
+/*
+ * The look of the parts plugins' screens share (`parts.tsx`, `full-window.tsx`). Color comes only from
+ * the theme's variables, so Paper and Night both work. Unlayered, and on the page before any plugin's
+ * stylesheet, so a plugin's own rule of the same weight wins. Every plugin on the page draws these
+ * classes: a plugin that restyles one does it under a class of its own (`.notes-page .wsp-btn`).
+ */
+.wsp-root {
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
+  --quick: 120ms;
+  --move: 240ms;
+  --settle: 420ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.wsp-root * {
+  box-sizing: border-box;
+}
+.wsp-root p,
+.wsp-root h2,
+.wsp-root h3 {
+  margin: 0;
+}
+.wsp-root :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.wsp-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Icon tile. The hairline keeps a pale icon's edge on a pale page. */
+.wsp-icon {
+  display: inline-block;
+  flex: none;
+  border-radius: 22%;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.wsp-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Buttons */
+.wsp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--quick), border-color var(--quick), transform var(--quick);
+}
+.wsp-btn:hover:not(:disabled) {
+  border-color: var(--line3);
+  background: var(--wash2);
+}
+.wsp-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.wsp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wsp-btn[data-look="primary"] {
+  border-color: transparent;
+  background: var(--blue);
+  color: var(--bg);
+}
+.wsp-btn[data-look="primary"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 88%, var(--ink));
+}
+.wsp-btn[data-look="quiet"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink3);
+}
+.wsp-btn[data-look="quiet"]:hover:not(:disabled) {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.wsp-btn[data-look="danger"] {
+  color: var(--red);
+}
+@media (pointer: coarse) {
+  .wsp-btn {
+    min-height: 44px;
+  }
+}
+
+/* Fields */
+.wsp-field {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.wsp-field::placeholder {
+  color: var(--ink4);
+}
+
+/* First screen */
+.wsp-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s6) var(--s4);
+  text-align: center;
+}
+.wsp-welcome h2 {
+  max-width: 26ch;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.wsp-welcome > p {
+  max-width: 46ch;
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.wsp-welcome-body {
+  width: min(100%, 460px);
+}
+.wsp-welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+}
+
+/* A quiet band: sample note, error */
+.wsp-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.wsp-note > span {
+  flex: 1 1 200px;
+}
+.wsp-note[data-tone="problem"] {
+  border-color: transparent;
+  background: var(--redbg);
+  color: var(--red);
+}
+
+/* Loading. Held back, so a quick read never flashes. */
+.wsp-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  animation: wsp-appear var(--move) 200ms both;
+}
+.wsp-loading i {
+  display: block;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+}
+
+/* Full window */
+.wsp-window {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--bg);
+}
+.wsp-window-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.wsp-window-bar h2 {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.wsp-window-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s4);
+}
+
+@keyframes wsp-appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wsp-root {
+    --quick: 0.01ms;
+    --move: 0.01ms;
+    --settle: 0.01ms;
+  }
+  .wsp-root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
