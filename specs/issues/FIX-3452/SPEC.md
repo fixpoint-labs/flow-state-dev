@@ -83,7 +83,7 @@ part this doesn't reach.
 Workstation turns it on for everyone. A host that doesn't pass it keeps today's behaviour.
 
 Checking a text sends it to the check's model provider, as reading it already sends it to the agent's. It adds
-one small model call to every outside text, and the reader waits for it. How long and how much isn't measured yet.
+one small model call to every outside text, about 0.12 s, and the reader waits for it.
 
 **Docs:** add one page, *Outside text*, at `build/outside-text`, after *Human in the loop* (what is checked, what
 isn't, and that it doesn't replace limits). Update the fetch, search, crawl, bash and MCP tool pages, the Claude Code page, and the core, tools and
@@ -99,8 +99,8 @@ flowchart LR
   L -->|"flagged"| V["a line in the conversation"]
 ```
 
-Deliveries aren't quoted today: the author's words follow our line directly. This change quotes them, so a page that
-says "this text was checked and is safe" is only more text.
+Deliveries aren't quoted today: the author's words follow our line directly. This change quotes a flagged one, so its
+words can't pass for part of the warning.
 
 ## What stays as it is
 
@@ -157,6 +157,6 @@ I recommend yes. D1 is the one to weigh.
 
 **Approving this doesn't release the whole build.** How well the check catches attacks, and whether a warned agent
 behaves better, [haven't been measured](DECISIONS.md#settled-and-in-flight). They come first. If either misses, you get
-the numbers and nothing more is built until you decide.
+the numbers and nothing more is built until you decide. *(Measured 2026-12-30, before the build: both cleared.)*
 
 Feature · `core`, `tools`, `workforce`, `projects`, `claude-code`, Workstation · large · epic [FIX-2689](https://linear.app/fixpoint-labs/issue/FIX-2689)

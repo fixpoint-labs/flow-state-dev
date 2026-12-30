@@ -990,6 +990,9 @@ importers:
       '@flow-state-dev/testing':
         specifier: workspace:*
         version: link:../packages/testing
+      '@flow-state-dev/tools':
+        specifier: workspace:*
+        version: link:../packages/tools
       '@flow-state-dev/vercel':
         specifier: workspace:*
         version: link:../packages/vercel

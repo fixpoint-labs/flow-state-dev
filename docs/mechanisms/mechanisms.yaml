@@ -65,7 +65,7 @@ mechanisms:
     doc: docs/architecture/sequencer-dsl.md
 
   - id: utility-block
-    job: Ready-made blocks for small jobs (summarize, route, extract, decompose, classify intent), published as the `utility` namespace. A new factory there is named under this row.
+    job: Ready-made blocks for small jobs (summarize, route, extract, decompose, classify intent, check text from outside), published as the `utility` namespace. A new factory there is named under this row.
     package: "@flow-state-dev/core"
     anchor: utility
     file: packages/core/src/utility/index.ts
