@@ -139,6 +139,8 @@ From review, for #6803:
 - Its sheet sends with the plain client, which doesn't reopen. It needs Workforce's `send`, which a plugin's
   screen can import from `@flow-state-dev/workforce/browser`.
 - Its tab would then list from the teammate's 100 latest sessions, not from its whole store.
+- Its *Needs you* comes from a `suspended` turn. It should read `inboxViewRef()`, as `needsOf` will, so the tab and
+  the teammate's mark agree.
 
 ## How it got here
 
