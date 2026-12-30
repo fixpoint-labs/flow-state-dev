@@ -118,7 +118,7 @@ export function outsideTextLine(mark?: OutsideTextMark): string {
 
 /** The line and the text under it, the text quoted when it is flagged. */
 export function withOutsideTextLine(text: string, mark?: OutsideTextMark): string {
-  return `${outsideTextLine(mark)}\n\n${mark?.verdict === "flagged" ? JSON.stringify({ text }) : text}`;
+  return `${outsideTextLine(mark)}\n${mark?.verdict === "flagged" ? JSON.stringify({ text }) : text}`;
 }
 
 /** Put a flagged or unchecked text's line in the conversation. A clear text leaves none. */

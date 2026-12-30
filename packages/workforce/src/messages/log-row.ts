@@ -11,6 +11,7 @@
  * Written by the server only, from the sending turn's own session: the sender,
  * the hop count and the sessions are never tool input.
  */
+import { utility } from "@flow-state-dev/core";
 import { z } from "zod";
 
 /** Where the rows live, one per message, at user scope. **Pinned**: persisted, and read by Shift Manager's Messages view. */
@@ -75,6 +76,12 @@ export const workerMessageResourceStateSchema = z.object({
    */
   closes: z.object({ event: z.string().min(1), key: z.string().min(1), outcome: z.string().min(1).max(40).optional() }).strict().optional(),
   text: z.string(),
+  // FIX-3452.
+  /**
+   * What the check found in a service's delivery of an outside text, and whose text it is. Written by the
+   * delivery, never from model input or the event. Absent on every other message, and when nothing is checked.
+   */
+  outsideText: utility.outsideTextMarkSchema.extend({ source: z.string(), author: z.string().optional() }).optional(),
   // FIX-3318 D2.
   /**
    * The message board the message is on: a pair's (`pair:<a>:<b>`), or the
