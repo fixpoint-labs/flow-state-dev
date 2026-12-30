@@ -7,14 +7,11 @@
  *
  *   - Testbed's `TeamPanel`, rendered by react-dom over a happy-dom
  *     document, read off the rows it draws;
- *   - Shift Manager's `useRoster`, under its real `LabProvider`, read off what
- *     the hook hands back;
  *   - the Workstation lab's roster watch (workforce's `watchRoster`, through
  *     `useWorkforce` under its `AppProvider`), read off the rows it reports.
  *
  * Each view has its own credential, so its reads are counted at its own
- * fetcher (Shift Manager's `connect` uses the global `fetch`, so its reads are
- * told apart by its token). A roster read is counted where it calls the roster
+ * fetcher, told apart by its token. A roster read is counted where it calls the roster
  * flow's view, which every view watches the roster through (FIX-2623). Alice's
  * other tab is a separate client, which writes as an app does: through the
  * workforce client, on the roster flow the workers collection's `runBy`
@@ -44,10 +41,10 @@
  * each assertion keeps its tag (`a:within-1s`, …); a control must redden exactly
  * its own. `--list` prints the controls.
  */
+import "../../lib/react-global.mts";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
-import * as React from "react";
 import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FlowInstance } from "@flow-state-dev/core/types";
@@ -60,13 +57,11 @@ import { createWorkforceClient, ROSTER_FLOW, rosterView, type RosterEntry, type 
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { RUN_STAMP, goalTmpDir, installWorkers, kitFlows, type ModulePatch } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { testbedWorkforce, workforceRoot } from "../../../apps/testbed/lib/workforce-kit.ts";
+import { testbedFolders, testbedWorkforce, workforceRoot } from "../../../apps/testbed/lib/workforce-kit.ts";
 import { TeamPanel } from "../../../apps/testbed/components/team-panel.tsx";
 import { railSessions } from "../../../apps/testbed/lib/rail-sessions.ts";
 import { ROUTE_MODEL } from "../../../apps/testbed/lib/models.ts";
 import * as generated from "../../../apps/testbed/workforce/workforce.gen.ts";
-import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
-import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
 import { AppProvider as WorkstationProvider } from "../../../packages/workstation/src/app/index.ts";
 import { useWorkforce } from "../../../packages/workstation/src/lib/roster.ts";
 
@@ -121,16 +116,14 @@ const CONTROLS: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
 
 const happy = new Window();
 // tsx compiles the apps' `.tsx` files with the classic JSX transform, which calls the global `React`.
-Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false, React });
+Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false });
 
 /** Each credential's user. A view's token is its own, so its reads are its own. */
 const TOKENS: Record<string, string> = {
   "tok-alice-ks": "alice",
-  "tok-alice-sm": "alice",
   "tok-alice-tm": "alice",
   "tok-alice-tab": "alice",
   "tok-bob-ks": "bob",
-  "tok-bob-sm": "bob",
   "tok-bob-tm": "bob",
 };
 
@@ -158,7 +151,7 @@ globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
 type Host = { handle: ServeHandle; base: string; stores: StoreRegistry; roster: FlowInstance };
 
 async function host(push: boolean): Promise<Host> {
-  const copies = await kitFlows([testbedWorkforce()]);
+  const copies = await kitFlows([testbedWorkforce()], undefined, testbedFolders());
   const registry = createFlowRegistry();
   for (const copy of copies) registry.register(copy);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: crossingBus() };
@@ -195,12 +188,11 @@ function clientOf(on: Host, token: string): Client {
 
 type Shown = ReadonlyMap<string, string | null>;
 type Seen = Array<{ at: number; value: Shown }>;
-type Views = { ks: Seen; sm: Seen; tm: Seen; tokens: Record<"ks" | "sm" | "tm", string>; close: () => void };
+type Views = { ks: Seen; tm: Seen; tokens: Record<"ks" | "tm", string>; close: () => void };
 
 function mountViews(on: Host, user: "alice" | "bob"): Views {
-  const tokens = { ks: `tok-${user}-ks`, sm: `tok-${user}-sm`, tm: `tok-${user}-tm` };
+  const tokens = { ks: `tok-${user}-ks`, tm: `tok-${user}-tm` };
   const ks: Seen = [];
-  const sm: Seen = [];
   const tm: Seen = [];
   const record = (seen: Seen, value: Shown) => {
     const last = seen[seen.length - 1]?.value;
@@ -218,20 +210,6 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
     record(ks, new Map(rows.map((row) => [row.getAttribute("data-worker-id")!, row.querySelector("p")?.textContent ?? null])));
   }, 10);
 
-  // Shift Manager: the roster hook under its real provider, read off what it hands back.
-  function Probe() {
-    const read = useRoster();
-    const entries = read !== undefined && "entries" in read ? read.entries : undefined;
-    const key = JSON.stringify(entries ?? null);
-    useEffect(() => {
-      if (entries !== undefined) record(sm, new Map(entries.map((e: RosterEntry) => [e.id, e.description])));
-    }, [key]);
-    return null;
-  }
-  const smContainer = happy.document.createElement("div");
-  const smRoot: Root = createRoot(smContainer as unknown as Element);
-  smRoot.render(createElement(LabProvider, { connection: { userId: user, bearerToken: tokens.sm, baseUrl: on.base }, children: createElement(Probe) }));
-
   // Workstation: the list's roster watch (workforce's, over the client under its provider), read off the rows it reports.
   function TmProbe() {
     const workforce = useWorkforce();
@@ -246,7 +224,6 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
   let closed = false;
   return {
     ks,
-    sm,
     tm,
     tokens,
     close: () => {
@@ -254,7 +231,6 @@ function mountViews(on: Host, user: "alice" | "bob"): Views {
       closed = true;
       clearInterval(ksTimer);
       ksRoot.unmount();
-      smRoot.unmount();
       tmRoot.unmount();
     },
   };
@@ -398,7 +374,7 @@ await declared.it("every view's roster follows hires and releases, and reads not
     // Past the first read and any tick before the socket's first crossing frame.
     await delay(1_500);
     await quiet([...aliceTokens, ...bobTokens], FALLBACK_MS + 500);
-    const ready = [alice.ks, alice.sm, alice.tm, bob.ks, bob.sm, bob.tm].every((seen) => seen.length > 0);
+    const ready = [alice.ks, alice.tm, bob.ks, bob.tm].every((seen) => seen.length > 0);
     if (!ready) fail("setup", "a view never showed its first roster");
     const bobFrom = new Map(bobTokens.map((token) => [token, readsOf(token).length]));
 
@@ -431,7 +407,7 @@ await declared.it("every view's roster follows hires and releases, and reads not
     for (const change of changes) {
       const from = Date.now();
       const doneAt = await change.run();
-      for (const [name, seen] of [["Testbed panel", alice.ks], ["Shift Manager roster", alice.sm], ["Workstation list", alice.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", alice.ks], ["Workstation list", alice.tm]] as const) {
         const at = await firstAt(seen, change.shows, from, 3_000);
         if (at === undefined) fail("a:within-1s", `${name} never showed the ${change.what} within 3 s`);
         else {
@@ -442,8 +418,8 @@ await declared.it("every view's roster follows hires and releases, and reads not
       }
     }
     const graded = over("a:within-1s · each view showing each change", latencies);
-    if (graded.length === changes.length * 3 && graded.every((ms) => ms < BOUND_MS)) {
-      evidence.push(`a: 3 views × ${changes.length} changes shown, slowest ${Math.max(...graded)} ms after the change completed`);
+    if (graded.length === changes.length * 2 && graded.every((ms) => ms < BOUND_MS)) {
+      evidence.push(`a: 2 views × ${changes.length} changes shown, slowest ${Math.max(...graded)} ms after the change completed`);
     }
 
     await quiet(aliceTokens, 800);
@@ -453,17 +429,17 @@ await declared.it("every view's roster follows hires and releases, and reads not
     over("a:quiet · roster reads per view over 10 s idle", idle);
     const busy = idle.filter(([, n]) => n > 0);
     if (busy.length > 0) fail("a:quiet", `${busy.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads over ${IDLE_MS / 1000} s idle`);
-    else evidence.push(`a: 0 roster reads over ${IDLE_MS / 1000} s idle in each of 3 views`);
+    else evidence.push(`a: 0 roster reads over ${IDLE_MS / 1000} s idle in each of 2 views`);
 
     // b · bob's views, open through all of alice's changes.
     const bobReads = bobTokens.map((token) => [token, readsOf(token).length - bobFrom.get(token)!] as const);
     over("b:other-user · bob's views' roster reads during alice's changes", bobReads);
-    const bobShown = [bob.ks, bob.sm, bob.tm].flatMap((seen) => seen.map((entry) => entry.value));
+    const bobShown = [bob.ks, bob.tm].flatMap((seen) => seen.map((entry) => entry.value));
     over("b:other-user · bob's shown rosters", bobShown);
     const leaked = bobShown.filter((value) => ["scribe", "general-mine", "drafter"].some((id) => value.has(id)));
     if (bobReads.some(([, n]) => n > 0)) fail("b:other-user", `${bobReads.map(([token, n]) => `${token} ${n}`).join(", ")} roster reads during alice's changes`);
     if (leaked.length > 0) fail("b:other-user", `bob's views showed alice's workers`);
-    if (bobReads.every(([, n]) => n === 0) && leaked.length === 0) evidence.push("b: bob's 3 views read 0 times and never showed alice's workers");
+    if (bobReads.every(([, n]) => n === 0) && leaked.length === 0) evidence.push("b: bob's 2 views read 0 times and never showed alice's workers");
     alice.close();
     bob.close();
 
@@ -478,7 +454,7 @@ await declared.it("every view's roster follows hires and releases, and reads not
       const from = Date.now();
       const doneAt = await act(plain, plainTab, (w) => w.hire({ id: "noter", flow: "agent", description: "Notes" }));
       const lat: Array<[string, number | undefined]> = [];
-      for (const [name, seen] of [["Testbed panel", views.ks], ["Shift Manager roster", views.sm], ["Workstation list", views.tm]] as const) {
+      for (const [name, seen] of [["Testbed panel", views.ks], ["Workstation list", views.tm]] as const) {
         const at = await firstAt(seen, (v) => v.get("noter") === "Notes", from, FALLBACK_MS + BOUND_MS + 1_000);
         lat.push([name, at === undefined ? undefined : Math.max(0, at - doneAt)]);
       }

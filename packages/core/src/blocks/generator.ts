@@ -908,7 +908,7 @@ function compileToolsWithExecute(
     const modelOutputMapper = asRuntime(tool)._modelOutputMapper;
     const execute = buildToolExecutor(
       tool,
-      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
+      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress, ...(modelOutputMapper !== undefined ? { mapModelOutput: modelOutputMapper } : {}) },
       ctx,
     );
     return {

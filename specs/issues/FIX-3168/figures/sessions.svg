@@ -1,0 +1,90 @@
+<svg viewBox="0 0 940 440" role="img" aria-label="Today Sessions lists Researcher and Writer, and each opens its one conversation. After, Researcher has its sessions under it: Main, Pricing page, which is open, and Launch brief, which waits on you, then Show all and Closed. The composer says Pricing page, and its menu switches, starts, renames and closes."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .on { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .comp { fill:var(--surface-2); }
+    .you { fill:var(--accent-soft); }
+    .end { text-anchor:end; }
+    .mid { text-anchor:middle; }
+  </style>
+<rect class="bg" x="0" y="0" width="940" height="440"/>
+<g id="today">
+<text class="t-lbl" x="16" y="28">TODAY · A TEAMMATE IS ONE CONVERSATION</text>
+<rect class="card" x="16" y="42" width="150" height="340" rx="6"/>
+<text class="t-lbl" x="30" y="68">SESSIONS</text>
+<rect class="comp" x="24" y="80" width="134" height="30" rx="5"/>
+<text class="t-b" x="34" y="100">Researcher</text>
+<text class="t-b" x="34" y="132">Writer</text>
+<rect class="card" x="174" y="42" width="190" height="340" rx="6"/>
+<text class="t-s" x="190" y="72">pricing page …</text>
+<text class="t-s" x="190" y="96">launch brief …</text>
+<text class="t-s" x="190" y="120">pricing page again …</text>
+<text class="t-s" x="190" y="144">the brief, shorter …</text>
+<rect class="comp" x="184" y="336" width="170" height="34" rx="6"/>
+<text class="t-s" x="196" y="357">Message Researcher</text>
+<text class="t-s" x="16" y="406">every job in one long conversation</text>
+</g>
+<g id="after">
+<text class="t-lbl" x="400" y="28">AFTER · ITS SESSIONS ARE UNDER ITS NAME</text>
+<rect class="card" x="400" y="42" width="220" height="340" rx="6"/>
+<text class="t-tag c-code" x="416" y="68">SESSIONS</text>
+<text class="t-b" x="416" y="98">Researcher</text>
+<text class="t-h c-code" x="592" y="99">+</text>
+<text class="t-b" x="436" y="126">Main</text>
+<rect class="on" x="426" y="138" width="184" height="28" rx="5"/>
+<text class="t-b" x="436" y="157">Pricing page</text>
+<text class="t-b" x="436" y="186">Launch brief</text>
+<rect class="you" x="572" y="174" width="32" height="17" rx="8"/>
+<text class="t-s mid" x="588" y="186">you</text>
+<text class="t-s" x="436" y="212">Show all (12)</text>
+<text class="t-s" x="436" y="236">Closed (4)</text>
+<text class="t-b" x="416" y="276">Writer</text>
+<rect class="card" x="632" y="42" width="292" height="340" rx="6"/>
+<text class="t-s" x="648" y="72">pricing page …</text>
+<text class="t-s" x="648" y="96">pricing page again …</text>
+<rect class="card" x="648" y="140" width="190" height="172" rx="6"/>
+<text class="t-b" x="662" y="164">Main</text>
+<text class="t-b c-code" x="662" y="186">✓ Pricing page</text>
+<text class="t-b" x="662" y="208">Launch brief</text>
+<line class="row" x1="656" y1="220" x2="830" y2="220"/>
+<text class="t-b" x="662" y="240">New session</text>
+<text class="t-b" x="662" y="262">Rename</text>
+<text class="t-b" x="662" y="284">Close</text>
+<text class="t-s" x="662" y="302">nothing is deleted</text>
+<rect class="comp" x="642" y="322" width="272" height="48" rx="6"/>
+<text class="t-s" x="654" y="340">Message Researcher</text>
+<text class="t-tag c-code" x="654" y="360">PRICING PAGE ▾</text>
+<text class="t-s" x="400" y="406">each job apart, and found by name</text>
+<text class="t-s" x="632" y="406">the composer says which one you write in</text>
+<text class="t-s" x="400" y="424">a direct report still shows one conversation</text>
+</g></svg>

@@ -2,8 +2,7 @@
  * Goal check: in the Workstation lab, a person tells a task that is working from
  * one whose run has stopped, and sees how long each running task has worked
  * on this attempt, from the teammate's panel alone. The legs, controls and
- * grading are `goals/lib/task-signals.mts`, shared with the Claude Code-style
- * lab; this file says how to serve this lab, open its page, file on Lead's
+ * grading are `goals/lib/task-signals.mts`; this file says how to serve this lab, open its page, file on Lead's
  * board and read a panel row's words. See goal.md for the contract.
  *
  * Run:      pnpm tsx goals/workstation-lab/tells-a-stopped-task-from-a-working-one/run.mts

@@ -94,11 +94,11 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { RUN_STAMP, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { CODER_BRANCH_PREFIX, LAB_ORG_ID, LAB_TREE, LAB_USER_ID, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { openWorkerSession } from "../../../packages/shift-manager/teams/devteam/ask.mts";
-import { DRAIN_ENTRY, MESSAGE_ENTRY } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
-import { ACCEPTANCE_MODULE, runAcceptance } from "../../../packages/shift-manager/teams/devteam/acceptance.mts";
+import { CODER_BRANCH_PREFIX, LAB_ORG_ID, LAB_TREE, LAB_USER_ID, openLab, type Lab } from "../../lib/devteam/host.mts";
+import { openWorkerSession } from "../../lib/devteam/ask.mts";
+import { DRAIN_ENTRY, MESSAGE_ENTRY } from "../../lib/devteam/workforce/flows/workers/em.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
+import { ACCEPTANCE_MODULE, runAcceptance } from "../../lib/devteam/acceptance.mts";
 import {
   BASE_REF,
   branchesUnder,
@@ -107,7 +107,7 @@ import {
   commitsAhead,
   createScratchRepo,
   publishArtifact,
-} from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
+} from "../../lib/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
 
 stripIntentOverrides();
@@ -154,7 +154,7 @@ const PROMPT_TOKEN_HOMES = {
 } as const;
 
 const THIS_FILE = fileURLToPath(import.meta.url);
-const LAB_ROOT = fileURLToPath(new URL("../../../packages/shift-manager/teams/devteam", import.meta.url));
+const LAB_ROOT = fileURLToPath(new URL("../../../goals/lib/devteam", import.meta.url));
 const DEVFORCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const REREAD = fileURLToPath(new URL("./reread/run.mts", import.meta.url));
 
