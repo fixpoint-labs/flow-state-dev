@@ -222,7 +222,7 @@ that no listed branch and no build made, and stops rather than overwrite an unco
 
 **While the primary sits on the preview, work lands by pull request only.** A local merge-landing
 merges into the branch the base names where it is checked out, and `main` isn't (`land.ts` refuses
-a base that isn't). Worktrees branch from `main`, never from the preview: Teammates cuts runs from
+a base that isn't). Worktrees branch from `main`, never from the preview: Workstation cuts runs from
 the remote's default branch, and worker worktrees follow "Worktree branching" above.
 
 ## The epic-spec (canonical artifact)

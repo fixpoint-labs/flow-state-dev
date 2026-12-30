@@ -17,7 +17,7 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HarnessModelInfo, HarnessModelList } from "@flow-state-dev/core/harness";
+import { withoutDirectApiKeys, type HarnessModelInfo, type HarnessModelList } from "@flow-state-dev/core/harness";
 import type { CursorModelSelection } from "./types";
 
 /** One way Cursor runs a model: the settings to hand it, and Cursor's name for them. */
@@ -83,14 +83,14 @@ export async function listCursorModels(
 }
 
 /**
- * Run the asking script with exactly `env`, and read its one line. A process
+ * Run the asking script with `env`, less any key for direct model calls, and read its one line. A process
  * that can't start, says nothing, or outlives `timeoutMs` is `failed`.
  */
 function ask(env: Readonly<Record<string, string>>, sdkModule: string, timeoutMs: number): Promise<Answer | { failed: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [MODELS_SCRIPT, sdkModule], {
       // A copy, so nothing a caller adds to its object later reaches the process.
-      env: { ...env },
+      env: withoutDirectApiKeys(env),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";

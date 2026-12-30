@@ -31,7 +31,7 @@
  *         reply, process 2's view shows it within 1 s and reads no clock.
  *   j4  — the app behind `createNextHandler`: no push, and B catches up within
  *         the hooks' poll interval plus 1 s.
- *   j2-teammates, j2-claude-code-style (FIX-2843) — each lab served twice
+ *   j2-workstation, j2-claude-code-style (FIX-2843) — each lab served twice
  *         with `fsdev dev --app`, its store line swapped to Postgres, its
  *         workers on a scripted model (`labs/`); a reply, a running turn, the
  *         worker's activity and a settled task written on process 1 show on
@@ -82,7 +82,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const GOAL_DIR = relative(REPO_ROOT, HERE);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("a-change-reaches-every-screen");
-const KNOWN_SCENES = ["a", "b", "c", "d", "j2", "j3", "j4", "j2-teammates", "j2-claude-code-style"];
+const KNOWN_SCENES = ["a", "b", "c", "d", "j2", "j3", "j4", "j2-workstation", "j2-claude-code-style"];
 const SCENES = new Set((process.env.GOAL_SCENES ?? KNOWN_SCENES.join(",")).split(",").map((s) => s.trim()).filter(Boolean));
 // A selection that runs nothing would grade PASS on no evidence.
 const unknownScenes = [...SCENES].filter((s) => !KNOWN_SCENES.includes(s));
@@ -1135,7 +1135,7 @@ async function journeyJ4(
 }
 
 // ---------------------------------------------------------------------------
-// Journeys j2-teammates and j2-claude-code-style: each lab on two processes
+// Journeys j2-workstation and j2-claude-code-style: each lab on two processes
 // ---------------------------------------------------------------------------
 
 /** The lab's one user, on both processes. */
@@ -1155,14 +1155,14 @@ type LabShown = { at: number; answers: string[]; running: boolean; working: bool
  * view draws settled.
  */
 type Lab = {
-  name: "teammates" | "claude-code-style";
+  name: "workstation" | "claude-code-style";
   pkg: string;
   /** What `fsdev dev --app` serves: the package, or its `/app` entry where the root isn't one. */
   app: string;
   config: string;
   host: string;
   storeLine: string;
-  /** Where its process runs: the folder it opens (Teammates opens the folder it runs in). Default the checkout's root. */
+  /** Where its process runs: the folder it opens (Workstation opens the folder it runs in). Default the checkout's root. */
   cwd?(repo: string): string;
   env(dir: string, repo: string): Record<string, string>;
   /** On process 1, as another client: the conversation the scene writes into. */
@@ -1192,24 +1192,24 @@ const labObserver = (reads: { conversation: string; running: string; working: st
   new MutationObserver(note).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 })();`;
 
-const TEAMMATES_LEAD = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
+const WORKSTATION_LEAD = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
 
 const LABS: Record<string, Lab> = {
-  "j2-teammates": {
-    name: "teammates",
-    pkg: "@flow-state-dev/teammates",
+  "j2-workstation": {
+    name: "workstation",
+    pkg: "@flow-state-dev/workstation",
     // Its module file, so it resolves from the folder the process runs in.
-    app: join(REPO_ROOT, "packages", "teammates", "cli", "index.ts"),
-    config: join(HERE, "labs", "teammates.config.mts"),
+    app: join(REPO_ROOT, "packages", "workstation", "cli", "index.ts"),
+    config: join(HERE, "labs", "workstation.config.mts"),
     cwd: (repo) => repo,
-    host: "packages/teammates/host.mts",
+    host: "packages/workstation/host.mts",
     storeLine: String.raw`sqliteStores\(\{ filename: options\.store \}\)`,
-    env: () => ({ TEAMMATES_USER: LAB_USER, TEAMMATES_MODEL: "test/scripted" }),
-    open: async (fsd) => (await createWorkforceClient(fsd).ensureWorkerSession({ worker: TEAMMATES_LEAD.id })).id,
+    env: () => ({ WORKSTATION_USER: LAB_USER, WORKSTATION_MODEL: "test/scripted" }),
+    open: async (fsd) => (await createWorkforceClient(fsd).ensureWorkerSession({ worker: WORKSTATION_LEAD.id })).id,
     show: async (page, origin) => {
       await page.goto(origin);
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${TEAMMATES_LEAD.name}"]`).click();
-      const panel = page.locator(`aside[aria-label="${TEAMMATES_LEAD.name}'s panel"]`);
+      await page.locator(`nav[aria-label="Workers"] button[data-worker="${WORKSTATION_LEAD.name}"]`).click();
+      const panel = page.locator(`aside[aria-label="${WORKSTATION_LEAD.name}'s panel"]`);
       await panel.waitFor({ timeout: 30_000 });
       // The panel shows one status at a time: settled tasks are under Done.
       await panel.locator("#tasks-tab-done").click();
@@ -1217,8 +1217,8 @@ const LABS: Record<string, Lab> = {
     observe: labObserver({
       conversation: 'main[aria-label="Conversation"]',
       running: `() => document.querySelector('main[aria-label="Conversation"] [data-chat-activity]') !== null`,
-      working: `() => /^Replying/.test(document.querySelector('nav[aria-label="Workers"] button[data-worker="${TEAMMATES_LEAD.name}"] [data-status]')?.textContent ?? '')`,
-      settled: `aside[aria-label="${TEAMMATES_LEAD.name}'s panel"] button[data-task="done"]`
+      working: `() => /^Replying/.test(document.querySelector('nav[aria-label="Workers"] button[data-worker="${WORKSTATION_LEAD.name}"] [data-status]')?.textContent ?? '')`,
+      settled: `aside[aria-label="${WORKSTATION_LEAD.name}'s panel"] button[data-task="done"]`
     })
   },
   "j2-claude-code-style": {
@@ -1410,7 +1410,7 @@ async function journeyLab(
     // The samples: every line sent on process 1, 1.5 s apart (past the session stream's interval).
     const stamp = RUN_STAMP.replace(/[^A-Za-z0-9]/g, "").slice(-6);
     // Unique to this run and this scene: both labs' scenes share the one Postgres.
-    const tagOf = (kind: string, i: number) => `${kind.toLowerCase()}${lab.name === "teammates" ? "t" : "c"}${stamp}x${i}`;
+    const tagOf = (kind: string, i: number) => `${kind.toLowerCase()}${lab.name === "workstation" ? "t" : "c"}${stamp}x${i}`;
     const lat = { message: [] as number[], running: [] as number[], ended: [] as number[], activity: [] as number[], task: [] as number[] };
     const written: Array<{ assertion: string; needles: string[] }> = [];
     let reviewed = 0;
@@ -1451,7 +1451,7 @@ async function journeyLab(
       const tag = tagOf("FILE", i);
       const sent = Date.now();
       await workforce.send(session, `FILE-${tag}`);
-      // A run that committed waits for your review where the lab reviews (Teammates): the other client
+      // A run that committed waits for your review where the lab reviews (Workstation): the other client
       // on process 1 accepts it, as a person does from the task's popup. The store is read every 5 ms.
       const taskQuery = "SELECT state->>'status' AS status FROM resource_state WHERE resource_key LIKE 'tasks/%' AND state->>'title' = $1";
       let settled: number | undefined;

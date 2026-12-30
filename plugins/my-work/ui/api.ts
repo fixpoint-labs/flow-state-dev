@@ -1,4 +1,4 @@
-/** What the office is drawn from, live, and what its buttons send. All of it is Teammates' own: the plugin keeps nothing. */
+/** What the office is drawn from, live, and what its buttons send. All of it is Workstation's own: the plugin keeps nothing. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, usePageClient } from "./shared/page";
@@ -49,7 +49,7 @@ export interface Office {
 type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
 /**
  * Every task, finished ones too. Any change to any task asks for all of them again, which is work for
- * Teammates once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
+ * Workstation once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
  */
 function useBoard(minIntervalMs: number) {
   const client = usePageClient();
@@ -57,7 +57,7 @@ function useBoard(minIntervalMs: number) {
   const [failed, setFailed] = useState<string>();
   const live = useRef<LiveRead>(undefined);
   useEffect(() => {
-    let why = "Teammates isn’t answering.";
+    let why = "Workstation isn’t answering.";
     const own = client.live<Board>([], {
       topicsFromResult: true,
       read: async () => {
@@ -129,20 +129,20 @@ export const answerableHere = (ask: Ask) => ask.answerable && (isTyped(ask) || a
 /** Nothing says whether the answer was taken: it may have been, with only the reply lost. */
 class Unconfirmed extends Error {
   constructor() {
-    super("Teammates didn’t confirm your answer. If the question stays here, send it again.");
+    super("Workstation didn’t confirm your answer. If the question stays here, send it again.");
   }
 }
 const PATIENCE = 30_000;
-/** Only a no from Teammates itself is a refusal. Anything else that goes wrong on the way says nothing about the answer. */
+/** Only a no from Workstation itself is a refusal. Anything else that goes wrong on the way says nothing about the answer. */
 const lost = (error: unknown): never => {
   const { status, body } = (error ?? {}) as { status?: unknown; body?: { error?: unknown; message?: unknown } };
   if (typeof status !== "number" || status < 400 || status >= 500) throw new Unconfirmed();
-  // Teammates' own words, without the code in front.
+  // Workstation's own words, without the code in front.
   const why = [body?.error, body?.message].find((one): one is string => typeof one === "string" && one !== "");
   throw why === undefined ? error : new Error(why.replace(/^[a-z_]+: /, ""));
 };
 
-/** Answer `ask` as Teammates' own Inbox does. Throws the reason when it was refused, and says so when nothing confirms it. */
+/** Answer `ask` as Workstation's own Inbox does. Throws the reason when it was refused, and says so when nothing confirms it. */
 export function answer(client: Client, ask: Ask, said: { text: string } | { yes: boolean }): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
   const tooLong = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Unconfirmed()), PATIENCE)));

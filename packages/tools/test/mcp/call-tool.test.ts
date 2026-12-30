@@ -21,7 +21,8 @@ describe("callTool", () => {
     const answer = await manager.callTool("mcp__linear__get_issue", { query: "ABC-1" });
 
     expect(answer).toEqual({ result: "get_issue-output" });
-    expect(linearIssue.execute).toHaveBeenCalledWith({ query: "ABC-1" }, {});
+    // Every call carries a signal: the server's time limit, joined with any stop the caller passes.
+    expect(linearIssue.execute).toHaveBeenCalledWith({ query: "ABC-1" }, { abortSignal: expect.any(AbortSignal) });
     // The same original name on another server is a different tool.
     expect(githubIssue.execute).not.toHaveBeenCalled();
   });
@@ -44,9 +45,11 @@ describe("callTool", () => {
     const controller = new AbortController();
     const call = manager.callTool("mcp__linear__slow", {}, { signal: controller.signal });
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).toBe(controller.signal);
+    expect(seen[0]?.aborted).toBe(false);
     controller.abort();
-    await expect(call).rejects.toThrow("cancelled by the server's client");
+    expect(seen[0]?.aborted).toBe(true);
+    // The caller goes on at once, with its own stop as the reason.
+    await expect(call).rejects.toMatchObject({ name: "AbortError" });
 
     await expect(manager.callTool("mcp__linear__slow", {}, { signal: controller.signal })).rejects.toThrow();
     expect(seen).toHaveLength(1);

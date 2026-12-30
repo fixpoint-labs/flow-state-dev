@@ -403,7 +403,7 @@ describe("what reaches the app, and what comes back", () => {
 
 describe("publicLocation", () => {
   const spa = { prefix: "/lab", kind: "spa", port: 3120 };
-  const next = { prefix: "/kitchen-sink", kind: "next", port: 3110 };
+  const next = { prefix: "/testbed", kind: "next", port: 3110 };
   it("prefixes an SPA's root paths and its own loopback URLs", () => {
     assert.equal(publicLocation("/inbox", spa), "/lab/inbox");
     assert.equal(publicLocation("http://127.0.0.1:3120/inbox?x=1", spa), "/lab/inbox?x=1");
@@ -411,8 +411,8 @@ describe("publicLocation", () => {
     assert.equal(publicLocation("/lab/inbox", spa), "/lab/inbox");
   });
   it("keeps a Next app's own basePath, removing only its loopback origin", () => {
-    assert.equal(publicLocation("http://127.0.0.1:3110/kitchen-sink/flow-state", next), "/kitchen-sink/flow-state");
-    assert.equal(publicLocation("/kitchen-sink/flow-state", next), "/kitchen-sink/flow-state");
+    assert.equal(publicLocation("http://127.0.0.1:3110/testbed/flow-state", next), "/testbed/flow-state");
+    assert.equal(publicLocation("/testbed/flow-state", next), "/testbed/flow-state");
   });
   it("leaves another origin and another app's port alone", () => {
     assert.equal(publicLocation("https://example.com/x", spa), "https://example.com/x");
@@ -478,18 +478,18 @@ describe("the DevTool button and page", () => {
   const nextSeen = [];
   const next = createServer((req, res) => {
     nextSeen.push(req.headers);
-    if (req.url === "/kitchen-sink/") {
+    if (req.url === "/testbed/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.write("<html><body><p>hi</p></bo");
       setTimeout(() => res.end("dy></html>"), 20);
       return;
     }
-    if (req.url === "/kitchen-sink/static") {
+    if (req.url === "/testbed/static") {
       const body = "<html><body>static</body></html>";
       res.writeHead(200, { "content-type": "text/html", "content-length": Buffer.byteLength(body) });
       return res.end(body);
     }
-    if (req.url === "/kitchen-sink/zipped") {
+    if (req.url === "/testbed/zipped") {
       res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
       return res.end(gzipSync("<html><body>zipped</body></html>"));
     }
@@ -509,10 +509,10 @@ describe("the DevTool button and page", () => {
   writeFileSync(join(outside, "secret.txt"), "TOP-SECRET-CONTENT");
 
   const apps = [
-    { id: "kitchen-sink", title: "Kitchen Sink", blurb: "", prefix: "/kitchen-sink", kind: "next", port: 0, devtoolUserId: "devuser", run: { dev: [], serve: [] } },
+    { id: "testbed", title: "Testbed", blurb: "", prefix: "/testbed", kind: "next", port: 0, devtoolUserId: "devuser", run: { dev: [], serve: [] } },
     { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 0, run: { dev: [], serve: [] } },
   ];
-  const states = { "kitchen-sink": "running", lab: "starting" };
+  const states = { "testbed": "running", lab: "starting" };
   const mk = (devtoolDir) => createProxy({ apps, status: (id) => states[id], ...(devtoolDir === undefined ? {} : { devtoolDir }) });
   const signedIn = createProxy({ apps, auth: createAuth(), status: (id) => states[id], devtoolDir: dir });
   const open = mk(dir);
@@ -537,28 +537,28 @@ describe("the DevTool button and page", () => {
   });
 
   it("writes the button into a streamed Next page, inside the body even when the closing tag arrives in two pieces", async () => {
-    const res = await at(open, "/kitchen-sink/", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/", { headers: { accept: "text/html" } });
     const html = await res.text();
-    assert.match(html, /<p>hi<\/p><script>.*\/devtool\/\?app=kitchen-sink.*<\/script><\/body><\/html>$/s);
+    assert.match(html, /<p>hi<\/p><script>.*\/devtool\/\?app=testbed.*<\/script><\/body><\/html>$/s);
     assert.equal(html.split("fsd-super-devtool").length - 1, 2 /* the id appears in the check and in the creation */);
   });
 
   it("drops a page's length, which the button made wrong, and still sends all of it", async () => {
-    const res = await at(open, "/kitchen-sink/static", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/static", { headers: { accept: "text/html" } });
     assert.equal(res.headers.get("content-length"), null);
     assert.match(await res.text(), /^<html><body>static<script>.*<\/script><\/body><\/html>$/s);
   });
 
   it("asks a Next app for an uncompressed page, and only for a page", async () => {
     nextSeen.length = 0;
-    await (await at(open, "/kitchen-sink/", { headers: { accept: "text/html", "accept-encoding": "gzip" } })).text();
-    await (await at(open, "/kitchen-sink/api/flows", { headers: { accept: "*/*", "accept-encoding": "gzip" } })).text();
+    await (await at(open, "/testbed/", { headers: { accept: "text/html", "accept-encoding": "gzip" } })).text();
+    await (await at(open, "/testbed/api/flows", { headers: { accept: "*/*", "accept-encoding": "gzip" } })).text();
     assert.equal(nextSeen[0]["accept-encoding"], undefined, "a page load is uncompressed, so the button can be written in");
     assert.equal(nextSeen[1]["accept-encoding"], "gzip", "an API call keeps its compression");
   });
 
   it("leaves a page the app already compressed untouched rather than corrupting it", async () => {
-    const res = await at(open, "/kitchen-sink/zipped", { headers: { accept: "text/html" } });
+    const res = await at(open, "/testbed/zipped", { headers: { accept: "text/html" } });
     assert.equal(res.headers.get("content-encoding"), "gzip");
     assert.equal(await res.text(), "<html><body>zipped</body></html>", "no button, and still readable");
   });
@@ -568,7 +568,7 @@ describe("the DevTool button and page", () => {
     // The injector can't edit that, and must not touch it either.
     const raw = await new Promise((resolve, reject) => {
       const req = httpRequest(
-        { host: "127.0.0.1", port: open.address().port, path: "/kitchen-sink/zipped", headers: { accept: "*/*", "accept-encoding": "gzip" } },
+        { host: "127.0.0.1", port: open.address().port, path: "/testbed/zipped", headers: { accept: "*/*", "accept-encoding": "gzip" } },
         (res) => {
           const parts = [];
           res.on("data", (c) => parts.push(c));
@@ -610,7 +610,7 @@ describe("the DevTool button and page", () => {
     const res = await at(open, "/devtool/apps.json");
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.deepEqual(await res.json(), [
-      { id: "kitchen-sink", title: "Kitchen Sink", prefix: "/kitchen-sink", status: "running", changed: false, restartable: false, userId: "devuser" },
+      { id: "testbed", title: "Testbed", prefix: "/testbed", status: "running", changed: false, restartable: false, userId: "devuser" },
       { id: "lab", title: "Lab", prefix: "/lab", status: "starting", changed: false, restartable: false },
     ]);
   });
@@ -656,7 +656,7 @@ describe("the DevTool button and page", () => {
 
 describe("a lab whose server code changed", () => {
   const apps = [
-    { id: "kitchen-sink", title: "Kitchen Sink", blurb: "", prefix: "/kitchen-sink", kind: "next", port: 1, run: { dev: [], serve: [] } },
+    { id: "testbed", title: "Testbed", blurb: "", prefix: "/testbed", kind: "next", port: 1, run: { dev: [], serve: [] } },
     { id: "lab", title: "Lab", blurb: "", prefix: "/lab", kind: "spa", port: 1, run: { dev: [], serve: [] } },
   ];
   const restarts = [];
@@ -668,7 +668,7 @@ describe("a lab whose server code changed", () => {
     // Stands in for `lifecycle.restart`, which refuses what it can't restart.
     restart: async (id) => {
       restarts.push(id);
-      return id === "lab" ? { ok: true } : { ok: false, status: id === "kitchen-sink" ? 409 : 404, message: `can't restart ${id}` };
+      return id === "lab" ? { ok: true } : { ok: false, status: id === "testbed" ? 409 : 404, message: `can't restart ${id}` };
     },
   };
   const open = createProxy(options);
@@ -690,16 +690,16 @@ describe("a lab whose server code changed", () => {
     assert.deepEqual(
       list.map(({ id, changed, restartable }) => ({ id, changed, restartable })),
       [
-        { id: "kitchen-sink", changed: false, restartable: false },
+        { id: "testbed", changed: false, restartable: false },
         { id: "lab", changed: true, restartable: true },
       ],
     );
   });
 
-  it("shows on its landing card with a Restart button, and Kitchen Sink gets none", async () => {
+  it("shows on its landing card with a Restart button, and Testbed gets none", async () => {
     const html = await (await at(open, "/")).text();
     assert.match(html, /Server code changed since it started\.<\/span><button type="button" data-restart="lab"/);
-    assert.doesNotMatch(html, /data-restart="kitchen-sink"/);
+    assert.doesNotMatch(html, /data-restart="testbed"/);
   });
 
   it("puts the changed pill's script only on a restartable app's pages", () => {
@@ -728,7 +728,7 @@ describe("a lab whose server code changed", () => {
 
   it("passes on the refusal for an unknown or non-restartable app", async () => {
     assert.equal((await post(open, "/__super/restart/nope")).status, 404);
-    assert.equal((await post(open, "/__super/restart/kitchen-sink")).status, 409);
+    assert.equal((await post(open, "/__super/restart/testbed")).status, 409);
   });
 
   it("is behind the sign-in: no restart without the cookie", async () => {

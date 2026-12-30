@@ -36,6 +36,7 @@ export { signInVariables, sessionCookie } from "./cli/sign-in";
 // The folder a command opens, and opening it, for a host that serves an app without the CLI
 // (`fsdev dev --app` over the app's config) or a command beside `start` that fronts it.
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";
+export type { FormerName } from "../former-name";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, hostLibrariesFrom, pluginKits, type PluginKit } from "./plugins/manifest";

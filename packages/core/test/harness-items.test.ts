@@ -99,14 +99,14 @@ describe("tool items", () => {
     expect(open.size).toBe(0);
   });
 
-  it("emits a result with no call as a whole new item, failed with the given message", async () => {
+  it("emits a failed result with no call as a whole new item, its output as the error message", async () => {
     const { ctx, emitted } = fakeCtx();
     await settleHarnessToolItem(ctx, new Map(), {
       provenance: harnessItemProvenance(ctx, "agent"),
       blockName: "agent",
       callId: "c9",
       output: { code: 1 },
-      error: "exit 1",
+      isError: true,
       orphan: { name: "shell", arguments: "{\"cmd\":\"x\"}" },
     });
     expect(emitted.map((e) => e.type)).toEqual(["item.added", "item.done"]);
@@ -114,7 +114,7 @@ describe("tool items", () => {
       status: "failed",
       blockName: "shell",
       toolCall: { name: "shell", arguments: "{\"cmd\":\"x\"}" },
-      error: { message: "exit 1" },
+      error: { message: '{"code":1}' },
     });
   });
 

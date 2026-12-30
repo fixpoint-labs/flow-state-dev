@@ -25,7 +25,7 @@ export function gist(text: string, most = 200): string {
 /** A heading made of words that may be a whole page. */
 export const titleOf = (text: string) => gist(text, 110);
 
-/** What a coding run asks you to look at. Teammates sends it as one text: what was asked, what the run says it did, then its commits. */
+/** What a coding run asks you to look at. Workstation sends it as one text: what was asked, what the run says it did, then its commits. */
 export interface Review {
   readonly asked?: string;
   readonly said?: string;

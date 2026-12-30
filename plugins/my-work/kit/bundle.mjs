@@ -64,13 +64,13 @@ var summaries = defineView({
 var createFlow = () => defineFlow({ kind: "my-work", actions: { summarize: { inputSchema: input, block: summarize } }, views: { summaries } })({ id: "my-work" });
 
 // ../../plugins/my-work/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "my-work",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "my-work": { title: "My Work", icon: "briefcase", entry: ui("office.tsx") } }
+    [WORKSTATION.slots.pages]: { "my-work": { title: "My Work", icon: "briefcase", entry: ui("office.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

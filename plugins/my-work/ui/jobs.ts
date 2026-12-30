@@ -1,5 +1,5 @@
 /**
- * The work you asked for, piece by piece, worked out from what Teammates reports: what was said in a
+ * The work you asked for, piece by piece, worked out from what Workstation reports: what was said in a
  * conversation, and the tasks that were handed out from it. Pure.
  */
 import { DAY, from, isOpen, keyOf, SILENT_AFTER, type Task } from "./rules";
@@ -27,7 +27,7 @@ export interface Failure {
   readonly why: string;
   readonly at: number;
 }
-/** One request of a conversation, as Teammates lists its newest ones. */
+/** One request of a conversation, as Workstation lists its newest ones. */
 export interface Turn {
   readonly id: string;
   readonly status: string;

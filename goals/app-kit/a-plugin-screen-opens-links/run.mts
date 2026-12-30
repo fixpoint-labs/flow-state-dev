@@ -1,9 +1,9 @@
 /**
  * Goal: a plugin's sheet opens what it shows: a teammate, a task, another sheet. See goal.md.
  *
- * Model-free (scripted), real host, real browser. Teammates' pages are built once from a copy of the
+ * Model-free (scripted), real host, real browser. Workstation's pages are built once from a copy of the
  * package's source, knowing no plugin (a control's patch lands only in that copy, and is printed).
- * The host is Teammates' own served by `fsdev dev` over those pages, with the plugin
+ * The host is Workstation's own served by `fsdev dev` over those pages, with the plugin
  * `fixtures/lab.config.mts` installs. Headless Chromium presses the sheet's rows and reads the page.
  *
  * Signals:
@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const TASK = "Draft the launch note";
 const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "fromPanel(selectWorker)(id);", to: "fromPanel(selectWorker)(landedTalking.current[0]!.id);", why: "a plugin's link opens the first teammate" }];
@@ -34,12 +34,12 @@ await goal("app-kit › what a plugin's screen shows opens", { model: "n/a", iss
   .control("first-teammate", { mustFail: ["a:teammate"] })
   .control("open-conversation", { mustFail: ["a:task"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "first-teammate" ? FIRST_TEAMMATE : control === "open-conversation" ? OPEN_CONVERSATION : [], say);
+    const pages = buildWorkstationPages(scratch, control === "first-teammate" ? FIRST_TEAMMATE : control === "open-conversation" ? OPEN_CONVERSATION : [], say);
     const folder = join(scratch, "folder");
-    const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
+    const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
     const served = await host({
-      name: "Teammates",
+      name: "Workstation",
       command: repoPath("node_modules", ".bin", "tsx"),
       args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
       cwd: folder,

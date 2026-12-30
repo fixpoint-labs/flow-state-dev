@@ -1,4 +1,4 @@
-import { generateText, streamText, Output, isStepCount } from "ai";
+import { generateText, streamText, wrapLanguageModel, Output, isStepCount } from "ai";
 import type {
   CachingConfig,
   GeneratorModel,
@@ -16,9 +16,19 @@ import type {
 } from "../types";
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
+import { applyThinkingBlockBinding } from "./thinking-binding";
 import { asRecord } from "./as-record";
-import { describeModelStall, modelStallOf, modelStallReason, type ModelStall } from "../errors/model-stall";
-import { isRetryableError } from "./fallbackModel";
+import {
+  DEFAULT_MODEL_CALL_LIMIT_MS,
+  describeModelStall,
+  modelStallError,
+  modelStallOf,
+  modelStallReason,
+} from "../errors/model-stall";
+import { isRetryableError, namedRetryWaitMs } from "./retry-rules";
+import { sleep } from "../helpers/sleep";
+import { moveOnFor } from "./move-on";
+import { isListCall } from "./prepared-model";
 import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
@@ -303,13 +313,6 @@ function parseStructuredOutputFromText(text: string | undefined): unknown {
 // Call limits (FIX-861)
 // ---------------------------------------------------------------------------
 
-/**
- * Each limit on a model call when the generator sets none: no output for 4
- * minutes. Below Node's own 300-second `fetch` limits, so the named stall
- * fires before an unnamed network error does.
- */
-const DEFAULT_MODEL_CALL_LIMIT_MS = 240_000;
-
 /** A call's limits: the generator's keys over the defaults, or none for `false`. */
 function resolveCallLimits(
   timeout: GeneratorModelTimeout | false | undefined
@@ -323,16 +326,6 @@ function resolveCallLimits(
 }
 
 /**
- * The error a call that passed one of its limits fails with: the limit and its
- * length on the message, the SDK's `TimeoutError` kept as the cause.
- */
-function stallError(stall: ModelStall, cause: unknown, name: "ModelCallError" | "ModelStreamError"): Error {
-  const error = new Error(describeModelStall(stall), { cause });
-  error.name = name;
-  return error;
-}
-
-/**
  * The SDK's stream parts, with a stall that ends the stream itself (the
  * adapter's own first-output clock errors it) named like one the SDK reports.
  */
@@ -341,7 +334,7 @@ async function* withStallNamed(parts: AsyncIterable<unknown>): AsyncGenerator<un
     yield* parts;
   } catch (error) {
     const stall = modelStallOf(error);
-    throw stall === undefined ? error : stallError(stall, error, "ModelStreamError");
+    throw stall === undefined ? error : modelStallError(stall, error, "ModelStreamError");
   }
 }
 
@@ -468,6 +461,8 @@ function buildAiSdkRequest(
     // generator's prepareStep slices the system prefix out of `messages`.
     allowSystemInMessages: true
   };
+  // A fallback list counts this model's attempts: one provider call, no SDK retries under it.
+  if (isListCall(options)) request.maxRetries = 0;
 
   // Compile block tools — include execute if provided (enables AI SDK auto-execution)
   const hasBlockTools = options.tools !== undefined && options.tools.length > 0;
@@ -611,6 +606,7 @@ function buildAiSdkRequest(
   // after the request is otherwise finalised. User-set markers from
   // `providerOptions` are never overwritten.
   applyCaching(request, options.caching, languageModel);
+  applyThinkingBlockBinding(request, languageModel);
 
   return { request, toolNameMap };
 }
@@ -966,7 +962,33 @@ export function wrapAiSdkModel(
       ? (languageModel as Record<string, unknown>).modelId as string
       : "unknown");
 
-  return createGeneratorModelFromAiSdk(resolvedId, languageModel, undefined, undefined, identityHints);
+  return createGeneratorModelFromAiSdk(resolvedId, failSpentAtOnce(languageModel), undefined, undefined, identityHints);
+}
+
+/**
+ * The model, with the SDK's own retry off for an account that is out of
+ * budget. OpenAI and Anthropic say so with a 429, which the SDK takes for a
+ * rate limit and asks twice more, seconds apart, before the caller hears.
+ */
+function failSpentAtOnce(languageModel: unknown): unknown {
+  if (typeof (languageModel as { doGenerate?: unknown } | null)?.doGenerate !== "function") return languageModel;
+  const once = async <T>(call: () => PromiseLike<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (moveOnFor(error)?.kind === "account" && (error as { isRetryable?: boolean }).isRetryable === true) {
+        Object.assign(error as object, { isRetryable: false });
+      }
+      throw error;
+    }
+  };
+  return wrapLanguageModel({
+    model: languageModel as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      wrapGenerate: ({ doGenerate }) => once(doGenerate),
+      wrapStream: ({ doStream }) => once(doStream),
+    },
+  });
 }
 
 /**
@@ -1039,7 +1061,7 @@ function createGeneratorModelFromAiSdk(
         // A call that passed its limit says so, and for how long; the SDK's
         // `TimeoutError` stays the cause.
         const stall = modelStallOf(err);
-        if (stall !== undefined) throw stallError(stall, err, "ModelCallError");
+        if (stall !== undefined) throw modelStallError(stall, err, "ModelCallError");
         // AI SDK throws NoObjectGeneratedError / NoOutputGeneratedError when
         // the model returns empty or unparseable output for structured generation.
         // Extract the diagnostic fields (text, cause, usage) before deciding
@@ -1350,7 +1372,9 @@ function createGeneratorModelFromAiSdk(
   // SDK's default `isStepCount(1)` then guarantees exactly one provider
   // model call per invocation. See `asStepOptions` for the no-execute guard.
   model.generateStep = (options) => model.generate(asStepOptions(options));
-  model.streamStep = (options) => streamStepWithRetry(model, asStepOptions(options));
+  // A fallback list's call is retried by the list, which counts its attempts.
+  model.streamStep = (options) =>
+    isListCall(options) ? model.stream!(asStepOptions(options)) : streamStepWithRetry(model, asStepOptions(options));
 
   return model;
 }
@@ -1405,7 +1429,7 @@ async function* streamStepWithRetry(
       retried = true;
       console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);
       try {
-        await waitBeforeRetry(retryDelayMs(err), options.signal);
+        await sleep(retryDelayMs(err), options.signal, { onAbort: (reason) => reason });
       } catch (cancelled) {
         // Cancelled during the wait: the failed attempt was still billed.
         if (cancelled instanceof Error && attemptUsageOf(cancelled) === undefined) setAttemptUsage(cancelled, attemptUsageOf(err));
@@ -1416,29 +1440,10 @@ async function* streamStepWithRetry(
   }
 }
 
-/** The provider's retry-after when its error carries one (ms or seconds), else the default. */
+/** The provider's retry-after when its error names one, at most 30 s, else 2 s. */
 function retryDelayMs(error: Error): number {
-  const headers = (error.cause as { responseHeaders?: Record<string, string> } | undefined)?.responseHeaders;
-  const ms = Number(headers?.["retry-after-ms"]);
-  const seconds = Number(headers?.["retry-after"]);
-  const named = Number.isFinite(ms) && ms >= 0 ? ms : Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  const named = namedRetryWaitMs(error);
   return named === undefined ? MID_ANSWER_RETRY_DELAY_MS : Math.min(named, MID_ANSWER_RETRY_MAX_DELAY_MS);
-}
-
-/** Waits `ms`, or rejects with the signal's reason the moment the request is cancelled. */
-function waitBeforeRetry(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 /** The AI SDK's generic "the stream produced no step" rejection. */

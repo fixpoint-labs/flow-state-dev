@@ -3,10 +3,10 @@
 # goals/scripts/check-goal-dsl.mjs reads it; FIX-3132 tracks emptying it.
 attachments/closure/run.mts
 closure-smarter-agents/claude-code-style/run.mts
-closure-smarter-agents/kitchen-sink/run.mts
+closure-smarter-agents/testbed/run.mts
 closure-smarter-agents/run.mts
 closure-smarter-agents/shift-manager/run.mts
-closure-smarter-agents/teammates/run.mts
+closure-smarter-agents/workstation/run.mts
 coder-selection/runs-on-the-coder-that-was-picked/run.mts
 coordinators/files-tasks-down-the-owners-chain/run.mts
 coordinators/hands-each-post-to-its-delegates/run.mts
@@ -14,7 +14,7 @@ coordinators/routes-each-message-as-a-task/run.mts
 devforce-lab/it-ships-an-artifact-a-user-can-open/reread/run.mts
 hand-offs/survives-a-restart-and-runs-once/run.mts
 harness-manager/a-settled-pull-request-turn-only-answers/run.mts
-kitchen-sink-talk/a-user-talks-to-a-worker-a-coordinator-and-back/run.mts
+testbed-talk/a-user-talks-to-a-worker-a-coordinator-and-back/run.mts
 kits/an-app-is-config-ui-and-small-flows/run.mts
 kits/workforce-and-harnesses-install-as-kits/run.mts
 realtime/a-change-reaches-every-screen/run.mts

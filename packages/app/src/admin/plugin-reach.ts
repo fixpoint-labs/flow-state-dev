@@ -96,7 +96,7 @@ const ESCAPES_MAX = 40;
 export class UnreadablePluginCode extends Error {
   constructor(readonly findings: readonly ReachFinding[]) {
     super(
-      `Teammates can't read what this plugin's code would do, so it isn't staged: ${findings
+      `Workstation can't read what this plugin's code would do, so it isn't staged: ${findings
         .map((finding) => `${finding.file}:${finding.line} ${finding.what}`)
         .join("; ")}. Rewrite those lines so each name is spelled out.`,
     );
@@ -188,7 +188,7 @@ function readFileCode(ast: Node, file: string, lineOf: (generated: number, colum
     if (isHostLibrary(name)) return add(reach.libraries, `uses ${name}`, node);
     if (!isBuiltin(name)) {
       if (name.startsWith(".") || name.startsWith("/")) return;
-      return refuse(`imports the package "${name}", whose code Teammates can't read`, node);
+      return refuse(`imports the package "${name}", whose code Workstation can't read`, node);
     }
     if (UNREADABLE_MODULES[module] !== undefined) return refuse(`imports node:${module}, which ${UNREADABLE_MODULES[module]}`, node);
     if (NETWORK_MODULES.has(module)) return add(reach.network, `uses node:${module}`, node);

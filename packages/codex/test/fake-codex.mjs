@@ -20,6 +20,7 @@ let stdin = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) stdin += chunk;
 if (log) appendFileSync(log, `STDIN: ${stdin}\n`);
+if (log) appendFileSync(log, `ENV OPENAI_API_KEY=${process.env.OPENAI_API_KEY ?? "<unset>"}\n`);
 if (log) appendFileSync(log, `ENV CODEX_API_KEY=${process.env.CODEX_API_KEY ?? "<unset>"}\n`);
 
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);

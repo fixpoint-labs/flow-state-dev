@@ -17,7 +17,7 @@ const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)
 /** A thrown value in words. */
 export function errorText(error: unknown): string {
   const text = error instanceof Error && error.message !== "" ? error.message : String(error);
-  return UNREACHABLE.test(text) ? "Teammates isn’t answering. Try again in a moment." : text;
+  return UNREACHABLE.test(text) ? "Workstation isn’t answering. Try again in a moment." : text;
 }
 
 /** A new id with `prefix`. `randomUUID` is missing on a page served over plain HTTP from another machine. */
@@ -30,7 +30,7 @@ export function newId(prefix: string): string {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}) {
   const client = usePageClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: 2_000 });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Teammates isn't answering.") : undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Workstation isn't answering.") : undefined, refresh };
 }
 
 /** Run an action of flow `flow`; resolves with its answer once it finished. */
@@ -50,7 +50,7 @@ export function useRun(flow: string) {
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; standard: boolean };
 
-/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
+/** The id of `worker`'s one conversation with this user, as Workstation computes it, so both open the same one. */
 async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
   const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -64,7 +64,7 @@ async function conversationId(userId: string, orgId: string, flow: string, worke
  */
 export async function messageTeammate(client: Client, worker: string, message: string, open?: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
   const team = () => client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]);
-  // While a first conversation is being set up, Teammates can refuse to list the team (409 `read_only`). A moment later it does.
+  // While a first conversation is being set up, Workstation can refuse to list the team (409 `read_only`). A moment later it does.
   const again = async (error: { status?: number }) => {
     if (error.status !== 409) throw error;
     await new Promise((soon) => setTimeout(soon, 500));
@@ -98,7 +98,7 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/** What Teammates may hand a page to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Workstation may hand a page to open other things with. When one is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;

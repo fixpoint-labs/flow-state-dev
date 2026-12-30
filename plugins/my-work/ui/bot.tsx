@@ -1,4 +1,4 @@
-/** Teammates' bots, drawn again here since a screen can't import them: the same face and colour as in the sidebar, awake or asleep. */
+/** Workstation's bots, drawn again here since a screen can't import them: the same face and colour as in the sidebar, awake or asleep. */
 import type { ReactNode } from "react";
 
 interface FaceParts {
@@ -179,7 +179,7 @@ const NAMES = Object.keys(FACES);
 const COLORS = ["coral", "amber", "mint", "teal", "iris", "orchid", "rose", "slate"];
 const FORMER: Record<string, string> = { blue: "iris", green: "mint", violet: "orchid" };
 
-/** A stable pick for a teammate that names no look, the same one Teammates makes. */
+/** A stable pick for a teammate that names no look, the same one Workstation makes. */
 function pick(id: string, among: readonly string[]): string {
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;

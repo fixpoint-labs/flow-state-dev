@@ -39,7 +39,7 @@ export default function MyWork({ item, openPage, ...links }: Links & { item?: st
       {work.sessions.map(({ session, since }) => (
         <Listen key={session} session={session} since={since} hear={work.hear} />
       ))}
-      {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
+      {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {sample ? (
         <Sample
           startsOn={view}
@@ -153,7 +153,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
           setSent(undefined);
           setFailure(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
         },
-        // Teammates went away. The office says so itself, and shows the rest once it is back.
+        // Workstation went away. The office says so itself, and shows the rest once it is back.
         () => signal.aborted || setSent(undefined),
       );
     } catch (error) {

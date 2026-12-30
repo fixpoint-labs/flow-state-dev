@@ -312,7 +312,9 @@ defineFlow({
 });
 ```
 
-Generators still explicitly choose which tools are exposed per call; flow-level `tools` provides their defaults. There are no tool observers: `tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are refused by name. Work that belongs to a tool call runs in the tool block, or in a point the tool block places (`h.block`) and fills through its own `hooks` ([Hooks](./hooks.md)).
+Generators still explicitly choose which tools are exposed per call; flow-level `tools` provides their defaults. The defaults apply to every tool call a generator makes while the flow runs, wherever the generator sits: an entry's root block, a sequencer step, a router branch or another generator's tool. They are read off the running request, so a block is never rebuilt for them. A generator's own `flowTools.defaults` win over the flow's, key by key.
+
+`timeoutMs` stops the tool: at the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (for example `30s`). A retry starts only after the timed-out attempt was aborted, and a late result from it is dropped. A person's stop is not a timeout and runs no retry. MCP tools (60s, `timeoutMs` per server, `false` for none), `fetch` (30s) and `search` (60s) also carry their own limit inside the tool; whichever of the two is shorter fires first. The signal model is in [Execution and errors](./execution-and-errors.md#tool-limits-abort-the-attempt-fix-3432). There are no tool observers: `tools.onToolStarted`, `tools.onToolCompleted` and `tools.onToolErrored` are refused by name. Work that belongs to a tool call runs in the tool block, or in a point the tool block places (`h.block`) and fills through its own `hooks` ([Hooks](./hooks.md)).
 
 ## Canonical Authority
 

@@ -37,12 +37,12 @@ import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DATA_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { resolveScopes } from "../../scopes";
+import { resolveScopes, scopeFolderOf, startWhere } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
-import type { FolderTrust } from "../../where";
+import type { FolderTrust, Where } from "../../where";
 import { createDependencyFetchers } from "./dependency-fetchers";
 import { resolveDependencies, type InstalledPlugin, type PlannedDependency, type ResolvedDependencies } from "./dependencies";
-import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
+import { hostNpm, installLibraries, isRegistryAddress, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
 import { readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION, type DependencyShownAnswer } from "../../admin/contract";
 import { NOT_PACKED } from "./pack";
@@ -180,7 +180,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     const resolved =
       from === undefined
         ? await stagedDependencies((source as StagedPlugin).dependencies ?? [], work)
-        : await resolvePluginDependencies(manifest, { workingRoot: options.workingRoot, scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
+        : await resolvePluginDependencies(manifest, { where: startWhere(options.workingRoot, options.principals), scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
     const registry = options.registry ?? defaultRegistry();
@@ -207,12 +207,13 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     // and enabled at the installed tree's hash.
     const installed: SetEntry[] = [];
     for (const entry of entries) {
-      if (plans.get(entry.name) === undefined) {
+      const plan = plans.get(entry.name);
+      if (plan === undefined) {
         installed.push(entry);
         continue;
       }
       const label = `"${entry.name}"`;
-      const done = await installLibraries({ tree: entry.tree ?? entry.path, files: entry.files, hash: entry.hash }, { work, label, registry, scripts: !safeMode || switched.has(entry.name) });
+      const done = await installLibraries({ tree: entry.tree ?? entry.path, files: entry.files, hash: entry.hash, libraries: plan.libraries }, { work, label, registry, scripts: !safeMode || switched.has(entry.name) });
       installed.push({ ...entry, ...done, ...(switched.has(entry.name) ? { scripts: entry.hash } : {}) });
     }
     await installPluginSet(installed, { workingRoot: options.workingRoot, trust });
@@ -223,19 +224,22 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
 }
 
 /**
- * The plugins `manifest`'s plugin needs that a `scope` add to the folder at `workingRoot` would
- * install or turn on, each fetched tree written under `work` (made here), and the folder
+ * The plugins `manifest`'s plugin needs that a `scope` add would install or turn on for the start
+ * `where` names, each fetched tree written under `work` (made here), and the folder
  * dependencies it waits on: what `add` shows, and what the Plugins page's preview shows.
  *
  * @throws Error as `resolveDependencies` does, or naming a fetch that fails or breaks a rule.
  */
 export async function resolvePluginDependencies(
   manifest: PluginManifest,
-  { workingRoot, scope, work, registry = defaultRegistry() }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
+  { where, scope, work, registry = defaultRegistry() }: { readonly where: Where; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
 ): Promise<ResolvedDependencies> {
-  const scopes = resolveScopes({ workingRoot });
-  const pluginsDirs = { user: join(scopes.find((entry) => entry.scope === "user")!.path, PLUGINS_DIR), folder: join(scopes.find((entry) => entry.scope === "folder")!.path, PLUGINS_DIR) };
-  return resolveDependencies(manifest, scope, pluginsDirs, await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry));
+  const pluginsDir = (at: "user" | "folder") => {
+    const folder = scopeFolderOf(where, at);
+    if (folder === undefined) throw new Error("This server reads no person's own folder, so no plugin is added there. Add it to the folder everyone shares.");
+    return join(folder, PLUGINS_DIR);
+  };
+  return resolveDependencies(manifest, scope, pluginsDir, await installedPlugins(where, scope), createDependencyFetchers(work, registry));
 }
 
 /**
@@ -245,7 +249,7 @@ export async function resolvePluginDependencies(
  * stored for the same tree.
  *
  * @throws Error as `readLibraries` does, on a host with no npm when a tree has libraries, or for a
- *   lockfile address off the registry's host or scheme, a Git one included.
+ *   lockfile address that isn't the library's own on the registry, a Git one included.
  */
 export async function showLibraries(
   top: { readonly tree: string; readonly files: readonly string[]; readonly hash: string; readonly manifest: PluginManifest; readonly label: string },
@@ -281,13 +285,13 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
 }
 
 /**
- * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
- * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable;
+ * The plugins installed where a plugin added to `scope` would read them: the user scope's, when
+ * `where` has one, and for a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable;
  * one linked in developer mode at its source folder.
  */
-export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
+export async function installedPlugins(where: Where, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
   const found: InstalledPlugin[] = [];
-  for (const entry of resolveScopes({ workingRoot })) {
+  for (const entry of resolveScopes(where)) {
     if (scope === "user" && entry.scope !== "user") continue;
     const enables = await readEnables(entry.path);
     let names: string[];
@@ -426,10 +430,10 @@ async function installPluginSet(entries: readonly SetEntry[], from: { readonly w
 
 /**
  * What the lockfile of the plugin at `dir` (`files` its listing) installs, `undefined` for one with
- * no libraries, once npm can run here and every address the lockfile would send npm to is on the
- * registry's host, by the registry's scheme. A Git address is refused: npm would fetch it itself,
- * following its submodules and redirects, and run its `prepare` with scripts off. `manifest`,
- * given, is its `package.json` already read.
+ * no libraries, once npm can run here and every address the lockfile would send npm to is that
+ * library's own on the registry. A Git address is refused: npm would fetch it itself, following its
+ * submodules and redirects, and run its `prepare` with scripts off. `manifest`, given, is its
+ * `package.json` already read.
  *
  * @throws Error as `readLibraries` and `hostNpm` do, or naming an address elsewhere.
  */
@@ -437,11 +441,9 @@ function librariesOf(dir: string, files: readonly string[], label: string, regis
   const plan = readLibraries(dir, files, manifest, label);
   if (plan === undefined) return undefined;
   hostNpm(label);
-  const { host, protocol } = new URL(registry);
-  for (const { name, url } of plan.resolved) {
-    const at = URL.canParse(url) ? new URL(url) : undefined;
-    if (at === undefined || at.protocol !== protocol || at.host !== host) {
-      throw new Error(`${label}'s lockfile resolves library "${name}" to ${url}, not the registry ${registry}, so nothing is installed: a plugin's libraries install from the registry only.`);
+  for (const { library, url } of plan.resolved) {
+    if (!isRegistryAddress(url, library, registry)) {
+      throw new Error(`${label}'s lockfile resolves library "${library.name}" to ${url}, not to ${library.name} ${library.version} on the registry ${registry}, so nothing is installed: a plugin's libraries install from the registry only.`);
     }
   }
   return plan;

@@ -6,8 +6,8 @@ One place for the work you hand to your team. It shows what needs you, what is r
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/my-work --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.3.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.3.1.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
@@ -20,7 +20,7 @@ Nothing to hand over yet? **Watch a sample** shows the list with an invented tea
 | --- | --- |
 | Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it |
 | Ready for you | Each finished request with its answer, the pieces it was made from, and any that failed with the reason |
-| Set aside | Questions you put away with **Set aside**, and those of teammates who are no longer on your team. **Bring back** returns one of yours. They stay open in Teammates |
+| Set aside | Questions you put away with **Set aside**, and those of teammates who are no longer on your team. **Bring back** returns one of yours. They stay open in Workstation |
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
 | Earlier | What you marked as done in the past week |
 
@@ -50,4 +50,4 @@ Everything here comes from your team, its tasks and its conversations as they ar
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. On the server My Work keeps only the summaries, the newest 400, for you alone. The long texts it sent to the helper model are also in Teammates' own log, as with any model call. Your browser keeps what you marked as done or set aside, the requests you made here, words you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat. One that couldn't be answered shows everywhere for a day.
+**Settings**, **Plugins**, **Remove**. On the server My Work keeps only the summaries, the newest 400, for you alone. The long texts it sent to the helper model are also in Workstation's own log, as with any model call. Your browser keeps what you marked as done or set aside, the requests you made here, words you hadn't sent, and the view and size you last used. Another browser therefore shows finished work as unread. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat. One that couldn't be answered shows everywhere for a day.

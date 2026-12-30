@@ -1,12 +1,12 @@
 /**
- * What each desk shows, worked out from what Teammates reports and nothing else: the roster, the
+ * What each desk shows, worked out from what Workstation reports and nothing else: the roster, the
  * tasks, what waits on the user, and which teammates are replying. Pure, with no imports.
  */
 
 export interface Teammate {
   readonly id: string;
   readonly name: string;
-  /** One of Teammates' bot faces, by name. */
+  /** One of Workstation's bot faces, by name. */
   readonly face: string;
   readonly color: string;
   readonly about: string;
@@ -136,7 +136,7 @@ export function behind(task: Task, tasks: readonly Task[]): number {
 }
 const at = (task: Task) => task.completedAt ?? task.updatedAt ?? task.createdAt ?? 0;
 
-/** Chief of Staff first, then the team in the order Teammates lists it: a desk doesn't move when its state changes. */
+/** Chief of Staff first, then the team in the order Workstation lists it: a desk doesn't move when its state changes. */
 export const inOrder = (team: readonly Teammate[]): Teammate[] => [...team.filter((one) => one.id === LEAD), ...team.filter((one) => one.id !== LEAD)];
 
 const putWhenFiled = (hold: Hold | undefined) => hold?.source.kind === "task" && hold.midway !== true;

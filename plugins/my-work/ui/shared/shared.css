@@ -1,7 +1,7 @@
 /*
  * The look every plugin of this set shares: spacing, buttons, loading and error states, the
  * sample note and motion. Colour comes only
- * from Teammates' theme variables, so Paper and Night both work.
+ * from Workstation's theme variables, so Paper and Night both work.
  */
 .of-root {
   --s1: 4px;

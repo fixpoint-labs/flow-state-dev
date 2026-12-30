@@ -19,7 +19,7 @@ How we publish the `@flow-state-dev` packages to npm. For how to write changeset
 
 - All packages use npm provenance attestation (`--provenance` flag + `id-token: write` in CI). Under Trusted Publishing the flag becomes unnecessary — npm generates provenance automatically.
 - Scoped packages require `publishConfig.access: "public"` (already set in every `package.json`).
-- `@thought-fabric/core` is **not published**. It is marked `private` in its `package.json`, which is the only flag `changeset publish` filters on — `.changeset/config.json`'s `ignore` list affects versioning, not publishing. Only the private `kitchen-sink` app consumes it, over a workspace link. `scripts/validate-publish-set.mjs` (CI: **Process guards**) fails if that flag is ever removed, since an npm name is given away permanently.
+- `@thought-fabric/core` is **not published**. It is marked `private` in its `package.json`, which is the only flag `changeset publish` filters on — `.changeset/config.json`'s `ignore` list affects versioning, not publishing. Only the private `testbed` app consumes it, over a workspace link. `scripts/validate-publish-set.mjs` (CI: **Process guards**) fails if that flag is ever removed, since an npm name is given away permanently.
 
 ## Built output must carry file extensions
 
@@ -39,7 +39,7 @@ Every package sets `main` / `types` / `exports` to `src/*.ts` for local developm
 
 Every release path builds through `release:build`, which is `packages:build` plus `build:assets`. The extra step copies the DevTool app's output into `packages/devtool/dist-client/`, which `@flow-state-dev/devtool` lists in `files` and resolves at runtime to serve `fsdev dev`. `packages:build` alone does not produce it: `build:assets` is not a turbo task, and it cannot become one — `apps/devtool` depends on the `@flow-state-dev/devtool` package, so folding the asset build into that package's own `build` would close a cycle.
 
-The two stay separate because `packages:build` is also the editor/typecheck input and the Vercel build step for `packages/ui` and `apps/kitchen-sink`, none of which want an app build. Publishing is the only caller that needs the assets, so publishing is what pays for them.
+The two stay separate because `packages:build` is also the editor/typecheck input and the Vercel build step for `packages/ui` and `apps/testbed`, none of which want an app build. Publishing is the only caller that needs the assets, so publishing is what pays for them.
 
 The devtool package refuses to publish without them. Its `prepublishOnly` runs `scripts/check-assets.mjs`, which fails when `dist-client/index.html` is missing, so a release path that loses `build:assets` aborts rather than shipping a package whose `fsdev dev` throws. `pnpm publish` runs that hook before packing, and `changeset publish` calls `pnpm publish`.
 
@@ -62,8 +62,9 @@ This is the normal path. No manual steps beyond merging PRs.
 
 1. Land PRs. A minority carry a changeset fragment — the ones a consumer of a published package needs to hear about (see [release-notes-workflow.md](./release-notes-workflow.md)).
 2. `release.yml` runs on every push to `main`. When pending changesets exist, the `changesets/action` opens (or updates) a **Version Packages** PR that bumps versions and updates per-package `CHANGELOG.md` files. With no pending fragments it does nothing, which is the normal state between releases — a release happens when a batch of consumer-visible changes has accumulated, not on every merge.
-3. Run `/release-docs` (fresh Claude session, or Actions > **Release docs**) and review and merge its docs PR. Until then the Version Packages PR's **Release docs cover this release** check is red. See [release-docs.md](./release-docs.md).
-4. Merge the Version Packages PR. `release.yml` runs again, this time publishing all changed packages to npm with provenance and creating GitHub Releases from the generated changelogs. After a successful publish it triggers the docs production deploy; until then the docs site holds the previous release.
+3. Run `node scripts/check-model-list.mjs`. It fails when a model we ship in `MODEL_LIST` is no longer served, and names the new ones to consider. Fix the list in a normal PR.
+4. Run `/release-docs` (fresh Claude session, or Actions > **Release docs**) and review and merge its docs PR. Until then the Version Packages PR's **Release docs cover this release** check is red. See [release-docs.md](./release-docs.md).
+5. Merge the Version Packages PR. `release.yml` runs again, this time publishing all changed packages to npm with provenance and creating GitHub Releases from the generated changelogs. After a successful publish it triggers the docs production deploy; until then the docs site holds the previous release.
 
 Merges can go on while a release publishes: `release.yml` runs wait in line, one per push. If the run on the merged Version Packages PR fails or is cancelled, re-run **that run**. A run on a later commit finds the changesets merged since, so it opens the next Version Packages PR and publishes nothing.
 
@@ -111,6 +112,7 @@ npx @arethetypeswrong/cli --pack ./packages/<name>
 # publishable packages and installs them in ONE npm install, so each package's
 # workspace dependencies are your branch's tarballs, not the last published
 # version (it fails if npm pulls a registry copy instead).
+# On Node 24, which the Workstation part of it needs.
 pnpm release:build && node scripts/packed-install/run.mjs
 
 # Ensure no stray debug code in dist
