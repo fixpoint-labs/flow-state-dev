@@ -557,6 +557,16 @@ export function createPostgresResourceStateStore(executor: QueryExecutor): Resou
       }));
     },
 
+    async sizes(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>> {
+      const range = keyPrefixRange(keyPrefix, 3);
+      const result = await executor.query(
+        "SELECT resource_key, octet_length(state::text) AS bytes FROM resource_state " +
+          `WHERE scope_type = $1 AND scope_id = $2 AND lifecycle = 'live' AND ${range.sql}`,
+        [scopeType, scopeId, ...range.values]
+      );
+      return Object.fromEntries(result.rows.map((row) => [row.resource_key as string, Number(row.bytes)]));
+    },
+
     async deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void> {
       // Scope purge: one bulk lifecycle mark, retaining every version. Not a
       // DELETE — the retained versions are what stop a straggler from the
