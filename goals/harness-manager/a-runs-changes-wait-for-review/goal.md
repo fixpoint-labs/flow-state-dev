@@ -8,7 +8,7 @@
 
 **Signal:** each failure is tagged `<leg>:<assertion>`. The task is read through the board's `getTask`; the review through the row's question of the run's stop (`questions[]`, `source.kind: "suspension"`, `ask.kind: "review"`), which is how FIX-2129 shipped the mark the spec calls `waitingOn: "user"` / `waitingFor`.
 
-- `a`: `a:waits` the task is `in_progress` with an open review question; `a:prompt` its prompt holds the commit count and the subject; `a:inbox` Shift Manager's Inbox lists one review item for it; `a:attempt-1-no-lease`; `a:checkout-free` the checkout's lock is gone; `a:one-run`.
+- `a`: `a:waits` the task is `in_progress` with an open review question; `a:prompt` its prompt holds the commit count and the subject; `a:inbox` the Inbox lists one review item for it; `a:attempt-1-no-lease`; `a:checkout-free` the checkout's lock is gone; `a:one-run`.
 - `b`: accepted through the Inbox client. `b:accepted` completed, output `review: "accepted"`; `b:no-run` still one harness run; `b:item-closed`.
 - `c`: the host is closed and opened again on the same store between the stop and the revision. A request for changes with the fixture's words, through the Inbox client: `c:reviewed-again` one more run commits and the task waits on a review naming 2 commits; accepted: `c:attempt-1`, `c:completed` (`review: "accepted"`), `c:two-runs`, `c:same-session` run 2 resumed the session run 1 confirmed, `c:the-words` run 2's prompt carries the words.
 - `cprime`: run 1 confirms no session. A request for changes: `cprime:try-failed` the task goes to attempt 2, `cprime:next-brief` try 2's brief carries the words.
@@ -18,7 +18,7 @@
 - `g`: cancelled through the board's `updateTask` while it waits. `g:closed` cancelled, no questions; `g:no-run`; `g:branch-commit` the checkout's last commit is the run's; `g:kept-files` the file it kept in `project/` is saved; `g:item-closed`.
 - `h`: `reviewChanges` off. `h:as-before` completes with `review: null`.
 
-**Anti-game:** every answer goes through orchestration's Inbox client, as Shift Manager's Inbox sends it, over the engine's answer route; the Inbox is Shift Manager's own read, workforce's inbox view (`inboxViewRef`), over HTTP; the task is read through `getTask_tasks`, never a store write. The harness slot is wrapped only to record what each run was handed and which session it confirmed (and, for leg c′, to keep run 1's session from the manager). Run counts are the slot's own record, not items. Leg c restarts the host, so the revision's run is the real resumed chain, not an in-memory continuation. Traces are off.
+**Anti-game:** every answer goes through orchestration's Inbox client, as the Inbox sends it, over the engine's answer route; the Inbox is a person's own read, workforce's inbox view (`inboxViewRef`), over HTTP; the task is read through `getTask_tasks`, never a store write. The harness slot is wrapped only to record what each run was handed and which session it confirmed (and, for leg c′, to keep run 1's session from the manager). Run counts are the slot's own record, not items. Leg c restarts the host, so the revision's run is the real resumed chain, not an in-memory continuation. Traces are off.
 
 **Model:** n/a (model-free: the DevTeam stub and a scripted Shift Coordinator).
 

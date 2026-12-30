@@ -56,15 +56,6 @@
       "port": 3005
     },
     {
-      "name": "claude-code-style-agent",
-      "runtimeExecutable": "/bin/bash",
-      "runtimeArgs": [
-        "-c",
-        "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvm use 24 > /dev/null 2>&1; R=$(git rev-parse --show-toplevel) && cd \"$R\" && cd labs/claude-code-style && trap 'kill 0' EXIT && pnpm exec vite build && (pnpm exec vite build --watch > /dev/null 2>&1 &) && cd ../.. && CLAUDE_CODE_STYLE_DATA=.fsdev/claude-code-style-agent pnpm exec tsx packages/fsdev/bin/fsdev.ts dev --config labs/claude-code-style/fsdev.config.mts --app @flow-state-dev/claude-code-style --port 3240 --no-open --watch"
-      ],
-      "port": 3240
-    },
-    {
       "name": "workstation",
       "runtimeExecutable": "/bin/bash",
       "runtimeArgs": [

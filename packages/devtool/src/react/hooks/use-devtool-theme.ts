@@ -3,7 +3,8 @@
  * 08). A theme only swaps tokens; layout, type and state codes stay the same.
  *
  * The choice is a per-browser preference, so it lives in localStorage and
- * never in the URL or the devtool config. Night is the default.
+ * never in the URL or the devtool config. With none, the panel opens in its
+ * host's `defaultTheme`, else Night.
  */
 import { useCallback, useState } from "react";
 
@@ -27,19 +28,19 @@ function isTheme(value: unknown): value is DevtoolTheme {
   return typeof value === "string" && (DEVTOOL_THEMES as readonly string[]).includes(value);
 }
 
-function readStoredTheme(): DevtoolTheme {
+function readStoredTheme(defaultTheme: DevtoolTheme): DevtoolTheme {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return isTheme(stored) ? stored : DEFAULT_THEME;
+    return isTheme(stored) ? stored : defaultTheme;
   } catch {
     // Storage blocked (private window, sandboxed iframe) — the default still renders.
-    return DEFAULT_THEME;
+    return defaultTheme;
   }
 }
 
 /** Current theme plus a setter that remembers the choice for this browser. */
-export function useDevtoolTheme(): [DevtoolTheme, (theme: DevtoolTheme) => void] {
-  const [theme, setThemeState] = useState<DevtoolTheme>(readStoredTheme);
+export function useDevtoolTheme(defaultTheme: DevtoolTheme = DEFAULT_THEME): [DevtoolTheme, (theme: DevtoolTheme) => void] {
+  const [theme, setThemeState] = useState<DevtoolTheme>(() => readStoredTheme(defaultTheme));
 
   const setTheme = useCallback((next: DevtoolTheme) => {
     setThemeState(next);

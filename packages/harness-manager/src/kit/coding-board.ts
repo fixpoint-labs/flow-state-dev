@@ -28,7 +28,8 @@ import {
   rosterResources,
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { harnessOfWorker, isCheckedCodingTask } from "./coding-task-input";
+import { harnessOfWorker, isCheckedCodingTask, type CodingTaskInput } from "./coding-task-input";
+import { landOnSchema, workDestinationOf, workInSchema, type WorkDestination } from "../work-destination";
 import { claimedCodingTask } from "./coder-flow";
 import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
@@ -51,6 +52,15 @@ const codingTaskSchema = listedTaskSchema.extend({
   harness: z.string().nullable(),
   /** Why its first claim refused the model it carried, naming it, when the run took its harness's default instead; `null` otherwise. */
   modelRefused: z.string().nullable(),
+  /**
+   * Where it works and where its commits go: what its run froze, else what its claim would settle;
+   * `pullRequest` is the open one it was filed to work on. `null` for a task that isn't coding, or in
+   * an app that settles neither. Optional so a client reading a server from before it guards with `== null`.
+   */
+  destination: z
+    .object({ workIn: workInSchema, landOn: landOnSchema.nullable(), pullRequest: z.number().nullable() })
+    .nullable()
+    .optional(),
   /** How a coding run's review ended: `accepted`, `deadline` (nobody answered); `null` when none was asked or it isn't done. */
   review: z.enum(["accepted", "deadline"]).nullable(),
   /** Where an accepted run's work went, once it landed. */
@@ -107,15 +117,16 @@ const codingBoardInputSchema = z.object({ sessionId: z.string().min(1), taskId: 
 
 /** One task of the coding board. */
 export type CodingBoardTask = z.infer<typeof codingTaskSchema>;
+type Destination = NonNullable<CodingBoardTask["destination"]> | null;
 
 /**
  * The coding board view over `installation`'s roster and the conversation
  * ledger. `modes` are the coding flow's, which a task's frozen settings are
  * read under. `filled` are the harnesses' ids, the only one of which a
  * coding worker with no `harness:` setting runs through. Install it in the `harnesses` flow's `views` as
- * `codingBoard`.
+ * `codingBoard`. `destination` is the app's default for where a task works and lands.
  */
-export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, filled: readonly string[]) {
+export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, filled: readonly string[], destination?: WorkDestination) {
   return defineView({
     scope: "user",
     key: (task) => task.id,
@@ -161,8 +172,9 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
         // follow-up's chain's, which it continues), then its worker's.
         // Beside it, the model refusal its run froze, whatever reported the harness.
-        const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
+        const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null; destination: Destination }> => {
           const reported = entry.spend?.harness;
+          let where: Destination = null;
           const stamped = isCheckedCodingTask(task);
           const worker = roster.find((entry) => entry.id === task.assignee && !entry.standard) ?? roster.find((entry) => entry.id === task.assignee);
           // A coding task, stamped or stored before the stamp, read as its claim reads it.
@@ -173,21 +185,26 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
               (read) => read.frozen?.settings,
               () => undefined,
             );
-            if (frozen !== undefined) return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null };
+            const asked = (stamped ? (task.input ?? {}) : {}) as CodingTaskInput;
+            const settled = frozen ?? workDestinationOf(asked, destination);
+            where = settled.workIn == null ? null : { workIn: settled.workIn, landOn: settled.landOn ?? null, pullRequest: chainPullRequest(task, (id) => full.get(id)) };
+            if (frozen !== undefined) {
+              return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null, destination: where };
+            }
           }
-          if (typeof reported === "string") return { harness: reported, modelRefused: null };
-          if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
-          return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
+          if (typeof reported === "string") return { harness: reported, modelRefused: null, destination: where };
+          if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null, destination: where };
+          return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null, destination: where };
         };
         // What runs under each row, at any depth: one read of the owner's open tasks, walked up from each running one.
         const filedWork = workingUnder(await openTasks(ctx), Date.now());
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
-          return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
+          return task === undefined ? { harness: null, modelRefused: null, destination: null } : runOf(entry, task);
         }));
         return listed.map((entry, at) => {
           const task = full.get(entry.id);
-          const { harness, modelRefused } = runs[at]!;
+          const { harness, modelRefused, destination } = runs[at]!;
           const output = (task?.output ?? {}) as Record<string, unknown>;
           const review = harness !== null && entry.status === "done" && (output.review === "accepted" || output.review === "deadline") ? output.review : null;
           const wait = task === undefined ? null : pullRequestWait(task);
@@ -201,6 +218,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             asks: held,
             harness,
             modelRefused,
+            destination,
             review,
             landed: landedOf(output.landed) ?? null,
             error: (entry.status === "failed" || entry.status === "cancelled") && typeof task?.error === "string" ? task.error : null,
@@ -216,6 +234,25 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       },
     }),
   });
+}
+
+/**
+ * The pull request `task`'s work goes to: the one it, or a task it follows up, was started on,
+ * else one a task it follows up opened that hasn't merged or closed. `null` for none: it opens
+ * its own. A follow-up's own input names neither, since it continues its chain's branch.
+ */
+function chainPullRequest(task: Task, lookup: (id: string) => Task | undefined): number | null {
+  const seen = new Set<string>();
+  let opened: number | null | undefined;
+  for (let at: Task | undefined = task; at !== undefined && !seen.has(at.id); at = at.followUpOf === undefined ? undefined : lookup(at.followUpOf)) {
+    seen.add(at.id);
+    const named = isCheckedCodingTask(at) ? (at.input as CodingTaskInput | undefined)?.pullRequest : undefined;
+    if (named != null) return named;
+    const landed = at === task ? undefined : landedOf((at.output as Record<string, unknown> | null | undefined)?.landed);
+    // The latest one settles it: an older one than a merged pull request is no more open.
+    if (opened === undefined && landed?.kind === "pull-request") opened = landed.state === undefined ? landed.number : null;
+  }
+  return opened ?? null;
 }
 
 /**

@@ -284,8 +284,8 @@ export function gradeFold(turn: Turn, fx: Fixtures["fold"]): Graded {
 // ---------------------------------------------------------------------------
 
 export type Ask = "date" | "multiFile" | "coder" | "knowledge" | "sizing" | "skill" | "fold";
-export type App = "claude-code-style" | "workstation" | "testbed" | "shift-manager";
-export const ALL_APPS: readonly App[] = ["claude-code-style", "workstation", "testbed", "shift-manager"];
+export type App = "workstation" | "testbed" | "devteam";
+export const ALL_APPS: readonly App[] = ["workstation", "testbed", "devteam"];
 export const ASKS: readonly Ask[] = ["date", "multiFile", "coder", "knowledge", "sizing", "skill", "fold"];
 /** The three passes the same scripts run: the control (pre-bug main), the cut run (after the bugs), the wrap (after every child). */
 export type Pass = "control" | "cut" | "wrap";
@@ -293,17 +293,13 @@ export const RUNS = 3;
 
 /**
  * Where each ask runs, and so which cells a pass grades, in one table. The
- * fold runs in the two labs only (epic Q1). The Claude Code-style lab has no
- * fold to switch on, so on the control and the cut run the fold counts on
- * Workstation alone; that lab runs it at the wrap, where the default must carry
- * it (the open fork in FIX-2541's DECISIONS, as the owner decided it). The
+ * fold runs on Workstation only. The
  * coder ask does not run in Testbed: its Claude Code mode is off as root,
  * and the hosts the closure runs on are root (owner decision, 2026-12-06).
  */
 export function cellsFor(pass: Pass, ask: Ask): readonly App[] {
   if (ask === "coder") return ALL_APPS.filter((app) => app !== "testbed");
-  if (ask !== "fold") return ALL_APPS;
-  return pass === "wrap" ? ["claude-code-style", "workstation"] : ["workstation"];
+  return ask === "fold" ? ["workstation"] : ALL_APPS;
 }
 
 /** Each run's graded failures, by ask and app. A missing cell is a run that never happened. */

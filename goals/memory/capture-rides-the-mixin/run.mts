@@ -16,7 +16,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { REPO_ROOT, goalTmpDir, intentFreeEnv, readCapture, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { plant, type Plant } from "../../lib/plant.mts";
@@ -26,8 +25,7 @@ const CONTROL = process.env.GOAL_CONTROL ?? "";
 const FSDEV = repoPath("packages", "fsdev", "bin", "fsdev.ts");
 const TESTBED = repoPath("apps", "testbed");
 const WORKSTATION = repoPath("packages", "workstation");
-const DEVTEAM = repoPath("packages", "shift-manager", "teams", "devteam");
-const LAB = repoPath("labs", "claude-code-style");
+const DEVTEAM = repoPath("goals", "lib", "devteam");
 const SCRATCH = goalTmpDir("memory-capture-rides-the-mixin");
 
 /** A made-up word, drawn per run, so session 2 can only know it from what session 1 recorded. */
@@ -130,10 +128,9 @@ const PLANTS: Record<string, Plant[]> = {
  */
 const SOURCES = {
   workstation: "packages/workstation/host.mts",
-  devteam: "packages/shift-manager/teams/devteam/memory.mts",
+  devteam: "goals/lib/devteam/memory.mts",
   testbedRun: "apps/testbed/flows/chat-agent/run/run.ts",
-  testbedAssistant: "apps/testbed/flows/chat-agent/run/assistant/assistant.ts",
-  lab: "labs/claude-code-style/host.mts"
+  testbedAssistant: "apps/testbed/flows/chat-agent/run/assistant/assistant.ts"
 };
 const source = (path: string): string =>
   CONTROL === "main"
@@ -189,26 +186,6 @@ await goal("memory › it captures through the mixin", { model: "openai/gpt-6-lu
       over(`${app.name} memory/observe runs in session 1`, Array.from({ length: told.observed }));
       check("once", told.observed === 1, `${app.name}: the memory observer ran ${told.observed} times for one answer`);
       evidence(`${app.name}: observer ran ${told.observed}× in session 1`);
-    }
-  })
-  .leg("d", "the lab's agent and coordinator sessions are titled after turn one", async ({ check, over, evidence }) => {
-    const data = join(SCRATCH, "lab-data");
-    for (const [kind, flow, worker] of [["agent", "agent", "desk.researcher"], ["coordinator", "coordinator", "desk.lead"]] as const) {
-      const session = `lab-${kind}-${WORD}`;
-      run(LAB, flow, "respond", { message: "What is a good name for a pet goldfish? One line." }, session, {
-        args: ["--seed-session", JSON.stringify({ workerId: worker })],
-        env: { CLAUDE_CODE_STYLE_DATA: data, CLAUDE_CODE_STYLE_MODEL: "openai/gpt-6-luna" }
-      });
-      const adapter = sqliteStores({ filename: join(data, "lab.db") });
-      try {
-        const stores = await adapter.resolve(["primary"]);
-        const record = (await stores.session!.get(session)) as { title?: string } | null;
-        const title = record?.title ?? "";
-        over(`lab ${kind} session title`, [title].filter((t) => t.length > 0));
-        if (check("titled", title.length > 0, `the lab's ${kind} session has no title after its first turn`)) evidence(`lab ${kind} titled "${title}"`);
-      } finally {
-        adapter.dispose?.();
-      }
     }
   })
   .run();
