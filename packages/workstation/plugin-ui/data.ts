@@ -27,7 +27,7 @@ export function newId(prefix: string): string {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
   const client = useClient();
   const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  return { value: value as T | undefined, failed: stale ? (failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
+  return { value: value as T | undefined, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */
@@ -51,8 +51,8 @@ export function useTeam() {
 
 /**
  * Put `message` to teammate `worker` as if the user typed it: in the conversation Workstation opens for
- * that teammate, or in `sessionId`, another of the user's with them. Send only what the user typed or
- * agreed to. Resolves once it was taken, not once it is answered:
+ * that teammate, or in `sessionId`, another of the user's with them, made if there is none yet. Send only
+ * what the user typed or agreed to. Resolves once it was taken, not once it is answered:
  * `client.flow(flow).request(requestId).result()` waits for that.
  */
 export async function messageTeammate(client: Client, worker: string, message: string, { sessionId }: { sessionId?: string } = {}): Promise<{ flow: string; sessionId: string; requestId: string }> {
@@ -63,7 +63,14 @@ export async function messageTeammate(client: Client, worker: string, message: s
   const found = team.find((entry) => entry.id === worker && !entry.standard) ?? team.find((entry) => entry.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
   const to = sessionId ?? (await workforce.ensureWorkerSession({ worker })).id;
-  const { requestId } = await workforce.send(to, message);
+  const { requestId } = await workforce.send(to, message).catch(async (error: { status?: number }) => {
+    // 404: a conversation of the caller's own that isn't there yet, and nothing was sent.
+    if (sessionId === undefined || error.status !== 404) throw error;
+    await client.flow(found.flow).createSession({ sessionId, state: { workerId: worker } }).catch((late: { status?: number }) => {
+      if (late.status !== 409) throw late; // 409: another message made it meanwhile.
+    });
+    return workforce.send(to, message);
+  });
   return { flow: found.flow, sessionId: to, requestId };
 }
 
