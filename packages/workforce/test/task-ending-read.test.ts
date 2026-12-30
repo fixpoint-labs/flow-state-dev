@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import { mockGenerator } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
+import { STARTED_TURN_NOTE } from "../src/conversation-board/task-ending-read";
 import { boardWorkers, bootBoardHost, messageOf, type BoardHost } from "./conversation-board-harness";
 
 type ModelMessage = { role: string; content: unknown };
@@ -33,7 +34,7 @@ function getTaskReads(messages: readonly ModelMessage[]) {
   return calls.map((call) => ({
     input: call.input as { id: string },
     result: parts.find((part) => part.type === "tool-result" && part.toolCallId === call.toolCallId)?.output?.value as
-      | { ok: boolean; task: { id: string; status: string; output?: unknown; outputCut?: true } }
+      | { ok: boolean; note?: string; task: { id: string; status: string; output?: unknown; outputCut?: true } }
       | undefined
   }));
 }
@@ -47,6 +48,8 @@ function expectReadAsTaskResult(messages: readonly ModelMessage[], taskId: strin
   const reads = getTaskReads(messages).filter((read) => read.input.id === taskId);
   expect(reads).toHaveLength(1);
   expect(reads[0]!.result).toMatchObject({ ok: true, task: { id: taskId, status: "done" } });
+  // No user message follows it, so it says so: a model without this answers the user's last message again.
+  expect(reads[0]!.result!.note).toBe(STARTED_TURN_NOTE);
   expect(reads[0]!.result!.task.outputCut).toBeUndefined();
   expect(String(reads[0]!.result!.task.output)).toMatch(new RegExp(`${tail}$`));
 }

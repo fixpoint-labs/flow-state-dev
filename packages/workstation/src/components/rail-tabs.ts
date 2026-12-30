@@ -1,11 +1,14 @@
 /**
- * The left rail's tabs. The default one is the team's sidebar. A plugin adds the rest: a sidebar of
+ * The left rail's tabs. Two are built in, the lists of teammates: *Direct Reports*, the default
+ * sidebar, and *Sessions*. A plugin adds the rest: a sidebar of
  * its own (the `sidebars` slot), or a page of its own (the `pages` slot), which fills the main area.
- * Both slots' tabs stand in one order, lowest `order` first. A page has a tab of its own unless it
+ * Built in and plugins' tabs stand in one order, the user's; until they move one, the built-in ones
+ * first and then the slots' tabs, lowest `order` first. A page has a tab of its own unless it
  * says `rail: false` or a sidebar opens it (`opens`), when that sidebar's tab stands for both.
  */
 import { useMemo } from "react";
-import { DEFAULT_SIDEBAR } from "../lib/rail";
+import { DEFAULT_SIDEBAR, inKeptOrder, SESSIONS_SIDEBAR, useRailOrder } from "../lib/rail";
+import type { TeammateListKey } from "../lib/roster";
 import { inOrder, usePluginFills } from "../lib/plugin-fills";
 import type { UiSlotFill } from "@flow-state-dev/app/react";
 
@@ -20,17 +23,25 @@ export interface RailTab {
   readonly waiting?: string;
   /** The page picking this sidebar also opens. */
   readonly opens?: string;
+  /** Built in: the list of teammates it opens, whose waiting ones put a dot on it. */
+  readonly list?: TeammateListKey;
 }
 
-/** The team's own sidebar. */
-export const TEAM_TAB: RailTab = { key: DEFAULT_SIDEBAR, kind: "sidebar", title: "Team" };
+/** A tab's id: a sidebar and a page may share a key. */
+export const tabId = (tab: RailTab) => `${tab.kind}:${tab.key}`;
 
-const RESERVED_SIDEBARS = [DEFAULT_SIDEBAR];
+/** The built-in lists of teammates. */
+export const BUILT_IN_LISTS: readonly RailTab[] = [
+  { key: DEFAULT_SIDEBAR, kind: "sidebar", title: "Direct Reports", list: "direct-reports" },
+  { key: SESSIONS_SIDEBAR, kind: "sidebar", title: "Sessions", list: "sessions" },
+];
+
+const RESERVED_SIDEBARS = BUILT_IN_LISTS.map((tab) => tab.key);
 const NO_KEYS: readonly string[] = [];
 
-/** The `sidebars` slot's fills, in order, but one keyed as the default sidebar: that key is Workstation's own. */
+/** The `sidebars` slot's fills, in order, but one keyed as a built-in list: those keys are Workstation's own. */
 export function usePluginSidebars(): UiSlotFill[] {
-  return usePluginFills("sidebars", RESERVED_SIDEBARS, "sidebar", "the default sidebar's own key").fills;
+  return usePluginFills("sidebars", RESERVED_SIDEBARS, "sidebar", "a built-in list's own key").fills;
 }
 
 /** The `pages` slot's fills, in order, and whether the read has answered. */
@@ -43,16 +54,17 @@ const textField = (fill: UiSlotFill, name: string) => {
   return typeof value === "string" ? value : undefined;
 };
 
-/** The rail's tabs, in order, the team's first. */
-export function useRailTabs(): readonly RailTab[] {
+/** The rail's tabs in the user's order, and `move`, which puts one in another's place, both by id. */
+export function useRailTabs(): { tabs: readonly RailTab[]; move: (tab: string, place: string) => void } {
+  const { order, move } = useRailOrder();
   const sidebars = usePluginSidebars();
   const pages = usePluginPages().fills;
-  return useMemo(() => {
+  const tabs = useMemo(() => {
     const opened = new Set(sidebars.map((fill) => textField(fill, "opens")));
     const own = new Set(sidebars);
     const shown = [...sidebars, ...pages.filter((page) => page.fields?.rail !== false && !opened.has(page.key))];
-    return [
-      TEAM_TAB,
+    const listed: RailTab[] = [
+      ...BUILT_IN_LISTS,
       ...inOrder(shown).map((fill): RailTab => {
         const icon = textField(fill, "icon");
         const waiting = textField(fill, "waiting");
@@ -60,5 +72,7 @@ export function useRailTabs(): readonly RailTab[] {
         return { key: fill.key, kind: own.has(fill) ? "sidebar" : "page", title: fill.title ?? fill.key, ...(icon === undefined ? {} : { icon }), ...(waiting === undefined ? {} : { waiting }), ...(opens === undefined ? {} : { opens }) };
       }),
     ];
-  }, [sidebars, pages]);
+    return inKeptOrder(listed.map(tabId), order).map((id) => listed.find((tab) => tabId(tab) === id)!);
+  }, [sidebars, pages, order]);
+  return { tabs, move: (tab, place) => move(tabs.map(tabId), tab, place) };
 }

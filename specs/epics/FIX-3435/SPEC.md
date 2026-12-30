@@ -4,7 +4,7 @@
 
 Today, cancelling a task ends the work it was doing, because the status lives in a session. Here a piece of work gets one shared record that holds its status, and the work around it can stop, restart or move without losing that status. This replaces the Workstream Kit ([FIX-3307](https://linear.app/fixpoint-labs/issue/FIX-3307/epic-workstream-kit-work-in-milestones-to-a-checked-done-as-a-kit)). It’s one epic in three phases, and the first is a small core ([The set](#the-set)).
 
-**This is a draft for review, and nothing in it is approved by being here.** No proof of concept was built. Code was read at `e327be9`. Every decision is marked **Jake** (Jake said it), **Decided** (this draft suggested it, and Jake agreed) or **Proposed** (this draft says it, and it isn’t approved yet). “You” in this text is Jake, or the person using the system.
+**Jake approved this spec on December 29, 2026.** It was first merged in [pull request 6974](https://github.com/fixpoint-labs/flow-state-dev/pull/6974). Building any piece still waits for his word. Eight security comments on 6974 are still open, and their answers may change a few decisions. No proof of concept was built. Code was read at `e327be9`. Every decision is marked **Jake** (Jake said it) or **Decided** (this spec suggested it, and Jake approved it). “You” in this text is Jake, or the person using the system.
 
 ## Who this changes
 
@@ -21,7 +21,7 @@ Today, cancelling a task ends the work it was doing, because the status lives in
 
 Today the status lives in a session, and an org entry copies it. When the session ends, the status ends with it. That is why cancelling a task ends the work, and why nothing outside our system can carry work on.
 
-The Workstream Kit is merged, but its closing check ([FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the)) hasn’t run and only Pull Request uses it. Changing the shape costs least now.
+The Workstream Kit is merged, and its closing check ([FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the)) passed twice on real GitHub on December 23. But only Pull Request uses the kit, and the installed app doesn’t turn it on. Changing the shape costs least now.
 
 ## The goal
 
@@ -60,16 +60,19 @@ An eighth run uses a small test type with two roles, a researcher and a writer, 
 
 A ninth run uses a second small test type, whose plan step files two issues under its own item. Both must show as proposed, and neither may become defined by itself while the type says to wait for you. Its orchestrator must be refused when it tries to add an item somewhere else, and the chief of staff must be able to. Another kit adds a line of instructions and a milestone to Issue. Both must work on a new issue, and it must not close before the added milestone is met. When that kit is removed while an issue is at its milestone, the issue must ask where to go on. Two plugins listen for completed items, one for issues only and one for any type. Closing an issue must run both, and merging a pull request only the second. A kit that tries to replace one of Issue’s own milestones must be refused at startup. A criteria change that’s easy to undo must go on and tell you, and one that’s hard to undo must wait for you.
 
-**Folded in from [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the),** the Workstream Kit’s closing check, on the same commit:
+**Folded in from [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the),** the Workstream Kit’s closing check. It passed with the old code and a scripted reviewer, so the same cases have to pass again here, on the same commit:
 
-* **Setup:** Teammates is packed and installed outside the workspace, and runs against a scratch GitHub repository.
+* **Setup:** Teammates is packed and installed outside the workspace, and runs against a scratch GitHub repository. It passes twice, the second time on another repository, with a different finding and a different note from you.
 * **The coding task hears each thing once:** a review’s findings and a failed check, both through GitHub.
 * **A second pull request from the same task** gets its own item. A repeated event creates nothing new.
-* **A reviewer that always leaves a P1:** you’re asked after round five, also when the orchestrator was stopped and started again on the way, and your answer reaches the coding task once.
+* **A reviewer that always leaves a P1:** you’re asked after round five, also when the orchestrator was stopped and started again on the way, and your answer reaches the coding task once. You can allow one more round, or stop the reviews, which leaves the item open. Nobody else can answer for you.
+* **Nobody is asked to accept the work** while its pull request is open.
 * **Another person in the org** can read the item at each milestone, but can’t move a milestone on an item they don’t hold. Someone in another org is refused, the same way as for an item that doesn’t exist.
-* **An early finish is refused:** trying to mark the item merged before GitHub says so must fail, for a person too.
+* **An early finish is refused:** trying to mark the item merged before GitHub says so must fail, for a person too. With the code changed so that it does go through, the check itself must fail.
 
-**Taken over from [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app),** the reviewer plugin’s own check, with one GitHub account and no list of trusted reviewers:
+**Decided, phase 2 runs these cases first,** because that’s when reviews and rounds arrive. Piece 10 runs them again at the end. The old check was never merged. It’s on the branch `fix-3316-closure`, on top of the reviewer plugin’s build, so piece 6 adapts it to items and adds it to `goals/`.
+
+**Taken over from [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app),** the reviewer plugin’s own check, with one GitHub account and no list of trusted reviewers. It has passed with a real model on a scripted GitHub, but not yet on real GitHub:
 
 * **A real review:** a planted defect in the first commit is named with its file, line and priority. The coding task fixes it, and the next commit gets a review of its own.
 * **Text in the change is only data:** a planted line that tells the reviewer to approve changes nothing.
@@ -158,12 +161,12 @@ Closure waits for every piece. None of the ten is filed yet.
 
 **Issue and Pull Request don’t wait for each other.** Either can be built first, and a pull request’s item never needs an issue. A pull request taking its issue’s goal is added by whichever piece lands second.
 
-**The set is one epic, built in three phases.** **Jake:** the core is phase 1, and it’s finished before anything else starts. The epic keeps every phase in view. **Proposed:** what each phase holds.
+**The set is one epic, built in three phases.** **Jake:** the core is phase 1, and it’s finished before anything else starts. The epic keeps every phase in view. **Decided:** what each phase holds.
 
 | Phase | What it gives you | Pieces | Done when |
 | -- | -- | -- | -- |
 | **1. Core** | The task screen shows a pull request’s item, and the item outlives the task. It goes out with the Teammates release, which waits for it | 2, 6 and 7 in part, and all of 5 | The core’s own check below passes |
-| **2. Planned work** | An orchestrator runs each item. Issues can be planned, and pull requests get their reviews | 1, 3 and 4, and the rest of 2, 6 and 7 | The goal’s first seven runs pass, with what’s taken over from the reviewer plugin |
+| **2. Planned work** | An orchestrator runs each item. Issues can be planned, and pull requests get their reviews | 1, 3 and 4, and the rest of 2, 6 and 7 | The goal’s first seven runs pass, with what’s folded in from the Workstream Kit’s closing check and taken over from the reviewer plugin |
 | **3. Plugins and workgroups** | Plugins can add to a type, and an item’s workers can talk to each other | 8, 9 and 10 | Everything under The goal passes on one commit, which is piece 10 |
 
 Three pieces are split between phases 1 and 2:
@@ -261,9 +264,9 @@ The reviewer has already set the priorities, so this block is plain code and cal
 
 ### B. Settled: the Workstream Kit’s closing check (FIX-3316) is folded in
 
-**Jake:** fold it in. Its cases are now part of this set’s closing check ([The goal](#the-goal)), and it doesn’t run on its own first.
+**Jake:** fold it in. He said so on Dec 27, and again on Dec 29 when the Workstream Kit’s epic closed. Its cases are now part of this set’s closing check ([The goal](#the-goal)).
 
-A fault in today’s review loop could show up later, inside the bigger change. [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the) is still open in Linear, and can close once this set is filed.
+It had already passed twice on real GitHub, on December 23, so [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the) is done. Those runs prove the old review loop, not the new one. A real reviewer on real GitHub hasn’t passed yet, and that part comes from [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app).
 
 <a id="choice-c"></a>
 
@@ -315,11 +318,11 @@ So Plugins is a piece of its own, in phase 3, and the closing check needs it ([D
 
 ## Related work
 
-| Work | State on Dec 27 | What this does to it |
+| Work | State on Dec 29 | What this does to it |
 | -- | -- | -- |
 | [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311/workgroups-a-workstreams-members-talk-through-their-own-workstream), workgroups | Done | Keeps the board, fixed members and questions between workers (D1). Changes D2: it belongs to the item, not the workstream, and it can close ([Decision 13](DECISIONS.md#d13)) |
-| [FIX-3307](https://linear.app/fixpoint-labs/issue/FIX-3307/epic-workstream-kit-work-in-milestones-to-a-checked-done-as-a-kit), Workstream Kit | Spec approved | Isn’t adopted by itself, and nothing new is built on it. **Proposed:** the orchestrator reuses its code for milestones, verdicts and judges (piece 3), and the kit is then deleted. Its per-session progress entry (ER-5) and one per session rule (ER-6) are replaced. Changes ER-3: a cancelled or failed task lets go of the item |
-| [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app), reviewer plugin | Spec (6797) and build (6914) both in pull requests, on hold | Pull Request takes its work over (piece 6, [Decision 14](DECISIONS.md#d14)). Neither is merged first |
+| [FIX-3307](https://linear.app/fixpoint-labs/issue/FIX-3307/epic-workstream-kit-work-in-milestones-to-a-checked-done-as-a-kit), Workstream Kit | Done | Isn’t adopted by itself, and nothing new is built on it. **Decided:** the orchestrator reuses its code for milestones, verdicts and judges (piece 3), and the kit is then deleted. Its per-session progress entry (ER-5) and one per session rule (ER-6) are replaced. Changes ER-3: a cancelled or failed task lets go of the item |
+| [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app), reviewer plugin | On hold, and part of this epic since Dec 29 | Pull Request takes its work over (piece 6, [Decision 14](DECISIONS.md#d14)). Its spec (6797) and build (6914) don’t merge |
 | [FIX-3279](https://linear.app/fixpoint-labs/issue/FIX-3279/teammates-a-workstreams-tab-with-its-own-pins-once-workers-have), Workstreams tab | Backlog | Becomes the list of work items, by type. It may no longer need to wait for worker classes |
 | [FIX-3361](https://linear.app/fixpoint-labs/issue/FIX-3361/workforce-temporary-workers-that-belong-to-a-workstream-or-workgroup), temporary workers | Backlog | “Ends with its workstream” becomes “ends when the item closes”. [Decision 13](DECISIONS.md#d13) answers its question about when a workgroup closes, and leaves hiring for one item to it |
 | [FIX-3383](https://linear.app/fixpoint-labs/issue/FIX-3383/my-work-plugin-was-the-office-the-work-you-hand-your-team-in-one-place), My Work plugin | In review | No change. It shows tasks and can show their item later |
@@ -339,6 +342,7 @@ So Plugins is a piece of its own, in phase 3, and the closing check needs it ([D
 * **How a notice or a flag reaches you without stopping the work (piece 9).** Teammates’ Inbox lists only things that wait on you, and today’s way to ask you makes the workstream wait. Both need another place, such as a line in the orchestrator’s conversation.
 * **The word “goal” (piece 2).** A task already has a `goal` field that holds its whole brief. A work item’s goal is a sentence or two, so the glossary should tell them apart.
 * **How an orchestrator messages another one, or the chief of staff (piece 3).** I haven’t traced how such a message reaches the other’s next turn.
+* **How a goal change names your message (piece 4).** Our code has to check that the message exists and that you wrote it. I haven’t traced how a tool can see that.
 * **How an item’s priority orders its tasks (piece 4).** A task already has a priority of its own, as a number where the highest goes first. P0 to P3 has to map onto that.
 * **Words (piece 2).** Add Work item and Orchestrator to the glossary, and retire Workstream. Workgroup’s entry changes too, since it’s defined by the workstream’s session today. You said people may never need that word.
 

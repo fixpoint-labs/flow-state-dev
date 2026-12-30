@@ -102,6 +102,59 @@ describe("a failed restart's settings", () => {
     expect(readFileSync(failure.rolledBack![0]!.failedCopy!, "utf8")).toBe(bad);
   });
 
+  // A setting that applied as it was saved ran on that server: a restart that fails for another reason must not take it back.
+  it("keeps what the last good server applied as it was saved, and undoes only what was saved after", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"A"}}\n` });
+    const hooks = putBack();
+    await hooks.onReady();
+    const applied = `{"note-app":{"title":"A","labels":["a"]}}\n`;
+    writeFileSync(folderFile(), applied);
+    hooks.onSettingsApplied!(folderFlowState(), applied);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("the port is taken");
+    expect(readFileSync(folderFile(), "utf8")).toBe(applied);
+    expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+
+    writeFileSync(folderFile(), `{"note-app":{"title":-5,"labels":["a"]}}\n`);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("title must be a string");
+    expect(readFileSync(folderFile(), "utf8")).toBe(applied);
+    expect(readLastFailure(dataRoot())!.rolledBack![0]!.settings).toEqual(["note-app.title"]);
+  });
+
+  // Any code in the child can say a setting applied, so the parent keeps only what it reads from the file itself.
+  it.each([
+    ["text the settings file doesn't hold", () => folderFlowState(), `{"setup":"never saved"}\n`],
+    ["a folder that isn't one of the app's", () => join(box.root, "elsewhere"), `{"note-app":{"title":-5}}\n`],
+  ])("takes nothing from a child that reports %s", async (_what, folder, text) => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const good = `{"note-app":{"title":"A"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good });
+    const hooks = putBack();
+    await hooks.onReady();
+    writeFileSync(folderFile(), `{"note-app":{"title":-5}}\n`);
+    hooks.onSettingsApplied!(folder(), text);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("title must be a string");
+    expect(readFileSync(folderFile(), "utf8")).toBe(good);
+  });
+
+  it("takes nothing through a settings file that is a link", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const good = `{"note-app":{"title":"A"}}\n`;
+    const target = `{"note-app":{"title":"B"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good, "target.json": target });
+    const hooks = putBack();
+    await hooks.onReady();
+    rmSync(folderFile());
+    symlinkSync(join(box.root, "target.json"), folderFile());
+    hooks.onSettingsApplied!(folderFlowState(), target);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("failed");
+    expect(readFileSync(folderFile(), "utf8")).toBe(good);
+  });
+
   it("removes a settings file that the last start that worked didn't have", async () => {
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const hooks = putBack();

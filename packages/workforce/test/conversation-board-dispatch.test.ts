@@ -351,6 +351,26 @@ describe("retryTask on a conversation's board (FIX-2383)", { timeout: 30_000 }, 
     }
   });
 
+  // A run that died leaves its task open: the user's press must start it, not wait for something else to touch the board.
+  it("starts a task whose run died, as the same row", async () => {
+    const host = bootBoardHost();
+    try {
+      const conv = await host.conversation("alice", "pm");
+      const filing = await host.filingOf("alice", conv);
+      await host.writeRow("alice", filing, {
+        ...recorded("task_stuck", "eng.tasker", "task_stuck"), holds: undefined, filer: { sessionId: conv }, status: "running", claimedBy: "conversation-tasks",
+        leaseUntil: Date.now() - 1_000, attempts: 1, startedAt: 1000, createdAt: 1000, updatedAt: 1000,
+      } as Task);
+
+      expect(await act(host, conv, "retryTask_tasks", { id: "task_stuck" })).toEqual({ ok: true });
+      await host.settled();
+      expect(await host.row("alice", filing, "task_stuck")).toMatchObject({ status: "done", attempts: 2 });
+      expect(host.runs).toHaveLength(1);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   it("lets the row running in the session recover after its worker died, ahead of a retried row waiting on it", async () => {
     const host = bootBoardHost();
     try {

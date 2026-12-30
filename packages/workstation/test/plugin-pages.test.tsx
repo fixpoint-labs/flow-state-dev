@@ -13,7 +13,7 @@ import { workstation } from "../kit.mts";
 import { App } from "../src/components/App";
 import type { WorkstationPageProps, WorkstationReplyButtonProps, WorkstationSheetProps, WorkstationSidebarProps } from "../src/components/fill-props";
 import { fitTabs } from "../src/components/RailTabs";
-import { TEAM_TAB, type RailTab } from "../src/components/rail-tabs";
+import { BUILT_IN_LISTS, type RailTab } from "../src/components/rail-tabs";
 import { NARROW_QUERY } from "../src/lib/sidebar";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, POPUP_READ, stubServer, TestProvider } from "./stub-server";
@@ -176,7 +176,7 @@ describe("a plugin's page", () => {
     setUiFills([PAGE]);
     renderApp();
     await screen.findByLabelText("Message Lead");
-    await waitFor(async () => expect(await tabs()).toEqual(["Team", "Contracts"]));
+    await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Contracts"]));
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     fireEvent.change(await screen.findByPlaceholderText("A teammate or a page…"), { target: { value: "contr" } });
     fireEvent.click(await screen.findByRole("option", { name: "Contracts" }));
@@ -189,7 +189,7 @@ it("opens with ⌘K and Enter by its exact name, over a teammate whose name hold
   setUiFills([{ ...PAGE, title: "Write" }]);
   renderApp();
   await screen.findByLabelText("Message Lead");
-  await waitFor(async () => expect(await tabs()).toEqual(["Team", "Write"]));
+  await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Write"]));
   fireEvent.keyDown(document.body, { key: "k", metaKey: true });
   const search = await screen.findByPlaceholderText("A teammate or a page…");
   fireEvent.change(search, { target: { value: "write" } });
@@ -252,18 +252,18 @@ describe("a plugin's tabs on the left rail", () => {
       { slot: "pages", key: "report", title: "Report", fields: { rail: false }, component: () => null },
     ]);
     renderApp();
-    await waitFor(async () => expect(await tabs()).toEqual(["Team", "Contracts", "Notes", "Last"]));
+    await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Contracts", "Notes", "Last"]));
     expect((await rail()).querySelector('[data-rail-page="contracts"] [data-tab-icon="table"]')).toBeTruthy();
     expect(within(await rail()).getByRole("button", { name: "Notes" }).textContent).toBe("N");
-    // ⌥3 is the third tab, whatever kind it is; ⌥2 the page before it.
-    fireEvent.keyDown(document.body, { key: "™", code: "Digit2", altKey: true });
+    // ⌥3 is the third tab, whatever kind it is.
+    fireEvent.keyDown(document.body, { key: "£", code: "Digit3", altKey: true });
     expect(await screen.findByText("Reading every contract")).toBeTruthy();
   });
 
   it("give a sidebar and the page it opens one tab, and the sidebar marks the item that is open", async () => {
     setUiFills([PAGE, SIDEBAR]);
     renderApp();
-    await waitFor(async () => expect(await tabs()).toEqual(["Team", "Contracts"]));
+    await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Contracts"]));
     await pickTab("Contracts");
     expect(await screen.findByText("Reading every contract")).toBeTruthy();
     await press("acme");
@@ -275,7 +275,7 @@ describe("a plugin's tabs on the left rail", () => {
     await screen.findByLabelText("Message Writer");
     await pickTab("Contracts");
     expect(await screen.findByText("Reading every contract")).toBeTruthy();
-    // Both already open: the tab folds the list, as Team's does, and the page stays.
+    // Both already open: the tab folds the list, as a built-in list's does, and the page stays.
     await pickTab("Contracts");
     await waitFor(() => expect(document.querySelector<HTMLElement>("[data-list-panel]")!.hidden).toBe(true));
     expect(screen.getByText("Reading every contract")).toBeTruthy();
@@ -345,14 +345,14 @@ describe("a page and the sidebar that opens it", () => {
     expect(await screen.findByText("alpha on a1")).toBeTruthy();
     expect(within(await rail()).getByRole("button", { name: "alpha list" }).getAttribute("aria-pressed")).toBe("true");
     // Another sidebar, picked while the page stays, is left alone.
-    await pickTab("Team");
-    expect(within(await rail()).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+    await pickTab("Direct Reports");
+    expect(within(await rail()).getByRole("button", { name: "Direct Reports" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("alpha on a1")).toBeTruthy();
   });
 });
 
 describe("a page with no sidebar of its own", () => {
-  it("has the team's beside it, never another page's list", async () => {
+  it("has Direct Reports beside it, never another page's list", async () => {
     setUiFills([PAGE, SIDEBAR, { slot: "pages", key: "report", title: "Report", component: () => <p>The report</p> }]);
     renderApp();
     await pickTab("Contracts");
@@ -360,42 +360,42 @@ describe("a page with no sidebar of its own", () => {
     await pickTab("Report");
     expect(await screen.findByText("The report")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ask Writer" })).toBeNull());
-    expect(within(await rail()).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await rail()).getByRole("button", { name: "Direct Reports" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
 
-it("takes the cursor to the page when ⌥2 opens a sidebar and its page, as the composer it was in is gone", async () => {
+it("takes the cursor to the page when ⌥3 opens a sidebar and its page, as the composer it was in is gone", async () => {
   setUiFills([PAGE, SIDEBAR]);
   renderApp();
   const composer = await screen.findByLabelText("Message Lead");
-  await waitFor(async () => expect(await tabs()).toEqual(["Team", "Contracts"]));
+  await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Contracts"]));
   composer.focus();
-  fireEvent.keyDown(composer, { key: "™", code: "Digit2", altKey: true });
+  fireEvent.keyDown(composer, { key: "£", code: "Digit3", altKey: true });
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main", { name: "Contracts" })));
 });
 
 describe("more tabs than the window is tall enough for", () => {
-  const plugins = Array.from({ length: 20 }, (_, at): RailTab => ({ key: `p${at}`, kind: "page", title: `Plugin ${at}` }));
-  const all = [TEAM_TAB, ...plugins];
+  const plugins = Array.from({ length: 19 }, (_, at): RailTab => ({ key: `p${at}`, kind: "page", title: `Plugin ${at}` }));
+  const all = [...BUILT_IN_LISTS, ...plugins];
   const keys = (tabs: readonly RailTab[]) => tabs.map((tab) => tab.key);
 
   it("keeps every tab on the rail or under More, and the button's own place free", () => {
-    const { shown, more } = fitTabs(all, 13 + 10 * 40, () => false);
+    const { shown, more } = fitTabs(all, 10 * 40, () => false);
     expect(keys([...shown, ...more])).toEqual(keys(all));
     expect(shown).toHaveLength(9);
     // Exactly as many as fit need no button.
-    expect(fitTabs(all.slice(0, 10), 13 + 10 * 40, () => false).more).toEqual([]);
+    expect(fitTabs(all.slice(0, 10), 10 * 40, () => false).more).toEqual([]);
   });
 
   it("puts the open tab on the rail, in the last place, so it is never only under More", () => {
-    const { shown, more } = fitTabs(all, 13 + 10 * 40, (tab) => tab.key === "p15");
+    const { shown, more } = fitTabs(all, 10 * 40, (tab) => tab.key === "p15");
     expect(shown.at(-1)?.key).toBe("p15");
     expect(shown).toHaveLength(9);
-    expect(keys(more)).toContain("p7");
+    expect(keys(more)).toContain("p6");
     expect(new Set([...shown, ...more]).size).toBe(all.length);
   });
 
-  it("keeps Team and a plugin's tab in a window too short for any", () => {
-    expect(keys(fitTabs(all, 40, () => false).shown)).toEqual([TEAM_TAB.key, "p0"]);
+  it("keeps the first two tabs in a window too short for any", () => {
+    expect(keys(fitTabs(all, 40, () => false).shown)).toEqual(BUILT_IN_LISTS.map((tab) => tab.key));
   });
 });

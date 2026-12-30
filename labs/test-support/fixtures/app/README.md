@@ -1,6 +1,6 @@
 # Inventory fixture app
 
-A fixed, tiny app that `labs/claude-code-style/test/inventory-module.test.ts` holds the shared
+A fixed, tiny app that `packages/workstation/test/inventory-module.test.ts` holds the shared
 inventory module (`labs/test-support/inventory.mts`) to. It carries one of each shape the rules'
 controls plant against: a read model in `src/app/` with a client import, two `.flow(` calls in one
 function, a `.subscribe(` call, a hand-written row type, and one named like the screen type; a screen type in `src/lib/`; a file that

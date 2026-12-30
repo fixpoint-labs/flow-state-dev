@@ -42,16 +42,25 @@ export interface CommitTurnOptions {
    * that file has its rule back before the host commits.
    */
   exclude?: string;
+  /**
+   * Whether a changed file, by its path from the checkout's root, is the
+   * run's own to commit. One that isn't stays as it is, uncommitted, and is
+   * named in {@link TurnCommit.left}. Absent: every changed file is.
+   */
+  own?: (path: string) => boolean;
 }
 
-/** What {@link commitTurn} made: the commit, or `null` when the turn changed nothing. */
+/** What {@link commitTurn} made: the commit, or `null` when the turn changed nothing of its own. */
 export interface TurnCommit {
   commit: string | null;
+  /** The changed files left uncommitted, because `own` said they aren't the run's. */
+  left: string[];
 }
 
 /**
- * Commit every change in `place`'s checkout, git's ignore rules applied, as one
- * commit with `message`. Commits nothing when nothing changed.
+ * Commit the changes in `place`'s checkout that are the run's own (`own`, else
+ * all of them), git's ignore rules applied, as one commit with `message`.
+ * Commits nothing when nothing of its own changed.
  *
  * @throws `WorkspaceRefusedError`: `git-dir-unrecorded` for a place whose
  *   record has no git directory (one provisioned before it was kept),
@@ -82,15 +91,34 @@ export async function commitTurn(place: WorkspacePlace, options: CommitTurnOptio
   const programs = await programsOff(plain, cwd, inherited, { blankTrusted: true });
   const git = pinnedGit(gitDir, cwd, deadline, { ...programs, ...(await authorEnv(plain, cwd)) });
   if (options.exclude !== undefined) await writeExcludeRule((args) => plain(cwd, args), cwd, options.exclude);
-  if ((await git(cwd, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all"])) === "") return { commit: null };
-  await git(cwd, ["add", "--all", "--", ".", ...(await submodulePaths(git, cwd)).map((path) => `:(exclude,literal)${path}`)]);
-  await git(cwd, ["commit", "--quiet", "--no-verify", "--no-gpg-sign", "--message", options.message]);
-  return { commit: await git(cwd, ["rev-parse", "HEAD"]) };
+  const changed = await changedPaths(git, cwd);
+  const own = options.own ?? (() => true);
+  const left = changed.filter((path) => !own(path));
+  if (left.length === changed.length) return { commit: null, left };
+  const skipped = [...(await submodulePaths(git, cwd)), ...left];
+  const paths = ["--", ".", ...skipped.map((path) => `:(exclude,literal)${path}`)];
+  await git(cwd, ["add", "--all", ...paths]);
+  // By path when some are left out: one of those may be staged by someone else, and stays so.
+  await git(cwd, ["commit", "--quiet", "--no-verify", "--no-gpg-sign", "--message", options.message, ...(left.length > 0 ? paths : [])]);
+  return { commit: await git(cwd, ["rev-parse", "HEAD"]), left };
 }
 
-/** Refuse unless `<cwd>/.git` is a file whose `gitdir:` line names `gitDir`. */
+/** Every changed path in the checkout, a rename as its two paths, submodules left out. */
+async function changedPaths(git: Git, cwd: string): Promise<string[]> {
+  // Porcelain v2, whose lines start with a letter: `git`'s output comes trimmed.
+  const listed = await git(cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"]);
+  // `1 XY sub mH mI mW hH hI <path>`, `u XY sub m1 m2 m3 mW h1 h2 h3 <path>`, `? <path>`.
+  const before: Record<string, number> = { "1": 8, u: 10, "?": 1 };
+  return listed.split("\0").flatMap((entry) => {
+    const fields = before[entry[0] ?? ""];
+    return fields === undefined ? [] : [entry.split(" ").slice(fields).join(" ")];
+  });
+}
+
+/** Refuse unless `<cwd>/.git` is `gitDir` itself (a repository's own checkout) or a file whose `gitdir:` line names it. */
 function assertGitFilePointsAt(cwd: string, gitDir: string): void {
   const file = resolve(cwd, ".git");
+  if (realOrSelf(file) === realOrSelf(gitDir)) return;
   const moved = (why: string) =>
     new WorkspaceRefusedError(
       "git-dir-moved",

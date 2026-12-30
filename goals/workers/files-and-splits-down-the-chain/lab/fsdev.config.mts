@@ -1,6 +1,6 @@
 /**
  * The goal's Lab: a goal-local worker tree on the real engine and a SQLite
- * store, served by Shift Manager's own command over HTTP, the way DevTeam is.
+ * store, served by `fsdev dev` over HTTP, the way DevTeam is.
  * Two people sign in, each with their own verified bearer (`people.mts`); a
  * request with no bearer, or one nobody recognises, is refused.
  *

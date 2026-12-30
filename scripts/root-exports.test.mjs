@@ -32,7 +32,6 @@ const overlay = (files) => overlayReader(real, files);
 const CORE = "packages/core/src/index.ts";
 const ENGINE = "packages/engine/src/index.ts";
 const CORE_README = "packages/core/README.md";
-const SHIFT = "packages/shift-manager/cli/index.ts";
 
 const plants = {
   [CORE]: real(CORE) + `
@@ -68,8 +67,6 @@ export interface ZzBodyOnly { b: number }
 export function zzSigned(options: ZzOptions): void { const x: ZzBodyOnly = { b: options.a }; void x; }
 `,
   [ENGINE]: real(ENGINE) + "\nexport const zzSiblingOnly = 1;\n",
-  // shift-manager's root is `./cli/index.ts`, outside any `src/`: still a published root.
-  [SHIFT]: real(SHIFT) + "\nexport const zzShiftRoot = 1;\n",
   "packages/testing/src/zz-plant.ts": `import { zzSiblingOnly } from "@flow-state-dev/engine";\nvoid zzSiblingOnly;\n`,
   "goals/zz-plant/check.mts": `import { zzGoalOnly } from "@flow-state-dev/core";\nimport type { X } from "@flow-state-dev/core/internal";\n`,
   "apps/testbed/zz-plant.ts": `import { zzAppUsed, zzSigned } from "@flow-state-dev/core";\nimport type { Seam } from "@flow-state-dev/core/internal";\n`,
@@ -152,7 +149,6 @@ describe("the export check", () => {
       "@flow-state-dev/core zzTemplateTail", // a comment after a template literal is still a comment
       "@flow-state-dev/core zzWasUsed",
       "@flow-state-dev/engine zzSiblingOnly", // a sibling package's import is not a use
-      "@flow-state-dev/shift-manager zzShiftRoot", // a root outside src/ is read too
     ]);
     assert.equal(render(result).ok, false);
   });

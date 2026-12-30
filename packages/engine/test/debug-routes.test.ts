@@ -544,10 +544,10 @@ describe("handleDebugListCollectionResources", () => {
     expect(b3.nextCursor).toBeNull();
   });
 
-  it("filters by topic substring", async () => {
+  it("finds a topic by part of its name, in any case", async () => {
     const ctx = await setupMemos();
     const res = await handleDebugListCollectionResources(
-      makeReq(`${BASE}/memos/items?topic=foo`),
+      makeReq(`${BASE}/memos/items?topic=FOO`),
       {
         kind: "debug_list_collection_items",
         sessionId: ctx.sessionId,

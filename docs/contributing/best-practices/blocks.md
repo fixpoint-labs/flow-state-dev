@@ -96,6 +96,6 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Transient bulk data that one step hands the next goes through the sequencer's `.map`. `.map` is an operation, not a block: it records nothing and runs again on resume. Keep it off the sequencer's last step, where its value becomes the sequencer's recorded output.
   - Data meant for a person to read gets a proper read path (a resource the client can read), not an action's return.
   - Never return a secret. Return a handle and resolve it in the step that uses it.
-  - `mapModelOutput` is not the fix: it changes what the model is told in the turn that called the tool, not what is recorded.
+  - `mapModelOutput` is not the fix: it changes what the model is told, not what is recorded.
   - The runtime's record limit (FIX-1772) is a backstop for when this rule is missed, not a budget to spend.
 - Why: A return is persisted whole, streamed and replayed into prompts. One action that returned every project file body, for a person to read, put the whole project into the session log and the model's context; nothing downstream used the bodies.
