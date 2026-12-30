@@ -9,7 +9,7 @@ shows the worktree as it is after the latest turn, and it stays after the worktr
 
 **Input:** `fixtures/input.json`: the first session's title and the stub's commit subject. The
 repository is made fresh each run: a bare remote on disk and the person's clone, listed as
-Kitchen Sink lists its own.
+Testbed lists its own.
 
 **Signal:**
 

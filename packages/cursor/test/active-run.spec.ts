@@ -6,7 +6,7 @@
  * agent whose recorded run is not terminal throws "Agent <id> already has
  * active run" (measured against `@cursor/sdk` 1.0.40). A server that
  * restarts mid-run leaves that record behind with no runtime working it, and
- * every later turn on the agent was refused the same way: the Teammates lab
+ * every later turn on the agent was refused the same way: the Workstation lab
  * showed four identical failures, one per turn the board and the follow-up
  * task started.
  *

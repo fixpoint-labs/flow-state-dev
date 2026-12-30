@@ -15,7 +15,7 @@ import { createWorkforceClient, workerUsageView } from "@flow-state-dev/workforc
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, sleep, startTeammates } from "../../teammates-lab/lab.mts";
+import { itemsOf, sleep, startWorkstation } from "../../workstation-lab/lab.mts";
 import { standIns, type Call } from "../providers.mts";
 
 const USER = "u_goal";
@@ -51,11 +51,11 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: workdir });
     git("init", "-q", "-b", "main");
     git("commit", "-q", "--allow-empty", "-m", "Start");
-    /** Teammates over the one folder, with `anthropic` as its Anthropic key. */
-    const teammates = async (anthropic: string) => {
+    /** Workstation over the one folder, with `anthropic` as its Anthropic key. */
+    const workstation = async (anthropic: string) => {
       // `undefined` leaves a name out of the server's environment; an empty value would count as set there.
       const none = Object.fromEntries(DIRECT_API_KEY_NAMES.map((name) => [name, undefined])) as unknown as Record<string, string>;
-      const lab = await startTeammates(
+      const lab = await startWorkstation(
         scratch,
         USER,
         {
@@ -64,10 +64,10 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
           OPENROUTER_API_KEY: GATEWAY,
           CLAUDE_CODE_API_KEY: HARNESS,
           CLAUDE_CODE_OAUTH_TOKEN: "",
-          TEAMMATES_MODEL: "anthropic/claude-sonnet-5-6",
+          WORKSTATION_MODEL: "anthropic/claude-sonnet-5-6",
           // Claude Code calls Anthropic itself, so it is told where the stand-in is.
           ANTHROPIC_BASE_URL: `${providers.url}/api.anthropic.com`,
-          TEAMMATES_PASS: "ANTHROPIC_BASE_URL",
+          WORKSTATION_PASS: "ANTHROPIC_BASE_URL",
           NO_PROXY: "127.0.0.1,localhost",
           no_proxy: "127.0.0.1,localhost",
           GOAL_STAND_INS: providers.url,
@@ -79,9 +79,9 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
       defer(() => stopProcessGroup(lab.child));
       return lab;
     };
-    return { providers, teammates };
+    return { providers, workstation };
   })
-  .leg("usage", "each key's tokens in Settings are what its provider logged", async ({ providers, teammates, scratch, defer, check, equal, includes, over, evidence }) => {
+  .leg("usage", "each key's tokens in Settings are what its provider logged", async ({ providers, workstation, scratch, defer, check, equal, includes, over, evidence }) => {
     let calls: Call[] = [];
     let n = 0;
     /** Answer every call from now on, each with token numbers no other call has. `spent` answers that it is out of budget. */
@@ -113,7 +113,7 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
     };
 
     // The first key: a reply, a reply OpenRouter gives because Anthropic is out of budget, and a coding run.
-    const one = await teammates(FIRST);
+    const one = await workstation(FIRST);
     answer();
     includes("first-key", await say(one.origin), `ANSWER-anthropic-${nonce}`, "the reply on the first key");
     answer("anthropic");
@@ -129,7 +129,7 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
     // The same provider on another key.
     stopProcessGroup(one.child);
     await sleep(1_000);
-    const two = await teammates(SECOND);
+    const two = await workstation(SECOND);
     answer();
     includes("second-key", await say(two.origin), `ANSWER-anthropic-${nonce}`, "the reply on the second key");
 

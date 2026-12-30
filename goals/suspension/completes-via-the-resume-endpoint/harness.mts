@@ -1,6 +1,6 @@
 /**
  * Real-path driver for the HTTP resume-endpoint goal check. Copied into
- * `apps/kitchen-sink` and run there as a real ESM file by run.mts
+ * `apps/testbed` and run there as a real ESM file by run.mts
  * (via `runHarness`) so `flowstate.getRouter()` resolves both
  * the app's `@/*` aliases and `@flow-state-dev/*` — only a file executed with
  * that app as cwd resolves both, and `goals/` is not that app.
@@ -9,7 +9,7 @@
  * observations on a single `__GOAL__<json>` line; run.mts owns the grading.
  * Requires `FSDEV_DEBUG_ENDPOINTS=1` for the suspensions debug route.
  *
- * Excluded from `goals/tsconfig.json`: copied into kitchen-sink, so
+ * Excluded from `goals/tsconfig.json`: copied into testbed, so
  * `./lib/flowstate` resolves there and not in goals/.
  */
 import { createInProcessFetch } from "@flow-state-dev/engine";

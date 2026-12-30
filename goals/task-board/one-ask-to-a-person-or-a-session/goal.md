@@ -6,7 +6,7 @@
 
 **Input:** synthetic, `fixtures/input.json`. Each run draws a city, a tone and a region, the person's answers, and a launch date written into the working folder's `notes/launch.md` (committed), which researcher reads and the chief of staff has no tool to read. **Held out**: no prompt, worker file or tool text names them.
 
-**Signal:** Teammates served over a fresh folder, driven over HTTP as the user, the Inbox read through Workforce's inbox view and answered through orchestration's Inbox client.
+**Signal:** Workstation served over a fresh folder, driven over HTTP as the user, the Inbox read through Workforce's inbox view and answered through orchestration's Inbox client.
 
 - **1 · no task:** the user asks the chief of staff, in its long session, to ask which city they want. The Inbox gains exactly one card, with no task, an input. Answered with the drawn city, the asking turn resumes in place and its reply names the city.
 - **2 · a task's own hold:** the user asks the chief of staff to file a tagline task for writer whose worker must ask the tone first. The Inbox gains exactly one card, on writer's task, which has started. Answered with the drawn tone, the task's next turn names the tone and the task completes.
@@ -18,7 +18,7 @@
 
 **Model:** real: the lab's default.
 
-**Run:** `pnpm tsx goals/task-board/one-ask-to-a-person-or-a-session/run.mts` (needs `AI_GATEWAY_API_KEY` and the lab's pages built, `pnpm --filter @flow-state-dev/teammates build`; unset `FSDEV_*`). `GOAL_LEGS=1,3` runs some steps (legs `1` to `4`).
+**Run:** `pnpm tsx goals/task-board/one-ask-to-a-person-or-a-session/run.mts` (needs `AI_GATEWAY_API_KEY` and the lab's pages built, `pnpm --filter @flow-state-dev/workstation build`; unset `FSDEV_*`). `GOAL_LEGS=1,3` runs some steps (legs `1` to `4`).
 
 **Controls:** on the same command, as scratch patches to the code under test:
 

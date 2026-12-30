@@ -33,8 +33,8 @@ if (KEY === "") throw new Error("AI_GATEWAY_API_KEY is not set");
 // The goal-local tree: the kit reads it, and a file it can't load stops the start.
 const TREE = join(HERE, "..", "fixtures", "workforce");
 
-// `goals/` cannot resolve the gateway package; kitchen-sink's node_modules can.
-const ksRequire = createRequire(new URL("../../../../apps/kitchen-sink/package.json", import.meta.url));
+// `goals/` cannot resolve the gateway package; testbed's node_modules can.
+const ksRequire = createRequire(new URL("../../../../apps/testbed/package.json", import.meta.url));
 const { createGateway } = (await import(ksRequire.resolve("@ai-sdk/gateway"))) as {
   createGateway: (options: { apiKey: string }) => unknown;
 };

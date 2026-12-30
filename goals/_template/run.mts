@@ -19,7 +19,7 @@
  * Run: pnpm tsx goals/<describe>/<it>/run.mts
  */
 import { join } from "node:path";
-import { KITCHEN_SINK, DEFAULT_MODEL, loadFixture, messageText, readCapture, runFsdev } from "../lib/index.mts";
+import { TESTBED, DEFAULT_MODEL, loadFixture, messageText, readCapture, runFsdev } from "../lib/index.mts";
 import { goal } from "../lib/goal.mts";
 
 // 1. Load the held-out fixture. Nothing below should hardcode its contents —
@@ -32,7 +32,7 @@ await goal("<describe> › it <behaviour>", { model: DEFAULT_MODEL })
     //    the app dir — `fsdev` config search is cwd-only.
     const capturePath = join(scratch, "run.json");
     const exit = runFsdev({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       flow: "<flow>",
       action: "<action>",
       input: fixture,

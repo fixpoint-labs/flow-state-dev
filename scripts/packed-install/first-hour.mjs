@@ -129,7 +129,7 @@ export function readmeRuns(readme) {
  * The example cells under `examplesDir`: every folder holding a
  * `package.json` (searched below folders that hold none, so `guides/*`
  * counts), named by its folder. A folder under `plugins/` is no app to copy out:
- * a plugin is installed into Teammates, whose own tests read it. Each has `typecheck`, `test` and `fsdev`;
+ * a plugin is installed into Workstation, whose own tests read it. Each has `typecheck`, `test` and `fsdev`;
  * `build` when its manifest has a build script; `run` when its name is in
  * `keyless`, the examples whose README runs need no model key.
  *
