@@ -172,7 +172,12 @@ export function TaskFoot({ task, review, loading, stuck, words, setWords, sugges
           className={QUIET}
           onClick={() => {
             const sending = link.press(note);
-            if (sending !== undefined) void run(async () => (await sending, setWords(""), sending));
+            if (sending === undefined) return;
+            void run(async () => {
+              const outcome = await sending;
+              setWords("");
+              return outcome;
+            });
           }}
         >
           {link.label}

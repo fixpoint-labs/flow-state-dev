@@ -20,6 +20,7 @@ import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { harnessStub } from "../src/harness-stub";
 import { harnesses } from "../src/kit";
+import { dropTaskScreenshots, TASK_RESULTS } from "../src/task-result";
 import type { CodingBoardTask } from "../src/kit/coding-board";
 import { codingBoardViewRef } from "../src/browser";
 import { seedRepo, workforceFolders } from "./fixtures";
@@ -125,4 +126,23 @@ describe("a coding task you stop while its next run works", () => {
     const after = await until(async () => (await kept()).find((result) => result.screenshots === null), "the screenshots to go");
     expect(after.answer).toBe("Added the export.");
   }, 60_000);
+});
+
+describe("a delete that overlaps the task's next run", () => {
+  it("leaves the screenshots a newer run kept while the old ones were being deleted", async () => {
+    const shots = (blob: string) => ({ screens: [{ name: "home", before: null, after: blob }] });
+    const at = { board: "tasks", taskId: "t1", incarnationId: null };
+    let entry: Record<string, unknown> = { taskId: "t1", incarnationId: null, attempt: 1, screenshots: shots("old") };
+    const collection = {
+      getOptional: async () => {
+        const ref = { state: entry, path: "tasks/t1", updateState: async (next: (state: typeof entry) => typeof entry) => void (entry = next(entry)) };
+        // The retry's run finishes after the delete read the record, before it writes.
+        entry = { ...entry, attempt: 2, screenshots: shots("new") };
+        return ref;
+      },
+      upsert: async (_key: string, update: Record<string, unknown>) => void (entry = { ...entry, ...update }),
+    };
+    await dropTaskScreenshots({ resources: { [TASK_RESULTS]: collection } }, at, 1);
+    expect(entry).toMatchObject({ attempt: 2, screenshots: shots("new") });
+  });
 });

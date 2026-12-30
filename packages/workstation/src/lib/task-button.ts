@@ -82,7 +82,8 @@ function finishReview(task: Pick<CodingBoardTask, "destination">, review: Review
   }
   if (onto !== null && canPush(review)) return { button: { label: landLabel("pull-request", onto), press: { do: "verdict", answer: push } }, other: keepOnBranch };
   // Its pull request takes no push from here: it holds the work already, or is open from another branch. The task waits for its merge.
-  const on = review.pullRequest ?? onto;
+  // One recorded on a branch the run switched to may be all there is to name.
+  const on = review.pullRequest ?? onto ?? (review.awaitsPullRequests === true ? (review.pullRequests?.at(-1) ?? null) : null);
   if (on !== null && review.pullRequest?.state !== "merged" && review.pullRequest?.state !== "closed" && task.destination?.landOn !== "local-branch") {
     return {
       button: { label: "Accept", press: { do: "verdict", answer: { verdict: "accepted" } } },

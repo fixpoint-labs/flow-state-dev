@@ -94,6 +94,12 @@ describe("the one button, by the task's state", () => {
     expect(foot(inReview({ destination: TO_PR }), "", shown)).toMatchObject({ says: "Accept", press: { do: "verdict", answer: { verdict: "accepted" } }, hint: "The task then waits for PR #12 to merge." });
   });
 
+  it("waits on a pull request its run opened from another branch, whose details GitHub couldn't give: Accept never ends the task over it", () => {
+    const shown = { review: review({ pullRequest: null, openPullRequest: null, pullRequests: [PR], awaitsPullRequests: true }) };
+    expect(foot(inReview({ destination: TO_PR }), "", shown)).toMatchObject({ says: "Accept", press: { do: "verdict", answer: { verdict: "accepted" } }, hint: "The task then waits for PR #12 to merge." });
+    expect(foot(inReview({ destination: TO_PR }), "", shown).press).not.toEqual(KEEP);
+  });
+
   it("no verdict while the review is still being read", () => {
     expect(foot(inReview(), "", { loading: true })).toMatchObject({ says: "Accept", off: true });
     expect(foot(inReview(), "Shorter.", { loading: true })).toMatchObject({ says: "Ask for changes", off: true });

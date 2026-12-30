@@ -13,7 +13,7 @@
  * ({@link dropEndedTasksScreenshots}). The words and the checks stay.
  */
 import { defineResourceCollection } from "@flow-state-dev/core";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { deepEqual, errorText } from "@flow-state-dev/core/helpers";
 import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
 import { commandCheckResultSchema } from "./command-check";
@@ -69,9 +69,14 @@ const topicOf = (at: TaskResultAt) => `${at.board}/${taskIssueSegment(at.taskId)
 
 /** The task's result, or `undefined` when no run of it finished yet. */
 export async function readTaskResult(ctx: CollectionHoldingContext, at: TaskResultAt): Promise<TaskResult | undefined> {
-  const kept = (await collectionRef(ctx, TASK_RESULTS).getOptional(topicOf(at)))?.state as TaskResult | undefined;
-  return kept === undefined || (at.incarnationId != null && kept.incarnationId !== at.incarnationId) ? undefined : kept;
+  return resultOf((await collectionRef(ctx, TASK_RESULTS).getOptional(topicOf(at)))?.state, at);
 }
+
+/** A stored result, unless it is of another task filed under the same id. */
+const resultOf = (state: unknown, at: TaskResultAt): TaskResult | undefined => {
+  const kept = state as TaskResult | undefined;
+  return kept === undefined || (at.incarnationId != null && kept.incarnationId !== at.incarnationId) ? undefined : kept;
+};
 
 /** Keep a finished run's result as the task's, then delete the screenshots it replaces. The caller has checked the attempt is the live one. */
 export async function keepTaskResult(ctx: CollectionHoldingContext, at: TaskResultAt, result: Pick<TaskResult, "attempt" | "answer" | "branch" | "checks" | "screenshots">): Promise<void> {
@@ -87,10 +92,12 @@ export async function keepTaskResult(ctx: CollectionHoldingContext, at: TaskResu
  * the record says so, so a delete cut short is made again by the next caller.
  */
 export async function dropTaskScreenshots(ctx: CollectionHoldingContext, at: TaskResultAt, attempt: number): Promise<void> {
-  const kept = await readTaskResult(ctx, at);
-  if (kept?.screenshots == null || kept.attempt > attempt) return;
+  const ref = await collectionRef(ctx, TASK_RESULTS).getOptional(topicOf(at));
+  const kept = resultOf(ref?.state, at);
+  if (ref === undefined || kept?.screenshots == null || kept.attempt > attempt) return;
   await discardScreenshots(ctx, kept.screenshots);
-  await collectionRef(ctx, TASK_RESULTS).upsert(topicOf(at), { screenshots: null });
+  // A newer run may have kept its own meanwhile: only the ones just deleted are taken off the record.
+  await ref.updateState((now) => (deepEqual(now.screenshots, kept.screenshots) ? { ...now, screenshots: null } : now));
 }
 
 /**
