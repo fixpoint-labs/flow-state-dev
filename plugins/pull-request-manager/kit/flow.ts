@@ -161,6 +161,8 @@ interface Job {
   readonly kind: (typeof KINDS)[number];
   readonly note: string;
   readonly models: readonly string[];
+  /** The account that serves each, as the app words it. */
+  readonly accounts: Readonly<Record<string, string>>;
   readonly parts: readonly (readonly Shown[])[];
   /** Sets the author's text apart. Made anew for each review, so the author can't have written it. */
   readonly mark: string;
@@ -173,7 +175,7 @@ interface Job {
 /** The reviews this server is running, by run. One that isn't here and hasn't ended was cut off by a restart. */
 const jobs = new Map<string, Job>();
 
-const reviewInput = z.object({ n: number, run: z.string().min(1).max(60), /** The models the user named. The change goes to no others. */ models: z.array(z.string().min(1).max(200)).min(1).max(MOST.models), note: z.string().max(MOST.note) });
+const reviewInput = z.object({ n: number, run: z.string().min(1).max(60), /** The models the user named. The change goes to no others. */ models: z.array(z.string().min(1).max(200)).min(1).max(MOST.models), /** The account that serves each, as the app's own list has it. */ accounts: z.record(z.string(), z.string().max(60)).default({}), note: z.string().max(MOST.note) });
 const callSchema = z.object({ run: z.string(), model: z.string(), part: z.number() });
 const checkSchema = z.object({ run: z.string(), model: z.string(), /** The findings to check. */ ids: z.array(z.string()), at: z.number() });
 type Call = z.infer<typeof callSchema>;
@@ -198,7 +200,7 @@ const begin = handler({
   inputSchema: reviewInput,
   outputSchema: z.object({ calls: z.array(callSchema), refused: z.string().optional() }),
   resources,
-  execute: async ({ n, run, models, note: given }, ctx) => {
+  execute: async ({ n, run, models, accounts, note: given }, ctx) => {
     const no = (refused: string) => ({ calls: [], refused });
     if (new Set(models).size < models.length) return no("Choose each model once.");
     for (const id of models) if (!reachable(id)) return no(`No key here reaches ${id}. Choose another model, or add a key in Settings.`);
@@ -220,6 +222,7 @@ const begin = handler({
         kind: board.pulls.find((pull) => pull.n === n)?.kind ?? "other",
         note,
         models,
+        accounts,
         parts,
         mark: newMark(),
         claims: new Map(),
@@ -259,7 +262,7 @@ const begin = handler({
 const read = generator({
   name: "read",
   transient: true,
-  model: (input: Call, ctx) => only(ctx as never, input.model, (why) => jobs.get(input.run)?.failed.set(callKey(input), why)),
+  model: (input: Call, ctx) => only(ctx as never, input.model, jobs.get(input.run)?.accounts[input.model], (why) => jobs.get(input.run)?.failed.set(callKey(input), why)),
   inputSchema: callSchema,
   outputSchema: claimsSchema,
   prompt: ({ run }: Call) => {
@@ -349,7 +352,7 @@ const findingsOf = async (ctx: unknown, { repository, n }: Job, run: string) => 
 const doubt = generator({
   name: "doubt",
   transient: true,
-  model: (input: Check, ctx) => only(ctx as never, input.model, (why) => jobs.get(input.run)?.failed.set(checkKey(input), why)),
+  model: (input: Check, ctx) => only(ctx as never, input.model, jobs.get(input.run)?.accounts[input.model], (why) => jobs.get(input.run)?.failed.set(checkKey(input), why)),
   inputSchema: checkSchema,
   outputSchema: checksSchema,
   resources,

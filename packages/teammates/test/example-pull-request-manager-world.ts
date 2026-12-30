@@ -1,5 +1,6 @@
 /** What the Pull Request Manager tests stand in for: GitHub's API, and models that review a change. */
 import { vi } from "vitest";
+import { modelKey } from "@flow-state-dev/core/helpers";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 
 export const [SOL, SONNET] = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
@@ -73,11 +74,14 @@ interface Script {
   readonly check?: (model: string, claim: string, told: string) => { says: string; why?: string; same?: string };
   readonly sort?: (told: string) => unknown[];
 }
-/** Models that play the reviewers. `calls` holds what each was told. */
-export function reviewers(script: Script): { resolver: ModelResolver; calls: { model: string; told: string; tools: number }[] } {
-  // Which models can be reached is read from the keys. These are made up, and no call leaves the test.
+/** Which models can be reached is read from the keys. These are made up, and no call leaves the test. */
+export function madeUpKeys(): void {
   for (const key of ["OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"]) vi.stubEnv(key, undefined);
   for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) vi.stubEnv(key, "made-up");
+}
+/** Models that play the reviewers. `calls` holds what each was told. */
+export function reviewers(script: Script): { resolver: ModelResolver; calls: { model: string; told: string; tools: number }[] } {
+  madeUpKeys();
   const calls: { model: string; told: string; tools: number }[] = [];
   const modelOf = (modelId: string): GeneratorModel => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
@@ -93,7 +97,7 @@ export function reviewers(script: Script): { resolver: ModelResolver; calls: { m
     };
     return { modelId, generate: step, generateStep: step };
   };
-  return { resolver: Object.assign((id: string) => modelOf(id), { resolveId: (id: string) => (id.startsWith("intent/") ? SOL : id) }) as ModelResolver, calls };
+  return { resolver: Object.assign((id: string) => modelOf(modelKey(id)), { resolveId: (id: string) => (id.startsWith("intent/") ? SOL : id) }) as ModelResolver, calls };
 }
 
 /** One with a hole in it, and one with nothing outstanding. */

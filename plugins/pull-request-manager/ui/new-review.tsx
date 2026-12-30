@@ -47,7 +47,7 @@ export function NewReview({ pull, onStarted }: { pull: Pull; onStarted: () => vo
     setStarting(true);
     // It answers once the review is over. The page follows it through what is kept.
     const shown = setTimeout(onStarted, 60_000);
-    void act("review", { n: pull.n, run: newId("review"), models: chosen, note: note.trim() }).then((ok) => {
+    void act("review", { n: pull.n, run: newId("review"), models: chosen, accounts: Object.fromEntries(models.flatMap(({ id, via }) => (chosen.includes(id) && via !== undefined ? [[id, via]] : []))), note: note.trim() }).then((ok) => {
       clearTimeout(shown);
       setStarting(false);
       if (ok) onStarted();

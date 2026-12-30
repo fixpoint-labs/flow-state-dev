@@ -7,7 +7,7 @@ Shows which open pull requests can be merged and what each of the others still n
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/pull-request-manager-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/pull-request-manager-1.0.1.fsd-plugin`, approve it and restart.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Teammates already has.
 
@@ -29,6 +29,7 @@ Each one is a spec, fix, feature, docs, tests or upkeep, taken from its title, l
 Choose one to three of the models enabled in Settings, and add special instructions if you want. The screen says what is sent, and to which models, before you press.
 
 - Each model reads the change on its own. With several, each then checks what only the others found. With one, it goes through its own findings again and tries to knock them down.
+- The change goes to the models you chose and to no others. Backup models from Settings are never used here, so one that fails says why instead.
 - You see what all of them found, what one found alone, and where they disagree, in each model's own words.
 - A finding quotes the lines it is about. One whose quote isn't in the change is thrown away, and counted.
 - A must-fix finding holds the pull request up until you press **Fixed** or **Not a problem**. What you call no problem stays closed in later reviews.

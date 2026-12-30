@@ -467,37 +467,46 @@ var rest = (path) => call(path).catch((error) => {
 
 // ../../plugins/pull-request-manager/kit/models.ts
 import { describeModelRoute } from "@flow-state-dev/core/models";
+
+// ../../plugins/pull-request-manager/kit/account.ts
+function pinned(id, account) {
+  const slash = id.indexOf("/");
+  const colon = id.indexOf(":");
+  if (slash < 0 || colon >= 0 && colon < slash) return id;
+  const [maker, model] = [id.slice(0, slash), id.slice(slash + 1)];
+  const gateway = account === "OpenRouter" ? "openrouter" : account === "Vercel AI Gateway" ? "vercel" : void 0;
+  if (gateway === void 0) return `${maker}:${maker === "anthropic" ? model.replaceAll(".", "-") : model}`;
+  return `${gateway}:${maker}/${maker === "anthropic" ? model.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2") : model}`;
+}
+
+// ../../plugins/pull-request-manager/kit/models.ts
 function teamModel(ctx) {
   const id = ctx.resolveModel.resolveId("intent/chat");
   return reachable(id) ? id : null;
 }
 var ACCOUNTS = { routeOrder: ["direct", "openrouter", "vercel"] };
 var reachable = (id) => /^[\w.-]+[/:]\S+$/.test(id) && !id.startsWith("intent/") && describeModelRoute(id, process.env, ACCOUNTS).available;
-var bare = (id) => id.split(/[/:]/).at(-1).replaceAll(".", "-").toLowerCase();
-function only(ctx, id, onFail) {
-  const heard = async (call2) => {
+function only(ctx, id, via, onFail) {
+  const failed = (error) => {
+    onFail((error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300));
+    throw error;
+  };
+  const heard = async (answer) => {
     try {
-      return await call2();
+      return await answer();
     } catch (error) {
-      onFail((error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300));
-      throw error;
+      return failed(error);
     }
   };
-  const own2 = (answer) => heard(async () => {
-    const result = await answer();
-    const { fellBackFrom = [], actual = id } = result.resolvedIdentity ?? {};
-    if (fellBackFrom.length > 0 && !bare(actual).startsWith(bare(id))) throw new Error(`It didn\u2019t answer (${fellBackFrom[0].reason}), and ${actual} did in its place. That answer wasn\u2019t used.`);
-    return result;
-  });
+  const known = describeModelRoute(id, process.env, ACCOUNTS);
   let model;
   try {
-    model = ctx.resolveModel(id);
+    model = ctx.resolveModel(pinned(id, via ?? (known.available ? known.via : "")));
   } catch (error) {
-    onFail(error instanceof Error ? error.message : String(error));
-    throw error;
+    return failed(error);
   }
   const step = model.generateStep?.bind(model);
-  return { modelId: model.modelId, generate: (options) => own2(() => model.generate(options)), ...step === void 0 ? {} : { generateStep: (options) => own2(() => step(options)) } };
+  return { modelId: model.modelId, generate: (options) => heard(() => model.generate(options)), ...step === void 0 ? {} : { generateStep: (options) => heard(() => step(options)) } };
 }
 
 // ../../plugins/pull-request-manager/kit/readers.ts
@@ -851,6 +860,8 @@ var reviewInput2 = z3.object({
   run: z3.string().min(1).max(60),
   /** The models the user named. The change goes to no others. */
   models: z3.array(z3.string().min(1).max(200)).min(1).max(MOST.models),
+  /** The account that serves each, as the app's own list has it. */
+  accounts: z3.record(z3.string(), z3.string().max(60)).default({}),
   note: z3.string().max(MOST.note)
 });
 var callSchema = z3.object({ run: z3.string(), model: z3.string(), part: z3.number() });
@@ -879,7 +890,7 @@ var begin = handler({
   inputSchema: reviewInput2,
   outputSchema: z3.object({ calls: z3.array(callSchema), refused: z3.string().optional() }),
   resources,
-  execute: async ({ n, run, models, note: given }, ctx) => {
+  execute: async ({ n, run, models, accounts, note: given }, ctx) => {
     const no = (refused) => ({ calls: [], refused });
     if (new Set(models).size < models.length) return no("Choose each model once.");
     for (const id of models) if (!reachable(id)) return no(`No key here reaches ${id}. Choose another model, or add a key in Settings.`);
@@ -901,6 +912,7 @@ var begin = handler({
         kind: board2.pulls.find((pull2) => pull2.n === n)?.kind ?? "other",
         note,
         models,
+        accounts,
         parts,
         mark: newMark(),
         claims: /* @__PURE__ */ new Map(),
@@ -938,7 +950,7 @@ var begin = handler({
 var read = generator({
   name: "read",
   transient: true,
-  model: (input, ctx) => only(ctx, input.model, (why) => jobs.get(input.run)?.failed.set(callKey(input), why)),
+  model: (input, ctx) => only(ctx, input.model, jobs.get(input.run)?.accounts[input.model], (why) => jobs.get(input.run)?.failed.set(callKey(input), why)),
   inputSchema: callSchema,
   outputSchema: claimsSchema,
   prompt: ({ run }) => {
@@ -1022,7 +1034,7 @@ var findingsOf = async (ctx, { repository, n }, run) => (await readReviewed(ctx,
 var doubt = generator({
   name: "doubt",
   transient: true,
-  model: (input, ctx) => only(ctx, input.model, (why) => jobs.get(input.run)?.failed.set(checkKey(input), why)),
+  model: (input, ctx) => only(ctx, input.model, jobs.get(input.run)?.accounts[input.model], (why) => jobs.get(input.run)?.failed.set(checkKey(input), why)),
   inputSchema: checkSchema,
   outputSchema: checksSchema,
   resources,

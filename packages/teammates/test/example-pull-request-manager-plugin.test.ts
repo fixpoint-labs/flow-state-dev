@@ -1,11 +1,13 @@
 /** The `pull-request-manager` plugin: its rules, and the packed plugin in the real host over a stand-in GitHub. Its screens: `example-pull-request-manager-ui.test.tsx`. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
+import { createModelResolver } from "@flow-state-dev/core/models";
 import { type Changed, fileText, placeOf, readingOf, rowsIn } from "../../../plugins/pull-request-manager/kit/change";
+import { pinned } from "../../../plugins/pull-request-manager/kit/account";
 import { type Board, compared, type Finding, isDue, joined, keepDismissed, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
 import { reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
-import { checks, claim, fakeGitHub, FINE, JOIN, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
+import { checks, claim, fakeGitHub, FINE, JOIN, madeUpKeys, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
 
 const SLUG = "pull-request-manager";
 afterEach(async () => {
@@ -325,6 +327,34 @@ describe("the packed plugin", () => {
     expect((await run(app, "review", { n: 99, run: "e", models: [SOL], note: "" })).refused).toContain("GitHub doesn’t show that");
     expect(calls).toEqual([]);
     expect(await runsOf(app)).toEqual([]);
+  });
+
+  it("sends the change to the chosen model alone, though Settings has a backup", async () => {
+    fakeGitHub([JOIN]);
+    madeUpKeys();
+    const sent: string[] = [];
+    const maker = (name: string) => (modelId: string) => {
+      const answer = async () => {
+        sent.push(name);
+        throw Object.assign(new Error(`${name} is out of credit.`), { statusCode: 401 });
+      };
+      return { specificationVersion: "v3", provider: name, modelId, supportedUrls: {}, doGenerate: answer, doStream: answer };
+    };
+    const model = createModelResolver({ defaultModel: SOL, providers: { openai: maker("openai"), anthropic: maker("anthropic") }, routeOrder: ["direct"], backupModels: [SONNET], intents: { chat: [SOL], utility: [SOL] } } as never);
+    const app = await openPlugin(SLUG, { model });
+    await run(app, "choose", { repository: "acme/shop" });
+    await run(app, "refresh");
+    await review(app, "r1", [SOL]);
+    expect(new Set(sent)).toEqual(new Set(["openai"]));
+    expect((await runsOf(app))[0]).toMatchObject({ state: "failed", trouble: [{ model: SOL, why: expect.stringContaining("openai is out of credit") }] });
+  });
+
+  it("names the account that serves a model, as that account spells it", () => {
+    expect(pinned(SONNET, "anthropic key")).toBe("anthropic:claude-sonnet-5-6");
+    expect(pinned(SONNET, "Vercel AI Gateway")).toBe("vercel:anthropic/claude-sonnet-5.6");
+    expect(pinned(SOL, "OpenRouter")).toBe("openrouter:openai/gpt-6-sol");
+    expect(pinned("openai/gpt-oss:free", "OpenRouter")).toBe("openrouter:openai/gpt-oss:free");
+    expect(pinned("vercel:openai/gpt-6-sol", "openai key")).toBe("vercel:openai/gpt-6-sol");
   });
 
   it("keeps an author's words apart from the task, with a mark they can't know", async () => {

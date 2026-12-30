@@ -84,6 +84,8 @@ export interface Enabled {
   readonly id: string;
   readonly available: boolean;
   readonly reason?: string;
+  /** The account that serves it. */
+  readonly via?: string;
 }
 /** The models enabled in Settings, and the team's own. Undefined until both are known. */
 export function useModels(): { models: readonly Enabled[]; team: string | null } | undefined {
