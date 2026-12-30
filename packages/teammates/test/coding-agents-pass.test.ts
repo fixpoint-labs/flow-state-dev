@@ -5,6 +5,7 @@
  * is what the harness hands it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 
 const seen = vi.hoisted(() => ({ claude: undefined as any, codex: undefined as any, cursor: undefined as any }));
 vi.mock("../../../packages/claude-code/src/sdk/agent", async (importOriginal) => ({
@@ -44,6 +45,16 @@ describe("Teammates' coding agents", () => {
     for (const [coder, env] of Object.entries(await envs([]))) expect(env, coder).not.toHaveProperty("LINEAR_API_KEY");
   });
 
+  // Codex's and Cursor's own start drops a direct key; that each names none of its own is pinned here.
+  it("start with the coder's own key and no key for direct model calls", async () => {
+    const own = { claude: "CLAUDE_CODE_API_KEY", codex: "CODEX_API_KEY", cursor: "CURSOR_API_KEY" } as const;
+    for (const name of [...DIRECT_API_KEY_NAMES, ...Object.values(own)]) vi.stubEnv(name, `value-of-${name}`);
+    for (const [coder, env] of Object.entries(await envs([]))) {
+      const keys = Object.keys(env).filter((name) => name.endsWith("_API_KEY"));
+      expect(keys, coder).toEqual([own[coder as keyof typeof own]]);
+    }
+  });
+
   it("let the GitHub account's variables win over a named key of the same name", async () => {
     vi.stubEnv("GH_TOKEN", "the-operators");
     const account = { token: "the-agents", name: "Agent", email: "agent@example.com" };
@@ -60,7 +71,7 @@ describe("Teammates' coding agents", () => {
   // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.
   it("load the operator's own Claude Code settings only when the setting turns them on", async () => {
     const claudeRun = async (on?: boolean) => {
-      const agents = on === undefined ? await codingAgents(undefined, []) : await codingAgents(undefined, [], on);
+      const agents = on === undefined ? await codingAgents(undefined, []) : await codingAgents(undefined, [], { claudeUserSettings: on });
       agents.harnesses().find((harness) => harness.id === "claude-code")!.agent(feeds);
       return seen.claude;
     };
@@ -69,5 +80,26 @@ describe("Teammates' coding agents", () => {
     const on = await claudeRun(true);
     expect(on.settingSources).toEqual(["user", "project"]);
     expect(on.settings.disableAllHooks).toBe(true);
+  });
+
+  // Off, Codex reaches what Claude Code does (Linear, the PR's branch); on, it still commits and has the network, and writes only its own folders.
+  it("run Codex unsandboxed unless the setting turns its sandbox on, and never have it commit through the host", async () => {
+    const codexRun = async (codexSandbox?: boolean) => {
+      const codex = (await codingAgents(undefined, [], { codexSandbox })).harnesses().find((harness) => harness.id === "codex")!;
+      // `contained` is the level under which a run is told it can't commit.
+      expect(codex.access).toBeUndefined();
+      codex.agent(feeds);
+      return seen.codex;
+    };
+    for (const off of [await codexRun(), await codexRun(false)]) {
+      expect(off.thread).toMatchObject({ sandboxMode: "danger-full-access", approvalPolicy: "never", networkAccessEnabled: true });
+      expect(off.runConfig).toBeUndefined();
+    }
+    const on = await codexRun(true);
+    expect(on.thread.sandboxMode).toBeUndefined();
+    const profile = on.runConfig({ workingDirectory: "/tmp/run", writableDirectories: ["/repo/.git/objects"] }).join("\n");
+    expect(profile).toContain('":root"="read"');
+    for (const written of ["/tmp/run", "/repo/.git/objects", ":tmpdir", ":slash_tmp"]) expect(profile).toContain(`"${written}"="write"`);
+    expect(profile).toContain("network.enabled=true");
   });
 });

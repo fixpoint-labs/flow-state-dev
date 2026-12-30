@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
 
 /** The probe script, beside the runtime's child script (one directory up from `src/` or `dist/`). */
 const PROBE_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "runtime", "cursor-sandbox-probe.mjs");
@@ -33,7 +34,7 @@ export interface CursorSandboxProbeOptions {
  */
 export function probeCursorSandbox(options: CursorSandboxProbeOptions): CursorSandboxSupport {
   const probe = spawnSync(process.execPath, [PROBE_SCRIPT, options.sdkModule ?? "@cursor/sdk", options.cwd], {
-    env: { ...options.env },
+    env: withoutDirectApiKeys(options.env),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: PROBE_TIMEOUT_MS,

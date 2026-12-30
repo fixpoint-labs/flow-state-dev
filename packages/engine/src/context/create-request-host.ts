@@ -129,7 +129,7 @@ export type RequestHostInputs = {
   // `resourceState` is here for the birth of a newly created child: the
   // tombstone reclamation it owes itself and its flow's create check — see the
   // `birthSession` call below.
-  stores: Pick<StoreRegistry, "session" | "activeRequests" | "resourceState" | "request"> & Partial<Pick<StoreRegistry, "suspensions">>;
+  stores: Pick<StoreRegistry, "session" | "activeRequests" | "resourceState" | "content" | "request"> & Partial<Pick<StoreRegistry, "suspensions">>;
   flow: FlowInstance;
   /** Server-derived identity of the running request. Never caller-supplied. */
   identity: {

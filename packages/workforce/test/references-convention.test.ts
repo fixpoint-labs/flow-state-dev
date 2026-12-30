@@ -38,9 +38,9 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { defineFlow, defineResource, handler, type DeclaredResources } from "@flow-state-dev/core";
-import type { FlowInstance } from "@flow-state-dev/core/types";
-import { createExecutionContext } from "@flow-state-dev/engine";
-import { createInMemoryStores } from "@flow-state-dev/engine/host";
+import type { FlowInstance, JsonObject, ResourceRef } from "@flow-state-dev/core/types";
+import { createExecutionContext, localBlobStores, type StoreRegistry } from "@flow-state-dev/engine";
+import { createInMemoryStores, resourceContentOf } from "@flow-state-dev/engine/host";
 import { readTree } from "./read-tree";
 import { discoverResourceModules } from "../src/codegen/discover-resource-modules";
 import { referencesFromDocs } from "../src/references-from-docs";
@@ -144,9 +144,9 @@ function worker(id: string, declared: Record<string, unknown> = {}): WorkerManif
   return { id, declared: { flow: FLOW, description: id, ...declared }, body: "" };
 }
 
-type Handle = { readContent(): Promise<string | null>; writeContent(body: string): Promise<void> };
+type Handle = Pick<ResourceRef<JsonObject>, "readContent" | "writeContent" | "writeFile">;
 
-async function ctxFor(flow: FlowInstance, stores = createInMemoryStores()) {
+async function ctxFor(flow: FlowInstance, stores: StoreRegistry = createInMemoryStores()) {
   const ctx = await createExecutionContext({
     flow,
     actionName: "respond",
@@ -354,11 +354,13 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
    * history until the row is cleared. A fresh tree passes either way, which is
    * exactly why this builds one with a past.
    */
-  async function treeWithHistory() {
+  async function treeWithHistory(
+    stores: StoreRegistry = createInMemoryStores(),
+    write: (handbook: Handle) => Promise<void> = (handbook) => handbook.writeContent("WRITTEN BEFORE THE MOVE"),
+  ) {
     const app = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-hist-"));
     roots.push(app);
     const root = path.join(app, "workforce");
-    const stores = createInMemoryStores();
 
     // Era 1 — mutable, under resources/.
     await writeInto(root, {
@@ -370,7 +372,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
       documents,
     });
     const era1 = await ctxFor(before[0]!, stores);
-    await handleFor(era1.ctx, ORG_HANDBOOK)!.writeContent("WRITTEN BEFORE THE MOVE");
+    await write(handleFor(era1.ctx, ORG_HANDBOOK)!);
 
     // Era 2 — the file moves into references/ and is sealed.
     await fs.rm(path.join(root, "org/resources/handbook.md"));
@@ -396,7 +398,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     const result = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
     });
 
@@ -414,6 +416,28 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     expect(await handleFor(ctx, ORG_HANDBOOK)!.readContent()).toBe("ORG HANDBOOK v1");
   });
 
+  it("clears a row whose content is a file, says which file, and leaves none stored", async () => {
+    const blobRoot = await fs.mkdtemp(path.join(os.tmpdir(), "fix1467-blobs-"));
+    roots.push(blobRoot);
+    const { blobs } = await localBlobStores({ rootDir: blobRoot }).resolve({} as never);
+    const { root, stores } = await treeWithHistory({ ...createInMemoryStores(), blobs }, (handbook) =>
+      handbook.writeFile({ bytes: new Uint8Array([1, 2, 3]), mediaType: "application/pdf", filename: "handbook.pdf" })
+    );
+    const { references } = await workerOn(root);
+    const bodies = async () => (await fs.readdir(blobRoot)).filter((name) => name.endsWith(".bin"));
+    expect(await bodies()).toHaveLength(1);
+
+    const result = await clearShadowedReferences({
+      references,
+      orgId: ORG,
+      content: resourceContentOf(stores),
+      installedOn: INSTALLED_ON,
+    });
+
+    expect(result.cleared).toEqual([{ ref: ORG_HANDBOOK, shadowedContent: "[file handbook.pdf, application/pdf, 3 bytes]" }]);
+    expect(await bodies()).toEqual([]);
+  });
+
   it("dryRun reports the same finding and changes nothing", async () => {
     const { root, stores } = await treeWithHistory();
     const { worker: ada, references } = await workerOn(root);
@@ -421,7 +445,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     const result = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
       dryRun: true,
     });
@@ -447,7 +471,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     const first = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
     });
     expect(first.cleared).toEqual([]);
@@ -456,7 +480,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     const second = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
     });
     expect(second.cleared).toEqual([]);
@@ -471,7 +495,7 @@ describe("V2b · BR-19 — a row written BEFORE the move shadows the file", () =
     await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
     });
 
@@ -839,7 +863,7 @@ describe("the migration addresses the right bucket, or refuses", () => {
     const missed = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: INSTALLED_ON,
     });
     expect(missed.cleared).toEqual([]);
@@ -848,7 +872,7 @@ describe("the migration addresses the right bucket, or refuses", () => {
     const found = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: isolated,
     });
     expect(found.scopeId).toBe(`${ORG}:${isolated.id}`);
@@ -865,7 +889,7 @@ describe("the migration addresses the right bucket, or refuses", () => {
       clearShadowedReferences({
         references,
         orgId: "org:weird",
-        content: stores.content,
+        content: resourceContentOf(stores),
         installedOn: INSTALLED_ON,
       }),
     ).rejects.toThrow(/Cannot address/i);
@@ -876,7 +900,7 @@ describe("the migration addresses the right bucket, or refuses", () => {
       clearShadowedReferences({
         references,
         orgId: ORG,
-        content: stores.content,
+        content: resourceContentOf(stores),
         installedOn: { id: "kind:worker", isolatesOrgState: true },
       }),
     ).rejects.toThrow(/flow id/i);
@@ -885,7 +909,7 @@ describe("the migration addresses the right bucket, or refuses", () => {
     const fine = await clearShadowedReferences({
       references,
       orgId: ORG,
-      content: stores.content,
+      content: resourceContentOf(stores),
       installedOn: { id: "kind:worker", isolatesOrgState: false },
     });
     expect(fine.scopeId).toBe(ORG);

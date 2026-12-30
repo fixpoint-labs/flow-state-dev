@@ -109,6 +109,8 @@ export interface ScriptedServer {
   readonly rosterWrites: { action: string; input: Record<string, unknown> }[];
   /** Each line the worker flow's door took, in order, with its files: from the screen or from another tab. */
   readonly sends: { sessionId: string; text: string; attachments: readonly FileContent[] }[];
+  /** Each session harness-manager's `refreshPullRequests` was sent in, in order: the page's start-up refresh and each *Refresh*. */
+  readonly pullRequestRefreshes: string[];
   /** Worker `worker`'s conversation's id, as `ensureWorkerSession` answers it. */
   conversationOf(worker: string): string;
   /** Another tab's line to conversation `sessionId`, with files, through the worker flow's door. */
@@ -492,6 +494,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
 
   const retries: ScriptedServer["retries"] = [];
   const sends: ScriptedServer["sends"] = [];
+  const pullRequestRefreshes: string[] = [];
   const rosterWrites: ScriptedServer["rosterWrites"] = [];
 
   /** The worker flow's door: your line, and its own turn at once, beside any running, under the id the client named. */
@@ -659,6 +662,11 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return sessionSummary(w);
     },
     async send(action: string, input: { message?: string }, sendOptions: { sessionId: string; requestId?: string; stream?: boolean; attachments?: FileContent[] }) {
+      // Harness-manager's pass over the recorded pull requests: the stand-in records none, so it reads none.
+      if (address === "harnesses" && action === "refreshPullRequests") {
+        pullRequestRefreshes.push(sendOptions.sessionId);
+        return { id: `refresh-${pullRequestRefreshes.length}`, result: async () => ({ status: "completed", output: { read: 0, unreadable: 0 } }) };
+      }
       if (action !== RESPOND) throw refused(404, `the stand-in's ${address} has no action "${action}"`);
       await gate?.(String(input.message ?? ""));
       const t = door(sendOptions.sessionId, String(input.message ?? ""), sendOptions.attachments ?? [], sendOptions.requestId);
@@ -854,6 +862,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     roster: () => rosterEntries(),
     rosterWrites,
     sends,
+    pullRequestRefreshes,
     conversationOf: (id) => worker(id).sessionId,
     send: async (sessionId, text, attachments = []) => void door(sessionId, text, attachments),
     followed: (sessionId) => followedSessions.has(sessionId),

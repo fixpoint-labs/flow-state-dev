@@ -83,7 +83,7 @@ async function openHost(calls: Record<string, { toolName: string; args: Record<s
   const flowState = await openTeammates({
     store: join(data, "teammates.sqlite"),
     model: "openai/gpt-6-luna",
-    models: ["openrouter:nvidia/nemotron"],
+    models: ["openai/gpt-6-luna", "openrouter:nvidia/nemotron", "typesafe-ai/jev"],
     userId: "alice",
     workdir: repo,
     runsRoot: join(data, "runs"),
@@ -203,6 +203,18 @@ describe("Lead's hire", () => {
     const said = host.results.join("\n");
     expect(said).toContain("isn't a model this app runs workers on");
     expect(said).toContain("openai/gpt-6-luna");
+    // It can only answer an evaluator's questions.
+    expect(said).not.toContain("typesafe-ai/jev");
+    expect(await host.onRoster("analyst")).toBeUndefined();
+  });
+
+  // Settings chooses the account for every model, so a teammate can't be tied to one.
+  it("refuses a model that names an account, even a listed one with a key", async () => {
+    const host = await openHost(hireCall(onModel("openrouter:nvidia/nemotron")));
+    vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+    await host.say(LEAD, "Hire an analyst on Nemotron through OpenRouter.");
+    expect(await host.pending()).toHaveLength(0);
+    expect(host.results.join("\n")).toMatch(/sets .*model.*no longer takes/);
     expect(await host.onRoster("analyst")).toBeUndefined();
   });
 

@@ -1051,7 +1051,7 @@ export const ENTRIES = [
   },
   {
     term: "Run settings",
-    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue` and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
+    means: "What a coding task's run runs with: its coder's `harness`, the task's `model` (else the harness's `defaultModel`), whether it plans, its review and its mode, frozen on the run record at the task's first claim. A task carries only `mode`, `issue`, `pullRequest` (an open pull request to work on) and `model`: a filer sets the model, checked against the coder's list at filing, and a `harness` or `plan` on a task is refused by name. A model is an id, or an id with params (an effort), and other params are another model. A run plans when its harness is a plan harness, one whose own Harness access is `read-only` (`claudeCodeHarness({ plan: true })`); a plan run that wrote in its own checkout is not done.",
     decision: "FIX-3351 D2 (the coder settles the agent, the filer writes the model), over epic FIX-2876 ER-2, ER-10; ER-9; FIX-2878",
     // Code only: the published pages and READMEs that still name them are rewritten at release (`/release-docs`).
     retires: [
@@ -1960,9 +1960,10 @@ const KEPT_EXAMPLES = /^\.agents\/skills\/concept-doc\/example\//;
 
 /**
  * Tooling the checks can't read as prose: scripts, CI and hook config, other harnesses' settings
- * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin.
+ * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin,
+ * patches to other projects' packages.
  */
-const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\//;
+const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\/|^patches\//;
 
 /** Tracked files the sweep deliberately does not read, each with its reason. */
 export const EXCLUDE = [
@@ -1970,7 +1971,7 @@ export const EXCLUDE = [
   { path: /^docs\/contributing\/docs-revamp\/pages\/reference\/glossary\.(facts|record)\.md$/, over: true, why: "the Glossary page's fact sheet and record: they read the glossary's retired words, to keep the page off them" },
   { path: HISTORY, over: true, why: "history: specs, internal notes, changelogs, blog posts, the lockfile" },
   { path: KEPT_EXAMPLES, over: true, why: "a skill's worked example, kept for its shape: history" },
-  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin" },
+  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin, patches to other projects' packages" },
   {
     path: /^goals\/hand-offs\//,
     over: true, why: "the FIX-1816 and FIX-1820 regression checks: ER-11 allows names only, and the closure renames them by map"

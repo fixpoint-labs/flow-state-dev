@@ -2,7 +2,7 @@
 /**
  * The conversation's header is a notch: a small pill against the top of the
  * conversation that shows who you are talking to and what it is doing, and
- * opens on a click (or a hover) to the rest: its description, the working
+ * opens on a click, never on a hover, to the rest: its description, the working
  * folder, model and preferred coder, its coders, and Edit. A tall band over
  * every conversation spent the screen on settings you read once.
  *
@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/components/App";
 import { NOTCH_GAP_ABOVE_LINE } from "../src/components/Conversation";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
@@ -62,6 +62,24 @@ describe("the conversation's notch", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(within(notch()).queryByRole("region", { name: "Working context" })).toBeNull();
+  });
+
+  // Growing under the pointer would move Pin away from it.
+  it("stays closed under a resting pointer, and Pin pins without opening it", async () => {
+    await drawLead();
+    vi.useFakeTimers();
+    try {
+      fireEvent.mouseEnter(notch().querySelector("[data-notch]")!);
+      fireEvent.mouseOver(toggle());
+      act(() => void vi.advanceTimersByTime(2_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.pointerDown(within(notch()).getByRole("button", { name: "Pin to the rail" }));
+    fireEvent.click(within(notch()).getByRole("button", { name: "Pin to the rail" }));
+    expect(within(notch()).getByRole("button", { name: "Unpin from the rail" })).toBeTruthy();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
   });
 
   it("closes on a click outside it, and not on one inside", async () => {
@@ -144,11 +162,11 @@ describe("the coders in a teammate's notch", () => {
     expect(within(notch()).queryByTestId("context-coder")).toBeNull();
   });
 
-  it("says a preferred coder that can't run here can't, and takes you to how to fix it", async () => {
+  it("says a preferred coder that can't run here can't, and one press shows how to fix it", async () => {
     await drawWith({ preferredCoder: CODEX });
     open("Lead");
-    fireEvent.click(await within(notch()).findByRole("button", { name: "Sign in →" }));
-    expect(document.activeElement?.closest("[data-coder]")?.getAttribute("data-coder")).toBe(CODEX);
+    fireEvent.click(await within(await within(notch()).findByTestId("context-coder")).findByRole("button", { name: "How to fix" }));
+    expect((await screen.findByRole("dialog", { name: "How to fix Codex" })).textContent).not.toBe("");
   });
 
   it("says nothing of coding for a teammate with no coders until opened, then that it can't hand work to the agents here", async () => {

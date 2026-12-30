@@ -34,6 +34,8 @@ const RUNNING: CodingBoardTask = codingTask({
   assignee: "coder.claude-code",
   title: "Fix session log ordering",
   status: "running",
+  // A run is on it: its lease runs an hour past the test's start.
+  leaseUntil: Date.now() + 60 * 60_000,
   harness: "claude-code",
   runFlow: CODER_FLOW,
   run: { sessionId: "run-1", requestId: "req-1", attempt: 1, startedAt: STARTED },
@@ -179,6 +181,13 @@ describe("a running task's feed ends in a live working line", () => {
     await waitFor(() => expect(line(popup)).toBeNull());
     expect(within(popup).getByText(word, { selector: "[data-overlay-status]" })).toBeTruthy();
     expect(popup.querySelector("[data-run-total]")).toBeNull();
+  });
+
+  it("is not shown once its run's lease has lapsed: nothing works on the task, though its row still says running", async () => {
+    const { popup } = open({ ...RUNNING, leaseUntil: Date.now() - 60_000 });
+    // The task is open and its header still reads; only the live line goes.
+    expect(await within(popup).findByText("Fix session log ordering")).toBeTruthy();
+    expect(line(popup)).toBeNull();
   });
 
   it("is not shown while the task waits on you: the hold says what it needs instead", async () => {

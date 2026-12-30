@@ -297,7 +297,7 @@ await goal("teammates-lab › a review shows its screenshots", { model: "n/a", i
     // The same reads answer 200 while the review waits, so a 404 after is the delete, not a read that can't reach them.
     if (ui.dropped === null || ui.dropped.waiting.length < 2 || ui.dropped.waiting.some((status) => status !== 200)) {
       fail("dropped", `while the review waits the read route answers ${JSON.stringify(ui.dropped?.waiting)} for the images the page loaded, not 200 for each`);
-    } else if (ui.dropped.status !== "completed" || ui.dropped.reads.some((status) => status !== 404)) {
+    } else if (ui.dropped.status !== "done" || ui.dropped.reads.some((status) => status !== 404)) {
       fail("dropped", `after Accept the task is ${ui.dropped.status} and the read route answers ${JSON.stringify(ui.dropped.reads)} for the images the page loaded, not 404 for each`);
     }
     evidence(`dropped: reads while waiting ${JSON.stringify(ui.dropped?.waiting)}, task ${ui.dropped?.status}, reads after ${JSON.stringify(ui.dropped?.reads)}`);

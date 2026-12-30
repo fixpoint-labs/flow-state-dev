@@ -26,7 +26,7 @@
  * Parts:    GOAL_PART=a,b0,b,c,d,controls,part2,part3,part4 (default: all, in that order; an unknown part, or a run with no verdict, fails)
  * Controls: GOAL_CONTROLS=hardcoded-accent,… (default: all of them; an unknown name fails)
  * Needs:    a model key (leg a, and the real-model child checks); a Claude
- *           Code account for a4's harness (a sign-in, `ANTHROPIC_API_KEY` or
+ *           Code account for a4's harness (a sign-in, `CLAUDE_CODE_API_KEY` or
  *           `CLAUDE_CODE_OAUTH_TOKEN`, as the Lab's start check reads; without
  *           one leg a reads BLOCKED); a signed-in `claude` CLI for b0's writer;
  *           Chromium; and `pnpm build:assets` for the devtool pages.
@@ -100,7 +100,7 @@ async function claudeCodeBlocked(): Promise<string | null> {
   const account = await probeClaudeCodeAccount({ env: claudeCodeEnv() });
   if (account.status === "account") return null;
   if (account.status === "sdk-missing") throw new Error(`leg a: ${account.reason}`);
-  return `${account.reason}; sign in to Claude Code, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN`;
+  return `${account.reason}; sign in to Claude Code, or set CLAUDE_CODE_API_KEY or CLAUDE_CODE_OAUTH_TOKEN`;
 }
 
 // ---- builds --------------------------------------------------------------------
