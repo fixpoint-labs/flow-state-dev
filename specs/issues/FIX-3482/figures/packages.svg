@@ -1,0 +1,104 @@
+<svg viewBox="0 0 940 438" role="img" aria-label="Which package needs which, before and after. Today Workstation needs harness-manager, which needs Workforce. GitHub's code, 2,705 lines, sits inside Workforce, and both Workforce and Workstation need workstreams, so an app that installs Workforce gets all three. After, GitHub is a package of its own that needs Workforce. Workstation needs both harness-manager and GitHub. Workstreams stays in the repository, private, and no shipped package needs it."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .pkg    { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; }
+    .new    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .goes   { fill:none; stroke:var(--gone); stroke-width:1.4; stroke-dasharray:4 4; }
+    .aside  { fill:none; stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .ln     { stroke:var(--ink-3); stroke-width:1.5; fill:none; }
+    .ln-new { stroke:var(--code); stroke-width:1.8; fill:none; }
+    .ln-bad { stroke:var(--gone); stroke-width:1.6; fill:none; }
+    .hd     { fill:var(--ink-3); } .hd-new { fill:var(--code); } .hd-bad { fill:var(--gone); }
+    .t-gone { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .c-ink  { fill:var(--ink); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="438"/>
+
+  <g id="today">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <text class="t-q" x="16" y="45">Workforce brings GitHub and workstreams</text>
+    <rect class="pkg" x="16" y="62" width="428" height="50" rx="6"/>
+    <text class="t-h c-ink" x="30" y="84">Workstation</text>
+    <text class="t-s" x="30" y="101">the app · needs all of these</text>
+    <path class="ln" d="M130 112 V138"/>
+    <path class="hd" d="M125 137 H135 L130 146 Z"/>
+    <rect class="pkg" x="16" y="146" width="228" height="50" rx="6"/>
+    <text class="t-h c-ink" x="30" y="168">harness-manager</text>
+    <text class="t-s" x="30" y="185">runs the coding tasks</text>
+    <path class="ln" d="M130 196 V222"/>
+    <path class="hd" d="M125 221 H135 L130 230 Z"/>
+    <rect class="pkg" x="16" y="230" width="428" height="106" rx="6"/>
+    <text class="t-h c-ink" x="30" y="252">Workforce</text>
+    <rect class="goes" x="30" y="264" width="400" height="58" rx="5"/>
+    <text class="t-gone" x="44" y="287">GitHub · 2,705 lines</text>
+    <text class="t-s" x="44" y="306">events, polling, reviewers, replies, the old workstream</text>
+    <path class="ln-bad" d="M130 336 V362"/>
+    <path class="hd-bad" d="M125 361 H135 L130 370 Z"/>
+    <path class="ln-bad" d="M444 87 H458 V395 H452"/>
+    <path class="hd-bad" d="M453 390 V400 L444 395 Z"/>
+    <rect class="pkg" x="16" y="370" width="428" height="52" rx="6"/>
+    <text class="t-h c-ink" x="30" y="392">workstreams</text>
+    <text class="t-s" x="30" y="409">any release publishes it</text>
+  </g>
+
+  <line class="row" x1="477" y1="16" x2="477" y2="422"/>
+
+  <g id="after">
+    <text class="t-lbl" x="496" y="24">AFTER</text>
+    <text class="t-q" x="496" y="45">GitHub is a package you add</text>
+    <rect class="pkg" x="496" y="62" width="428" height="50" rx="6"/>
+    <text class="t-h c-ink" x="510" y="84">Workstation</text>
+    <text class="t-s" x="510" y="101">the app · needs all three below</text>
+    <path class="ln" d="M588 112 V138"/>
+    <path class="hd" d="M583 137 H593 L588 146 Z"/>
+    <path class="ln-new" d="M816 112 V138"/>
+    <path class="hd-new" d="M811 137 H821 L816 146 Z"/>
+    <rect class="pkg" x="496" y="146" width="190" height="50" rx="6"/>
+    <text class="t-h c-ink" x="510" y="168">harness-manager</text>
+    <text class="t-s" x="510" y="185">runs the coding tasks</text>
+    <rect class="new" x="708" y="146" width="216" height="50" rx="6"/>
+    <text class="t-h c-code" x="722" y="168">GitHub · new</text>
+    <text class="t-s" x="722" y="185">everything but the old workstream</text>
+    <path class="ln" d="M588 196 V222"/>
+    <path class="hd" d="M583 221 H593 L588 230 Z"/>
+    <path class="ln-new" d="M816 196 V222"/>
+    <path class="hd-new" d="M811 221 H821 L816 230 Z"/>
+    <rect class="pkg" x="496" y="230" width="428" height="106" rx="6"/>
+    <text class="t-h c-ink" x="510" y="252">Workforce</text>
+    <text class="t-s" x="510" y="269">workers, messages, subscriptions, routines</text>
+    <text class="t-s" x="510" y="300">Its flows slot takes GitHub's flow.</text>
+    <text class="t-s" x="510" y="318">An app without GitHub stops here.</text>
+    <rect class="aside" x="496" y="370" width="428" height="52" rx="6"/>
+    <text class="t-h c-mute" x="510" y="392">workstreams</text>
+    <text class="t-s" x="510" y="409">private: in the repository only, until phase 2</text>
+  </g>
+</svg>

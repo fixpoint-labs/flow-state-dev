@@ -1,9 +1,10 @@
 /**
- * What the two rails remember, in this browser: the teammates pinned to the left rail and its other
+ * What the two rails remember, in this browser: the teammates and sessions pinned to the left rail and its other
  * items, each in the user's order, the sidebar the left rail has open, and whether the right panel is folded on a wide window. Each is one `localStorage` key,
  * as the sidebar's other remembered choices are; a blocked store keeps the choice until reload.
  */
 import { useCallback, useMemo, useState } from "react";
+import type { ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useFoldable } from "./foldable";
 import { moved } from "./moved";
 import { LEAD_WORKER, type TeammateListKey } from "./roster";
@@ -45,17 +46,31 @@ function useStoredIds(key: string): [readonly string[], (change: (before: readon
 const withLead = (pins: readonly string[]) => (pins.includes(LEAD_WORKER) ? pins : [LEAD_WORKER, ...pins]);
 
 /**
- * The teammates pinned to the rail, in rail order, a toggle that pins or unpins one, and `move`,
- * which puts one in another's place. The lead is always pinned. Pins are worker
- * ids; the rail draws only the ones still on the roster.
+ * What is pinned to the rail, in rail order, a toggle that pins or unpins one, and `move`,
+ * which puts one in another's place. A pin is a teammate, by worker id, or one of its sessions beside
+ * the main one, by session id. The lead is always pinned. The rail draws only the ones still there (`railPins`).
  */
-export function useRailPins(): { pins: readonly string[]; toggle: (worker: string) => void; move: (worker: string, place: string) => void } {
+export function useRailPins(): { pins: readonly string[]; toggle: (pin: string) => void; move: (pin: string, place: string) => void } {
   const [stored, change] = useStoredIds(PINS);
   const pins = useMemo(() => withLead(stored), [stored]);
-  const toggle = useCallback((worker: string) => change((before) => (before.includes(worker) ? before.filter((id) => id !== worker) : [...before, worker])), [change]);
-  const move = useCallback((worker: string, place: string) => change((before) => moved(withLead(before), worker, withLead(before).indexOf(place))), [change]);
+  const toggle = useCallback((pin: string) => change((before) => (before.includes(pin) ? before.filter((id) => id !== pin) : [...before, pin])), [change]);
+  const move = useCallback((pin: string, place: string) => change((before) => moved(withLead(before), pin, withLead(before).indexOf(place))), [change]);
   return { pins, toggle, move };
 }
+
+/** One pin on the rail: a teammate, or `session`, one of its sessions. */
+export type RailPin = { readonly id: string; readonly worker: RosterEntry; readonly session?: ListedWorkerSession };
+
+/** `pins` as the rail draws them, from the teammates and the sessions `listed` with each: a teammate who left and a closed session keep their place and aren't drawn. */
+export const railPins = (pins: readonly string[], workers: readonly RosterEntry[], listed: Readonly<Record<string, readonly ListedWorkerSession[]>>): RailPin[] =>
+  pins.flatMap((id): RailPin[] => {
+    for (const worker of workers) {
+      if (worker.id === id) return [{ id, worker }];
+      const session = listed[worker.id]?.find((s) => s.id === id);
+      if (session !== undefined) return session.closed ? [] : [{ id, worker, session }];
+    }
+    return [];
+  });
 
 /** `ids` in the kept order, the ones it doesn't name after the ones it does. */
 export const inKeptOrder = (ids: readonly string[], kept: readonly string[]): string[] => [...kept.filter((id) => ids.includes(id)), ...ids.filter((id) => !kept.includes(id))];
