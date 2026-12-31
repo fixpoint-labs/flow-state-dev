@@ -372,12 +372,14 @@ describe("artifacts screens", () => {
     nothingToAnswer();
   });
 
-  it("stops Maker while it waits for a teammate", async () => {
+  it("shows and stops a wait for a teammate, also after the user wrote on", async () => {
     let reply = () => {};
     const held = new Promise<void>((go) => (reply = go));
     const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
+      const said = JSON.stringify(options.messages);
+      if (JSON.stringify(options.messages.at(-1)).includes("One more thing")) return say("Noted.");
       if ((options.tools ?? []).some((tool) => tool.name === "saveArtifact")) return callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
-      if (!JSON.stringify(options.messages).includes("Which epics are open?")) return say('{"items":[]}');
+      if (!said.includes("Which epics are open?") || said.includes("One more thing")) return say('{"items":[]}');
       await held;
       return say("Two of them.");
     };
@@ -385,9 +387,19 @@ describe("artifacts screens", () => {
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
     const { id } = await saved(app, { content: "# One" });
     render(over(app, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Where are we?" } });
-    await press("Send to Maker");
+    const ask = async (text: string) => {
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      await press("Send to Maker");
+    };
+    await ask("Where are we?");
     await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 });
+    // A later turn ends, and the one before it still waits.
+    await ask("One more thing");
+    expect(await screen.findByText("Noted.", {}, { timeout: 10_000 })).toBeTruthy();
+    await press(/All artifacts/);
+    fireEvent.click(await screen.findByRole("button", { name: /Weekly update.*Waiting/ }, { timeout: 5_000 }));
+    expect(await screen.findByText("Noted.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 })).toBeTruthy();
     await press("Stop");
     expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
     expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull();
