@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { type Ask, behind, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, setAside, type Task, type Teammate } from "../../../plugins/my-work/ui/rules";
 import { changeOf, type Conversation, jobsOf, type Line, reasonOf, rescueOf, rescues, sessionsOf, type Trail, trailOf } from "../../../plugins/my-work/ui/jobs";
-import { askIn, gist, plain, reviewOf, titleOf } from "../../../plugins/my-work/ui/gist";
+import { quotedIn, gist, plain, reviewOf, titleOf } from "../../../plugins/my-work/ui/gist";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { closePlugins, openPlugin, packExample, say } from "./example-plugin-host";
 
@@ -120,22 +120,22 @@ describe("what an answer asks of you", () => {
 
   it("is never a report, even when a model picks a sentence of it", () => {
     for (const [answer, sentence, asks] of REAL) {
-      expect([answer, askIn(answer, sentence || answer) !== ""]).toEqual([answer, asks]);
+      expect([answer, quotedIn(answer, sentence || answer) !== ""]).toEqual([answer, asks]);
       // Every other sentence of a report is as little a request.
-      if (!asks) for (const part of plain(answer).split(/(?<=[.;]) /)) expect(askIn(answer, part)).toBe("");
+      if (!asks) for (const part of plain(answer).split(/(?<=[.;]) /)) expect(quotedIn(answer, part)).toBe("");
     }
-    for (const invites of ["Take a look at the four variations.", "You can open them on the page.", "Let me know if you want more.", "You’ll need nothing else."]) expect(askIn(invites, invites)).toBe("");
+    for (const invites of ["Take a look at the four variations.", "You can open them on the page.", "Let me know if you want more.", "You’ll need nothing else."]) expect(quotedIn(invites, invites)).toBe("");
   });
 
   it("stands in the answer word for word, whatever its marks and quotes", () => {
     const answer = "It’s built.\n\n- **Approve** the `main` change\n- Shall I send “Hello”?";
-    expect(askIn(answer, "Approve the main change")).toBe("Approve the main change");
-    expect(askIn(answer, 'Shall I send "Hello"?')).toBe('Shall I send "Hello"?');
-    expect(askIn(answer, "Approve the change")).toBe("");
-    expect(askIn(answer, "Should I send it?")).toBe("");
-    expect(askIn(answer, "")).toBe("");
-    expect(askIn("The build waits for your OK.", "The build waits for your OK.")).not.toBe("");
-    expect(askIn("You need to choose a plan.", "You need to choose a plan.")).not.toBe("");
+    expect(quotedIn(answer, "Approve the main change")).toBe("Approve the main change");
+    expect(quotedIn(answer, 'Shall I send "Hello"?')).toBe('Shall I send "Hello"?');
+    expect(quotedIn(answer, "Approve the change")).toBe("");
+    expect(quotedIn(answer, "Should I send it?")).toBe("");
+    expect(quotedIn(answer, "")).toBe("");
+    expect(quotedIn("The build waits for your OK.", "The build waits for your OK.")).not.toBe("");
+    expect(quotedIn("You need to choose a plan.", "You need to choose a plan.")).not.toBe("");
   });
 });
 

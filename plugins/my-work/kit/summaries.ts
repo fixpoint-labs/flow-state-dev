@@ -3,7 +3,7 @@ import { defineFlow, defineResource, defineView, generator, handler, sequencer }
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { askIn } from "../ui/gist";
+import { quotedIn } from "../ui/gist";
 
 /** The newest are kept. A line that fell out is written again when its text is next on show. */
 const KEPT = 400;
@@ -54,7 +54,7 @@ const keep = handler({
     const lines = items.flatMap(({ key, text }, at) => {
       const mine = written.items.find((one) => one.number === at + 1);
       const said = mine?.summary.replace(/\s+/g, " ").trim() ?? "";
-      return said === "" ? [] : [{ key, ask: askIn(text, mine!.ask), line: said.length > LONGEST ? `${said.slice(0, LONGEST).trimEnd()}…` : said }];
+      return said === "" ? [] : [{ key, ask: quotedIn(text, mine!.ask), line: said.length > LONGEST ? `${said.slice(0, LONGEST).trimEnd()}…` : said }];
     });
     const keys = new Set(lines.map((one) => one.key));
     if (lines.length > 0)

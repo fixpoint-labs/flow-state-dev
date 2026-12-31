@@ -16,7 +16,7 @@ function plain(text) {
 var same = (text) => plain(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 var FIRST = "accept|add|answer|approve|choose|close|confirm|decide|delete|enter|fill|give|grant|install|mark|merge|pay|pick|provide|raise|reject|remove|rename|reply|restart|review|send|set|sign|tell|turn";
 var ASKS = new RegExp(`\\?["')\\]]*$|^(?:(?:also|first|next|now|then|please),? )*(?:${FIRST})\\b|\\byou (?:need|have|must|still need)\\b(?! (?:not|no)\\b)|\\b(?:needs?|waits? (?:for|on)|waiting (?:for|on)) your?\\b`, "i");
-function askIn(text, sentence) {
+function quotedIn(text, sentence) {
   const said = plain(sentence).replace(/^["“'‘]+(?=[^]*["”'’]$)|(?:…|\.\.\.)$/g, "").trim();
   return said !== "" && same(text).includes(same(said)) && ASKS.test(same(said)) ? said : "";
 }
@@ -70,7 +70,7 @@ var keep = handler({
     const lines = items.flatMap(({ key, text }, at) => {
       const mine = written.items.find((one) => one.number === at + 1);
       const said = mine?.summary.replace(/\s+/g, " ").trim() ?? "";
-      return said === "" ? [] : [{ key, ask: askIn(text, mine.ask), line: said.length > LONGEST ? `${said.slice(0, LONGEST).trimEnd()}\u2026` : said }];
+      return said === "" ? [] : [{ key, ask: quotedIn(text, mine.ask), line: said.length > LONGEST ? `${said.slice(0, LONGEST).trimEnd()}\u2026` : said }];
     });
     const keys = new Set(lines.map((one) => one.key));
     if (lines.length > 0)

@@ -31,7 +31,7 @@ const ASKS = new RegExp(`\\?["')\\]]*$|^(?:(?:also|first|next|now|then|please),?
  * `sentence`, when `text` holds it word for word and it does ask for something. Else "". A model picked it, and
  * models call a plain report a request too, so its word alone isn't enough.
  */
-export function askIn(text: string, sentence: string): string {
+export function quotedIn(text: string, sentence: string): string {
   const said = plain(sentence).replace(/^["“'‘]+(?=[^]*["”'’]$)|(?:…|\.\.\.)$/g, "").trim();
   return said !== "" && same(text).includes(same(said)) && ASKS.test(same(said)) ? said : "";
 }
