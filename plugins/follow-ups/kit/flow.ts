@@ -20,31 +20,28 @@ async function lines(ctx: BlockContext, note: string): Promise<{ text: string; o
   return { text, old: oldLines(text, earlier.filter((one) => one !== undefined)) };
 }
 
-const begun = z.object({ id: z.string(), at: z.number(), refused: z.string().optional() });
+export const ADDED_BEFORE = "You added these notes before. Nothing in them is new.";
+export const begun = z.object({ id: z.string(), at: z.number(), refused: z.string().optional() });
 const started = (note: string, { book, refused }: Awaited<ReturnType<typeof change>>) => ({ id: note, at: book.notes.find((one) => one.id === note)?.at ?? 0, ...(refused === undefined ? {} : { refused }) });
 
 const readInput = z.object({ id, title: z.string().max(400), day, me: z.string().max(400), text: z.string().max(LONGEST.text) });
-const begin = handler({
-  name: "begin",
-  inputSchema: readInput,
-  outputSchema: begun,
-  resources,
-  execute: async ({ text: pasted, ...input }, ctx) => {
-    const text = clean(pasted);
-    if (text.trim() === "") return { id: input.id, at: 0, refused: "Paste some notes first." };
-    const { notes, sample } = readBook(ctx);
-    if (!sample && notes.length > 0) {
-      const earlier = await Promise.all(notes.map((one) => textOf(ctx, one.id)));
-      if (oldLines(text, earlier.filter((one) => one !== undefined)).every((old) => old) || earlier.some((one) => one?.trim() === text.trim())) return { id: input.id, at: 0, refused: "You added these notes before. Nothing in them is new." };
-    }
-    // The text first: notes on the list always have one.
-    if (!notes.some((one) => one.id === input.id)) await keepText(ctx, input.id, text);
-    const done = await change(ctx, { do: "read", ...input });
-    if (done.refused !== undefined) await dropTexts(ctx, done.book.notes.some((one) => one.id === input.id) ? [] : [input.id]);
-    else if (sample) await dropTexts(ctx, notes.map((one) => one.id));
-    return started(input.id, done);
-  },
-});
+/** Keep some notes and put them on the list as being read. */
+export async function open(ctx: BlockContext, { text: pasted, ...input }: z.infer<typeof readInput>): Promise<z.infer<typeof begun>> {
+  const text = clean(pasted);
+  if (text.trim() === "") return { id: input.id, at: 0, refused: "Paste some notes first." };
+  const { notes, sample } = readBook(ctx);
+  if (!sample && notes.length > 0) {
+    const earlier = await Promise.all(notes.map((one) => textOf(ctx, one.id)));
+    if (oldLines(text, earlier.filter((one) => one !== undefined)).every((old) => old) || earlier.some((one) => one?.trim() === text.trim())) return { id: input.id, at: 0, refused: ADDED_BEFORE };
+  }
+  // The text first: notes on the list always have one.
+  if (!notes.some((one) => one.id === input.id)) await keepText(ctx, input.id, text);
+  const done = await change(ctx, { do: "read", ...input });
+  if (done.refused !== undefined) await dropTexts(ctx, done.book.notes.some((one) => one.id === input.id) ? [] : [input.id]);
+  else if (sample) await dropTexts(ctx, notes.map((one) => one.id));
+  return started(input.id, done);
+}
+const begin = handler({ name: "begin", inputSchema: readInput, outputSchema: begun, resources, execute: (input, ctx) => open(ctx, input) });
 const beginAgain = handler({ name: "beginAgain", inputSchema: z.object({ id }), outputSchema: begun, resources, execute: async (input, ctx) => started(input.id, await change(ctx, { do: "again", id: input.id })) });
 
 const asRead = z.object({ words: z.string() });
@@ -98,7 +95,8 @@ const failed = handler({
     return { ok: false };
   },
 });
-const readOne = sequencer({ name: "readOne", inputSchema: begun })
+/** A model reads the notes that were begun, and what it found lands on the list as proposals. */
+export const readOne = sequencer({ name: "readOne", inputSchema: begun })
   .step(lay)
   .step(read)
   .step(land)

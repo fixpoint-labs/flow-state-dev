@@ -93,6 +93,7 @@ const TOO_LONG = 4 * 60_000;
 
 /** Said to the user as it is. */
 export class Refused extends Error {}
+export const BUSY = "Other notes are still being read. Try again in a moment.";
 
 // --- Days ----------------------------------------------------------------------------------------
 
@@ -368,7 +369,7 @@ function decided(book: Book, act: Act, now: number): Book {
     return text;
   };
   const oneAtATime = (from: Book) => {
-    if (from.notes.some((one) => isReading(one, now))) throw new Refused("Other notes are still being read. Try again in a moment.");
+    if (from.notes.some((one) => isReading(one, now))) throw new Refused(BUSY);
   };
   const task = (text: string) => {
     const flat = text.replace(/\s+/g, " ").trim();

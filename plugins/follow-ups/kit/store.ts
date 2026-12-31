@@ -1,6 +1,6 @@
 /** Where it is kept: one record per user that the screens read, and the text of each meeting's notes apart from it. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { readCommitted, retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Act, apply, type Book, CHANGES, EMPTY, Refused } from "../ui/rules";
@@ -60,6 +60,8 @@ const held = (ctx: BlockContext) =>
   };
 
 export const readBook = (ctx: BlockContext): Book => held(ctx).followUps.state;
+/** The record with what other requests wrote since this one began. */
+export const bookNow = async (ctx: BlockContext): Promise<Book> => ((await readCommitted(held(ctx).followUps as never, (book) => book)) as Book | undefined) ?? readBook(ctx);
 
 /** What an action answers: the record after it, so the window that made it needn't wait for its next read. */
 export const changedSchema = z.object({ book: bookSchema, refused: z.string().optional() });
