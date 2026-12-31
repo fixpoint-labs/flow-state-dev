@@ -809,6 +809,17 @@ mechanisms:
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
 
+  - id: worker-clock
+    job: "What a worker knows of the clock. Every worker on the built-in worker flow is told the day each turn (`workerDate`, the day only, so the prompt stays the same all day); a worker that has to record when it looked, such as a routine's checked-through mark, holds the `currentTime` tool for the exact moment, UTC and local."
+    package: "@flow-state-dev/workforce"
+    anchor: currentTimeTool
+    file: packages/workforce/src/current-time-tool.ts
+    builtOn: [block, workforce]
+    overlaps:
+      - { id: bundled-tools, relation: distinct-jobs, note: "bundled-tools reach outside the server (search, fetch, crawl, bash); currentTime reads the server's own clock and needs no provider." }
+    status: canonical
+    doc: packages/workforce/src/current-time-tool.ts
+
   - id: worker-loader
     job: Read the workforce folder in every folder in scope (WORKER.md, teams, skills, packages, resources, references, and the code fsdev gen registers), one slot per convention filled by the shared walk, each reader handed one file and a rejection failing the install, and assemble the fills into the records the workforce kit hires. Node-only.
     package: "@flow-state-dev/workforce"
