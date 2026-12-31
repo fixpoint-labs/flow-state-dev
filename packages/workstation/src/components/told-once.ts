@@ -73,17 +73,13 @@ export interface ToldOnce {
 
 /**
  * Read `lines` for what is told once. `divided` says whether a divider is
- * drawn before a line; like a reply or a line of yours, it is something
- * between.
+ * drawn before a line, which comes between as a reply does.
  *
  * A result folds into its task while the task's entry can say it: not for a
- * task the board no longer has, nor for one tried again since, whose entry
- * tells the later attempt.
- *
- * A message folds into the one it answers, or, when it names none, into the
- * last one that went the other way between the same two. What a worker does
- * before it answers is part of answering, so its steps come between only
- * while it is the other one's answer that is awaited.
+ * task the board no longer has, nor for one tried again since. A message folds
+ * into the one it answers, or, when it names none, into the last one that went
+ * the other way between the same two. What a worker does before it answers is
+ * part of answering, so its steps come between only while it waits.
  */
 export function toldOnce(lines: readonly ItemLine[], tasks: readonly CodingBoardTask[] | undefined, divided: (line: ItemLine, index: number) => boolean): ToldOnce {
   // One line for each task at most: its last result's.
