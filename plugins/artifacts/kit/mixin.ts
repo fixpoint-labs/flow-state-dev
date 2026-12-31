@@ -4,6 +4,8 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { find, type KindFacts, latest, LIMITS, listed, Refused } from "../ui/rules";
 import { modelOf } from "../ui/templates";
+import { MOST } from "../ui/comments";
+import { answerComments, talkResources } from "./comments";
 import { PARTS, partFrom, spotAtLine, spotsOf, withChanges } from "./parts";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
 import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates, templateResources } from "./templates";
@@ -113,6 +115,34 @@ const createEdit = (kinds: readonly KindFacts[]) =>
     },
   });
 
+const createAnswer = (kinds: readonly KindFacts[]) =>
+  handler({
+    name: "answerComments",
+    description: "Answer the user's comments on a document, all in one call, with the changes they ask for. Saves the next version, where the user sees each answer beside its change. Without any change, only the answers are kept.",
+    inputSchema: z.object({
+      artifact: z.string().describe("The document's id."),
+      newest: z.number().int().describe("The number of its newest version, as readArtifact gave it."),
+      changes: z.array(z.object({
+        find: z.string().describe("The text to replace, copied exactly, and long enough to stand in only one place. As little as the change needs."),
+        replace: z.string().describe("What to put there. Empty to take the text out."),
+        comments: z.array(z.number().int()).describe("The numbers of the comments this change is for."),
+      })).describe("Empty when no comment asks for a change. If one doesn't fit, none is made."),
+      answers: z.array(z.object({
+        comment: z.number().int().describe("The comment's number."),
+        outcome: z.enum(["changed", "unchanged", "needs_info"]).describe("changed: you did it. unchanged: you left it, and the note says why, or answers a question. needs_info: only the user can say what is needed, and the note asks for it."),
+        note: z.string().describe(`One plain sentence of at most ${MOST.note} characters. Don't repeat the new words.`),
+      })).describe("One for every comment."),
+      note: z.string().describe(`What changed overall, in one plain sentence of at most ${LIMITS.note} characters.`),
+    }),
+    outputSchema: answer,
+    resources: talkResources,
+    execute: async ({ note, ...input }, ctx) => {
+      const done = await answering(async () => answerComments(ctx, kinds.map((kind) => kind.id), input, { note, ...made(ctx, "answerComments") }));
+      if (!done.ok) return { said: `Not saved. ${done.said}` };
+      return done.version === undefined ? { said: "Your answers are kept. The user sees them beside the document. There is no new version." } : saved(ctx, { id: done.id, version: done.version });
+    },
+  });
+
 const createSave = (kinds: readonly KindFacts[]) =>
   handler({
     name: "saveArtifact",
@@ -141,7 +171,7 @@ export const createMixin = (kinds: readonly KindFacts[]) =>
     name: "artifacts",
     resources: templateResources,
     presets: {
-      tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
+      tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createAnswer(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
       // Every teammate carries this one, and it says something to the lead alone.
       templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
       how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}`.trim() },

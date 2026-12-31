@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
+import { NO_TALK, type Talk } from "./comments";
 import type { Artifact, Listed, Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
@@ -19,6 +20,12 @@ export function useList() {
 export function useOne(id: string) {
   const { value, failed, refresh } = useLive<{ artifact: Artifact | null }>(FLOW, "one", { id });
   return { artifact: value?.artifact, failed, refresh };
+}
+
+/** The comments on a document and their answers. */
+export function useTalk(id: string, enabled: boolean) {
+  const { value, refresh } = useLive<Talk>(FLOW, "comments", { id }, { enabled });
+  return { talk: value ?? NO_TALK, refresh };
 }
 
 /** The user's templates, newest first. */
@@ -63,7 +70,7 @@ export function useMadeWith(id: string, version: Version): string | undefined {
   return known;
 }
 
-type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number };
+type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string };
 /** Run an action; a refusal is thrown in its own words. */
 export function useAct() {
   const run = useRun(FLOW);
@@ -168,12 +175,6 @@ export function useNames(): (id: string) => string {
     },
     [team],
   );
-}
-
-/** Opens the page of another plugin, or nothing when it isn't installed or can't be opened from here. */
-export function useOther(slug: string, openPage: WorkstationLinks["openPage"] | undefined): ((item?: string) => void) | undefined {
-  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "workstation.pages" });
-  return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
 }
 
 // --- Work put to Maker. Each is a task of Workstation's, so it goes on when the page closes, starts again after a restart, and opens where every task does.

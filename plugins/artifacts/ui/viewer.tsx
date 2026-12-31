@@ -1,11 +1,12 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Announce, Button, FullWindow, Loading, Problem, errorText, useRun, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, FullWindow, Loading, Problem, errorText, newId, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { PluginIcon } from "./icon";
-import { useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
+import { useAct, useContent, useMadeWith, useMaker, useNames, useOne, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
+import { CommentsPanel, useComments } from "./comments-view";
 import { CompareView, type Pair } from "./compare-view";
 import { boardPage } from "./design";
 import { svgFile } from "./drawing-view";
@@ -14,12 +15,10 @@ import { copyFormatted, copyText, download, downloadPng, htmlOf, printDesign, pr
 import { standalone, webPage, wordFile } from "./files";
 import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
-import { fileName, latest, type Artifact, type Version } from "./rules";
+import { fileName, latest, partCalled, type Artifact, type Version } from "./rules";
 import { SaveTemplate } from "./template-view";
 import { shortModel } from "./templates";
 import { Full, History, Join, Rename } from "./viewer-parts";
-
-const REVIEW = "draft-review";
 
 export interface ViewerProps extends Partial<WorkstationLinks> {
   readonly id: string;
@@ -60,7 +59,7 @@ export function Viewer({ id, ...props }: ViewerProps) {
 
 type Panel = "template" | "rename" | "join" | "delete";
 
-function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openTask, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
+function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openTask }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
@@ -91,9 +90,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const gone = editing === undefined && picked !== undefined && version.n !== picked;
   const { text: content, failed, retry } = useContent(version.key);
   const madeWith = useMadeWith(artifact.id, version);
-  const openReview = useOther(REVIEW, openPage);
-  const canReview = openReview !== undefined && artifact.kind === "document";
-  const review = useRun(REVIEW);
   const problem = trouble?.key === version.key ? trouble.text : undefined;
 
   // What had the keyboard goes away when something opens, closes or is replaced. It must not land nowhere.
@@ -161,6 +157,10 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     return () => clearTimeout(timer);
   }, [said]);
 
+  /** From the press on Send until Maker's task is there. */
+  const [sending, setSending] = useState(false);
+  const comments = useComments(artifact, version, sending, run);
+
   const drawn = () => body.current?.querySelector("[data-document]") ?? undefined;
   const name = (extension: string) => fileName(artifact.title, version.n, extension);
   const ways = (text: string): Choice[] => {
@@ -209,6 +209,24 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   /** Maker answered without saving anything, so with a question or a reason. */
   const answered = standing?.state === "done" && made === undefined;
 
+  /** Every comment that waits, and what stands in the box as one more on the whole document. */
+  const sendComments = async (text: string) => {
+    setSending(true);
+    try {
+      const extra = text === "" ? [] : [{ id: newId("comment"), text }];
+      for (const one of extra) await act("comment", { artifact: artifact.id, comment: { ...one, on: newest.key, quote: "" } });
+      // It is a comment by now, so it must not be sent twice.
+      setDraft("");
+      const all = [...comments.waiting, ...extra];
+      const { message } = await act("sendComments", { artifact: artifact.id, ids: all.map((one) => one.id) });
+      await send(all.length === 1 ? all[0]!.text : `${all.length} comments: ${all[0]!.text}`, message!, { ran: answered ? standing.ran : newest.session, from: newest.n, newest: newest.n });
+      setPicked(undefined);
+      setPair(undefined);
+    } finally {
+      setSending(false);
+      comments.refresh();
+    }
+  };
   const change = (text: string) =>
     send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { ran: answered ? standing.ran : version.session, from: version.n, newest: newest.n }).then(() => {
       setPicked(undefined);
@@ -227,6 +245,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       onOpen?.(id!);
     });
 
+  const talking = comments.isNewest && comments.waiting.length > 0;
   const asking = artifact.sample ? (
     <div className="af-maker">
       <p className="af-quiet">Here you would ask Maker for a change. A sample stays as it is, so keep a copy to try one.</p>
@@ -237,7 +256,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       )}
     </div>
   ) : (
-    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
+    <MakerForm label={talking ? "Anything else about the document" : answered ? "Reply to Maker" : "Ask for a change"} hint={talking ? "Leave it empty to send only your comments" : answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button={talking ? (comments.waiting.length === 1 ? "Send your comment to Maker" : `Send ${comments.waiting.length} comments to Maker`) : "Send to Maker"} text={draft} onText={setDraft} onSend={talking ? sendComments : change} ready={talking} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
   );
   const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
     <div className="wsp-note" role="status">
@@ -299,25 +318,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         <Button disabled={content === undefined || editing !== undefined || pair !== undefined || artifact.sample} title={artifact.sample ? "The sample can’t be changed." : undefined} onClick={() => edit(kept ?? { from: version.n, text: content!, note: "" })}>
           Edit
         </Button>
-        {canReview ? (
-          <Button
-            disabled={content === undefined || artifact.sample}
-            onClick={() =>
-              void run(async () => {
-                const opened = await review<{ id?: string; refused?: string }>("open", {
-                  title: artifact.title,
-                  text: content,
-                  by: names(version.by),
-                  source: { kind: "artifact", id: artifact.id },
-                });
-                if (opened.id === undefined) throw new Error(opened.refused ?? "Draft Review didn’t open it.");
-                openReview(opened.id);
-              })
-            }
-          >
-            Review
-          </Button>
-        ) : null}
         <Menu label="Export" disabled={content === undefined || editing !== undefined || pair !== undefined} choices={content === undefined ? [] : ways(content)} />
         <Button disabled={content === undefined || editing !== undefined} onClick={() => setFull(true)}>
           Full window
@@ -332,7 +332,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
       {order === undefined || standing === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
-        <Progress order={order} standing={standing} saved={came !== undefined} onStop={stop} onAgain={ask} onOpen={openTask && (() => openTask(order))}>
+        <Progress order={order} standing={standing} saved={came !== undefined} onStop={stop} onAgain={comments.waiting.some((one) => one.state === "sent") ? () => setStart((n) => n + 1) : ask} onOpen={openTask && (() => openTask(order))}>
           {came === undefined ? null : (
             <Button look="primary" onClick={() => compareWith(came)}>
               See what changed
@@ -468,7 +468,17 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             <Loading />
           ) : (
             <>
-              {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
+              {comments.takes ? (
+                <Passage
+                  within={body}
+                  label={comments.isNewest ? "Comment" : "Change this part"}
+                  onPick={(text, place) => {
+                    if (!comments.isNewest) return ask(`${partCalled(text, place)}: `);
+                    setFull(false);
+                    comments.start(text, place);
+                  }}
+                />
+              ) : null}
               <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onLink={(address) => setLink({ key: version.key, address })} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
             </>
           )}
@@ -481,6 +491,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     <div className="af-wide">
       <div className="af-work">{work}</div>
       <aside className="af-beside" aria-label="Changes and versions">
+        {content === undefined ? null : <CommentsPanel key={version.key} comments={comments} content={content} drawn={body} />}
         {asking}
         {artifact.sample || content === undefined ? null : <Beside artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
         {artifact.versions.length === 1 ? null : (

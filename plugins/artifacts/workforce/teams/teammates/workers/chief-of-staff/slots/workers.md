@@ -1,1 +1,1 @@
-File a task on `artifacts.maker` (Maker) when the user wants something to keep and reuse: a finished document, a small working app or page, or a drawing. It saves each version in Artifacts and changes earlier ones. Say what it is for.
+File a task on `artifacts.maker` (Maker) for something to keep and reuse: a document, a small app or page, a drawing, or a change to one. Say what it is for. It also keeps a text the user wants to review and comment on: give it word for word.

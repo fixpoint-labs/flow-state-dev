@@ -15,6 +15,8 @@ export interface MakerFormProps {
   readonly onText: (text: string) => void;
   readonly onSend: (text: string) => Promise<void>;
   readonly busy?: boolean;
+  /** There is something to send without any words. */
+  readonly ready?: boolean;
   readonly autoFocus?: boolean;
   /** Each new number puts the keyboard at the end of the words. */
   readonly start?: number;
@@ -22,7 +24,7 @@ export interface MakerFormProps {
   readonly chip?: ReactNode;
 }
 
-export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, chip }: MakerFormProps) {
+export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, ready: enough = false, autoFocus, start, chip }: MakerFormProps) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   // Words put in from elsewhere: go on writing after them.
@@ -33,7 +35,7 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   }, [start]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const ready = text.trim() !== "" && !busy && !sending;
+  const ready = (enough || text.trim() !== "") && !busy && !sending;
   const send = async () => {
     if (!ready) return;
     setSending(true);

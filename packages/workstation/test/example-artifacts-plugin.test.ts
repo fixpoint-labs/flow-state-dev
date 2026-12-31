@@ -19,7 +19,7 @@ const SLUG = "artifacts";
 const KIT = "../../../plugins/artifacts/kit/index.ts";
 const STORE = "../../../plugins/artifacts/kit/store.ts";
 const MAKER = "artifacts.maker";
-const TOOLS = ["editArtifact", "listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact", "searchArtifact"];
+const TOOLS = ["answerComments", "editArtifact", "listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact", "searchArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
 
 afterEach(async () => {

@@ -225,30 +225,6 @@ describe("artifacts screens", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it("sends a document to Draft Review under the name of whoever wrote it", async () => {
-    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
-    const sent: string[] = [];
-    // Draft Review isn't installed here: its page is listed, and what it is sent is written down.
-    const beside = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (/\/draft-review\//.test(url)) {
-        sent.push(String(init?.body));
-        throw new TypeError("Failed to fetch");
-      }
-      const answer = await app.fetcher(input as never, init);
-      return /fills/.test(url) ? new Response((await answer.text()).replaceAll('"key":"artifacts"', '"key":"draft-review"'), answer) : answer;
-    }) as typeof app.fetcher;
-    for (const [by, name] of [["", "You"], ["artifacts.maker", "Maker"]] as const) {
-      const { id } = await saved(app, { content: `# By ${name}`, by });
-      const { unmount } = render(over({ ...app, fetcher: beside }, <Page item={id} />));
-      const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Review" });
-      await waitFor(() => expect(button.disabled).toBe(false));
-      fireEvent.click(button);
-      await waitFor(() => expect(sent.at(-1)).toContain(`"by":"${name}"`));
-      unmount();
-    }
-  });
-
   it("keeps waiting for Maker when the server can't be reached for a moment", async () => {
     const { resolver } = scriptedModel([say("Nothing to change.")]);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
