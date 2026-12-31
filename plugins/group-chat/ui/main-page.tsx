@@ -8,7 +8,7 @@ import "./group-chat.css";
 
 const PAGE = "group-chat";
 
-export default function MainPage({ item, openPage }: WorkstationPageProps) {
+export default function MainPage({ item, openPage, openTask }: WorkstationPageProps) {
   const { value, failed, refresh } = useChats();
   const team = useTeammates();
   const chat = value?.chats.find(({ id }) => id === item);
@@ -22,7 +22,7 @@ export default function MainPage({ item, openPage }: WorkstationPageProps) {
       ) : chat === undefined ? (
         <Missing onNew={() => openPage(PAGE)} />
       ) : (
-        <ChatScreen key={chat.id} chat={chat} team={team} refresh={refresh} onGone={() => (refresh(), openPage(PAGE))} />
+        <ChatScreen key={chat.id} chat={chat} team={team} refresh={refresh} openTask={openTask} onGone={() => (refresh(), openPage(PAGE))} />
       )}
     </Screen>
   );

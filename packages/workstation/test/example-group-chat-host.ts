@@ -1,6 +1,6 @@
 /** What the Group Chat tests share: a model that plays the one who chooses and every teammate, and one user's hands on a chat. */
 import { viewRef, type Client } from "@flow-state-dev/client";
-import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { expect } from "vitest";
 import type { Chat } from "../../../plugins/group-chat/ui/rules";
 import { say } from "./example-plugin-host";
@@ -23,7 +23,8 @@ export interface Call {
 interface Script {
   /** Ids of who speaks next, given what the chooser read. */
   readonly choose?: (text: string) => readonly string[];
-  readonly answer?: (who: string, call: Call) => string | Promise<string>;
+  /** What it says, or a tool it calls. */
+  readonly answer?: (who: string, call: Call) => string | GeneratorModelResult | Promise<string | GeneratorModelResult>;
 }
 
 /** A model that chooses and answers as `script` says. Memory's own calls get an empty answer. */
@@ -39,7 +40,10 @@ export function group(script: Script): { resolver: ModelResolver; calls: Call[];
       if (!chooser && (options.tools ?? []).length === 0) return say('{"items":[]}');
       const call: Call = { who: chooser ? "chooser" : (/You are ([^,.]+)[,.]/.exec(system)?.[1] ?? "?"), tools: (options.tools ?? []).map(({ name }) => name).sort(), read, signal: options.signal };
       calls.push(call);
-      if (!chooser) return say((await script.answer?.(call.who, call)) ?? `${call.who} says hello.`);
+      if (!chooser) {
+        const answer = (await script.answer?.(call.who, call)) ?? `${call.who} says hello.`;
+        return typeof answer === "string" ? say(answer) : answer;
+      }
       models.add(id);
       return say(JSON.stringify({ next: (script.choose?.(read.join("\n")) ?? []).map((one) => ({ id: one, why: "knows it" })) }));
     };

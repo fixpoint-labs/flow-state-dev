@@ -4,20 +4,21 @@
  */
 import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { HOST } from "./names";
+import type { WorkerMessageResourceState } from "@flow-state-dev/workforce";
+import { HOST, KIND } from "./names";
 
 /** What starts the id of a board with more than two on it. */
 const GROUP = "workgroup:";
 export const boardOf = (chat: string): string => `${GROUP}${encodeURIComponent(chat)}`;
-/** The chat a board belongs to. */
-export const chatOf = (board: string): string => decodeURIComponent(board.slice(GROUP.length));
+/** The chat a board belongs to, if it is a group's board. */
+export const chatOf = (board: string): string | undefined => (board.startsWith(GROUP) ? decodeURIComponent(board.slice(GROUP.length)) : undefined);
 
 type Board = { readonly id: string; readonly members: readonly string[]; readonly window: readonly string[] };
-type Row = { readonly text: string; readonly toSession: string; readonly from: string };
+type Row = Pick<WorkerMessageResourceState, "text" | "from" | "to" | "toSession">;
 type Kept<T> = { readonly state: T; updateState(change: (now: T) => T): Promise<unknown> };
 type Resources = {
   workforceMessageBoards: { getOptional(id: string): Promise<Kept<Board> | undefined>; getOrCreate(id: string, board: Board): Promise<Kept<Board>>; delete(id: string): Promise<void> };
-  workforceMessages: { getOptional(id: string): Promise<Kept<Row> | undefined> };
+  workforceMessages: { getOptional(id: string): Promise<Kept<Row> | undefined>; getOrCreate(id: string, row: WorkerMessageResourceState): Promise<Kept<Row>> };
 };
 const of = (ctx: BlockContext) => ctx.resources as unknown as Resources;
 
@@ -28,6 +29,17 @@ export async function seat(ctx: BlockContext, chat: string, people: readonly str
   const board = await of(ctx).workforceMessageBoards.getOrCreate(id, { id, members, window: [] });
   if (board.state.members.join("\n") !== members.join("\n")) await retryOnConflict(() => board.updateState((now) => ({ ...now, members })));
   return id;
+}
+
+/** How many of the latest messages a board shows its readers: Workforce's own number. */
+const SHOWN = 20;
+/** Put what a teammate said on the chat's board, for the others to read. Workforce does so for a plain answer to a message, and then this changes nothing; not for the words a finished task brings, nor for an answer beside a message sent meanwhile. */
+export async function post(ctx: BlockContext, chat: string, { id, by, text }: { id: string; by: string; text: string }): Promise<void> {
+  const board = await of(ctx).workforceMessageBoards.getOptional(boardOf(chat));
+  if (board === undefined || text === "") return;
+  const [session, now] = [ctx.session.identity.id, Date.now()];
+  await of(ctx).workforceMessages.getOrCreate(id, { id, from: by, to: HOST, text, messageBoardId: boardOf(chat), boardOnly: true, exchange: id, fromSession: session, fromFlow: KIND, toSession: session, toFlow: KIND, hop: 1, status: "delivered", deliveredAt: now, at: now });
+  if (!board.state.window.includes(id)) await retryOnConflict(() => board.updateState((one) => (one.window.includes(id) ? one : { ...one, window: [...one.window, id].slice(-Math.max(SHOWN, one.window.length)) })));
 }
 
 /** Take messages off what the board shows its readers. The log keeps them. */

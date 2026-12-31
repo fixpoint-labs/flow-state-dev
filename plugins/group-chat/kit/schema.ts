@@ -1,6 +1,7 @@
 /** What a chat's record holds, as it is stored. The types are the rules' own. */
 import { z } from "zod";
 
+const asked = z.enum(["chosen", "pressed"]);
 const line = z.object({ by: z.string(), text: z.string() });
 export const chatSchema = z.object({
   id: z.string(),
@@ -10,12 +11,13 @@ export const chatSchema = z.object({
   at: z.number(),
   lastAt: z.number(),
   seenAt: z.number(),
-  turns: z.array(z.object({ message: z.string(), worker: z.string(), round: z.number(), again: z.boolean(), at: z.number(), session: z.string(), request: z.string() })),
+  turns: z.array(z.object({ message: z.string(), worker: z.string(), round: z.number(), again: z.boolean(), asked: asked.optional(), at: z.number(), session: z.string(), request: z.string() })),
   round: z.object({
     n: z.number(),
     line,
     state: z.enum(["choosing", "answering", "held", "done"]),
     queue: z.array(z.string()),
+    asked: z.record(asked).default({}),
     given: z.number(),
     limit: z.number(),
     last: z.string(),

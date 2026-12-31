@@ -8,14 +8,15 @@ import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-s
 import { z } from "zod";
 import { answering, ask, begin, calledIn, checkPeople, goOn as carryOn, isNew, PATIENCE_MS, rename, say, setPeople, stop, USER } from "../ui/rules";
 import { OPENED } from "../ui/words";
-import { closeBoard, seat } from "./board";
+import { chatOf, closeBoard, seat } from "./board";
 import { chosen } from "./choose";
 import { asTask, asMessage, openedSchema, openFor } from "./intake";
 import { KIND } from "./names";
 import { checkReachable, peopleOf } from "./people";
 import { chatSchema, people, toldSchema } from "./schema";
 import { addChat, changeChat, chatResources, dropChat, readChat, readChats, told } from "./store";
-import { endedSchema, turnsOf } from "./turns";
+import { heardSchema } from "./heard";
+import { turnsOf } from "./turns";
 
 const line = z.object({ message: z.string() });
 const nothing = z.object({});
@@ -61,7 +62,7 @@ export const groupChat = workerFlow((installation) => {
   // Nothing in the app takes up a turn that was running when it closed, or ends one that never answers. The page sees both, and says so here.
   const resume = step("resumeGroupChat", lostInput, async (input, ctx) => {
     const turns = (await readChat(ctx, here(ctx)))?.turns ?? [];
-    for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, message, Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished.");
+    for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, { message, text: "", tasks: [], problem: Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished." });
   });
 
   const chats = defineView({
@@ -122,12 +123,13 @@ export const groupChat = workerFlow((installation) => {
     internal: {
       actions: {
         speak: { inputSchema: z.any(), block: speak, ...queued },
-        answered: { inputSchema: endedSchema, block: answered, ...queued },
+        answered: { inputSchema: heardSchema, block: answered, ...queued },
         begin: { inputSchema: openedSchema, block: beginFor, ...queued },
       },
     },
     views: { chats, waiting },
     onTaskReceived: asTask(installation, resources, openFor),
-    onMessageReceived: asMessage(installation, resources, openFor),
+    // On a chat's own board a message to this teammate is said to the chat, and the hook shows it there. Anywhere else it asks for a new chat.
+    onMessageReceived: sequencer({ name: "hearMessage", inputSchema: line }).stepIf((_input, ctx) => chatOf((ctx.session.state as { messageBoardId?: string }).messageBoardId ?? "") === undefined, asMessage(installation, resources, openFor)),
   };
 });

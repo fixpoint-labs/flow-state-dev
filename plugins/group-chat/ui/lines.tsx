@@ -1,9 +1,9 @@
 /** A chat's lines: what the user wrote, who was asked to answer, and what they said. */
 import type { ReactNode } from "react";
-import { Button } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import type { Person } from "./api";
 import { Face, listed, Said } from "./parts";
-import type { Opened, Picked, Reply } from "./words";
+import type { Opened, Picked, Reply, Started } from "./words";
 import { OPENED, PICKED, REPLY } from "./words";
 
 /** One entry of the chat's conversation, as this screen draws it. */
@@ -77,12 +77,32 @@ function Asked({ value, of, people, onAsk }: { value: Picked; of: (id: string) =
   );
 }
 
-export function Line({ entry, of, people, onAsk, mine }: {
+/** The tasks someone started in a turn, each opening where every task in Workstation does. */
+function Tasks({ tasks, of, onTask }: { tasks: readonly Started[]; of: (id: string) => Person; onTask?: OpenTask }) {
+  return (
+    <ul className="gc-tasks" aria-label="Tasks started">
+      {tasks.map(({ session, id, title, to }) => (
+        <li key={id}>
+          <button type="button" onClick={() => onTask?.({ sessionId: session, taskId: id })}>
+            <b>{title}</b>
+            {to === "" ? null : <small>{of(to).name}</small>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+type OpenTask = WorkstationPageProps["openTask"];
+
+export function Line({ entry, of, people, last, onAsk, onTask, mine }: {
   entry: Entry;
   of: (id: string) => Person;
   people: readonly Person[];
-  /** Given on the chat's last line while nobody has the word. */
+  /** Whether it is the chat's last line. */
+  last?: boolean;
+  /** Given since the user's own last line, while nobody has the word. */
   onAsk?: (id: string) => void;
+  onTask?: OpenTask;
   mine?: Record<string, string>;
 }) {
   if (entry.kind === "user") {
@@ -93,7 +113,7 @@ export function Line({ entry, of, people, onAsk, mine }: {
       </div>
     );
   }
-  if (entry.kind === "picked") return <Asked value={entry.value} of={of} people={people} onAsk={onAsk} />;
+  if (entry.kind === "picked") return <Asked value={entry.value} of={of} people={people} onAsk={last ? onAsk : undefined} />;
   const who = of(entry.value.by);
   if (entry.kind === "opened") {
     return (
@@ -102,11 +122,20 @@ export function Line({ entry, of, people, onAsk, mine }: {
       </Spoken>
     );
   }
-  const { text, problem } = entry.value;
+  const { text, problem, to, after, tasks = [], talked } = entry.value;
+  const ask = onAsk !== undefined && people.some(({ id }) => id === who.id) ? () => onAsk(who.id) : undefined;
   if (problem === undefined) {
     return (
-      <Spoken who={who}>
-        <Said id={entry.id} text={text} />
+      <Spoken who={who} note={to !== undefined ? `to ${of(to).name}` : after !== undefined ? `after “${after}”` : undefined}>
+        {text === "" ? null : <Said id={entry.id} text={text} />}
+        {tasks.length === 0 ? null : <Tasks tasks={tasks} of={of} onTask={onTask} />}
+        {talked && ask !== undefined ? (
+          <p className="gc-act">
+            <Button look="quiet" title={`${who.name} was brought in by a teammate, so it could only talk. This has it act on your message.`} onClick={ask}>
+              Have {who.name} act on this
+            </Button>
+          </p>
+        ) : null}
       </Spoken>
     );
   }
@@ -115,13 +144,14 @@ export function Line({ entry, of, people, onAsk, mine }: {
       <p>
         <b>{who.name}</b> didn't answer: {lower(problem)}.
       </p>
-      {onAsk === undefined || !people.some(({ id }) => id === who.id) ? null : (
+      {ask === undefined || !last ? null : (
         <p>
-          <Button look="quiet" onClick={() => onAsk(who.id)}>
+          <Button look="quiet" onClick={ask}>
             Ask again
           </Button>
         </p>
       )}
+      {tasks.length === 0 ? null : <Tasks tasks={tasks} of={of} onTask={onTask} />}
     </div>
   );
 }

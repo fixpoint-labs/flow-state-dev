@@ -19,6 +19,7 @@ You get the members, each with an id and what they do, and the last lines of the
 After a line from the user:
 - Choose those whose work the line is about. Usually one. Choose more only when each would add something the others can't, or when the user asks for several views or for everyone.
 - Someone the line speaks to by name answers it.
+- When the line asks for something to be done, choose the one whose work it is. One is enough: they can bring in others.
 - Choose nobody when the line needs no answer, such as "thanks".
 
 After a line from a teammate:

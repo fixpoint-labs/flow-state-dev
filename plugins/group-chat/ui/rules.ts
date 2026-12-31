@@ -25,6 +25,7 @@ export interface Line {
   readonly by: string;
   readonly text: string;
 }
+export type Asked = "chosen" | "pressed";
 /** A teammate who was given the word and hasn't answered yet. */
 export interface Turn {
   /** The message on the board that gave it to them. */
@@ -33,6 +34,8 @@ export interface Turn {
   readonly round: number;
   /** Someone had the word in this round before, so the user's line is on the board already. */
   readonly again: boolean;
+  /** How the user's own line came to them: they were `chosen` for it, or the user `pressed` their name. Theirs is a turn to work in. Without it a teammate's words brought them in, and they only talk. */
+  readonly asked?: Asked;
   readonly at: number;
   /** Their own conversation on the board, and the request that answers. Empty until it is sent. */
   readonly session: string;
@@ -46,6 +49,8 @@ export interface Round {
   readonly state: "choosing" | "answering" | "held" | "done";
   /** Who answers next, in order. */
   readonly queue: readonly string[];
+  /** Those the user's own line still goes to, and how each came to it. Empty when a teammate wrote the line. */
+  readonly asked: Readonly<Record<string, Asked>>;
   /** How many turns were given, and how many may be. */
   readonly given: number;
   readonly limit: number;
@@ -87,7 +92,7 @@ export function titleOf(text: string): string {
   return first.length <= 60 ? first : `${first.slice(0, 57).replace(/\s+\S*$/, "")}…`;
 }
 
-const NO_ROUND: Round = { n: 0, line: { by: USER, text: "" }, state: "done", queue: [], given: 0, limit: 0, last: "", fresh: false };
+const NO_ROUND: Round = { n: 0, line: { by: USER, text: "" }, state: "done", queue: [], asked: {}, given: 0, limit: 0, last: "", fresh: false };
 export function begin(chat: { id: string; title: string; people: readonly string[]; by: string }, now: number): Chat {
   return { ...chat, title: chat.title.trim().slice(0, 80), people: checkPeople(chat.people), at: now, lastAt: now, seenAt: now, turns: [], round: NO_ROUND, recent: [] };
 }
@@ -102,7 +107,7 @@ export function say(chat: Chat, line: Line, now: number): Chat {
     title: chat.title === "" ? titleOf(said.text) : chat.title,
     lastAt: now,
     seenAt: line.by === USER ? now : chat.seenAt,
-    round: { n: chat.round.n + 1, line: said, state: "choosing", queue: [], given: 0, limit: TURNS, last: "", fresh: false },
+    round: { n: chat.round.n + 1, line: said, state: "choosing", queue: [], asked: {}, given: 0, limit: TURNS, last: "", fresh: false },
     recent: remember(chat, said),
   };
 }
@@ -115,7 +120,9 @@ export function choose(chat: Chat, people: readonly string[]): Chat {
   if (queue.length === 0) return { ...chat, round: { ...round, state: "done" } };
   // Everyone chosen for the message itself is heard, however many they are.
   const limit = round.given === 0 ? Math.max(round.limit, queue.length) : round.limit;
-  return { ...chat, round: { ...round, queue, limit, state: round.given >= limit ? "held" : "answering" } };
+  // Only the first choice is made on the line itself. A later one is made on what a teammate said.
+  const asked = round.given === 0 && round.line.by === USER ? { ...Object.fromEntries(queue.map((id) => [id, "chosen" as const])), ...round.asked } : round.asked;
+  return { ...chat, round: { ...round, queue, asked, limit, state: round.given >= limit ? "held" : "answering" } };
 }
 
 /** Whose turn it is in this round, when it is someone's. */
@@ -128,7 +135,9 @@ export function next(chat: Chat, message: string, now: number): Chat {
   const [worker, ...queue] = round.queue;
   if (worker === undefined) return { ...chat, round: { ...round, state: round.fresh ? "choosing" : "done", fresh: false } };
   if (round.given >= round.limit) return { ...chat, round: { ...round, state: "held" } };
-  return { ...chat, turns: [...chat.turns, { message, worker, round: round.n, again: round.given > 0, at: now, session: "", request: "" }], round: { ...round, queue, given: round.given + 1 } };
+  const { [worker]: how, ...asked } = round.asked;
+  const turn: Turn = { message, worker, round: round.n, again: round.given > 0, ...(how === undefined ? {} : { asked: how }), at: now, session: "", request: "" };
+  return { ...chat, turns: [...chat.turns, turn], round: { ...round, queue, asked, given: round.given + 1 } };
 }
 
 /** Where the turn `message` gave runs, once it was sent. */
@@ -152,8 +161,11 @@ export function heard(chat: Chat, message: string, text: string, now: number): C
   };
 }
 
+/** A teammate said something outside its turns: to another in the chat, or once a task of its own had ended. Whose turn it is stays as it was. */
+export const added = (chat: Chat, line: Line, now: number): Chat => ({ ...chat, lastAt: now, recent: remember(chat, line) });
+
 /** Nobody else answers. Whoever has the word may still finish. */
-export const stop = (chat: Chat): Chat => ({ ...chat, round: { ...chat.round, state: "done", queue: [] } });
+export const stop = (chat: Chat): Chat => ({ ...chat, round: { ...chat.round, state: "done", queue: [], asked: {} } });
 
 /** The user lets a held chat go on, for as many turns again. */
 export function goOn(chat: Chat): Chat {
@@ -167,8 +179,9 @@ export function ask(chat: Chat, worker: string): Chat {
   if (!chat.people.includes(worker)) throw new Refused("That teammate isn't in this chat.");
   if (round.n === 0) throw new Refused("Write a message first.");
   if (round.queue.includes(worker) || answering(chat)?.worker === worker) return chat;
+  const asked = round.line.by === USER ? { ...round.asked, [worker]: "pressed" as const } : round.asked;
   const queue = round.state === "done" ? [worker] : [...round.queue, worker];
-  return { ...chat, round: { ...round, queue, state: round.state === "choosing" ? "choosing" : "answering", limit: Math.max(round.limit, round.given + queue.length) } };
+  return { ...chat, round: { ...round, queue, asked, state: round.state === "choosing" ? "choosing" : "answering", limit: Math.max(round.limit, round.given + queue.length) } };
 }
 
 export function setPeople(chat: Chat, people: readonly string[]): Chat {

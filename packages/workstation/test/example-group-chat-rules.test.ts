@@ -1,6 +1,6 @@
 /** The rules of a group chat, without a host: whose turn it is, when it stops, and who a line calls. */
 import { describe, expect, it } from "vitest";
-import { ask, answering, begin, calledIn, type Chat, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER } from "../../../plugins/group-chat/ui/rules";
+import { added, ask, answering, begin, calledIn, type Chat, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER } from "../../../plugins/group-chat/ui/rules";
 
 const PEOPLE = ["a", "b", "c"];
 const opened = () => begin({ id: "chat", title: "", people: PEOPLE, by: USER }, 1);
@@ -22,6 +22,33 @@ describe("group chat rules", () => {
     // Two who had nothing to add leave nothing to react to.
     const silent = turn(turn(asked("b", "a"), "").chat, " ").chat;
     expect(turn(silent).chat.round.state).toBe("done");
+  });
+
+  it("lets only those the user's own line went to work on it, once each", () => {
+    const how = (chat: Chat, message: string) => answering(next(chat, message, 3))!.asked;
+    const chat = asked("a", "b");
+    expect(how(chat, "m")).toBe("chosen");
+    // Brought in by what a and b said, whoever they are.
+    const after = turn(turn(turn(chat).chat).chat).chat;
+    expect(after.round.state).toBe("choosing");
+    expect([how(choose(after, ["c"]), "m"), how(choose(after, ["a"]), "m")]).toEqual([undefined, undefined]);
+    // The user pressing a name is the user asking.
+    const ended = choose(after, []);
+    expect(how(ask(ended, "c"), "m")).toBe("pressed");
+    // A teammate's line is nobody's work, whoever presses what.
+    const theirs = choose(say(opened(), { by: "b", text: "Hello" }, 2), ["a"]);
+    expect(how(theirs, "m")).toBeUndefined();
+    expect(how(ask(stop(theirs), "c"), "m")).toBeUndefined();
+    // Neither stopping nor a new line leaves an old one to work on.
+    expect(stop(chat).round.asked).toEqual({});
+    expect(say(chat, { by: USER, text: "Else" }, 5).round.asked).toEqual({});
+  });
+
+  it("keeps whose turn it is when something is said outside the turns", () => {
+    const chat = next(asked("a", "b"), "m", 3);
+    const now = added(chat, { by: "c", text: "My task ended." }, 9);
+    expect(now).toMatchObject({ turns: chat.turns, round: chat.round, lastAt: 9 });
+    expect(now.recent.at(-1)).toEqual({ by: "c", text: "My task ended." });
   });
 
   it("gives the word to one at a time", () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { group, once, RESEARCHER, SLUG, WRITER } from "./example-group-chat-host";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { callTool, closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 
 beforeAll(() => provideHostLibraries({}));
 afterEach(async () => {
@@ -18,11 +18,12 @@ const SLOW = { timeout: 10_000 };
 const button = (name: string | RegExp) => screen.findByRole("button", { name }, SLOW);
 const press = async (name: string | RegExp) => fireEvent.click(await button(name));
 
-type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: (task: { sessionId: string; taskId: string }) => void };
 type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
 /** The page and the list beside it, as Workstation draws them. */
 async function draw(script: Parameters<typeof group>[0]) {
   const { resolver, calls } = group(script);
+  const openTask = vi.fn<PageProps["openTask"]>();
   const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   function Address() {
     const [item, setItem] = useState<string>();
@@ -30,7 +31,7 @@ async function draw(script: Parameters<typeof group>[0]) {
     return (
       <>
         <nav><List page={{ key: SLUG, item }} openPage={openPage} /></nav>
-        <main><Page item={item} openPage={openPage} /></main>
+        <main><Page item={item} openPage={openPage} openTask={openTask} /></main>
       </>
     );
   }
@@ -39,7 +40,7 @@ async function draw(script: Parameters<typeof group>[0]) {
       <Address />
     </FlowProvider>,
   );
-  return { calls };
+  return { calls, openTask };
 }
 const box = () => screen.getByRole("combobox") as HTMLTextAreaElement;
 /** Type `text` with the cursor at its end, as a keyboard leaves it. */
@@ -139,6 +140,36 @@ describe("group-chat screens", () => {
     held = false;
     await press("Ask again");
     await said("Writer", "Writer again.");
+  }, 60_000);
+
+  it("shows what a teammate started and told someone, opens the task, and shows what came of it", async () => {
+    const steps = [callTool("createTask", { title: "Count the requests", goal: "How many asked?", assignee: "self" }), callTool("tell", { to: RESEARCHER, text: "I'm counting them." }), "Counting now."];
+    const { openTask } = await draw({ choose: once(WRITER), answer: (who, { read }) => (who === "Researcher" ? "Good." : read.join("\n").includes("wrote in your group chat") ? (steps.shift() ?? "It came to eight.") : "Eight asked.") });
+    await start("How many asked for the import?");
+    fireEvent.click(await within(await screen.findByRole("list", { name: "Tasks started" }, SLOW)).findByRole("button", { name: /^Count the requests/ }));
+    expect(openTask).toHaveBeenCalledWith({ sessionId: expect.any(String), taskId: expect.any(String) });
+    const [told] = await said("Writer", "I'm counting them.");
+    expect(within(told!).getByText("to Researcher")).toBeTruthy();
+    const [came] = await said("Writer", "It came to eight.");
+    expect(within(came!).getByText("after “Count the requests”")).toBeTruthy();
+  }, 60_000);
+
+  it("has a teammate another one brought in act only when the user presses for it", async () => {
+    let called = false;
+    const { calls } = await draw({
+      choose: (text) => (text.includes("The last line is from the user") ? [WRITER] : text.includes("The last line is from Writer") && !called ? ((called = true), [RESEARCHER]) : []),
+      answer: (who, { tools }) => (who === "Writer" ? "Researcher, tidy the reports." : tools.includes("createTask") ? "Tidying." : "Shall I?"),
+    });
+    await start("The reports are a mess.");
+    await said("Researcher", "Shall I?");
+    // Not for the one who was asked by the user.
+    await press("Have Researcher act on this");
+    expect(screen.queryByRole("button", { name: "Have Writer act on this" })).toBeNull();
+    await said("Researcher", "Tidying.");
+    // Done with: pressing it again would only do it twice.
+    await waitFor(() => expect(screen.queryByText("Researcher is answering", { selector: "small" })).toBeNull(), SLOW);
+    expect(screen.queryByRole("button", { name: "Have Researcher act on this" })).toBeNull();
+    expect(calls.filter(({ who, tools }) => who === "Researcher" && tools.includes("createTask"))).toHaveLength(1);
   }, 60_000);
 
   it("goes on without a teammate who never answers", async () => {

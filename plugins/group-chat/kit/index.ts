@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { groupChat } from "./flow";
 import { KIND } from "./names";
-import { hear } from "./turns";
+import { hear } from "./heard";
 
 const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows", hooks: { requestFinished: "workforce.hooks.requestFinished" } } } as const;

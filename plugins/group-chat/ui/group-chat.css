@@ -210,11 +210,58 @@ p.gc-asked {
 .gc-asked[data-problem] b {
   color: inherit;
 }
-.gc-asked .wsp-btn {
+.gc-asked .wsp-btn,
+.gc-act .wsp-btn {
   min-height: 26px;
   padding: 0 8px;
   border-color: var(--line2);
   color: var(--ink2);
+}
+
+/* The tasks a turn started */
+.gc-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-tasks li {
+  min-width: 0;
+  max-width: 100%;
+}
+.gc-tasks button {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.gc-tasks button:hover {
+  background: var(--wash2);
+}
+.gc-tasks b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-tasks small {
+  flex: none;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.gc-act {
+  margin: 4px 0 0;
 }
 
 /* Someone is at it */

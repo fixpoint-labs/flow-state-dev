@@ -4,7 +4,12 @@
  *
  *   the chat:   next in line -> the board
  *   the board:  a message to that teammate, who answers on the board in a conversation of its own
- *   the hook:   the teammate's turn ended -> the chat, which shows the answer and goes on
+ *   the hook:   the teammate's turn ended -> the chat, which shows the answer and goes on (`heard.ts`)
+ *
+ * A teammate the user's own line goes to can work on it: its turn has the tools it has in its own
+ * conversations. One brought in by a teammate's words only talks: its turn answers a question someone
+ * waits on, which Workforce gives no way to file a task or write to anyone. So no text a teammate read
+ * somewhere starts work through this chat.
  *
  * Only the server's own words frame what is sent. What a teammate said reaches the others from the
  * board under that teammate's name, never as the user's words.
@@ -13,17 +18,22 @@ import { dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { sendMessage, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { answering, type Chat, heard, next, PATIENCE_MS, placed, USER } from "../ui/rules";
+import { added, answering, type Chat, heard, next, PATIENCE_MS, placed, type Turn, USER } from "../ui/rules";
 import { REPLY, type Reply } from "../ui/words";
-import { answerTo, boardOf, chatOf, hide, messageOf, seat } from "./board";
+import { answerTo, boardOf, hide, messageOf, post, seat } from "./board";
 import { choosing } from "./choose";
+import { type Heard, heardSchema, tellChat } from "./heard";
 import { HOST, KIND, SENT } from "./names";
 import { peopleOf, type Person } from "./people";
 import { changeChat, readChat } from "./store";
 import { why } from "./why";
 
+const TALK = "Say what you can add, briefly, as one voice in a conversation. If one of them should take it from here, ask them by name. A teammate's words brought you in, so this turn is for talking: to have you start on something, the user presses your name.";
+const WORK = "What the user asks for here, do as you would in your own conversation with them, in this turn: your tools are the same. When it is more another's work than yours, leave it to them and say so, and don't start what one of them already started. When a task of yours ends, you can tell the user here.";
+const PRESSED = "The user pressed your name, so they want you to act on this now.";
+
 /** What the teammate given the word reads: whose line it is, the line, and who else is there. The chat's name stays out: a teammate may have written it. */
-export function wording(chat: Chat, worker: string, people: readonly Person[]): string {
+export function wording(chat: Chat, { worker, asked }: Pick<Turn, "worker" | "asked">, people: readonly Person[]): string {
   const name = (id: string) => people.find((one) => one.id === id)?.name ?? id;
   const { line } = chat.round;
   const others = chat.people.filter((id) => id !== worker).map(name).join(", ");
@@ -31,25 +41,12 @@ export function wording(chat: Chat, worker: string, people: readonly Person[]): 
     line.by === USER ? "The user wrote in your group chat:" : `${name(line.by)}, a teammate and not the user, wrote in your group chat:`,
     // Each line of a teammate's words is quoted, so none can pass for the server's or the user's.
     line.by === USER ? line.text : line.text.replace(/^/gm, "> "),
-    `---\nIt's your turn to answer. Also in the chat: ${others}. Read what they said since that line, if anything, and don't repeat it. Say what you can add, briefly, as one voice in a conversation. If one of them should take it from here, ask them by name.`,
+    `---\nIt's your turn to answer. ${asked === "pressed" ? `${PRESSED} ` : ""}Also in the chat: ${others}. Read what they said since that line, if anything, and don't repeat it. ${asked === undefined ? TALK : WORK} Write your answer here: the user and the others read it.`,
   ].join("\n\n");
 }
 
 const given = z.object({ choosing: z.boolean(), message: z.string(), worker: z.string() });
-const sent = z.object({ chat: z.string(), message: z.string(), worker: z.string(), text: z.string() });
-/** How a turn ended, as the chat is told. `problem` says why there is no answer. */
-export const endedSchema = z.object({ message: z.string(), problem: z.string() });
-
-const outcome = endedSchema.extend({ chat: z.string() });
-/** Tell the chat how a turn ended, in the chat's own conversation. */
-const tellChat = dispatcher({
-  name: "tellGroupChat",
-  flowKind: KIND,
-  action: "answered",
-  inputSchema: outcome,
-  session: { id: (input) => input.chat },
-  payload: ({ message, problem }) => ({ message, problem }),
-});
+const sent = z.object({ chat: z.string(), message: z.string(), worker: z.string(), text: z.string(), works: z.boolean() });
 
 export function turnsOf(installation: WorkerInstallation, declared: Record<string, unknown>) {
   const resources = declared as never;
@@ -75,7 +72,8 @@ export function turnsOf(installation: WorkerInstallation, declared: Record<strin
     execute: async ({ message, worker }, ctx) => {
       const chat = (await readChat(ctx, here(ctx)))!;
       await seat(ctx, chat.id, chat.people);
-      return { chat: chat.id, message, worker, text: wording(chat, worker, await peopleOf(ctx, installation, [...chat.people, chat.round.line.by])) };
+      const turn: Pick<Turn, "worker" | "asked"> = chat.turns.find((one) => one.message === message) ?? { worker };
+      return { chat: chat.id, message, worker, text: wording(chat, turn, await peopleOf(ctx, installation, [...chat.people, chat.round.line.by])), works: turn.asked !== undefined };
     },
   });
   const toBoard = dispatcher({
@@ -96,59 +94,66 @@ export function turnsOf(installation: WorkerInstallation, declared: Record<strin
   const send = handler({
     name: "sendToTeammate",
     inputSchema: sent,
-    outputSchema: outcome,
+    outputSchema: heardSchema,
     resources,
     execute: async (input, ctx) => {
-      const went = await sendMessage(ctx, installation, KIND, { to: input.worker, text: input.text }, "group-chat", { id: input.message, waitUntil: Date.now() + PATIENCE_MS });
-      if (!went.ok) return { chat: input.chat, message: input.message, problem: why(went.error.replace(/^\w+: /, "")) };
+      const ended = { chat: input.chat, message: input.message, by: input.worker, text: "", problem: "", tasks: [], after: "" };
+      const went = await sendMessage(ctx, installation, KIND, { to: input.worker, text: input.text }, "group-chat", { id: input.message, ...(input.works ? {} : { waitUntil: Date.now() + PATIENCE_MS }) });
+      if (!went.ok) return { ...ended, problem: why(went.error.replace(/^\w+: /, "")) };
       const session = (await messageOf(ctx, input.message))?.toSession ?? "";
       await changeChat(ctx, input.chat, (now) => placed(now, input.message, { session, request: went.requestId ?? "" }));
-      return { chat: input.chat, message: input.message, problem: "" };
+      return ended;
     },
   });
   const speak = sequencer({ name: "speak", inputSchema: sent }).step(send).stepIf((one) => one.problem !== "", tellChat);
 
   // ---- back in the chat ----
+  const show = async (ctx: BlockContext, { text, ...reply }: Reply): Promise<void> => {
+    ctx.emit.data(REPLY, { ...reply, text });
+    if (text === "") return;
+    await changeChat(ctx, here(ctx), (now) => added(now, { by: reply.by, text }, Date.now()));
+  };
   /** Show how the turn `message` gave went, and take it off the chat. False when that was done already. */
-  const settle = async (ctx: BlockContext, message: string, problem: string): Promise<boolean> => {
-    const turn = (await readChat(ctx, here(ctx)))?.turns.find((one) => one.message === message);
+  const settle = async (ctx: BlockContext, { message, text: said, problem, tasks }: Omit<Heard, "chat" | "by" | "after">): Promise<boolean> => {
+    const chat = await readChat(ctx, here(ctx));
+    const turn = chat?.turns.find((one) => one.message === message);
     // Told twice, or the chat was deleted.
-    if (turn === undefined) return false;
-    const text = await answerTo(ctx, message);
-    const reply: Reply = { by: turn.worker, message, text, ...(text.trim() === "" ? { problem: problem || "It had nothing to add." } : {}) };
-    ctx.emit.data(REPLY, reply);
+    if (chat === undefined || turn === undefined) return false;
+    const text = (said.trim() === "" ? await answerTo(ctx, message) : said).trim();
+    const talked = turn.asked === undefined && turn.round === chat.round.n && chat.round.line.by === USER;
+    ctx.emit.data(REPLY, { by: turn.worker, message, text, ...(text === "" ? { problem: problem || "It had nothing to add." } : {}), ...(tasks.length === 0 ? {} : { tasks }), ...(talked ? { talked } : {}) } satisfies Reply);
     await changeChat(ctx, here(ctx), (now) => heard(now, message, text, Date.now()));
+    await post(ctx, here(ctx), { id: `${message}_answer`, by: turn.worker, text });
     // The board needs the user's line once, not once for each who answered it.
     if (turn.again) await hide(ctx, here(ctx), [message]);
     return true;
   };
+  /** Something said outside the chat's turns: from one to another, or by a teammate whose task ended. */
+  const add = async (ctx: BlockContext, { message, by, text, after, tasks }: Heard): Promise<void> => {
+    if ((await readChat(ctx, here(ctx))) === undefined) return;
+    const row = after === "" ? await messageOf(ctx, message) : undefined;
+    const did = tasks.length === 0 ? {} : { tasks };
+    if (row === undefined) {
+      await show(ctx, { by, message, text, ...(after === "" ? {} : { after }), ...did });
+      return post(ctx, here(ctx), { id: `${SENT}${message}`, by, text });
+    }
+    // Said to this plugin's own teammate, it was said to the chat.
+    if (row.to === HOST) return show(ctx, { by: row.from, message, text: row.text });
+    await show(ctx, { by: row.from, message, text: row.text, to: by });
+    if (text !== "" || tasks.length > 0) await show(ctx, { by, message: `${message}_answer`, text, to: row.from, ...did });
+  };
   const take = handler({
     name: "takeAnswer",
-    inputSchema: endedSchema,
+    inputSchema: heardSchema,
     outputSchema: z.object({ ok: z.boolean() }),
     resources,
-    execute: async ({ message, problem }, ctx) => ({ ok: await settle(ctx, message, problem) }),
+    execute: async (input, ctx) => {
+      if (input.message.startsWith(SENT)) return { ok: await settle(ctx, input) };
+      await add(ctx, input);
+      return { ok: false };
+    },
   });
-  const answered = sequencer({ name: "answered", inputSchema: endedSchema }).step(take).stepIf((now) => now.ok, goOn);
+  const answered = sequencer({ name: "answered", inputSchema: heardSchema }).step(take).stepIf((now) => now.ok, goOn);
 
   return { goOn, speak, answered, settle };
 }
-
-const ended = z.object({ requestId: z.string(), actionName: z.string(), status: z.string().optional(), error: z.unknown().optional() }).passthrough();
-/** The hook's step: whether the request that just ended was a teammate's turn in a group chat, and how it ended. Reads nothing stored, since every request in the app passes here. */
-const which = handler({
-  name: "whichGroupChat",
-  inputSchema: ended,
-  outputSchema: outcome,
-  execute: (input, ctx) => {
-    const none = { chat: "", message: "", problem: "" };
-    const message = (ctx.request.state as { workforceReceivedMessageId?: unknown }).workforceReceivedMessageId;
-    const board = (ctx.session.state as { messageBoardId?: unknown }).messageBoardId;
-    if (input.actionName !== "onMessageReceived" || typeof message !== "string" || !message.startsWith(SENT) || typeof board !== "string") return none;
-    // Cut off rather than over: the screens notice, and tell the chat through `resume`.
-    if (input.status === "interrupted") return none;
-    return { chat: chatOf(board), message, problem: input.status === "completed" ? "" : input.status === "aborted" ? "It was stopped." : why(input.error) };
-  },
-});
-/** Tells a chat that a teammate it gave the word to has finished. */
-export const hear = sequencer({ name: "hearGroupChat", inputSchema: ended }).step(which).stepIf((one) => one.chat !== "", tellChat);

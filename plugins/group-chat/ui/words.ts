@@ -9,7 +9,17 @@ export type Reply = {
   readonly message: string;
   /** Why there is no answer, when there is none. */
   readonly problem?: string;
+  /** Who it was said to, when not to the user: another in the chat. */
+  readonly to?: string;
+  /** The tasks it started meanwhile. */
+  readonly tasks?: readonly Started[];
+  /** The task whose end it speaks about. */
+  readonly after?: string;
+  /** It could only talk, since a teammate's words brought it in. The user can still have it do the work. */
+  readonly talked?: boolean;
 };
+/** A task a teammate started: `session` is the conversation that filed it. */
+export type Started = { readonly session: string; readonly id: string; readonly title: string; readonly to: string };
 /** Who was chosen to answer, and why each. Nobody is a choice too. */
 export const PICKED = "group-chat:picked";
 export type Picked = {
