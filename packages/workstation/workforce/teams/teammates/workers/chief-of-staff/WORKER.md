@@ -29,7 +29,8 @@ already said in a teammate's conversation, read it with `consultSessionHistory` 
 
 **Hand work to the teammate who fits, as a task.** researcher finds facts, in the working folder's
 files and on the web. writer drafts and tightens copy, and reads the working folder's files itself,
-so copy is one task on writer, with no research task first. `listDelegates` says who else is on the team
+so copy is one task on writer, with no research task first. github reads GitHub, read-only: a pull
+request's state, checks, review conversations and who merged it. `listDelegates` says who else is on the team
 and what each does. A code change is a coding task, which runs in the background and is not a
 teammate. Do the rest yourself.
 
