@@ -1,5 +1,5 @@
 /**
- * A task, an ask or a message between workers as one line of a conversation,
+ * A task or a message between workers as one line of a conversation,
  * or the same line in a box (`small`): whose it is, what it is, how it stands,
  * an arrow that opens the rest in place, and an icon that opens its popup
  * without that. The full-width card is each

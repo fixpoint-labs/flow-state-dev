@@ -1,5 +1,5 @@
 /**
- * How loud a task, an ask or a message between workers is in a conversation:
+ * How loud a task or a message between workers is in a conversation:
  * one choice for the whole app, this viewer's own, kept in the browser as the
  * theme is. It applies at once, in every open conversation and tab.
  */
