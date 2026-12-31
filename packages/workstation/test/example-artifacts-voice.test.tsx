@@ -130,7 +130,7 @@ describe("in the app", () => {
     expect(screen.getByRole("listitem", { name: "No exclamation marks" })).toBeTruthy();
   });
 
-  it("keeps one person's rules from another", async () => {
+  it("keeps each user's rules to themselves", async () => {
     const app = await openPlugin(SLUG, { model: modelWith(() => ({ rules: [{ rule: "Theirs", edits: [1], again: "" }] })).resolver });
     const bob = async (action: string, input: Record<string, unknown>) => (await (await app.client("bob").flow(SLUG).send(action, input, { sessionId: "bobs" })).result({ pollMs: 50 })).output as { ok: boolean };
     const rulesOf = async (user?: string) => ((await app.client(user).view(viewRef(SLUG, "voice"))).value as Voice).rules;
