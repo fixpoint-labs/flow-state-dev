@@ -14,7 +14,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -97,9 +97,12 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   const plugins: KitInstance[] = [];
   // What each plugin adds to the rail, recorded as the start plans the kits, for the Plugins screen.
   const pluginAdds: PluginAdds = {};
-  for (const { name, kit } of await pluginKits(folders)) {
+  const loaded = await pluginKits(folders);
+  // The folder's trust, over each plugin's own settings: a value that runs on this machine applies once `init` confirmed it.
+  const pluginsWhere = { ...where, trust: await resolveTrust(opened.workingRoot, pluginTrustedKits(loaded)) };
+  for (const { name, kit } of loaded) {
     // A plugin kit with no `config` takes none.
-    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
+    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(pluginsWhere);
     plugins.push(recordingAdds(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance), name, pluginAdds));
   }
   return openWorkstation({
