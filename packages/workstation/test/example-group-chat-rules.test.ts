@@ -1,7 +1,7 @@
 /** The rules of a group chat, without a host: whose turn it is, when it stops, and who a line calls. */
 import { describe, expect, it } from "vitest";
 import { added, ask, answering, begin, calledIn, type Chat, checkGroup, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER, whoAt } from "../../../plugins/group-chat/ui/rules";
-import { readChat } from "../../../plugins/group-chat/kit/store";
+import { chatSchema } from "../../../plugins/group-chat/kit/schema";
 
 const PEOPLE = ["a", "b", "c"];
 const opened = () => begin({ id: "chat", title: "", people: PEOPLE, setup: {}, by: USER }, 1);
@@ -143,10 +143,11 @@ describe("group chat rules", () => {
     expect(whoAt(["b", "a#1"], "a", "")).toBe("a#1");
   });
 
-  it("goes on with a chat an earlier version kept, which has no setup and nobody marked as asked", async () => {
+  it("goes on with a chat an earlier version kept, which has no setup and nobody marked as asked", () => {
     const { setup: _setup, round: { asked: _asked, ...round }, ...rest } = asked("a", "b");
     const kept = { ...rest, round };
-    const chat = (await readChat({ resources: { groupChats: { getOptional: async () => ({ state: kept }) } } } as never, "chat"))!;
+    // Every record is read through the schema (`chatOf` in kit/store.ts).
+    const chat = chatSchema.parse(kept) as Chat;
     expect(turn(chat).who).toBe("a");
     expect(setPeople(chat, { people: ["a", "b"], setup: {} }).people).toEqual(["a", "b"]);
   });
