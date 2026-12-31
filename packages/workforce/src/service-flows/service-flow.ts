@@ -465,6 +465,15 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
 
   // ---- delivery, as the subscriber -----------------------------------------
 
+  /** Whether the subscription's user trusts everyone whose words `event` carries: a provider that can't say, or fails, answers no. */
+  const trustsWords = async (event: SubscriptionEvent, entry: SubscriptionResourceState, ctx: BlockContext): Promise<boolean> => {
+    try {
+      return (await provider.trusts?.(event, entry, ctx)) === true;
+    } catch {
+      return false;
+    }
+  };
+
   /**
    * Deliver `event` on `row`, past its kinds, its private thread's read check, its cursor and its cap.
    * `check` says what the provider's check found in the event, asked only once it is about to be sent.
@@ -535,6 +544,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     try {
       const mark = await check();
       const { source, author } = outsideTextOf(event);
+      // Asked as each event is sent, so an edit to whom the user trusts applies to the next one. Unanswered is no.
+      const trusted = await trustsWords(event, row, ctx);
       sent = await sendServiceMessage(
         ctx,
         installation,
@@ -542,8 +553,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         {
           sender: serviceSender(row.provider),
           to: { sessionId: row.sessionId, flow: row.flow, worker: row.worker, ...opens },
-          text: deliveryText(event, row.thread, slot.held, forward, mark),
+          text: deliveryText(trusted ? { ...event, title: event.words?.heading ?? event.title } : event, row.thread, slot.held, forward, mark),
           id,
+          outside: !trusted,
           ...(mark === undefined ? {} : { outsideText: { ...mark, source, author } }),
           ...(forward === undefined ? {} : { forward: { as: forward, url: event.url } }),
           // FIX-3008: a close it hears names what closed, so a stop naming the same ends.
@@ -589,13 +601,14 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     return sent.ok ? { act: "sent" } : { act: "refused", reason: sent.error };
   };
 
+  const screenResources = Object.assign({}, ...Object.values(provider.screens?.custom ?? {}).map((custom) => custom.resources ?? {})) as Record<string, never>;
   const deliver = handler({
     name: "subscription-deliver",
     inputSchema: deliverInputSchema,
     outputSchema: deliveredSchema,
-    // The custom screens run again here, so the resources they read are declared here too.
+    // The custom screens run again here, and `trusts` may, so the resources they read are declared here too.
     resources: {
-      ...Object.assign({}, ...Object.values(provider.screens?.custom ?? {}).map((custom) => custom.resources ?? {})),
+      ...screenResources,
       ...subscriptionResources,
       ...workerMessagesResources
     } as typeof subscriptionResources & typeof workerMessagesResources,
@@ -803,7 +816,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     name: "subscription-poll-settle",
     inputSchema: z.object({ fetched: z.object({ thread: z.string(), key: z.string() }), screened: z.array(screeningSchema) }),
     outputSchema: settledSchema,
-    resources: pollResources,
+    resources: { ...screenResources, ...pollResources },
     execute: async ({ fetched: { thread, key }, screened: screenings }, ctx) => {
       const counts = { delivered: 0, screened: 0, owed: 0, gaveUp: 0 };
       const pollRef = await pollSchedulesOf(ctx)!.getOptional(key);
@@ -953,6 +966,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             {
               sender: serviceSender(sub.provider),
               to: { sessionId: sub.sessionId, flow: sub.flow, worker: sub.worker },
+              outside: true,
               text: `An event on ${sub.thread} couldn't be delivered after ${POLL_GIVE_UP_AFTER} polls and was given up: ${event.title} ${event.url}`,
               id: `${deliveryMessageId(event.object, sub.sessionId, sub.tenantId)}:gave-up`
             },
@@ -981,6 +995,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             {
               sender: serviceSender(sub.provider),
               to: { sessionId: sub.sessionId, flow: sub.flow, worker: sub.worker },
+              outside: true,
               text: `${sub.thread} was busier than one poll reads: some of its events since the last poll may be missing here. Check it directly.`,
               id: `sub_poll-incomplete@${fetched.through}:${sub.sessionId}`
             },

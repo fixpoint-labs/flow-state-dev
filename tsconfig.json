@@ -10,6 +10,7 @@
     { "path": "./packages/mcp" },
     { "path": "./packages/scheduled" },
     { "path": "./packages/workstreams" },
+    { "path": "./packages/work-items" },
     { "path": "./packages/fsdev" },
     { "path": "./packages/devtool" },
     { "path": "./packages/patterns" },

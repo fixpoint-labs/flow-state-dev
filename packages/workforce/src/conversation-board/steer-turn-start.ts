@@ -12,6 +12,7 @@ import { requestHostOf, dispatchThroughSeam } from "@flow-state-dev/core/interna
 import { STEER_TURN_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { STEER_TURN_ENTRY } from "./board-entries";
+import { taskFromOutside } from "../messages/outside-text";
 
 /**
  * What a steer's sender is told when the steer was kept but no turn could
@@ -55,7 +56,8 @@ export async function startOwedSteerTurn(ctx: BlockContext, row: Task, flowKind?
       ...(flowKind !== undefined ? { flowKind } : {}),
       session: { id: sessionId },
       payload: {},
-      from: "workforce-steer-turn"
+      from: "workforce-steer-turn",
+      outside: taskFromOutside(row)
     });
     // A refusal starts nothing, as a throw doesn't: only the wake, if one was owed.
     return outcome.ok || owed;

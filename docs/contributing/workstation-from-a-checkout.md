@@ -348,8 +348,9 @@ once you are on the trusted-reviewers list.
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
 own sign-in or key: Claude Code signed in, or `CLAUDE_CODE_API_KEY`; Codex signed in (`codex login`), or
 `CODEX_API_KEY`; Cursor signed in, or `CURSOR_API_KEY`. Cursor runs on `composer-2.5`. researcher's web
-search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
-`@flow-state-dev/tools` takes); fetching a page needs none.
+search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_SEARCH_API_KEY`, or another
+`@flow-state-dev/tools` takes) in the shell, in Settings under Accounts (*Web search*), or in the folder's `.flow-state/.env`, not a
+`.env.local`, which only `fsdev` reads; fetching a page needs none. `doctor`'s *Web search* row says whether one is set.
 
 The team works in the git repository holding the folder the server opened. A folder no repository
 holds, or a machine with no git, starts the lab with coding off: the start banner, `init` and
@@ -404,9 +405,9 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a
   GitHub pull request or to do something on a clock, and to list, pause or delete what it follows.
   A pull request's events are polled (no public URL) on the operator's own GitHub token, for the
-  operator alone (workforce's `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
+  operator alone (`@flow-state-dev/github`'s `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
   each from a SQLite file of its own beside the store.
-- **Trusted reviewers** are workforce's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
+- **Trusted reviewers** are the GitHub package's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
   its default until it is first saved. A coding run follows its pull request through the list's
   follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which

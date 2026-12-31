@@ -411,6 +411,16 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   cancel(id: string, reason?: string, options?: CancelOptions): Promise<TaskWriteOutcome>;
   /**
+   * Remove a row stored under a status this board doesn't know (a word from before a rename),
+   * and with it the holds and wait slot kept on it. Every status, claim, settings and hold write
+   * refuses such a row `unknown-status` and no claim takes it, so this is how it leaves the board.
+   * Nothing reads its other fields: no ending is recorded, no notice or cascade is owed (open tasks
+   * that name it as a dependency or parent stay as they are), no `task-change` is published.
+   * Declines `disallowed` for a row whose status the board knows: that one is cancelled, never
+   * discarded. Optional.
+   */
+  discard?(id: string): Promise<TaskWriteOutcome>;
+  /**
    * Push the lease out to `leaseUntil`: the holder saying "still here", so a lapsed lease means
    * the holder is gone and `claim` can hand the row out again. Writes only that field; no
    * `task-change`.

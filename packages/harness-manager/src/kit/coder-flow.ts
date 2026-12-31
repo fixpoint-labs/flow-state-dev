@@ -142,7 +142,7 @@ export interface CoderFlowOptions {
    */
   onPullRequestRecorded?: (installation: WorkerInstallation) => PullRequestFollower;
   /**
-   * The poster a run's replies to review comments go through (workforce's
+   * The poster a run's replies to review comments go through (`@flow-state-dev/github`'s
    * `operatorGitHub(…).reviewReplies`): a run's brief names its reply folder,
    * and the drafts it writes there are posted, or refused with a line in its
    * session, when its turn ends. Absent: no folder is named and nothing is posted.
@@ -722,6 +722,8 @@ export function coderWorkerFlow(
               hears: "task-sessions",
               // The talk turn takes a finished task only, so what arrives while the task is open steers it.
               steersOpenTask: true,
+              // Its own pull request's subscription hears only trusted reviewers, and the checks.
+              hearsOutside: true,
               // The close of a pull request the session follows, heard through its subscription (the
               // routines' poll, or the webhook), is read once from GitHub and its state and title written to the
               // record, so one merged or closed after its task ended stops reading open. A task waiting on it
