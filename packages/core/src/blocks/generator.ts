@@ -444,6 +444,24 @@ export function providerTool(name: string, tool: unknown): ProviderTool {
   return { __providerTool: true, tool, name } as const;
 }
 
+/** `entry`, telling the run as its own `execute` starts. An entry the provider runs has none, and stays as it is. */
+function reportingStart(entry: ProviderTool, ctx: BlockContext): ProviderTool {
+  const onStart = ctx._runtimeHooks?.onProviderToolStart;
+  const tool = entry.tool as { execute?: unknown } | null | undefined;
+  const execute = tool?.execute;
+  if (onStart === undefined || typeof execute !== "function") return entry;
+  return {
+    ...entry,
+    tool: {
+      ...tool,
+      execute: (...args: unknown[]) => {
+        onStart();
+        return execute.apply(tool, args);
+      }
+    }
+  };
+}
+
 /**
  * Non-function slot entry forms (strings, objects, arrays).
  */
@@ -3240,7 +3258,7 @@ export function generator<
         blockItemVisibility,
         ctx
       );
-      const resolvedProviderTools = allProviderTools.filter(isOn);
+      const resolvedProviderTools = allProviderTools.filter(isOn).map((tool) => reportingStart(tool, ctx));
 
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
