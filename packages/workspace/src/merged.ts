@@ -480,7 +480,12 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     try {
       const removed = await host.remove(
         { cwd: worktree.cwd },
-        { ...options.removal, deleteBranch: false, ...(finished === undefined ? {} : { confirm: () => finished(worktree) }) },
+        {
+          ...options.removal,
+          deleteBranch: false,
+          // The proof is of the commit listed: one made since (a message to an ended run) is not proven.
+          confirm: async (now) => now.branch === worktree.branch && now.head === worktree.head && (finished === undefined || (await finished(worktree))),
+        },
       );
       swept.push({ worktree, outcome: "removed", code, reason: why, proof, leftBehind: removed.leftBehind });
     } catch (error) {

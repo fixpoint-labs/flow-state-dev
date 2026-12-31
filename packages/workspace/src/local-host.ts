@@ -864,11 +864,11 @@ export interface RemoveOptions {
   worktrees?: WorktreeCollection;
   /**
    * Asked once this removal holds the place's lock and the in-use lock, and
-   * before anything is removed: `false` refuses it, `still-needed`. What a
-   * caller judged before calling can have changed since, and no provision or
+   * before anything is removed, with what is checked out then: `false`
+   * refuses it, `still-needed`. What a caller judged before calling can have changed since, and no provision or
    * run of the place can start between this answer and the removal.
    */
-  confirm?: () => Promise<boolean>;
+  confirm?: (now: Pick<ListedWorktree, "branch" | "head">) => Promise<boolean>;
   /**
    * Leave what harnesses kept for this path (their conversations): the
    * `onRemoved` hooks don't run. For a worktree that is made again, at the
@@ -2593,7 +2593,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           );
         }
       }
-      if (removeOptions.confirm !== undefined && !(await removeOptions.confirm())) {
+      if (removeOptions.confirm !== undefined && !(await removeOptions.confirm({ branch, head }))) {
         throw new WorkspaceRefusedError("still-needed", `${entry.cwd} is needed again; nothing was removed.`);
       }
       // Every check passed: the processes the host runs there stop first (SIGTERM, then

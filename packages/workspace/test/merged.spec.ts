@@ -379,6 +379,26 @@ describe("removeMergedWorktrees", () => {
     for (const kept of [going, wanted, unmerged, scribbled]) expect(existsSync(kept.cwd)).toBe(true);
   }, 30_000);
 
+  it("keeps a worktree that got a commit between its proof and its removal, by a message its task's state doesn't show", async () => {
+    const repo = repository();
+    const h = host(repo);
+    const place = await h.provision({ kind: "repo", repo }, { place: ["k", "late"], branch: "late" });
+
+    const report = await removeMergedWorktrees(h, {
+      finished: async () => true,
+      takeUnchanged: true,
+      gh: stubGh({}, false, repo).path,
+      prove: async (options) => {
+        const proof = await workMerged(options);
+        commit(place.cwd, "late.txt");
+        return proof;
+      },
+    });
+
+    expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "still-needed" }]);
+    expect(existsSync(join(place.cwd, "late.txt"))).toBe(true);
+  }, 30_000);
+
   it("refuses to take unchanged worktrees with nobody to say they are finished: a run that just started looks the same", async () => {
     await expect(removeMergedWorktrees(host(repository()), { takeUnchanged: true })).rejects.toThrow(/needs `finished`/);
   });
