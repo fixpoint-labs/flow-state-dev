@@ -185,6 +185,8 @@ const talkStateSchema = z.object({
   repository: z.string().nullable().default(null),
   branch: z.string().nullable().default(null),
   resume: z.string().nullable().default(null),
+  /** Whether the run worked in a temp folder: the talk is held to it too, as the run was. */
+  folder: z.boolean().default(false),
   /** The model the finished run's first claim froze; `null` for none (the harness's own options). */
   model: harnessModelSchema.nullable().default(null),
   taskId: z.string().nullable().default(null),
@@ -236,6 +238,8 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
       const resume = sequencer?.state.resume;
       return typeof resume === "string" ? resume : null;
     },
+    // As the run was held: the session it resumes knows where the user's project is.
+    access: ({ sequencer }) => (sequencer?.state.folder === true && talkHarness.enforcesAccess?.includes("contained") === true ? "contained" : undefined),
     // The run's frozen model, so a talk never runs another model on its session.
     model: ({ sequencer }) => (sequencer?.state.model as HarnessModel | null | undefined) ?? undefined,
     onSession: () => undefined,
@@ -270,6 +274,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
         repository: record.repository,
         branch: record.branch,
         resume: record.sessionId,
+        folder: record.frozenWorkIn === "temp-folder",
         model: record.frozenModel ?? null,
         taskId: row.id,
         lockPath: lease.lockPath,

@@ -1727,7 +1727,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ...(state.live ? { live: { branch: state.branch!, clean: !state.goesOn } } : {}),
         ...(recorded !== undefined ? { recorded } : {}),
         ...(holding ? { progress: (reported: "lost" | "restoring") => recordPlace(ctx, before!, reported) } : {}),
-        onSetup: () => ctx.emit.status("Setting up the worktree…"),
+        onSetup: () => ctx.emit.status(answer.kind === "folder" ? "Setting up the folder…" : "Setting up the worktree…"),
       });
       if (place.setup?.status === "failed") {
         ctx.emit.status(`Setup failed: ${place.setup.tail}`, { transient: false });
@@ -2239,7 +2239,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // Cancellation stops the wait: a cancelled attempt must not go on to acquire.
         ctx.signal,
         (holder) => {
-          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+          waited = notePhase(ctx, `Waiting for the ${state.folder !== null ? "folder" : "worktree"}, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
         },
       );
       // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.

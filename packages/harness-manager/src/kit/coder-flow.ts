@@ -284,7 +284,8 @@ const DEFAULT_MODE: ModeSpec = {
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
     options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? (run) => (run.folder !== undefined ? [] : [...options.screenshots!.commands!]) : undefined;
+  const pictures = options.screenshots?.commands;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = pictures?.length ? (run) => (run.folder !== undefined ? [] : [...pictures]) : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
     commands === undefined || run.folder !== undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
