@@ -553,9 +553,10 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
         // Lead's words about the ending come after it, so the wait is for them.
         const result = await readUntil(page, (es) => es.slice(taskAt(es) + 1).some((e) => e.kind === "assistant"), 60_000);
         const lines = result.entries.filter((e, i) => i > fixAt(result.entries) && isCodingEnd(e));
+        const again = over("5 · endings drawn right under their own task", between(result.entries) ? [] : lines, { emptyIs: "the claim: the task's entry told it once" });
         if (taskAt(result.entries) < fixAt(result.entries)) fail("5", "the coding task's entry is gone from lead's conversation");
         else if (lines.some((e) => /^Coding task couldn't finish/.test(e.label))) fail("5", `the coding task's result is a failure: "${lines.at(-1)!.text}"`);
-        else if (lines.length > 0 && !between(result.entries)) fail("5", `the ending is told twice, by the task's entry and by a line right under it: "${lines[0]!.text}"`);
+        else if (again[0] !== undefined) fail("5", `the ending is told twice, by the task's entry and by a line right under it: "${again[0].text}"`);
       }
       if (reviewed === undefined) runOnDisk();
       else if (reviewed.commit !== undefined) {

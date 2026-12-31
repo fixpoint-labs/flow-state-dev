@@ -115,11 +115,23 @@ export function WorkingDots({ move = "dots", className }: { move?: WorkingMove; 
   useEffect(() => {
     latest.current = move;
   }, [move]);
-  // Plays the dots with the browser's own animations, which React has no part in, until they leave the page.
+  // Plays the dots with the browser's own animations, which React has no part in, until they leave the page or motion is
+  // turned down: the loop under way then ends as the row, and no other starts.
   useEffect(() => {
     const dots = [...(row.current?.children ?? [])] as HTMLElement[];
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || dots[0]?.animate === undefined) return;
-    return play(dots, () => latest.current);
+    if (dots[0]?.animate === undefined) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let stop: (() => void) | undefined;
+    const follow = () => {
+      stop?.();
+      stop = still?.matches ? undefined : play(dots, () => latest.current);
+    };
+    follow();
+    still?.addEventListener("change", follow);
+    return () => {
+      still?.removeEventListener("change", follow);
+      stop?.();
+    };
   }, []);
   return (
     <span ref={row} aria-hidden="true" data-working={move} className={cn("relative inline-block h-5 w-6 shrink-0", className)}>

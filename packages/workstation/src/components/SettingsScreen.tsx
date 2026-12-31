@@ -6,8 +6,7 @@
  * one bar at the foot counts them and saves them together (*Save changes*), writing only what changed:
  * a field emptied goes back to its default. Keys sit under Accounts by the one job each does: *Direct
  * API* (model calls, its rows the order accounts are tried in), *Harnesses* (the coding agents, each on
- * its own key or sign-in) and *Other services*; each key saves on its own, apart from the draft. So does
- * how conversations look, which is this browser's and not the folder's, and applies at once. A
+ * its own key or sign-in) and *Other services*. Each key saves on its own, as does how conversations look. A
  * setting a variable pins (`WORKSTATION_*` where Workstation was started) is shown but not offered,
  * naming the variable. A key is shown as set or not, where from, by its last four characters and with
  * the tokens you used of it, never its whole value; one set where Workstation was started, or in a

@@ -66,6 +66,14 @@ describe("which results stand on their own", () => {
     expect(folded([end("a")])).toEqual([]);
     expect(folded([file("a"), end("a")], { board: [task("b")] })).toEqual([]);
   });
+
+  it("keeps the ending of an attempt the task's entry no longer tells: it was tried again since", () => {
+    const failed = { ...result("r-a", "q1", { taskId: "a", from: CODER, title: "Fix a", text: "…", ending: "errored" }), ts: 1000 };
+    expect(folded([file("a"), failed], { board: [task("a", { status: "queued", updatedAt: 2000 })] })).toEqual([]);
+    expect(folded([file("a"), failed, { ...end("a"), id: "r-again", ts: 3000 }], { board: [task("a", { updatedAt: 2900 })] })).toEqual(["again"]);
+    // A board read from before the ending is only late: nothing flashes by while the next read comes.
+    expect(folded([file("a"), failed], { board: [task("a", { status: "in_progress", updatedAt: 500 })] })).toEqual(["a"]);
+  });
 });
 
 /** The conversation with `items` as its lines, over a board of `tasks`. */

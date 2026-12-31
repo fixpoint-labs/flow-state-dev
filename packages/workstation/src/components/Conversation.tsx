@@ -546,19 +546,26 @@ function staysInStack(line: ItemLine): boolean {
  * would say it twice. Once there is something between them you would have read
  * past (a reply, a line of yours, other steps, a `divided` line's divider),
  * the result's line stays, to mark when it came over the answer about it. It
- * stays too for a task the board no longer has, whose entry can't say.
+ * stays too when the entry can't say: the board no longer has the task, or it
+ * was tried again since, and the entry tells the later attempt.
  */
 export function foldedResults(lines: readonly ItemLine[], tasks: readonly CodingBoardTask[] | undefined, divided: (line: ItemLine, index: number) => boolean): ReadonlySet<string> {
-  const folded = new Set<string>();
+  // One line for each task at most: its last result's.
+  const folded = new Map<string, string>();
   let stack = new Set<string>();
   lines.forEach((line, i) => {
     if (divided(line, i) || !staysInStack(line)) stack = new Set();
     if (line.kind !== "data") return;
-    const { dataType, value } = line.item;
+    const { dataType, value, ts } = line.item;
     if (dataType === FILED_TASK_DATA_TYPE) stack.add((value as FiledTaskValue).taskId);
     if (dataType !== TASK_RESULT_DATA_TYPE) return;
     const { taskId } = value as Partial<TaskResultValue>;
-    if (taskId !== undefined && stack.has(taskId) && (tasks === undefined || tasks.some((task) => task.id === taskId))) folded.add(line.id);
+    if (taskId === undefined) return;
+    folded.delete(taskId);
+    const task = tasks?.find((row) => row.id === taskId);
+    // Open again only if the board wrote it after this ending; a row from before is one the next read brings up to date.
+    const triedAgain = task !== undefined && taskStatus(task) === "running" && (task.updatedAt ?? 0) > (ts ?? 0);
+    if (stack.has(taskId) && (tasks === undefined || task !== undefined) && !triedAgain) folded.set(taskId, line.id);
   });
-  return folded;
+  return new Set(folded.values());
 }

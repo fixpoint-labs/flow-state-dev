@@ -62,12 +62,27 @@ describe("the dots on screen", () => {
     expect(loops).toHaveLength(2);
   });
 
-  it("hold still under reduced motion", () => {
+  it("hold still under reduced motion, also when it is turned on or off while they move", () => {
     const loops = played();
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), addEventListener() {}, removeEventListener() {} }));
+    let changed = () => {};
+    const still = { matches: true, addEventListener: (_: string, listener: () => void) => void (changed = listener), removeEventListener: () => void (changed = () => {}) };
+    vi.stubGlobal("matchMedia", () => still);
+    const turn = (on: boolean) => {
+      still.matches = on;
+      changed();
+    };
     const view = render(<WorkingDots />);
     expect(view.container.querySelectorAll("[data-working] > *")).toHaveLength(3);
     expect(loops).toHaveLength(0);
+    turn(false);
+    expect(loops).toHaveLength(1);
+    turn(true);
+    loops[0]!.end();
+    expect(loops).toHaveLength(1);
+    // Gone from the page, they no longer listen.
+    view.unmount();
+    turn(false);
+    expect(loops).toHaveLength(1);
   });
 });
 
