@@ -227,7 +227,7 @@ function waitBeforeAgain(
   signal: AbortSignal | undefined
 ): number | undefined {
   if (attempt >= attempts || signal?.aborted) return undefined;
-  if (moveOnFor(error)?.kind !== "busy" || !isRetryableError(error)) return undefined;
+  if (!isRetryableError(error)) return undefined;
   const backoff = Math.min(policy.baseDelayMs * 2 ** (attempt - 1), policy.maxDelayMs);
   const named = namedRetryWaitMs(error);
   if (named === undefined) return backoff;

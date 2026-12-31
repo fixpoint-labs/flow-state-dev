@@ -59,8 +59,8 @@ export function TaskRow({
   trailing: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <Tag {...rest} className={cn("relative flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)", className)}>
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-text-2">
+    <Tag {...rest} className={cn("relative flex w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-sm", className)}>
+      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--wash2) text-text-2">
         {tile}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -174,7 +174,7 @@ export const TaskCard = memo(function TaskCard({
             aria-label={coding ? taskLabel(line, runs) : line}
             onClick={() => onOpen(task.id)}
             // One control: its ::after stretches over the card, so a click anywhere on the card is this button's, with one tab stop.
-            className="shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            className="shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           >
             Open
           </button>

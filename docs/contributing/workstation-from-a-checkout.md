@@ -28,8 +28,9 @@ page follows the system's light or dark setting. Yellow marks only the user need
   reads with the turns it still has word for word. A divider marks where the word-for-word turns
   begin, and reads *summarized* once earlier turns have been folded in. While a worker answers, the
   tools it uses show in the conversation as it uses them, each saying what it acted on (*Read
-  …/next/plan.md*, *Search "codename" · 2 matches*). A run of them is one line, open while it runs
-  and folded once it is done, *Searched the code and read a file*, that opens to each. A step whose
+  …/next/plan.md*, *Search "codename" · 2 matches*). A run of them is one line,
+  *Searched the code and read a file*, that opens to each. It stays folded, running or done, until
+  you open it. A step whose
   result says it failed, such as a read the working folder refused, reads *(failed)* in red.
 - **Typing and scrolling:** a line you send rises to near the top and its answer is written below
   it; nothing else moves the list, and *Jump to latest* appears when there is more below. A task's
@@ -139,17 +140,16 @@ The result lands in Lead's conversation as
 the coding task's line, *Coding task finished: …*. To change a coding task, tell Lead, who starts the next one,
 or use the task's buttons.
 
-A task's popup has its buttons, which act on the task with no turn of Lead's in
-between. While the task runs: **Cancel**, which asks once, and a **Steer** line whose words reach
-the run. Once it failed or was cancelled: **Retry**, which runs it again as the same task, and, for
-a coding task, one **Re-run on …** per coder Lead can use. A re-run files a new task
+A task's popup acts on the task with no turn of Lead's in between. **Stop** ends it, after asking
+once. Once it failed or was stopped, **Try again** runs it again as the same task, and a coding
+task has one **Try again with …** per other coder Lead can use, which files a new task
 for that coder, its brief the old one plus a line naming the task it re-runs; the old task stays as it was,
 and the result lands in Lead's conversation like any other. When the board refuses a
 press (the same work is already open, say), its words show in place. A failed task's reason
 shows as an error at the top of its popup.
 
 A coding task's popup says *Starting on Codex…* from the moment the task is filed. Once the run
-starts, its steps show as they happen, and once it ends, the result is at the top, above them. The
+starts, its steps show as they happen, and once it finishes, the result is above them. The
 steps are plain: what the agent wrote, as text, and what it did, such as *Read
 …/src/session-feed.ts*, *Edit README.md* or the command it ran. A run of steps folds into one line,
 *Ran 3 commands and edited a file*, that opens to each one. The steps read the same on all three
@@ -164,25 +164,33 @@ stays on this machine, or your current branch. A task in your current branch wor
 folder itself, on the branch you have checked out, and its commits land there. One such task runs at a
 time, and none starts over uncommitted changes. You can edit files while it works; it commits only its
 own. Switch branches and it stops, and says so. The task's card names the place. The folder's defaults
-are in Settings → Coding (*Where a coding task works*, *Where its work goes*).
+are in Settings → Coding (*Where a coding task works*, and *When a task finishes*, which shows only while
+tasks work in a worktree). A task you ask for in its own worktree still follows the hidden one.
 
-A task that committed and has nowhere it was told to go, or whose pull request couldn't be opened,
-waits for your review before it completes: one on a local branch, in your current branch, or on a
-pull request someone else opened from its branch. Its popup shows *Ready for
-review*: the run's report and the commits on its branch. In your current branch, accept is all there
-is to press. Otherwise, pick where the work goes. **Open a PR**, offered unless the task was
-filed to stay on a local branch, pushes the run's branch and opens a pull request into the branch your working folder has checked
-out. **Merge locally** merges the run's commits into that branch, in your working folder. Either way
-the task completes. Its popup shows the pull request's link, or the branch and commit it merged
-at, and what to do next. The task's line in the thread says *PR #n*, or *merged into* and the
-branch's name. If the push, the pull request or the merge fails, the card shows the error with
-**Retry**. The run's commits stay on its branch. A merge that conflicts stops and says which
-files. It never resolves them for you, and your checkout is left as it was. **Ask for changes**, with
-your words, sends them to the same coding session for one more run, which you review again. A run
-that opened its own pull request and pushed every commit to it asks for no accept here: you review it
-on the pull request, and the task completes when that merges. A commit it left unpushed still asks. A run
-that asks you something shows its question in the popup with a box for your answer, and goes on
-with it.
+**A task's popup is one sheet, for every task.** From the top: what was asked, where it works and
+where its work goes, then what its last finished run came back with (its words, the checks,
+screenshots, the files it changed), then its steps, folded once nothing runs. At the foot there is one
+box and one button, and the button says what a press does now:
+
+- *Send*, while it works: your words reach the run.
+- *Answer*, when it asks you something.
+- *Accept*, when it finished on a branch. It ends the task and leaves the branch as it is. Nothing is
+  merged for you. When its work is on a pull request that takes no push from here, the task then waits
+  for that to merge.
+- *Push to PR #n*, when someone else's pull request is open from its branch and can take its commits.
+- *View PR #n*, while its pull request is open. The task completes when that merges.
+- *Try again*, when it failed, was stopped, or couldn't reach its pull request. A refused push
+  shows its reason under where the work goes. Beside *Push to PR #n* and a refused push's *Try again*
+  is *Keep it on its branch*, which ends the task and pushes nothing.
+- *Let it start*, when a teammate filed it for a wider place than the folder's own.
+
+Type in the box on a finished task and the button becomes *Ask for changes*, which gives the same
+coding session one more run holding your words. *Stop* is in the header until the task ends.
+
+A task that committed and whose pull request couldn't be opened, or that stays on a local branch or
+your current branch, waits for you before it completes. So does one with someone else's pull request
+open from its branch. A run that opened its own pull request and
+pushed every commit to it doesn't: you review it there. A commit it left unpushed still asks.
 
 The page's context strip shows which coding agents this machine can run, each with what to run
 for one that isn't ready ("Codex has no credential: Not logged in. Run `codex login`, or set
@@ -467,7 +475,7 @@ follower (`ConversationFollower`, in `src/app/conversations.ts`): its items on `
 | Coding tasks and their runs | the conversation board's rows assigned to the worker on the coding flow, which the list leaves out; the row's `run` link, read as the run session's items |
 | A task waiting on you, and your answer | the row's holds through the Inbox's `inboxItems` and `taskView`, answered with the Inbox client's `answerOne`; a review drawn by the UI registry's `review-hold`, imported from `@flow-state-dev/ui`, from the run's stop read by harness-manager's `reviewDetail` |
 | A task's buttons | the Inbox client's `board(at)` on the conversation that filed it (`cancel`, `steer`, `release`, `retry`, and `refile` for a re-run), drawn by the UI registry's `task-actions`, with a failed task's error drawn by its `error` (`ErrorBody`), both imported from `@flow-state-dev/ui` |
-| A run's steps in plain words, in a popup and inline in the conversation | the UI registry's `tool-naming` and `tool-grouping`, imported from `@flow-state-dev/ui`, over each tool call's name, arguments, status and result: `toolSubject`, `toolStepState` (with `toolOutcome`), `toolRunState`, `withToolState` and `toolRunOpen` |
+| A run's steps in plain words, in a popup and inline in the conversation | the UI registry's `tool-naming` and `tool-grouping`, imported from `@flow-state-dev/ui`, over each tool call's name, arguments, status and result: `toolSubject`, `toolStepState` (with `toolOutcome`), `toolRunState` and `withToolState` |
 | Approving what a worker asks | `react`'s `useApproval` on the `user_approval` stop, through the conversation's flow |
 | The divider and its *summarized* label | the latest turn's `historyStart` on workforce's session turns view, and the history summary resource (workforce's `historySummaryResource`), read with `useResource` by session id |
 

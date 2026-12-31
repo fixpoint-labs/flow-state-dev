@@ -1,0 +1,9 @@
+{
+  "name": "quay-crew",
+  "version": "1.0.0",
+  "description": "A teammate for a quay.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {}
+}

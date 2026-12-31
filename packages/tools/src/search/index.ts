@@ -1,4 +1,4 @@
-import { handler } from "@flow-state-dev/core";
+import { handler, mapLimit } from "@flow-state-dev/core";
 import { withDeadline } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
@@ -11,9 +11,13 @@ import {
   type SearchTier,
 } from "./types";
 import { resolveProvider } from "./resolver";
+import { withWarning } from "../outside-text";
 
 /** One search's limit when the config sets none. */
 const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** Results checked at one time. */
+const RESULTS_AT_ONCE = 8;
 
 /**
  * Creates a search tool for use in generator blocks.
@@ -52,7 +56,7 @@ export function search(config: SearchConfig = {}) {
     execute: async (input: SearchInput & { tier?: SearchTier }, ctx): Promise<SearchOutput> => {
       const tier = input.tier ?? defaultTier;
       const { adapter, apiKey } = resolveProvider({ ...config, tier });
-      return withDeadline(
+      const found = await withDeadline(
         (signal) =>
           adapter.search(input.query, {
             maxResults: input.maxResults,
@@ -67,6 +71,12 @@ export function search(config: SearchConfig = {}) {
           }),
         { signal: ctx.signal, timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: 'tool "search"' },
       );
+      const { outsideText } = config;
+      if (outsideText === undefined) return found;
+      const results = await mapLimit(found.results, RESULTS_AT_ONCE, (result) =>
+        withWarning(outsideText, ctx, result.url, [result.title, result.snippet, result.content], result),
+      );
+      return withWarning(outsideText, ctx, `${adapter.name} answer`, [found.answer], { ...found, results });
     },
   });
 }

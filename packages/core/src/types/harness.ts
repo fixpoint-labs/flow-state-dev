@@ -971,6 +971,12 @@ export interface Harness {
    * {@link narrowestAccess}; it never widens a place. Absent: no narrowing.
    */
   readonly access?: HarnessAccess;
+  // FIX-3452.
+  /**
+   * Nothing can check what a run of it reads from outside by itself (the web, MCP tools, `gh`)
+   * for attempts to misuse it, so a runner tells it so at the start of its task. Absent: it isn't told.
+   */
+  readonly readsUnchecked?: true;
 }
 
 const harnessFunction = (message: string) =>
@@ -988,5 +994,6 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     defaultModel: harnessModelSchema.optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
     access: harnessAccessSchema.optional(),
+    readsUnchecked: z.literal(true).optional(),
   })
   .passthrough() as never;

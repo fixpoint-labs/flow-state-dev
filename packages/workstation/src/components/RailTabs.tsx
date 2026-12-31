@@ -20,8 +20,12 @@ import { useRailMove } from "./rail-move";
 /** A rail entry: one 36px square. */
 export const RAIL_BUTTON =
   "flex size-9 shrink-0 items-center justify-center rounded-md border border-transparent text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-/** The rail entry that is open now. */
-export const RAIL_ON = "border-border bg-card text-foreground shadow-(--shadow-card)";
+/** The rail entry that is open now, on either side's rail: solid ink with the icon cut out of it, so it reads at a glance in both themes. */
+export const RAIL_ON = "bg-foreground text-background hover:bg-foreground hover:text-background";
+/** The list the panel still shows while a page is open: quieter than the page's own entry, so only one reads as open. */
+const RAIL_BEHIND = "border-border bg-card text-foreground";
+/** The pinned teammate whose conversation is open: its avatar covers a fill, so the ink is a ring around it. */
+export const RAIL_PIN_ON = "ring-2 ring-foreground";
 
 /** One entry and the gap under it, in pixels. */
 const ENTRY = 40;
@@ -81,6 +85,7 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
   // A step is one place in the whole order, so one down from the last that fits goes under More. The open
   // tab can be drawn out of that order, and still moves from its own place in it.
   const movable = useRailMove(tabs.map(tabId), onMove);
+  const pageOpen = tabs.some((tab) => tab.kind === "page" && isOn(tab));
   return (
     <ul ref={list} aria-label="Tabs" className="flex flex-col items-center gap-1">
       {shown.map((tab) => {
@@ -94,7 +99,7 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
                 {...(tab.kind === "page" ? { "data-rail-page": tab.key, "aria-current": on ? ("page" as const) : undefined } : { "data-rail-sidebar": tab.key, "aria-pressed": on })}
                 aria-label={tab.title}
                 onClick={() => onPick(tab)}
-                {...movable(tabId(tab), cn(RAIL_BUTTON, "relative", on && RAIL_ON))}
+                {...movable(tabId(tab), cn(RAIL_BUTTON, "relative", on && (pageOpen && tab.kind !== "page" ? RAIL_BEHIND : RAIL_ON)))}
               >
                 <TabMark tab={tab} />
                 <RailDot waits={waits(tab)} asks={false} />

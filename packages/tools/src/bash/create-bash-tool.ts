@@ -44,6 +44,7 @@ import {
   type BashMount,
 } from "./projection-setup";
 import { TMP_DIR } from "./sandbox-place";
+import { withShellWarning } from "../outside-text";
 import { resolveSandbox } from "./resolve-sandbox";
 
 // All other adapters (just-bash, Vercel) are loaded dynamically
@@ -70,7 +71,12 @@ export async function createBashTool(
     persist = false,
     onBeforeCommand,
     onAfterCommand,
+    outsideText,
+    ctx,
   } = options;
+  if (outsideText !== undefined && ctx === undefined) {
+    throw new Error("[bash] outsideText needs ctx: pass the calling block's `ctx` to createBashTool with it.");
+  }
 
   // `scope` has no meaning here and cannot be given one. It picks a workspace
   // per run, per session, per user or per org, and every one of those is read
@@ -172,12 +178,8 @@ export async function createBashTool(
         // failed walk must not fail a command that succeeded.
         await flushWithDiagnostics(session, mounts, sandbox.hostMountSource);
 
-        if (onAfterCommand) {
-          const modified = onAfterCommand(cmd, result);
-          if (modified) return modified;
-        }
-
-        return result;
+        const answer = onAfterCommand?.(cmd, result) || result;
+        return ctx === undefined ? answer : withShellWarning(outsideText, ctx, cmd, answer);
       },
     }),
 

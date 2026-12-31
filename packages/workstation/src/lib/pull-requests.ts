@@ -50,6 +50,13 @@ export function landedLabel(landed: NonNullable<CodingBoardTask["landed"]>, stat
   return landed.kind === "in-base" ? `landed on ${landed.base}` : `merged into ${landed.branch}`;
 }
 
+/** The pull requests a task waits on, open ones first, each with its run's own link: one the run recorded none for has no link. */
+export function pullRequestsOf(task: CodingBoardTask): { number: number; url: string | null }[] {
+  const numbers = [...new Set(task.pullRequests.filter((number): number is number => number !== null))];
+  const recorded = teammatePullRequests([task]).filter((pr) => numbers.includes(pr.number));
+  return [...recorded, ...numbers.filter((number) => !recorded.some((pr) => pr.number === number)).map((number) => ({ number, url: null }))];
+}
+
 /** A state that ended the pull request. */
 const ENDED = new Set(["merged", "closed"]);
 

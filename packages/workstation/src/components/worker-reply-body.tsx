@@ -55,12 +55,12 @@ export function WorkerReplyCollapsibleBody({
   fadeFromClass: string;
 }) {
   return (
-    <CollapsibleContent forceMount className="px-4 py-3 outline-none">
+    <CollapsibleContent forceMount className="px-3.5 pb-3 outline-none">
       <div data-part={open ? "body" : "preview"} className={open ? undefined : workerReplyPreviewClasses(fadeFromClass)}>
         {open ? (
           <MarkdownText compact text={text} />
         ) : (
-          <MarkdownText inline className="text-base leading-relaxed" text={text} />
+          <MarkdownText inline className="text-sm leading-relaxed" text={text} />
         )}
       </div>
     </CollapsibleContent>
@@ -70,7 +70,7 @@ export function WorkerReplyCollapsibleBody({
 /** Full body when the text fits the preview — no expand control. */
 export function WorkerReplyStaticBody({ text }: { text: string }) {
   return (
-    <div className="px-4 py-3">
+    <div className="px-3.5 pb-3">
       <MarkdownText compact text={text} />
     </div>
   );

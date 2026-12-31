@@ -144,3 +144,23 @@ describe("compact Markdown keeps a card's rules", () => {
     await htmlStaysText(container);
   });
 });
+
+// Streamdown redraws a paragraph only when its place in the text moved, so other words of the same length stayed
+// hidden: a card kept showing a run's last words after the next run wrote its own.
+describe("a card's text that is replaced", () => {
+  it("draws the new words when they are as long as the old ones", async () => {
+    const { container, rerender } = render(<MarkdownText compact text="Run 1 wrote af4d63f0." />);
+    await waitFor(() => expect(container.textContent).toBe("Run 1 wrote af4d63f0."));
+    rerender(<MarkdownText compact text="Run 2 wrote 43c7ddf5." />);
+    await waitFor(() => expect(container.textContent).toBe("Run 2 wrote 43c7ddf5."));
+  });
+
+  it("keeps what it drew while the text only grows, as a reply does as it is written", async () => {
+    const { container, rerender } = render(<MarkdownText compact text="The adapter" />);
+    await waitFor(() => expect(container.textContent).toBe("The adapter"));
+    const drawn = container.firstElementChild;
+    rerender(<MarkdownText compact text="The adapter dropped it." />);
+    await waitFor(() => expect(container.textContent).toBe("The adapter dropped it."));
+    expect(container.firstElementChild).toBe(drawn);
+  });
+});

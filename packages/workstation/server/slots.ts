@@ -3,7 +3,7 @@
  * What each component is drawn with is in `src/components/fill-props.ts`. Workstation draws the frame
  * around every one: a page's title, a section's header and fold, a sheet.
  *
- * Pages, sidebars, sections, content tabs, panel tabs and worker settings go lowest `order` first, the unordered ones last in
+ * Pages, sidebars, sections, content tabs, panel tabs, result sections and worker settings go lowest `order` first, the unordered ones last in
  * install order. The left rail's tabs, for pages and sidebars, stand in one order after the built-in lists, until the user moves one.
  */
 import { slot } from "@flow-state-dev/core";
@@ -45,6 +45,8 @@ export const slots = {
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
+  /** A section of a task's sheet, between its result and its steps. */
+  resultSections: slot.keyed(uiSlotValueWith(placed)),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
   workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
 };

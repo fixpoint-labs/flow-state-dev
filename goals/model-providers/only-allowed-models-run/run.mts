@@ -14,6 +14,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { openSettingsSection, saveSettings } from "../../lib/workstation-screens.mts";
 import { itemsOf, sleep, startWorkstation } from "../../workstation-lab/lab.mts";
 import type { HostOptions } from "../a-spent-account-hands-the-call-on/app/host.mts";
 import { turn } from "../a-spent-account-hands-the-call-on/app/turn.mts";
@@ -82,7 +83,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
       const browser = await launchChromium();
       defer(() => browser.close());
       const page = await (await browser.newContext({ viewport: { width: 1280, height: 2400 } })).newPage();
-      await page.goto(`${origin}/?screen=settings`);
+      await openSettingsSection(page, origin, "Models");
       await page.locator("li[data-model]").first().waitFor({ timeout: 60_000 });
       return page;
     };
@@ -163,7 +164,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     const { id: writer } = await createWorkforceClient(createClient({ userId: USER, baseUrl: lab.origin })).hire({ id: "writer", description: "Writes.", instructions: "Write.", settings: { model: OPUS } });
     includes("opus-answers", (await tell(lab.origin, writer)).reply, `openrouter-${nonce}`, "the hired teammate's reply while its model is on");
     await page.getByRole("checkbox", { name: "Claude Opus 5.6" }).click();
-    await page.getByRole("form", { name: "Team", exact: true }).getByRole("button", { name: "Save" }).click();
+    await saveSettings(page);
     const file = join(workdir, ".flow-state", "settings.json");
     const saved = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
     for (const until = Date.now() + 30_000; Date.now() < until && !saved().includes("modelsOff"); ) await sleep(200);

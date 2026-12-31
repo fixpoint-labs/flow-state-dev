@@ -110,6 +110,7 @@ async function dispatchFromRoot(stores: StoreRegistry): Promise<string> {
       // matching what the create-session route binds the root to.
       orgId: DEFAULT_ORG_ID,
       sessionId: ROOT_ID,
+      requestId: "req_root",
       lineageId: (await stores.session.get(ROOT_ID))!.lineageId!
     }
   });

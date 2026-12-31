@@ -8,6 +8,6 @@ A coding task says where it works and where its work goes when it is filed (FIX-
 
 The host's commit of a contained run's changes leaves the coding tools' own folders (`.claude/`, `.codex/`, `.cursor/`) out.
 
-Workstation sets both defaults under Settings → Coding (`codingWorkIn`, `codingLandOn`), a worktree and a new pull request until you change them, so a finished task opens its pull request without the review card's button.
+Workstation sets both defaults under Settings → Coding: *Where a coding task works* (`codingWorkIn`) and *When a task finishes* (`codingLandOn`), which is hidden while tasks work in the current branch. They are a worktree and a new pull request until you change them, so a finished task opens its pull request without the review card's button.
 
 Docs: `packages/harness-manager/README.md` (`destination`, `workIn`, `landOn`), `packages/workspace/README.md` (`live`, `commitTurn`'s `own`), `packages/workstation/README.md` (the two settings).
