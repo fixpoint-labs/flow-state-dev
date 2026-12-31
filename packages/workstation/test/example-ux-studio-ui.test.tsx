@@ -387,4 +387,35 @@ describe("ux-studio screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
     expect(await screen.findByText("The first one.", {}, { timeout: 10_000 })).toBeTruthy();
   });
+
+  it("offers nothing to approve while the teammate waits for another one, and stops there", { timeout: 60_000 }, async () => {
+    let reply = () => {};
+    const held = new Promise<void>((go) => (reply = go));
+    const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
+      const said = JSON.stringify(options.messages);
+      if ((options.tools ?? []).some((tool) => tool.name === "drawUxIdeas")) return said.includes("Two of them.") ? say("Two are open.") : callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
+      if (!said.includes("Which epics are open?")) return say('{"items":[]}');
+      // Whoever is asked thinks until the test lets it answer.
+      await held;
+      return say("Two of them.");
+    };
+    const model = { modelId: "scripted/asks", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
+    await act(app.client(), "start", { wish: "Orders", source: image });
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    const send = async (words: string) => {
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 }), { target: { value: words } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+      expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    };
+    await send("Where are we?");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull(), { timeout: 15_000 });
+    await send("And now?");
+    reply();
+    expect(await screen.findByText("Two are open.", {}, { timeout: 20_000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
 });
