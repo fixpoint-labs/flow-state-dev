@@ -42,7 +42,7 @@ import { testBlock, testFlow } from "@flow-state-dev/testing";
 
 import { claudeCodeSessionFlow } from "@/lib/claude-code-mode";
 import { codexSessionFlow } from "@/lib/codex-mode";
-import { cursorSessionFlow } from "@/lib/cursor-mode";
+import { CURSOR_DEFAULT_MODEL, cursorSessionFlow } from "@/lib/cursor-mode";
 import { resetModeAvailabilityForTests } from "@/lib/harness-gate";
 import { sendLine } from "@/lib/harness-line";
 import { scriptedReceived } from "@/lib/scripted-received";
@@ -73,16 +73,19 @@ interface EmittedItem {
 const HARNESSES = [
   {
     mode: "claude-code",
+    model: "scripted-claude-code",
     prompt: "[bash] do some work",
     flow: () => claudeCodeSessionFlow({ resolveClaudeAgent: scriptedClaudeCode(), approveTools: false }),
   },
   {
     mode: "codex",
+    model: "scripted-codex",
     prompt: "do some work",
     flow: () => codexSessionFlow({ resolveCodexClient: scriptedCodex() }),
   },
   {
     mode: "cursor",
+    model: CURSOR_DEFAULT_MODEL,
     prompt: "[plan] do some work",
     flow: () => cursorSessionFlow({ resolveCursorClient: scriptedCursor() }),
   },
@@ -136,6 +139,7 @@ async function itemsOfOneTurn(harness: (typeof HARNESSES)[number]): Promise<Emit
     sessionId: `s-parity-${harness.mode}`,
     input: { prompt: harness.prompt },
     stores: createInMemoryStores(),
+    seed: { session: { state: { model: harness.model } } },
   });
   expect(result.error, harness.mode).toBeUndefined();
   expect(result.status, harness.mode).toBe("completed");
@@ -205,7 +209,15 @@ describe.each(HARNESSES)("$mode, a line sent while a turn runs (FIX-2254)", (har
     const flow = harness.flow();
     const sessionId = `s-line-${harness.mode}-${Math.random().toString(36).slice(2)}`;
     const run = (action: string, input: unknown) =>
-      testFlow({ flow, action, userId: "u", sessionId, input, stores });
+      testFlow({
+        flow,
+        action,
+        userId: "u",
+        sessionId,
+        input,
+        stores,
+        seed: { session: { state: { model: harness.model } } },
+      });
     const prompt = `${harness.prompt} [slow]${directives}`;
     const first = run("turn", { prompt });
     // The run has its prompt, and a run that can steer has offered its steer.

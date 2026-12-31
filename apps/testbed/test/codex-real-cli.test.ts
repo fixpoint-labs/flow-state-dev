@@ -137,6 +137,7 @@ describe("a Codex mode run, on the real Codex program (V5)", () => {
       sessionId: "s-real",
       input: { prompt: "run the command" },
       stores,
+      seed: { session: { state: { model: "gpt-5.6-terra" } } },
     });
     expect(result.status, JSON.stringify(result.items.filter((item) => item.type === "error"))).toBe("completed");
 
@@ -187,6 +188,8 @@ describe("a Codex mode run, on the real Codex program (V5)", () => {
         sessionId: "s-settings",
         input: { prompt: "say done" },
         stores,
+        // A legacy session without a pick must ignore the model in the user's settings.
+        seed: { session: {} },
       });
       expect(result.status, JSON.stringify(result.items.filter((item) => item.type === "error"))).toBe("completed");
       const sent = requestsSeen.slice(before);

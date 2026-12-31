@@ -114,6 +114,7 @@ async function turn(
     sessionId,
     input: { prompt, ...extra },
     stores,
+    seed: { session: { state: { model: "scripted-claude-code" } } },
   });
 }
 
