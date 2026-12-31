@@ -516,6 +516,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   const door = (sessionId: string, text: string, files: readonly FileContent[] = [], requestId?: string): Turn => {
     const w = ofSession(sessionId);
     sends.push({ sessionId, text, attachments: files });
+    // The server names a session the user started from what is said in it; here, the line itself.
+    if (workers.get(w.teammate.id) !== w) w.title ??= text;
     return startTurn(w, { kind: "user", text }, requestId, files);
   };
 

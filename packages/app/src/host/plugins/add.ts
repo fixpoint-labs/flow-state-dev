@@ -77,6 +77,8 @@ export interface StagedPlugin {
 export interface PluginShown {
   readonly name: string;
   readonly version: string;
+  /** The keys it takes (`flowState.keys`). Absent: none. */
+  readonly keys?: PluginManifest["flowState"]["keys"];
   /** Every file in the tree, as the walk lists it. */
   readonly files: readonly string[];
   /** The working-root files its `package.json` → `flowState.workingRoot` names, by path from the working root: read and hashed with the tree, never copied. */
@@ -195,6 +197,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
       version: manifest.version,
       files,
       workingRootFiles,
+      ...(manifest.flowState.keys === undefined ? {} : { keys: manifest.flowState.keys }),
       hash,
       path,
       ...(enabled ? { replaces: enabled.hash } : {}),
@@ -285,6 +288,7 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
     path: dependency.path,
     ...(dependency.source === undefined ? {} : { source: dependency.source }),
     ...(dependency.replaces === undefined ? {} : { replaces: dependency.replaces }),
+    ...(dependency.keys === undefined ? {} : { keys: dependency.keys }),
     turnsOn: dependency.tree === undefined,
     pulledInBy: [...dependency.pulledInBy],
   };

@@ -123,6 +123,24 @@ describe("package.json, as the walk's gate asks about it", () => {
     expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"workstation" is not a flowState key/);
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
   });
+
+  // FIX-3266: a plugin has the person paste a key into a labelled box, so the variable it names must be a key's.
+  it.each([
+    ["a key by its own name", [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "NOTES_TOKEN" }], undefined],
+    ["a variable that isn't a key", [{ name: "WORKSTATION_CHECKS" }], /ends in _KEY, _TOKEN or _SECRET/],
+    ["one no key file may set", [{ name: "GIT_TOKEN" }], /no key file may set this variable/],
+    ["the secret a host's schedule is let in with", [{ name: "CRON_SECRET" }], /the host uses this variable for itself/],
+    ["the secret a host's pushes are let in with", [{ name: "FSD_PUSH_SECRET" }], /the host uses this variable for itself/],
+    ["a title that reorders the line it is shown in", [{ name: "NOTES_API_KEY", title: "Notes\u202eIAnepO" }], /no control or invisible characters/],
+    ["a title that starts a line of its own", [{ name: "NOTES_API_KEY", title: "Notes\nOpenAI" }], /no control or invisible characters/],
+    ["the same key twice", [{ name: "NOTES_API_KEY" }, { name: "NOTES_API_KEY" }], /a key is named once/],
+    ["an address that isn't https", [{ name: "NOTES_API_KEY", sentTo: "http://api.notes.example" }], /sent to an https address/],
+    ["a value beside the name", [{ name: "NOTES_API_KEY", value: "abc" }], /value/],
+  ])("reads the keys a plugin asks for: %s", async (_what, keys, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { keys } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
+  });
 });
 
 // FIX-3337 D1: a plugin.json is refused by name, never read as a fallback (pre-1.0, BP-034).
