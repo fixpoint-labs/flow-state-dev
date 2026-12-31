@@ -23,7 +23,7 @@ import { Button, Problem, errorText, useTeam, type WorkstationLinks } from "@flo
 import { DESIGNER, type Held, type RoundState, roundState, useCoders, useNow, useTasks, useTurns, useWorkforce } from "./api";
 import { Sent, Strip, usePictures } from "./attach";
 import { Picture } from "./pictures";
-import { chatOf, type Idea, ideaOf, type Round } from "./rules";
+import { type Idea, ideaOf, type Round } from "./rules";
 import { asksUser, aboutIdea, did, doing, inOrder, lasting, readAbout, type Used } from "./steps";
 import { since } from "./words";
 
@@ -218,8 +218,7 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
   const renderers = useRenderers();
   const workforce = useWorkforce();
   const flow = useTeam()?.find((each) => each.id === DESIGNER)?.flow;
-  // One from before the teammate had its name takes nothing more.
-  const here = one.chat === chatOf(one.id) ? one.chat : null;
+  const here = one.chat;
   const feed = useSessionFeed(here);
   const turns = useTurns(here);
   const pictures = usePictures((data, filename) => workforce.upload(DESIGNER, { data, mediaType: data.type, filename }));

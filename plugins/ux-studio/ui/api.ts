@@ -6,7 +6,7 @@ import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxVie
 import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import type { Image } from "./image";
 import { useClient, useView } from "@flow-state-dev/react";
-import { apply, type Brainstorm, type Build, buildMessage, type Change, chatOf, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
+import { apply, type Brainstorm, type Build, buildMessage, type Change, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
 
 export const FLOW = "ux-studio";
 export const DESIGNER = "ux-studio.designer";
@@ -134,32 +134,31 @@ async function flowOf(client: Client, worker: string): Promise<string> {
   return found.flow;
 }
 
-/** The brainstorm's own conversation with the designer, opened if it isn't yet. It is an ordinary one of Workstation's, so it goes on when the page closes. */
-async function openChat(client: Client, studio: ReturnType<typeof useStudio>, one: Brainstorm, take: (next: Brainstorm | undefined) => void, gone = false): Promise<string> {
-  const sessionId = chatOf(one.id);
-  if (one.chat === sessionId && !gone) return sessionId;
+/** Open the brainstorm's own conversation with the designer, unless it is there. It is an ordinary one of Workstation's, so it goes on when the page closes, and the user may delete it. */
+async function openChat(client: Client, studio: ReturnType<typeof useStudio>, one: Brainstorm, take: (next: Brainstorm | undefined) => void): Promise<string> {
+  const next = (await studio("talk", { id: one.id })).one!;
+  const sessionId = next.chat!;
   try {
     await client.flow(await flowOf(client, DESIGNER)).createSession({ sessionId, state: { workerId: DESIGNER } });
     await client.sessions.updateMetadata(sessionId, { title: one.title }).catch(() => undefined);
   } catch (error) {
-    if ((error as { status?: number }).status !== 409) throw error; // 409: another window, or an earlier try, got this far.
+    if ((error as { status?: number }).status !== 409) throw error; // 409: it is there.
   }
-  take((await studio("talk", { id: one.id })).one);
+  take(next);
   return sessionId;
 }
 
 /** File a set's task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
-async function file(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
-  const work = () => fileNow(client, one, name, coder, task);
+async function file(client: Client, sessionId: string, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
+  const work = () => fileNow(client, sessionId, name, coder, task);
   // One window at a time looks for the task and files it, so two that try again together get one. A page over plain HTTP has no locks.
   return navigator.locks ? navigator.locks.request(`ux-studio ${name}`, work) : work();
 }
-async function fileNow(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
+async function fileNow(client: Client, sessionId: string, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
   const inbox = await inboxNow(client);
   const there = taskOf(inbox, await teamNow(client), name);
   if (there !== undefined && !ENDED.includes(there.status) && !dead(there)) return { sessionId: there.sessionId, taskId: there.taskId };
   const flow = await flowOf(client, DESIGNER);
-  const sessionId = chatOf(one.id);
   const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [labelOf(name)] });
   return { sessionId, taskId: String(taskId) };
 }
@@ -193,8 +192,7 @@ export async function askForSet(client: Client, studio: ReturnType<typeof useStu
   take(one);
   const { key, ...rest } = task;
   try {
-    await openChat(client, studio, one!, take);
-    const filed = await file(client, one!, key, by.coder, rest);
+    const filed = await file(client, await openChat(client, studio, one!, take), key, by.coder, rest);
     take((await studio("edit", { id, change: { do: "filed", key, task: filed } })).one);
   } catch (error) {
     // Refused, not out of reach: trying the same again won't help.
@@ -334,10 +332,12 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
       const fresh = images.filter((image) => !given.current.has(image));
       if (fresh.length > 0) take((await studio("give", { id, source: { from: "images", images: fresh } })).one);
       for (const image of fresh) given.current.add(image);
-      const send = async (gone: boolean) => workforce.send(await openChat(client, studio, one, take, gone), text, { stream: true, attachments: files });
-      return send(false).catch((error: unknown) => {
+      const send = (session: string) => workforce.send(session, text, { stream: true, attachments: files });
+      const open = async () => send(await openChat(client, studio, one, take));
+      if (one.chat === null) return open();
+      return send(one.chat).catch((error: unknown) => {
         if (!(error instanceof ClientHttpError) || error.status !== 404) throw error;
-        return send(true); // The user deleted the conversation.
+        return open(); // The user deleted the conversation.
       });
     },
     addPictures: (source: Source) => during("pictures", async () => take((await studio("addPictures", { id, source })).one)),
