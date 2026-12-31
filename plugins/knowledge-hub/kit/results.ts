@@ -19,7 +19,7 @@ export const takeResult = handler({
     // Every task on the team ends here, and only those from the hub are its business.
     if (work === undefined) return {};
     const state = notice.ending === "completed" ? "done" : notice.ending === "errored" ? "failed" : "open";
-    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => (one.id === id ? { ...one, state, task: state === "open" ? null : one.task } : one)) }, result: null }));
+    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => (one.id === id ? { ...one, state, ended: notice.taskId, task: state === "open" ? null : one.task } : one)) }, result: null }));
     const text = typeof notice.output === "string" ? notice.output.trim() : "";
     if (state === "done" && text !== "") {
       const name = readDesk(ctx).team.find((one) => one.id === work.who)?.name ?? "A teammate";

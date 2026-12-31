@@ -40,11 +40,15 @@ const editInput = z.discriminatedUnion("do", [
 ]);
 type Edit = z.infer<typeof editInput>;
 
-/** What a note says, tidied, or a refusal. No two notes go by one title, because filing and links find them by it. */
+/** Refuses a title another note than `own` has. No two notes go by one, because filing and links find them by it. */
+async function named(ctx: BlockContext, own: string, title: string) {
+  if ((await notesOf(ctx)).some((one) => one.id !== own && sameTitle(one.title, title))) throw new Refused(`There is a note called “${title}” already.`);
+}
+/** What a note says, tidied, or a refusal. */
 async function worded(ctx: BlockContext, own: string, given: { title: string; about: string; tags: string[]; body: string; type: Note["type"] }) {
   const title = oneLine(given.title, LONGEST.title);
   if (title === "") throw new Refused("Give the note a title.");
-  if ((await notesOf(ctx)).some((one) => one.id !== own && sameTitle(one.title, title))) throw new Refused(`There is a note called “${title}” already.`);
+  await named(ctx, own, title);
   return { title, type: given.type, about: oneLine(given.about, LONGEST.about), tags: tagsOf(given.tags), body: given.body.trim() };
 }
 /** Take note `key` out of its captures. One that is in no other is set aside, where it can be put back. */
@@ -88,13 +92,16 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       });
       return {};
     }
-    case "restoreNote":
+    case "restoreNote": {
+      const before = (await noteOf(ctx, input.id))?.past.find((each) => each.version === input.version);
+      if (before !== undefined) await named(ctx, input.id, before.title);
       await changeNote(ctx, input.id, (one) => {
         const past = one.past.find((each) => each.version === input.version);
         if (past === undefined) throw new Refused("That version isn’t kept any more.");
         return revised(one, { title: past.title, body: past.body }, "you", now);
       });
       return {};
+    }
     case "mergeNote": {
       const [from, into] = await Promise.all([noteOf(ctx, input.id), noteOf(ctx, input.into)]);
       if (from === undefined || into === undefined || from.id === into.id) throw new Refused("One of these notes isn’t here any more.");
@@ -114,8 +121,11 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       return {};
     }
     case "handWork":
-      // Its result can be here before this is.
-      return work((one) => ({ ...one, who: input.who, task: input.task, state: one.state === "open" || one.state === "failed" ? "handed" : one.state }));
+      // The task can have ended before this is here. Then only who had it is news.
+      return work((one) => {
+        if (one.ended === input.task.taskId) return { ...one, who: input.who, task: one.state === "open" ? null : input.task };
+        return { ...one, who: input.who, task: input.task, state: one.state === "done" ? "done" : "handed" };
+      });
     case "setWork":
       return work((one) => ({ ...one, state: input.state, task: input.state === "open" ? null : one.task }));
     case "removeWork":

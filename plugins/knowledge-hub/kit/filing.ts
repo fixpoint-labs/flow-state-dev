@@ -16,7 +16,7 @@ const TEAM_MODEL = "intent/chat";
 const REWRITTEN = 12_000;
 
 const jobSchema = z.object({ note: z.string(), fresh: z.boolean(), title: z.string(), type: typeSchema, about: z.string(), tags: z.array(z.string()), captures: z.array(z.string()), related: z.array(z.string()), began: z.number() });
-const doneSchema = z.object({ note: z.string(), title: z.string(), fresh: z.boolean(), captures: z.array(z.string()), ok: z.boolean() });
+const doneSchema = z.object({ note: z.string(), title: z.string(), fresh: z.boolean(), captures: z.array(z.string()), ok: z.boolean(), why: z.string().optional() });
 const begunSchema = z.object({ began: z.number(), batch: z.array(z.string()), listed: z.array(z.string()), team: z.array(z.string()), text: z.string() });
 /** What one filing came to: how much still waits, or why nothing was filed. */
 export const filedSchema = z.object({ filed: z.number(), left: z.number(), refused: z.string().optional() });
@@ -117,12 +117,13 @@ const plan = handler({
     const found = planned(sorted, batch, listed, team, notes.filter((one) => !one.sample), () => `n-${crypto.randomUUID()}`);
     const fresh = found.jobs.filter((job) => job.fresh).length;
     if (notes.length + fresh > MOST.notes) throw new Refused(`The hub holds ${MOST.notes.toLocaleString("en")} notes. Delete some first.`);
+    // First, because it may refuse: then nothing has moved yet.
+    if (found.work.length > 0)
+      await changeDesk(ctx, (desk) => ({ state: { ...desk, work: withWork(desk.work, found.work.map((one) => ({ ...one, id: `w-${crypto.randomUUID()}`, at: began, state: "open" as const, task: null, sample: false }))) }, result: null }));
     const inNote = new Set(found.jobs.flatMap((job) => job.captures));
     for (const { capture, why } of found.aside) await changeCapture(ctx, capture, (now) => (now.state === "waiting" ? { ...now, state: "aside", why } : now));
     // What is only something to do has no note to wait for.
     for (const capture of new Set(found.work.flatMap((one) => one.captures))) if (!inNote.has(capture)) await changeCapture(ctx, capture, (now) => (now.state === "waiting" ? { ...now, state: "filed" } : now));
-    if (found.work.length > 0)
-      await changeDesk(ctx, (desk) => ({ state: { ...desk, work: withWork(desk.work, found.work.map((one) => ({ ...one, id: `w-${crypto.randomUUID()}`, at: began, state: "open" as const, task: null, sample: false }))) }, result: null }));
     return found.jobs.map((job) => ({ ...job, tags: [...job.tags], captures: [...job.captures], related: [...job.related], began }));
   },
 });
@@ -190,21 +191,23 @@ const keepNote = handler({
         const note: Note = { id: job.note, title: job.title, type: job.type, about: job.about, tags: job.tags, body: body.trim(), links: job.related, sources: captures.map((one) => one.id), made: now, changed: now, by: "librarian", version: 1, past: [], sample: false };
         await putNote(ctx, note);
       } else
-        await changeNote(ctx, job.note, (note) =>
-          revised(
+        await changeNote(ctx, job.note, (note) => {
+          // Changed since it was read: what the model wrote knows nothing of that.
+          const text = merged(note.body, note.version === version ? body : "", captures, day);
+          if (text.length > LONGEST.body) throw new Refused(`“${note.title}” is full. Shorten it, then file again.`);
+          return revised(
             note,
             {
               about: job.about,
               tags: job.tags,
-              // Changed since it was read: what the model wrote knows nothing of that.
-              body: merged(note.body, note.version === version ? body : "", captures, day),
+              body: text,
               links: [...new Set([...note.links, ...job.related])],
               sources: [...new Set([...note.sources, ...captures.map((one) => one.id)])],
             },
             "librarian",
             now,
-          ),
-        );
+          );
+        });
     }
     for (const capture of job.captures) await changeCapture(ctx, capture, (one) => ({ ...one, notes: [...new Set([...one.notes, job.note])] }));
     return { note: job.note, title: job.title, fresh: job.fresh, captures: [...job.captures], ok: true };
@@ -216,9 +219,9 @@ const unwritten = handler({
   inputSchema: z.unknown(),
   parentInputSchema: jobSchema,
   outputSchema: doneSchema,
-  execute: (_error, ctx) => {
+  execute: (error, ctx) => {
     const { note, title, fresh, captures } = ctx.parent!.input;
-    return { note, title, fresh, captures: [...captures], ok: false };
+    return { note, title, fresh, captures: [...captures], ok: false, ...(error instanceof Refused ? { why: error.message } : {}) };
   },
 });
 const fileNote = sequencer({ name: "fileNote", inputSchema: jobSchema })
@@ -260,7 +263,7 @@ const end = handler({
         aside: its.filter((one) => one.state === "aside").length,
         notes: jobs.filter((job) => job.ok).map(({ note, title, fresh }) => ({ id: note, title, fresh })),
         work: readDesk(ctx).work.filter((one) => one.at === began).length,
-        trouble: behind === 0 ? "" : `${many(behind, "capture")} couldn’t be filed and still ${behind === 1 ? "waits" : "wait"} in the inbox.`,
+        trouble: behind === 0 ? "" : `${many(behind, "capture")} couldn’t be filed and still ${behind === 1 ? "waits" : "wait"} in the inbox.${[...new Set(jobs.flatMap((job) => job.why ?? []))].map((why) => ` ${why}`).join("")}`,
       },
       left,
     );

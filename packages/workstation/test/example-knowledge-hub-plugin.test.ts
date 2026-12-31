@@ -86,6 +86,14 @@ describe("knowledge-hub plugin", () => {
     ({ note } = await read(app, id));
     expect(note!.body).toMatch(/^Mine now\.\n\n## Added/);
     expect(note!.body).toContain("- The price goes up in May.");
+    // A note with no space left leaves the capture waiting, and says so.
+    meanwhile = undefined;
+    const long = "word ".repeat(7_990).trim();
+    await edit(app, { do: "saveNote", id, version: note!.version, ...byHand, title: "Pricing", body: long });
+    await keep(app, `The price list: ${"x".repeat(200)}`);
+    expect(await run(app, "file", { by: "user" })).toEqual({ filed: 0, left: 1 });
+    expect((await read(app, id)).note!.body).toBe(long);
+    expect((await show(app)).desk.last!.trouble).toContain("“Pricing” is full.");
     // And the user is told when it is the other way round.
     expect(await edit(app, { do: "saveNote", id, version: 1, ...byHand, title: "Pricing", body: "Late." })).toMatchObject({ refused: expect.stringContaining("The Librarian changed this note") });
   });
@@ -129,6 +137,12 @@ describe("knowledge-hub plugin", () => {
     joined = await read(app, one);
     expect(joined.note).toMatchObject({ body: "one thing", version: 3 });
 
+    // Not to a title another note has taken since.
+    await edit(app, { do: "saveNote", id: one, version: 3, ...byHand, title: "First", body: "one thing" });
+    await edit(app, { do: "newNote", id: "n-y", ...byHand, title: "One", body: "" });
+    expect(await edit(app, { do: "restoreNote", id: one, version: 1 })).toMatchObject({ refused: "There is a note called “One” already." });
+    await edit(app, { do: "removeNote", id: "n-y" });
+
     await edit(app, { do: "putBack", id: joined.sources[0]!.id });
     expect((await show(app)).waits).toBe(1);
     expect((await read(app, one)).sources).toHaveLength(1);
@@ -153,6 +167,7 @@ describe("knowledge-hub plugin", () => {
       const from = messages.map((one) => one.role).lastIndexOf("user");
       const last = JSON.stringify(messages[from]);
       const steps = messages.slice(from).filter((one) => one.role === "tool");
+      if (last.includes("Break off")) throw new Error("no model");
       if (last.includes("Compare the rivals")) return say("Rival A costs 9 euros.");
       if (steps.length > 0) return say(`Heard: ${JSON.stringify(steps.at(-1))}`);
       if (last.includes("TELL")) return callTool("tell", { to: "knowledge-hub.librarian", text: "I decided to keep one plan." });
@@ -180,8 +195,16 @@ describe("knowledge-hub plugin", () => {
     await run(app, "file", { by: "user" });
     const { id } = (await show(app)).desk.work[0]!;
     const quiet = await alice.flow(session.flowKind).createSession({ state: { workerId: "teammates.chief-of-staff", disabledTools: ["askSession", "askUser", "createTask", "tell", "updateTask"] } });
-    const filed = await (await alice.flow(session.flowKind).send("createTask_tasks", { title: "Rivals", goal: "Compare the rivals", labels: [`knowledge-hub:${id}`], assignee: "teammates.writer", resultTo: "conversation" }, { sessionId: quiet.id })).result({ pollMs: 50 });
-    await edit(app, { do: "handWork", id, who: "teammates.writer", task: { sessionId: quiet.id, taskId: (filed.output as { taskId: string }).taskId } });
+    const hand = async (goal: string) => {
+      const filed = await (await alice.flow(session.flowKind).send("createTask_tasks", { title: "Rivals", goal, labels: [`knowledge-hub:${id}`], assignee: "teammates.writer", resultTo: "conversation" }, { sessionId: quiet.id })).result({ pollMs: 50 });
+      return { do: "handWork", id, who: "teammates.writer", task: { sessionId: quiet.id, taskId: (filed.output as { taskId: string }).taskId } };
+    };
+    // A task that failed before the page could say it was handed over stays failed, and can be handed over again.
+    const failed = await hand("Break off");
+    await expect.poll(async () => (await show(app)).desk.work[0]!.state, { timeout: 20_000 }).toBe("failed");
+    await edit(app, failed);
+    expect((await show(app)).desk.work[0]).toMatchObject({ state: "failed", who: "teammates.writer", task: failed.task });
+    await edit(app, await hand("Compare the rivals"));
     await expect.poll(async () => (await show(app)).desk.work[0]!.state, { timeout: 20_000 }).toBe("done");
     expect((await show(app)).waiting).toMatchObject([{ text: "Rival A costs 9 euros.", by: "teammate", situation: expect.stringContaining("Decide on one plan") }]);
   }, 60_000);

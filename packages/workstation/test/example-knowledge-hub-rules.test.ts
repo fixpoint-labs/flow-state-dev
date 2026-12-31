@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileNames, fromInbox, fromMarkdown, toMarkdown, zip } from "../../../plugins/knowledge-hub/ui/files";
-import { batchOf, type Capture, EMPTY_DESK, findNotes, isDue, merged, MOST, nearby, planned, type Sorted } from "../../../plugins/knowledge-hub/ui/rules";
+import { batchOf, type Capture, EMPTY_DESK, findNotes, isDue, merged, MOST, nearby, planned, type Sorted, withWork, type Work } from "../../../plugins/knowledge-hub/ui/rules";
 
 const capture = (n: number, more: Partial<Capture> = {}): Capture => ({ id: `c${n}`, kind: "thought", text: `Text ${n}`, situation: "", conversation: "", topic: "", by: "you", name: "You", at: n, occurred: null, state: "waiting", notes: [], why: "", sample: false, ...more });
 const head = (id: string, title: string, about = "", tags: string[] = [], changed = 0) => ({ id, title, about, tags, changed, type: "topic" as const });
@@ -58,6 +58,17 @@ it("finds a note by its title before one that only mentions the word", () => {
   const notes = [{ ...head("a", "Launch"), body: "The pricing is open. Pricing matters." }, { ...head("b", "Pricing"), body: "" }, { ...head("c", "Kitchens"), body: "Two" }];
   expect(findNotes(notes, "what about the pricing?").map((one) => one.id)).toEqual(["b", "a"]);
   expect(findNotes(notes, "the and of")).toEqual([]);
+});
+
+it("makes room for new work with what is done, never with what isn't", () => {
+  const work = (n: number, state: Work["state"]): Work => ({ id: `w${n}`, title: `Work ${n}`, goal: "", who: "", captures: [], at: n, state, task: null, sample: false });
+  const full = Array.from({ length: MOST.work }, (_, i) => work(i, i === 0 ? "failed" : i === 1 ? "done" : "handed"));
+  const after = withWork(full, [work(900, "open")]);
+  expect(after).toHaveLength(MOST.work);
+  expect(after.map((one) => one.id)).toEqual(expect.arrayContaining(["w0", "w2", "w900"]));
+  expect(() => withWork(after, [work(901, "open")])).toThrow("Finish or remove some first.");
+  // The same thing found again is no new work.
+  expect(withWork(after, [work(900, "open")])).toHaveLength(MOST.work);
 });
 
 describe("files", () => {

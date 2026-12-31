@@ -74,6 +74,8 @@ export interface Work {
   readonly state: "open" | "handed" | "done" | "failed";
   /** The task it became. */
   readonly task: { readonly sessionId: string; readonly taskId: string } | null;
+  /** The last of its tasks that ended, whichever way. */
+  readonly ended?: string;
   readonly sample: boolean;
 }
 /** Marks the task a piece of work became, with the work's id behind it. */
@@ -261,13 +263,14 @@ export function planned(sorted: Sorted, batch: readonly string[], listed: readon
   return { jobs: linked, aside, work };
 }
 
-/** `now` with new work in it. The oldest that is over goes first when there is too much. */
+/** `now` with new work in it. The oldest that is done makes room; what isn't done never does. @throws {Refused} */
 export function withWork(now: readonly Work[], more: readonly Work[]): Work[] {
-  const known = now.filter((one) => one.state === "open" || one.state === "handed");
+  const known = now.filter((one) => one.state !== "done");
   const fresh = more.filter((one) => !known.some((each) => sameTitle(each.title, one.title)));
   const all = [...now, ...fresh];
-  const over = all.filter((one) => one.state === "done" || one.state === "failed").map((one) => one.id).slice(0, Math.max(0, all.length - MOST.work));
-  return all.filter((one) => !over.includes(one.id)).slice(-MOST.work);
+  if (known.length + fresh.length > MOST.work) throw new Refused(`The hub holds ${MOST.work} things to do. Finish or remove some first.`);
+  const over = all.filter((one) => one.state === "done").map((one) => one.id).slice(0, Math.max(0, all.length - MOST.work));
+  return all.filter((one) => !over.includes(one.id));
 }
 
 // --- Words -------------------------------------------------------------------------------------

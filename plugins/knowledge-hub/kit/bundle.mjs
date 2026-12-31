@@ -115,11 +115,12 @@ function planned(sorted, batch, listed, team, heads, newId) {
   return { jobs: linked, aside, work };
 }
 function withWork(now, more) {
-  const known = now.filter((one) => one.state === "open" || one.state === "handed");
+  const known = now.filter((one) => one.state !== "done");
   const fresh = more.filter((one) => !known.some((each) => sameTitle(each.title, one.title)));
   const all = [...now, ...fresh];
-  const over = all.filter((one) => one.state === "done" || one.state === "failed").map((one) => one.id).slice(0, Math.max(0, all.length - MOST.work));
-  return all.filter((one) => !over.includes(one.id)).slice(-MOST.work);
+  if (known.length + fresh.length > MOST.work) throw new Refused(`The hub holds ${MOST.work} things to do. Finish or remove some first.`);
+  const over = all.filter((one) => one.state === "done").map((one) => one.id).slice(0, Math.max(0, all.length - MOST.work));
+  return all.filter((one) => !over.includes(one.id));
 }
 var inert = (text) => text.replace(/<(?=\/?[a-z])/gi, "\u2039");
 var many = (count, one, more = `${one}s`) => `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
@@ -250,6 +251,7 @@ var workSchema = z.object({
   at: z.number(),
   state: z.enum(["open", "handed", "done", "failed"]),
   task: taskRef.nullable().default(null),
+  ended: z.string().optional(),
   sample: z.boolean()
 });
 var mateSchema = z.object({ id, name: z.string().max(200), description: z.string().max(1e3) });
@@ -336,7 +338,7 @@ async function inWords(work) {
 var TEAM_MODEL = "intent/chat";
 var REWRITTEN = 12e3;
 var jobSchema = z2.object({ note: z2.string(), fresh: z2.boolean(), title: z2.string(), type: typeSchema, about: z2.string(), tags: z2.array(z2.string()), captures: z2.array(z2.string()), related: z2.array(z2.string()), began: z2.number() });
-var doneSchema = z2.object({ note: z2.string(), title: z2.string(), fresh: z2.boolean(), captures: z2.array(z2.string()), ok: z2.boolean() });
+var doneSchema = z2.object({ note: z2.string(), title: z2.string(), fresh: z2.boolean(), captures: z2.array(z2.string()), ok: z2.boolean(), why: z2.string().optional() });
 var begunSchema = z2.object({ began: z2.number(), batch: z2.array(z2.string()), listed: z2.array(z2.string()), team: z2.array(z2.string()), text: z2.string() });
 var filedSchema = z2.object({ filed: z2.number(), left: z2.number(), refused: z2.string().optional() });
 var fileInput = z2.object({ by: z2.enum(["user", "schedule"]) });
@@ -439,11 +441,11 @@ var plan = handler({
     const found2 = planned(sorted, batch, listed, team, notes.filter((one) => !one.sample), () => `n-${crypto.randomUUID()}`);
     const fresh = found2.jobs.filter((job) => job.fresh).length;
     if (notes.length + fresh > MOST.notes) throw new Refused(`The hub holds ${MOST.notes.toLocaleString("en")} notes. Delete some first.`);
+    if (found2.work.length > 0)
+      await changeDesk(ctx, (desk) => ({ state: { ...desk, work: withWork(desk.work, found2.work.map((one) => ({ ...one, id: `w-${crypto.randomUUID()}`, at: began, state: "open", task: null, sample: false }))) }, result: null }));
     const inNote = new Set(found2.jobs.flatMap((job) => job.captures));
     for (const { capture, why } of found2.aside) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "aside", why } : now);
     for (const capture of new Set(found2.work.flatMap((one) => one.captures))) if (!inNote.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "filed" } : now);
-    if (found2.work.length > 0)
-      await changeDesk(ctx, (desk) => ({ state: { ...desk, work: withWork(desk.work, found2.work.map((one) => ({ ...one, id: `w-${crypto.randomUUID()}`, at: began, state: "open", task: null, sample: false }))) }, result: null }));
     return found2.jobs.map((job) => ({ ...job, tags: [...job.tags], captures: [...job.captures], related: [...job.related], began }));
   }
 });
@@ -509,23 +511,22 @@ var keepNote = handler({
         const note = { id: job.note, title: job.title, type: job.type, about: job.about, tags: job.tags, body: body.trim(), links: job.related, sources: captures.map((one) => one.id), made: now, changed: now, by: "librarian", version: 1, past: [], sample: false };
         await putNote(ctx, note);
       } else
-        await changeNote(
-          ctx,
-          job.note,
-          (note) => revised(
+        await changeNote(ctx, job.note, (note) => {
+          const text = merged(note.body, note.version === version ? body : "", captures, day2);
+          if (text.length > LONGEST.body) throw new Refused(`\u201C${note.title}\u201D is full. Shorten it, then file again.`);
+          return revised(
             note,
             {
               about: job.about,
               tags: job.tags,
-              // Changed since it was read: what the model wrote knows nothing of that.
-              body: merged(note.body, note.version === version ? body : "", captures, day2),
+              body: text,
               links: [.../* @__PURE__ */ new Set([...note.links, ...job.related])],
               sources: [.../* @__PURE__ */ new Set([...note.sources, ...captures.map((one) => one.id)])]
             },
             "librarian",
             now
-          )
-        );
+          );
+        });
     }
     for (const capture of job.captures) await changeCapture(ctx, capture, (one) => ({ ...one, notes: [.../* @__PURE__ */ new Set([...one.notes, job.note])] }));
     return { note: job.note, title: job.title, fresh: job.fresh, captures: [...job.captures], ok: true };
@@ -536,9 +537,9 @@ var unwritten = handler({
   inputSchema: z2.unknown(),
   parentInputSchema: jobSchema,
   outputSchema: doneSchema,
-  execute: (_error, ctx) => {
+  execute: (error, ctx) => {
     const { note, title, fresh, captures } = ctx.parent.input;
-    return { note, title, fresh, captures: [...captures], ok: false };
+    return { note, title, fresh, captures: [...captures], ok: false, ...error instanceof Refused ? { why: error.message } : {} };
   }
 });
 var fileNote = sequencer({ name: "fileNote", inputSchema: jobSchema }).step(load).step(
@@ -571,7 +572,7 @@ var end = handler({
         aside: its.filter((one) => one.state === "aside").length,
         notes: jobs.filter((job) => job.ok).map(({ note, title, fresh }) => ({ id: note, title, fresh })),
         work: readDesk(ctx).work.filter((one) => one.at === began).length,
-        trouble: behind === 0 ? "" : `${many(behind, "capture")} couldn\u2019t be filed and still ${behind === 1 ? "waits" : "wait"} in the inbox.`
+        trouble: behind === 0 ? "" : `${many(behind, "capture")} couldn\u2019t be filed and still ${behind === 1 ? "waits" : "wait"} in the inbox.${[...new Set(jobs.flatMap((job) => job.why ?? []))].map((why) => ` ${why}`).join("")}`
       },
       left
     );
@@ -750,10 +751,13 @@ var editInput = z4.discriminatedUnion("do", [
   z4.object({ do: z4.literal("fileBy"), auto: z4.enum(HOW_OFTEN) }),
   z4.object({ do: z4.literal("knowTeam"), team: z4.array(mateSchema).max(200) })
 ]);
+async function named(ctx, own2, title) {
+  if ((await notesOf(ctx)).some((one) => one.id !== own2 && sameTitle(one.title, title))) throw new Refused(`There is a note called \u201C${title}\u201D already.`);
+}
 async function worded(ctx, own2, given) {
   const title = oneLine(given.title, LONGEST.title);
   if (title === "") throw new Refused("Give the note a title.");
-  if ((await notesOf(ctx)).some((one) => one.id !== own2 && sameTitle(one.title, title))) throw new Refused(`There is a note called \u201C${title}\u201D already.`);
+  await named(ctx, own2, title);
   return { title, type: given.type, about: oneLine(given.about, LONGEST.about), tags: tagsOf(given.tags), body: given.body.trim() };
 }
 async function release(ctx, note, into) {
@@ -795,13 +799,16 @@ async function edit(ctx, input2) {
       });
       return {};
     }
-    case "restoreNote":
+    case "restoreNote": {
+      const before = (await noteOf(ctx, input2.id))?.past.find((each) => each.version === input2.version);
+      if (before !== void 0) await named(ctx, input2.id, before.title);
       await changeNote(ctx, input2.id, (one) => {
         const past = one.past.find((each) => each.version === input2.version);
         if (past === void 0) throw new Refused("That version isn\u2019t kept any more.");
         return revised(one, { title: past.title, body: past.body }, "you", now);
       });
       return {};
+    }
     case "mergeNote": {
       const [from, into] = await Promise.all([noteOf(ctx, input2.id), noteOf(ctx, input2.into)]);
       if (from === void 0 || into === void 0 || from.id === into.id) throw new Refused("One of these notes isn\u2019t here any more.");
@@ -821,7 +828,10 @@ async function edit(ctx, input2) {
       return {};
     }
     case "handWork":
-      return work((one) => ({ ...one, who: input2.who, task: input2.task, state: one.state === "open" || one.state === "failed" ? "handed" : one.state }));
+      return work((one) => {
+        if (one.ended === input2.task.taskId) return { ...one, who: input2.who, task: one.state === "open" ? null : input2.task };
+        return { ...one, who: input2.who, task: input2.task, state: one.state === "done" ? "done" : "handed" };
+      });
     case "setWork":
       return work((one) => ({ ...one, state: input2.state, task: input2.state === "open" ? null : one.task }));
     case "removeWork":
@@ -1013,7 +1023,7 @@ var takeResult = handler5({
     const work = id2 === void 0 ? void 0 : readDesk(ctx).work.find((one) => one.id === id2);
     if (work === void 0) return {};
     const state = notice.ending === "completed" ? "done" : notice.ending === "errored" ? "failed" : "open";
-    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => one.id === id2 ? { ...one, state, task: state === "open" ? null : one.task } : one) }, result: null }));
+    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => one.id === id2 ? { ...one, state, ended: notice.taskId, task: state === "open" ? null : one.task } : one) }, result: null }));
     const text = typeof notice.output === "string" ? notice.output.trim() : "";
     if (state === "done" && text !== "") {
       const name = readDesk(ctx).team.find((one) => one.id === work.who)?.name ?? "A teammate";
