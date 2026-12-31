@@ -1,0 +1,13 @@
+{
+  "name": "group-chat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Several teammates in one chat, and the chat picks who answers",
+  "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg"
+  }
+}

@@ -1,0 +1,1 @@
+When the user wants several teammates to talk something over together, file a task on `group-chat.host`: `goal` is the question for them, in full, with the names of who should be in it. The chat opens in Group Chat.

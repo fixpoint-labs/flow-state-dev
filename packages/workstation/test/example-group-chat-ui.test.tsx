@@ -1,0 +1,168 @@
+/** The `group-chat` plugin's screens, built as the page builds them, over the real host with a scripted model. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { group, once, RESEARCHER, SLUG, WRITER } from "./example-group-chat-host";
+import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  await closePlugins();
+});
+const SLOW = { timeout: 10_000 };
+const button = (name: string | RegExp) => screen.findByRole("button", { name }, SLOW);
+const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
+type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
+/** The page and the list beside it, as Workstation draws them. */
+async function draw(script: Parameters<typeof group>[0]) {
+  const { resolver, calls } = group(script);
+  const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
+  function Address() {
+    const [item, setItem] = useState<string>();
+    const openPage: PageProps["openPage"] = (key, next) => (expect(key).toBe(SLUG), setItem(next));
+    return (
+      <>
+        <nav><List page={{ key: SLUG, item }} openPage={openPage} /></nav>
+        <main><Page item={item} openPage={openPage} /></main>
+      </>
+    );
+  }
+  render(
+    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      <Address />
+    </FlowProvider>,
+  );
+  return { calls };
+}
+const box = () => screen.getByRole("combobox") as HTMLTextAreaElement;
+/** Type `text` with the cursor at its end, as a keyboard leaves it. */
+function type(text: string) {
+  box().value = "";
+  fireEvent.change(box(), { target: { value: text } });
+  box().setSelectionRange(text.length, text.length);
+  fireEvent.select(box());
+}
+const enter = () => fireEvent.keyDown(box(), { key: "Enter" });
+async function start(message: string) {
+  await press(/^Writer/);
+  await press(/^Researcher/);
+  type(message);
+  await press("Start chat");
+  await screen.findByRole("log", {}, SLOW);
+}
+const said = async (who: string, text: string) => {
+  const lines = await waitFor(() => {
+    const found = within(screen.getByRole("log")).getAllByRole("article", { name: who }).filter((line) => line.textContent!.includes(text));
+    expect(found.length).toBeGreaterThan(0);
+    return found;
+  }, SLOW);
+  return lines;
+};
+
+describe("group-chat screens", () => {
+  it("starts a chat with two teammates picked, and shows who was asked, why, and each answer under its name", async () => {
+    await draw({ choose: once(RESEARCHER, WRITER), answer: (who) => `The view of ${who}.` });
+    // Before there is a chat: what one looks like, marked as such.
+    expect(await screen.findByRole("region", { name: "A sample chat" }, SLOW)).toBeTruthy();
+    type("What should we call it?");
+    await press(/^Writer/);
+    expect(screen.getByText("Pick at least 2 teammates")).toBeTruthy();
+    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(true);
+    enter();
+    await press(/^Writer/); // Off again.
+    await start("What should we call it?");
+
+    await said("Researcher", "The view of Researcher.");
+    await said("Writer", "The view of Writer.");
+    const log = within(screen.getByRole("log"));
+    expect(log.getByText(/^Asked/).textContent).toBe("Asked Researcher (knows it) and Writer (knows it).");
+    // Once each, though each was also on the screen while it was being written.
+    expect(log.getAllByRole("article").map((line) => line.getAttribute("aria-label"))).toEqual(["Researcher", "Writer"]);
+    expect(await within(screen.getByRole("navigation")).findByText(/^Writer: The view of Writer\.$/, {}, SLOW)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "A sample chat" })).toBeNull();
+  }, 60_000);
+
+  it("offers the chat's people after an @, by keyboard alone, and sends the line to that one", async () => {
+    const { calls } = await draw({ answer: (who) => `${who} here.` });
+    await start("Hello");
+    await screen.findByText("Nobody needed to answer this.", {}, SLOW);
+    type("Thanks @");
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["WWriter", "RResearcher", "@everyone"]);
+    fireEvent.keyDown(box(), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true }).textContent).toBe("RResearcher");
+    enter();
+    await waitFor(() => expect(box().value).toBe("Thanks @Researcher "));
+    // The list is closed, so the next Enter sends.
+    expect(screen.queryByRole("listbox")).toBeNull();
+    enter();
+    await said("Researcher", "Researcher here.");
+    expect(screen.getByText("You asked Researcher.")).toBeTruthy();
+    expect(calls.filter(({ who }) => who === "Writer")).toEqual([]);
+  }, 60_000);
+
+  it("lets the user ask someone when nobody was chosen", async () => {
+    await draw({ answer: (who) => `${who} here.` });
+    await start("Thanks both");
+    const log = within(screen.getByRole("log"));
+    fireEvent.click(await log.findByRole("button", { name: "Writer" }, SLOW));
+    await said("Writer", "Writer here.");
+    // Offered on the chat's last line only.
+    expect(log.queryByRole("button", { name: "Researcher" })).toBeNull();
+  }, 60_000);
+
+  it("stops when they would go on and on, says who is next, and goes on or ends as the user says", async () => {
+    await draw({ choose: (text) => [text.includes("Writer can't be chosen now") ? RESEARCHER : WRITER], answer: (who) => `${who} disagrees.` });
+    await start("Argue");
+    expect(await screen.findByText(/They have taken 6 turns on this\. Writer would go next\./, {}, { timeout: 20_000 })).toBeTruthy();
+    expect(screen.getByText("Waiting for you: keep going?")).toBeTruthy();
+    await press("Keep going");
+    expect(await screen.findByText(/They have taken 12 turns on this/, {}, { timeout: 20_000 })).toBeTruthy();
+    await press("That's enough");
+    await waitFor(() => expect(screen.queryByText(/They have taken/)).toBeNull(), SLOW);
+  }, 60_000);
+
+  it("stops the one who is answering, keeps what was said, and can ask them again", async () => {
+    let held = true;
+    const until = (signal: AbortSignal) => new Promise<string>((_, stopped) => signal.addEventListener("abort", () => stopped(signal.reason)));
+    await draw({ choose: once(WRITER), answer: (who, { signal }) => (held ? until(signal!) : `${who} again.`) });
+    await start("Take your time");
+    expect(await screen.findByText("Writer is answering", { selector: "small" }, SLOW)).toBeTruthy();
+    await press("Stop");
+    expect(await screen.findByText(/didn't answer: it was stopped\./, {}, SLOW)).toBeTruthy();
+    held = false;
+    await press("Ask again");
+    await said("Writer", "Writer again.");
+  }, 60_000);
+
+  it("renames a chat, changes who is in it, and deletes it only after a second press", async () => {
+    await draw({});
+    await start("Hello");
+    await screen.findByText("Nobody needed to answer this.", {}, SLOW);
+    await press("Hello");
+    const name = screen.getByLabelText("Name of this chat");
+    fireEvent.change(name, { target: { value: "Naming the import" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(await button("Naming the import")).toBeTruthy();
+
+    await press("People: Writer and Researcher");
+    const panel = within(screen.getByRole("list", { name: "Teammates" }));
+    fireEvent.click(panel.getByRole("button", { name: /^Researcher/ }));
+    expect(((await button("Pick at least 2")) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(panel.getByRole("button", { name: /^Plugin Manager/ }));
+    await press("Save people");
+    await press("People: Writer and Plugin Manager");
+
+    await press("Delete chat");
+    await press("Keep it");
+    await press("Delete chat");
+    await press("Delete");
+    expect(await screen.findByText("Your group chats will be listed here.", {}, SLOW)).toBeTruthy();
+  }, 60_000);
+});
