@@ -112,7 +112,7 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(lead()).toBeTruthy());
     await waitFor(() => expect(panelWaits()).toBe(true));
 
-    // The reply box is the review's note: an empty box offers nothing to send.
+    // An empty box offers nothing to send.
     expect(within(asked).queryByRole("button", { name: "Send reply" })).toBeNull();
     fireEvent.change(within(asked).getByLabelText("Your reply"), { target: { value: "Wait for my OK." } });
     await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Send reply" })));
@@ -223,12 +223,12 @@ describe("a task waiting on you is answered in the conversation", () => {
   });
 
   // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
-  it("opens the task's review from Open review, where Done is", async () => {
+  it("opens the task's review from Open review, where Accept is", async () => {
     leadWith("review");
     const asked = await card();
     fireEvent.click(within(asked).getByRole("button", { name: "Open review: Let the lead hire a teammate" }));
     const popup = await screen.findByRole("dialog", { name: "Coding task: Let the lead hire a teammate" }, { timeout: 3000 });
-    expect(await within(popup).findByRole("button", { name: "Done" }, { timeout: 3000 })).toBeTruthy();
+    expect(await within(popup).findByRole("button", { name: "Accept" }, { timeout: 3000 })).toBeTruthy();
   });
 });
 

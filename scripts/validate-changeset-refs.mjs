@@ -28,7 +28,7 @@
  * title name no id there is nothing to match against, and the match is skipped.
  *
  * Because the title is an input, CI runs this in its own workflow that also
- * triggers on PR edits (`.github/workflows/changeset-refs.yml`).
+ * triggers on PR edits (`.github/workflows/pr-checks.yml`).
  *
  * Cases, each exercised in `packages/core/test/changeset-refs-check.test.ts`:
  *

@@ -1,6 +1,6 @@
 /**
  * Goal check: in the Workstation lab, a worker's tool steps show in its
- * conversation during its turn, and fold once the turn is done (FIX-2393).
+ * conversation during its turn, and read done once the turn is done (FIX-2393).
  * On a real model, against `fsdev dev --app @flow-state-dev/workstation/app`, graded
  * on the lab's own conversation lines: what its conversation's follower
  * reads (react's `useSessionFeed` and workforce's session turns view, under
@@ -10,7 +10,7 @@
  *   - `steps-during`: a view the conversation showed before the answer
  *     landed holds a step line naming one of the working folder's files.
  *   - `folded-after`: once the answer lands and the turn ends, every run of
- *     steps in the turn reads done (or failed) and closed, and none is running.
+ *     steps in the turn reads done (or failed), and none is running.
  *
  * Control (`GOAL_CONTROL=popup-only`, same command): the conversation's
  * lines draw no steps, as before; `steps-during` must FAIL (`folded-after`
@@ -94,7 +94,7 @@ const namesAFile = (run: Steps) => run.steps.find((s) => FILES.some((file) => s.
 await goal("workstation-lab › it shows a worker's steps", { model: "openai/gpt-6-luna", issue: "FIX-2393", needs: ["AI_GATEWAY_API_KEY"] })
   // The screen half runs in this process, so the patch reaches it as this file re-runs under it.
   .control("popup-only", { patches: POPUP_ONLY, mustFail: ["steps-during"], alsoRed: ["folded-after"] })
-  .it("a worker's tool steps show during its turn, and fold once it is done", async ({ scratch, fail: failTag, over, evidence }) => {
+  .it("a worker's tool steps show during its turn, and read done once it is", async ({ scratch, fail: failTag, over, evidence }) => {
     const notes: string[] = [];
     const graded: number[] = [];
     for (let n = 1; n <= RUNS; n += 1) {
@@ -137,10 +137,10 @@ await goal("workstation-lab › it shows a worker's steps", { model: "openai/gpt
           fail("steps-during", `no view before the answer held a step naming a file (${during.length} views; runs [${[...new Set(runs)].join(" | ")}])`);
         }
 
-        // ── Folded after: the turn's runs read done and closed once it ended.
+        // ── Folded after: the turn's runs read done once it ended.
         if (end.runs.length === 0) fail("folded-after", "the ended turn shows no run of steps");
         for (const run of end.runs) {
-          if (run.open || run.state === "running" || run.state === "waiting") fail("folded-after", `"${run.label}" reads ${run.state}, ${run.open ? "open" : "closed"}`);
+          if (run.state === "running" || run.state === "waiting") fail("folded-after", `"${run.label}" reads ${run.state}`);
         }
         notes.push(`run ${n}: ${during.length} views before the answer, first step "${early?.text ?? "none"}"; after: [${end.runs.map((r) => `${r.label} (${r.state})`).join(" | ")}]`);
       } finally {

@@ -1,0 +1,138 @@
+<svg viewBox="0 0 940 640" role="img" aria-label="A task&#x27;s sheet, today and after. Today the place line links PR 7031 to GitHub with an arrow and says nothing about it, and the header says PR open. After, the header says Waiting on PR, and the badge says PR 7031, Checks failing. It is pressed open, and the panel under it shows the pull request&#x27;s title as a link to GitHub, state Open, GitHub checks Failing, maya asked for changes, leo approved on an earlier commit, Read from GitHub just now, and a Refresh button. The result, the steps, the box and the View PR button are the same in both. Below, what the badge says in each case: a link with an arrow when nothing keeps track of it, the number alone before the first read, then Open, Draft, Checks failing, Changes requested, Merged and Closed."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .n-box  { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new    { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .slot   { fill:none; stroke:var(--accent); stroke-width:1.4; stroke-dasharray:5 4; }
+    .miss   { fill:none; stroke:var(--gone); stroke-width:1.2; stroke-dasharray:3 4; }
+    .btn    { fill:var(--ink); }
+    .t-btn  { fill:var(--surface); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12px; }
+    .t-gone { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-size:11.5px; }
+    .pill   { fill:var(--surface-2); }
+    .bad    { fill:var(--gone); }
+    .t-red  { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .t-lnk  { fill:var(--accent); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:12.5px; }
+    .chev   { fill:none; stroke:var(--ink-2); stroke-width:1.6; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="640"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="24">TODAY</text>
+    <text class="t-q" x="16" y="44">A link that says nothing</text>
+    <rect class="lost" style="fill:none" x="16" y="58" width="312" height="470" rx="7"/>
+    <text class="t-b" x="30" y="84" font-weight="600">Fix the export button in Safari</text>
+    <rect class="pill" x="240" y="69" width="74" height="22" rx="11"/>
+    <text class="t-s" x="254" y="84">PR open</text>
+    <rect class="n-box" x="28" y="102" width="288" height="44" rx="4"/>
+    <text class="t-b" x="40" y="121" font-weight="600">What you asked</text>
+    <text class="t-s" x="40" y="137">The export button does nothing in Safari</text>
+    <rect class="n-box" x="28" y="154" width="288" height="76" rx="4"/>
+    <text class="t-b" x="40" y="173" font-weight="600">Where the work goes</text>
+    <rect class="pill" x="40" y="182" width="84" height="22" rx="11"/>
+    <text class="t-b" x="51" y="197">PR #7031 ↗</text>
+    <text class="t-s" x="132" y="197">from fix/safari-export</text>
+    <text class="t-s" x="40" y="221">Checked 3 min ago · every 5 min</text>
+    <rect class="n-box" x="28" y="238" width="288" height="62" rx="4"/>
+    <text class="t-b" x="40" y="257" font-weight="600">Result</text>
+    <text class="t-s" x="40" y="274">2 checks passed · 1 screenshot</text>
+    <text class="t-s" x="40" y="289">3 files changed</text>
+    <rect class="n-box" x="28" y="308" width="288" height="28" rx="4"/>
+    <text class="t-b" x="40" y="327" font-weight="600">Steps, folded</text>
+    <rect class="n-box" x="28" y="344" width="288" height="34" rx="4"/>
+    <text class="t-s" x="40" y="365">Ask for changes, or say what’s next</text>
+    <rect class="btn" x="28" y="388" width="112" height="24" rx="4"/>
+    <text class="t-btn" x="41" y="404">View PR #7031</text>
+    <text class="t-gone" x="28" y="440">Cancel the task, and the badge is gone</text>
+  </g>
+  <g id="after">
+    <text class="t-lbl" x="348" y="24">AFTER</text>
+    <text class="t-q" x="348" y="44">A badge that says how it stands, pressed open</text>
+    <rect class="chosen" style="fill:none" x="348" y="58" width="576" height="470" rx="7"/>
+    <text class="t-b" x="362" y="84" font-weight="600">Fix the export button in Safari</text>
+    <rect class="pill" x="802" y="69" width="108" height="22" rx="11"/>
+    <text class="t-s" x="818" y="84">Waiting on PR</text>
+    <rect class="n-box" x="360" y="102" width="552" height="30" rx="4"/>
+    <text class="t-b" x="372" y="121" font-weight="600">What you asked</text>
+    <text class="t-s" x="482" y="121">The export button does nothing in Safari</text>
+    <rect class="new" x="360" y="140" width="552" height="200" rx="4"/>
+    <text class="t-b" x="372" y="159" font-weight="600">Where the work goes</text>
+    <rect class="n-box" x="372" y="168" width="204" height="24" rx="12"/>
+    <circle class="bad" cx="387" cy="180" r="5"/>
+    <text class="t-b" x="399" y="184.5">PR #7031 ·</text>
+    <text class="t-red" x="466" y="184.5">Checks failing</text>
+    <path class="chev" d="M559 177.5l4 4 4-4"/>
+    <text class="t-s" x="586" y="184.5">from fix/safari-export</text>
+    <rect class="n-box" x="372" y="200" width="528" height="130" rx="4"/>
+    <text class="t-lnk" x="384" y="220">Make the export button work in Safari ↗</text>
+    <text class="t-s" x="384" y="240">State</text>
+    <text class="t-b" x="472" y="240">Open</text>
+    <text class="t-s" x="384" y="257">GitHub checks</text>
+    <text class="t-red" x="472" y="257">Failing</text>
+    <text class="t-s" x="384" y="274">Reviews</text>
+    <text class="t-b" x="472" y="274">maya asked for changes</text>
+    <text class="t-b" x="472" y="291">leo approved, on an earlier commit</text>
+    <text class="t-s" x="384" y="317">Read from GitHub just now</text>
+    <rect class="n-box" x="822" y="302" width="66" height="20" rx="4"/>
+    <text class="t-s" x="835" y="316">Refresh</text>
+    <rect class="n-box" x="360" y="348" width="552" height="62" rx="4"/>
+    <text class="t-b" x="372" y="367" font-weight="600">Result</text>
+    <text class="t-s" x="372" y="384">2 checks passed · 1 screenshot</text>
+    <text class="t-s" x="372" y="399">3 files changed</text>
+    <rect class="n-box" x="360" y="418" width="552" height="28" rx="4"/>
+    <text class="t-b" x="372" y="437" font-weight="600">Steps, folded</text>
+    <rect class="n-box" x="360" y="454" width="552" height="34" rx="4"/>
+    <text class="t-s" x="372" y="475">Ask for changes, or say what’s next</text>
+    <rect class="btn" x="360" y="498" width="112" height="24" rx="4"/>
+    <text class="t-btn" x="373" y="514">View PR #7031</text>
+  </g>
+  <g id="badge-words">
+    <text class="t-lbl" x="16" y="556">WHAT THE BADGE SAYS</text>
+    <rect class="n-box" x="16" y="566" width="134" height="24" rx="12"/>
+    <text class="t-b" x="28" y="582.5">PR #7031 · Merged</text>
+    <rect class="n-box" x="154" y="566" width="131" height="24" rx="12"/>
+    <text class="t-b" x="166" y="582.5">PR #7031 · Closed</text>
+    <rect class="n-box" x="289" y="566" width="174" height="24" rx="12"/>
+    <text class="t-b" x="301" y="582.5">PR #7031 · Checks failing</text>
+    <rect class="n-box" x="467" y="566" width="206" height="24" rx="12"/>
+    <text class="t-b" x="479" y="582.5">PR #7031 · Changes requested</text>
+    <rect class="n-box" x="677" y="566" width="120" height="24" rx="12"/>
+    <text class="t-b" x="689" y="582.5">PR #7031 · Draft</text>
+    <rect class="n-box" x="801" y="566" width="121" height="24" rx="12"/>
+    <text class="t-b" x="813" y="582.5">PR #7031 · Open</text>
+    <rect class="n-box" x="16" y="600" width="80" height="24" rx="12"/>
+    <text class="t-b" x="28" y="616.5">PR #7031</text>
+    <text class="t-s" x="104" y="616.5">nothing read from GitHub yet</text>
+    <rect class="n-box" x="290" y="600" width="92" height="24" rx="12"/>
+    <text class="t-b" x="302" y="616.5">PR #7031 ↗</text>
+    <text class="t-s" x="390" y="616.5">nothing keeps track of it, so it opens GitHub, as today</text>
+  </g>
+</svg>

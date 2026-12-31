@@ -171,6 +171,7 @@ import { commandCheckResultSchema, commandChecksSummary, readVerdict, type Comma
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { keepReport } from "./run-report";
+import { dropEndedTasksScreenshots, dropTaskScreenshots, keepTaskResult, TASK_RESULTS, taskResultCollection, type TaskResultAt } from "./task-result";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,
@@ -1247,6 +1248,7 @@ function createManagerMixin(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
+      [TASK_RESULTS]: taskResultCollection,
       [HARNESS_USAGE]: harnessUsageCollection,
       [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection,
       [WORKTREES]: worktreesCollection,
@@ -1375,7 +1377,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // **A mixin may not claim the manager's accessors**: its writes would land
   // where no reader looks, or the fence would read unrelated rows.
-  const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
+  const RESERVED_ACCESSORS = new Set([RUNS, TASK_RESULTS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
   /** Refuse a mixin set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
@@ -1395,7 +1397,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     throw new Error(
       `[harness-manager] a mixin on \`uses\` declares collection(s) ` +
         `${claimed.map((k) => `"${k}"`).join(", ")}, which the manager owns (${when}) — ` +
-        `"${RUNS}" is the run record, "${HARNESS_USAGE}" is the usage record` +
+        `"${RUNS}" is the run record, "${TASK_RESULTS}" the tasks' results, "${HARNESS_USAGE}" is the usage record` +
         (boardCollectionId !== undefined
           ? `, and "${boardCollectionId}" is the board ledger the attempt fence reads`
           : "") +
@@ -1550,6 +1552,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       ...(claim.incarnationId !== null ? { incarnationId: claim.incarnationId } : {}),
     };
   };
+
+  /** Where this run's task keeps its result. */
+  const resultAt = (state: Pick<ManagerState, "epic">, identity: AttemptIdentity): TaskResultAt => ({
+    board: state.epic!,
+    taskId: identity.taskId,
+    incarnationId: identity.incarnationId ?? null,
+  });
 
   /** The board this task was claimed on: `null` for the fixed board. Refused when this manager can't read it. */
   const claimFrom = (input: z.infer<typeof harnessManagerInputSchema>): StateClaim | null => {
@@ -2444,6 +2453,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
+        // A question's run finished nothing, so the last finished run's result stays the task's.
+        if (settle === "complete") {
+          await keepTaskResult(ctx, resultAt(state, identity), { attempt: identity.attempt, answer: output.answer, branch: output.branch, checks, screenshots });
+          const board = await runBoard(ctx);
+          await dropEndedTasksScreenshots(ctx, state.epic!, (id) => readCommittedTask(board, id));
+        }
         await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
@@ -2875,6 +2890,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (verdict === "complete") {
       // A wake that settles here took what it was owed before choosing to: nothing is left owed.
       await fenced(writeRunRecord(ctx, identity, { outcome: "succeeded", reason: null, ...confirmed }), "the run record was completed");
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return settled;
     }
     const board = await runBoard(ctx);
@@ -2885,6 +2901,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (cancelled.outcome === "declined" && cancelled.reason !== "terminal") {
         throw new HarnessAttemptSuperseded("its pull request was closed without merging");
       }
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       ctx.emit.status(`The task was cancelled: ${CLOSED_WITHOUT_MERGING}.`, { transient: false });
       return settled;
     }
@@ -3067,14 +3084,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided!;
       if (decision.settle === "asked") return decision.output;
+      const identity = identityOf(ctx, state);
       // Cancelled while it waited for review: the run records nothing more.
-      if (decision.reviewed === "cancelled") return decision.output;
+      if (decision.reviewed === "cancelled") {
+        await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
+        return decision.output;
+      }
       // Changes asked for and no step took them (the steer check found none to
       // take): never completed over the request.
       if (decision.reviewed === "revise") {
         throw new HarnessAttemptFailed("the review asked for changes, and no step of this run took them");
       }
-      const identity = identityOf(ctx, state);
       // **A task whose work is a pull request is done when it merges**:
       // a run that opened one settles on it, not on a reading of its last message.
       const prs = awaitPullRequests && !state.live ? await settlingPullRequests(ctx, state) : [];
@@ -3090,6 +3110,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         writeRunRecord(ctx, identity, { outcome: "succeeded", reason: null }),
         "the run record was completed",
       );
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return output;
     },
   });
@@ -3116,15 +3137,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * The prompt is read from state alone, so a resume reads nothing new.
    */
-  // A round's kept screenshots live only while its review waits. Every other way out of
-  // the review step (an answer, an end, a review not asked, a failure) deletes them; a wait,
-  // which is a suspension, runs neither point, so it keeps them.
+  // A review step that failed ends its attempt, so its screenshots go. An answer keeps them: the next
+  // run's replace them, or the settle deletes them as the task ends.
   const discardRoundScreenshots = handler({
     name: `${name}-review-discard-screenshots`,
     inputSchema: z.any(),
     outputSchema: z.null(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
-      await discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots);
+      const state = managerState(ctx.sequencer?.state);
+      const identity = identityOf(ctx, state);
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return null;
     },
   });
@@ -3137,7 +3161,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerMixin],
-    hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
+    hooks: { blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
