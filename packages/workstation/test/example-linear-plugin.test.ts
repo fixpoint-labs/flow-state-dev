@@ -112,7 +112,7 @@ describe("linear plugin", () => {
     const comment = call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } });
     const host = await open([start("First"), say("Made."), comment, say("Fine."), start("Second"), say("Fine.")]);
     expect((await host.shown()).unasked).toEqual([]);
-    await host.run("setAsking", { tool: "CreateIssue", ask: false });
+    await host.run("setApproval", { tool: "CreateIssue", needed: false });
     await (await host.turn("File it")).done();
     expect(linear.issues.at(-1)!.title).toBe("First");
     expect((await host.shown()).changes).toMatchObject([{ tool: "CreateIssue", issue: "ENG-5", approved: false, outcome: "done" }]);
@@ -120,18 +120,18 @@ describe("linear plugin", () => {
     await other.answer((await other.asked()).suspensionId, "reject");
     await other.done();
     expect(linear.issues[1]!.comments).toEqual([]);
-    await host.run("setAsking", { tool: "CreateIssue", ask: true });
+    await host.run("setApproval", { tool: "CreateIssue", needed: true });
     const again = await host.turn("File another");
     await again.answer((await again.asked()).suspensionId, "reject");
     await again.done();
     expect(linear.issues).toHaveLength(5);
   });
 
-  it("holds to a no, though the user let that kind through while it was waiting", async () => {
+  it("holds to a no, though the user let such changes through while it was waiting", async () => {
     const host = await open([call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } }), say("Fine.")]);
     const turn = await host.turn("Comment");
     const { suspensionId } = await turn.asked();
-    await host.run("setAsking", { tool: "PostComment", ask: false });
+    await host.run("setApproval", { tool: "PostComment", needed: false });
     await turn.answer(suspensionId, "reject");
     await turn.done();
     expect(host.calls.at(-1)!.prompt).toContain("The user said no");

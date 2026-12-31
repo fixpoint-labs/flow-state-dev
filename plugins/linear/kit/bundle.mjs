@@ -251,13 +251,13 @@ function createFlow(linear) {
   const list = reader("list", z3.object({ query: querySchema, first: z3.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z3.object({ id: z3.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z3.object({ type: z3.enum(["Project", "Cycle", "ProjectMilestone"]), id: z3.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
-  const setAsking = handler({
+  const setApproval = handler({
     name: "set-asking",
-    inputSchema: z3.object({ tool: z3.enum(CHANGES), ask: z3.boolean() }),
+    inputSchema: z3.object({ tool: z3.enum(CHANGES), needed: z3.boolean() }),
     outputSchema: z3.object({ unasked: z3.array(z3.enum(CHANGES)) }),
     resources,
-    execute: ({ tool, ask: ask2 }, ctx) => change(ctx, (now) => {
-      const unasked = [...now.unasked.filter((one) => one !== tool), ...ask2 ? [] : [tool]];
+    execute: ({ tool, needed }, ctx) => change(ctx, (now) => {
+      const unasked = [...now.unasked.filter((one) => one !== tool), ...needed ? [] : [tool]];
       return { state: { ...now, unasked }, result: { unasked } };
     })
   });
@@ -272,7 +272,7 @@ function createFlow(linear) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== void 0 })
     })
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setAsking: { inputSchema: setAsking.inputSchema, block: setAsking } }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setApproval: { inputSchema: setApproval.inputSchema, block: setApproval } }, views: { show } })({ id: "linear" });
 }
 
 // ../../plugins/linear/kit/tools.ts

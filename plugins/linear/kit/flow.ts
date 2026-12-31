@@ -39,14 +39,14 @@ export function createFlow(linear: MCPManager | undefined) {
   const list = reader("list", z.object({ query: querySchema, first: z.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z.object({ id: z.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z.object({ type: z.enum(["Project", "Cycle", "ProjectMilestone"]), id: z.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
-  const setAsking = handler({
+  const setApproval = handler({
     name: "set-asking",
-    inputSchema: z.object({ tool: z.enum(CHANGES), ask: z.boolean() }),
+    inputSchema: z.object({ tool: z.enum(CHANGES), needed: z.boolean() }),
     outputSchema: z.object({ unasked: z.array(z.enum(CHANGES)) }),
     resources,
-    execute: ({ tool, ask }, ctx) =>
+    execute: ({ tool, needed }, ctx) =>
       change(ctx, (now) => {
-        const unasked = [...now.unasked.filter((one) => one !== tool), ...(ask ? [] : [tool])];
+        const unasked = [...now.unasked.filter((one) => one !== tool), ...(needed ? [] : [tool])];
         return { state: { ...now, unasked }, result: { unasked } };
       }),
   });
@@ -61,5 +61,5 @@ export function createFlow(linear: MCPManager | undefined) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== undefined }),
     }),
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setAsking: { inputSchema: setAsking.inputSchema, block: setAsking } }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setApproval: { inputSchema: setApproval.inputSchema, block: setApproval } }, views: { show } })({ id: "linear" });
 }

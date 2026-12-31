@@ -124,15 +124,15 @@ const KINDS = { CreateIssue: "Creating an issue", UpdateIssue: "Changing an issu
 /** Which kinds of change wait for a yes. Kept with the plugin's record, so it applies at once and no file in the folder can switch it. */
 function Asking({ unasked, refresh }: { unasked: Shown["unasked"]; refresh: () => void }) {
   const run = useRun("linear");
-  const [setting, setSetting] = useState<{ tool: Change["tool"]; ask: boolean }>();
+  const [setting, setSetting] = useState<{ tool: Change["tool"]; needed: boolean }>();
   const [problem, setProblem] = useState<string>();
   // Shown as ticked until the record says so itself, here or from another window.
   const kept = unasked.join();
   useEffect(() => setSetting(undefined), [kept]);
-  const set = async (tool: Change["tool"], ask: boolean) => {
-    setSetting({ tool, ask });
+  const set = async (tool: Change["tool"], needed: boolean) => {
+    setSetting({ tool, needed });
     setProblem(undefined);
-    await run("setAsking", { tool, ask }).then(refresh, (error: unknown) => {
+    await run("setApproval", { tool, needed }).then(refresh, (error: unknown) => {
       setProblem(errorText(error));
       setSetting(undefined);
     });
@@ -142,7 +142,7 @@ function Asking({ unasked, refresh }: { unasked: Shown["unasked"]; refresh: () =
       <legend>Ask me before</legend>
       {(Object.keys(KINDS) as Change["tool"][]).map((tool) => (
         <label key={tool}>
-          <input type="checkbox" checked={setting?.tool === tool ? setting.ask : !unasked.includes(tool)} onChange={(event) => void set(tool, event.target.checked)} />
+          <input type="checkbox" checked={setting?.tool === tool ? setting.needed : !unasked.includes(tool)} onChange={(event) => void set(tool, event.target.checked)} />
           {KINDS[tool]}
         </label>
       ))}
