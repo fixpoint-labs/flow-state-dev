@@ -18,16 +18,18 @@ export function wakeStorageKey(key: WakeKey): string {
 
 /**
  * The wake `input` makes of `existing`, kept under the same key (resolver
- * identity included): the earlier due time, the later `landBy`, the next
- * version. Shared by the memory and filesystem stores; the SQL stores apply
+ * identity included): the earlier due time, the later `landBy`, the first
+ * `origin`, the next version. Shared by the memory and filesystem stores; the SQL stores apply
  * the same rule in their upsert.
  */
 export function coalesceWake(existing: WakeRecord | null, input: WakeInput, now: number): WakeRecord {
   if (existing === null) {
     return { ...input, version: 1, createdAt: now, updatedAt: now };
   }
+  const origin = existing.origin ?? input.origin;
   return {
     ...existing,
+    ...(origin !== undefined ? { origin } : {}),
     dueAt: Math.min(existing.dueAt, input.dueAt),
     landBy: Math.max(existing.landBy, input.landBy),
     version: existing.version + 1,

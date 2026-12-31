@@ -81,6 +81,13 @@ export interface SubscriptionProvider {
    * and one that couldn't be checked says so. Nothing is held. Absent, no delivery is checked.
    */
   readonly outsideText?: utility.OutsideTextCheck;
+  // FIX-2686.
+  /**
+   * Whether everyone whose words `event` carries is someone the subscription's user trusts, asked at delivery.
+   * `false`, a throw, or no `trusts` at all: the message is outside text, and a turn it wakes has the few tools
+   * that read and report inside the app. The declared screens' resources are there to read.
+   */
+  trusts?(event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext): boolean | Promise<boolean>;
   // FIX-2536.
   /**
    * Fetch what happened on `thread` since the cursor, as the running request's
