@@ -351,6 +351,7 @@ describe("accepting a coding task's review says where its work goes", () => {
       return said;
     };
     expect(goes({ workIn: "current-branch", landOn: null, pullRequest: null })).toBe("current branch");
+    expect(goes({ workIn: "temp-folder", landOn: null, pullRequest: null })).toBe("temp folder");
     expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 })).toBe("for #12");
     expect(goes({ workIn: "worktree", landOn: "local-branch", pullRequest: null })).toBe("local branch");
     expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: null })).toBe("new pull request");

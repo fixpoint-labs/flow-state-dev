@@ -51,8 +51,7 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   dataRoot?: string;
   /** Settings a `WORKSTATION_*` variable pins, for the Settings screen to show as pinned. */
   pinned?: readonly { setting: string; variable: string; value: unknown }[];
-  tree?: string;
-  runTimeoutMs?: number;
+  tree?: string; runTimeoutMs?: number;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
   screenshots?: ScreenshotCommand;
@@ -179,6 +178,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "workstation/",
+      removeWorktrees: { afterMs: 24 * 60 * 60_000 }, // A day: a plugin reads a task's files as it ends, and you may still open them.
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),

@@ -103,6 +103,7 @@ export function TaskPlace({
       </>
     );
   } else if (task.landed != null) line = null;
+  else if (place === "temp-folder") line = <span>In a temp folder: it changes no code</span>;
   else if (place === "current-branch") line = <span>On your current branch{on === null ? "" : <>, {on}</>}</span>;
   else if (on !== null) line = <span>On the branch {on}</span>;
   else if (to !== null && taskStatus(task) === "running") {
