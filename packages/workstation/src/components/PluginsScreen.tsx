@@ -100,7 +100,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
     return by;
   }, [context?.plugins]);
   const addsOf = (name: string) => added?.[name] ?? [];
-  const waitingFor = (listed: Listed) => batch.find((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name);
+  const queuedFor = (listed: Listed) => batch.find((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name);
 
   /** Run `work` with the screen busy, its failure shown. */
   const busyWhile = async (work: () => Promise<void>) => {
@@ -128,7 +128,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
     });
   /** The switch: a change waiting is taken back; otherwise it joins the batch. */
   const flip = (listed: Listed) => {
-    if (waitingFor(listed) !== undefined) return unqueue(listed);
+    if (queuedFor(listed) !== undefined) return unqueue(listed);
     if (standingOf(listed) === "off") return void turnOn(listed);
     queue({ kind: "off", ...shown(listed) });
   };
@@ -224,7 +224,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                               listed={listed}
                               adds={[...addsOf(listed.name).map((add) => ({ label: add.kind === "page" ? "Page" : "Rail tab", detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
                               neededBy={listed.stopsLoading ?? []}
-                              waiting={waitingFor(listed)}
+                              waiting={queuedFor(listed)}
                               busy={busy}
                               onOpen={() => setSelected(idOf(listed))}
                               onFlip={() => flip(listed)}
@@ -237,7 +237,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                       ) : (
                         <ul className="flex flex-col gap-0.5">
                           {rows.map((listed) => (
-                            <CompactRow key={idOf(listed)} listed={listed} waiting={waitingFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
+                            <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
                           ))}
                         </ul>
                       )}
@@ -257,7 +257,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
               teammates={teammatesOf[open.name] ?? []}
               nameOf={nameOf}
               lookOf={lookOf}
-              waiting={waitingFor(open)}
+              waiting={queuedFor(open)}
               busy={busy}
               onClose={() => setSelected(undefined)}
               onFlip={() => flip(open)}
