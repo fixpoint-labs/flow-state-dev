@@ -52,7 +52,7 @@ export const workSchema = z.object({
   at: z.number(),
   state: z.enum(["open", "handed", "done", "failed"]),
   task: taskRef.nullable().default(null),
-  ended: z.string().optional(),
+  session: z.string().optional(),
   sample: z.boolean(),
 });
 export const mateSchema = z.object({ id, name: z.string().max(200), description: z.string().max(1_000) });

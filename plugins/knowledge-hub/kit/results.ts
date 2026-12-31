@@ -1,25 +1,26 @@
 /** When a task that was handed over from the hub ends, its result comes back to the inbox. */
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { LONGEST, WORK_LABEL } from "../ui/rules";
+import { LONGEST } from "../ui/rules";
 import { changeDesk, inWords, keep, keyOf, readDesk, resources } from "./store";
 
 const settled = z.object({
   notice: z.object({ taskId: z.string(), ending: z.string(), output: z.unknown().optional() }).passthrough(),
-  task: z.object({ labels: z.array(z.string()).optional() }).passthrough(),
+  board: z.object({ session: z.string() }).passthrough(),
 });
 export const takeResult = handler({
   name: "takeHubResult",
   inputSchema: settled,
   outputSchema: z.object({}),
   resources,
-  execute: async ({ notice, task }, ctx) => {
-    const id = task.labels?.find((one) => one.startsWith(WORK_LABEL))?.slice(WORK_LABEL.length);
-    const work = id === undefined ? undefined : readDesk(ctx).work.find((one) => one.id === id);
-    // Every task on the team ends here, and only those from the hub are its business.
+  execute: async ({ notice, board }, ctx) => {
+    // Every task on the team ends here. Which are the hub's goes by the conversation that holds the task,
+    // which the host names: a label or a title is a teammate's to write.
+    const work = readDesk(ctx).work.find((one) => one.session === board.session);
     if (work === undefined) return {};
     const state = notice.ending === "completed" ? "done" : notice.ending === "errored" ? "failed" : "open";
-    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => (one.id === id ? { ...one, state, ended: notice.taskId, task: state === "open" ? null : one.task } : one)) }, result: null }));
+    const task = state === "open" ? null : { sessionId: board.session, taskId: notice.taskId };
+    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => (one.session === board.session ? { ...one, state, task } : one)) }, result: null }));
     const text = typeof notice.output === "string" ? notice.output.trim() : "";
     if (state === "done" && text !== "") {
       const name = readDesk(ctx).team.find((one) => one.id === work.who)?.name ?? "A teammate";

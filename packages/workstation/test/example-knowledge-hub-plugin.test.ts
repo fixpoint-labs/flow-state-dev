@@ -194,16 +194,26 @@ describe("knowledge-hub plugin", () => {
     // The work a filing found, handed to a teammate as the page does it.
     await run(app, "file", { by: "user" });
     const { id } = (await show(app)).desk.work[0]!;
-    const quiet = await alice.flow(session.flowKind).createSession({ state: { workerId: "teammates.chief-of-staff", disabledTools: ["askSession", "askUser", "createTask", "tell", "updateTask"] } });
-    const hand = async (goal: string) => {
-      const filed = await (await alice.flow(session.flowKind).send("createTask_tasks", { title: "Rivals", goal, labels: [`knowledge-hub:${id}`], assignee: "teammates.writer", resultTo: "conversation" }, { sessionId: quiet.id })).result({ pollMs: 50 });
-      return { do: "handWork", id, who: "teammates.writer", task: { sessionId: quiet.id, taskId: (filed.output as { taskId: string }).taskId } };
+    const file = async (sessionId: string, goal: string) => {
+      const filed = await (await alice.flow(session.flowKind).send("createTask_tasks", { title: "Rivals", goal, labels: [`knowledge-hub:${id}`], assignee: "teammates.writer", resultTo: "conversation" }, { sessionId })).result({ pollMs: 50 });
+      return (filed.output as { taskId: string }).taskId;
     };
-    // A task that failed before the page could say it was handed over stays failed, and can be handed over again.
+    // Any teammate can file a task and say it is this work. Only one the user handed over is.
+    const forged = await file(session.id, "Compare the rivals");
+    const ended = async () => JSON.stringify((await (await alice.flow(session.flowKind).send("getTask_tasks", { id: forged }, { sessionId: session.id })).result({ pollMs: 50 })).output);
+    await expect.poll(ended, { timeout: 20_000 }).toContain("completed");
+    const hand = async (goal: string) => {
+      const quiet = await alice.flow(session.flowKind).createSession({ state: { workerId: "teammates.chief-of-staff", disabledTools: ["askSession", "askUser", "createTask", "tell", "updateTask"] } });
+      const handed = { do: "handWork", id, who: "teammates.writer", session: quiet.id };
+      await edit(app, handed);
+      return { ...handed, taskId: await file(quiet.id, goal) };
+    };
+    // A task that failed before the page could say which it was stays failed, and the work can be handed over again.
     const failed = await hand("Break off");
     await expect.poll(async () => (await show(app)).desk.work[0]!.state, { timeout: 20_000 }).toBe("failed");
+    expect((await show(app)).waiting).toEqual([]);
     await edit(app, failed);
-    expect((await show(app)).desk.work[0]).toMatchObject({ state: "failed", who: "teammates.writer", task: failed.task });
+    expect((await show(app)).desk.work[0]).toMatchObject({ state: "failed", who: "teammates.writer", task: { sessionId: failed.session, taskId: failed.taskId } });
     await edit(app, await hand("Compare the rivals"));
     await expect.poll(async () => (await show(app)).desk.work[0]!.state, { timeout: 20_000 }).toBe("done");
     expect((await show(app)).waiting).toMatchObject([{ text: "Rival A costs 9 euros.", by: "teammate", situation: expect.stringContaining("Decide on one plan") }]);

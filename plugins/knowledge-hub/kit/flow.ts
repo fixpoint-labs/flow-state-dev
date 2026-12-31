@@ -32,7 +32,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("restoreNote"), id, version: z.number() }),
   z.object({ do: z.literal("mergeNote"), id, into: id }),
   z.object({ do: z.literal("removeNote"), id }),
-  z.object({ do: z.literal("handWork"), id, who: id, task: z.object({ sessionId: id, taskId: id }) }),
+  z.object({ do: z.literal("handWork"), id, who: id, session: id, taskId: id.optional() }),
   z.object({ do: z.literal("setWork"), id, state: z.enum(["open", "done"]) }),
   z.object({ do: z.literal("removeWork"), id }),
   z.object({ do: z.literal("fileBy"), auto: z.enum(HOW_OFTEN) }),
@@ -121,10 +121,10 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       return {};
     }
     case "handWork":
-      // The task can have ended before this is here. Then only who had it is news.
+      // First where its task will be, then, once it is filed, which it is. It can have ended by then.
       return work((one) => {
-        if (one.ended === input.task.taskId) return { ...one, who: input.who, task: one.state === "open" ? null : input.task };
-        return { ...one, who: input.who, task: input.task, state: one.state === "done" ? "done" : "handed" };
+        if (input.taskId === undefined) return { ...one, who: input.who, session: input.session, task: null, state: "handed" };
+        return one.session !== input.session || one.state === "open" ? one : { ...one, task: { sessionId: input.session, taskId: input.taskId } };
       });
     case "setWork":
       return work((one) => ({ ...one, state: input.state, task: input.state === "open" ? null : one.task }));

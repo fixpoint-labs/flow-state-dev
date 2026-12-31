@@ -4,7 +4,6 @@ import { viewRef, type Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import type { Capture, Desk, Head, Mate, Note, Work } from "./rules";
-import { WORK_LABEL } from "./rules";
 
 export const PAGE = "knowledge-hub";
 export interface Hub {
@@ -140,17 +139,21 @@ export function useKnowTeam(known: readonly Mate[] | undefined): void {
 
 /** All the lead's conversation behind a task may do is hold it. */
 const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask"];
-async function handOver(client: Client, work: Pick<Work, "id" | "title" | "goal">, who: string) {
+/** A conversation of its own to hold one task for `who`. */
+async function holder(client: Client, who: string) {
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
   const lead = roster.find((one) => one.id === LEAD);
   if (lead === undefined) throw new Error("Chief of Staff isn’t on your team any more, and holds the tasks.");
   if (!roster.some((one) => one.id === who)) throw new Error("That teammate isn’t on your team any more.");
-  const { id: sessionId } = await client.flow(lead.flow).createSession({ state: { workerId: LEAD, disabledTools: QUIET } });
-  const sent = await client.flow(lead.flow).send("createTask_tasks", { title: work.title, goal: work.goal, labels: [WORK_LABEL + work.id], assignee: who, resultTo: "conversation" }, { sessionId, requestId: newId("hub") });
+  const { id } = await client.flow(lead.flow).createSession({ state: { workerId: LEAD, disabledTools: QUIET } });
+  return { flow: lead.flow, session: id };
+}
+async function fileTask(client: Client, { flow, session }: { flow: string; session: string }, work: Pick<Work, "title" | "goal">, who: string): Promise<string> {
+  const sent = await client.flow(flow).send("createTask_tasks", { title: work.title, goal: work.goal, assignee: who, resultTo: "conversation" }, { sessionId: session, requestId: newId("hub") });
   const done = await sent.result({ pollMs: 150 });
   const output = (done.output ?? {}) as { ok?: boolean; error?: string; taskId?: string };
   if (done.status !== "completed" || output.ok === false || output.taskId === undefined) throw new Error((done.error?.message ?? output.error ?? "Workstation didn’t take the task. Try again.").replace(/^[a-z_]+: /, ""));
-  return { sessionId, taskId: output.taskId };
+  return output.taskId;
 }
 /** Give a piece of work to a teammate, as an ordinary task. @throws In words. */
 export function useHandOver() {
@@ -158,8 +161,17 @@ export function useHandOver() {
   const run = useRun(PAGE);
   return useCallback(
     async (work: Work, who: string) => {
-      const task = await handOver(client, work, who);
-      await run("edit", { do: "handWork", id: work.id, who, task });
+      const held = await holder(client, who);
+      // Before the task is filed, so that its result finds the work however soon it comes.
+      await run("edit", { do: "handWork", id: work.id, who, session: held.session });
+      let taskId: string;
+      try {
+        taskId = await fileTask(client, held, work, who);
+      } catch (error) {
+        await run("edit", { do: "setWork", id: work.id, state: "open" });
+        throw error;
+      }
+      await run("edit", { do: "handWork", id: work.id, who, session: held.session, taskId });
     },
     [client, run],
   );

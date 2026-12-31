@@ -12,7 +12,6 @@ var KINDS = ["thought", "journal", "task", "memory", "goal", "decision", "topic"
 var TYPES = ["topic", "project", "person", "decision", "goal", "memory", "journal"];
 var MOST = { captures: 5e3, notes: 2e3, work: 200, batch: 40, letters: 4e4, listed: 60, past: 10, jobs: 15 };
 var LONGEST = { text: 2e4, situation: 4e3, topic: 2e3, name: 120, title: 140, about: 280, body: 4e4, tag: 40, tags: 12, goal: 2e3 };
-var WORK_LABEL = "knowledge-hub:";
 var HOW_OFTEN = ["off", "hourly", "daily"];
 var EMPTY_DESK = { auto: "off", filing: null, ran: 0, last: null, work: [], team: [] };
 var Refused = class extends Error {
@@ -251,7 +250,7 @@ var workSchema = z.object({
   at: z.number(),
   state: z.enum(["open", "handed", "done", "failed"]),
   task: taskRef.nullable().default(null),
-  ended: z.string().optional(),
+  session: z.string().optional(),
   sample: z.boolean()
 });
 var mateSchema = z.object({ id, name: z.string().max(200), description: z.string().max(1e3) });
@@ -745,7 +744,7 @@ var editInput = z4.discriminatedUnion("do", [
   z4.object({ do: z4.literal("restoreNote"), id, version: z4.number() }),
   z4.object({ do: z4.literal("mergeNote"), id, into: id }),
   z4.object({ do: z4.literal("removeNote"), id }),
-  z4.object({ do: z4.literal("handWork"), id, who: id, task: z4.object({ sessionId: id, taskId: id }) }),
+  z4.object({ do: z4.literal("handWork"), id, who: id, session: id, taskId: id.optional() }),
   z4.object({ do: z4.literal("setWork"), id, state: z4.enum(["open", "done"]) }),
   z4.object({ do: z4.literal("removeWork"), id }),
   z4.object({ do: z4.literal("fileBy"), auto: z4.enum(HOW_OFTEN) }),
@@ -829,8 +828,8 @@ async function edit(ctx, input2) {
     }
     case "handWork":
       return work((one) => {
-        if (one.ended === input2.task.taskId) return { ...one, who: input2.who, task: one.state === "open" ? null : input2.task };
-        return { ...one, who: input2.who, task: input2.task, state: one.state === "done" ? "done" : "handed" };
+        if (input2.taskId === void 0) return { ...one, who: input2.who, session: input2.session, task: null, state: "handed" };
+        return one.session !== input2.session || one.state === "open" ? one : { ...one, task: { sessionId: input2.session, taskId: input2.taskId } };
       });
     case "setWork":
       return work((one) => ({ ...one, state: input2.state, task: input2.state === "open" ? null : one.task }));
@@ -1011,19 +1010,19 @@ import { handler as handler5 } from "@flow-state-dev/core";
 import { z as z6 } from "zod";
 var settled = z6.object({
   notice: z6.object({ taskId: z6.string(), ending: z6.string(), output: z6.unknown().optional() }).passthrough(),
-  task: z6.object({ labels: z6.array(z6.string()).optional() }).passthrough()
+  board: z6.object({ session: z6.string() }).passthrough()
 });
 var takeResult = handler5({
   name: "takeHubResult",
   inputSchema: settled,
   outputSchema: z6.object({}),
   resources,
-  execute: async ({ notice, task: task2 }, ctx) => {
-    const id2 = task2.labels?.find((one) => one.startsWith(WORK_LABEL))?.slice(WORK_LABEL.length);
-    const work = id2 === void 0 ? void 0 : readDesk(ctx).work.find((one) => one.id === id2);
+  execute: async ({ notice, board }, ctx) => {
+    const work = readDesk(ctx).work.find((one) => one.session === board.session);
     if (work === void 0) return {};
     const state = notice.ending === "completed" ? "done" : notice.ending === "errored" ? "failed" : "open";
-    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => one.id === id2 ? { ...one, state, ended: notice.taskId, task: state === "open" ? null : one.task } : one) }, result: null }));
+    const task2 = state === "open" ? null : { sessionId: board.session, taskId: notice.taskId };
+    await changeDesk(ctx, (desk) => ({ state: { ...desk, work: desk.work.map((one) => one.session === board.session ? { ...one, state, task: task2 } : one) }, result: null }));
     const text = typeof notice.output === "string" ? notice.output.trim() : "";
     if (state === "done" && text !== "") {
       const name = readDesk(ctx).team.find((one) => one.id === work.who)?.name ?? "A teammate";

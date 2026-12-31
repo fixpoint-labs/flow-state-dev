@@ -1,6 +1,6 @@
 {
   "name": "knowledge-hub",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Keep what you think and decide as it comes up. Your team files it into notes, finds it again, and picks up what is to be done.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

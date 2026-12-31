@@ -74,12 +74,10 @@ export interface Work {
   readonly state: "open" | "handed" | "done" | "failed";
   /** The task it became. */
   readonly task: { readonly sessionId: string; readonly taskId: string } | null;
-  /** The last of its tasks that ended, whichever way. */
-  readonly ended?: string;
+  /** The conversation made to hold that task, kept before the task is filed. Only what ends there is this work's result. */
+  readonly session?: string;
   readonly sample: boolean;
 }
-/** Marks the task a piece of work became, with the work's id behind it. */
-export const WORK_LABEL = "knowledge-hub:";
 export interface Mate {
   readonly id: string;
   readonly name: string;
