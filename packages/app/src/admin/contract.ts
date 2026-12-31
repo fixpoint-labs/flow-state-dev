@@ -149,6 +149,14 @@ const listedPlugin = z.object({
    * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
    */
   developer: z.literal(true).optional(),
+  /** Its `package.json` version. Absent: it is `untrusted`, or its manifest doesn't read. */
+  version: z.string().optional(),
+  /** Its `package.json` description, once `ready`. Absent: none. */
+  description: z.string().optional(),
+  /** The plugins it needs (its plugin peer dependencies), by name. Absent: none, or its manifest doesn't read. */
+  needs: z.array(z.string()).optional(),
+  /** Its enable: the tree hash it is held to, and where it came from when that was recorded. Absent: it is off. */
+  enabled: z.object({ hash: z.string(), source: z.string().optional() }).optional(),
 });
 
 /** One plugin as the plugins view lists it. */

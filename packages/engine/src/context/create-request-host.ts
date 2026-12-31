@@ -145,6 +145,9 @@ export type RequestHostInputs = {
     orgId: string;
     /** The running request's session — the parent of anything it spawns. */
     sessionId: string;
+    // FIX-3474.
+    /** The running request itself, stamped as the sender of anything it dispatches. */
+    requestId: string;
     // FIX-1068.
     /**
      * The lineage the running session belongs to. Inherited by the
@@ -778,6 +781,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
           from: {
             block: spec.from,
             sessionId: identity.sessionId,
+            requestId: identity.requestId,
             lineageId: identity.lineageId
           },
           ...("key" in spec.session ? { key: spec.session.key } : {}),

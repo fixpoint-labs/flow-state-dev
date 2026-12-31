@@ -1258,6 +1258,7 @@ export async function createExecutionContext<
             tenantId: options.tenantId,
             orgId: resolvedOrgId,
             sessionId,
+            requestId,
             lineageId
           },
           dispatchOperation: options.requestHost.dispatchOperation,

@@ -29,6 +29,7 @@ const IDENTITY = {
   tenantId: undefined,
   orgId: DEFAULT_ORG_ID,
   sessionId: "s_parent",
+  requestId: "req_parent",
   lineageId: "lin_parent"
 };
 
@@ -109,7 +110,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "board-drain", sessionId: "s_parent", lineageId: "lin_parent" },
+        from: { block: "board-drain", sessionId: "s_parent", requestId: "req_parent", lineageId: "lin_parent" },
         key: "review",
         taskId: "task_7f3"
       }
@@ -125,7 +126,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "board-drain", sessionId: "s_parent", lineageId: "lin_parent" },
+        from: { block: "board-drain", sessionId: "s_parent", requestId: "req_parent", lineageId: "lin_parent" },
         key: "review"
       }
     });
@@ -148,7 +149,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "board-drain", sessionId: "s_parent", lineageId: "lin_parent" },
+        from: { block: "board-drain", sessionId: "s_parent", requestId: "req_parent", lineageId: "lin_parent" },
         key: "review"
       }
     });
@@ -163,7 +164,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
         taskId: "task_7f3",
         type: "task",
         action: "forged",
-        from: { block: "forged", sessionId: "s_victim", lineageId: "lin_victim" },
+        from: { block: "forged", sessionId: "s_victim", requestId: "req_victim", lineageId: "lin_victim" },
         key: "forged"
       }
     });
@@ -172,7 +173,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "board-drain", sessionId: "s_parent", lineageId: "lin_parent" },
+        from: { block: "board-drain", sessionId: "s_parent", requestId: "req_parent", lineageId: "lin_parent" },
         key: "review",
         taskId: "task_7f3"
       }
@@ -193,7 +194,7 @@ describe("the provenance a dispatch stamps on the request record", () => {
       dispatch: {
         type: "internal",
         action: "work",
-        from: { block: "board-drain", sessionId: "s_parent", lineageId: "lin_parent" },
+        from: { block: "board-drain", sessionId: "s_parent", requestId: "req_parent", lineageId: "lin_parent" },
         key: "review",
         taskId: "task_7f3"
       }

@@ -1,5 +1,5 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PuzzleIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { ItemLine } from "@flow-state-dev/react";
@@ -8,7 +8,7 @@ import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
 import { displayName, listOf, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
-import { useInbox, useWorkerSessions } from "../lib/sessions";
+import { sessionName, useInbox, useWorkerSessions } from "../lib/sessions";
 import { freshEndings, PLAIN, statusOf, useActivity, useNeeds, type Status, type StatusInputs } from "../lib/status";
 import { useSeen } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
@@ -19,11 +19,12 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
+import { Toggle } from "./Toggle";
 import { PluginTeammatesSection, SidebarBodiesContext, WorkersSection, type SidebarBodies } from "./sidebar-bodies";
 import { SidebarSection } from "./SidebarSection";
 import { PluginSidebars, SidebarSections } from "./SidebarSections";
 import type { WorkstationSidebarProps } from "./fill-props";
-import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR } from "../lib/rail";
+import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR, type RailPin } from "../lib/rail";
 import { BUILT_IN_LISTS, type RailTab } from "./rail-tabs";
 import { useRailMove } from "./rail-move";
 import { drawsLine } from "./lines";
@@ -51,9 +52,9 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
 /**
  * The left side: a rail, and the list panel beside it.
  *
- * The rail holds the Workstation mark, the teammates pinned to it (`pins`: the lead, and the ones
- * you pinned from a conversation's header; ⌥0 opens the first), its tabs below a divider (*Direct Reports*, *Sessions*, and each
- * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Settings and the panel's fold at its foot. The pins and the tabs
+ * The rail holds the Workstation mark, what is pinned to it (`pins`: the lead, and the teammates and
+ * sessions you pinned from a conversation's header or the list; a session's pin carries its initials; ⌥0 opens the first), its tabs below a divider (*Direct Reports*, *Sessions*, and each
+ * plugin's sidebar or page; ⌥1–⌥9; those that don't fit are under *More*), and Plugins, Settings and the panel's fold at its foot. The pins and the tabs
  * are each in the order you drag them into. A list's tab or a
  * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
  * panel; any other opens it on that sidebar, with the page it names in the main area. A page's tab
@@ -105,9 +106,12 @@ export function WorkersList({
   onToggle,
   onClose,
   settings,
+  plugins,
   onOpenSheet,
   pins = [],
   onMovePin = () => undefined,
+  onPickPin = () => undefined,
+  onTogglePin = () => undefined,
   openSidebar = NO_TABS,
   navigation = NO_NAVIGATION,
 }: {
@@ -146,12 +150,17 @@ export function WorkersList({
   onClose?: () => void;
   /** The Settings screen's button at the rail's foot: whether it is open, and how to open it. None without it. */
   settings?: { readonly open: boolean; readonly onOpen: () => void };
+  /** The Plugins screen's button, beside Settings: whether it is open, and how to open it. None without it. */
+  plugins?: { readonly open: boolean; readonly onOpen: () => void };
   /** Open the sheet a section's item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
-  /** The teammates pinned to the rail, by worker id, in rail order; ids no longer on the roster are skipped. */
-  pins?: readonly string[];
-  /** Put a pinned teammate in another's place. */
-  onMovePin?: (worker: string, place: string) => void;
+  /** What is pinned to the rail, in rail order. */
+  pins?: readonly RailPin[];
+  /** Put a pin in another's place. */
+  onMovePin?: (pin: string, place: string) => void;
+  onPickPin?: (pin: RailPin) => void;
+  /** Pin one of a teammate's sessions, or unpin it. */
+  onTogglePin?: (sessionId: string) => void;
   /** The rail's tabs (`useRailTabs`), the sidebar the panel shows, and how to pick a tab and to put one in another's place; without it the panel stays on *Direct Reports*. */
   openSidebar?: { readonly tabs: readonly RailTab[]; readonly open: string; readonly onPick: (tab: RailTab) => void; readonly onMove: (tab: string, place: string) => void };
   /** What a plugin's sidebar, section or item opens in the main area, and the page open there now. */
@@ -175,8 +184,12 @@ export function WorkersList({
   const { tabs } = openSidebar;
   const open = tabs.some((tab) => tab.kind === "sidebar" && tab.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
   const page = navigation.page;
-  const pinned = pins.flatMap((id) => workers.filter((w) => w.id === id));
-  const movablePin = useRailMove(pinned.map((w) => w.id), onMovePin);
+  const pinIds = useMemo(() => new Set(pins.map((pin) => pin.id)), [pins]);
+  const movablePin = useRailMove(pins.map((pin) => pin.id), onMovePin);
+  const needs = useNeeds();
+  // The pin of what is on screen: the open session's own, else its teammate's.
+  const beside = selected === undefined ? undefined : at?.[selected];
+  const onPin = beside !== undefined && pinIds.has(beside) ? beside : selected;
   // What opens in the main area shows: a panel lying over it closes.
   const sidebarNavigation = useMemo<WorkstationSidebarProps>(() => {
     if (!overlay) return navigation;
@@ -230,6 +243,8 @@ export function WorkersList({
               await onStartSession(w.id);
               if (overlay) onClose?.();
             }}
+            pinned={pinIds}
+            onTogglePin={onTogglePin}
             onSeen={(count) => markSeen(w.id, count)}
             onReport={report}
           />
@@ -237,23 +252,26 @@ export function WorkersList({
       ))}
     </ul>
   );
-  // Settings and the panel's fold, at the rail's foot.
-  const settingsButton = settings === undefined ? null : (
-    <RailTip side="right" label="Settings">
-    <button
-      type="button"
-      aria-current={settings.open ? "page" : undefined}
-      aria-label="Settings"
-      onClick={() => {
-        settings.onOpen();
-        if (overlay) onClose?.();
-      }}
-      className={cn(RAIL_BUTTON, settings.open && RAIL_ON)}
-    >
-      <SettingsIcon aria-hidden className="size-4" />
-    </button>
-    </RailTip>
-  );
+  // Plugins, Settings and the panel's fold, at the rail's foot.
+  const screenButton = (screen: { readonly open: boolean; readonly onOpen: () => void } | undefined, label: string, icon: ReactNode) =>
+    screen === undefined ? null : (
+      <RailTip side="right" label={label}>
+      <button
+        type="button"
+        aria-current={screen.open ? "page" : undefined}
+        aria-label={label}
+        onClick={() => {
+          screen.onOpen();
+          if (overlay) onClose?.();
+        }}
+        className={cn(RAIL_BUTTON, screen.open && RAIL_ON)}
+      >
+        {icon}
+      </button>
+      </RailTip>
+    );
+  const pluginsButton = screenButton(plugins, "Plugins", <PuzzleIcon aria-hidden className="size-4" />);
+  const settingsButton = screenButton(settings, "Settings", <SettingsIcon aria-hidden className="size-4" />);
   const foldButton = onToggle === undefined ? null : (
     <RailTip side="right" label={collapsed ? "Open sidebar" : "Collapse sidebar"}>
     <button
@@ -284,29 +302,30 @@ export function WorkersList({
             </span>
             {/* Many pins scroll; Settings and the fold stay in reach below them. */}
             <div data-rail-entries className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
-              {pinned.length === 0 ? null : (
+              {pins.length === 0 ? null : (
                 <>
                   <RailDivider />
                   <ul aria-label="Pinned" className="flex flex-col items-center gap-1">
-                    {pinned.map((w, at) => {
-                      const name = displayName(w);
-                      const asks = current[w.id]?.asks ?? false;
+                    {pins.map((pin, at) => {
+                      const { id, worker: w, session } = pin;
+                      const name = session === undefined ? displayName(w) : `${sessionName(session)}, ${displayName(w)}`;
                       return (
-                        <TeammateMenu key={w.id} worker={w} look={lookOf(w.id)} choices={choices} defaults={defaults}>
-                          <RailTip side="right" label={name} hint={w.description} note={at === 0 ? "⌥0" : undefined}>
+                        <TeammateMenu key={id} worker={w} look={lookOf(w.id)} choices={choices} defaults={defaults}>
+                          <RailTip side="right" label={session === undefined ? name : sessionName(session)} hint={session === undefined ? w.description : `Session with ${displayName(w)}`} note={at === 0 ? "⌥0" : undefined}>
                           <button
                             type="button"
                             data-rail-pin={name}
                             aria-label={name}
-                            aria-current={w.id === selected ? "true" : undefined}
+                            aria-current={id === onPin ? "true" : undefined}
                             onClick={() => {
-                              onSelect(w.id);
+                              onPickPin(pin);
                               if (overlay) onClose?.();
                             }}
-                            {...movablePin(w.id, cn(RAIL_BUTTON, "relative", w.id === selected && RAIL_PIN_ON))}
+                            {...movablePin(id, cn(RAIL_BUTTON, "relative", id === onPin && RAIL_PIN_ON))}
                           >
                             <Avatar look={lookOf(w.id)} />
-                            <RailDot waits={waitsOn(w.id)} asks={asks} />
+                            {session === undefined ? null : <SessionInitials name={sessionName(session)} />}
+                            {session === undefined ? <RailDot waits={waitsOn(id)} asks={current[id]?.asks ?? false} /> : <RailDot waits={needs?.some((need) => need.sessionId === id) === true} asks={false} />}
                           </button>
                           </RailTip>
                         </TeammateMenu>
@@ -325,6 +344,7 @@ export function WorkersList({
                 needsYou={(key) => anyWaits(lists[key].all)}
               />
             </div>
+            {pluginsButton}
             {settingsButton}
             {foldButton}
           </nav>
@@ -388,19 +408,7 @@ export function WorkersList({
             <div className="flex flex-col gap-1.5" data-notify-nudge={nudge ? "" : undefined}>
               <label className="flex items-center justify-between gap-2">
                 <span>Notify me when tasks finish</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={notify.on}
-                  disabled={!supported()}
-                  onClick={() => void notify.toggle()}
-                  className={cn(
-                    "relative h-[18px] w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    notify.on ? "border-brand bg-brand" : "border-border-strong bg-accent",
-                  )}
-                >
-                  <span aria-hidden className={cn("absolute top-1/2 size-3 -translate-y-1/2 rounded-full transition-all", notify.on ? "left-[15px] bg-brand-foreground" : "left-0.5 bg-text-3")} />
-                </button>
+                <Toggle on={notify.on} label="Notify me when tasks finish" disabled={!supported()} onChange={() => void notify.toggle()} />
               </label>
               {nudge ? (
                 <span className="flex items-baseline gap-1.5 text-text-2">
@@ -430,6 +438,17 @@ export function WorkersList({
       </div>
     </div>
     </RailTips>
+  );
+}
+
+/** What tells one teammate's pinned sessions apart: the first letters of the session's first two words, on the avatar's corner. */
+function SessionInitials({ name }: { name: string }) {
+  const initials = name.split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
+  return (
+    // eslint-disable-next-line fsd/no-hardcoded-text-size -- a mark in the corner of a 36px button, its words in the button's name and preview.
+    <span aria-hidden data-session-initials className="absolute -right-0.5 -bottom-0.5 flex h-4 min-w-4 items-center justify-center rounded-sm border border-border bg-popover px-0.5 text-[10px] leading-none font-semibold text-foreground">
+      {initials}
+    </span>
   );
 }
 
@@ -485,6 +504,8 @@ function WorkerItem({
   onSelect,
   onPickSession,
   onStart,
+  pinned,
+  onTogglePin,
   onSeen,
   onReport,
 }: {
@@ -503,6 +524,9 @@ function WorkerItem({
   onSelect: () => void;
   onPickSession: (sessionId: string) => void;
   onStart: () => Promise<void>;
+  /** The ids pinned to the rail. */
+  pinned: ReadonlySet<string>;
+  onTogglePin: (sessionId: string) => void;
   onSeen: (count: number) => void;
   onReport: (worker: string, attention: TeammateAttention) => void;
 }) {
@@ -612,7 +636,7 @@ function WorkerItem({
         </p>
       )}
       {offers && listed !== undefined ? (
-        <SessionsList name={name} listed={listed} waitsOnYou={waitsOnYou} current={selected ? (besideId ?? mainId) : undefined} unread={unread} onPick={onPickSession} />
+        <SessionsList name={name} listed={listed} waitsOnYou={waitsOnYou} current={selected ? (besideId ?? mainId) : undefined} unread={unread} onPick={onPickSession} pinned={pinned} onTogglePin={onTogglePin} />
       ) : null}
     </>
   );
