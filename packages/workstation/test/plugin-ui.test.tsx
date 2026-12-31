@@ -98,6 +98,8 @@ describe("reads and actions", () => {
     const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
     render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Notes /></FlowProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    // The action's own answer too, or it fails as well and the message is there twice.
+    expect(await screen.findByText("Kept 1")).toBeTruthy();
     expect(await screen.findByText("Notes: milk")).toBeTruthy();
     down = true;
     const unreachable = "Workstation isn't answering. Try again in a moment.";
