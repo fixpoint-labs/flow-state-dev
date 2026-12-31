@@ -15,3 +15,5 @@ export { readRosterEntries, rosterResources } from "./workers/roster-view";
 // FIX-2878: whether a stored task's input was written by the filing check for a flow's current
 // declaration, so a reader trusts a filer-written field only on such a task.
 export { stampMatches } from "./task-input/filing-check";
+// The one digest derived ids use, for a kit that derives a session id of its own.
+export { sha256Hex } from "./sha256-hex";

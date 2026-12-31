@@ -788,6 +788,18 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3308/SPEC.md
 
+  - id: work-item
+    job: One shared record per piece of work that lives somewhere else, such as a pull request, in the org. It outlives every task and session that works on it, is read from its source by a look, and closes only when its type's accept block says so. defineWorkItemType describes a kind of work, a kit adds it through the workItems kit's types slot, and openWorkItem makes or finds an item by key.
+    package: "@flow-state-dev/work-items"
+    anchor: defineWorkItemType
+    file: packages/work-items/src/type.ts
+    builtOn: [block, workforce]
+    overlaps:
+      - { id: workstream, relation: distinct-jobs, note: "A workstream runs work through milestones, and is one session's own: two sessions that open one key get two. A work item runs nothing: it is the one record of the work, whoever works on it." }
+      - { id: task-board, relation: distinct-jobs, note: "A task is work someone is asked to do, and ends when they finish. A work item is the thing the tasks are about, and ends when its source says so." }
+    status: canonical
+    doc: specs/issues/FIX-3481/SPEC.md
+
   - id: pull-request-workstream
     job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer act on the current head), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
     package: "@flow-state-dev/workforce"
