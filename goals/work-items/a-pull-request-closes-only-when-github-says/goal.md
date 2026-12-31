@@ -3,7 +3,7 @@
 **Issue:** FIX-3483
 **Outcome:** A pull request that a task records has one work item. The item says what GitHub says, also after every task on it is cancelled, and only GitHub's merge or close ends it.
 **Input:** `fixtures/input.json` (the workers, the user and one task's words). The checks' names, the pull requests' titles and branches, and the reviewers are drawn at random on every run, so any others must pass too.
-**Signal:** Workstation's own host (`host.mts`) over HTTP, with a scripted coder that runs `gh pr create` itself, against a scripted GitHub (`goals/lib/scripted-github.mts`) it hears by its own poll. Each item is read through the view a screen reads it by.
+**Signal:** Workstation's own host (`goals/lib/pull-requests`) over HTTP, with a scripted coder that runs `gh pr create` itself, against a scripted GitHub (`goals/lib/scripted-github.mts`) it hears by its own poll. Each item is read through the view a screen reads it by.
 - **a:** the recorded pull request has an item (`a:made`) with GitHub's title, link and commit (`a:says-github`). One check passes, one runs and a reviewer approves: the item says so (`a:checks-and-reviews`).
 - **b:** a second task runs in a session of its own (`b:two-sessions`). Both sessions recorded the same pull request (`b:both-recorded`, `b:one-pull-request`), and its item is the one that was there (`b:same-item`).
 - **c:** both tasks are cancelled (`c:cancelled`) and the item stays open (`c:still-open`). Two polls later a check fails and another reviewer asks for changes. Both reach the item (`c:check-arrived`, `c:review-arrived`), and the app called no model for it (`c:no-model`).
@@ -24,3 +24,5 @@
 | 2026-12-31 | FIX-3483, before its PR, with that fixed | n/a | PASS | Legs a to e, eight minutes. In c, 6 model calls before the item was alone and none for it |
 | 2026-12-31 | same | n/a | control `never-after-close`: held | `d:check-arrived` red |
 | 2026-12-31 | same, before the fix | n/a | control `follow-names-task`: held | `c:check-arrived` red: the cancel left the follow hearing only the close |
+| 2026-12-31 | FIX-3483 with its review fixes, on the shared host FIX-3484 moved out | n/a | PASS | Legs a to e |
+| 2026-12-31 | same | n/a | control `never-after-close`: held | `d:check-arrived` red |
