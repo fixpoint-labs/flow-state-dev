@@ -7,7 +7,7 @@
  * browser reads it through the flow's view, never directly, so its stored shape is no promise.
  */
 import { defineResourceCollection, type DeclaredResources } from "@flow-state-dev/core";
-import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
+import { collectionAt, readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, JsonValue, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { sha256Hex } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
@@ -67,11 +67,8 @@ export const workItemResources: DeclaredResources = {
 /** An item's id: its key encoded, since keys hold `/` and `#`. */
 const itemId = ({ type, key }: WorkItemRef): string => `${type}:${encodeURIComponent(key)}`;
 
-const recordsOf = (ctx: BlockContext): ResourceCollectionRef<WorkItemRecord> => {
-  const records = (ctx.resources as unknown as Record<string, ResourceCollectionRef<WorkItemRecord> | undefined>)[WORK_ITEMS];
-  if (records === undefined) throw new Error("this block reads work items: declare `resources: workItemResources` on it");
-  return records;
-};
+const recordsOf = (ctx: BlockContext): ResourceCollectionRef<WorkItemRecord> =>
+  collectionAt(ctx, WORK_ITEMS, () => "This block reads work items: declare `resources: workItemResources` on it.");
 
 /** The running user and org: from the verified principal, never from a call's input. */
 export function principalOf(ctx: BlockContext): { userId: string; orgId: string } {
