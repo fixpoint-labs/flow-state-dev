@@ -34,6 +34,20 @@ function github(answer: (sent: Sent) => Response = () => new Response("{}", { st
   return { sent, fetch };
 }
 
+/** A 4 MB answer in 64 KB chunks, counting how many were pulled: a capped read stops near 2 MB. */
+function hugeAnswer() {
+  const chunk = new Uint8Array(64 * 1024).fill(120);
+  const read = { pulls: 0 };
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      read.pulls += 1;
+      if (read.pulls > 64) controller.close();
+      else controller.enqueue(chunk);
+    },
+  });
+  return { read, response: () => new Response(body, { status: 200 }) };
+}
+
 describe("readGitHub", () => {
   it("GETs the path as JSON with the operator's token, which is what a page fetch never sent", async () => {
     const gh = github(() => new Response(JSON.stringify({ mergeable_state: "dirty", merged_by: null }), { status: 200 }));
@@ -76,6 +90,14 @@ describe("readGitHub", () => {
     expect(await failure(testBlock(readGitHub, { input: { path: "/repos/acme/app/pulls/12" } }))).toMatch(/302, a redirect to http:\/\/127\.0\.0\.1:8080\/internal, which these tools don't follow/);
     expect(await failure(testBlock(readReviewConversations, { input: { repository: "acme/app", number: 12, after: null } }))).toMatch(/302, a redirect/);
     expect(gh.sent.map((s) => [new URL(s.url).host, s.redirect])).toEqual([["api.github.com", "manual"], ["api.github.com", "manual"]]);
+  });
+
+  // A zipball or an Actions log would otherwise be downloaded whole before being cut to what the model sees.
+  it("stops reading an answer past 2 MB instead of downloading it whole", async () => {
+    const huge = hugeAnswer();
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: github(huge.response).fetch });
+    expect(await failure(testBlock(readGitHub, { input: { path: "/repos/acme/app/zipball" } }))).toMatch(/larger than 2 MB, so it wasn't read\. Ask for a smaller page/);
+    expect(huge.read.pulls).toBeLessThan(40);
   });
 
   it("refuses with no token, naming how to set one, and asks GitHub nothing", async () => {
@@ -139,6 +161,13 @@ describe("readReviewConversations", () => {
         { resolved: true, outdated: true, path: null, line: null, comments: [{ author: null }] },
       ],
     });
+  });
+
+  it("stops reading a GraphQL answer past 2 MB too", async () => {
+    const huge = hugeAnswer();
+    const { readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: github(huge.response).fetch });
+    expect(await failure(testBlock(readReviewConversations, { input: { repository: "acme/app", number: 12, after: null } }))).toMatch(/review conversations is larger than 2 MB/);
+    expect(huge.read.pulls).toBeLessThan(40);
   });
 
   it("says why GitHub gave no conversations", async () => {

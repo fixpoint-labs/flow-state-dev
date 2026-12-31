@@ -20,10 +20,13 @@ import { handler, type utility } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
+import { readCapped, ResponseTooLargeError } from "@flow-state-dev/workspace/internal";
 import { redact } from "../../error-reporter/redact";
 
 /** The longest body a read returns; GitHub's longer answers are cut, and say so. */
 const MAX_BODY_CHARS = 60_000;
+/** The most of GitHub's answer either tool downloads, streamed and refused past it, before any of it is parsed or cut. */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 /** What {@link githubReadTools} is built with. */
 export interface GitHubReadToolsOptions {
@@ -112,6 +115,15 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
     }
     return res;
   };
+  /** The body as text, streamed under {@link MAX_BODY_BYTES}: a log or a large page is refused, never buffered whole. */
+  const bodyOf = async (ctx: BlockContext, res: Response, what: string, narrower: string) => {
+    try {
+      return new TextDecoder().decode(await readCapped(res, what, MAX_BODY_BYTES, ctx.signal));
+    } catch (error) {
+      if (!(error instanceof ResponseTooLargeError)) throw error;
+      throw new Error(`GitHub's answer for ${what} is larger than ${MAX_BODY_BYTES / 1024 / 1024} MB, so it wasn't read.${narrower}`);
+    }
+  };
   const warned = async (ctx: BlockContext, source: string, text: string) => options.outsideText?.warn({ source, text }, ctx);
 
   const readGitHub = handler({
@@ -130,7 +142,7 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
         throw new Error(`readGitHub reads a path on GitHub's API, starting with "/": not ${JSON.stringify(path)}.`);
       }
       const res = await send(ctx, url, { method: "GET" });
-      const text = await res.text();
+      const text = await bodyOf(ctx, res, url.pathname, " Ask for a smaller page, such as with `per_page`.");
       const truncated = text.length > MAX_BODY_CHARS;
       const body = truncated ? text.slice(0, MAX_BODY_CHARS) : text;
       const note = await warned(ctx, `GitHub ${url.pathname}`, body);
@@ -155,7 +167,13 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
         method: "POST",
         body: JSON.stringify({ query: REVIEW_THREADS_QUERY, variables: { owner, name, number, after } }),
       });
-      const answer = (await res.json().catch(() => ({}))) as ThreadsAnswer;
+      const text = await bodyOf(ctx, res, `${repository}#${number}'s review conversations`, "");
+      let answer: ThreadsAnswer = {};
+      try {
+        answer = JSON.parse(text) as ThreadsAnswer;
+      } catch {
+        // Not JSON: the status below says why.
+      }
       const page = answer.data?.repository?.pullRequest?.reviewThreads;
       if (!res.ok || page === undefined || page === null) {
         const why = answer.errors?.map((e) => e.message).join("; ") || answer.message || `GitHub answered ${res.status}`;
