@@ -102,7 +102,7 @@ export function usePullRequestLooks() {
       };
       setLooks((all) => ({ ...all, [key]: { running: true } }));
       lookAtWorkItem<PullRequestFacts>(client, { type, key }).then(
-        (now) => settle(now?.lookFailed == null ? undefined : { why: now.lookFailed.why, lookedAt: now.lookedAt }),
+        (now) => settle(now?.lookFailed == null ? undefined : { why: now.lookFailed.why, lookedAt }),
         (error: unknown) => settle({ why: errorText(error), lookedAt }),
       );
     },

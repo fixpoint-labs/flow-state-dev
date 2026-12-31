@@ -70,7 +70,13 @@ export function workedOnBy(task: CodingBoardTask): { number: number; url: string
   const landed = task.landed?.kind === "pull-request" && landedUrl !== null ? [{ number: task.landed.number, url: landedUrl }] : [];
   const found: { number: number; url: string | null }[] = [];
   for (const { number, url } of [...waited, ...teammatePullRequests([task]), ...landed]) {
-    if (!found.some((pr) => pr.number === number && (pr.url === url || url === null))) found.push({ number, url });
+    // One address can be spelled in two cases, and a wait can know the number before the link.
+    const same = found.find((pr) => pr.number === number && (pr.url === null || url === null || (recordKeyOf(pr.url) ?? pr.url) === (recordKeyOf(url) ?? url)));
+    if (same !== undefined) {
+      same.url ??= url;
+      continue;
+    }
+    found.push({ number, url });
   }
   return found;
 }

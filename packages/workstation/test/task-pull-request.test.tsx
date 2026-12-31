@@ -12,7 +12,7 @@ import type { PullRequestFacts } from "@flow-state-dev/github/browser";
 import type { WorkItem } from "@flow-state-dev/work-items/browser";
 import { PopupView } from "../src/components/Popups";
 import { lookOf } from "../src/lib/looks";
-import { pullRequestStanding, recordKeyOf } from "../src/lib/pull-requests";
+import { pullRequestStanding, recordKeyOf, workedOnBy } from "../src/lib/pull-requests";
 import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";
 
 afterEach(cleanup);
@@ -92,6 +92,14 @@ describe("what the badge says", () => {
     expect([recordKeyOf("https://evil.example/acme/app/pull/7"), recordKeyOf("javascript:alert(1)"), recordKeyOf(link(7))]).toEqual([undefined, undefined, recordKey(7)]);
   });
 
+  it("is one for one pull request, however its address is spelled or whether the wait knew it", () => {
+    const landed = { kind: "pull-request" as const, number: 7, url: link(7), state: "merged" as const };
+    const recorded = [{ number: 7, url: "https://github.com/Acme/App/pull/7", title: null, repository: "Acme/App", state: "merged" }];
+    expect(workedOnBy({ ...task, landed, recordedPullRequests: recorded } as never)).toEqual([{ number: 7, url: recorded[0]!.url }]);
+    expect(workedOnBy({ ...task, pullRequests: [7], landed } as never)).toEqual([{ number: 7, url: link(7) }]);
+    expect(workedOnBy({ ...task, landed: { ...landed, url: "https://github.com/acme/other/pull/7" }, recordedPullRequests: recorded } as never)).toHaveLength(2);
+  });
+
   it("lists the ones the task still waits on first, then the open ones", async () => {
     const recorded = { "run-7": { pullRequests: [{ number: 5, url: link(5), title: null, state: "merged" }, { number: 6, url: link(6), title: null, state: "open" }, { number: 7, url: link(7), title: null, state: "open" }] } };
     const { popup } = await open({}, { recorded, task: { ...task, status: "waiting", pullRequests: [7] } });
@@ -141,6 +149,19 @@ describe("the panel under the badge", () => {
     records[recordKey(7)] = record({ lookedAt: minutesAgo(0) });
     await waitFor(() => expect(panel.querySelector("[data-pull-request-read]")?.textContent).toBe("Read from GitHub just now"), { timeout: 8_000 });
   }, 15_000);
+
+  it("never puts your failed read's reason on facts read while it ran", async () => {
+    const records: Record<string, unknown> = { [recordKey(7)]: record({ lookedAt: minutesAgo(125) }) };
+    const fresh = record({ lookedAt: minutesAgo(3) });
+    const answer = () => {
+      records[recordKey(7)] = fresh;
+      return { ...fresh, lookFailed: { why: "GitHub didn't answer.", at: new Date().toISOString() } };
+    };
+    const { popup } = await open(records, { answer });
+    fireEvent.click(await badge(popup));
+    const panel = await within(popup).findByRole("region", { name: "Pull request #7" });
+    await waitFor(() => expect(panel.querySelector("[data-pull-request-read]")?.textContent).toBe("Read from GitHub 3 min ago"));
+  });
 
   it("opens for one GitHub was never read for, and says so", async () => {
     const { popup } = await open({ [recordKey(7)]: record({ facts: null, lookedAt: null }) });
