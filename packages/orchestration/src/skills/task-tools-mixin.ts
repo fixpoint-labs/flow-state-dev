@@ -47,6 +47,7 @@ import {
   type OwnHold,
 } from "../tasks";
 import { TaskWriteRefusedError } from "../tasks/collection/refused-write";
+import { isTaskStatus } from "../tasks/schema/task-status";
 import type { TaskUpdateField } from "../tasks/collection/field-rules";
 import { withoutNoticeMarkers, cancelledDependents } from "../tasks/notice/task-notice";
 import { MAX_STEERS } from "../tasks/schema/steer";
@@ -1696,6 +1697,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       const current = collection.get(input.id);
       if (!current) return taskNotFoundError(input.id);
 
+      // A row stored under a status the board no longer knows refuses every write by that word, a
+      // cancel included: a person's or an app's cancel discards it, with the holds and wait on it.
+      // A model's cancel keeps the refusal.
+      if (input.status === "cancelled" && via === "action" && !isTaskStatus(current.status) && collection.discard !== undefined) {
+        const discarded = await collection.discard(input.id);
+        if (discarded.outcome === "declined") return declinedWriteToolError(input.id, discarded, STATUS_CLAUSE);
+        return { ok: true as const };
+      }
       if (input.status === "cancelled") {
         try {
           // A model's own cancel in its own turn: the call's result tells its filer, so it owes no notice.

@@ -515,6 +515,23 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       }
     },
 
+    // Decided on the row read committed, then deleted. There is no conditional delete across
+    // instances; the one row removed (a status no write knows) is one no write can change between
+    // the read and the delete.
+    async remove(id, refuse) {
+      await readById(id);
+      const taskRef = mirror.get(id);
+      if (taskRef === undefined) throw new Error(`[tasks] task "${id}" not found`);
+      const row = await readCommitted(taskRef, (state) => state);
+      // Removed since it was read: nothing left to remove.
+      if (typeof row?.id !== "string" || row.id === "") return undefined;
+      const declined = refuse(row);
+      if (declined !== undefined) return { declined, status: row.status };
+      await collection.delete(id);
+      if (mirror.get(id) === taskRef) mirror.delete(id);
+      return { committed: true };
+    },
+
     // No `retryBudget`: this backing counts retries but can't enforce a budget atomically across
     // instances (see `task-caps.ts` → "Lifetime").
 

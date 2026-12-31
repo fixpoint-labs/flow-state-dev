@@ -20,7 +20,7 @@
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
 import type { TaskFilter, TaskInit } from "../schema/task-init";
-import { assertTransitionAllowed, isTerminalStatus } from "../schema/task-status";
+import { assertTransitionAllowed, isTaskStatus, isTerminalStatus } from "../schema/task-status";
 import { tasksUnderOnBoard } from "../helpers/task-tree";
 import { pageLimit, type TaskCollectionRef, type TaskPageQuery, type TaskTransitionOptions, type TaskWriteDeclineReason, type TaskWriteOutcome } from "./types";
 import {
@@ -200,6 +200,12 @@ export interface TaskStorage {
    * @throws when a row's id is already on the board.
    */
   insert(rows: readonly Task[], check: (board: TaskBoardView) => void, inserted: (row: Task) => void): Promise<void>;
+  /**
+   * Remove one row from the store, unless `refuse` names a reason on the row as committed.
+   *
+   * @throws when the board has no row `id`.
+   */
+  remove(id: string, refuse: (row: Task) => TaskWriteDeclineReason | undefined): Promise<TaskWritten<true>>;
   /** The retry budget this storage enforces atomically against the whole board; omitted, retries are counted, not capped. */
   readonly retryBudget?: number;
   /** What every ending records besides its cascade: the ledger's recorder and the delivery's notice. */
@@ -836,6 +842,15 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         ...cancelOptions,
         ifAllowed: true,
       });
+    },
+
+    // Decided on the status alone, the check every other write declines `unknown-status` by: the
+    // row's other fields are never read in today's shape.
+    async discard(id) {
+      const removed = await storage.remove(id, (row) => (isTaskStatus(row.status) ? "disallowed" : undefined));
+      if (removed === undefined) return { outcome: "unchanged" };
+      if ("declined" in removed) return { outcome: "declined", reason: removed.declined, status: removed.status };
+      return { outcome: "recorded" };
     },
 
     async reclaim(nowOverride) {
