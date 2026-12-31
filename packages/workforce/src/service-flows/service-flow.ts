@@ -710,6 +710,17 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       );
   };
 
+  /**
+   * Whether `close` was sent to `subscription` before it last started. One that reads its source stops itself on a
+   * close, maybe before the poll is done with it, and starts again once the thread is open again: that old close
+   * doesn't end it. One never sent the close, or sent it since, hasn't started again after it.
+   */
+  const startedSince = async (ctx: BlockContext, subscription: SubscriptionResourceState, close: SubscriptionEvent): Promise<boolean> => {
+    if (subscription.readsSource !== true) return false;
+    const sent = (await messageLogOf(ctx).getOptional(deliveryMessageId(close.object, subscription.sessionId, subscription.tenantId)))?.state;
+    return sent !== undefined && sent.at <= subscription.at;
+  };
+
   /** Whether a subscription already settled this version: seen, or screened by an earlier poll. */
   const judged = (cursor: SubscriptionCursor | undefined, object: SubscriptionEvent["object"]): boolean =>
     cursor !== undefined && (seenBefore(cursor, object) || (cursor.screened ?? []).some(([id, version]) => id === object.id && version >= object.version));
@@ -791,14 +802,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           // An unmatched subscription hears only the kinds the app forwards, and only what nobody heard.
           .filter((s) => s.unmatched !== true || (forwardedKinds.includes(event.kind) && !heard))
           .map(candidateOf);
-        // One that reads its source stops itself on a close, maybe before this poll is done with it, and starts
-        // again once the thread is open again: that old close, sent it before it started, doesn't end it.
-        const startedSince = (s: SubscriptionResourceState) => {
-          const cursor = cursors.get(s.id);
-          const sent = (cursor !== undefined && seenBefore(cursor, event.object)) || owed.some(([id, object, version]) => id === s.id && object === event.object.id && version === event.object.version);
-          return s.readsSource === true && s.at > event.at && sent;
-        };
-        const closing = closedThreadOf(event) === thread ? subs.filter((s) => !startedSince(s)).map(candidateOf) : [];
+        const closing = closedThreadOf(event) === thread ? (await Promise.all(subs.map(async (s) => ((await startedSince(ctx, s, event)) ? [] : [candidateOf(s)])))).flat() : [];
         if (candidates.length > 0 || closing.length > 0) screenings.push({ event, nominated: candidates, pending: candidates, verdicts: [], closing });
       }
       return { thread, key, screenings };
@@ -860,8 +864,18 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
        * given up. Keyed as the owed count is.
        */
       const deferredCloses = new Set<string>();
-      /** The subscriptions that read the source themselves and were already sent an event by this fire: one look reads everything it found. */
-      const woken = new Set<string>();
+      /**
+       * The one event this fire sends each subscription that reads the source itself, its latest: one look reads
+       * everything before it too. The latest, so that while its send isn't taken it's still owed, and nothing newer hides it.
+       */
+      const latest = new Map<string, SubscriptionEvent>();
+      for (const { event, nominated, verdicts } of screenings) {
+        if (closedThreadOf(event) === thread) continue;
+        for (const { subscription, entry } of nominated) {
+          const id = subscriptionIdOfSlot(subscription, entry);
+          if (subs.get(id)?.readsSource === true && verdicts.some((v) => v.subscription === subscription && v.pass)) latest.set(id, event);
+        }
+      }
       for (const screening of screenings) {
         const { event } = screening;
         /** The provider's check on this event, asked once however many of this user's sessions hear it. */
@@ -906,14 +920,13 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             screen(id, event);
             return;
           }
-          if (woken.has(id) && closedThreadOf(event) !== thread) {
+          if (sub.readsSource === true && closedThreadOf(event) !== thread && latest.get(id) !== event) {
             const cursorRef = await subscriptionCursorsOf(ctx).getOrCreate(id);
             await retryOnConflict(() => cursorRef.updateState((c) => ({ ...c, seen: withSeen(c, event.object) })));
             return;
           }
           runs += 1;
           const delivered = await deliverToRow(ctx, id, sub, event, forward, check);
-          if (delivered.act === "sent" && sub.readsSource === true) woken.add(id);
           if (delivered.act === "refused") screen(id, event);
           else if (delivered.act === "unsent" || delivered.act === "inflight") oweNow(id);
           else if (delivered.act === "sent") {

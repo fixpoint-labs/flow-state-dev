@@ -275,6 +275,21 @@ describe("a look that can't read GitHub", () => {
     expect(await app.as("alice").look()).toMatchObject({ status: "inProgress", outcome: null, facts, lookFailed: { why } });
   });
 
+  // The facts kept still say open, so with the follow gone nothing would ever correct them.
+  it("still follows a closed one until it could read all of it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const app = await boot();
+    await app.as("alice").record({ state: "open" });
+    await app.until((i) => i?.facts != null);
+    source.pr = { ...source.pr, state: "closed", merged: true };
+    source.answer = (path) => (path.endsWith("/reviews") ? json({}, 502) : undefined);
+    expect(await app.as("alice").look()).toMatchObject({ status: "inProgress", lookFailed: { why: "GitHub didn't answer." } });
+    expect((await app.follows()).item).toMatchObject({ enabled: true });
+    source.answer = undefined;
+    expect(await app.as("alice").look()).toMatchObject({ outcome: "merged" });
+    expect((await app.follows()).item).toMatchObject({ enabled: false });
+  });
+
   it("tells a user with no GitHub account so, and leaves the item as it was for everyone else", async () => {
     const app = await boot();
     await app.as("alice").record({ state: "open" });

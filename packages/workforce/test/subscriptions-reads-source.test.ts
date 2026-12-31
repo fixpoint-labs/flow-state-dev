@@ -202,6 +202,35 @@ describe("a subscription that reads the source itself", () => {
       expect(await subscriptionOf(host, session)).toMatchObject({ enabled: false, endedReason: "thread_closed" });
     }));
 
+  // The thread can close between its session's read and its subscription's write, so the close is older than the follow.
+  it("ends on a close from just before it started, when the first try to send that close failed", () =>
+    withHost({ poll: {} }, async (host) => {
+      pollTimeline.events.push(closed(T0 + 30_000));
+      now += MINUTE;
+      vi.setSystemTime(now);
+      const session = await looking(host);
+      pollTimeline.overlapMs = 10 * MINUTE;
+      const failed = await host.failFirstTake();
+      await run(host, 20);
+      expect(failed.failed()).toBe(1);
+      expect(await subscriptionOf(host, session)).toMatchObject({ enabled: false, endedReason: "thread_closed" });
+    }));
+
+  // The request the poll sent can fail before its session takes it. Whatever that one message stood for is still owed a look.
+  it("is woken again when what woke it was never taken, though newer versions of the same thing came with it", () =>
+    withHost({ poll: {} }, async (host) => {
+      const session = await looking(host);
+      const run1 = (version: number) => happened(T0 + 30_000 + version * 1_000, { kind: "check", object: { id: "check-1", version } });
+      pollTimeline.events.push(run1(1), run1(2));
+      const failed = await host.failFirstTake();
+      await run(host, 5);
+      expect([failed.failed(), (await host.heard(session)).length]).toEqual([1, 0]);
+      await run(host, 5);
+      expect(await host.heard(session)).toHaveLength(1);
+      await run(host, 10);
+      expect(await host.heard(session)).toHaveLength(1);
+    }));
+
   it("isn't one of the user's routines: not listed, and neither paused nor deleted as one", () =>
     withHost({}, async (host) => {
       const session = await looking(host);

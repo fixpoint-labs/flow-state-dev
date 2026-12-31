@@ -120,7 +120,7 @@ async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, numbe
 export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWorkItemType<typeof pullRequestFactsSchema, "merged" | "closed"> {
   const call = answering(provider.call);
 
-  /** Follow the pull request for the item's `session` while it's open, and stop once it has ended. @returns Whether it started now. */
+  /** Follow the pull request for the item's `session`, or stop once it has `ended`. @returns Whether it started now. */
   const setFollow = async (ctx: BlockContext, installation: WorkerInstallation, session: string, thread: string, ended: boolean): Promise<boolean> => {
     const tenantId = ctx.session.identity.tenantId || undefined;
     // One per item session. Its id repeats across a user's tenants, whose subscriptions share a cell.
@@ -156,28 +156,22 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
         const repo = `/repos/${at.repository}`;
         try {
           let pr = await readPull(call, ctx, repo, at.number);
-          if (session !== null) {
-            const started = await setFollow(ctx, installation, session, githubThreadKey(at.repository, at.number), pr.ended).catch((error: unknown) => {
+          const follow = async (ended: boolean): Promise<boolean> =>
+            session !== null &&
+            (await setFollow(ctx, installation, session, githubThreadKey(at.repository, at.number), ended).catch((error: unknown) => {
               // The facts are still good. The next look tries again.
-              console.warn(`[github] the work item for ${pr.url} isn't following it: ${errorText(error)}`);
+              console.warn(`[github] the work item for ${pr.url} ${ended ? "still follows it" : "isn't following it"}: ${errorText(error)}`);
               return false;
-            });
-            // What happened between the read and the follow is heard by neither.
-            if (started) pr = await readPull(call, ctx, repo, at.number);
-          }
+            }));
+          // What happened between the read and the follow is heard by neither.
+          if (!pr.ended && (await follow(false))) pr = await readPull(call, ctx, repo, at.number);
           const reviews = await everyPage(call, ctx, `${repo}/pulls/${at.number}/reviews?per_page=100`);
           const by = reviews === undefined ? [] : reviewersOf(reviews, pr.author, pr.head);
           const said = reviews === undefined ? "unknown" : (reviewWordSchema.options.find((word) => by.some((reviewer) => reviewer.said === word)) ?? "none");
-          return {
-            facts: {
-              title: pr.title,
-              url: pr.url,
-              head: pr.head,
-              state: pr.state,
-              checks: pr.ended ? null : await checksOf(call, ctx, repo, pr.head, pr.base),
-              reviews: { said, by },
-            },
-          };
+          const checks = pr.ended ? null : await checksOf(call, ctx, repo, pr.head, pr.base);
+          // Last: a look that fails keeps the open facts, so it must keep hearing the pull request too.
+          if (pr.ended) await follow(true);
+          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, reviews: { said, by } } };
         } catch (error) {
           if (error instanceof Unread) return { failed: error.message };
           console.warn(`[github] a look at ${key} failed: ${errorText(error)}`);
