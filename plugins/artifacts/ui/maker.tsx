@@ -134,8 +134,10 @@ function WorkLine({ line }: { line: Line }) {
 
 /** A conversation with Maker, while it goes on, waits for the user, or ended in a failure nobody put away. With `onDrop`, nothing is made in it yet, so it stays until something is. */
 function TalkLine({ session, title, at, hidden, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
-  const last = useTurns(session)?.at(-1);
-  if (last === undefined) return null;
+  const turns = useTurns(session);
+  const last = turns?.at(-1);
+  if (last === undefined)
+    return turns === undefined || onDrop === undefined ? null : <WorkLine line={{ key: session, title, at: at!, open: onOpen, state: "waiting", said: "Your words didn’t reach Maker", drop: onDrop }} />;
   const line = { key: session, title, at: at ?? last.startedAt, open: onOpen };
   if (last.status === "in_progress") return <WorkLine line={{ ...line, state: "working", said: "" }} />;
   if (last.status === "suspended") return <WorkLine line={{ ...line, state: "waiting", said: "Needs your answer" }} />;

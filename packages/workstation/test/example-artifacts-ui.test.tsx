@@ -391,6 +391,29 @@ describe("artifacts screens", () => {
     expect(screen.queryByRole("button", { name: "Remove Drawing" })).toBeNull();
   });
 
+  it("keeps the conversation when Maker got the words and the answer to that was lost", async () => {
+    const { resolver: quick } = scriptedModel([callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "Teas", note: "", content: "# Teas" }), say("Made it.")]);
+    // Still at work when the page gives up.
+    const step = async (...input: never[]) => {
+      await new Promise((done) => setTimeout(done, 1_500));
+      return (quick("") as unknown as { generate: (...input: never[]) => unknown }).generate(...input);
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/slow", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as unknown as typeof quick;
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
+    const lossy: typeof app.fetcher = async (input, init) => {
+      const response = await app.fetcher(input, init);
+      if (String(input).endsWith("/actions/respond")) throw new TypeError("Failed to fetch");
+      return response;
+    };
+    render(over({ ...app, fetcher: lossy }, <Page />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "What should Maker make?" }), { target: { value: "List nine teas" } });
+    await press("Ask Maker");
+    expect(await screen.findByText(/isn't answering/, {}, { timeout: 10_000 })).toBeTruthy();
+    const list = async () => ((await app.client().view(viewRef(SLUG, "list"))).value as { artifacts: { title: string; chat?: string }[]; making: unknown[] });
+    await waitFor(async () => expect((await list()).artifacts).toHaveLength(1), { timeout: 10_000 });
+    expect([(await list()).artifacts[0]!.chat, (await list()).making]).toEqual([expect.any(String), []]);
+  });
+
   it("saves an artifact as a template, and makes a new one from it on the model the user chooses", async () => {
     const heard: string[] = [];
     const words = { name: "Interactive diagram", use: "Showing how parts fit together", guide: "Boxes in lanes." };
