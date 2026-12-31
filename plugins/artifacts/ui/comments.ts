@@ -38,7 +38,7 @@ export interface Talk {
 }
 export const NO_TALK: Talk = { comments: [], rounds: [] };
 /** Unanswered comments on one document, which go to Maker at once, and lengths in characters. */
-export const MOST = { comments: 40, comment: 2_000, quote: 1_000, note: 400 } as const;
+export const MOST = { comments: 40, comment: 2_000, quote: 1_000, place: 200, note: 400 } as const;
 
 const waits = (one: Comment) => one.state !== "answered";
 export const marksOf = (talk: Talk, version: string): readonly Mark[] => talk.rounds.find((one) => one.version === version)?.marks ?? [];
@@ -50,7 +50,9 @@ export function write(talk: Talk, one: Pick<Comment, "id" | "on" | "quote" | "pl
   const old = talk.comments.find((other) => other.id === one.id);
   if (old !== undefined) return { ...talk, comments: talk.comments.map((other) => (other === old && waits(old) ? { ...old, text } : other)) };
   if (talk.comments.filter(waits).length >= MOST.comments) throw new Refused(`There are ${MOST.comments} comments waiting. Send those first.`);
-  return { ...talk, comments: [...talk.comments, { ...one, quote: oneLine(one.quote, MOST.quote), text, state: "draft" }] };
+  // A line or a heading is only named in the request, by its first words.
+  const place = one.place && { ...one.place, line: oneLine(one.place.line, MOST.place), under: oneLine(one.place.under, MOST.place) };
+  return { ...talk, comments: [...talk.comments, { ...one, quote: oneLine(one.quote, MOST.quote), place, text, state: "draft" }] };
 }
 export const drop = (talk: Talk, id: string): Talk => ({ ...talk, comments: talk.comments.filter((one) => one.id !== id) });
 
@@ -131,12 +133,13 @@ export function traced(text: string, changes: readonly Asked[], sent: readonly C
 
 /** `text` with the marks numbered `out` undone, and the marks that are left. */
 export function undone(text: string, marks: readonly Mark[], out: readonly number[]): { text: string; marks: readonly Mark[] } {
+  const gone = new Set(out);
   let shift = 0;
   let now = text;
   const left: Mark[] = [];
   marks.forEach((mark, index) => {
     const at = mark.at + shift;
-    if (!out.includes(index)) return void left.push({ ...mark, at });
+    if (!gone.has(index)) return void left.push({ ...mark, at });
     now = now.slice(0, at) + mark.before + now.slice(at + mark.after.length);
     shift += mark.before.length - mark.after.length;
   });
