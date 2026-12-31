@@ -9,7 +9,7 @@
  * A folder plugin on a folder the operator hasn't trusted is listed by name
  * only, as `untrusted`: the gate reads nothing there, and neither does this.
  * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
- * `package.json` read, for `flowState.config`, the icon it names and its description, and nothing else: the page never loads a
+ * `package.json` read, for `flowState.config`, the icon and keys it names and its description, and nothing else: the page never loads a
  * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
  * the reason the start gives; an enabled one whose files don't read is
  * `unreadable`, with the problem the start fails on.
@@ -23,13 +23,13 @@ import { pluginVerdicts } from "@flow-state-dev/engine/internal";
 import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { shownPluginIcon } from "../host/plugins/icon";
-import { pluginNeeds } from "../host/plugins/manifest";
+import { pluginKeysSchema, pluginNeeds } from "../host/plugins/manifest";
 import { startSources } from "../host/plugins/sources";
 import { startWhere } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
 import { readEnables } from "../trust";
 import type { ReadFrom } from "../where";
-import type { ListedPlugin } from "./contract";
+import type { ListedKey, ListedPlugin, PluginKey } from "./contract";
 import { removalOffer } from "./plugin-changes";
 
 /** A plugin's settings key in `settings.json` (epic ER-10). */
@@ -51,16 +51,17 @@ async function untrustedPluginNames(scopePath: string): Promise<string[]> {
 }
 
 /** `package.json` → `flowState`: its `config`, a JSON Schema object (`null` when there is none), its icon, and the description beside it. @throws Error naming the file when it doesn't read. */
-function readShown(pluginDir: string): { config: Record<string, unknown> | null; icon?: string; description?: string } {
+function readShown(pluginDir: string): { config: Record<string, unknown> | null; icon?: string; description?: string; keys?: PluginKey[] } {
   const file = join(pluginDir, PLUGIN_MANIFEST);
   if (!existsSync(file)) throw new Error(`${file} is missing.`);
-  // Not readPluginManifest: the gate already passed this plugin, and the page needs only its config schema, icon and description, read with unsafe keys refused.
+  // Not readPluginManifest: the gate already passed this plugin, and the page needs only its config schema, icon, keys and description, read with unsafe keys refused.
   const manifest: unknown = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) throw new Error(`${file} is not a JSON object.`);
   const flowState = (manifest as { flowState?: Record<string, unknown> }).flowState;
   const icon = shownPluginIcon(pluginDir, flowState?.icon);
   const description = (manifest as { description?: unknown }).description;
-  const shown = { ...(icon === undefined ? {} : { icon }), ...(typeof description === "string" && description !== "" ? { description } : {}) };
+  const keys = pluginKeysSchema.optional().parse(flowState?.keys);
+  const shown = { ...(icon === undefined ? {} : { icon }), ...(keys === undefined || keys.length === 0 ? {} : { keys }), ...(typeof description === "string" && description !== "" ? { description } : {}) };
   const config = flowState?.config;
   if (config === undefined) return { config: null, ...shown };
   if (typeof config !== "object" || config === null || Array.isArray(config) || (config as Record<string, unknown>).type !== "object") {
@@ -140,4 +141,20 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
     };
   }
   return listed;
+}
+
+/** Each key the plugins a start over `reader`'s folder passes take, by its variable, with the plugins that take it. */
+export async function pluginKeys(reader: ReadFrom): Promise<Map<string, NonNullable<ListedKey["plugins"]>>> {
+  const from: ReadFrom = { ...reader, ...startWhere(reader.workingRoot, reader.principals) };
+  const taken = new Map<string, NonNullable<ListedKey["plugins"]>>();
+  for (const { name: plugin, path } of (await pluginVerdicts(startSources(from))).passed) {
+    let keys: PluginKey[] = [];
+    try {
+      keys = readShown(path).keys ?? [];
+    } catch {
+      // The plugin's own row says what is wrong with it; the app's keys still list.
+    }
+    for (const { name, ...shown } of keys) taken.set(name, [...(taken.get(name) ?? []), { plugin, ...shown }]);
+  }
+  return taken;
 }

@@ -25,6 +25,7 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/github": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/mcp": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",

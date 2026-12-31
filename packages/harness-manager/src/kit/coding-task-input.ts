@@ -82,6 +82,7 @@ export const codingTaskInputSchema = z
       .describe(
         'Where the work happens: "worktree", a checkout and branch of its own, or "current-branch", the user\'s own checkout on the branch they have ' +
           "checked out, where the commits stay. One task at a time works there, and none starts over uncommitted changes. " +
+          'For work that changes no code, such as a report or drawings, "temp-folder": an empty folder of its own, from which it reads the project as it is now, uncommitted changes included. ' +
           "Leave it out for the repository's default. A follow-up works where its task did.",
       ),
     landOn: landOnSchema

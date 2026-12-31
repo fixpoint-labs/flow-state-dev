@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListedWorkerSession } from "@flow-state-dev/workforce/browser";
 import { App } from "../src/components/App";
-import { nameFromLine, sessionGroups } from "../src/lib/sessions";
+import { sessionGroups } from "../src/lib/sessions";
 import { scriptedServer, ScriptedProvider, type ScriptedServer } from "./scripted-server";
 import { codingTask, hold, POPUP_READ, stubServer, TestProvider } from "./stub-server";
 
@@ -47,16 +47,6 @@ describe("which sessions a list shows", () => {
   });
 });
 
-describe("the name a first line gives", () => {
-  it("is its first line with words, cut at a word when it is long, and none for a line with no words", () => {
-    expect(nameFromLine("\n  Pricing   page \nmore about it")).toBe("Pricing page");
-    const long = nameFromLine("Compare the pricing pages of the five biggest file sync tools, and what each charges")!;
-    expect(long.length).toBeLessThanOrEqual(60);
-    expect(long).toBe("Compare the pricing pages of the five biggest file sync…");
-    expect(nameFromLine(" \n ")).toBeUndefined();
-  });
-});
-
 describe("a teammate's sessions on screen", () => {
   afterEach(() => {
     cleanup();
@@ -77,7 +67,7 @@ describe("a teammate's sessions on screen", () => {
     window.history.replaceState(null, "", at);
     render(provider?.(<App />) ?? <ScriptedProvider server={server}><App /></ScriptedProvider>);
     await waitFor(() => expect(entry("Researcher")).toBeTruthy(), READ);
-    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Rail" })).getByRole("button", { name: "Sessions" }));
   };
   const send = async (text: string, name?: string) => {
     await act(async () => {
@@ -97,7 +87,7 @@ describe("a teammate's sessions on screen", () => {
     return screen.findByRole("menu", undefined, READ);
   };
 
-  it("each has its own lines and a name from its first one, and the teammate opens on the one last open", SLOW, async () => {
+  it("each has its own lines and the name the server gives it, and the teammate opens on the one last open", SLOW, async () => {
     const server = scriptedServer({ speed: 0.02 });
     await open(server);
     // One conversation, as before: nothing to list, and a way to start another.
@@ -247,6 +237,67 @@ describe("a teammate's sessions on screen", () => {
     } finally {
       Reflect.deleteProperty(document, "visibilityState");
     }
+  });
+
+  it("several of one teammate's are pinned, each opening its own, and stay after a reload; a closed one is off the rail until it is written in", SLOW, async () => {
+    const server = scriptedServer({ speed: 0.02 });
+    const prices = server.startSession(RESEARCHER, "Rival pricing");
+    const brief = server.startSession(RESEARCHER, "Launch brief");
+    await open(server);
+    const rail = () => screen.getByRole("navigation", { name: "Rail" });
+    const pins = () => [...rail().querySelectorAll("[data-rail-pin]")].map((pin) => pin.getAttribute("data-rail-pin"));
+    const pin = (name: string) => rail().querySelector<HTMLElement>(`[data-rail-pin="${name}"]`)!;
+    const on = () => [...rail().querySelectorAll('[data-rail-pin][aria-current="true"]')].map((each) => each.getAttribute("data-rail-pin"));
+    // One from the list, the open one from its header, and the teammate from its main session.
+    fireEvent.click(await within(workers()).findByRole("button", { name: "Pin Rival pricing to the rail" }, READ));
+    fireEvent.click(session(brief));
+    await boxFor(brief);
+    fireEvent.click(screen.getByRole("button", { name: "Pin this session to the rail" }));
+    fireEvent.click(session(server.conversationOf(RESEARCHER)));
+    await boxFor(server.conversationOf(RESEARCHER));
+    fireEvent.click(screen.getByRole("button", { name: "Pin to the rail" }));
+    const all = ["Lead", "Rival pricing, Researcher", "Launch brief, Researcher", "Researcher"];
+    expect(pins()).toEqual(all);
+
+    cleanup();
+    // The list that was open opens again.
+    render(<ScriptedProvider server={server}><App /></ScriptedProvider>);
+    await waitFor(() => expect(pins()).toEqual(all), READ);
+    fireEvent.click(pin("Rival pricing, Researcher"));
+    await boxFor(prices);
+    expect(on()).toEqual(["Rival pricing, Researcher"]);
+    fireEvent.click(pin("Launch brief, Researcher"));
+    await boxFor(brief);
+    expect(on()).toEqual(["Launch brief, Researcher"]);
+    // The teammate's own pin leaves a session that has one.
+    fireEvent.click(pin("Researcher"));
+    await boxFor(server.conversationOf(RESEARCHER));
+    expect(on()).toEqual(["Researcher"]);
+
+    fireEvent.click(pin("Launch brief, Researcher"));
+    await boxFor(brief);
+    fireEvent.click(await within(await menu()).findByRole("menuitem", { name: /^Close/ }));
+    await waitFor(() => expect(pins()).toEqual(["Lead", "Rival pricing, Researcher", "Researcher"]), READ);
+    fireEvent.click(within(workers()).getByRole("button", { name: "Closed (1)" }));
+    fireEvent.click(session(brief));
+    await boxFor(brief);
+    await send("One more thing");
+    await waitFor(() => expect(pins()).toEqual(all), READ);
+    fireEvent.click(within(workers()).getByRole("button", { name: "Unpin Rival pricing from the rail" }));
+    expect(pins()).toEqual(["Lead", "Launch brief, Researcher", "Researcher"]);
+  });
+
+  it("a pinned one says on the rail that it waits on you, and the others of its teammate don't", SLOW, async () => {
+    const server = scriptedServer({ speed: 0.02 });
+    server.startSession(WRITER, "Release notes");
+    await open(server);
+    const id = await start("Writer");
+    await send("Publish the draft", "Writer");
+    fireEvent.click(await within(workers()).findByRole("button", { name: "Pin Release notes to the rail" }, READ));
+    fireEvent.click(await within(workers()).findByRole("button", { name: "Pin Publish the draft to the rail" }, READ));
+    await waitFor(() => expect(session(id).textContent).toContain("you"), READ);
+    const waits = (name: string) => screen.getByRole("navigation", { name: "Rail" }).querySelector(`[data-rail-pin="${name}, Writer"] [data-needs-you]`) !== null;
+    expect([waits("Publish the draft"), waits("Release notes")]).toEqual([true, false]);
   });
 
   it("the address names the open one, so a reload and Back return to it", SLOW, async () => {

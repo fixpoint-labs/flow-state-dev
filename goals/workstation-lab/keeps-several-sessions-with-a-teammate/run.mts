@@ -6,11 +6,12 @@
  * of the package's source; a control's patch lands only in that copy, and is printed. Every step goes
  * through the page. What the model was handed for each line is read from the file it writes.
  *
- * Signals: a:apart · a:switched · a:named · a:found · a:waits · a:linked · a:direct (goal.md says each)
+ * Signals: a:apart · a:switched · a:named · a:pinned · a:found · a:waits · a:linked · a:direct (goal.md says each)
  *
  * Controls:
  *   GOAL_CONTROL=one-conversation       New session opens the main one: must FAIL a:apart and a:switched
  *   GOAL_CONTROL=name-from-latest-line  every line renames its session: must FAIL a:named
+ *   GOAL_CONTROL=pins-the-teammate      a session's Pin pins its teammate: must FAIL a:pinned
  *   GOAL_CONTROL=latest-few             only the latest few are ever listed: must FAIL a:found
  *   GOAL_CONTROL=close-deletes          Close deletes the session: must FAIL a:found
  *   GOAL_CONTROL=watch-only-main        only the main session's waits are marked: must FAIL a:waits
@@ -36,10 +37,8 @@ const { sessions: MINE, direct: DIRECT, plugin: PLUGINS } = loadFixture<Record<"
 /** Each control's edit to the page. */
 const PATCHES: Record<string, PagePatch[]> = {
   "one-conversation": [{ file: "src/lib/sessions.ts", from: "return (await workforce.startSession(worker)).id;", to: "return (await listedNow(worker)).find((s) => s.isDefault)!.id;", why: "New session opens the teammate's one conversation" }],
-  "name-from-latest-line": [
-    { file: "src/lib/sessions.ts", from: "if (title === undefined || named.has(sessionId)) return;", to: "if (title === undefined) return;", why: "a named session is named again" },
-    { file: "src/lib/sessions.ts", from: "if ((await client.sessions.get(sessionId)).title === undefined) await", to: "await", why: "every line gives its session its name" },
-  ],
+  "name-from-latest-line": [{ file: "src/components/Conversation.tsx", from: "await calls.send(sessionId, text, attachments);", to: 'await calls.send(sessionId, text, attachments);\n          await fetch(`/api/flows/sessions/${sessionId}/metadata`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: text }) });', why: "every line gives its session its name" }],
+  "pins-the-teammate": [{ file: "src/components/WorkersList.tsx", from: "onTogglePin={onTogglePin}\n            onSeen", to: "onTogglePin={() => onTogglePin(w.id)}\n            onSeen", why: "a session's Pin pins its teammate" }],
   "latest-few": [{ file: "src/lib/sessions.ts", from: "waitsOnYou(s.id));\n  const latest", to: "waitsOnYou(s.id)).slice(0, LATEST + 1);\n  const latest", why: "only the latest few are listed, Show all or not" }],
   "close-deletes": [{ file: "src/lib/sessions.ts", from: "workforce.closeSession(sessionId)", to: "client.sessions.delete(sessionId)", why: "Close deletes the session" }],
   "watch-only-main": [{ file: "src/components/WorkersList.tsx", from: "const isIts = (id: string) => id === mainId || listed?.some((s) => s.id === id) === true;", to: "const isIts = (id: string) => id === mainId;", why: "only the main session's waits are marked" }],
@@ -118,8 +117,9 @@ const shot = async (page: Page, name: string) => {
 
 await goal("workstation-lab › it keeps several sessions with a teammate", { model: "scripted", issue: "FIX-3168" })
   // With one conversation there is no second session for any other signal to be about.
-  .control("one-conversation", { mustFail: ["a:apart", "a:switched"], alsoRed: ["a:named", "a:found", "a:waits", "a:linked", "a:direct"] })
+  .control("one-conversation", { mustFail: ["a:apart", "a:switched"], alsoRed: ["a:named", "a:pinned", "a:found", "a:waits", "a:linked", "a:direct"] })
   .control("name-from-latest-line", { mustFail: ["a:named"] })
+  .control("pins-the-teammate", { mustFail: ["a:pinned"] })
   .control("latest-few", { mustFail: ["a:found"] })
   .control("close-deletes", { mustFail: ["a:found"], alsoRed: ["a:waits", "a:linked"] })
   .control("watch-only-main", { mustFail: ["a:waits"], alsoRed: ["a:linked"] })
@@ -230,11 +230,13 @@ await goal("workstation-lab › it keeps several sessions with a teammate", { mo
       return third;
     };
 
-    /** A session takes its first line as its name; one you type holds after two more lines and a reload. */
+    /** A session is named by what it is about, once a line says; one you type holds after two more lines and a reload. */
     const named = async (who: Worker) => {
       const session = await start(page, who.name);
-      const line = "Compare our rivals' prices";
-      const word = await say(page, line);
+      await say(page, "Hello");
+      await page.waitForTimeout(500);
+      const greeted = await nameOf(session);
+      await say(page, "Compare our rivals' prices.");
       const first = await until(() => nameOf(session), (name) => name !== "Untitled", { ms: WAIT });
       const kept = `Prices ${fresh("n")}`;
       await (await menu(page)).getByRole("menuitem", { name: "Rename" }).click();
@@ -247,9 +249,33 @@ await goal("workstation-lab › it keeps several sessions with a teammate", { mo
       const now = await until(() => nameOf(session), (name) => name === kept, { ms: 5_000 });
       await reload(page, who.name);
       await entry(page, session).waitFor({ state: "attached", timeout: WAIT });
-      equal("named", [first, now, await nameOf(session)], [`${line} ${word}`, kept, kept], `${who.name}: the session's name after its first line, then renamed with two more lines, then after a reload`);
+      equal("named", [greeted, first, now, await nameOf(session)], ["Untitled", "Competitor Pricing", kept, kept], `${who.name}: the session's name after a greeting, after a line that says what it is about, then renamed with two more lines, then after a reload`);
       evidence(`named: "${first}", then "${kept}" held through two more lines and a reload`);
       return kept;
+    };
+
+    /** Two of one teammate's sessions pinned: after a reload each pin opens its own. */
+    const pinned = async (who: Worker, sessions: readonly string[]) => {
+      const pins = page.locator('nav[aria-label="Rail"] [data-rail-pin]');
+      const had = await pins.count();
+      await openTeammate(page, who.name);
+      const names: string[] = [];
+      for (const id of sessions) {
+        names.push((await nameOf(id))!);
+        await entry(page, id).hover();
+        await page.getByRole("button", { name: `Pin ${names.at(-1)} to the rail`, exact: true }).click({ timeout: WAIT });
+      }
+      await reload(page, who.name);
+      const after = await until(() => pins.count(), (n) => n === had + sessions.length, { ms: WAIT });
+      equal("pinned", after - had, sessions.length, `pins on the rail after a reload for ${sessions.length} of ${who.name}'s sessions`);
+      const opens: (string | null)[] = [];
+      for (const [i, id] of sessions.entries()) {
+        await page.locator(`nav[aria-label="Rail"] [data-rail-pin="${names[i]}, ${who.name}"]`).click({ timeout: WAIT });
+        opens.push(await until(() => onScreen(page), (now) => now === id, { ms: 5_000 }));
+      }
+      equal("pinned", opens, [...sessions], `the session each of ${who.name}'s pins opens`);
+      await shot(page, "pins");
+      evidence(`pinned: ${sessions.length} of ${who.name}'s sessions on the rail after a reload, each pin opening its own`);
     };
 
     /** With {@link MANY} open, the oldest opens from the list and from ⌘K; a closed one leaves the list, is found, and comes back. */
@@ -310,6 +336,7 @@ await goal("workstation-lab › it keeps several sessions with a teammate", { mo
     await signal("apart", async () => void (mine = await apart(MINE)));
     await signal("switched", async () => void (await switched(mine!)));
     await signal("named", async () => void (await named(MINE)));
+    await signal("pinned", () => pinned(MINE, [mine!.first, mine!.second]));
     await signal("found", () => found(MINE, mine!.main));
     let plugins: Awaited<ReturnType<typeof apart>> | undefined;
     await signal("apart", async () => void (plugins = await apart(PLUGINS)));
