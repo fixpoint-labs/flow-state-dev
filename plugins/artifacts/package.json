@@ -1,6 +1,6 @@
 {
   "name": "artifacts",
-  "version": "1.17.2",
+  "version": "1.17.3",
   "private": true,
   "description": "Keep what your teammates make: documents, small apps and drawings, with every version.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
