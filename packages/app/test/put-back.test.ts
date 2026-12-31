@@ -4,9 +4,10 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { passedPlugins, treeHash } from "@flow-state-dev/engine/folder";
 import { readLastFailure } from "../src/host/server/last-failure";
 import { restartPutBack } from "../src/host/server/put-back";
+import { checkPlugin, linkPlugin } from "../src/host/index";
 import { z } from "zod";
 import { disablePlugin, enablePlugin, grantTrust, readEnables, resolveTrust } from "../src/trust";
 import { isKitConfirmed } from "../src/where";
@@ -229,6 +230,28 @@ describe("a failed restart's settings", () => {
     expect(readFileSync(folderFile(), "utf8")).toBe(good);
   });
 
+  // The start that failed had already left that plugin out, so turning it off changes nothing for the next one.
+  it.each([
+    ["edited", () => box.plant(folderFlowState(), { "plugins/stale/package.json": `{"v":2}` }), "replaced"],
+    ["deleted", () => rmSync(join(folderFlowState(), "plugins", "stale"), { recursive: true }), "removed"],
+  ])("goes back to the last start that worked when a plugin's files were %s beside the bad setting", async (_what, change, outcome) => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const good = `{"note-app":{"title":"A"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good });
+    await grantTrust(box.root, []);
+    await installPlugin("stale", "{}");
+    const hooks = putBack();
+    await hooks.onReady();
+    change();
+    writeFileSync(folderFile(), `{"note-app":{"title":-5}}\n`);
+    await hooks.onOldChildExited();
+
+    await hooks.onRestartFailed("title must be a string");
+
+    expect(readFileSync(folderFile(), "utf8")).toBe(good);
+    expect(readLastFailure(dataRoot())!.plugins).toEqual([{ scope: "folder", name: "stale", outcome }]);
+  });
+
   it("names nothing when no settings file changed", async () => {
     box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
     const hooks = putBack();
@@ -336,6 +359,43 @@ describe("a failed restart's enables", () => {
     ]);
     // Trust itself is the record's own: the put-back changes enables only.
     expect(JSON.parse(readFileSync(join(box.home, ".flow-state", "trust.json"), "utf8"))[folderFlowState()].trusted).toBe(true);
+  });
+
+  // A linked plugin loads from its author's folder, never from plugins/: looked for there, every one would come back off.
+  it("keeps a plugin linked from its source folder, and names one whose folder was edited or is gone", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n", "AGENTS.md": "Be brief.\n" });
+    await grantTrust(box.root, []);
+    const source = async (name: string, flowState: object = {}) => {
+      const dir = join(box.home, "src", name);
+      box.plant(dir, {
+        "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState }),
+        "notes/hello.md": "hello\n",
+        "node_modules/vitest/package.json": "{}",
+      });
+      await linkPlugin(dir, { workingRoot: box.root, principals: "single", scope: "folder", allow: () => true });
+      return dir;
+    };
+    const kept = await source("kept", { workingRoot: { "notes/agents.md": "AGENTS.md" } });
+    const edited = await source("edited");
+    const gone = await source("gone");
+    const hooks = putBack();
+    await hooks.onReady();
+    // The author's own install changes nothing the plugin's hash covers.
+    writeFileSync(join(kept, "node_modules/vitest/package.json"), `{"version":"4.0.0"}`);
+    writeFileSync(join(edited, "notes/hello.md"), "edited\n");
+    rmSync(gone, { recursive: true });
+    await hooks.onOldChildExited();
+
+    expect(await hooks.onRestartFailed("the port is taken")).toBe(true);
+
+    expect(await readEnables(folderFlowState())).toEqual({ kept: expect.objectContaining({ developer: kept }) });
+    expect(readLastFailure(dataRoot())!.plugins).toEqual([
+      { scope: "folder", name: "edited", outcome: "replaced" },
+      { scope: "folder", name: "gone", outcome: "removed" },
+    ]);
+    const scopes = [{ path: folderFlowState(), scope: "folder" as const }];
+    expect((await passedPlugins({ scopes, trusted: () => true, enables: readEnables, plugin: checkPlugin })).map((plugin) => plugin.name)).toEqual(["kept"]);
   });
 
   it("replaces an allow file the failing child left unreadable with the copy, and starts once more", async () => {

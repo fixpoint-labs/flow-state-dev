@@ -122,6 +122,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
             allow: async (shown) => {
               io.write(`${shown.name} ${shown.version}, in developer mode from ${escapeControls(shown.folder)}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, its node_modules and .git left to you`);
               for (const file of shown.files) io.write(`  ${escapeControls(file)}`);
+              writeWorkingRootFiles(shown.workingRootFiles, "linked", io);
               io.write(`Hash: ${shown.hash}`);
               io.write("It loads from this folder at this hash: an edit turns it off until you link it again.");
               if (!canPrompt) return false;
@@ -155,10 +156,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
 function writeShown(shown: PluginShown, io: AppCliIo): void {
   io.write(`${shown.name} ${shown.version}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, to ${shown.path}`);
   for (const file of shown.files) io.write(`  ${file}`);
-  if (shown.workingRootFiles.length > 0) {
-    io.write(`With ${shown.workingRootFiles.length} file${shown.workingRootFiles.length === 1 ? "" : "s"} of this folder it reads, hashed with it (a change turns it off until it is added again):`);
-    for (const file of shown.workingRootFiles) io.write(`  ${file}`);
-  }
+  writeWorkingRootFiles(shown.workingRootFiles, "added", io);
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
   writeLibraries(shown, "", io);
@@ -177,6 +175,13 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   for (const { name, from, by } of shown.waiting) {
     io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
   }
+}
+
+/** The files of the working root a plugin reads, `again` being how it is enabled once one of them changes. */
+function writeWorkingRootFiles(files: readonly string[], again: "added" | "linked", io: AppCliIo): void {
+  if (files.length === 0) return;
+  io.write(`With ${files.length} file${files.length === 1 ? "" : "s"} of this folder it reads, hashed with it (a change turns it off until it is ${again} again):`);
+  for (const file of files) io.write(`  ${escapeControls(file)}`);
 }
 
 /** A tree's libraries, as one line under it: each name and version, marked when it carries an install script. */
