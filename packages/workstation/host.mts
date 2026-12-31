@@ -117,8 +117,9 @@ export function screenshotCommand(command: string | undefined, paths: string | u
   return { command: named, paths: globs };
 }
 
-/** The lab's host. @throws When the workers' tree doesn't load. */
+/** The lab's host. @throws When the workers' tree doesn't load, or on the retired `pullRequestReview`. */
 export async function openWorkstation(options: WorkstationOptions) {
+  if (Object.hasOwn(options, "pullRequestReview")) throw new Error("openWorkstation no longer takes `pullRequestReview`: the Pull Request workstream is gone. Remove it; a coding task still hears its pull request.");
   const workdir = resolve(options.workdir);
   const coding: CodingState = options.coding ?? { on: true, repository: workdir };
   const tree = options.tree ?? join(packageRoot(import.meta.url), "workforce");
