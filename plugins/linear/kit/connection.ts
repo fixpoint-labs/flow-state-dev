@@ -5,7 +5,7 @@ import { createMcpManager, type MCPManager } from "@flow-state-dev/tools/mcp";
 export const keyOf = () => process.env.LINEAR_API_KEY?.trim() || undefined;
 
 /** Asked of the model the team uses for small jobs, then the team's own. The check takes no `intent/` name, so each is resolved first. */
-const outsideText = {
+export const outsideText = {
   warn: async (text, ctx) => {
     const ids = ["intent/utility", "intent/chat"].map((intent) => ctx.resolveModel.resolveId(intent)).filter((id) => !id.startsWith("intent/"));
     return ids.length === 0 ? utility.outsideTextLine({ verdict: "unchecked" }) : utility.outsideTextCheck({ model: [...new Set(ids)] }).warn(text, ctx);

@@ -3,17 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useClient, useView } from "@flow-state-dev/react";
 import { Button, errorText, Loading, messageTeammate, Problem, Screen, useRun, useTeam, Welcome } from "@flow-state-dev/workstation/plugin-ui";
 import { inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
-import { useShown, type Change } from "./api";
+import { DID, OUTCOME, useShown, type Change } from "./api";
 import { PluginIcon } from "./icon";
 import "./linear.css";
 
 const ASSISTANT = "linear.assistant";
-const DID = { CreateIssue: "Created", UpdateIssue: "Changed", PostComment: "Commented on" } as const;
-const OUTCOME = {
-  done: undefined,
-  refused: "Linear refused this. Nothing was changed.",
-  unsure: "Linear didn't confirm this. Look at the issue to see if it was made.",
-} as const;
 
 export default function MainPage({ openTeammate }: { openTeammate: (workerId: string) => void }) {
   const { value, failed, refresh } = useShown();

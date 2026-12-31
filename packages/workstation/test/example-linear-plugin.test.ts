@@ -4,7 +4,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-import { KIM, linearStandIn, PLANTED, type StandIn } from "./linear-stand-in";
+import { CYCLE, KIM, linearStandIn, more, PLANTED, PROJECT, type StandIn } from "./linear-stand-in";
 
 const WORKER = "linear.assistant";
 const KEY = "lin_api_stand_in_0123456789";
@@ -40,6 +40,12 @@ async function open(steps: GeneratorModelResult[], worker = WORKER, wrap = (base
   return {
     calls,
     shown: async () => (await app.client().view(viewRef("linear", "show"), {} as never)).value as { hasKey: boolean; changes: unknown[] },
+    /** What the cards of the conversation were given, by the card's name. */
+    cards: async () => {
+      const { items } = (await app.client().sessions.state(session.id, { includeItems: true } as never)) as unknown as { items: { type: string; dataType?: string; value?: any }[] };
+      return items.flatMap((item) => (item.dataType?.startsWith("linear:") ? [{ card: item.dataType.slice(7), ...item.value }] : []));
+    },
+    read: (action: string, input: Record<string, unknown>) => app.client().flow("linear").send(action, input, { sessionId: `cards-${action}` }).then((sent) => sent.result({ pollMs: 50 })),
     items: async () => JSON.stringify(await app.client().sessions.state(session.id, { items: true } as never)),
     /** Send a message. `asked` waits for the approval it stops at, `answer` gives it, and `done` waits for its end. */
     turn: async (message: string) => {
@@ -204,5 +210,83 @@ describe("linear plugin", () => {
     const host = await open([say("No key.")]);
     await (await host.turn("Hi")).done();
     expect(host.calls[0]!.tools.filter((tool) => /linear/i.test(tool))).toEqual([]);
+  });
+
+  const MINE = { view: { type: "All" }, filter: { assignee: { $is: "current" }, statusType: { $not: ["completed", "canceled", "duplicate"] } } };
+
+  it("draws a list as a card with every page of it, and tells the model what the card holds", async () => {
+    linear.issues.push(...more(120, (n) => ({ priority: n === 0 ? "Urgent" : "High" })));
+    const host = await open([call("ListIssues", { ...MINE, limit: 25, card: { title: "Assigned to you", groupBy: "priority" } }), say("Start with ENG-100.")]);
+    await (await host.turn("What's mine?")).done();
+    const [card, ...others] = await host.cards();
+    expect(others).toEqual([]);
+    expect(card).toMatchObject({ card: "issues", title: "Assigned to you", groupBy: "priority", layout: "list", more: false, query: MINE });
+    expect(card.issues).toHaveLength(121); // ENG-1 too: 121 issues are three pages.
+    expect(card.issues[0]).toMatchObject({ id: "ENG-1", title: "Checkout fails on an expired card", status: "Todo", type: "unstarted", priority: "High", assignee: "Sam Rivera" });
+    expect(host.calls[1]!.prompt).toContain("121.");
+    expect(host.calls[1]!.prompt).toContain("Urgent 1");
+    // The card asks the same again.
+    linear.issues.splice(4, 100);
+    expect(((await host.read("list", { query: card.query, first: null })).output as { issues: unknown[] }).issues).toHaveLength(21);
+  });
+
+  it("says a list is cut when Linear has more than a card holds, and not when the user asked for a few", async () => {
+    linear.issues.push(...more(400));
+    const host = await open([call("ListIssues", { ...MINE, card: { title: "All", groupBy: "none" } }), call("ListIssues", { ...MINE, card: { title: "Five", groupBy: "none", first: 5 } }), say("Done.")]);
+    await (await host.turn("Show them")).done();
+    expect((await host.cards()).map((card) => [card.issues.length, card.more])).toEqual([[300, true], [5, false]]);
+    expect(host.calls[1]!.prompt).toContain("more in Linear that weren't read");
+  });
+
+  it("draws nothing for what the assistant looks up for itself, and passes on why Linear refused", async () => {
+    const host = await open([call("ListIssues", { ...MINE, card: null }), call("RetrieveEntities", { entities: [{ type: "Issue", id: "ENG-1" }], card: false }), call("ListIssues", { view: { type: "Nope" }, card: { title: "x", groupBy: "none" } }), say("Hm.")]);
+    await (await host.turn("Look")).done();
+    expect(await host.cards()).toEqual([]);
+    expect(host.calls[1]!.prompt).toContain("ENG-1");
+    expect(host.calls[3]!.prompt).toContain("Input validation error");
+  });
+
+  it("draws one issue with what hangs together with it, read from Linear and not from the model's own pick of fields", async () => {
+    linear.issues.push(...more(2, (n) => ({ parent: "ENG-2", ...(n === 0 ? { status: "Done", statusType: "completed" } : { blockedBy: "ENG-1" }) })));
+    linear.issues[1]!.comments.push({ by: "Kim Osei", text: "Copy is ready." });
+    const host = await open([call("RetrieveEntities", { entities: [{ type: "Issue", id: "ENG-2" }], selectByType: { Issue: { title: true } }, card: true }), say("Half done.")]);
+    await (await host.turn("Show ENG-2")).done();
+    expect(await host.cards()).toMatchObject([
+      { card: "issue", id: "ENG-2", description: "Customers ask for them.", subs: [{ id: "ENG-100", type: "completed" }, { id: "ENG-101" }], pulls: [{ number: 482, status: "open" }], history: [{ actor: "Kim Osei", text: "Copy is ready." }, { text: "Assigned to Kim Osei" }] },
+    ]);
+    expect((await host.read("issue", { id: "ENG-101" })).output).toMatchObject({ parent: { id: "ENG-2" }, relations: [{ kind: "Blocked by", id: "ENG-1" }] });
+    expect(await host.read("issue", { id: "ENG-999" })).toMatchObject({ status: "failed" });
+  });
+
+  it("counts a project over all its issues, leaves canceled ones out, and names those worth a look", async () => {
+    const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    linear.issues.push(
+      ...more(70, (n) => ({
+        project: true,
+        cycle: n < 3,
+        ...(n < 30 ? { status: "Done", statusType: "completed" } : n < 40 ? { status: "Canceled", statusType: "canceled" } : {}),
+        ...(n === 50 ? { dueDate: "2026-01-02" } : n === 51 ? { priority: "Urgent" } : n === 52 ? { status: "In Progress", statusType: "started", updatedAt: old } : {}),
+      })),
+    );
+    const host = await open([call("RetrieveEntities", { entities: [{ type: "Project", id: "P-ENG-1" }, { type: "Cycle", id: CYCLE.id }], card: true }), say("At risk.")]);
+    await (await host.turn("How is Payments?")).done();
+    const cards = await host.cards();
+    expect(cards.find((card) => card.type === "Project")).toMatchObject({
+      card: "progress", name: PROJECT.name, health: "atRisk", lead: "Kim Osei", done: 30, total: 60, dropped: 10, more: false,
+      looks: [{ id: "ENG-150", why: "Overdue" }, { id: "ENG-151", why: "Urgent, not started" }, { id: "ENG-152", why: "Quiet for 20 days" }],
+    });
+    expect(cards.find((card) => card.type === "Cycle")).toMatchObject({ name: "Cycle 12", done: 3, total: 3, looks: [] });
+    expect(host.calls[1]!.prompt).toContain("30 of 60 done");
+  });
+
+  it("draws what happened, with names in place of Linear's markup, and one line for a change it made", async () => {
+    const host = await open([call("QueryIssueActivity", { issues: [{ id: "ENG-1" }, { id: "ENG-2" }], card: true }), call("UpdateIssue", { issue: { id: linear.issues[0]!.id }, state: { name: "Done" } }), say("Done.")]);
+    const turn = await host.turn("What happened? Then finish ENG-1");
+    await turn.answer((await turn.asked()).suspensionId, "approve");
+    await turn.done();
+    const cards = await host.cards();
+    expect(cards.map((card) => card.card)).toEqual(["activity", "change"]);
+    expect(cards[0].entries).toMatchObject([{ issue: "ENG-1", actor: "Kim Osei", text: "Seen twice this week." }, { text: "Assigned to Kim Osei" }, { issue: "ENG-2" }]);
+    expect(cards[1]).toMatchObject({ issue: "ENG-1", outcome: "done", lines: ["State: Todo → Done"] });
   });
 });

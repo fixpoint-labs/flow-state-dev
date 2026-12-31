@@ -1,10 +1,10 @@
 /** The `linear` example plugin's page, built as the app builds it, over the real host and a stand-in for Linear. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
-import { linearStandIn, type StandIn } from "./linear-stand-in";
+import { linearStandIn, more, type StandIn } from "./linear-stand-in";
 
 const SLUG = "linear";
 const KEY = "lin_api_stand_in_0123456789";
@@ -77,5 +77,69 @@ describe("linear page", () => {
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByText("Connected to Linear as Sam Rivera", undefined, { timeout: 5_000 })).toBeTruthy();
     expect(document.body.textContent).not.toContain(KEY);
+  });
+});
+
+describe("linear cards", () => {
+  const row = (over: Record<string, unknown>) => ({ id: "ENG-1", title: "Checkout fails", url: "https://linear.app/example/issue/ENG-1", status: "Todo", type: "unstarted", priority: "High", assignee: "Sam Rivera", due: null, project: null, cycle: null, labels: [], updated: null, ...over });
+  const query = { view: { type: "All" }, filter: { assignee: { $is: "current" } } };
+
+  async function draw(name: string, value: object) {
+    vi.stubEnv("LINEAR_API_KEY", KEY);
+    const [app, CardOf] = await Promise.all([openPlugin(SLUG, { model: scriptedModel([]).resolver }), loadScreen<{ item: { id: string; dataType: string; value: object } }>(SLUG, `card-${name}.tsx`)]);
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <CardOf item={{ id: "one", dataType: `linear:${name}`, value }} />
+      </FlowProvider>,
+    );
+  }
+  const headings = () => screen.getAllByRole("heading", { level: 4 }).map((one) => one.textContent);
+
+  it("groups a list, regroups it, and opens an issue in place with what Linear says now", async () => {
+    linear.issues[0]!.description = "Pay with **an expired card**.";
+    await draw("issues", {
+      title: "Assigned to you", query, first: null, groupBy: "priority", layout: "list", more: false, at: Date.now(),
+      issues: [row({ id: "ENG-7", title: "Slow page", priority: "Low", status: "In Review", type: "started" }), row({}), row({ id: "ENG-9", title: "Lost order", priority: "Urgent", due: "2020-01-01" })],
+    });
+    expect(headings()).toEqual(["Urgent1", "High1", "Low1"]);
+    expect(screen.getByText(/^Was due/)).toBeTruthy();
+    expect(screen.queryByText("Sam Rivera")).toBeNull(); // The same person on each: the title says it.
+    fireEvent.change(screen.getByLabelText("Group by"), { target: { value: "status" } });
+    expect(headings()).toEqual(["In Review1", "Todo2"]);
+    fireEvent.click(screen.getByRole("button", { name: /Checkout fails/ }));
+    expect((await screen.findByText("an expired card", undefined, { timeout: 5_000 })).tagName).toBe("B");
+    expect(screen.getByRole("link", { name: "Open ENG-1 in Linear" }).getAttribute("href")).toBe("https://linear.app/example/issue/ENG-1");
+  });
+
+  it("asks Linear the same again on request, says how much of it is shown, and never shows a part as the whole", async () => {
+    linear.issues.push(...more(8));
+    await draw("issues", { title: "Mine", query, first: null, groupBy: "none", layout: "list", more: true, at: Date.now(), issues: [row({})] });
+    expect(screen.getByText("first 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Read it from Linear again" }));
+    expect(await screen.findByText("Made-up issue 107", undefined, { timeout: 5_000 })).toBeTruthy();
+    expect(screen.queryByText(/^first/)).toBeNull();
+    linear.set.refuse = true;
+    linear.issues.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Read it from Linear again" }));
+    expect(await screen.findByRole("alert", undefined, { timeout: 8_000 })).toBeTruthy();
+    expect(screen.getByText("Made-up issue 107")).toBeTruthy();
+  });
+
+  it("puts the assistant's own groups first and everything it left out last, as a board", async () => {
+    await draw("issues", { title: "Next", query, first: null, groupBy: "status", layout: "board", groups: [{ title: "Can start now", issues: ["ENG-2"] }], more: false, at: Date.now(), issues: [row({}), row({ id: "ENG-2", title: "Receipts" })] });
+    expect(headings()).toEqual(["Can start now1", "Everything else1"]);
+    expect(within(screen.getByRole("group", { name: "Board" })).getByText("Receipts")).toBeTruthy();
+  });
+
+  it("links to nothing but https, and draws outside text as text", async () => {
+    await draw("issue", { ...row({ url: "javascript:alert(1)" }), description: "<img src=x> ![shot](https://uploads.example/a.png) [bad](javascript:alert(1))", cut: false, estimate: null, parent: null, created: null, subs: [], moreSubs: false, relations: [], pulls: [{ number: 1, title: "Fix", url: "javascript:alert(1)", status: "open" }], history: [], at: Date.now() });
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getAllByRole("link").map((one) => one.getAttribute("href"))).toEqual(["https://uploads.example/a.png"]);
+  });
+
+  it("never calls a change made that Linear didn't confirm", async () => {
+    await draw("change", { id: "1", tool: "UpdateIssue", issue: "ENG-1", title: "Checkout fails", url: null, lines: ["State: Todo → Done"], by: null, at: 1, outcome: "unsure" });
+    expect(document.body.textContent).toContain("Linear didn't confirm this");
+    expect(document.body.textContent).not.toContain("Changed");
   });
 });
