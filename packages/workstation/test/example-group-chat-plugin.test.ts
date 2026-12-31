@@ -123,6 +123,52 @@ describe("group-chat plugin", () => {
     expect(calls.filter(({ who }) => who === "Researcher").at(-1)!.read).toContain(`From ${WRITER}: All set.`);
   }, 60_000);
 
+  it("tells each one what was said since the line, so nobody has to go looking for it", async () => {
+    const { resolver, calls } = group({ choose: once(RESEARCHER, WRITER), answer: (who) => `${who} on the release.` });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const chat = await openChat(app.client(), BOTH);
+    const told = (who: string) => calls.filter((call) => call.who === who).at(-1)!.read.at(-1)!;
+    await chat.say("Where does the release stand?");
+    await chat.settled();
+    expect(told("Researcher")).toContain("Nobody else has answered it yet.");
+    expect(told("Writer")).toContain("Since then Researcher spoke: the words are above, so don't repeat them.");
+    // What was said about an earlier line doesn't count.
+    await chat.say("@Writer, shorter");
+    await chat.settled();
+    expect(told("Writer")).toContain("Nobody else has answered it yet.");
+  }, 60_000);
+
+  it("answers a question put to the chat itself at once, and shows none of it as said in the chat", async () => {
+    const ask = (prompt: string) => callTool("askSession", { to: "group-chat.host", prompt });
+    const steps = [ask("Before I answer: what have the others said?"), "Nothing yet, so I start."];
+    const { resolver, calls } = group({ choose: once(RESEARCHER, WRITER), answer: (who) => (who === "Writer" ? "Noted." : (steps.shift() ?? "Noted.")) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const chat = await openChat(app.client(), BOTH);
+    await chat.say("Where does the release stand?");
+    await chat.settled();
+    const answer = calls.filter(({ who }) => who === "Researcher")[1]!.read.at(-1)!;
+    expect(answer).toContain('"status":"answered"');
+    expect(answer).toContain("Nobody else has answered it yet.");
+    expect((await chat.shown()).filter(({ type }) => type === "reply").map(({ value }) => [value.by, value.text])).toEqual([[RESEARCHER, "Nothing yet, so I start."], [WRITER, "Noted."]]);
+    await chat.say("@Writer, and you?");
+    await chat.settled();
+    // The others don't read it either.
+    expect(calls.filter(({ who }) => who === "Writer").at(-1)!.read.join("\n")).not.toContain("Before I answer");
+  }, 60_000);
+
+  it("shows a question to another teammate and its answer, and goes on by itself with it", async () => {
+    const steps = [callTool("askSession", { to: WRITER, prompt: "Is the draft done?" }), "The draft is done."];
+    const { resolver, calls } = group({ choose: once(RESEARCHER), answer: (who) => (who === "Writer" ? "Done since noon." : (steps.shift() ?? "Noted.")) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const chat = await openChat(app.client(), BOTH);
+    await chat.say("Where does the draft stand?");
+    await chat.settled();
+    expect(calls.filter(({ who }) => who === "Researcher")[1]!.read.at(-1)).toContain("Done since noon.");
+    const replies = async () => (await chat.shown()).filter(({ type }) => type === "reply").map(({ value }) => [value.by, value.text, value.to]);
+    await expect.poll(async () => (await replies()).length, { timeout: 15_000 }).toBe(3);
+    expect(await replies()).toEqual(expect.arrayContaining([[RESEARCHER, "Is the draft done?", WRITER], [WRITER, "Done since noon.", RESEARCHER], [RESEARCHER, "The draft is done.", undefined]]));
+  }, 60_000);
+
   describe("with copies of one teammate", () => {
     const RISKS = `${RESEARCHER}#risks`;
     const COSTS = `${RESEARCHER}#costs`;

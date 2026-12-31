@@ -7,7 +7,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/group-chat --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.2.0.fsd-plugin`, then press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.2.1.fsd-plugin`, then press **Approve and restart**.
 3. Open **Group Chat** in the left rail. Pick **Researcher**, **Writer** and **Chief of Staff**, write "What should our next release notes lead with?" and press **Start chat**.
 4. Watch who is asked, and why. Then write "@Writer, make that shorter": only Writer answers.
 5. Write "@Chief of Staff, have Researcher count how many people asked for it". The task shows under the answer. Press it to open it. When it's done, Chief of Staff tells you in the chat.
@@ -21,7 +21,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 - **Lets them talk to each other.** They answer one at a time, and each reads what was said before. After the last one, the chat looks once more at who should speak: someone who was asked something, or who would correct what was said.
 - **Does the work.** A teammate your message goes to has the tools it has in its own conversation with you: it can file tasks, hand work to others, put a question to someone's conversation, or start a drawing. A task it starts shows under its answer and opens when you press it. When the task ends, the teammate says so in the chat. What one teammate sends another there shows too, marked "to Researcher".
 - **Stops them.** One message sets off six turns at most, or one for each teammate asked if that is more. Then the chat waits, and you choose **Keep going** or **That's enough**. **Stop** ends it at any moment, and writing again drops whoever was still to come. A task that was started goes on either way: open it to stop it. A teammate who hasn't answered after 30 minutes is passed over.
-- **Shows who is answering**, and which tools that one has used so far. The words come when it finishes writing them.
+- **Shows who is answering**, and which tools that one has used so far. The words come when it finishes writing them. When one waits for another's reply, it says for whose, and goes on by itself.
 - **Keeps every chat** in a list beside the page, with a mark on those that have something new. You can rename a chat, change who is in it, or delete it. Deleting a chat doesn't stop the tasks started in it.
 - **Picks up after a restart.** If Workstation closes while someone is answering, the chat goes on with whoever is next, and says so when an answer was cut off.
 - **Can be opened for you.** Ask Chief of Staff to "get Researcher and Writer to talk over the release", and it opens a chat with your question as the first line, under its own name.

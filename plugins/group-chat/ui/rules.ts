@@ -136,7 +136,13 @@ export function begin(chat: Group & { id: string; title: string; by: string }, n
   return { ...chat, title: chat.title.trim().slice(0, 80), at: now, lastAt: now, seenAt: now, turns: [], round: NO_ROUND, recent: [] };
 }
 
-const remember = (chat: Chat, { by, text }: Line): readonly Line[] => [...chat.recent, { by, text: text.length > RECENT_CHARS ? `${text.slice(0, RECENT_CHARS)}…` : text }].slice(-RECENT);
+const cut = (text: string): string => (text.length > RECENT_CHARS ? `${text.slice(0, RECENT_CHARS)}…` : text);
+const remember = (chat: Chat, { by, text }: Line): readonly Line[] => [...chat.recent, { by, text: cut(text) }].slice(-RECENT);
+/** Who said something since the line this round is about, each once. */
+export function spokeSince({ recent, round }: Pick<Chat, "recent" | "round">): readonly string[] {
+  const at = recent.map(({ by, text }) => by === round.line.by && text === cut(round.line.text)).lastIndexOf(true);
+  return [...new Set(recent.slice(at + 1).map(({ by }) => by))];
+}
 
 /** A new message: what the one before it had still to come is dropped, and who answers is open. */
 export function say(chat: Chat, line: Line, now: number): Chat {

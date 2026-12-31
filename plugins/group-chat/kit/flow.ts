@@ -2,7 +2,7 @@
  * The Group Chat flow. One chat is one conversation on it: `respond` takes the user's line, the
  * choice of who answers follows, and those chosen speak one after another on the chat's message board.
  */
-import { defineView, handler, sequencer } from "@flow-state-dev/core";
+import { defineView, handler, router, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-state-dev/workforce";
 import { z } from "zod";
@@ -25,7 +25,7 @@ const went = toldSchema.extend({ go: z.boolean() });
 
 export const groupChat = workerFlow((installation) => {
   const resources = { ...installation.resources, ...workerMessagesResources, ...chatResources };
-  const { goOn, speak, answered, seatAll, settle, tellAll } = turnsOf(installation, resources);
+  const { goOn, speak, answered, hearInChat, seatAll, settle, tellAll } = turnsOf(installation, resources);
   const here = (ctx: BlockContext) => ctx.session.identity.id;
   /** One change to the chat this conversation is. */
   const change = <S extends z.ZodTypeAny>(name: string, inputSchema: S, make: (input: z.infer<S>, ctx: BlockContext) => Promise<unknown>) =>
@@ -94,6 +94,7 @@ export const groupChat = workerFlow((installation) => {
     block: handler({ name: "newInGroupChats", inputSchema: nothing, outputSchema: z.number(), resources: resources as never, execute: async (_input, ctx) => (await readChats(ctx)).filter((chat) => isNew(chat) && answering(chat) === undefined).length }),
   });
 
+  const asNewChat = asMessage(installation, resources, openFor);
   const queued = { concurrency: "queue" } as const;
   return {
     kind: KIND,
@@ -136,7 +137,12 @@ export const groupChat = workerFlow((installation) => {
     },
     views: { chats, waiting },
     onTaskReceived: asTask(installation, resources, openFor),
-    // On a chat's own board a message to this teammate is said to the chat, and the hook shows it there. Anywhere else it asks for a new chat.
-    onMessageReceived: sequencer({ name: "hearMessage", inputSchema: line }).stepIf((_input, ctx) => placeOf((ctx.session.state as { messageBoardId?: string }).messageBoardId ?? "") === undefined, asMessage(installation, resources, openFor)),
+    // Anywhere but on a chat's own board, a message to this teammate asks for a new chat.
+    onMessageReceived: router({
+      name: "hearMessage",
+      inputSchema: line,
+      routes: [hearInChat, asNewChat],
+      execute: (_input, ctx) => (placeOf((ctx.session.state as { messageBoardId?: string }).messageBoardId ?? "") === undefined ? asNewChat : hearInChat),
+    }),
   };
 });

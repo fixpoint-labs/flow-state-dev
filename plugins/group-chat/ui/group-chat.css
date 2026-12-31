@@ -218,6 +218,28 @@ p.gc-asked {
   color: var(--ink2);
 }
 
+/* What a turn needs the user to allow: the card itself comes without any looks. */
+.gc-allow {
+  margin-top: 4px;
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+}
+.gc-allow button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.gc-allow button:hover {
+  background: var(--wash);
+}
+
 /* The tasks a turn started */
 .gc-tasks {
   display: flex;

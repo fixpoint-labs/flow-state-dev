@@ -172,6 +172,37 @@ describe("group-chat screens", () => {
     expect(calls.filter(({ who, tools }) => who === "Researcher" && tools.includes("createTask"))).toHaveLength(1);
   }, 60_000);
 
+  it("says whose reply a teammate waits for, with nothing to approve, and can be stopped meanwhile", async () => {
+    let reply = () => {};
+    const held = new Promise<void>((done) => (reply = done));
+    const { calls } = await draw({
+      choose: once(WRITER),
+      answer: async (who, { read }) => {
+        if (who === "Researcher") { await held; return "Eight asked."; }
+        return read.at(-1)!.includes("tool-result") ? "It is eight." : callTool("askSession", { to: RESEARCHER, prompt: "How many asked for it?" });
+      },
+    });
+    await start("How many asked for the import?");
+    const line = (await screen.findByText("is waiting for Researcher", { selector: "small" }, SLOW)).closest("article")!;
+    expect(line.getAttribute("aria-label")).toBe("Writer");
+    expect(line.querySelector(".gc-dots")).toBeTruthy();
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(line.textContent).not.toMatch(/msg_|approv|reject/i);
+
+    await press("Stop");
+    await screen.findByText(/didn't answer: it was stopped/, {}, SLOW);
+    // What was asked is answered all the same, and shown; the one stopped says nothing of it.
+    reply();
+    const [asked] = await said("Writer", "How many asked for it?");
+    expect(within(asked!).getByText("to Researcher")).toBeTruthy();
+    await said("Researcher", "Eight asked.");
+    expect(calls.filter(({ who }) => who === "Writer")).toHaveLength(1);
+    await press("Ask again");
+    await said("Writer", "It is eight.");
+    // Once it was answered, the wait is over without a word from the user.
+    expect(screen.queryByText("is waiting for Researcher")).toBeNull();
+  }, 60_000);
+
   it("shows that someone is at it until there are words to read", async () => {
     let began = 0;
     let write = () => {};

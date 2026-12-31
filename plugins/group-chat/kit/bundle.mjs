@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
 // ../../plugins/group-chat/kit/flow.ts
-import { defineView, handler as handler5, sequencer as sequencer5 } from "@flow-state-dev/core";
+import { defineView, handler as handler5, router, sequencer as sequencer5 } from "@flow-state-dev/core";
 import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-state-dev/workforce";
 import { z as z6 } from "zod";
 
@@ -58,7 +58,12 @@ var NO_ROUND = { n: 0, line: { by: USER, text: "" }, state: "done", queue: [], a
 function begin(chat, now) {
   return { ...chat, title: chat.title.trim().slice(0, 80), at: now, lastAt: now, seenAt: now, turns: [], round: NO_ROUND, recent: [] };
 }
-var remember = (chat, { by, text }) => [...chat.recent, { by, text: text.length > RECENT_CHARS ? `${text.slice(0, RECENT_CHARS)}\u2026` : text }].slice(-RECENT);
+var cut = (text) => text.length > RECENT_CHARS ? `${text.slice(0, RECENT_CHARS)}\u2026` : text;
+var remember = (chat, { by, text }) => [...chat.recent, { by, text: cut(text) }].slice(-RECENT);
+function spokeSince({ recent, round }) {
+  const at = recent.map(({ by, text }) => by === round.line.by && text === cut(round.line.text)).lastIndexOf(true);
+  return [...new Set(recent.slice(at + 1).map(({ by }) => by))];
+}
 function say(chat, line4, now) {
   const said = { by: line4.by, text: checkText(line4.text) };
   return {
@@ -580,6 +585,10 @@ ${text.replace(/^/gm, "> ")}`;
 var setUp = (people) => people.filter(({ name, usual, instructions }) => name !== usual || instructions !== "").map(({ name, usual, instructions }) => [...name === usual ? [] : [`${usual} is called ${name} here.`], ...instructions === "" ? [] : [`For this chat, the user told ${name}:
 
 ${instructions}`]].join(" ")).join("\n\n");
+function since(chat, worker, people) {
+  const names = spokeSince(chat).flatMap((id) => id === worker ? [] : people.find((one) => one.id === id)?.name ?? []);
+  return names.length === 0 ? "Nobody else has answered it yet." : `Since then ${names.join(", ")} spoke: the words are above, so don't repeat them.`;
+}
 function wording(chat, { worker, asked: asked3 }, people) {
   const same = (id) => id !== worker && teammateOf(id) === teammateOf(worker);
   const me = people.find((one) => one.id === worker);
@@ -596,7 +605,7 @@ ${me.instructions}
   return [
     passedOn(chat.round.line, people),
     `---
-${here}It's your turn to answer. ${asked3 === "pressed" ? `${PRESSED} ` : ""}Also in the chat: ${others}. Read what they said since that line, if anything, and don't repeat it. ${asked3 === void 0 ? TALK : WORK} Write your answer here: the user and the others read it.`
+${here}It's your turn to answer. ${asked3 === "pressed" ? `${PRESSED} ` : ""}Also in the chat: ${others}. ${since(chat, worker, people)} All that is said in this chat is in this conversation, so there is nothing to look up about it, and ${HOST} only passes it on. ${asked3 === void 0 ? TALK : WORK} Write your answer here, with names and no ids: the user and the others read it.`
   ].join("\n\n");
 }
 var given = z5.object({ choosing: z5.boolean(), message: z5.string(), worker: z5.string() });
@@ -650,6 +659,18 @@ function turnsOf(installation, declared) {
     }
   });
   const speak = sequencer4({ name: "speak", inputSchema: sent }).step(send).stepIf((one) => one.problem !== "", tellChat);
+  const hearInChat = handler4({
+    name: "hearInGroupChat",
+    inputSchema: z5.unknown(),
+    outputSchema: z5.string(),
+    resources,
+    execute: async (_input, ctx) => {
+      const { chat: id, tag } = placeOf(ctx.session.state.messageBoardId);
+      const [row, chat] = [await messageOf(ctx, ctx.request.state.workforceReceivedMessageId), await readChat(ctx, id)];
+      if (row?.deadlineAt === void 0 || chat === void 0) return "";
+      return `${HOST} only passes on what is said in the chat, and answers no questions. About the last line there: ${since(chat, whoAt(chat.people, row.from, tag), await peopleOf(ctx, installation, chat, chat.people))} Ask one of the others, or say it in your answer.`;
+    }
+  });
   const tellAll = async (ctx, chat, line4, on = "") => post(ctx, chat, line4, passedOn(line4, await peopleOf(ctx, installation, chat, [line4.by])), on);
   const seatAll = async (ctx, chat) => {
     const opened = await seat(ctx, chat);
@@ -687,6 +708,10 @@ function turnsOf(installation, declared) {
     const did = tasks.length === 0 ? {} : { tasks };
     if (row === void 0) return tell({ by, message, text, ...after === "" ? {} : { after }, ...did }, `${SENT}${message}`);
     const from = who(row.from);
+    if (row.to === HOST && row.deadlineAt !== void 0) {
+      for (const one of [message, `${message}_answer`]) await hide(ctx, chat.id, tag, one);
+      return;
+    }
     if (row.to === HOST) return tell({ by: from, message, text: row.text });
     await tell({ by: from, message, text: row.text, to: by });
     if (text !== "" || tasks.length > 0) await tell({ by, message: `${message}_answer`, text, to: from, ...did });
@@ -703,7 +728,7 @@ function turnsOf(installation, declared) {
     }
   });
   const answered = sequencer4({ name: "answered", inputSchema: heardSchema }).step(take).stepIf((now) => now.ok, goOn2);
-  return { goOn: goOn2, speak, answered, seatAll, settle, tellAll };
+  return { goOn: goOn2, speak, answered, hearInChat, seatAll, settle, tellAll };
 }
 
 // ../../plugins/group-chat/kit/flow.ts
@@ -713,7 +738,7 @@ var lostInput = z6.object({ lost: z6.array(z6.string()).max(50) });
 var went = toldSchema.extend({ go: z6.boolean() });
 var groupChat = workerFlow((installation) => {
   const resources = { ...installation.resources, ...workerMessagesResources, ...chatResources };
-  const { goOn: goOn2, speak, answered, seatAll, settle, tellAll } = turnsOf(installation, resources);
+  const { goOn: goOn2, speak, answered, hearInChat, seatAll, settle, tellAll } = turnsOf(installation, resources);
   const here = (ctx) => ctx.session.identity.id;
   const change = (name, inputSchema, make) => handler5({ name, inputSchema, outputSchema: toldSchema, resources, execute: (input, ctx) => told(() => make(input, ctx)) });
   const step = (name, inputSchema, make) => sequencer5({ name, inputSchema }).step(handler5({ name: `${name}Now`, inputSchema, outputSchema: went, resources, execute: async (input, ctx) => {
@@ -768,6 +793,7 @@ var groupChat = workerFlow((installation) => {
     description: "How many group chats have something new.",
     block: handler5({ name: "newInGroupChats", inputSchema: nothing2, outputSchema: z6.number(), resources, execute: async (_input, ctx) => (await readChats(ctx)).filter((chat) => isNew(chat) && answering(chat) === void 0).length })
   });
+  const asNewChat = asMessage(installation, resources, openFor);
   const queued = { concurrency: "queue" };
   return {
     kind: KIND,
@@ -810,8 +836,13 @@ var groupChat = workerFlow((installation) => {
     },
     views: { chats, waiting },
     onTaskReceived: asTask(installation, resources, openFor),
-    // On a chat's own board a message to this teammate is said to the chat, and the hook shows it there. Anywhere else it asks for a new chat.
-    onMessageReceived: sequencer5({ name: "hearMessage", inputSchema: line3 }).stepIf((_input, ctx) => placeOf(ctx.session.state.messageBoardId ?? "") === void 0, asMessage(installation, resources, openFor))
+    // Anywhere but on a chat's own board, a message to this teammate asks for a new chat.
+    onMessageReceived: router({
+      name: "hearMessage",
+      inputSchema: line3,
+      routes: [hearInChat, asNewChat],
+      execute: (_input, ctx) => placeOf(ctx.session.state.messageBoardId ?? "") === void 0 ? asNewChat : hearInChat
+    })
   };
 });
 

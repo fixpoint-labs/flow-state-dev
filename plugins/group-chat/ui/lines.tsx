@@ -145,7 +145,7 @@ export function Line({ entry, of, people, last, onAsk, onTask, mine }: {
       <p>
         <b>{who.name}</b> didn't answer: {lower(problem)}.
       </p>
-      {ask === undefined || !last ? null : (
+      {ask === undefined ? null : (
         <p>
           <Button look="quiet" onClick={ask}>
             Ask again

@@ -21,9 +21,9 @@ import { dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { sendMessage, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { added, answering, type Chat, heard, type Line, next, PATIENCE_MS, placed, tagOf, teammateOf, type Turn, USER, whoAt } from "../ui/rules";
+import { added, answering, type Chat, heard, type Line, next, PATIENCE_MS, placed, spokeSince, tagOf, teammateOf, type Turn, USER, whoAt } from "../ui/rules";
 import { REPLY, type Reply } from "../ui/words";
-import { answerTo, boardOf, hide, messageOf, note, post, seat, tagsOf } from "./board";
+import { answerTo, boardOf, hide, messageOf, note, placeOf, post, seat, tagsOf } from "./board";
 import { choosing } from "./choose";
 import { type Heard, heardSchema, tellChat } from "./heard";
 import { HOST, KIND, SENT } from "./names";
@@ -46,6 +46,12 @@ export const setUp = (people: readonly Seated[]): string =>
     .map(({ name, usual, instructions }) => [...(name === usual ? [] : [`${usual} is called ${name} here.`]), ...(instructions === "" ? [] : [`For this chat, the user told ${name}:\n\n${instructions}`])].join(" "))
     .join("\n\n");
 
+/** Who else spoke since the line in question. Said outright: a teammate told to read what the others said goes looking for it, also when there is nothing. */
+function since(chat: Chat, worker: string, people: readonly Seated[]): string {
+  const names = spokeSince(chat).flatMap((id) => (id === worker ? [] : (people.find((one) => one.id === id)?.name ?? [])));
+  return names.length === 0 ? "Nobody else has answered it yet." : `Since then ${names.join(", ")} spoke: the words are above, so don't repeat them.`;
+}
+
 /** What the one given the word reads: the line, who it is here, and who else is there. The chat's name stays out: a teammate may have written it. */
 export function wording(chat: Chat, { worker, asked }: Pick<Turn, "worker" | "asked">, people: readonly Seated[]): string {
   const same = (id: string) => id !== worker && teammateOf(id) === teammateOf(worker);
@@ -61,7 +67,7 @@ export function wording(chat: Chat, { worker, asked }: Pick<Turn, "worker" | "as
   const here = me !== undefined && (me.name !== me.usual || me.instructions !== "" || chat.people.some(same)) ? `In this chat you are ${me.name}. ${me.instructions === "" ? "" : `For it, the user told you:\n\n${me.instructions}\n\n`}` : "";
   return [
     passedOn(chat.round.line, people),
-    `---\n${here}It's your turn to answer. ${asked === "pressed" ? `${PRESSED} ` : ""}Also in the chat: ${others}. Read what they said since that line, if anything, and don't repeat it. ${asked === undefined ? TALK : WORK} Write your answer here: the user and the others read it.`,
+    `---\n${here}It's your turn to answer. ${asked === "pressed" ? `${PRESSED} ` : ""}Also in the chat: ${others}. ${since(chat, worker, people)} All that is said in this chat is in this conversation, so there is nothing to look up about it, and ${HOST} only passes it on. ${asked === undefined ? TALK : WORK} Write your answer here, with names and no ids: the user and the others read it.`,
   ].join("\n\n");
 }
 
@@ -126,6 +132,20 @@ export function turnsOf(installation: WorkerInstallation, declared: Record<strin
   });
   const speak = sequencer({ name: "speak", inputSchema: sent }).step(send).stepIf((one) => one.problem !== "", tellChat);
 
+  /** On a chat's board, a message to this plugin's own teammate. What is told to it is said in the chat, which the hook shows. A question gets its answer here, since its sender waits for one. */
+  const hearInChat = handler({
+    name: "hearInGroupChat",
+    inputSchema: z.unknown(),
+    outputSchema: z.string(),
+    resources,
+    execute: async (_input, ctx) => {
+      const { chat: id, tag } = placeOf((ctx.session.state as { messageBoardId: string }).messageBoardId)!;
+      const [row, chat] = [await messageOf(ctx, (ctx.request.state as { workforceReceivedMessageId: string }).workforceReceivedMessageId), await readChat(ctx, id)];
+      if (row?.deadlineAt === undefined || chat === undefined) return "";
+      return `${HOST} only passes on what is said in the chat, and answers no questions. About the last line there: ${since(chat, whoAt(chat.people, row.from, tag), await peopleOf(ctx, installation, chat, chat.people))} Ask one of the others, or say it in your answer.`;
+    },
+  });
+
   // ---- back in the chat ----
   /** Put a line on every board of the chat. `on` is the tag of the one it was said on, where Workforce may have put it under `id` already. */
   const tellAll = async (ctx: BlockContext, chat: Chat, line: Line & { readonly id: string }, on = ""): Promise<void> =>
@@ -171,6 +191,11 @@ export function turnsOf(installation: WorkerInstallation, declared: Record<strin
     const did = tasks.length === 0 ? {} : { tasks };
     if (row === undefined) return tell({ by, message, text, ...(after === "" ? {} : { after }), ...did }, `${SENT}${message}`);
     const from = who(row.from);
+    // A question this plugin's own teammate answered: nobody in the chat was asked.
+    if (row.to === HOST && row.deadlineAt !== undefined) {
+      for (const one of [message, `${message}_answer`]) await hide(ctx, chat.id, tag, one);
+      return;
+    }
     // Said to this plugin's own teammate, it was said to the chat.
     if (row.to === HOST) return tell({ by: from, message, text: row.text });
     await tell({ by: from, message, text: row.text, to: by });
@@ -189,5 +214,5 @@ export function turnsOf(installation: WorkerInstallation, declared: Record<strin
   });
   const answered = sequencer({ name: "answered", inputSchema: heardSchema }).step(take).stepIf((now) => now.ok, goOn);
 
-  return { goOn, speak, answered, seatAll, settle, tellAll };
+  return { goOn, speak, answered, hearInChat, seatAll, settle, tellAll };
 }

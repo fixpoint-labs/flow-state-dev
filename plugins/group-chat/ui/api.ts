@@ -6,7 +6,7 @@ import { useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import { type Chat, type Group, PATIENCE_MS, teammateOf } from "./rules";
 
 export const FLOW = "group-chat";
-const HOST = "group-chat.host";
+export const HOST = "group-chat.host";
 
 export const useChats = () => useLive<{ chats: readonly Chat[] }>(FLOW, "chats");
 

@@ -7,7 +7,7 @@ import { Composer } from "./composer";
 import { entriesOf, type Entry, Line } from "./lines";
 import { Dots, Faces, listed } from "./parts";
 import { PeoplePicker, wrongWith } from "./people";
-import { answering, type Chat, type Group, isNew, type Turn } from "./rules";
+import { answering, type Chat, type Group, isNew, tagOf, type Turn, whoAt } from "./rules";
 import { Speaker } from "./speaker";
 
 export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Chat; team: Team; refresh: () => void; onGone: () => void; openTask: WorkstationPageProps["openTask"] }) {
@@ -50,9 +50,9 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
   // An answer lands in the conversation a moment before the chat's record says so: it is drawn once.
   const speaking = chat.turns.filter((turn) => !entries.some((entry) => entry.kind === "reply" && entry.value.message === turn.message));
   const quiet = round.state === "done" && speaking.length === 0;
-  // Someone can be asked since the user's last line, and beside the latest they said: earlier lines of theirs are settled.
+  // Someone can be asked since the user's last line, and beside the latest they said to the chat: earlier lines of theirs are settled.
   const asking = entries.findLastIndex(({ kind }) => kind === "user");
-  const latest = new Map(entries.flatMap((entry, i) => (entry.kind === "reply" ? [[entry.value.by, i] as const] : [])));
+  const latest = new Map(entries.flatMap((entry, i) => (entry.kind === "reply" && entry.value.to === undefined ? [[entry.value.by, i] as const] : [])));
   const askable = (entry: Entry, i: number) => quiet && i > asking && (entry.kind !== "reply" || latest.get(entry.value.by) === i);
   const send = async (message: string) => {
     setProblem(undefined);
@@ -87,7 +87,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
             <Line key={entry.id} entry={entry} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
           ))}
           {speaking.map((turn) => (
-            <Speaker key={turn.message} turn={turn} who={of(turn.worker)} />
+            <Speaker key={turn.message} turn={turn} who={of(turn.worker)} named={(teammate) => of(whoAt(chat.people, teammate, tagOf(turn.worker))).name} />
           ))}
           {feed?.items !== undefined && entries.length === 0 && quiet ? <p className="gc-quiet">Nothing was said yet.</p> : null}
         </div>

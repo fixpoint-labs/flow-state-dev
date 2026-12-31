@@ -26,7 +26,7 @@ export function placeOf(board: string): { readonly chat: string; readonly tag: s
 export const tagsOf = (ids: readonly string[]): readonly string[] => [...new Set(["", ...ids.map(tagOf)])];
 
 type Board = { readonly id: string; readonly members: readonly string[]; readonly window: readonly string[] };
-type Row = Pick<WorkerMessageResourceState, "text" | "from" | "to" | "toSession">;
+type Row = Pick<WorkerMessageResourceState, "text" | "from" | "to" | "toSession" | "deadlineAt">;
 type Kept<T> = { readonly state: T; updateState(change: (now: T) => T): Promise<unknown> };
 type Resources = {
   workforceMessageBoards: { getOptional(id: string): Promise<Kept<Board> | undefined>; getOrCreate(id: string, board: Board): Promise<Kept<Board>>; delete(id: string): Promise<void> };

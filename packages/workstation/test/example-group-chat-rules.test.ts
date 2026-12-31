@@ -1,6 +1,6 @@
 /** The rules of a group chat, without a host: whose turn it is, when it stops, and who a line calls. */
 import { describe, expect, it } from "vitest";
-import { added, ask, answering, begin, calledIn, type Chat, checkGroup, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER, whoAt } from "../../../plugins/group-chat/ui/rules";
+import { added, ask, answering, begin, calledIn, type Chat, checkGroup, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, spokeSince, stop, titleOf, TURNS, USER, whoAt } from "../../../plugins/group-chat/ui/rules";
 import { chatSchema } from "../../../plugins/group-chat/kit/schema";
 
 const PEOPLE = ["a", "b", "c"];
@@ -50,6 +50,12 @@ describe("group chat rules", () => {
     const now = added(chat, { by: "c", text: "My task ended." }, 9);
     expect(now).toMatchObject({ turns: chat.turns, round: chat.round, lastAt: 9 });
     expect(now.recent.at(-1)).toEqual({ by: "c", text: "My task ended." });
+  });
+
+  it("knows who spoke since the line, also since one too long to keep whole", () => {
+    const long = say(added(say(opened(), { by: USER, text: "Hello" }, 1), { by: "a", text: "Before it." }, 2), { by: USER, text: "x".repeat(3_000) }, 3);
+    expect(spokeSince(long)).toEqual([]);
+    expect(spokeSince(added(added(added(long, { by: "b", text: "One." }, 4), { by: "a", text: "Two." }, 5), { by: "b", text: "Three." }, 6))).toEqual(["b", "a"]);
   });
 
   it("gives the word to one at a time", () => {
