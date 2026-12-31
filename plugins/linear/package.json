@@ -5,7 +5,6 @@
   "description": "Teammates read your Linear issues, and create, change or comment on them once you approve each change.",
   "files": [
     "kit",
-    "ui",
     "workforce",
     "README.md",
     "icon.svg"
@@ -21,18 +20,6 @@
         "title": "Linear",
         "sentTo": "https://mcp.linear.app"
       }
-    ],
-    "config": {
-      "type": "object",
-      "properties": {
-        "server": {
-          "type": "string",
-          "description": "The address of Linear's MCP server. Your Linear key is sent there, so change it only to a server you trust.",
-          "x-fsd-trustedOnly": true,
-          "default": "https://mcp.linear.app/mcp"
-        }
-      },
-      "additionalProperties": false
-    }
+    ]
   }
 }

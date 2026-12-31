@@ -74,9 +74,8 @@ export interface StandIn {
   readonly issues: StandInIssue[];
   /** Every tool call, in order. */
   readonly calls: { tool: string; args: Json }[];
-  /** Change how it behaves: refuse every key, forget every open connection, or take the next call to `silent` and never answer. */
-  readonly set: { refuse?: boolean; silent?: string };
-  forget(): void;
+  /** Refuse every key. */
+  readonly set: { refuse?: boolean };
   close(): Promise<void>;
 }
 
@@ -84,7 +83,6 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
   const data = issues();
   const calls: StandIn["calls"] = [];
   const set: StandIn["set"] = {};
-  let sessions = new Set<string>();
 
   const entryOf = (issue: StandInIssue) => ({
     id: issue.id, type: "Issue", identifier: issue.identifier, title: issue.title, status: issue.status, statusType: issue.statusType, priority: issue.priority,
@@ -148,19 +146,14 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
   };
 
   const server = createServer(async (req, res) => {
-    const send = (status: number, body?: unknown, headers: Record<string, string> = {}) => res.writeHead(status, { "content-type": "application/json", ...headers }).end(body === undefined ? undefined : JSON.stringify(body));
+    const send = (status: number, body?: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
     if (set.refuse === true || req.headers.authorization !== `Bearer ${key}`) return send(401, { error: "invalid_token", error_description: `Unauthorized: ${req.headers.authorization}` });
     if (req.method !== "POST") return send(req.method === "DELETE" ? 200 : 405);
     let text = "";
     for await (const part of req) text += String(part);
     const { id: rpc, method, params } = JSON.parse(text) as { id?: number; method: string; params: any };
-    const ok = (result: unknown, headers?: Record<string, string>) => send(200, { jsonrpc: "2.0", id: rpc, result }, headers);
-    if (method === "initialize") {
-      const session = crypto.randomUUID();
-      sessions.add(session);
-      return ok({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "linear-stand-in", version: "1" } }, { "mcp-session-id": session });
-    }
-    if (!sessions.has(String(req.headers["mcp-session-id"]))) return send(404, { jsonrpc: "2.0", id: rpc ?? null, error: { code: -32001, message: "Session not found" } });
+    const ok = (result: unknown) => send(200, { jsonrpc: "2.0", id: rpc, result });
+    if (method === "initialize") return ok({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "linear-stand-in", version: "1" } });
     if (rpc === undefined) return send(202);
     if (method === "tools/list") return ok({ tools: TOOLS });
     if (method !== "tools/call") return ok({});
@@ -172,7 +165,6 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
     if (bad !== undefined) return said(`Input validation error: Invalid arguments for tool ${name}: ${bad}`, true);
     try {
       const result = answer(name, args);
-      if (set.silent === name) return req.socket.destroy(); // Done, and the answer is lost on the way.
       return said(JSON.stringify(result), false, result);
     } catch (error) {
       return said((error as Error).message, true);
@@ -184,7 +176,6 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
     issues: data,
     calls,
     set,
-    forget: () => void (sessions = new Set()),
     close: () => new Promise((done) => (server.closeAllConnections(), server.close(() => done()))),
   };
 }

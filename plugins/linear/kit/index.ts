@@ -1,47 +1,61 @@
-/** Linear: its page, its teammate's tools, and the connection both use. */
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { trustedOnly } from "@flow-state-dev/app/kit";
-import { defineKit, defineMixin } from "@flow-state-dev/core";
-import { z } from "zod";
-import { connectTo, LINEAR, type Connection } from "./connection";
-import { createFlow } from "./flow";
-import { resources } from "./store";
-import { linearTools } from "./tools";
+/** Linear's own MCP tools for issues, given to Linear Assistant. Reading is free; anything else asks the user first. */
+import { defineKit, defineMixin, handler, type GeneratorTool } from "@flow-state-dev/core";
+import { createMcpManager, getMcpToolMeta } from "@flow-state-dev/tools/mcp";
 
-const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } } as const;
-const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
+/** Of Linear's 168 tools, whose descriptions fill about 590,000 characters. Deleting is left out. */
+const READS = ["GetCurrentUser", "ListIssues", "SearchEntities", "RetrieveEntities", "QueryIssueActivity", "ListUsers"];
+const CHANGES = ["CreateIssue", "UpdateIssue", "PostComment"];
 
-/** A screen's file in this plugin's `ui/`. */
-const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
+type Args = Record<string, any>;
 
-/** The key goes to this address, so it is never sent in the clear, except to this computer. */
-const safe = (address: string) => {
-  if (!URL.canParse(address)) return false;
-  const { protocol, hostname, username, password } = new URL(address);
-  return username === "" && password === "" && (protocol === "https:" || (protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(hostname)));
-};
+function linearTools(key: string) {
+  const linear = createMcpManager({ servers: [{ name: "linear", transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: `Bearer ${key}` } } }] });
 
-// One connection for the tools and the page, whichever the host asks for first.
-const connections = new Map<string, Connection>();
-const connection = (address: string) => {
-  const known = connections.get(address) ?? connectTo(address);
-  connections.set(address, known);
-  return known;
-};
+  /** The issue a change names by its id, as the user knows it. */
+  const nameOf = async (id: string, signal?: AbortSignal) => {
+    const answer = (await linear.callTool("mcp__linear__RetrieveEntities", { entities: [{ type: "Issue", id }], selectByType: { Issue: { identifier: true, title: true } } }, { signal })) as Args;
+    const issue = answer.structuredContent?.entities?.[0];
+    return issue === undefined ? id : `${issue.identifier} ${issue.title}`;
+  };
+
+  /** `tool`, run only once the user has seen what it will send and approved it. */
+  const approved = (tool: GeneratorTool, change: string) => {
+    const asking = handler({
+      name: tool.name,
+      description: `${tool.description} The user approves it first.`,
+      execute: async (args: Args, ctx) => {
+        const { issue, target, ...rest } = args;
+        const id = issue?.id ?? target?.id;
+        const about = id === undefined ? "A new issue" : await nameOf(id, ctx.signal);
+        const lines = Object.entries(rest).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+        // A backtick or a character nobody sees is written as its code: nothing can close the block or hide in it.
+        const sent = [about, ...lines].join("\n").replace(/`|[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
+        const answer = await ctx.suspendForUser({ kind: "approval", title: `Linear: ${change}`, prompt: `\`\`\`text\n${sent}\n\`\`\`` });
+        if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
+        return linear.callTool(tool.name, args, { signal: ctx.signal });
+      },
+    });
+    return Object.assign(asking, { inputSchema: tool.inputSchema }) as GeneratorTool;
+  };
+
+  return async () => {
+    const tools = await linear.getTools();
+    // A failed connection is kept until it is closed: the next turn tries again.
+    if (linear.getConnectedServerNames().length === 0) await linear.close();
+    return tools.flatMap((tool) => {
+      const name = getMcpToolMeta(tool)!.mcp.originalName;
+      return READS.includes(name) ? [tool] : CHANGES.includes(name) ? [approved(tool, name)] : [];
+    });
+  };
+}
 
 export default defineKit({
   name: "linear",
-  requires: [WORKSTATION, WORKFORCE],
-  config: z.object({
-    server: trustedOnly(z.string().describe("The address of Linear's MCP server. Your Linear key is sent there, so change it only to a server you trust.")).default(LINEAR),
-  }),
-  contributes: ({ config }) => {
-    if (!safe(config.server)) throw new Error(`Linear: the server address must start with https://, and ${JSON.stringify(config.server)} doesn't.`);
-    return {
-      [WORKFORCE.slots.uses]: [defineMixin({ name: "linear", resources, presets: { tools: { tools: linearTools(connection(config.server)) }, default: ["tools"] } })],
-      [WORKSTATION.slots.pages]: { linear: { title: "Linear", icon: "kanban", entry: ui("main-page.tsx") } },
-    };
+  requires: [{ kitName: "workforce", slots: { uses: "workforce.uses" } }],
+  contributes: () => {
+    const key = process.env.LINEAR_API_KEY?.trim();
+    // Off until a worker's file picks it: `mixins: { linear: [tools] }`.
+    return { "workforce.uses": [defineMixin({ name: "linear", presets: { tools: { tools: key ? linearTools(key) : [] }, default: [] } })] };
   },
-  install: ({ config }) => ({ flows: [createFlow(connection(config.server))] }),
+  install: () => ({ flows: [] }),
 });
