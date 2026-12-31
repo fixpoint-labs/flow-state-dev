@@ -153,8 +153,8 @@ const CLONES_DIR = ".clones";
 const TEMP_DIR = ".temp";
 /** How many of those folders are kept: what a run left may help a later one, until they pile up. */
 const TEMP_FOLDERS_KEPT = 50;
-/** One worked in this recently is kept whatever their number: its run, or whoever takes its files, may not be done. */
-const TEMP_FOLDER_IN_USE_MS = 24 * 60 * 60_000;
+/** One provisioned this recently is kept whatever their number: its run may be waiting for a person, who can be away for weeks, and holds no lock while it waits. */
+const TEMP_FOLDER_IN_USE_MS = 30 * 24 * 60 * 60_000;
 /** Beside each clone: when it was last fetched, for every host sharing the root. */
 const FETCHED_SUFFIX = ".fetched.json";
 /**
@@ -1703,7 +1703,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return { dir, cwd: join(dir, CHECKOUT_DIR) };
   }
 
-  /** Remove the temp folders used longest ago, past the number kept: never `made`, one in use, or one used in the last day. */
+  /** Remove the temp folders used longest ago, past the number kept: never `made`, one in use, or one used in the last 30 days. */
   function dropOldTempFolders(made: string): void {
     const parent = join(root, TEMP_DIR);
     const used = readdirSync(parent, { withFileTypes: true }).flatMap((entry) => {
