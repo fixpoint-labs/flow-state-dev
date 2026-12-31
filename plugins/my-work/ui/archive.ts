@@ -20,25 +20,28 @@ const LOOKS = 15_000;
 const PAGE = 2_000;
 const AT_ONCE = 4;
 
-async function readConversation(client: Client, id: string, mine: boolean): Promise<Records> {
+/** Undefined when `left` says so between two pages. */
+async function readConversation(client: Client, id: string, mine: boolean, left: () => boolean): Promise<Records | undefined> {
   const items: unknown[] = [];
   const itemTypes = ["data", "suspension", "suspension_resume", ...(mine ? ["message"] : [])];
   for (let offset = 0; ; ) {
     const page = await client.sessions.state(id, { includeItems: true, itemTypes, offset, limit: PAGE });
     items.push(...(page.items ?? []));
     if (page.pagination?.hasMore !== true || page.pagination.nextOffset <= offset) return recordsOf(id, items, mine);
+    if (left()) return undefined;
     offset = page.pagination.nextOffset;
   }
 }
 
-/** The conversations and task runs that changed since `since`, newest first. */
-async function changedSince(client: Client, since: number) {
+/** The conversations and task runs that changed since `since`, newest first. Undefined when `left` says so between two pages. */
+async function changedSince(client: Client, since: number, left: () => boolean) {
   const found: Awaited<ReturnType<Client["sessions"]["list"]>> = [];
   for (let offset = 0; offset < 5_000; offset += 200) {
     const page = await client.sessions.list({ include: ["dispatch-runs", "status"], limit: 200, offset });
     found.push(...page.filter((session) => session.updatedAt >= since));
     // Newest first, so an older one ends it. A page can be short without being the last.
     if (page.length === 0 || page.some((session) => session.updatedAt < since)) break;
+    if (left()) return undefined;
   }
   return found;
 }
@@ -60,21 +63,25 @@ const archiveOf = (client: Client): Source<Archive> =>
       const [board, team] = [boardOf(client), teamOf(client)];
       let now: Archive = kept.size === 0 ? { unread: 0 } : { records: [...kept.values()].map((one) => one.records), unread: 0 };
       let away = false;
+      /** Something in `kept` isn't on the page yet. A read that was left partway can leave it so. */
+      let fresh = false;
       let running: "no" | "yes" | "again" = "no";
       let soon: ReturnType<typeof setTimeout> | undefined;
       let every: ReturnType<typeof setInterval> | undefined;
       let offs: (() => void)[] = [];
       const show = (next: Archive) => {
         now = next;
+        if (next.records !== undefined) fresh = false;
         put({ value: next, failed: undefined, current: true });
       };
 
       const once = async (kinds: ReadonlySet<string>) => {
         // A plugin's own actions run in sessions too; only the team's conversations and what they started hold work.
-        const all = (await changedSince(client, Date.now() - MONTH)).filter((session) => kinds.has(session.flowKind) || session.parentSessionId != null);
+        const changed = await changedSince(client, Date.now() - MONTH, () => away);
+        if (changed === undefined) return;
+        const all = changed.filter((session) => kinds.has(session.flowKind) || session.parentSessionId != null);
         const ids = new Set(all.map((session) => session.id));
-        let gone = false;
-        for (const id of kept.keys()) if (!ids.has(id)) gone = kept.delete(id);
+        for (const id of kept.keys()) if (!ids.has(id)) fresh = kept.delete(id);
         // A conversation's own time moves when a turn starts, not with each thing the turn records. Its tasks tell the rest.
         const moved = new Map<string, number>();
         for (const task of board.get().value?.tasks ?? []) for (const id of [task.ownerSessionId, task.run?.sessionId]) if (id != null) moved.set(id, Math.max(moved.get(id) ?? 0, task.updatedAt ?? 0));
@@ -90,13 +97,17 @@ const archiveOf = (client: Client): Source<Archive> =>
           return !settled && rested;
         });
         const of = stale.length;
-        let [done, unread] = [0, 0];
+        let [done, unread, left] = [0, 0, false];
         const next = async (): Promise<void> => {
-          const session = away ? undefined : stale.shift();
+          left ||= away;
+          const session = left ? undefined : stale.shift();
           if (session === undefined) return;
           const began = Date.now();
           try {
-            kept.set(session.id, { updatedAt: session.updatedAt, began, status: session.requestStatus, records: await readConversation(client, session.id, session.parentSessionId == null) });
+            const records = await readConversation(client, session.id, session.parentSessionId == null, () => (left ||= away));
+            if (records === undefined) return;
+            kept.set(session.id, { updatedAt: session.updatedAt, began, status: session.requestStatus, records });
+            fresh = true;
           } catch {
             unread += 1;
           }
@@ -106,8 +117,8 @@ const archiveOf = (client: Client): Source<Archive> =>
         };
         await Promise.all(Array.from({ length: AT_ONCE }, next));
         // The page was left partway. What was read is kept, and the rest is read on coming back.
-        if (stale.length > 0) return;
-        if (of > 0 || gone || now.records === undefined || now.unread !== unread) show({ records: [...kept.values()].map((one) => one.records), unread });
+        if (left) return;
+        if (fresh || now.records === undefined || now.unread !== unread) show({ records: [...kept.values()].map((one) => one.records), unread });
         else put({ failed: undefined, current: true });
         clearTimeout(soon);
         if (unsettled && !away) soon = setTimeout(() => void read(), AGAIN);

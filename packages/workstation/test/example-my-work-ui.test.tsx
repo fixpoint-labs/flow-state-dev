@@ -976,5 +976,45 @@ describe("my-work screens", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(screen.queryByText(/couldn’t be read/)).toBeNull(), { timeout: 10_000 });
     }, 90_000);
+
+    it("stops reading when the page is left partway, and reads the rest on coming back", async () => {
+      const { app, show } = await open(teamModel(() => say("Hello.")));
+      // While `endless`, the list of conversations and each conversation go on for many pages, a step at a time.
+      let endless: "/sessions" | "/state" | undefined;
+      let step = gate();
+      let read = 0;
+      show(async (input, init) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "http://localhost");
+        if (endless === undefined || !url.pathname.endsWith(endless)) return app.fetcher(input, init);
+        read += 1;
+        await step.passed;
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        url.searchParams.set("offset", "0");
+        const body = await (await app.fetcher(`${url.pathname}${url.search}`, init)).json();
+        return Response.json(endless === "/state" ? { ...body, pagination: { ...body.pagination, hasMore: offset < 30, nextOffset: offset + 1 } } : body);
+      });
+      await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 });
+      view("Work");
+      await request("Say hello");
+      await screen.findByText("Hello.", {}, { timeout: 15_000 });
+      await aWhile();
+      for (const what of ["/state", "/sessions"] as const) {
+        [endless, step, read] = [what, gate(), 0];
+        view("History");
+        await waitFor(() => expect(read).toBeGreaterThan(0), { timeout: 20_000 });
+        go(true);
+        const asked = read;
+        step.open();
+        await aWhile();
+        expect(read).toBe(asked);
+        endless = undefined;
+        go(false);
+        view("Work");
+      }
+      view("History");
+      // Read to the end, a request without any task is no history.
+      expect(await screen.findByText(/^Nothing here yet/, {}, { timeout: 20_000 })).toBeTruthy();
+      expect(screen.queryByText(/couldn’t be read/)).toBeNull();
+    }, 90_000);
   });
 });
