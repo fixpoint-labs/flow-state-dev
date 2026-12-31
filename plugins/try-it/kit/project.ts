@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { isStrictlyInside } from "@flow-state-dev/workspace";
 import { guess, Refused, type Setup } from "../ui/rules";
 
 const run = promisify(execFile);
@@ -62,7 +63,7 @@ export async function copyOf(folder: string, sha: string, files: readonly string
     const target = join(copy, file);
     // The branch chose what is in the copy: a folder there that is a link could lead the file somewhere else.
     const parent = await realpathOfNearest(dirname(target));
-    if (parent !== copy && !parent.startsWith(copy + sep)) throw new Refused(`${file} wasn’t copied: on this branch its folder is a link that leads out of the project.`);
+    if (parent !== copy && !isStrictlyInside(parent, copy)) throw new Refused(`${file} wasn’t copied: on this branch its folder is a link that leads out of the project.`);
     await mkdir(dirname(target), { recursive: true });
     await rm(target, { force: true, recursive: true });
     await copyFile(source, target, constants.COPYFILE_EXCL);

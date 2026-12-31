@@ -1,4 +1,4 @@
-/** The one app being tried: a fresh copy of the branch, installed, started, and gone again when it is stopped. */
+/** The app each user is trying, one at a time: a fresh copy of the branch, installed, started, and gone again when it is stopped. */
 import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { HARNESS_BASE_PASS, harnessEnv } from "@flow-state-dev/core/harness";
@@ -21,9 +21,13 @@ interface Current {
   over: Promise<void>;
   timer?: NodeJS.Timeout;
 }
-let current: Current | undefined;
+/** By user id: a log can hold what is in a user's own files, so only they read or stop their run. */
+const running = new Map<string, Current>();
 
-export const currentRun = (folder: string): Run | null => (current?.run.folder === folder ? current.run : null);
+export const currentRun = (user: string, folder: string): Run | null => {
+  const run = running.get(user)?.run;
+  return run?.folder === folder ? run : null;
+};
 
 const freePort = (): Promise<number> =>
   new Promise((done, failed) => {
@@ -36,12 +40,12 @@ const freePort = (): Promise<number> =>
 /** Colors and cursor moves, which a terminal reads and a page doesn't. */
 const CONTROL = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])|[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
-/** Try `commit`. Whatever was running is stopped first. It answers at once; `currentRun` says how it goes. */
-export async function start(about: { folder: string; taskId: string; branch: string }, commit: Commit, setup: Setup): Promise<void> {
+/** Try `commit`. What this user was running is stopped first. It answers at once; `currentRun` says how it goes. */
+export async function start(user: string, about: { folder: string; taskId: string; branch: string }, commit: Commit, setup: Setup): Promise<void> {
   if (process.platform === "win32") throw new Refused("Try it doesn’t work on Windows yet.");
-  await stop();
+  await stop(user);
   const mine: Current = { run: { ...about, ...commit, step: "copying", log: "", pages: [], problem: null, at: Date.now() }, stopped: false, over: Promise.resolve() };
-  current = mine;
+  running.set(user, mine);
   mine.over = go(mine, setup)
     .catch((error: unknown) => {
       if (!mine.stopped) mine.run = { ...mine.run, step: "failed", pages: [], problem: error instanceof Refused ? error.message : `The copy couldn’t be made. ${error instanceof Error ? error.message.slice(0, 300) : ""}` };
@@ -52,14 +56,14 @@ export async function start(about: { folder: string; taskId: string; branch: str
     });
 }
 
-/** End what is running, with everything it started, and delete its copy. */
-export async function stop(): Promise<void> {
-  const mine = current;
+/** End what this user is running, with everything it started, and delete its copy. */
+export async function stop(user: string): Promise<void> {
+  const mine = running.get(user);
   if (mine === undefined) return;
   mine.stopped = true;
   await mine.process?.stop();
   await mine.over;
-  if (current === mine) current = undefined;
+  if (running.get(user) === mine) running.delete(user);
 }
 
 async function go(mine: Current, setup: Setup): Promise<void> {

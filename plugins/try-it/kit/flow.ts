@@ -1,5 +1,6 @@
 /** What the section reads, `now`, and its three presses: `save` how the project starts, `start` a branch, `stop` it. No teammate has a tool for them. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { checked, Refused } from "../ui/rules";
 import { commitOf, guessFor, projectFolder } from "./project";
@@ -30,6 +31,9 @@ const inWords = async (work: () => Promise<unknown>): Promise<{ refused?: string
   }
 };
 
+/** Who asks, as the server knows them: the key their setup is kept under, one for each user in each organization. */
+const userOf = (ctx: BlockContext): string => ctx.user.identity.id;
+
 const now = defineView({
   scope: "user",
   description: "How the open project starts, the newest commit of a branch, and the app being tried, if one is.",
@@ -43,8 +47,13 @@ const now = defineView({
       try {
         const folder = await projectFolder(ctx);
         const setup = readSetup(ctx, folder);
-        const { folder: _folder, ...shown } = currentRun(folder) ?? { folder };
-        return { setup, guess: setup === null ? await guessFor(folder) : none, commit: await commitOf(folder, input.branch), run: "step" in shown ? shown : null } as never;
+        const current = currentRun(userOf(ctx), folder);
+        return {
+          setup,
+          guess: setup === null ? await guessFor(folder) : none,
+          commit: await commitOf(folder, input.branch),
+          run: current && { ...current, pages: current.pages.map(({ port, on }) => ({ port, on: [...on] })) },
+        };
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         return { refused: error.message, setup: null, guess: none, commit: null, run: null };
@@ -84,11 +93,11 @@ const startIt = handler({
         const found = await commitOf(folder, input.branch);
         if (found === null) throw new Refused("That branch isn’t in your project any more.");
         if (found.sha !== input.sha) throw new Refused("The branch has a newer commit now. Have a look, and press again.");
-        await start({ folder, taskId: input.taskId, branch: input.branch }, found, setup);
+        await start(userOf(ctx), { folder, taskId: input.taskId, branch: input.branch }, found, setup);
       }),
     ),
 });
-const stopIt = handler({ name: "try-it-stop", inputSchema: z.object({}), outputSchema: answer, execute: () => inWords(() => inTurn(stop)) });
+const stopIt = handler({ name: "try-it-stop", inputSchema: z.object({}), outputSchema: answer, execute: (_input, ctx) => inWords(() => inTurn(() => stop(userOf(ctx)))) });
 
 export const createFlow = () =>
   defineFlow({

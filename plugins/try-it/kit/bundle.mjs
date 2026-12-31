@@ -41,6 +41,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { isStrictlyInside } from "@flow-state-dev/workspace";
 var run = promisify(execFile);
 var git = async (folder, ...args) => (await run("git", ["-C", folder, ...args], { maxBuffer: 1 << 24 })).stdout.trim();
 async function projectFolder(ctx) {
@@ -79,7 +80,7 @@ async function copyOf(folder, sha, files, made) {
     if (!await stat(source).then((found) => found.isFile(), () => false)) throw new Refused(`There is no file ${file} in your project to copy. Change the setup if it isn\u2019t needed.`);
     const target = join(copy, file);
     const parent = await realpathOfNearest(dirname(target));
-    if (parent !== copy && !parent.startsWith(copy + sep)) throw new Refused(`${file} wasn\u2019t copied: on this branch its folder is a link that leads out of the project.`);
+    if (parent !== copy && !isStrictlyInside(parent, copy)) throw new Refused(`${file} wasn\u2019t copied: on this branch its folder is a link that leads out of the project.`);
     await mkdir(dirname(target), { recursive: true });
     await rm(target, { force: true, recursive: true });
     await copyFile(source, target, constants.COPYFILE_EXCL);
@@ -199,8 +200,11 @@ async function pagesOf(root, given) {
 var LONGEST = 2 * 60 * 6e4;
 var LOG = 6e3;
 var PAGELESS = 15e3;
-var current;
-var currentRun = (folder) => current?.run.folder === folder ? current.run : null;
+var running = /* @__PURE__ */ new Map();
+var currentRun = (user, folder) => {
+  const run4 = running.get(user)?.run;
+  return run4?.folder === folder ? run4 : null;
+};
 var freePort = () => new Promise((done, failed) => {
   const server = createServer().once("error", failed);
   server.listen(0, "127.0.0.1", () => {
@@ -209,11 +213,11 @@ var freePort = () => new Promise((done, failed) => {
   });
 });
 var CONTROL = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])|[\u0000-\u0008\u000b-\u001f\u007f]/g;
-async function start(about, commit2, setup) {
+async function start(user, about, commit2, setup) {
   if (process.platform === "win32") throw new Refused("Try it doesn\u2019t work on Windows yet.");
-  await stop();
+  await stop(user);
   const mine = { run: { ...about, ...commit2, step: "copying", log: "", pages: [], problem: null, at: Date.now() }, stopped: false, over: Promise.resolve() };
-  current = mine;
+  running.set(user, mine);
   mine.over = go(mine, setup).catch((error) => {
     if (!mine.stopped) mine.run = { ...mine.run, step: "failed", pages: [], problem: error instanceof Refused ? error.message : `The copy couldn\u2019t be made. ${error instanceof Error ? error.message.slice(0, 300) : ""}` };
   }).finally(async () => {
@@ -221,13 +225,13 @@ async function start(about, commit2, setup) {
     if (mine.copy !== void 0) await rm2(mine.copy, { recursive: true, force: true, maxRetries: 5 }).catch(() => void 0);
   });
 }
-async function stop() {
-  const mine = current;
+async function stop(user) {
+  const mine = running.get(user);
   if (mine === void 0) return;
   mine.stopped = true;
   await mine.process?.stop();
   await mine.over;
-  if (current === mine) current = void 0;
+  if (running.get(user) === mine) running.delete(user);
 }
 async function go(mine, setup) {
   const say = (change) => void (mine.run = { ...mine.run, ...change });
@@ -310,6 +314,7 @@ var inWords = async (work) => {
     throw error;
   }
 };
+var userOf = (ctx) => ctx.user.identity.id;
 var now = defineView({
   scope: "user",
   description: "How the open project starts, the newest commit of a branch, and the app being tried, if one is.",
@@ -323,8 +328,13 @@ var now = defineView({
       try {
         const folder = await projectFolder(ctx);
         const setup = readSetup(ctx, folder);
-        const { folder: _folder, ...shown } = currentRun(folder) ?? { folder };
-        return { setup, guess: setup === null ? await guessFor(folder) : none, commit: await commitOf(folder, input.branch), run: "step" in shown ? shown : null };
+        const current = currentRun(userOf(ctx), folder);
+        return {
+          setup,
+          guess: setup === null ? await guessFor(folder) : none,
+          commit: await commitOf(folder, input.branch),
+          run: current && { ...current, pages: current.pages.map(({ port, on }) => ({ port, on: [...on] })) }
+        };
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         return { refused: error.message, setup: null, guess: none, commit: null, run: null };
@@ -364,11 +374,11 @@ var startIt = handler({
       const found = await commitOf(folder, input.branch);
       if (found === null) throw new Refused("That branch isn\u2019t in your project any more.");
       if (found.sha !== input.sha) throw new Refused("The branch has a newer commit now. Have a look, and press again.");
-      await start({ folder, taskId: input.taskId, branch: input.branch }, found, setup);
+      await start(userOf(ctx), { folder, taskId: input.taskId, branch: input.branch }, found, setup);
     })
   )
 });
-var stopIt = handler({ name: "try-it-stop", inputSchema: z2.object({}), outputSchema: answer, execute: () => inWords(() => inTurn(stop)) });
+var stopIt = handler({ name: "try-it-stop", inputSchema: z2.object({}), outputSchema: answer, execute: (_input, ctx) => inWords(() => inTurn(() => stop(userOf(ctx)))) });
 var createFlow = () => defineFlow({
   kind: "try-it",
   actions: { save: { inputSchema: setupSchema, block: save }, start: { inputSchema: startInput, block: startIt }, stop: { inputSchema: z2.object({}), block: stopIt } },

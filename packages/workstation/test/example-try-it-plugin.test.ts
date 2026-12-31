@@ -182,6 +182,31 @@ describe("the try-it plugin", () => {
     expect((await tryIt(again.client("bob")).now()).setup).toBeNull();
   });
 
+  it("shows and stops a user's app for that user only", async () => {
+    writeFileSync(join(project, ".env.local"), "GREETING=for-alice-only");
+    const { client } = await openOnProject();
+    const [alice, bob] = [tryIt(client()), tryIt(client("bob"))];
+    // What the app prints can hold what is in a file only its user chose to copy.
+    await alice.act("save", { ...SETUP, install: `node -e "console.log(fs.readFileSync('.env.local','utf8'))"` });
+    await alice.start();
+    const run = await alice.until("running");
+    expect(run.log).toContain("for-alice-only");
+    const app = await read(run.pages[0]!.port);
+
+    expect((await bob.now()).run).toBeNull();
+    await bob.act("stop");
+    expect(alive(app.own)).toBe(true);
+    // Bob's own app runs beside it.
+    await bob.act("save", { ...SETUP, files: [] });
+    await bob.start();
+    const other = await read((await bob.until("running")).pages[0]!.port);
+    expect(alive(app.own)).toBe(true);
+    await alice.act("stop");
+    expect([alive(app.own), alive(other.own)]).toEqual([false, true]);
+    await bob.act("stop");
+    expect(alive(other.own)).toBe(false);
+  });
+
   it("ends the app and deletes the copy when Workstation is killed", async () => {
     const copy = mkdtempSync(join(tmpdir(), "try-it-test-"));
     const guard = resolve(import.meta.dirname, "../../../plugins/try-it/kit/guard.ts");
