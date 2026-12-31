@@ -5,7 +5,7 @@ import { dayWords, many, useLog, usePage, useReadOn } from "./api";
 import { dayAt, type SourceLine, type SourcePage } from "./rules";
 import { Quote } from "./quote";
 
-const KIND = { paste: "Pasted", csv: "CSV file", reply: "From a conversation" } as const;
+const KIND = { paste: "Pasted", csv: "CSV file", reply: "From a conversation", team: "Passed on by a teammate" } as const;
 
 export function Sources() {
   const { shown, go } = useLog();

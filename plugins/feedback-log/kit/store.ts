@@ -3,7 +3,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, type Edit, EMPTY, type Entry, type Log, Refused, tidy } from "../ui/rules";
+import { added, apply, type Edit, EMPTY, type Entry, type Log, Refused, type Source, tidy } from "../ui/rules";
 
 export const id = z.string().min(1).max(80);
 export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
@@ -46,7 +46,7 @@ const logSchema = z.object({
     z.object({
       id,
       title: z.string(),
-      kind: z.enum(["paste", "csv", "reply"]),
+      kind: z.enum(["paste", "csv", "reply", "team"]),
       at: z.number(),
       entries: z.number(),
       marks: z.array(z.string()),
@@ -108,3 +108,13 @@ export const edit = (ctx: BlockContext, what: Edit): Promise<Outcome> =>
       return { log, result: undo === undefined ? {} : { undo } };
     }),
   );
+/** Keep a new source's text, leaving out what was read before. Nothing is read yet. */
+export const keep = (ctx: BlockContext, source: Pick<Source, "id" | "title" | "kind">, entries: readonly Entry[]): Promise<{ refused?: string }> =>
+  inWords(async () => {
+    const kept = await change(ctx, (now) => {
+      const done = added(now, source, entries, Date.now());
+      return { log: done.log, result: done.entries };
+    });
+    await textsOf(ctx).create(source.id, { entries: kept }, { replace: true });
+    return {};
+  });

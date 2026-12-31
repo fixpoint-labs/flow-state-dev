@@ -2,8 +2,8 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { checkable, checked, letters } from "../ui/release-rules";
-import { LONGEST, untold, written } from "../ui/rules";
-import { inert, short, TEAM_MODEL } from "./reader";
+import { LONGEST, untold, written, inert } from "../ui/rules";
+import { short, TEAM_MODEL } from "./reader";
 import { change, day, id, readLog, resources } from "./store";
 
 const none = z.object({});

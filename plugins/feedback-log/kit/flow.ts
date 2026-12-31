@@ -2,12 +2,12 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { added, customerPage, type Edit, EMPTY, everything, LONGEST, MOST, shown, sourcePage, themePage } from "../ui/rules";
+import { customerPage, type Edit, EMPTY, everything, LONGEST, MOST, shown, sourcePage, themePage } from "../ui/rules";
 import { letters, releasePage } from "../ui/release-rules";
 import { sample } from "../ui/sample";
 import { readInput, readSource } from "./reader";
 import { checkInput, checkRelease, draftInput, draftReplies } from "./releases";
-import { change, day, edit, entriesOf, entrySchema, id, inWords, linkSchema, readLog, requestState, resources, textsOf, themeSchema } from "./store";
+import { change, day, edit, entriesOf, entrySchema, id, keep, linkSchema, readLog, requestState, resources, textsOf, themeSchema } from "./store";
 
 const ids = z.array(id).min(1).max(MOST.requests);
 const words = z.string().max(400);
@@ -57,15 +57,7 @@ const add = handler({
   inputSchema: addInput,
   outputSchema: z.object({ refused: z.string().optional() }),
   resources,
-  execute: async ({ entries, ...source }, ctx) =>
-    inWords(async () => {
-      const kept = await change(ctx, (now) => {
-        const done = added(now, source, entries, Date.now());
-        return { log: done.log, result: done.entries };
-      });
-      await textsOf(ctx).create(source.id, { entries: kept }, { replace: true });
-      return {};
-    }),
+  execute: ({ entries, ...source }, ctx) => keep(ctx, source, entries),
 });
 const loadSample = handler({
   name: "loadSample",

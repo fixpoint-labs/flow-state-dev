@@ -5,14 +5,12 @@
  */
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { batchesOf, begun, ended, type Entry, LONGEST, matchable, matched, partsOf, taken } from "../ui/rules";
+import { batchesOf, begun, ended, type Entry, inert, LONGEST, matchable, matched, partsOf, taken } from "../ui/rules";
 import { change, entriesOf, newId, readLog, resources } from "./store";
 
 /** The model the team runs on, as Settings has it. Reading, sorting and replies are this plugin's own work, so none of them goes to the small helper model. */
 export const TEAM_MODEL = "intent/chat";
 
-/** Text from outside, unable to close the tag it stands in or to open another. */
-export const inert = (text: string): string => text.replace(/</g, "‹").replace(/>/g, "›");
 const attr = (text: string): string => inert(text).replace(/["\n]/g, " ");
 
 const none = z.object({});

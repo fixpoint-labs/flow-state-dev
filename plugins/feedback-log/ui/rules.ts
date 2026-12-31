@@ -72,7 +72,8 @@ export interface Request {
 export interface Source {
   readonly id: string;
   readonly title: string;
-  readonly kind: "paste" | "csv" | "reply";
+  /** `team`: a teammate passed it on, so the text is as that teammate wrote it down. */
+  readonly kind: "paste" | "csv" | "reply" | "team";
   readonly at: number;
   readonly entries: number;
   /** What each entry said, as a short mark, so that it is never read twice. */
@@ -142,6 +143,8 @@ export const clip = (text: string, most: number): string => {
   const line = oneLine(text);
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/(?<=\S)\s+\S*$/, "")}…`;
 };
+/** Text from outside, unable to close the tag it stands in or to open another. */
+export const inert = (text: string): string => text.replace(/</g, "‹").replace(/>/g, "›");
 const ALIKE: Readonly<Record<string, string>> = { "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‑": "-", "‹": "<", "›": ">" };
 
 let lastPlain: { text: string; words: string; at: number[] } | undefined;
