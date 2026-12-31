@@ -64,7 +64,10 @@ function Facts({ row: { pull, stands, review }, board, now, onOpen, openTask, li
   const entry = (one: Item) => (
     <li key={one.id}>
       {one.to === "" ? (
-        <a href="#prm-reviews">{one.text}</a>
+        // Not a link: Workstation reads a changed address as another place, and leaves this page.
+        <button type="button" className="prm-link" onClick={() => document.getElementById("prm-reviews")?.focus()}>
+          {one.text}
+        </button>
       ) : one.id === "stack" ? (
         <button type="button" className="prm-link" onClick={() => onOpen(Number(one.to))}>
           {one.text}
@@ -176,7 +179,7 @@ function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: n
   const run = (picked?.over === latest ? runs.find((one) => one.id === picked?.id) : undefined) ?? runs.at(-1);
   const canReview = live && row !== undefined && running === undefined;
   return (
-    <section id="prm-reviews" className="prm-reviews" aria-label="Reviews">
+    <section id="prm-reviews" tabIndex={-1} className="prm-reviews" aria-label="Reviews">
       <header className="prm-head">
         <h3>Reviews</h3>
         {runs.length > 1 ? (

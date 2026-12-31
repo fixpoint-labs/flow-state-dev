@@ -67,6 +67,11 @@ describe("pull-request-manager screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, SLOW));
     expect(screen.getByText("Sample.")).toBeTruthy();
     press(/^feat\(teams\): invite people by email/);
+    // It goes down to the reviews. A changed address would make Workstation leave the page.
+    const address = location.href;
+    press(/must-fix findings? to settle here$/);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Reviews" }));
+    expect(location.href).toBe(address);
     expect(screen.getByRole("heading", { name: /^Both found/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /^Only GPT-6 Sol found/ })).toBeTruthy();
     expect(screen.getByRole("row", { name: "Claude Sonnet 5.6 2 1 1 0" })).toBeTruthy();
