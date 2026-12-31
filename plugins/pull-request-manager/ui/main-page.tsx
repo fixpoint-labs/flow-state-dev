@@ -9,7 +9,7 @@ import { SAMPLE_BOARD, sampleReviewed } from "./sample";
 import "./pull-request-manager.css";
 
 export default function MainPage({ item, openPage, openTask }: WorkstationLinks & { readonly item?: string }) {
-  const read = useBoard();
+  const read = useBoard(5_000);
   const now = useNow();
   const [sample, setSample] = useState(false);
   const [sampleOpen, setSampleOpen] = useState<number>();

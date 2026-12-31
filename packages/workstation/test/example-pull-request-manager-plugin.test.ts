@@ -5,7 +5,7 @@ import { createModelResolver } from "@flow-state-dev/core/models";
 import { type Changed, fileText, placeOf, readingOf, rowsIn } from "../../../plugins/pull-request-manager/kit/change";
 import { endOf } from "../../../plugins/pull-request-manager/kit/fix";
 import { pinned } from "../../../plugins/pull-request-manager/kit/account";
-import { type Board, compared, type Finding, fixState, isDue, joined, keepDismissed, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
+import { type Board, compared, type Finding, fixState, isDue, joined, keepDismissed, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withChecks, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
 import { reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
 import { checks, claim, fakeGitHub, FINE, JOIN, madeUpKeys, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
@@ -105,6 +105,20 @@ describe("how findings of several models are put side by side", () => {
     expect(joined([a, b, c], a.id, b.id, SOL).map((one) => one.said.length)).toEqual([2, 1]);
     expect(joined([a, b, c], a.id, c.id, SOL)).toHaveLength(3);
     expect(joined([a, b, c], b.id, a.id, SOL)).toHaveLength(3);
+  });
+
+  it("gives the same answer when the write has to be tried again, and finds a finding that was joined before", () => {
+    const [a, b] = withClaims([], [said(SOL, 2), said(SONNET, 20)], id) as [Finding, Finding];
+    const same = [{ id: b.id, says: "agrees" as const, why: "The same check is missing.", same: a.id }];
+    const none = new Map<string, string>();
+    const first = withChecks([a, b], none, same, SOL, false);
+    expect(first.findings.map((one) => [one.id, one.said.length])).toEqual([[b.id, 2]]);
+    // The first write was refused: nothing it worked out may be left behind.
+    expect(none.size).toBe(0);
+    expect(withChecks([a, b], none, same, SOL, false)).toEqual(first);
+    // A third model still speaks of `a`, which is part of `b` now.
+    const later = withChecks(first.findings, first.went, [{ id: a.id, says: "disagrees", why: "It is checked above.", same: "" }], "google/gemini", false);
+    expect(later.findings.map((one) => [one.id, one.votes.map((vote) => vote.says)])).toEqual([[b.id, ["disagrees"]]]);
   });
 
   it("keeps closed what the user said is no problem, and not what was called fixed", () => {

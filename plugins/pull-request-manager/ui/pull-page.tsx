@@ -167,21 +167,14 @@ function Live({ n, row, board }: { n: number; row: Row | undefined; board: Board
 
 function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: number; row: Row | undefined; board: Board; reviewed: Reviewed | null; live: boolean; onChanged?: () => void }) {
   const runs = reviewed?.runs ?? [];
-  const [picked, setPicked] = useState<string>();
-  const [again, setAgain] = useState(false);
+  // Both hold only until a newer review is there: that one is shown then.
+  const latest = runs.at(-1)?.id;
+  const [picked, setPicked] = useState<{ readonly id: string; readonly over: string | undefined }>();
+  const [againOver, setAgainOver] = useState<string>();
+  const again = latest !== undefined && againOver === latest;
   const running = runs.find(isRunning);
-  const run = runs.find((one) => one.id === picked) ?? runs.at(-1);
+  const run = (picked?.over === latest ? runs.find((one) => one.id === picked?.id) : undefined) ?? runs.at(-1);
   const canReview = live && row !== undefined && running === undefined;
-  const form = row === undefined ? null : (
-    <NewReview
-      pull={row.pull}
-      onStarted={() => {
-        setAgain(false);
-        setPicked(undefined);
-        onChanged();
-      }}
-    />
-  );
   return (
     <section id="prm-reviews" className="prm-reviews" aria-label="Reviews">
       <header className="prm-head">
@@ -189,7 +182,7 @@ function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: n
         {runs.length > 1 ? (
           <label className="prm-inline">
             <span className="wsp-hidden">Which review</span>
-            <select className="wsp-field" value={run?.id} onChange={(event) => setPicked(event.target.value)}>
+            <select className="wsp-field" value={run?.id} onChange={(event) => setPicked({ id: event.target.value, over: latest })}>
               {[...runs].reverse().map((one) => (
                 <option key={one.id} value={one.id}>
                   {moment(one.at)}, {modelNames(one.models)}
@@ -199,12 +192,12 @@ function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: n
           </label>
         ) : null}
         {run !== undefined && canReview ? (
-          <Button aria-expanded={again} onClick={() => setAgain(!again)}>
+          <Button aria-expanded={again} onClick={() => setAgainOver(again ? undefined : latest)}>
             {again ? "Cancel" : "Review again"}
           </Button>
         ) : null}
       </header>
-      {canReview && (run === undefined || again) ? form : null}
+      {canReview && (run === undefined || again) ? <NewReview pull={row.pull} /> : null}
       {run === undefined ? (canReview ? null : <p className="prm-empty">Nobody reviewed it here.</p>) : <RunView key={run.id} run={run} reviewed={reviewed!} head={row?.pull.head} repository={board.repository!} n={n} live={live} onChanged={onChanged} />}
     </section>
   );

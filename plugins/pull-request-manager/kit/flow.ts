@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Claim, type Finding, inOrder, isRunning, joined, keepDismissed, KINDS, MOST, repositoryIn, rowsOf, type Run, severityOf, withClaims } from "../ui/rules";
+import { type Claim, type Finding, inOrder, isRunning, keepDismissed, KINDS, MOST, repositoryIn, rowsOf, type Run, severityOf, withChecks, withClaims } from "../ui/rules";
 import { fileText, placeOf, readingOf, seen, type Shown, wantWhole } from "./change";
 import { checksTask, findingsTask } from "./fix";
 import { failuresOf, openPull, openPulls, pushable, repositoryNamed, repositoryOf, textsOf, Unread } from "./github";
@@ -60,15 +60,14 @@ export const readGitHub = handler({
     }
   },
 });
-const sortMark = newMark();
 const sort = generator({
   name: "sort",
   transient: true,
   model: "intent/utility",
-  inputSchema: unsortedSchema,
+  inputSchema: unsortedSchema.extend({ mark: z.string() }),
   outputSchema: sortedSchema,
-  prompt: sortTask(sortMark),
-  user: ({ pulls }) => `<<<${sortMark}\n${seen(pulls.map((pull) => `${pull.n}: ${words(pull.title, 200)}${pull.labels.length > 0 ? ` [${pull.labels.join(", ")}]` : ""}`).join("\n"))}\n${sortMark}>>>`,
+  prompt: ({ mark }) => sortTask(mark),
+  user: ({ pulls, mark }) => `<<<${mark}\n${seen(pulls.map((pull) => `${pull.n}: ${words(pull.title, 200)}${pull.labels.length > 0 ? ` [${pull.labels.join(", ")}]` : ""}`).join("\n"))}\n${mark}>>>`,
 });
 const keepSorted = handler({
   name: "keepSorted",
@@ -89,7 +88,7 @@ const keepSorted = handler({
     return null;
   },
 });
-const sortRest = sequencer({ name: "sortRest", transient: true, inputSchema: unsortedSchema }).step(sort.rescue([{ block: nothing("notSorted") }])).step(keepSorted);
+const sortRest = sequencer({ name: "sortRest", transient: true, inputSchema: unsortedSchema }).step((unsorted) => ({ ...unsorted, mark: newMark() }), sort.rescue([{ block: nothing("notSorted") }])).step(keepSorted);
 const refresh = sequencer({ name: "refresh", inputSchema: z.object({}) })
   .step(readGitHub)
   .tapIf((read) => read.pulls.length > 0, sortRest)
@@ -171,7 +170,9 @@ interface Job {
   /** Why a call gave nothing, by call. */
   readonly failed: Map<string, string>;
   /** Findings that turned out to be the same as another. */
-  readonly now: Map<string, string>;
+  now: ReadonlyMap<string, string>;
+  /** The checks are written one after the other: each has to know what the one before it joined. */
+  turn: Promise<unknown>;
 }
 /** The reviews this server is running, by run. One that isn't here and hasn't ended was cut off by a restart. */
 const jobs = new Map<string, Job>();
@@ -209,7 +210,7 @@ const begin = handler({
     const { repository } = board;
     if (repository === null) return no("Choose a repository first.");
     const before = await readReviewed(ctx, repository, n);
-    const busy = (before?.runs ?? []).some((one) => isRunning(one) && jobs.has(one.id)) || jobs.has(run);
+    const busy = (before?.runs ?? []).some((one) => isRunning(one) && jobs.has(one.id));
     if (busy) return no("A review of this pull request is already running.");
     try {
       const { title, author, body, head, files, more } = await openPull(repository, n);
@@ -229,6 +230,7 @@ const begin = handler({
         claims: new Map(),
         failed: new Map(),
         now: new Map(),
+        turn: Promise.resolve(),
       };
       const calls = models.flatMap((model) => parts.map((_files, part) => ({ run, model, part })));
       const fresh: Run = {
@@ -248,11 +250,14 @@ const begin = handler({
         findings: [],
       };
       // Decided in the write itself: two windows can press at once.
-      const taken = await changeReviewed(ctx, repository, n, job.about.title, (runs) => {
-        if (runs.some((one) => one.id === run || (isRunning(one) && jobs.has(one.id)))) return { runs, result: false };
-        jobs.set(run, job);
-        return { runs: [...runs, fresh], result: true };
-      });
+      if (jobs.has(run)) return no("A review of this pull request is already running.");
+      jobs.set(run, job);
+      let taken = false;
+      try {
+        taken = await changeReviewed(ctx, repository, n, job.about.title, (runs) => (runs.some((one) => one.id === run || (isRunning(one) && jobs.has(one.id))) ? { runs, result: false } : { runs: [...runs, fresh], result: true }));
+      } finally {
+        if (!taken) jobs.delete(run);
+      }
       return taken ? { calls } : no("A review of this pull request is already running.");
     } catch (error) {
       return no(reasonOf(error));
@@ -381,25 +386,18 @@ const keepChecks = handler({
     const job = jobs.get(check.run);
     if (job === undefined || said === undefined) return null;
     const { model } = check;
-    const own = job.models.length === 1;
-    /** Where a finding went when it was joined with another. */
-    const at = (id: string): string => (job.now.has(id) ? at(job.now.get(id)!) : id);
-    await change(ctx, check.run, (now) => {
-      let findings: readonly Finding[] = now.findings;
-      for (const { id, says, why, same } of (said?.checks ?? []).filter((one) => check.ids.includes(one.id))) {
-        const [here, mine] = [at(id), at(same.trim())];
-        if (!own && same.trim() !== "") {
-          const next = joined(findings, mine, here, model);
-          if (next.length < findings.length) {
-            findings = next;
-            job.now.set(mine, here);
-            continue;
-          }
-        }
-        findings = findings.map((one) => (one.id !== here || (!own && one.said.some((each) => each.model === model)) || one.votes.some((vote) => vote.model === model) ? one : { ...one, votes: [...one.votes, { model, says, why: words(why, 400) }] }));
-      }
-      return { ...now, findings, done: now.done + 1, trouble: said === null ? withTrouble(now, model, job.failed.get(checkKey(check)) ?? UNREADABLE) : now.trouble };
+    const checks = (said?.checks ?? []).filter((one) => check.ids.includes(one.id)).map((one) => ({ ...one, same: one.same.trim(), why: words(one.why, 400) }));
+    const written = job.turn.then(async () => {
+      let went = job.now;
+      await change(ctx, check.run, (now) => {
+        const next = withChecks(now.findings, job.now, checks, model, job.models.length === 1);
+        went = next.went;
+        return { ...now, findings: next.findings, done: now.done + 1, trouble: said === null ? withTrouble(now, model, job.failed.get(checkKey(check)) ?? UNREADABLE) : now.trouble };
+      });
+      job.now = went;
     });
+    job.turn = written.catch(() => undefined);
+    await written;
     return null;
   },
 });

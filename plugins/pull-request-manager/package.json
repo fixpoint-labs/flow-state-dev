@@ -1,6 +1,6 @@
 {
   "name": "pull-request-manager",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Shows which pull requests can be merged and what the others still need, has several models review one so you can compare what each found, and gives what is wrong to a coder to fix.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

@@ -220,6 +220,29 @@ export function joined(findings: readonly Finding[], id: string, other: string, 
   const votes = [...theirs.votes, ...mine.votes].filter((vote, at, all) => !said.some((one) => one.model === vote.model) && all.findIndex((one) => one.model === vote.model) === at);
   return findings.filter((one) => one !== mine).map((one) => (one === theirs ? { ...one, said, votes } : one));
 }
+/**
+ * What `model` said of findings, put on them. `went`: which finding each one that was joined with another
+ * is part of. Both come back new, so a write that has to be tried again starts from the same place.
+ * `alone`: one model reviews and goes through its own findings, so none are joined.
+ */
+export function withChecks(findings: readonly Finding[], went: ReadonlyMap<string, string>, checks: readonly (Omit<Vote, "model"> & { readonly id: string; readonly same: string })[], model: string, alone: boolean): { findings: readonly Finding[]; went: ReadonlyMap<string, string> } {
+  const to = new Map(went);
+  const at = (id: string): string => (to.has(id) ? at(to.get(id)!) : id);
+  let all = findings;
+  for (const { id, says, why, same } of checks) {
+    const [here, mine] = [at(id), at(same)];
+    if (!alone && same !== "") {
+      const next = joined(all, mine, here, model);
+      if (next.length < all.length) {
+        all = next;
+        to.set(mine, here);
+        continue;
+      }
+    }
+    all = all.map((one) => (one.id !== here || (!alone && one.said.some((each) => each.model === model)) || one.votes.some((vote) => vote.model === model) ? one : { ...one, votes: [...one.votes, { model, says, why }] }));
+  }
+  return { findings: all, went: to };
+}
 const plain = (quote: string) => quote.replace(/\s+/g, " ").trim();
 /** Findings of a new review that the user already said are no problem stay closed. */
 export function keepDismissed(findings: readonly Finding[], before: readonly Finding[]): Finding[] {

@@ -16,11 +16,11 @@ function kept(): string[] {
   }
 }
 
-export function NewReview({ pull, onStarted }: { pull: Pull; onStarted: () => void }) {
+export function NewReview({ pull }: { pull: Pull }) {
   const known = useModels();
   const [wanted, setWanted] = useState(kept);
   const [note, setNote] = useState("");
-  const { act, busy, problem } = useAct();
+  const { act, problem } = useAct();
   const [starting, setStarting] = useState(false);
   const field = useId();
   if (known === undefined) return <Loading label="Loading the models" />;
@@ -44,12 +44,9 @@ export function NewReview({ pull, onStarted }: { pull: Pull; onStarted: () => vo
   };
   const start = () => {
     setStarting(true);
-    // It answers once the review is over. The page follows it through what is kept.
-    const shown = setTimeout(onStarted, 60_000);
+    // It answers once the review is over. The page shows the review in place of this form as soon as it is kept.
     void act("review", { n: pull.n, run: newId("review"), models: chosen, accounts: Object.fromEntries(models.flatMap(({ id, via }) => (chosen.includes(id) && via !== undefined ? [[id, via]] : []))), note: note.trim() }).then((ok) => {
-      clearTimeout(shown);
-      setStarting(false);
-      if (ok) onStarted();
+      if (!ok) setStarting(false);
     });
   };
   if (can.length === 0) return <p className="prm-empty">No model can be reached. Add a key in Settings, then come back.</p>;
@@ -80,7 +77,7 @@ export function NewReview({ pull, onStarted }: { pull: Pull; onStarted: () => vo
       </p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div>
-        <Button look="primary" disabled={busy || starting} onClick={start}>
+        <Button look="primary" disabled={starting} onClick={start}>
           {starting ? "Reading the change…" : chosen.length > 1 ? `Review with ${chosen.length} models` : "Review"}
         </Button>
       </div>
