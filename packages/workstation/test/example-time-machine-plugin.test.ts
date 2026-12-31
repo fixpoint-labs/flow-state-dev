@@ -445,7 +445,7 @@ describe("time-machine plugin", () => {
       if (last.includes("Set it up")) return asks("Which region?");
       if (last.includes("Paint it")) return asks("Which color?");
       // The id of a waiting question is in what the teammate is told.
-      if (last.includes("close that")) return callTool("cancelQuestion", { id: /susp_[\w-]+/.exec(JSON.stringify(messages))![0] });
+      if (last.includes("close that")) return callTool("cancelQuestion", { id: /- ([\w-]{6}): Which color\?/.exec(JSON.stringify(messages))![1] });
       return say("Fine.");
     };
     const model = { modelId: "scripted/asks", generate: step, generateStep: step };
