@@ -22,7 +22,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { hashFiles, treeHash } from "@flow-state-dev/engine/folder";
@@ -30,6 +30,7 @@ import { freePort, intentFreeEnv, repoPath, type Host, type StartHostOptions } f
 import { gitServer } from "../../lib/git-server.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { approvePlugins, openPluginsScreen, pickPack } from "../../lib/workstation-screens.mts";
 import { npmRegistry, type NpmRegistry } from "./fixture/registry.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -524,21 +525,18 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     defer(() => browser.close());
     const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
     await page.goto(served.address);
-    await page.goto(`${new URL(served.address).origin}/?screen=settings`);
-    await page.locator("[data-plugin-install]").waitFor({ timeout: 60_000 });
-    await page.locator('[data-plugin-install] input[type="file"]').setInputFiles(packs["notes-extra"]!);
-    const approval = page.locator('[data-plugin-approval] [data-change-kind="install"]');
-    const problem = page.locator("[data-plugin-problem], [data-approval-problem]");
-    await approval.or(problem).first().waitFor({ timeout: 60_000 });
-    if (!check("card", (await approval.count()) === 1, `the page refused the pack: ${await problem.first().innerText().catch(() => "")}`)) return;
-    const hashes: Record<string, string | null> = { "notes-extra": await approval.locator(":scope > div > [data-hash]").first().getAttribute("data-hash") };
-    for (const dependency of await approval.locator("[data-dependency]").all()) hashes[(await dependency.getAttribute("data-dependency"))!] = await dependency.locator(":scope > [data-hash]").getAttribute("data-hash");
+    await openPluginsScreen(page, served.address);
+    const picked = await pickPack(page, packs["notes-extra"]!).then((shown) => shown.install, (error: unknown) => error as Error);
+    if (!check("card", !(picked instanceof Error), `the page refused the pack: ${picked instanceof Error ? picked.message : ""}`)) return;
+    const approval = picked as Locator;
+    const hashes: Record<string, string | null> = { "notes-extra": await approval.locator("[data-hash]").first().getAttribute("data-hash") };
+    for (const dependency of await approval.locator("[data-dependency]").all()) hashes[(await dependency.getAttribute("data-dependency"))!] = await dependency.locator("[data-hash]").getAttribute("data-hash");
     equal("card", Object.keys(hashes).sort(), ["board", "notes-extra", "tally"], "the trees the page's approval shows");
     for (const name of over("card · page trees fetched", Object.keys(fetched))) check("card", hashes[name] === fetched[name], `the page showed ${name} at ${hashes[name]}, its fetched tree hashes to ${fetched[name]}`);
     check("folder", (await page.locator("[data-waiting]").count()) === 0, "the page lists base as waiting though it is installed and on");
-    await page.locator('[data-plugin-approval] [data-scripts-switch="notes-extra"] input[type="checkbox"]').check({ timeout: 15_000 });
+    await approval.locator('[data-scripts-switch="notes-extra"] input[type="checkbox"]').check({ timeout: 15_000 });
     const starts = served.starts();
-    await page.locator("[data-plugin-approval]").getByRole("button", { name: "Approve and restart" }).click({ timeout: 15_000 });
+    await approvePlugins(page);
     const answers = () => fetch(`${served.origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok, () => false);
     const up = await until(async () => served.starts() > starts && (await answers()), (ok) => ok, { ms: 300_000, every: 2_000 });
     await until(() => ask(served, "notes-extra"), (answer) => answer !== undefined, { ms: 20_000, every: 1_000 });

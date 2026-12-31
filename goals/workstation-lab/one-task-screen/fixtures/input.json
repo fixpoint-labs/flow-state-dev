@@ -1,0 +1,11 @@
+{
+  "filer": { "id": "teammates.chief-of-staff", "name": "Chief of Staff" },
+  "coder": "ledger-coder",
+  "you": "acme-owner",
+  "tasks": [
+    { "goal": "Say the ledger moves to the new region on Friday.", "files": ["NOTES.md", "docs/ledger.md"] },
+    { "goal": "Say who is on call for the move, and until when.", "files": ["docs/on-call.md", "ops/rota.txt"] }
+  ],
+  "changes": "Name the region by its code, not its city.",
+  "again": "Skip the second paragraph this time."
+}

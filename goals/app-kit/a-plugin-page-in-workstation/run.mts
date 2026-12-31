@@ -82,7 +82,7 @@ await goal("app-kit › a plugin's page is a place in Workstation", { model: "n/
     const seen = [await tabs.count(), await table.locator("tbody tr").count(), await page.locator(".contracts-row:visible").count(), await page.locator("textarea").count()];
     // The rail and the list take 328px of 1440; the page has the rest, as no teammate's panel is beside it.
     const wide = main !== null && Math.round(main.width) >= 1440 - 340;
-    if (equal("tab", [...seen, wide], [10, 3, 3, 0, true], "tabs on the rail, contracts in the table, rows on the left, composers, and whether the page has the main area's full width")) evidence(`tab: the table is ${Math.round(main!.width)}px wide beside its list`);
+    if (equal("tab", [...seen, wide], [11, 3, 3, 0, true], "tabs on the rail, contracts in the table, rows on the left, composers, and whether the page has the main area's full width")) evidence(`tab: the table is ${Math.round(main!.width)}px wide beside its list`);
     if (shots !== undefined) await page.screenshot({ path: join(shots, "page-table.png") });
 
     const before = await waiting();
@@ -123,7 +123,7 @@ await goal("app-kit › a plugin's page is a place in Workstation", { model: "n/
     await page.waitForTimeout(500);
     const after = [new URL(page.url()).searchParams.get("page"), (await names()).includes("Incidents")];
     const inReach = await tabs.last().evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight - 80);
-    if (equal("many", [onRail.filter((name) => name !== "More").length + under.length, under.length > 0, ...after, inReach], [10, true, "incidents", true, true], "tabs on the rail and under More, whether More has any, the page picked there, whether it is on the rail now, and whether the rail's last button is above Settings")) evidence(`many: ${onRail.length - 1} on the rail and ${under.length} under More`);
+    if (equal("many", [onRail.filter((name) => name !== "More").length + under.length, under.length > 0, ...after, inReach], [11, true, "incidents", true, true], "tabs on the rail and under More, whether More has any, the page picked there, whether it is on the rail now, and whether the rail's last button is above Settings")) evidence(`many: ${onRail.length - 1} on the rail and ${under.length} under More`);
     check("errors", errors.length === 0, `the page logged ${JSON.stringify(errors)}`);
   })
   .run();

@@ -143,10 +143,10 @@ describe("a worker's tool steps", () => {
     call(id, requestId, "readProjectSource", { path }, status, status === "completed" ? { kind: "read", status: "ok", path, content: "x" } : undefined);
   const run = () => document.querySelector("details")!;
 
-  it("are one line, open while a step runs and naming the file in flight, folded and summed up once done", () => {
+  it("are one line, folded and summed up, while a step runs and once done", () => {
     drawLines(linesOf([read("t1", "docs/launch.md"), read("t2", "src/config/release.ts", "in_progress")]));
-    expect(run().open).toBe(true);
-    expect(run().querySelector("summary")?.textContent).toBe("Read src/config/release.ts…");
+    expect(run().open).toBe(false);
+    expect(run().querySelector("summary")?.textContent).toBe("Read 2 files");
     cleanup();
     const grep = call("t3", "r1", "grepProjectSource", { pattern: "LAUNCH" }, "completed", { kind: "grep", matches: [{ path: "a", line: 1, text: "x" }] });
     drawLines(linesOf([read("t1", "docs/launch.md"), read("t2", "src/release.ts"), grep]));
@@ -159,7 +159,7 @@ describe("a worker's tool steps", () => {
     expect(lines.map((line) => line.kind)).toEqual(["steps", "assistant", "steps", "steps"]);
   });
 
-  it("say a step its turn left running failed once the turn is over, so a crashed turn's run doesn't stay open", () => {
+  it("say a step its turn left running failed once the turn is over", () => {
     const items = [read("t1", "a.md"), read("t2", "b.md", "in_progress")];
     drawLines(linesOf(items, [{ id: "r1", status: "failed" }]));
     expect(run().open).toBe(false);

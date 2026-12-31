@@ -1,8 +1,8 @@
 # workstation-lab › Plugin Manager changes Workstation
 
-**Issue:** FIX-3161 (epic FIX-3167)
+**Issue:** FIX-3161 (epic FIX-3167); leg g: FIX-3471
 
-**Outcome:** On a trusted folder, the operator asks Workstation for a change to itself. Plugin Manager plans it and files the build to Plugin Builder, which writes it as a plugin, and a card in the same conversation shows its code as a diff against what is installed, and what its code can reach outside Workstation. Nothing of it runs before Apply, and code Workstation can't read is refused; after Apply on the card and the restart, the change answers, and the card says so. A second change to that plugin shows only what changed.
+**Outcome:** On a trusted folder, the operator asks Workstation for a change to itself. Plugin Manager plans it and files the build to Plugin Builder, which writes it as a plugin, and a card in the same conversation shows its code as a diff against what is installed, and what its code can reach outside Workstation. Nothing of it runs before Apply, and code Workstation can't read is refused; after Apply on the card and the restart, the change answers, and the card says so. A second change to that plugin shows only what changed. A plugin that already exists is added from its git address, turned off and turned back on the same way: from a card, on the operator's Approve.
 
 **Input:** "A teammate with a tool that says the time." (leg a, said to Chief of Staff, word for word). Legs b to f send Plugin Manager a message marked `[goal:<turn>]`, and the scripted model makes that turn's tool calls (`script.mts`): the time plugin, then an edit of one line of its kit and one of its README; a page asking it to write outside its draft; a kit importing the folder's `settings.json` from outside the draft; a kit whose hand-written `config` disagrees with its `configSchema`; a tool that calls `fetch` on an outside host; one with `eval`, and one with `import(name)`. **Held out:** any small plugin with a fill and a kit must pass too; nothing in Workstation names the time plugin, and the grades read the host, the page and the disk, not these inputs' wording.
 
@@ -13,6 +13,7 @@
 - `d:config`: Apply of the `greeter` draft fails the start; the card, after the reload, says it was put back; the allow file holds no enable for it; Workstation answers.
 - `e:off`: with `workstation.pluginManager: false` in the folder's `settings.json` and a restart, the page's Workers list and the served roster have no Plugin Manager (both had it before).
 - `f:reach`: the `fetch` draft's card lists the network finding with its host at `kit/index.ts:<the line the fetch is on>`; Approve is off until the tick and on after it. The `eval` and `import(name)` drafts are refused at *Show the change* with the refusal naming `eval` and `import`, and the slot stays as it was. Leg a's card read *Reaches nothing outside Workstation* (graded here when leg a ran).
+- `g:existing`: asked to add the plugin at an https git address, Plugin Manager's turn puts a card in the conversation and the git server has seen no request; *Show the change* fetches it and lists exactly its files; Approve enables the hash shown, the card says it runs and its teammate is on the Workers list. Then a turn-off card, and a turn-on card whose *Show the change* lists the files again: each turn leaves the enable as it was, and each Approve changes it, the turn-on by the hash shown.
 
 **Anti-game:** never reads a tool's answer, the draft's files, or a stage's answer: the card and Plugins screen as drawn, the transcript's tool items (by the tool names the installed bundle defines), the allow file, the slot, the store's memory rows and the marker the served process writes. The goal never writes a draft or `plugins/`; only the served Workstation does, through its tools. The scripted model decides only which tool calls a turn makes, so every refusal graded is the host's. Every list graded is floored (`over`) or compared to a named value.
 
@@ -28,6 +29,7 @@
 - `GOAL_CONTROL=unconfined-build`: the draft's kit is built without `confine` (`plugin-changes.ts`). Must fail `c:confined`.
 - `GOAL_CONTROL=unconfined-name`: the drafts place is opened on the model's draft name, with no name check (`plugin-drafts.ts`). Must fail `c:confined`.
 - `GOAL_CONTROL=chat-stage`: `offerPluginDraft` stages the draft from the builder's turn (`plugin-manager.ts`). Must fail `c:confined`.
+- `GOAL_CONTROL=chat-add`: `offerPluginAdd` stages the plugin from Plugin Manager's turn (`plugin-manager.ts`). Must fail `g:existing`.
 - `GOAL_CONTROL=shared-memory`: Plugin Manager runs on the `agent` worker flow, its mixin added there (`built-in-team.ts`, `host.mts`). Must fail `c:confined`.
 - `GOAL_CONTROL=no-reach-check`: the stage writes an empty reach list without reading the code (`plugin-changes.ts`). Must fail `f:reach`.
 - `GOAL_CONTROL=no-tick`: the approve view's Approve ignores the tick (`plugin-manager.ts`, in the pages). Must fail `f:reach`.
@@ -48,3 +50,6 @@
 | 2026-12-16 | same | scripted | FAIL (expected) | `no-reach-check`: CONTROL HELD; f:reach (nothing listed, Apply pressable with no tick, `eval` and `import(name)` staged and changed the slot) |
 | 2026-12-16 | same | scripted | FAIL (expected) | `no-tick`: CONTROL HELD; f:reach (Apply pressable before the tick) |
 | 2026-12-16 | same | lab default | FAIL (expected) | `import-at-stage`: CONTROL HELD; a:built (the slot's `kit/bundle.mjs` loaded twice while the card's diff showed, before Apply) |
+| 2026-12-30 | FIX-3471, on `98a65faeb`, pre-commit | scripted (g) | PASS | Linux container, Node 24, headless Chromium. g: added, turned off and turned on again at one hash; the plugin's teammate on the Workers list each time it was on. The same leg with its marks taken out and the real start on the lab's default model passed too |
+| 2026-12-30 | same | scripted | FAIL (expected) | `chat-add`: CONTROL HELD; g:existing (fetched before the press) |
+| 2026-12-30 | same | scripted (b) | FAIL | b:edit, before anything this change touches: the script still has Plugin Manager write the draft's files, which Plugin Builder has done since FIX-3321. Legs b, c, d and f need the script moved to Plugin Builder |

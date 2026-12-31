@@ -206,7 +206,7 @@ than running a stale envelope against a new incarnation.
 
 The dispatched request carries `source: "internal"` or `"task"` and a
 server-assembled stamp, `metadata.dispatch = { type, action, from: { block,
-sessionId, lineageId }, key?, recipientLineageId?, ...provenance }`, read back
+sessionId, requestId, lineageId }, key?, recipientLineageId?, ...provenance }`, read back
 through `readDispatchStamp`, which is gated on those two sources exactly as the
 event coordinates are gated on theirs, and reads a stamp in any other shape as
 none. Neither source is re-enterable from a public

@@ -31,8 +31,11 @@ afterEach(async () => {
 /** The names of the tools a model call was offered. */
 const toolsOf = (call: GeneratorModelCallOptions) => JSON.stringify(call.tools ?? []);
 
+/** The id the worker's list gives the waiting question. */
+const listedId = (call: GeneratorModelCallOptions) => new RegExp(`- (\\S+): ${QUESTION.replace("?", "\\?")}`).exec(JSON.stringify(call).replaceAll("\\n", "\n"))?.[1] ?? "none";
+
 /** Otto asks on "change", withdraws `idOf(call)` on "close", and answers "Fine." to anything else. */
-async function boot(idOf: (call: GeneratorModelCallOptions) => string = (call) => /susp_[\w-]+/.exec(JSON.stringify(call.messages))?.[0] ?? "none") {
+async function boot(idOf: (call: GeneratorModelCallOptions) => string = listedId, retries = false) {
   const calls: GeneratorModelCallOptions[] = [];
   const model: GeneratorModel = {
     modelId: "otto-withdraws",
@@ -50,6 +53,9 @@ async function boot(idOf: (call: GeneratorModelCallOptions) => string = (call) =
       if (last.role === "user" && said.includes("close")) {
         return { toolCalls: [{ toolCallId: "w1", toolName: TOOL, args: { id: idOf(options) } }], finishReason: "tool-calls" } as Step;
       }
+      // Refused: read the id again from the list the refusal gives.
+      const again = said.includes("no_such_question") && retries ? listedId({ messages: [last] } as unknown as GeneratorModelCallOptions) : "none";
+      if (again !== "none") return { toolCalls: [{ toolCallId: "w2", toolName: TOOL, args: { id: again } }], finishReason: "tool-calls" } as Step;
       return { text: "Fine.", finishReason: "stop" } as Step;
     }
   };
@@ -82,24 +88,48 @@ describe("a question that waits on the user, outside a task", { timeout: 40_000 
     const call = otto.heard("close that")[0]!;
     expect(JSON.stringify(call)).toContain(QUESTION);
     expect(toolsOf(call)).toContain(TOOL);
+    // Short enough to copy: models dropped a character of the full id, and the question stayed open.
+    expect(listedId(call)).toMatch(/^\w{6}$/);
 
     expect(await until(async () => (await otto.status(stopped)) === "completed")).toBe(true);
     // The stopped turn reads that it was cancelled, never an answer the user didn't give.
     expect(otto.calls.some((one) => JSON.stringify((one.messages ?? []).at(-1)).includes('"cancelled":true'))).toBe(true);
   });
 
-  it("is out of reach from another conversation, whatever id is passed", async () => {
+  it("is out of reach from another conversation, even by the id its own worker reads", async () => {
     let id = "";
     const otto = await boot(() => id);
     const [here, there] = [await otto.conversation(), await otto.conversation()];
     const stopped = await otto.asked(here);
-    id = (await otto.runtime.runtimeConfig.durabilityProvider!.listSuspended({ sessionId: here, userId: "alice" }))[0]!.suspensionId;
+    id = (await otto.runtime.runtimeConfig.durabilityProvider!.listSuspended({ sessionId: here, userId: "alice" }))[0]!.suspensionId.slice(-6);
     // The other conversation has a question of its own, so the tool is offered there.
     await otto.asked(there);
     const told = await otto.say(there, "Please close that.");
     expect(await until(async () => (await otto.status(told)) === "completed")).toBe(true);
     expect(otto.calls.some((one) => JSON.stringify((one.messages ?? []).at(-1)).includes("no_such_question"))).toBe(true);
     expect(await otto.status(stopped)).toBe("suspended");
+  });
+
+  it("is withdrawn on a second try when the model dropped a character of the id", async () => {
+    const otto = await boot((call) => listedId(call).slice(0, -1), true);
+    const session = await otto.conversation();
+    const stopped = await otto.asked(session);
+    await otto.say(session, "Please close that.");
+    expect(await until(async () => (await otto.status(stopped)) === "completed")).toBe(true);
+    expect(otto.calls.some((one) => JSON.stringify((one.messages ?? []).at(-1)).includes("no_such_question"))).toBe(true);
+  });
+
+  it("stays when the id names none of the questions, or is too short to name one", async () => {
+    for (const wrong of ["zzzzzz", ""]) {
+      const otto = await boot((call) => wrong || listedId(call).slice(-1));
+      const session = await otto.conversation();
+      const stopped = await otto.asked(session);
+      const told = await otto.say(session, "Please close that.");
+      expect(await until(async () => (await otto.status(told)) === "completed")).toBe(true);
+      expect(await otto.status(stopped)).toBe("suspended");
+      await open?.dispose();
+      open = undefined;
+    }
   });
 
   it("offers nothing to withdraw while no question waits", async () => {
