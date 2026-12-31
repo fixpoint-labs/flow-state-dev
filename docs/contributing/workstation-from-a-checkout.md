@@ -360,6 +360,14 @@ Each coding run works in a worktree of the repository, under `.flow-state/data/w
 git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch
 that changes `.flow-state/` is refused when the run settles. The checkout's own branch and working tree are never changed.
 
+Each time a coding task ends, the lab looks at that user's worktrees and removes the finished ones.
+A worktree is finished when every task and follow-up in it ended at least a day ago, its branch
+merged or has no commit of its own, nothing in it is uncommitted, and no run or message is working in
+it. Files git ignores there, such as `node_modules`, go with it. Everything else stays: unmerged work,
+a fast-forward merge (it leaves nothing to tell it by) and a worktree whose conversation was deleted.
+The branch and the coding agent's conversation are kept, so a retry, a follow-up or a message makes
+the worktree again in the same place. `fsdev worktrees` lists and removes the rest by hand.
+
 ### The host
 
 `host.mts` puts the lab's server together from package pieces. `flow-state start` and

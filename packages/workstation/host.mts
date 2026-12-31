@@ -177,6 +177,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "workstation/",
+      removeWorktrees: { afterMs: 24 * 60 * 60_000 }, // A day: a plugin reads a task's files as it ends, and you may still open them.
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),

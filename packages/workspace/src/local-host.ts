@@ -672,6 +672,7 @@ export interface WorkspaceHost {
    * - refused, `place-busy`, while a provision of the place holds its lock;
    * - refused, `in-use`, while a run holds the worktree in use
    *   (`occupyWorktree`);
+   * - refused, `still-needed`, when `confirm` answers no under both locks;
    * - with `deleteBranch`, refused, `unique-commits`, while the branch holds
    *   commits no other branch or remote-tracking ref holds, unless `force`;
    * - refused, `live-checkout`, for a listed repository's own checkout, where
@@ -861,6 +862,19 @@ export interface RemoveOptions {
   force?: boolean;
   /** The user's worktree rows: a removal marks the worktree's row `removed`. */
   worktrees?: WorktreeCollection;
+  /**
+   * Asked once this removal holds the place's lock and the in-use lock, and
+   * before anything is removed, with what is checked out then: `false`
+   * refuses it, `still-needed`. What a caller judged before calling can have changed since, and no provision or
+   * run of the place can start between this answer and the removal.
+   */
+  confirm?: (now: Pick<ListedWorktree, "branch" | "head">) => Promise<boolean>;
+  /**
+   * Leave what harnesses kept for this path (their conversations): the
+   * `onRemoved` hooks don't run. For a worktree that is made again, at the
+   * same path from its branch, when its work goes on.
+   */
+  keepHarnessState?: boolean;
 }
 
 /** What `WorkspaceHost.remove` removed. */
@@ -2579,6 +2593,9 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           );
         }
       }
+      if (removeOptions.confirm !== undefined && !(await removeOptions.confirm({ branch, head }))) {
+        throw new WorkspaceRefusedError("still-needed", `${entry.cwd} is needed again; nothing was removed.`);
+      }
       // Every check passed: the processes the host runs there stop first (SIGTERM, then
       // SIGKILL), so none is left serving from a directory that is gone.
       await stopHostProcesses(root, entry.cwd);
@@ -2597,7 +2614,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       }
       // Still under the locks: a new run in this directory would keep its state at the same paths.
       const leftBehind: LeftBehind[] = [];
-      for (const hook of options.onRemoved ?? []) {
+      for (const hook of removeOptions.keepHarnessState === true ? [] : (options.onRemoved ?? [])) {
         try {
           leftBehind.push(...(await hook({ cwd: entry.cwd })));
         } catch (error) {
