@@ -24,7 +24,7 @@ import { DESIGNER, type Held, type RoundState, roundState, useCoders, useNow, us
 import { Sent, Strip, usePictures } from "./attach";
 import { Picture } from "./pictures";
 import { chatOf, type Idea, ideaOf, type Round } from "./rules";
-import { aboutIdea, did, doing, inOrder, lasting, readAbout, type Used } from "./steps";
+import { asksUser, aboutIdea, did, doing, inOrder, lasting, readAbout, type Used } from "./steps";
 import { since } from "./words";
 
 export interface ChatProps {
@@ -164,7 +164,7 @@ function useRenderers(): RendererRegistry {
 }
 
 /** What UX Studio is doing, and for how long. */
-function Working({ items, since }: { items: readonly Used[]; since?: number }) {
+function Working({ items, teammate, since }: { items: readonly Used[]; teammate: boolean; since?: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -177,7 +177,7 @@ function Working({ items, since }: { items: readonly Used[]; since?: number }) {
         <i />
         <i />
       </span>
-      {doing(items)}
+      {teammate ? "Waiting for a teammate’s answer" : doing(items)}
       {/* Out of the status, which would be read out each second. */}
       {since === undefined ? null : <span aria-hidden="true">{lasting(now - since)}</span>}
     </p>
@@ -244,12 +244,18 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
     if (called > 0) box.current?.focus();
   }, [called]);
 
-  const lines = useMemo(() => inOrder(conversationLines(feed?.items ?? [], turns ?? [], { renderers })), [feed?.items, turns, renderers]);
+  // A turn also stops for another teammate's reply, and goes on by itself. That is nothing for the user to answer.
+  const lines = useMemo(
+    () => inOrder(conversationLines(feed?.items ?? [], turns ?? [], { renderers }).filter((line) => line.kind !== "suspension" || asksUser(line.item))),
+    [feed?.items, turns, renderers],
+  );
   const last = lines.at(-1);
   const running = (turns ?? []).filter((turn) => turn.status === "in_progress");
+  const newest = turns?.at(-1);
+  const parked = newest?.status === "suspended" && feed?.items !== undefined && !lines.some((line) => line.kind === "suspension" && line.requestId === newest.id && line.resolution === undefined) ? newest : undefined;
   // A turn just sent is on screen before it is listed.
   const arriving = turns !== undefined && last !== undefined && !turns.some((turn) => turn.id === last.requestId);
-  const busy = running.length > 0 || arriving || draft.sending;
+  const busy = running.length > 0 || parked !== undefined || arriving || draft.sending;
   const steps = lines.findLast((line) => line.kind === "steps" && line.requestId === last?.requestId && line.ended !== true);
   const using = steps?.kind === "steps" ? (steps.items as readonly Used[]) : [];
   // While its words arrive, they show that it is at work.
@@ -268,7 +274,8 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
   };
   const stop = () => {
     if (here === null) return;
-    workforce.stopTurns(here).catch((error: unknown) => setProblem(errorText(error)));
+    // Stopping the turns that run leaves one that waits for a teammate.
+    (parked === undefined ? workforce.stopTurns(here) : workforce.stopRun(here, parked.id)).catch((error: unknown) => setProblem(errorText(error)));
   };
   // A conversation beneath a full window listens for the stop keys too, and would stop itself.
   const onStop = useRef(stop);
@@ -321,7 +328,7 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
                 <ItemsRenderer key={line.id} lines={[line]} toolGroupRenderer={Steps} />
               ),
             )}
-            {busy && !writing ? <Working items={using} since={running[0]?.startedAt} /> : null}
+            {busy && !writing ? <Working items={using} teammate={parked !== undefined} since={(running[0] ?? parked)?.startedAt} /> : null}
             {feed?.error ? <Problem onRetry={feed.retry}>This conversation couldn’t be read.</Problem> : null}
           </div>
           <form
@@ -376,7 +383,7 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
               </Button>
               <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(event) => (pictures.add([...(event.target.files ?? [])]), (event.target.value = ""))} />
               {busy && !draft.canSend ? (
-                <Button aria-label="Stop" title="Stop UX Studio" disabled={running.length === 0} onClick={stop}>
+                <Button aria-label="Stop" title="Stop UX Studio" disabled={running.length === 0 && parked === undefined} onClick={stop}>
                   <svg viewBox="0 0 16 16" aria-hidden="true">
                     <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />
                   </svg>

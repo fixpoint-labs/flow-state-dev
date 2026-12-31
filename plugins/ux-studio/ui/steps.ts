@@ -35,6 +35,9 @@ export function lasting(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+/** Whether a turn stopped for the user to approve or answer. It also stops for a teammate's reply, which the user can't give. */
+export const asksUser = (stop: { readonly reason: string }): boolean => stop.reason === "user_approval" || stop.reason === "user_input";
+
 const ABOUT = /^About idea (i[\w-]+), which is on my screen:(\n\n|$)/;
 /** The words with the idea they are about, by its id: its title is a coding agent's words, and this goes out as the user's. */
 export const aboutIdea = (text: string, idea: string | undefined): string => (idea === undefined ? text : `About idea ${idea}, which is on my screen:\n\n${text}`);
