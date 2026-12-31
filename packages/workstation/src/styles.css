@@ -379,6 +379,8 @@
   [data-plugin-approval] > button { @apply rounded-sm border border-border-strong px-3 py-1.5 hover:bg-accent disabled:opacity-40; }
   [data-plugin-approval] h4 { @apply flex items-center gap-2 font-medium text-foreground; }
   [data-plugin-approval] section { @apply flex flex-col gap-1 text-text-2; }
+  /* A tree hash has no space to break at: unwrapped, it widens the box and cuts off the lines under it. */
+  [data-plugin-approval] section { overflow-wrap: anywhere; }
   [data-plugin-approval] ul { @apply max-h-48 overflow-auto font-mono text-xs; }
   [data-plugin-approval] [role="note"] { @apply text-xs text-text-3; }
   [data-plugin-approval] button[data-approve] { @apply border-transparent bg-brand font-semibold text-brand-foreground hover:bg-brand; }
