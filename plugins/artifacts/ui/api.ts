@@ -257,6 +257,28 @@ const turnsView = sessionTurnsViewRef();
 /** The turns of a conversation, oldest first. */
 export const useTurns = (session: string | undefined) => useView(turnsView, { sessionId: session ?? "" }, { client: useClient(), pollIntervalMs: EVERY, enabled: session !== undefined }).value;
 
+/** Whether a conversation that stopped waits for the user, and not for another teammate's reply, which it goes on from by itself. Unknown until read. */
+export function useWaitsForUser(session: string, stopped: boolean): boolean | undefined {
+  const client = useClient();
+  const flowKind = useTeam()?.find((one) => one.id === MAKER)?.flow;
+  const [waits, setWaits] = useState<boolean>();
+  useEffect(() => {
+    if (!stopped || flowKind === undefined) return;
+    let over = false;
+    const read = () =>
+      void client.sessions
+        .list({ flowKind, state: { workerId: MAKER }, include: "status", limit: 100 })
+        .then((all) => over || setWaits(all.find((one) => one.id === session)?.requestWaitsForUser), () => undefined);
+    read();
+    const timer = setInterval(read, EVERY);
+    return () => {
+      over = true;
+      clearInterval(timer);
+    };
+  }, [client, flowKind, session, stopped]);
+  return waits;
+}
+
 const talksView = workerSessionsViewRef();
 /** The user's conversations with Maker, the newest first after its main one. */
 const useTalks = () => useView(talksView, { worker: MAKER }, { client: useClient(), pollIntervalMs: EVERY }).value;

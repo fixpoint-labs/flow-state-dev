@@ -201,8 +201,8 @@ describe("the screen", () => {
     expect([card.querySelector("del")!.textContent, card.querySelector("ins")!.textContent]).toEqual(["14", "21"]);
     expect(within(await screen.findByRole("listitem", { name: "Answered: Plainer" })).getByText("Who reads it?")).toBeTruthy();
     const unasked = screen.getByRole("listitem", { name: "A change you didn’t ask for" });
-    // The conversation shows the user's own words, not what Maker is told around them.
-    expect(screen.getByText(/^1\. A week later/).textContent).toBe("1. A week later\n\n2. Plainer");
+    // The conversation shows the user's own words, each under the part it is about.
+    expect(screen.getByText(/^1\. In the part “14 April”/).textContent).toBe("1. In the part “14 April”:\nA week later\n\n2. On the whole document:\nPlainer");
     const undo = within(unasked).getByRole<HTMLButtonElement>("button", { name: "Undo" });
     await waitFor(() => expect(undo.disabled).toBe(false), { timeout: 5_000 });
     fireEvent.click(undo);

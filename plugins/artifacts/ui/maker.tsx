@@ -1,7 +1,7 @@
 /** Asking Maker for something new, and everything it has going. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useAct, useHidden, useRecentTalks, useTurns, useWork } from "./api";
+import { useAct, useHidden, useRecentTalks, useTurns, useWaitsForUser, useWork } from "./api";
 import { exactly, when } from "./bits";
 import { inTalk, type Listed, type Making } from "./rules";
 
@@ -106,7 +106,7 @@ interface Line {
   readonly drop?: () => void;
 }
 /** What a line says under its title. */
-const says = ({ state, said }: Line) => (state === "failed" ? `Failed. ${said}` : state === "waiting" ? said : state === "queued" ? "Waiting to start" : "Working");
+const says = ({ state, said }: Line) => (state === "failed" ? `Failed. ${said}` : state === "waiting" ? said : state === "queued" ? "Waiting to start" : said || "Working");
 
 function WorkLine({ line }: { line: Line }) {
   return (
@@ -136,11 +136,12 @@ function WorkLine({ line }: { line: Line }) {
 function TalkLine({ session, title, at, hidden, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
   const turns = useTurns(session);
   const last = turns?.at(-1);
+  const asks = useWaitsForUser(session, last?.status === "suspended");
   if (last === undefined)
     return turns === undefined || onDrop === undefined ? null : <WorkLine line={{ key: session, title, at: at!, open: onOpen, state: "waiting", said: "Your words didn’t reach Maker", drop: onDrop }} />;
   const line = { key: session, title, at: at ?? last.startedAt, open: onOpen };
   if (last.status === "in_progress") return <WorkLine line={{ ...line, state: "working", said: "" }} />;
-  if (last.status === "suspended") return <WorkLine line={{ ...line, state: "waiting", said: "Needs your answer" }} />;
+  if (last.status === "suspended") return <WorkLine line={{ ...line, ...(asks ? { state: "waiting", said: "Needs your answer" } : { state: "working", said: asks === undefined ? "Waiting" : "Waiting for a teammate’s answer" }) }} />;
   if (last.status === "failed" && !hidden.has(last.id)) return <WorkLine line={{ ...line, state: "failed", said: last.error?.message ?? "It doesn’t say why.", drop: onDrop ?? (() => onHide(last.id)) }} />;
   return onDrop === undefined ? null : <WorkLine line={{ ...line, state: "waiting", said: last.status === "aborted" ? "You stopped it before anything was made" : "Maker answered, and nothing is made yet", drop: onDrop }} />;
 }
