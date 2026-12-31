@@ -144,8 +144,9 @@ const packageRules = {
     allowSubpaths: new Set(["@flow-state-dev/engine/folder"]),
     allowUnder: { dir: "src/react", specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal"]) }
   },
-  // GitHub, as a kit on workforce: its service flow fills workforce's `flows`
-  // slot. Workforce denies it back, so an app without it gets no GitHub code.
+  // GitHub, as a kit on workforce and on the work items kit: its service flow fills
+  // workforce's `flows` slot, and its pull request type the items' `types` slot.
+  // Workforce denies it back, so an app without it gets no GitHub code.
   github: {
     allow: new Set(["contracts", "core", "workforce"]),
     typeOnly: new Set([]),

@@ -216,7 +216,8 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
         [OPEN_ENTRY]: { block: lookHere("work-item-open", z.object({})) },
         onMessageReceived: {
           // The message's words land nowhere: they're someone else's, and the look reads the source.
-          ...messageReceivedEntry({ installation, flowKind: WORK_ITEM_FLOW, turn: lookHere("work-item-heard", messageReceivedSchema) as never, landsWords: false }),
+          // So anyone's may wake it (`hearsOutside`): the turn has no model for them to reach.
+          ...messageReceivedEntry({ installation, flowKind: WORK_ITEM_FLOW, turn: lookHere("work-item-heard", messageReceivedSchema) as never, landsWords: false, hearsOutside: true }),
           concurrency: "queue",
         },
       },

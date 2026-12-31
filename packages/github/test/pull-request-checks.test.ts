@@ -1,5 +1,5 @@
 /**
- * A pull request's state and checks, read from a scripted GitHub.
+ * A pull request's checks, read from a scripted GitHub.
  *
  * Why it matters: "every required check passed" is said only when GitHub's answers prove it. A list
  * that can't be read, a check of the right name from the wrong app, and a head no check has reported
@@ -7,7 +7,7 @@
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { describe, expect, it } from "vitest";
-import { readPullRequest } from "../src/pull-request-checks";
+import { checksOf } from "../src/pull-request-checks";
 
 const sha = (n: number) => n.toString(16).padStart(40, "0");
 const REQUIRED = ["ci / test", "ci / lint"];
@@ -19,25 +19,20 @@ const anyApp = (names: readonly string[]) => names.map((context) => ({ context, 
 
 /** acme/api as the reader sees it, one pull request at a time. */
 function scriptedGitHub() {
-  const prs = new Map<number, { head: string; state: "open" | "closed" | "merged"; reviews: Array<{ commit_id: string; state: string }>; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
+  const prs = new Map<number, { head: string; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
   let runId = 0;
   /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
   let classic: Array<{ context: string; app_id: number | null }> = anyApp(REQUIRED);
   let rules: Array<Record<string, unknown>> = [];
   const unreadable = new Set<"branch" | "rules">();
   const pr = (n: number) => {
-    if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), state: "open", reviews: [], runs: [], statuses: [] });
+    if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), runs: [], statuses: [] });
     return prs.get(n)!;
   };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const call = async (_ctx: BlockContext, path: string) => {
     const at = /^\/repos\/acme\/api\/(.+?)(\?.*)?$/.exec(path)?.[1] ?? "";
     let m: RegExpExecArray | null;
-    if ((m = /^pulls\/(\d+)$/.exec(at))) {
-      const p = pr(Number(m[1]));
-      return json({ number: Number(m[1]), head: { sha: p.head }, base: { ref: "main" }, state: p.state === "open" ? "open" : "closed", merged: p.state === "merged" });
-    }
-    if ((m = /^pulls\/(\d+)\/reviews$/.exec(at))) return json(pr(Number(m[1])).reviews);
     // The branch itself says what classic protection requires, to a token that is no admin's.
     if (at === "branches/main") {
       if (unreadable.has("branch")) return json({ message: "Not Found" }, 404);
@@ -75,43 +70,16 @@ function scriptedGitHub() {
     /** What `main` requires from here on: by classic protection (a bare name: from any app), and by rulesets. */
     requires: (by: { classic?: Array<string | { context: string; app_id: number | null }>; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [(by.classic ?? []).flatMap((check) => (typeof check === "string" ? anyApp([check]) : [check])), by.rules ?? []]),
     unreadable: (what: "branch" | "rules") => void unreadable.add(what),
-    push: (n: number, head: string) => void (pr(n).head = head),
     check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null, app = ACTIONS) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion, app: { id: app } }),
     /** A legacy commit status on the head, as an external CI posts one. */
     status: (n: number, context: string, state: "pending" | "success" | "failure") => void pr(n).statuses.push({ context, head: pr(n).head, state }),
   };
 }
 
-/** What the reader says of pull request `n` now. */
-const read = (gh: ReturnType<typeof scriptedGitHub>, n: number, withChecks = true) =>
-  readPullRequest(gh.call, {} as BlockContext, { owner: "acme", name: "api", number: n }, withChecks);
-const checks = async (gh: ReturnType<typeof scriptedGitHub>, n: number) => (await read(gh, n)).checks;
+/** What the reader says of pull request `n`'s checks now. */
+const checks = (gh: ReturnType<typeof scriptedGitHub>, n: number) => checksOf(gh.call, {} as BlockContext, "/repos/acme/api", gh.pr(n).head, "main");
 
-describe("a pull request read from GitHub", () => {
-  it("says whether it is open, closed or merged, and whether its current head is reviewed", async () => {
-    const gh = scriptedGitHub();
-    const first = gh.pr(412).head;
-    expect(await read(gh, 412, false)).toEqual({ head: first, state: "open", reviewedHead: false });
-    // A review not submitted yet is no review.
-    gh.pr(412).reviews.push({ commit_id: first, state: "PENDING" });
-    expect((await read(gh, 412, false)).reviewedHead).toBe(false);
-    gh.pr(412).reviews.push({ commit_id: first, state: "COMMENTED" });
-    expect((await read(gh, 412, false)).reviewedHead).toBe(true);
-    // A push: the review is of the head before it.
-    gh.push(412, sha(999));
-    expect(await read(gh, 412, false)).toEqual({ head: sha(999), state: "open", reviewedHead: false });
-    gh.pr(412).state = "closed";
-    expect((await read(gh, 412, false)).state).toBe("closed");
-    gh.pr(412).state = "merged";
-    expect((await read(gh, 412, false)).state).toBe("merged");
-  });
-
-  it("throws when GitHub can't be read, rather than answering for a pull request it never saw", async () => {
-    const at = { owner: "acme", name: "api", number: 1 };
-    await expect(readPullRequest(async () => undefined, {} as BlockContext, at, true)).rejects.toThrow(/no GitHub token/);
-    await expect(readPullRequest(async () => new Response("", { status: 502 }), {} as BlockContext, at, true)).rejects.toThrow(/answered 502/);
-  });
-
+describe("a pull request's checks, read from GitHub", () => {
   it("is green only once every required check has passed", async () => {
     const gh = scriptedGitHub();
     gh.check(412, "ci / test", "completed", "success");
@@ -181,12 +149,11 @@ describe("a pull request read from GitHub", () => {
     expect(await checks(gh, 422)).toBe("green");
   });
 
-  it("counts every check on the head when nothing is required, and never calls a head no check has reported on green", async () => {
+  it("counts every check on the head when nothing is required, and says there are none while nothing has reported", async () => {
     const gh = scriptedGitHub();
     // A ruleset that requires no check, as a repository with a merge queue only has.
     gh.requires({ rules: [{ type: "merge_queue", parameters: {} }] });
-    // Nothing has reported: CI may not have started.
-    expect(await checks(gh, 420)).toBe("running");
+    expect(await checks(gh, 420)).toBe("none");
     gh.check(420, "ci / test", "completed", "failure");
     gh.status(420, "preview", "pending");
     expect(await checks(gh, 420)).toBe("red");

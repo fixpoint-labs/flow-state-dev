@@ -812,11 +812,11 @@ mechanisms:
     doc: docs/architecture/workforce-default-worker-flow.md
 
   - id: github
-    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`). An app without it installs no GitHub code."
+    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`). It adds the work item type `pull-request` to the `workItems` kit, which it requires: the one record of a pull request the follower opens, kept true to GitHub after the run's task is over. An app without it installs no GitHub code."
     package: "@flow-state-dev/github"
     anchor: github
     file: packages/github/src/kit.ts
-    builtOn: [workforce, kit]
+    builtOn: [workforce, kit, work-item]
     overlaps: []
     status: canonical
     doc: specs/issues/FIX-3482/SPEC.md

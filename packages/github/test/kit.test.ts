@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
+import { workItems } from "@flow-state-dev/work-items";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { bootSubscriptionsHost, event, github as provider } from "../../workforce/test/subscriptions-harness";
 import { github, githubServiceFlow, githubSubscriptionProvider, type GitHubSubscriptionProvider } from "../src";
@@ -27,14 +28,18 @@ async function served(kits: readonly unknown[]): Promise<readonly string[]> {
 }
 
 describe("GitHub as a kit", () => {
-  it("serves GitHub's service flow under its one name, listed before workforce or after it, and nothing without the kit", async () => {
-    expect(await served([workforce({}), github({ provider: real })])).toContain("github-service");
-    expect(await served([github({ provider: real }), workforce({})])).toContain("github-service");
+  it("serves GitHub's service flow under its one name, listed before the kits it needs or after them, and nothing without the kit", async () => {
+    expect(await served([workforce({}), workItems(), github({ provider: real })])).toContain("github-service");
+    expect(await served([github({ provider: real }), workItems(), workforce({})])).toContain("github-service");
     expect(await served([workforce({})])).not.toContain("github-service");
   });
 
   it("refuses to start without workforce, which delivers what it hears", async () => {
-    await expect(served([github({ provider: real })])).rejects.toThrow(/workforce/);
+    await expect(served([github({ provider: real }), workItems()])).rejects.toThrow(/workforce/);
+  });
+
+  it("refuses to start without the work items kit, which keeps each pull request's record", async () => {
+    await expect(served([workforce({}), github({ provider: real })])).rejects.toThrow(/requires kit "work-items"/);
   });
 
   it("refuses config with no provider, or with a key it doesn't take", () => {

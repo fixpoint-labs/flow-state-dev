@@ -41,6 +41,7 @@
     "@flow-state-dev/testing": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/vercel": "workspace:*",
+    "@flow-state-dev/work-items": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "@flow-state-dev/workstreams": "workspace:*",
