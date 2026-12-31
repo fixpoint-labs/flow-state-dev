@@ -42,7 +42,7 @@ export type TeammateListKey = "direct-reports" | "sessions";
 export const listOf = (w: RosterEntry): TeammateListKey => (w.userSession === "ongoing" ? "direct-reports" : "sessions");
 
 /** A plugin's folder name as the sidebar says it: "field-crew" as "Field Crew". */
-const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+export const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 
 /** The teammates in their two lists ({@link listOf}): in each, the user's own, each plugin's under its name, and `all` of them in that order. `from` names the plugin that added a worker, by worker id. */
 export function teammateLists(teammates: readonly RosterEntry[], from: Readonly<Record<string, string>> = {}) {
