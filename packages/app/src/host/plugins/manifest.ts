@@ -58,18 +58,29 @@ export function pluginNeeds(manifest: PluginManifest): { name: string; from: str
   return Object.entries(manifest.peerDependencies).flatMap(([name, from]) => (isHostPackage(name) ? [] : [{ name, from }]));
 }
 
+/** The secrets a host lets its own schedule and pushes in with (`CRON_SECRET`, `FSD_PUSH_SECRET`), and any other FSD names for itself. */
+const HOST_SECRET = /^(CRON_SECRET$|FSD_|FSDEV_)/;
+
 /**
  * A key a plugin takes, by the variable it reads it from. Only a name that says it is a key: a plugin
- * can't have a person set any other variable, nor one an env file may never set (`FOLDER_ENV_REFUSED`).
+ * can't have a person set any other variable, nor one an env file may never set (`FOLDER_ENV_REFUSED`),
+ * nor a secret the host checks its own callers with. It may name a key the app takes too, such as a model
+ * provider's, which keeps the app's name for it.
  */
 const pluginKeySchema = z
   .object({
     name: z
       .string()
       .regex(/^[A-Z][A-Z0-9_]*_(KEY|TOKEN|SECRET)$/, "a key is named in capitals and ends in _KEY, _TOKEN or _SECRET, such as NOTES_API_KEY")
-      .refine((name) => !refusedFromFolder(name), "no key file may set this variable"),
-    /** What a person calls it, such as the service's name. */
-    title: z.string().min(1).max(60).optional(),
+      .refine((name) => !refusedFromFolder(name), "no key file may set this variable")
+      .refine((name) => !HOST_SECRET.test(name), "the host uses this variable for itself"),
+    /** What a person calls it, such as the service's name: shown beside the variable, never in its place. */
+    title: z
+      .string()
+      .min(1)
+      .max(60)
+      .refine((title) => !/[\p{Cc}\p{Cf}]/u.test(title), "a title holds no control or invisible characters")
+      .optional(),
     /** The one address the plugin sends it to, shown before the plugin is installed. */
     sentTo: z
       .string()
@@ -78,6 +89,12 @@ const pluginKeySchema = z
       .optional(),
   })
   .strict();
+
+/** The keys a plugin takes, as `flowState.keys` lists them. */
+export const pluginKeysSchema = z
+  .array(pluginKeySchema)
+  .max(10)
+  .refine((keys) => new Set(keys.map((key) => key.name)).size === keys.length, "a key is named once");
 
 /** `package.json` → `flowState`: FSD's own fields. Unknown keys are refused by name. */
 const flowStateSchema = z
@@ -89,11 +106,7 @@ const flowStateSchema = z
     /** The plugin's picture: an `.svg` or `.png` in its folder, such as `icon.svg` or `art/icon.svg`, read by `icon.ts`. */
     icon: z.string().optional(),
     /** The keys it reads from the environment: Settings asks for each and keeps it with the app's own, never in `settings.json`. */
-    keys: z
-      .array(pluginKeySchema)
-      .max(10)
-      .refine((keys) => new Set(keys.map((key) => key.name)).size === keys.length, "a key is named once")
-      .optional(),
+    keys: pluginKeysSchema.optional(),
   })
   .strict();
 

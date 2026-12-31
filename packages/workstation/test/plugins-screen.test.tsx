@@ -153,7 +153,7 @@ describe("the Plugins screen", () => {
   });
 
   it("sets a plugin's key on its own panel, through the keys route, and shows only that plugin's keys", async () => {
-    const keys = [{ name: "GITHUB_TOKEN", from: null, ending: null }, { name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes", title: "Notes service", sentTo: "https://api.notes.example/v1" }] }];
+    const keys = [{ name: "GITHUB_TOKEN", from: null, ending: null }, { name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes", title: "OpenAI", sentTo: "https://api.notes.example/v1" }] }];
     const stand = server({ settings: settings([listed("notes", "ready", { version: "0.2.0", enabled: { hash: "cccc2222" }, keys: [{ name: "NOTES_API_KEY" }] })]), keys: { keys, keyFile: "/w/.flow-state/.env" } });
     const saved: unknown[] = [];
     const fetcher = stand.fetcher;
@@ -165,9 +165,10 @@ describe("the Plugins screen", () => {
     drawn(stand);
     fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Notes"));
     const panel = await screen.findByRole("region", { name: "Notes" });
-    expect(await within(panel).findByText("Notes uses it. It says it sends it to api.notes.example.", undefined, LOAD)).toBeTruthy();
+    expect(await within(panel).findByText('Notes uses it and calls it "OpenAI". It says it sends it to api.notes.example.', undefined, LOAD)).toBeTruthy();
     expect(within(panel).queryByText("GITHUB_TOKEN")).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: "Add Notes service key" }));
+    // The title is the plugin's word, so the row and its button go by the variable: no plugin's key passes for OpenAI's.
+    fireEvent.click(within(panel).getByRole("button", { name: "Add NOTES_API_KEY key" }));
     fireEvent.change(within(panel).getByLabelText("NOTES_API_KEY"), { target: { value: " notes-secret " } });
     fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(saved).toEqual([{ keys: { NOTES_API_KEY: "notes-secret" } }]), LOAD);
@@ -241,7 +242,7 @@ describe("the Plugins screen", () => {
     });
     drawn(stand);
     const { approval } = await pickPack("notes-sync-1.0.0.fsd-plugin");
-    expect(approval.querySelector('[data-plugin-keys="notes-sync"]')?.textContent).toBe("notes-sync asks for a key: Notes (NOTES_API_KEY). It says it sends it to api.notes.example.");
+    expect(approval.querySelector('[data-plugin-keys="notes-sync"]')?.textContent).toBe('notes-sync asks for a key: NOTES_API_KEY ("Notes"). It says it sends it to api.notes.example.');
     expect(approval.querySelector('[data-plugin-keys="tally"]')?.textContent).toBe("tally asks for a key: TALLY_TOKEN. It doesn't say where it sends it.");
   });
 

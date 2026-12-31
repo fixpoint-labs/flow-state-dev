@@ -4,7 +4,7 @@
  * keys route and never shown back.
  */
 import { useState } from "react";
-import { APP_ADMIN_KEYS_PATH, type ListedKey } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, keySentTo, type ListedKey } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
@@ -15,7 +15,7 @@ import { field, plain, primary } from "./TeammateForms";
 /** What a key's row says was used: by the key set today, then by each other key or sign-in. */
 export type KeyUsage = { readonly now: string; readonly earlier: readonly string[] };
 
-/** What the app calls each of its own keys; another goes by the title its plugin gives it, else by its variable. */
+/** What the app calls each of its own keys; another goes by its variable, whatever title its plugin gives it. */
 const KEY_LABELS: Readonly<Record<string, string>> = {
   OPENAI_API_KEY: "OpenAI",
   ANTHROPIC_API_KEY: "Anthropic",
@@ -57,7 +57,7 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const label = KEY_LABELS[entry.name] ?? entry.plugins?.find((by) => by.title !== undefined)?.title ?? entry.name;
+  const label = KEY_LABELS[entry.name] ?? entry.name;
   const status = KEY_STATUS[entry.from ?? "none"];
   const save = async (next: string | null) => {
     setBusy(true);
@@ -78,10 +78,10 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{label}</p>
-          <p className="font-mono text-xs text-text-3">{entry.name}</p>
+          {label === entry.name ? null : <p className="font-mono text-xs text-text-3">{entry.name}</p>}
           {entry.plugins?.map((by) => (
             <span key={by.plugin} data-key-plugin={by.plugin} className="block text-xs text-text-2">
-              {`${titleOf(by.plugin)} uses it. ${by.sentTo === undefined ? "It doesn't say where it sends it." : `It says it sends it to ${new URL(by.sentTo).host}.`}`}
+              {`${titleOf(by.plugin)} uses it${by.title === undefined ? "" : ` and calls it "${by.title}"`}. ${keySentTo(by.sentTo)}`}
             </span>
           ))}
           {usage === undefined || usage.now === "" ? null : (

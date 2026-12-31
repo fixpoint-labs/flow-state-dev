@@ -23,7 +23,7 @@ import { pluginVerdicts } from "@flow-state-dev/engine/internal";
 import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { shownPluginIcon } from "../host/plugins/icon";
-import { pluginNeeds } from "../host/plugins/manifest";
+import { pluginKeysSchema, pluginNeeds } from "../host/plugins/manifest";
 import { startSources } from "../host/plugins/sources";
 import { startWhere } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
@@ -60,8 +60,7 @@ function readShown(pluginDir: string): { config: Record<string, unknown> | null;
   const flowState = (manifest as { flowState?: Record<string, unknown> }).flowState;
   const icon = shownPluginIcon(pluginDir, flowState?.icon);
   const description = (manifest as { description?: unknown }).description;
-  // The gate read these with the whole manifest, so what is here is well formed.
-  const keys = flowState?.keys as PluginKey[] | undefined;
+  const keys = pluginKeysSchema.optional().parse(flowState?.keys);
   const shown = { ...(icon === undefined ? {} : { icon }), ...(keys === undefined || keys.length === 0 ? {} : { keys }), ...(typeof description === "string" && description !== "" ? { description } : {}) };
   const config = flowState?.config;
   if (config === undefined) return { config: null, ...shown };

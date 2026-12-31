@@ -127,6 +127,16 @@ const pluginKey = z.object({ name: z.string(), title: z.string().optional(), sen
 /** A key a plugin takes. */
 export type PluginKey = Readonly<z.infer<typeof pluginKey>>;
 
+/** Where a plugin says it sends a key, as every screen and `add` say it: the plugin's word. */
+export function keySentTo(sentTo: string | undefined): string {
+  return sentTo === undefined ? "It doesn't say where it sends it." : `It says it sends it to ${new URL(sentTo).host}.`;
+}
+
+/** What a plugin asks for, before the yes: the variable first, so its own title can't pass for another service's key. */
+export function keyRequestLine({ name, title, sentTo }: PluginKey): string {
+  return `asks for a key: ${name}${title === undefined ? "" : ` ("${title}")`}. ${keySentTo(sentTo)}`;
+}
+
 /**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
  * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
@@ -246,7 +256,7 @@ export const listedKey = z.object({
   /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
   ending: z.string().nullable(),
   /** The plugins that take it, each with what it calls the key and where it says it sends it. Absent: only the app does. */
-  plugins: z.array(z.object({ plugin: z.string(), title: z.string().optional(), sentTo: z.string().optional() })).optional(),
+  plugins: z.array(pluginKey.omit({ name: true }).extend({ plugin: z.string() })).optional(),
 });
 
 /** The keys view's answer. */

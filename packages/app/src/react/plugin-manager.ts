@@ -30,6 +30,7 @@ import {
   APP_PLUGIN_REMOVE,
   APP_PLUGIN_STAGE,
   APP_PLUGIN_UPLOAD_PATH,
+  keyRequestLine,
   type ListedPlugin,
   type PluginKey,
   type PluginReach,
@@ -243,8 +244,8 @@ function keyList(plugin: string, keys: readonly PluginKey[] | undefined): ReactN
   return createElement(
     "ul",
     { "data-plugin-keys": plugin },
-    ...keys.map(({ name, title, sentTo }) =>
-      createElement("li", { key: name, "data-key": name }, `${plugin} asks for a key: ${title === undefined ? name : `${title} (${name})`}. ${sentTo === undefined ? "It doesn't say where it sends it." : `It says it sends it to ${new URL(sentTo).host}.`}`),
+    ...keys.map((key) =>
+      createElement("li", { key: key.name, "data-key": key.name }, `${plugin} ${keyRequestLine(key)}`),
     ),
   );
 }

@@ -956,8 +956,8 @@ describe("add, pack and share", () => {
     const out = io("n");
     await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out);
     const text = out.lines.join("\n");
-    expect(text).toContain("Asks for a key, Notes (NOTES_API_KEY): it says it sends it to api.notes.example.");
-    expect(text).toContain("Asks for a key, OTHER_TOKEN: it doesn't say where it sends it.");
+    expect(text).toContain('It asks for a key: NOTES_API_KEY ("Notes"). It says it sends it to api.notes.example.');
+    expect(text).toContain("It asks for a key: OTHER_TOKEN. It doesn't say where it sends it.");
   });
 
   // FIX-3337 D3: the card lists a plugin's libraries, marks those with an install script, and asks the switch first.

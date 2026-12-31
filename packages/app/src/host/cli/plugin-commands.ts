@@ -13,6 +13,7 @@ import { addPlugin, type PluginAllow, type PluginShown } from "../plugins/add";
 import { admittedRemote } from "../plugins/fetch-tree";
 import { linkPlugin } from "../plugins/link";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
+import { keyRequestLine } from "../../admin/contract";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
 import { resolveFolder, type Principals } from "./folder";
@@ -183,9 +184,7 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
 
 /** The keys a plugin takes, one line each, with where it says it sends each: its own word. */
 function writeKeys(tree: Pick<PluginShown, "keys">, indent: string, io: AppCliIo): void {
-  for (const { name, title, sentTo } of tree.keys ?? []) {
-    io.write(`${indent}Asks for a key, ${title === undefined ? name : `${escapeControls(title)} (${name})`}: ${sentTo === undefined ? "it doesn't say where it sends it." : `it says it sends it to ${new URL(sentTo).host}.`} Set it in Settings, or in the folder's .flow-state/.env.`);
-  }
+  for (const key of tree.keys ?? []) io.write(`${indent}It ${keyRequestLine(key)} Set it in Settings, or in the folder's .flow-state/.env.`);
 }
 
 /** A tree's libraries, as one line under it: each name and version, marked when it carries an install script. */
