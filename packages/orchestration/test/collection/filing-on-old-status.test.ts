@@ -17,8 +17,8 @@ import { createResourceBackedTaskCollection } from "../../src/tasks/collection/r
 import { createFakeResourceCollection } from "../helpers";
 
 /** What a schema-checked store throws when a write carries a status the board doesn't know. */
-function assertKnownStatus(row: unknown): void {
-  const status = (row as { status?: unknown } | undefined)?.status;
+function assertKnownStatus(written: unknown): void {
+  const status = (written as { status?: unknown } | undefined)?.status;
   if (status !== undefined && !isTaskStatus(status as string)) throw new Error(`schema check: unknown status "${String(status)}"`);
 }
 
@@ -60,17 +60,17 @@ function checkedCollection<T extends JsonObject>(base: ResourceCollectionRef<T>)
 
 type Backing = {
   /** A board over a store holding `row` as an earlier release left it, which refuses any write of an old status. */
-  boardWith: (row: Task) => Promise<TaskCollectionRef>;
+  boardWith: (seeded: Task) => Promise<TaskCollectionRef>;
 };
 
 const BACKINGS: readonly (readonly [string, Backing])[] = [
   [
     "resource-backed",
     {
-      boardWith: async (row) => {
+      boardWith: async (seeded) => {
         const base: ResourceCollectionRef<JsonObject> = createFakeResourceCollection();
         // Stored before the check was on its writes.
-        await base.create(row.id, row as unknown as JsonObject);
+        await base.create(seeded.id, seeded as unknown as JsonObject);
         return createResourceBackedTaskCollection({ collectionId: "tasks", collection: checkedCollection(base), now: () => 2_000 });
       },
     },
@@ -79,12 +79,12 @@ const BACKINGS: readonly (readonly [string, Backing])[] = [
 
 describe.each(BACKINGS)("filing on a row stored under a status the board does not know (%s)", (_name, backing) => {
   const stored = { attempts: 0, createdAt: 1_000, updatedAt: 1_000, revision: 1 };
-  const oldRow = (status: string) => ({ ...stored, id: "old", goal: "old", status }) as unknown as Task;
+  const oldTask = (status: string) => ({ ...stored, id: "old", goal: "old", status }) as unknown as Task;
 
   it.each(["pending", "in_progress", "held", "completed", "errored"])(
     "files a task that depends on a row stored as %s, and leaves that row as stored",
     async (word) => {
-      const tasks = await backing.boardWith(oldRow(word));
+      const tasks = await backing.boardWith(oldTask(word));
       const filed = await tasks.createTask({ id: "new", goal: "new", deps: ["old"] });
       expect(filed.id).toBe("new");
       expect(tasks.get("new")?.deps).toEqual(["old"]);
@@ -93,7 +93,7 @@ describe.each(BACKINGS)("filing on a row stored under a status the board does no
   );
 
   it("still refuses a dependency that is not on the board, so the read is not skipped", async () => {
-    const tasks = await backing.boardWith(oldRow("in_progress"));
+    const tasks = await backing.boardWith(oldTask("in_progress"));
     await expect(tasks.createTask({ id: "new", goal: "new", deps: ["missing"] })).rejects.toBeInstanceOf(TaskFilingRefusedError);
   });
 });
