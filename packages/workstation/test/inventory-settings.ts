@@ -66,6 +66,7 @@ export const workstation: AppInventory = {
         reason: "The divider: which line the worker's word-for-word window starts at, computed by `windowMarkOf` from the items, a turn's `historyStart` and the summary's mark.",
       },
     ],
+    "src/lib/conversation-look.ts": [{ name: "ConversationLook", reason: "How this viewer has conversations drawn, kept in this browser as the theme is; no server read." }],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },
     ],

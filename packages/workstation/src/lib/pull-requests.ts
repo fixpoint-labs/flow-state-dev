@@ -50,6 +50,13 @@ export function landedLabel(landed: NonNullable<CodingBoardTask["landed"]>, stat
   return landed.kind === "in-base" ? `landed on ${landed.base}` : `merged into ${landed.branch}`;
 }
 
+/** Whether an accepted task's work is in: merged into the checkout, or its pull request merged, as its run's record or its landing says. */
+export function isMerged(task: Pick<CodingBoardTask, "landed" | "recordedPullRequests">): boolean {
+  const { landed } = task;
+  if (landed?.kind !== "pull-request") return landed?.kind === "merge";
+  return (task.recordedPullRequests?.find((pr) => pr.url === landed.url)?.state ?? landed.state) === "merged";
+}
+
 /** The pull requests a task waits on, open ones first, each with its run's own link: one the run recorded none for has no link. */
 export function pullRequestsOf(task: CodingBoardTask): { number: number; url: string | null }[] {
   const numbers = [...new Set(task.pullRequests.filter((number): number is number => number !== null))];

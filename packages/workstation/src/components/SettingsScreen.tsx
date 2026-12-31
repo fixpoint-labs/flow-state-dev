@@ -2,11 +2,12 @@
  * The Settings screen, over the app kit's admin flow: the folder's settings (`.flow-state/settings.json`
  * → `workstation`) and the folder's keys (`.flow-state/.env`, the kit's `keyFile`), changed in place.
  * One section is shown at a time, picked from the list on its left: Team, Models, Accounts, Coding,
- * Developer. Every setting changed, in any section, is one draft: each changed row says Changed, and
+ * Conversations, Developer. Every setting changed, in any section, is one draft: each changed row says Changed, and
  * one bar at the foot counts them and saves them together (*Save changes*), writing only what changed:
  * a field emptied goes back to its default. Keys sit under Accounts by the one job each does: *Direct
  * API* (model calls, its rows the order accounts are tried in), *Harnesses* (the coding agents, each on
- * its own key or sign-in) and *Other services*; each key saves on its own, apart from the draft. A
+ * its own key or sign-in) and *Other services*; each key saves on its own, apart from the draft. So does
+ * how conversations look, which is this browser's and not the folder's, and applies at once. A
  * setting a variable pins (`WORKSTATION_*` where Workstation was started) is shown but not offered,
  * naming the variable. A key is shown as set or not, where from, by its last four characters and with
  * the tokens you used of it, never its whole value; one set where Workstation was started, or in a
@@ -21,7 +22,7 @@ import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { tokenCount } from "@flow-state-dev/ui/components/spend.tsx";
 import { workerUsageView } from "@flow-state-dev/workforce/browser";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, CodeXmlIcon, CpuIcon, GripVerticalIcon, KeyRoundIcon, PuzzleIcon, TerminalIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, CodeXmlIcon, CpuIcon, GripVerticalIcon, KeyRoundIcon, MessagesSquareIcon, PuzzleIcon, TerminalIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
@@ -30,7 +31,9 @@ import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkMo
 import { settingsSection, writeSettingsSection } from "../lib/address";
 import { moved } from "../lib/moved";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
+import { LINE_STYLES, setConversationLook, SIZES, useConversationLook, type ConversationLook } from "../lib/conversation-look";
 import { cn } from "../lib/utils";
+import { ConversationSample } from "./ConversationSample";
 import { KeyRow } from "./KeyRow";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
 import { BackupModels, EnabledModels, ModelSelect, ROUTE_LABELS } from "./ModelFields";
@@ -102,7 +105,7 @@ const WORK = Object.keys(WORK_MODELS) as WorkModelSetting[];
 const CODING: readonly FieldName[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
 
 /** A part of the screen, picked from its list: the rows it holds, for its count of unsaved changes. */
-type SectionKey = "team" | "models" | "accounts" | "coding" | "developer";
+type SectionKey = "team" | "models" | "accounts" | "coding" | "conversations" | "developer";
 interface Section {
   readonly key: SectionKey;
   readonly title: string;
@@ -114,6 +117,8 @@ const SECTIONS: readonly Section[] = [
   { key: "models", title: "Models", icon: CpuIcon, rows: ["model", "modelsOff", ...WORK] },
   { key: "accounts", title: "Accounts", icon: KeyRoundIcon, rows: ["routeOrder", "backupModels"] },
   { key: "coding", title: "Coding", icon: TerminalIcon, rows: CODING },
+  // Kept in the browser, not in the folder: nothing of it is in the draft.
+  { key: "conversations", title: "Conversations", icon: MessagesSquareIcon, rows: [] },
   { key: "developer", title: "Developer", icon: CodeXmlIcon, rows: ["devtool"] },
 ];
 /** The fields one row stands for: *Enabled models* draws three, so a change to any is one change. */
@@ -364,6 +369,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
       </>
     ),
     coding: () => card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING.filter((name) => name !== "codingLandOn" || standing("codingWorkIn") !== "current-branch")),
+    conversations: () => <ConversationSettings />,
     developer: () => card("Developer", "For seeing how the team works inside. It applies on the next restart.", ["devtool"]),
   };
 
@@ -447,6 +453,43 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
       <div className="flex min-w-0 flex-1 flex-col gap-5">{body[open]()}</div>
     </div>,
     bar,
+  );
+}
+
+/** The choices of {@link ConversationLook}, in words. */
+const SIZE_WORDS: Record<ConversationLook["size"], string> = { line: "Lines", small: "Small cards", large: "Large cards", kind: "By kind: coding large, tasks small, messages lines" };
+const LINE_WORDS: Record<ConversationLook["line"], string> = { icon: "After the words, with an icon", text: "After the words, as a colored word", end: "At the end of the line" };
+
+/** How conversations look to this viewer, with a sample of each kind of entry drawn as chosen. */
+function ConversationSettings() {
+  const look = useConversationLook();
+  const choice = <T extends string>(label: string, value: T, all: readonly T[], words: Record<T, string>, choose: (value: T) => void) => (
+    <select aria-label={label} value={value} onChange={(e) => choose(e.target.value as T)} className={cn(field, "w-full")}>
+      {all.map((each) => (
+        <option key={each} value={each}>
+          {words[each]}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <ScreenSection title="Conversations" description="How conversations look to you. Kept in this browser, and it applies at once.">
+      <div className="flex flex-col divide-y divide-border text-sm">
+        <SettingRow label="Tasks and messages" hint="How much room a task, or a message between teammates, takes. A line or a small card opens in place to the rest." changed={false}>
+          {choice("Tasks and messages", look.size, SIZES, SIZE_WORDS, (size) => setConversationLook({ size }))}
+        </SettingRow>
+        {/* The other sizes draw no lines. */}
+        {look.size === "line" || look.size === "kind" ? (
+          <SettingRow label="Where a line says how it stands" hint="Running, done, waiting on you, and so on." changed={false}>
+            {choice("Where a line says how it stands", look.line, LINE_STYLES, LINE_WORDS, (line) => setConversationLook({ line }))}
+          </SettingRow>
+        ) : null}
+        <div className="flex flex-col gap-2 pt-3">
+          <span className="text-xs text-text-3">For example</span>
+          <ConversationSample />
+        </div>
+      </div>
+    </ScreenSection>
   );
 }
 

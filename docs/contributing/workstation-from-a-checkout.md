@@ -79,6 +79,13 @@ page follows the system's light or dark setting. Yellow marks only the user need
   the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
   task's line in the conversation uses the same word and colour as its card. *Routines* lists the
   routines that act through the teammate.
+- **How conversations look** is yours to choose under Settings → Conversations: a task or a message
+  between teammates is a line, a small card or a full-width card, or each kind of entry has its own
+  size. A line opens in place to its details, and in its popup from its words or the open icon. The
+  choice is kept in this browser.
+- **What it is doing** while it answers shows in how the three blue dots move, and in the words
+  beside them: bringing in a teammate, searching, reading, writing a file, running a command, any
+  other tool, trying again after a failed step, or thinking. Each move starts and ends as the same row.
 - **Keys:** ⌘K (Ctrl+K) finds a teammate by its name or role, or opens *Hire a teammate*. Alt+↑
   and Alt+↓ move to the previous or next teammate. `/` puts the cursor in the composer, and `?`
   lists every key. Opening a teammate puts the cursor in its composer. Firing a teammate you hired
@@ -114,10 +121,11 @@ Each worker does real work. researcher reads the working folder's files and sear
 drafts from the working folder's files and from pages it fetches, and Lead hands out the
 work. Lead sends a quick ask as a message, and real work as a task: a job that needs the
 folder's files read goes to researcher or writer, and a job in several parts goes out as several
-tasks, in order. Every result lands back in Lead's conversation as one line, *researcher
-finished: Look up the launch date*, that opens the task in a popup, where the whole result is. A task
-that finished without writing a result says so there, in place of the result. Lead's own
-answer on it shows in full below.
+tasks, in order. When a task ends, its own line in Lead's conversation says so and opens to the
+result, so nothing repeats it. Only when something came in between (an answer, a line of yours, other
+steps, a new day) does a quiet line, *researcher finished: Look up the launch date*, also mark when it
+ended. Either opens the task in a popup. A task that finished without writing a result says so, in
+place of the result. Lead's own answer on it shows in full below.
 
 ### Coding tasks
 
@@ -136,8 +144,7 @@ row in Lead's panel show the task, tagged with the agent it runs on (and the mod
 run reports one), and open its run in a popup. Once the run reports what it spent, the line adds its
 tokens and, when the vendor reported a charge, the cost; the popup splits input from output tokens, and
 the panel totals Lead's coding tasks. A run billed by subscription shows tokens and no cost.
-The result lands in Lead's conversation as
-the coding task's line, *Coding task finished: …*. To change a coding task, tell Lead, who starts the next one,
+Its ending shows in Lead's conversation as any task's does. To change a coding task, tell Lead, who starts the next one,
 or use the task's buttons.
 
 A task's popup acts on the task with no turn of Lead's in between. **Stop** ends it, after asking

@@ -6,9 +6,12 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { TaskSignalKind } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { taskStanding, taskStatus, waitsOnPullRequest, type TaskStanding } from "./task";
 
+/** The words a task's standing has. */
+export type TaskWord = "waiting on you" | "PR open" | "quiet" | "queued" | "idle" | "failed" | "running" | "done" | "cancelled";
+
 /** A task's word, the class that colours it as text, and the classes of its pill. */
 export interface TaskPresentation {
-  word: string;
+  word: TaskWord;
   tone: string;
   pill: string;
 }

@@ -22,10 +22,12 @@ import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider
 import { TaskCard } from "../src/components/TaskCard";
 import { taskPresentation } from "../src/lib/task-presentation";
 import { TeammatePanel } from "../src/components/TeammatePanel";
+import { setConversationLook } from "../src/lib/conversation-look";
 import { lookOf } from "../src/lib/looks";
 import { filed, linesOf } from "./lines";
 
 afterEach(() => {
+  setConversationLook({ size: "line" });
   cleanup();
   window.localStorage.clear();
 });
@@ -390,6 +392,14 @@ describe("a task's line in the conversation", () => {
       [byId("i-pr"), "PR open", "border-dashed"],
     ];
     for (const [t, text, pill] of cases) {
+      // On a line it is coloured text, the same tone, and only the one that waits on you is filled.
+      setConversationLook({ size: "line" });
+      const line = render(<TaskCard task={t} nameOf={(id) => id} onOpen={() => {}} />);
+      expect(line.container.querySelector("[data-task-status]")!.textContent).toBe(text);
+      expect(line.container.querySelector("[data-task-pill]")!.className).toContain(text === "waiting on you" ? pill : taskPresentation(t).tone);
+      expect(line.container.querySelector("[data-task-pill]")!.className.includes("rounded-full")).toBe(text === "waiting on you");
+      line.unmount();
+      setConversationLook({ size: "large" });
       const { unmount } = render(<TaskCard task={t} nameOf={(id) => id} onOpen={() => {}} />);
       const word = document.querySelector("[data-task-status]")!;
       expect(word.textContent).toBe(text);
@@ -425,7 +435,8 @@ describe("a task's line in the conversation", () => {
     await waitFor(() => expect(document.querySelector("[data-task-status]")!.textContent).toBe("idle"), { timeout: 4_000 });
   });
 
-  it("is one control: a keyboard reaches the card once, and one press opens it once", () => {
+  it("is one control as a card: a keyboard reaches it once, and one press opens it once", () => {
+    setConversationLook({ size: "large" });
     // A clickable card wrapping its own Open button gave two targets for one action, the card itself mouse-only.
     const opened: string[] = [];
     const { container } = render(<TaskCard task={TASKS[0]!} nameOf={(id) => id} onOpen={(id) => opened.push(id)} />);

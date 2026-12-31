@@ -387,7 +387,7 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       // Step 3's second line goes in as soon as lead has filed researcher a task, before its result can land.
       let secondSentAt: number | undefined;
       let replyBeforeSecond = false;
-      const card = conversation(page).locator("[data-entry=task]").filter({ hasText: new RegExp(`Asked ${researcher} to `, "i") });
+      const card = conversation(page).locator("[data-entry=task]").filter({ has: page.getByRole("button", { name: new RegExp(`^Asked ${researcher} to `, "i") }) });
       for (const until = sentAsk + fixture.answerWithinMs; Date.now() < until; ) {
         if ((await card.count()) > 0) {
           replyBeforeSecond = (await entriesOf(page)).some(isResult);
@@ -458,6 +458,8 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       const before = diskOf(checkout);
       await tell(page, lead, fixture.fix);
       const tasks = conversation(page).locator("[data-entry=task]");
+      // By its words: pressed anywhere else, a task's line unfolds in place.
+      const openTask = (n: number) => tasks.nth(n).locator("button[aria-label]:not([aria-expanded])").first().click();
       // Only the cards lead files from here on are this step's.
       const earlier = (await entriesOf(page)).filter((e) => e.kind === "task").length;
       const cardsNow = (es: Drawn[]) => es.filter((e) => e.kind === "task").slice(earlier);
@@ -510,8 +512,8 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       let reviewed: { commit: string | undefined } | undefined;
       if (waiting >= 0 || reviewLine) {
         reviewed = { commit: runOnDisk() };
-        // The card's Open and the line's Open open the same popup.
-        if (waiting >= 0) await tasks.nth(earlier + waiting).click();
+        // The task's words and the review line's Open open the same popup.
+        if (waiting >= 0) await openTask(earlier + waiting);
         else await reviews.nth(earlierReviews).getByRole("button", { name: /^Open review: / }).click();
         const review = page.getByRole("dialog", { name: /^Coding task: / });
         const accept = review.locator("[data-task-button]").getByText("Accept", { exact: true });
@@ -534,7 +536,7 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       if (said !== null) fail("5", `the page offers or asks for a project: "${said[0].slice(0, 200)}"`);
       if (run?.status === "done") {
         // The run, opened from its line in a popup: it went through Claude Code.
-        await tasks.nth(earlier + filed.indexOf(run)).click();
+        await openTask(earlier + filed.indexOf(run));
         const popup = page.getByRole("dialog", { name: /^Coding task: / });
         let runText: string | null = "";
         // The run's steps are read once the popup opens; give them time to arrive.
@@ -544,12 +546,16 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
         if (!/Claude Code/.test(runText ?? "")) fail("5", `the run's steps don't show it ran on Claude Code: "${(runText ?? "").slice(0, 200)}"`);
         await page.keyboard.press("Escape");
 
-        // The ending lands as one line, "Coding task finished: …", that opens the task.
+        // The ending is told once: by the task's own entry, or by a line, "Coding task finished: …", where something came between.
         const isCodingEnd = (e: { kind: string; label: string }) => e.kind === "result" && /^Coding task (finished|couldn't finish)/.test(e.label);
-        const result = await readUntil(page, (es) => es.some((e, i) => i > fixAt(es) && isCodingEnd(e)), 60_000);
-        const resultAt = result.entries.map(isCodingEnd).lastIndexOf(true);
-        if (resultAt < 0 || resultAt < fixAt(result.entries)) fail("5", "the result never landed in lead's conversation as the coding task's");
-        else if (/^Coding task couldn't finish/.test(result.entries[resultAt]!.label)) fail("5", `the coding task's last result is a failure: "${result.entries[resultAt]!.text}"`);
+        const taskAt = (es: Drawn[]) => es.map((e) => e.kind).lastIndexOf("task");
+        const between = (es: Drawn[]) => es.slice(taskAt(es) + 1, es.findIndex((e, i) => i > taskAt(es) && isCodingEnd(e))).some((e) => e.kind === "assistant" || e.kind === "user");
+        // Lead's words about the ending come after it, so the wait is for them.
+        const result = await readUntil(page, (es) => es.slice(taskAt(es) + 1).some((e) => e.kind === "assistant"), 60_000);
+        const lines = result.entries.filter((e, i) => i > fixAt(result.entries) && isCodingEnd(e));
+        if (taskAt(result.entries) < fixAt(result.entries)) fail("5", "the coding task's entry is gone from lead's conversation");
+        else if (lines.some((e) => /^Coding task couldn't finish/.test(e.label))) fail("5", `the coding task's result is a failure: "${lines.at(-1)!.text}"`);
+        else if (lines.length > 0 && !between(result.entries)) fail("5", `the ending is told twice, by the task's entry and by a line right under it: "${lines[0]!.text}"`);
       }
       if (reviewed === undefined) runOnDisk();
       else if (reviewed.commit !== undefined) {
