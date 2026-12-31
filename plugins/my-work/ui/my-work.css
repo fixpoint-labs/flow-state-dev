@@ -451,6 +451,39 @@
 .of-faces .of-face {
   background: var(--tile);
 }
+.of-offered .of-pieces > li {
+  flex-wrap: nowrap;
+  padding: var(--s2) 0;
+}
+.of-offered .of-pieces > li:last-child {
+  border-bottom: 0;
+}
+.of-offered .of-pieces > li > .wsp-btn {
+  flex: none;
+  margin-left: 0;
+}
+.of-offered > .of-people {
+  margin-left: calc(-1 * var(--s3));
+}
+@container of (max-width: 480px) {
+  .of-offered .of-pieces > li {
+    flex-wrap: wrap;
+  }
+  .of-offered .of-offer {
+    flex-basis: 100%;
+  }
+}
+.of-offer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.of-offer strong {
+  font-weight: 500;
+}
 .of-made {
   border-block: 1px solid var(--line);
 }

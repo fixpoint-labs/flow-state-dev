@@ -7,7 +7,7 @@ One place for the work you hand to your team. It shows what needs you, what is u
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
-2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.7.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.8.0.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, it is marked **New** under **Recently completed**. Press it to read it, and **Ask for a change** to send it back. There is nothing to put away.
@@ -18,7 +18,7 @@ Nothing to hand over yet? **Watch a sample** shows the list with an invented tea
 
 | Part | What is in it |
 | --- | --- |
-| Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it. **Skip** lets a teammate go on without your answer, where it can |
+| Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it. Also what other plugins have for you, such as a pull request that is ready to merge, each with a button that opens it there. **Skip** lets a teammate go on without your answer, where it can |
 | Worth a look | Finished work that still wants something from you: its answer asks you to decide or do something, and the card shows that sentence; a piece failed and nothing was done about it, or no answer came back. Also anything you kept there. **Done** moves it to the completed ones, and **Mark all done** moves them all |
 | Set aside | Questions you put away with **Set aside**, and those of teammates who are no longer on your team. **Bring back** returns one of yours. They stay open in Workstation |
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
@@ -31,6 +31,24 @@ A change you ask for, and a failed piece you ask to have sorted out, stay on the
 Leave the page and come back, and the list is as you left it: the same cards open, as far down as you were. It reads again only what changed. That lasts while the app stays open in the tab; a reload reads the list anew.
 
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work, and reads back up to 3,000 entries in each. What is older is left out.
+
+## Put something in it from your plugin
+
+My Work shows what any plugin has for the user under **Needs you**. A plugin doesn't need My Work for it, and stores nothing twice: My Work reads its items while it is open.
+
+1. Point your tab's count at a view named `needsYouCount`: `waiting: "<flow>/needsYouCount"` on your page or sidebar.
+2. Give the same flow a view named `needsYou` (scope `user`, no input) that answers a list of these:
+
+| Field | What it is |
+| --- | --- |
+| `id` | The same for as long as it stands. Use a new one when the same thing comes up again, because one the user set aside stays there |
+| `title` | What it is, in up to 200 characters |
+| `why` | Why it needs the user, in up to 300 characters |
+| `item` | What to open on your page, as in `openPage(page, item)` |
+| `page` | Optional: another page than the one your tab opens |
+| `from` | Optional: the first day to show it, as `2026-12-31`, in the user's own time zone |
+
+An item goes when your view stops answering it. My Work reads the view again whenever the records behind it change, draws the words as plain text, and shows at most 50 items from each plugin.
 
 ## The office
 

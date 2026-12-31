@@ -23,6 +23,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   startsOn = "floor";
+  opened = [];
 });
 afterEach(async () => {
   cleanup();
@@ -54,6 +55,8 @@ const hand = (tasks: readonly [assignee: string, title: string, goal: string][])
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
 /** The view a page opens on. Most of these are about the drawing; without an item, it opens on the list of work. */
 let startsOn: string | undefined;
+/** What the page opened, other than its own views. */
+let opened: [page: string, item: string | undefined][] = [];
 /** Leaves the page for another one, or comes back to it. */
 let go!: (away: boolean) => void;
 const open = async (model?: ModelResolver) => {
@@ -64,7 +67,7 @@ const open = async (model?: ModelResolver) => {
     const [away, setAway] = useState(false);
     go = (next) => act(() => setAway(next));
     if (away) return <p>Elsewhere</p>;
-    return <Page {...links} item={item} openPage={(_page, next) => setItem(next)} />;
+    return <Page {...links} item={item} openPage={(page, next) => (page === SLUG ? setItem(next) : void opened.push([page, next]))} />;
   }
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
@@ -763,6 +766,49 @@ describe("my-work screens", () => {
       // The conversation is never read from its start again.
       expect(reads()).not.toContain("state");
     }, 90_000);
+
+    it("shows what another plugin has for you until it takes it back, and opens it there", async () => {
+      const { app, show } = await open();
+      let offers: unknown = [
+        { id: "a", title: "#12 Load the list once", why: "Ready to merge.", item: "12" },
+        { id: "a", title: "The same one twice" },
+        { id: "b", title: "#15 Fix the tab", why: "Ready to merge.", page: "other" },
+        { id: "c", title: "Not yet", from: "2099-01-01" },
+        { id: "d", title: "Overdue", from: "2020-01-01" },
+        { title: "No id" },
+        null,
+      ];
+      const tab = { slot: "workstation.sidebars", key: "pulls", title: "Pull requests", fields: { waiting: "pulls-flow/needsYouCount", opens: "pulls-page" }, url: "/x.js" };
+      const other = { ...tab, key: "plain", title: "Plain", fields: { waiting: "plain/waiting" } };
+      const asked: string[] = [];
+      const withPlugin: typeof app.fetcher = async (input, init) => {
+        const path = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname;
+        if (path.includes("/plain/")) asked.push(path);
+        if (path.endsWith("/pulls-flow/views/needsYou")) return Response.json({ output: offers, topics: [] });
+        if (path.endsWith("/app-ui/views/fills") && String(init?.body).includes("sidebars")) return Response.json({ output: [tab, other], topics: [] });
+        return app.fetcher(input, init);
+      };
+      show(withPlugin);
+      const needs = await section("Needs you");
+      expect([...needs.querySelectorAll(".of-offer strong")].map((one) => one.textContent)).toEqual(["#12 Load the list once", "#15 Fix the tab", "Overdue"]);
+      expect(screen.getByRole("heading", { name: "3 need you" })).toBeTruthy();
+      fireEvent.click(within(needs).getByRole("button", { name: "Open #12 Load the list once" }));
+      fireEvent.click(within(needs).getByRole("button", { name: "Open #15 Fix the tab" }));
+      expect(opened).toEqual([["pulls-page", "12"], ["other", undefined]]);
+
+      // Put aside here, and back again.
+      fireEvent.click(within(needs).getByRole("button", { name: "Set aside #15 Fix the tab" }));
+      expect(screen.getByRole("heading", { name: "2 need you" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show what is set aside" }));
+      fireEvent.click(screen.getByRole("button", { name: "Bring back #15 Fix the tab" }));
+      expect(screen.getByRole("heading", { name: "3 need you" })).toBeTruthy();
+
+      // Settled over there: it goes by itself. A plugin that only counts is never asked for items.
+      offers = [{ id: "b", title: "#15 Fix the tab", why: "Ready to merge." }];
+      expect(await screen.findByRole("heading", { name: "1 needs you" }, later)).toBeTruthy();
+      expect(screen.queryByText("#12 Load the list once")).toBeNull();
+      expect(asked).toEqual([]);
+    }, 40_000);
 
     it("shows another user nothing of the list before", async () => {
       const { app, show, Opened } = await open(helped(REPORT, () => "The settings page loads twice."));

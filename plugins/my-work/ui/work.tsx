@@ -9,6 +9,7 @@ import { gist, isLong, plain, titleOf } from "./gist";
 import { hasDraft, useDraft, useKeptList } from "./kept";
 import { Asked, ENDING, Gist, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
 import { behind, DAY, type Facts, isAbout, isOpen, keyOf, LEAD, span, type Desk, type Task, type Teammate, to } from "./rules";
+import { countOf, Offered, type Offering } from "./offers";
 import { Rich } from "./rich";
 import { Face } from "./stage";
 import { Shapes } from "./shapes";
@@ -186,6 +187,9 @@ interface Props extends Partial<WorkstationLinks> {
   readonly now: number;
   /** Takes an answer in the sample. */
   readonly play?: (answer: string) => void;
+  /** What other plugins have for you, and how one is put aside or brought back. */
+  readonly offerings?: readonly Offering[];
+  readonly onOfferAside?: (flow: string, id: string, away: boolean) => void;
   /** Moves a question out of the list, or back into it. */
   readonly onAside?: (id: string, away: boolean) => void;
 }
@@ -193,11 +197,15 @@ interface Props extends Partial<WorkstationLinks> {
 const SHOWN = 10;
 /** As many completed ones as show before you ask for more. They are a line each. */
 const LINES = 6;
-export function WorkList({ work, facts, desks, now, play, onAside, openTask, openTeammate }: Props) {
+const NONE: readonly Offering[] = [];
+export function WorkList({ work, facts, desks, now, play, onAside, offerings = NONE, onOfferAside, openPage, openTask, openTeammate }: Props) {
   const [away, setAway] = useLeft("aside", false);
   const [most, setMost] = useLeft("most", SHOWN);
   const [lines, setLines] = useLeft("lines", LINES);
   const aside = facts.aside ?? [];
+  const offered = offerings.filter((one) => one.offers.length > 0 || one.failed !== undefined);
+  const offersAside = offerings.flatMap((from) => from.aside.map((one) => ({ from, one })));
+  const needs = countOf(offerings);
   const { jobs, hand } = work;
   const { under, look, completed, news } = useSorted(work, now);
   const asks = desks.flatMap((desk) => desk.asks.map((one) => ({ ...one, who: desk.who })));
@@ -224,12 +232,12 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
     list.current?.focus({ preventScroll: true });
   };
   const reading = jobs === undefined;
-  const nothing = !reading && asks.length + under.length + look.length + completed.length + aside.length === 0;
+  const nothing = !reading && asks.length + offered.length + offersAside.length + under.length + look.length + completed.length + aside.length === 0;
   return (
     <div className="of-work" ref={list} tabIndex={-1} onFocus={() => (inside.current = true)} onBlur={(event) => (inside.current = event.relatedTarget === null)} data-empty={nothing || undefined}>
       <div className="of-column">
-      {asks.length === 0 ? null : (
-        <Section title="Needs you" count={asks.length}>
+      {asks.length + offered.length === 0 ? null : (
+        <Section title="Needs you" count={asks.length + needs}>
           {asks.map(({ ask, task, who }) => (
             <li key={ask.id} className="of-card" data-tone="needs">
               <Who who={who} note={`waiting ${span(now - ask.openedAt)}`} />
@@ -239,6 +247,17 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
                   </Button>
                 )} ask={ask} about={task} request={jobs?.find((job) => job.asks.includes(ask.id))?.title} name={who.name} sample={false} play={play} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
             </li>
+          ))}
+          {offered.map((from) => (
+            <Offered
+              key={from.flow}
+              from={from}
+              openPage={openPage}
+              onAside={(id) => {
+                onOfferAside?.(from.flow, id, true);
+                list.current?.focus({ preventScroll: true });
+              }}
+            />
           ))}
         </Section>
       )}
@@ -264,10 +283,10 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
           )}
         </Section>
       )}
-      {aside.length === 0 ? null : (
+      {aside.length + offersAside.length === 0 ? null : (
         <Section
           title="Set aside"
-          count={aside.length}
+          count={aside.length + offersAside.length}
           action={
             <Button look="quiet" aria-expanded={away} aria-label={`${away ? "Hide" : "Show"} what is set aside`} onClick={() => setAway(!away)}>
               {away ? "Hide" : "Show"}
@@ -288,9 +307,24 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
                 </li>
               ))
             : null}
+          {away
+            ? offersAside.map(({ from, one }) => (
+                <li key={`${from.flow}/${one.id}`} className="of-card" data-tone="read">
+                  <p className="of-who">
+                    <strong>{one.title}</strong>
+                    <span>{from.name}</span>
+                  </p>
+                  <div className="of-people">
+                    <Button aria-label={`Bring back ${one.title}`} onClick={() => onOfferAside?.(from.flow, one.id, false)}>
+                      Bring back
+                    </Button>
+                  </div>
+                </li>
+              ))
+            : null}
         </Section>
       )}
-        {reading ? <Shapes of="cards" most={asks.length > 0 ? 1 : 2} /> : asks.length + look.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing needs you right now.</p>}
+        {reading ? <Shapes of="cards" most={asks.length + offered.length > 0 ? 1 : 2} /> : asks.length + offered.length + look.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing needs you right now.</p>}
       </div>
       <div className="of-column">
       {under.length === 0 ? null : (
@@ -327,15 +361,15 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
         {reading ? <Shapes of="rows" /> : under.length + completed.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing else is under way.</p>}
       </div>
       {nothing ? <p className="of-quiet of-nothing">Nothing is open. Questions from your team, finished work and work under way all show up here, whichever conversation they are in.</p> : null}
-      <Announce>{[...(asks.length > 0 ? [`${asks.length} waiting for you.`] : []), ...(look.length > 0 ? [`${look.length} worth a look.`] : []), ...(news > 0 ? [`${newAnswers(news)}.`] : [])].join(" ")}</Announce>
+      <Announce>{[...(asks.length + needs > 0 ? [`${asks.length + needs} waiting for you.`] : []), ...(look.length > 0 ? [`${look.length} worth a look.`] : []), ...(news > 0 ? [`${newAnswers(news)}.`] : [])].join(" ")}</Announce>
     </div>
   );
 }
 
 /** The work in one line. */
-export function WorkLine({ work, desks, now }: { work: Work; desks: readonly Desk[]; now: number }) {
+export function WorkLine({ work, desks, offerings = NONE, now }: { work: Work; desks: readonly Desk[]; offerings?: readonly Offering[]; now: number }) {
   const { under, look, news } = useSorted(work, now);
-  const needs = desks.reduce((sum, desk) => sum + desk.asks.length, 0);
+  const needs = desks.reduce((sum, desk) => sum + desk.asks.length, countOf(offerings));
   const parts = [...(needs > 0 ? [needs === 1 ? "1 needs you" : `${needs} need you`] : []), ...(look.length > 0 ? [`${look.length} worth a look`] : []), ...(news > 0 ? [newAnswers(news)] : []), ...(under.length > 0 ? [`${under.length} under way`] : [])];
   return <h2>{parts.length > 0 ? parts.join(", ") : work.jobs === undefined ? "Your team’s work" : "All clear"}</h2>;
 }

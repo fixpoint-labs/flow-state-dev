@@ -9,6 +9,7 @@ import { DeskPanel } from "./panel";
 import { type Desk, type Facts, type Flight, headline, LEAD, setAside } from "./rules";
 import { COMPARED, SAMPLE_ASK, SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
 import { Stage, useDesks } from "./stage";
+import { type Offering, useOffers } from "./offers";
 import { PageShapes } from "./shapes";
 import { Fleeting, useLeft, useLeftPlace } from "./store";
 import { WithNote, WithSummaries } from "./summaries";
@@ -26,7 +27,9 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
   const [sample, setSample] = useState(false);
   const { facts, failed, refresh } = office;
   const opened = useOpenDesk();
-  const work = useWork(office, useNow(2_000));
+  const now = useNow(2_000);
+  const work = useWork(office, now);
+  const { offerings, putAside } = useOffers(now);
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand, live.facts);
   const sampleButton = useRef<HTMLButtonElement>(null);
   const [back, setBack] = useState(false);
@@ -53,7 +56,7 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
         failed === undefined ? <PageShapes /> : null
       ) : (
         <WithSummaries>
-        <RealOffice onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
+        <RealOffice offerings={offerings} onOfferAside={putAside} openPage={openPage} onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
         </WithSummaries>
       )}
     </Screen>
@@ -173,7 +176,9 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
   return { text, setText, busy, problem, failure, send, sent, land, clear, answered, setAnswered };
 }
 
-interface RealProps extends Pick<WorkstationLinks, "openTask" | "openTeammate"> {
+interface RealProps extends Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate"> {
+  readonly offerings: readonly Offering[];
+  readonly onOfferAside: (flow: string, id: string, away: boolean) => void;
   /** The drawing is on show, not the list of work. */
   readonly onFloor: boolean;
   readonly onView: (view: string) => void;
@@ -186,7 +191,7 @@ interface RealProps extends Pick<WorkstationLinks, "openTask" | "openTeammate"> 
   readonly onSample: () => void;
   readonly onAside: (id: string, away: boolean) => void;
 }
-function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
+function RealOffice({ offerings, onOfferAside, onAside, onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
   // Papers only fly over the drawing.
   const still = useReducedMotion() || !onFloor;
   const { sent, land: landRequest, clear, answered, setAnswered } = request;
@@ -253,7 +258,7 @@ function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, req
               opener.current = from;
               setOpen(id);
             }}
-          /> : <WorkLine work={work} desks={desks} now={now} />}
+          /> : <WorkLine work={work} desks={desks} offerings={offerings} now={now} />}
           {onFloor || isNew ? (
             <button ref={sampleButton} type="button" className="wsp-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
               Watch a sample
@@ -266,7 +271,7 @@ function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, req
         ) : (
           <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} problem={request.problem ?? (onFloor ? request.failure : undefined)} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
-        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} now={now} onAside={onAside} {...links} />}
+        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} offerings={offerings} onOfferAside={onOfferAside} now={now} onAside={onAside} {...links} />}
       </div>
       {onFloor ? panel : null}
       <Announce>{sent !== undefined ? "Chief of Staff has your request." : fresh ? "Your answer is ready on Chief of Staff’s desk." : ""}</Announce>
