@@ -6,9 +6,10 @@
  * read is refused at subscribe, a private event is read again as its
  * subscriber before it is delivered, and a poll reads only what its user can.
  */
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { redact, type SubscriptionProvider, type SubscriptionScreens } from "@flow-state-dev/workforce";
-import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
+import { GITHUB_REVIEWERS_SCREEN } from "@flow-state-dev/workforce/internal";
+import { GITHUB_PROVIDER, cutEventText, githubLoginId, obj } from "./normalize";
 import { pollGitHubThread, type GitHubCall } from "./poll";
 import { errorText } from "@flow-state-dev/core/helpers";
 
@@ -37,20 +38,26 @@ export function githubRepositoryOf(thread: string): string | undefined {
   return match === null ? undefined : `${match[1]}/${match[2]}`;
 }
 
+/** Who last edited a comment, review, issue or pull request, and its text now. Only GitHub's GraphQL API says. */
+const LAST_EDIT = "query($id: ID!) { node(id: $id) { ... on Comment { body lastEditedAt editor { __typename login } } } }";
+
 /** Build GitHub's subscription provider. */
 export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
-  const call = async (ctx: BlockContext, path: string, etag?: string): Promise<Response | undefined> => {
+  // GitHub Enterprise serves REST at `/api/v3` and GraphQL at `/api/graphql`.
+  const graphql = `${api.replace(/\/v3$/, "")}/graphql`;
+  const ask = async (ctx: BlockContext, url: string, headers: Record<string, string>, body?: unknown): Promise<Response | undefined> => {
     const token = await options.token(ctx);
     if (token === undefined || token.length === 0) return undefined;
     try {
-      return await (options.fetch ?? fetch)(`${api}${path}`, {
+      return await (options.fetch ?? fetch)(url, {
         headers: {
           authorization: `Bearer ${token}`,
           accept: "application/vnd.github+json",
           "x-github-api-version": "2022-11-28",
-          ...(etag === undefined ? {} : { "if-none-match": etag })
-        }
+          ...headers
+        },
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
       });
     } catch (error) {
       // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.
@@ -59,8 +66,39 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
       throw safe;
     }
   };
+  const call: GitHubCall = (ctx, path, etag) => ask(ctx, `${api}${path}`, etag === undefined ? {} : { "if-none-match": etag });
+
+  /**
+   * Who last edited the text `event` carries, asked of GitHub: its editor, `none` when nobody edited it, or
+   * `undefined` when that can't be known (no answer, a deleted account, or a text that changed since the poll read it).
+   */
+  const lastEditorOf = async (event: SubscriptionEvent, node: string, ctx: BlockContext): Promise<{ id: string; bot: boolean } | "none" | undefined> => {
+    const res = await ask(ctx, graphql, { "content-type": "application/json" }, { query: LAST_EDIT, variables: { id: node } });
+    if (res?.ok !== true) return undefined;
+    const written = obj(obj(obj(await res.json())?.data)?.node);
+    if (typeof written?.body !== "string" || cutEventText(written.body) !== event.text) return undefined;
+    if (written.lastEditedAt === null) return "none";
+    const editor = obj(written.editor);
+    return typeof editor?.login === "string" ? { id: githubLoginId(editor.login), bot: editor.__typename === "Bot" } : undefined;
+  };
+  const trusted = options.screens?.custom?.[GITHUB_REVIEWERS_SCREEN];
   return {
     call,
+    ...(trusted === undefined
+      ? {}
+      : {
+          // Every writer passes the reviewers' screen as the sender of a comment would: a check passes it whoever wrote it.
+          async trusts(event, entry, ctx) {
+            if (event.words === undefined) return false;
+            const { writers, node } = event.words;
+            const listed = async (writer: { id: string; bot: boolean }) =>
+              (await trusted.screen({ ...event, kind: "comment", sender: { id: writer.id, name: writer.id, role: writer.bot ? "bot" : "unknown" } }, entry, ctx)) === undefined;
+            for (const writer of writers) if (!(await listed(writer))) return false;
+            if (node === undefined) return true;
+            const editor = await lastEditorOf(event, node, ctx);
+            return editor === "none" || (editor !== undefined && (await listed(editor)));
+          }
+        }),
     // FIX-2536: as the polling user, since the poll schedule's mark.
     poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,

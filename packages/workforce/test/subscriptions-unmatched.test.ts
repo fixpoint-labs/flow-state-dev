@@ -115,6 +115,8 @@ function boot(
   return bootSubscriptionsHost({
     ...extra,
     standard: WATCHERS,
+    // Someone the user trusts wrote every event, so only the inferred rules act here: outside text has its own.
+    trusts: () => true,
     judgment: scriptedJudgment(calls),
     service: forwards === null ? {} : { forwards: { kinds: forwards } }
   });

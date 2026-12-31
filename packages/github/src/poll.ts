@@ -297,7 +297,7 @@ export async function pollGitHubThread(
   };
   const after = (time: number | undefined) => time !== undefined && (since === undefined || time >= since);
   const events: SubscriptionEvent[] = [];
-  const push = (eventType: string, payload: Json) => events.push(...normalizeGitHubEvent({ eventType, payload, received: through }, normalize));
+  const push = (eventType: string, payload: Json) => events.push(...normalizeGitHubEvent({ eventType, payload, received: through, polled: true }, normalize));
   const result = (own: SubscriptionEvent[]): SubscriptionPollResult =>
     moved ? { events: own, through, etags, ...(incomplete ? { incomplete: true as const } : {}) } : { unchanged: true };
 

@@ -37,6 +37,7 @@ import { ledgerFromBirthState } from "../conversation-board/ledger";
 import { sessionOpenTask } from "../conversation-board/steer";
 import { startOwedEventTurn } from "../conversation-board/steer-turn-start";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
+import { markTask } from "./outside-text";
 
 /** How often a message queued behind a task's question looks again, at most. */
 export const QUESTION_RECHECK_MS = 30_000;
@@ -79,12 +80,13 @@ async function startIfOwed(ctx: BlockContext, ledger: TaskCollectionRef, id: str
  * the turn if it is still owed. It never runs as an ordinary turn, nor answers a
  * wait opened since.
  *
+ * @param marks The words are outside text: mark the task first, so the turn that reads them is limited.
  * @returns `true` once the hold took it, now or on an earlier take; `false`
  *   when the session runs no task, the task holds no open external wait, or
  *   the write was declined (an answer landed first), and the message goes on
  *   as any other.
  */
-export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<boolean> {
+export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "from" | "text">, marks = false): Promise<boolean> {
   if (sessionTaskOf(ctx) === undefined) return false;
   const key = steerKeyOf(row.id);
   const ledger = await ledgerFromBirthState(ctx);
@@ -96,6 +98,7 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
     }
     const hold = externalHoldOf(task);
     if (hold === undefined) continue;
+    if (marks) await markTask(ledger, task);
     const outcome = await ledger.answer(task.id, { questionId: hold.id, message: row.text, from: "service", by: row.from, key });
     if (outcome.outcome === "recorded") await startIfOwed(ctx, ledger, task.id);
     return outcome.outcome === "recorded";
@@ -111,13 +114,15 @@ export async function answerExternalWait(ctx: BlockContext, row: Pick<WorkerMess
  * by the message. The task's next turn reads them: the one an earlier message
  * of the same delivery woke, or its next attempt.
  *
+ * @param marks As {@link answerExternalWait}'s.
  * @returns `"steered"` once the words are on the task; `"none"` when the
  *   session has no open task, and the message goes on as any other; `"refused"`
  *   when the task takes no more steers, so the message isn't delivered.
  */
-export async function steerOpenTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "id" | "from" | "text">): Promise<"steered" | "none" | "refused"> {
+export async function steerOpenTask(ctx: BlockContext, message: Pick<WorkerMessageResourceState, "id" | "from" | "text">, marks = false): Promise<"steered" | "none" | "refused"> {
   const open = await sessionOpenTask(ctx);
   if (open?.ledger.steer === undefined) return "none";
+  if (marks) await markTask(open.ledger, open.row);
   const outcome = await open.ledger.steer(open.row.id, { message: message.text, from: "service", by: message.from, key: steerKeyOf(message.id), joins: true });
   if (outcome.outcome !== "declined") {
     // Woken by this write; a turn owed before it was started by the write that owed it.
