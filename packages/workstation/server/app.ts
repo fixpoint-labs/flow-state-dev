@@ -24,6 +24,7 @@ import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../host.mts";
 import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
+import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
 import { pluginAddsFlow, recordingAdds, type PluginAdds } from "./plugin-adds.ts";
@@ -33,8 +34,8 @@ import { JUDGE_MODEL, helperModel } from "./work-models.ts";
 // A plugin imports the packages Workstation depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
 
-/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents', GitHub's and each web search provider's. */
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN", ...Object.keys(SEARCH_KEYS)];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.

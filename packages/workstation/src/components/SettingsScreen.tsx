@@ -6,7 +6,7 @@
  * one bar at the foot counts them and saves them together (*Save changes*), writing only what changed:
  * a field emptied goes back to its default. Keys sit under Accounts by the one job each does: *Direct
  * API* (model calls, its rows the order accounts are tried in), *Harnesses* (the coding agents, each on
- * its own key or sign-in) and *Other services*; each key saves on its own, apart from the draft. A
+ * its own key or sign-in), *Web search* (a key for each search provider Researcher can use) and *Other services*; each key saves on its own, apart from the draft. A
  * setting a variable pins (`WORKSTATION_*` where Workstation was started) is shown but not offered,
  * naming the variable. A key is shown as set or not, where from, by its last four characters and with
  * the tokens you used of it, never its whole value; one set where Workstation was started, or in a
@@ -29,6 +29,7 @@ import { canReply, enabledModels, modelName, namesModel, startingModels } from "
 import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { settingsSection, writeSettingsSection } from "../lib/address";
 import { moved } from "../lib/moved";
+import { SEARCH_KEYS } from "../lib/search-keys";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { KeyRow } from "./KeyRow";
@@ -360,6 +361,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
           </div>,
         )}
         {accounts.harnesses}
+        {accounts.webSearch}
         {accounts.others}
       </>
     ),
@@ -537,10 +539,10 @@ type KeyEntries = (route: string) => ReactNode;
 /**
  * The install's keys, each under the one job it does: `keyEntries` draws the Direct API section's keys
  * model calls use, under each account in the order; `harnesses`, the coding agents, each on its own
- * sign-in or key; `others`, the rest. `keysSet` names the keys that are set, for the Models section to
+ * sign-in or key; `webSearch`, the search providers'; `others`, the rest. `keysSet` names the keys that are set, for the Models section to
  * say which a model lacks.
  */
-function useAccounts(coding: boolean, onSaved: () => void): { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined; harnesses: ReactNode; others: ReactNode } {
+function useAccounts(coding: boolean, onSaved: () => void): { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined; harnesses: ReactNode; webSearch: ReactNode; others: ReactNode } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   // Coding off serves no such view.
@@ -586,9 +588,14 @@ function useAccounts(coding: boolean, onSaved: () => void): { description: React
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
       </ScreenSection>
     ),
+    webSearch: (
+      <ScreenSection title="Web search" description="Researcher searches the web with one of these providers: set the key of one you have an account with. Without any, it can only fetch pages it has an address for. When more than one is set, the first listed is used. A provider may bill its usage to your account there; Workstation signs up for none.">
+        {entries((name) => name in SEARCH_KEYS)}
+      </ScreenSection>
+    ),
     others: (
       <ScreenSection title="Other services" description="Keys that no model call uses: GitHub's, and those your plugins ask for.">
-        {entries((name) => routeOfKey(name) === undefined && !(name in HARNESS_OF_KEY))}
+        {entries((name) => routeOfKey(name) === undefined && !(name in HARNESS_OF_KEY) && !(name in SEARCH_KEYS))}
       </ScreenSection>
     ),
   };
