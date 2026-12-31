@@ -6,8 +6,9 @@
  *
  * - `readGitHub`: one `GET` of a REST path, such as a pull request (its
  *   `mergeable_state` and `merged_by`), its check runs, or a workflow run's
- *   jobs. Only `GET` is ever sent, and the path can't leave the API's origin,
- *   so the token reaches GitHub alone.
+ *   jobs. Only `GET` is ever sent, the path can't leave the API's origin, and
+ *   a redirect is refused rather than followed, so the token and the request
+ *   reach GitHub's API alone.
  * - `readReviewConversations`: a pull request's review threads with whether each is
  *   resolved, which only GitHub's GraphQL API answers. Its query is fixed and
  *   only the variables come from the input, so no mutation can be sent.
@@ -83,9 +84,12 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
   const send = async (ctx: BlockContext, url: URL, init: { method: "GET" | "POST"; body?: string }) => {
     const token = await options.token(ctx);
     if (token === undefined || token.length === 0) throw new Error(NO_TOKEN);
+    let res: Response;
     try {
-      return await (options.fetch ?? fetch)(url.href, {
+      res = await (options.fetch ?? fetch)(url.href, {
         ...init,
+        // A redirect is refused, never followed: `readGitHub`'s origin check covers only the URL it checked.
+        redirect: "manual",
         headers: {
           authorization: `Bearer ${token}`,
           accept: "application/vnd.github+json",
@@ -98,6 +102,15 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
       // A failed fetch may carry its request headers; the bearer never reaches the model.
       throw new Error(redact(`couldn't reach GitHub: ${errorText(error)}`, [token]));
     }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
+      const location = res.headers.get("location");
+      throw new Error(
+        `GitHub answered ${res.status}, a redirect${location === null ? "" : ` to ${location}`}, which these tools don't follow. ` +
+          "A renamed repository's new path can be read directly; a log or archive download can't be read here.",
+      );
+    }
+    return res;
   };
   const warned = async (ctx: BlockContext, source: string, text: string) => options.outsideText?.warn({ source, text }, ctx);
 

@@ -18,6 +18,7 @@ const failure = async (run: Promise<{ error: Error | null }>) => String((await r
 interface Sent {
   url: string;
   method: string;
+  redirect?: RequestRedirect;
   headers: Headers;
   body?: string;
 }
@@ -26,7 +27,7 @@ interface Sent {
 function github(answer: (sent: Sent) => Response = () => new Response("{}", { status: 200 })) {
   const sent: Sent[] = [];
   const fetch = (async (url: string, init?: RequestInit) => {
-    const one: Sent = { url, method: init?.method ?? "GET", headers: new Headers(init?.headers), ...(typeof init?.body === "string" ? { body: init.body } : {}) };
+    const one: Sent = { url, method: init?.method ?? "GET", ...(init?.redirect === undefined ? {} : { redirect: init.redirect }), headers: new Headers(init?.headers), ...(typeof init?.body === "string" ? { body: init.body } : {}) };
     sent.push(one);
     return answer(one);
   }) as typeof globalThis.fetch;
@@ -66,6 +67,15 @@ describe("readGitHub", () => {
     const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
     await testBlock(readGitHub, { input: { path } });
     expect(gh.sent.every((s) => new URL(s.url).host === "api.github.com")).toBe(true);
+  });
+
+  // The origin check covers only the URL it checked: a followed 302 to loopback would hand an internal answer back.
+  it("refuses a redirect rather than following it, so no second host is asked anything", async () => {
+    const gh = github(() => new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/internal" } }));
+    const { readGitHub, readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    expect(await failure(testBlock(readGitHub, { input: { path: "/repos/acme/app/pulls/12" } }))).toMatch(/302, a redirect to http:\/\/127\.0\.0\.1:8080\/internal, which these tools don't follow/);
+    expect(await failure(testBlock(readReviewConversations, { input: { repository: "acme/app", number: 12, after: null } }))).toMatch(/302, a redirect/);
+    expect(gh.sent.map((s) => [new URL(s.url).host, s.redirect])).toEqual([["api.github.com", "manual"], ["api.github.com", "manual"]]);
   });
 
   it("refuses with no token, naming how to set one, and asks GitHub nothing", async () => {
