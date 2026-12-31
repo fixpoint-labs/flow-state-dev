@@ -18,7 +18,6 @@ import { z } from "zod";
 import { LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import {
   committedRecord,
-  isItemSessionId,
   itemOf,
   itemSessionId,
   principalOf,
@@ -188,12 +187,12 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
     },
   });
 
-  // An item's session is at the id worked out from its owner and its item, and nowhere else, so
-  // nobody holds another user's before they do.
+  // An item's session is at the id worked out from its owner and its item, and nowhere else. The
+  // engine keeps clients off that id, on every flow.
   const createCheck: SessionCreateCheck = async ({ principal, sessionId, state }) => {
     const named = workItemRefSchema.safeParse(state);
     if (!named.success) {
-      if (state.type == null && state.key == null && !isItemSessionId(sessionId)) return { ok: true };
+      if (state.type == null && state.key == null) return { ok: true };
       return { ok: false, status: 403, message: "A work item's session names its item." };
     }
     if (typeOf(named.data.type) === undefined) return { ok: false, message: `This app has no work item type "${named.data.type}".` };

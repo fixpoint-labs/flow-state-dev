@@ -147,7 +147,7 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
       look: (key: string, type = "change") => lookAtWorkItem<Facts>(client, { type, key }),
       /** The listening sessions this user has. */
       listening: async () =>
-        (await runtime.stores.session.list({ flowKind: "work-item", userId: user, parentage: "all" })).filter((session: any) => session.id.startsWith("work-item_")),
+        (await runtime.stores.session.list({ flowKind: "work-item", userId: user, parentage: "all" })).filter((session: any) => session.id.startsWith("fsd-internal.work-item-")),
     };
   };
 

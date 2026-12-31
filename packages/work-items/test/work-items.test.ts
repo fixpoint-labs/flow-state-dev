@@ -70,10 +70,14 @@ describe("one record", () => {
     const app = await boot();
     const [alice, mallory] = [app.as("alice"), app.as("mallory")];
     const hers = await itemSessionId({ userId: "alice", orgId: "acme" }, { type: "change", key: KEY });
-    const flow = mallory.client.flow("work-item");
-    await expect(flow.createSession({ id: hers, state: { type: "change", key: KEY } } as never)).rejects.toThrow();
-    // A run in it is refused before it starts, so it leaves no session and no read.
-    await flow.send("look", { type: "change", key: KEY }, { sessionId: hers }).catch(() => undefined);
+    // Neither on the item's own flow nor on any other one.
+    for (const kind of ["work-item", "desk"]) {
+      const flow = mallory.client.flow(kind);
+      await expect(flow.createSession({ sessionId: hers })).rejects.toThrow(/internal session/);
+      await expect(flow.send(kind === "desk" ? "read" : "look", { type: "change", key: KEY }, { sessionId: hers })).rejects.toThrow(/internal session/);
+    }
+    // Nor does an item get a second session under some other id.
+    await expect(mallory.client.flow("work-item").createSession({ state: { type: "change", key: KEY } })).rejects.toThrow(/only for the user/);
 
     await alice.run(await alice.session(), "open", { key: KEY });
     await until(async () => expect((await alice.see(KEY))?.lookedAt).not.toBeNull());

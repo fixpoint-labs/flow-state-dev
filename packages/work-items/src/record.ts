@@ -113,7 +113,8 @@ export type LookResult = { readonly facts: JsonValue; readonly outcome: string |
 
 /**
  * Save a look, unless a newer one has saved since it began: `saves` is the count it noted then.
- * Facts and outcome go in together. A failure keeps the facts, their time and the outcome.
+ * Facts and outcome go in together. A failure keeps the facts, their time and the outcome. It isn't
+ * counted either: it has no facts, so it must never send away a look that read some, such as a merge.
  *
  * @returns Whether it was saved.
  */
@@ -160,12 +161,15 @@ export async function readWorkItem<TFacts extends z.ZodTypeAny>(
   return record === undefined ? null : (itemOf(record, type as DefinedWorkItemType) as WorkItem<z.output<TFacts>>);
 }
 
-const ITEM_SESSION_PREFIX = "work-item_";
+/**
+ * The engine's reserved prefix for a session only the server's own runs may name. Without it,
+ * anyone who worked an item's id out could hold it on another flow first, and the item would never
+ * listen. Spelled here because this module takes nothing from the engine; a test sends the id
+ * through the engine's routes, so the two can't drift.
+ */
+const INTERNAL_SESSION_PREFIX = "fsd-internal.";
 
-/** Whether `sessionId` has the shape of an item's own session. */
-export const isItemSessionId = (sessionId: string): boolean => sessionId.startsWith(ITEM_SESSION_PREFIX);
-
-/** The id of the session that listens for `item` as `userId`. The user is part of it, so nobody can take it before its owner does. */
+/** The id of the session that listens for `item` as `userId`. */
 export async function itemSessionId(principal: { userId: string; orgId: string }, item: WorkItemRef): Promise<string> {
-  return `${ITEM_SESSION_PREFIX}${await sha256Hex(JSON.stringify(["work-item/1", principal.userId, principal.orgId, item.type, item.key]), 20)}`;
+  return `${INTERNAL_SESSION_PREFIX}work-item-${await sha256Hex(JSON.stringify([principal.userId, principal.orgId, item.type, item.key]), 20)}`;
 }
