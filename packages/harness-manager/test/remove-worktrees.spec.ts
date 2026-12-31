@@ -96,8 +96,8 @@ async function boot(afterMs: number | "never" = 0) {
     return (await stores.request.get(sent.body.request.id))!;
   };
   const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).body.session.id as string;
-  const rows = async () => Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
-  const stored = async (id: string) => (await rows()).map(([, entry]) => entry.state as Record<string, any>).find((task) => task.id === id)!;
+  const taskEntries = async () => Object.entries(await stores.resourceState.getByPrefix("session", conversation, "tasks/"));
+  const stored = async (id: string) => (await taskEntries()).map(([, entry]) => entry.state as Record<string, any>).find((task) => task.id === id)!;
   /** Every sweep asked for so far has ended. */
   const swept = async (count: number) => {
     for (let n = 0; n < 500; n++) {
@@ -132,7 +132,7 @@ async function boot(afterMs: number | "never" = 0) {
     git(repo, "push", "-q", "origin", "main");
   };
   const rewriteTask = async (id: string, change: Record<string, unknown>) => {
-    const [key, entry] = (await rows()).find(([, row]) => (row.state as { id?: string }).id === id)!;
+    const [key, entry] = (await taskEntries()).find(([, taskEntry]) => (taskEntry.state as { id?: string }).id === id)!;
     await stores.resourceState.set("session", conversation, key, { ...(entry.state as object), ...change } as never, "any");
   };
   /** Hand every run record so far to another user. */
@@ -145,17 +145,17 @@ async function boot(afterMs: number | "never" = 0) {
       await stores.resourceState.delete("user", mine, key, "any");
     }
   };
-  const worktreeRows = async () =>
+  const worktreeEntries = async () =>
     Object.values(await stores.resourceState.getByPrefix("user", `alice:~org:${DEFAULT_ORG_ID}`, "worktrees/")).map((entry) => entry.state as Record<string, unknown>);
-  return { stub, repo, run, merge, send, post, rewriteTask, rewriteOwner, worktreeRows, forgotten };
+  return { stub, repo, run, merge, send, post, rewriteTask, rewriteOwner, worktreeEntries, forgotten };
 }
 
 describe("the worktrees of ended coding tasks", () => {
   it("removes one that changed nothing, and a follow-up and a message go on in it as before", async () => {
-    const { stub, repo, run, send, worktreeRows, forgotten } = await boot();
+    const { stub, repo, run, send, worktreeEntries, forgotten } = await boot();
     const asked = await run({ goal: "How does the export work?" });
     expect(existsSync(asked.cwd)).toBe(false);
-    expect(await worktreeRows()).toMatchObject([{ path: asked.cwd, state: "removed" }]);
+    expect(await worktreeEntries()).toMatchObject([{ path: asked.cwd, state: "removed" }]);
     // The branch and the agent's conversation stay: they are what the task goes on from.
     expect(git(repo, "branch", "--list", asked.branch)).toContain(asked.branch);
     expect(forgotten).toEqual([]);
@@ -164,7 +164,7 @@ describe("the worktrees of ended coding tasks", () => {
     expect(talked.status, JSON.stringify(talked)).toBe("completed");
     expect(stub.runs.at(-1)).toMatchObject({ prompt: "And the import?", resume: asked.session, cwd: asked.cwd });
     expect(existsSync(asked.cwd)).toBe(true);
-    expect(await worktreeRows()).toMatchObject([{ path: asked.cwd, state: "ready" }]);
+    expect(await worktreeEntries()).toMatchObject([{ path: asked.cwd, state: "ready" }]);
 
     const followUp = await run({ goal: "Now COMMIT a note on it", followUpOf: asked.task.id });
     expect(followUp).toMatchObject({ cwd: asked.cwd, branch: asked.branch });
