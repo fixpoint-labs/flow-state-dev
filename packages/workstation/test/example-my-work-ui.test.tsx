@@ -405,9 +405,9 @@ describe("my-work screens", () => {
     const section = (name: string) => screen.findByRole("region", { name }, { timeout: 15_000 });
     /** Finished work that wants nothing, opened. */
     const completed = async (title: string) => {
-      const row = await within(await section("Recently completed")).findByRole("button", { name: new RegExp(`^${title}`) }, { timeout: 20_000 });
-      if (row.getAttribute("aria-expanded") === "false") fireEvent.click(row);
-      return row.closest("li")!;
+      const toggle = await within(await section("Recently completed")).findByRole("button", { name: new RegExp(`^${title}`) }, { timeout: 20_000 });
+      if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+      return toggle.closest("li")!;
     };
     const buttons = (card: HTMLElement) => within(card).getAllByRole("button").filter((one) => one.closest(".of-people")).map((one) => one.textContent);
 
@@ -495,7 +495,7 @@ describe("my-work screens", () => {
     it("skips a question, and never calls one that ended without an answer answered", async () => {
       const { show } = await open(
         teamModel(({ last, steps, all }) => {
-          if (last.includes("Never mind")) return steps === 0 ? callTool("cancelQuestion", { id: /susp_[\w-]+/.exec(all)?.[0] ?? "none" }) : say("Closed it.");
+          if (last.includes("Never mind")) return steps === 0 ? callTool("cancelQuestion", { id: /- (\S+): Which city/.exec(all)?.[1] ?? "none" }) : say("Closed it.");
           if (last.includes("Find a") && steps === 0) return callTool("askUser", { questions: [{ kind: "question", prompt: `Which city for the ${last.includes("venue") ? "venue" : "hotel"}?` }] });
           return say(all.includes('"skipped":true') || all.includes("skipped") ? "I looked everywhere." : "I stopped there.");
         }),
