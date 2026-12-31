@@ -157,7 +157,7 @@ describe("the change card", () => {
   // A plugin turned on or added runs code, so its files are shown first and Approve names their hash.
   it("turns a plugin on by the hash Show the change showed, and reads and enables nothing before each press", async () => {
     await withReload(async (reload) => {
-      const stand = server({ turnPluginOn: { enabled: false, name: "weather", files: ["package.json", "kit/bundle.mjs"], hash: "h-tree" }, settings: settings() });
+      const stand = server({ turnPluginOn: { enabled: false, name: "weather", files: ["package.json", "kit/bundle.mjs"], workingRootFiles: [], hash: "h-tree" }, settings: settings() });
       drawn(stand, linesOf([pluginChange("c1", "q1", { plugin: "weather", scope: "user", change: "on", hash: "h-forged" })]));
       const card = await screen.findByRole("region", { name: "Turn on plugin weather" }, LOAD);
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -176,7 +176,7 @@ describe("the change card", () => {
   });
 
   const GIT = "https://example.test/tides.git";
-  const previewed = (source: string) => ({ ok: true, name: "tides", version: "1.0.0", files: ["package.json"], hash: "h-tides", source, replaces: {}, safeMode: false });
+  const previewed = (source: string) => ({ ok: true, name: "tides", version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-tides", source, replaces: {}, safeMode: false });
 
   it("adds a plugin from its git address by the hash Show the change showed, and fetches nothing before the press", async () => {
     await withReload(async (reload) => {
