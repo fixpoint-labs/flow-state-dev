@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { useClient } from "@flow-state-dev/react";
 import { errorText, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { gist } from "./gist";
-import { useSource, viewOf } from "./store";
+import { perClient, useSource, viewOf } from "./store";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
@@ -37,9 +37,12 @@ const Shared = createContext<Summaries | undefined>(undefined);
 
 /** Writes the lines that are missing for what is drawn inside it, a few at a time. */
 export function WithSummaries({ children }: { children: ReactNode }) {
-  const { value, current } = useSource(viewOf<{ lines: Note[] }>(useClient(), FLOW, "summaries"));
+  const client = useClient();
+  const { value, current } = useSource(viewOf<{ lines: Note[] }>(client, FLOW, "summaries"));
   const run = useRun(FLOW);
-  const [fresh, setFresh] = useState<readonly Note[]>([]);
+  // Also when the page is left before the view has them, so no card changes its place on coming back.
+  const held = perClient(client, "written", (): { notes: readonly Note[] } => ({ notes: [] }));
+  const [fresh, setFresh] = useState(held.notes);
   const [problem, setProblem] = useState<string>();
   const lines = useMemo(() => new Map([...(value?.lines ?? []), ...fresh].map((note) => [note.key, note])), [value, fresh]);
   const wanted = useRef(new Map<string, string>());
@@ -62,14 +65,17 @@ export function WithSummaries({ children }: { children: ReactNode }) {
     setBusy(true);
     run<{ lines: Note[] }>("summarize", { items: next.map(([key, text]) => ({ key, text: shown(text) })) })
       .then(
-        (done) => setFresh((was) => [...was, ...done.lines]),
+        (done) => {
+          held.notes = [...held.notes, ...done.lines];
+          setFresh(held.notes);
+        },
         (error) => {
           for (const [key] of next) asked.current.delete(key);
           setProblem(errorText(error));
         },
       )
       .finally(() => setBusy(false));
-  }, [known, busy, problem, asks, lines, run]);
+  }, [known, busy, problem, asks, lines, run, held]);
   const shared = useMemo(() => ({ lines, want }), [lines, want]);
   return (
     <Shared.Provider value={shared}>
