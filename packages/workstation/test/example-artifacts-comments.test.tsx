@@ -183,7 +183,11 @@ describe("the screen", () => {
     range.setEnd(words, 21);
     document.getSelection()!.removeAllRanges();
     document.getSelection()!.addRange(range);
-    fireEvent(document, new Event("selectionchange"));
+    // The words can stand there a moment before the page listens for a selection.
+    await waitFor(() => {
+      fireEvent(document, new Event("selectionchange"));
+      expect(screen.getByRole("button", { name: "Comment" })).toBeTruthy();
+    });
     await press("Comment");
     fireEvent.change(screen.getByRole("textbox", { name: "Your comment" }), { target: { value: "A week later" } });
     await press("Save comment");

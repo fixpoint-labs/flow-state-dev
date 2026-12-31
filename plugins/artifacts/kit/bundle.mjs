@@ -659,7 +659,7 @@ function shared(a, b) {
 
 // ../../plugins/artifacts/ui/comments.ts
 var NO_TALK = { comments: [], rounds: [] };
-var MOST = { comments: 40, comment: 2e3, quote: 1e3, note: 400 };
+var MOST = { comments: 40, comment: 2e3, quote: 1e3, place: 200, note: 400 };
 var waits = (one2) => one2.state !== "answered";
 var marksOf = (talk, version) => talk.rounds.find((one2) => one2.version === version)?.marks ?? [];
 function write(talk, one2) {
@@ -668,7 +668,8 @@ function write(talk, one2) {
   const old = talk.comments.find((other) => other.id === one2.id);
   if (old !== void 0) return { ...talk, comments: talk.comments.map((other) => other === old && waits(old) ? { ...old, text: text2 } : other) };
   if (talk.comments.filter(waits).length >= MOST.comments) throw new Refused(`There are ${MOST.comments} comments waiting. Send those first.`);
-  return { ...talk, comments: [...talk.comments, { ...one2, quote: oneLine(one2.quote, MOST.quote), text: text2, state: "draft" }] };
+  const place2 = one2.place && { ...one2.place, line: oneLine(one2.place.line, MOST.place), under: oneLine(one2.place.under, MOST.place) };
+  return { ...talk, comments: [...talk.comments, { ...one2, quote: oneLine(one2.quote, MOST.quote), place: place2, text: text2, state: "draft" }] };
 }
 var drop = (talk, id4) => ({ ...talk, comments: talk.comments.filter((one2) => one2.id !== id4) });
 function send(talk, ids) {
@@ -727,12 +728,13 @@ function traced(text2, changes, sent) {
   return { text: now, marks: made2.flatMap((one2) => pieces(one2.before, one2.after).map((piece) => ({ ...piece, at: one2.at + piece.at, comments: one2.comments }))) };
 }
 function undone(text2, marks, out) {
+  const gone = new Set(out);
   let shift = 0;
   let now = text2;
   const left = [];
   marks.forEach((mark2, index) => {
     const at2 = mark2.at + shift;
-    if (!out.includes(index)) return void left.push({ ...mark2, at: at2 });
+    if (!gone.has(index)) return void left.push({ ...mark2, at: at2 });
     now = now.slice(0, at2) + mark2.before + now.slice(at2 + mark2.after.length);
     shift += mark2.before.length - mark2.after.length;
   });

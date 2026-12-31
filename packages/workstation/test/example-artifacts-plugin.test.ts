@@ -97,6 +97,18 @@ describe("artifacts plugin", () => {
     expect(await bob.one(id!)).toBeNull();
     expect(await bob.act("remove", { id })).toMatchObject({ ok: false });
     expect(await alice.list()).toHaveLength(1);
+
+    const comment = { id: "c-1", on: (await alice.one(id!))!.versions.at(-1)!.key, quote: "One", place: { nth: 1, line: "x".repeat(5_000), under: "" }, text: "Say more" };
+    expect(await alice.act("comment", { artifact: id, comment })).toMatchObject({ ok: true });
+    const said = await alice.view<{ comments: { id: string; place: { line: string } }[] }>("comments", { id });
+    expect(said.comments).toMatchObject([{ id: "c-1", text: "Say more" }]);
+    expect(said.comments[0]!.place.line.length).toBeLessThanOrEqual(200);
+    expect(await bob.view("comments", { id })).toMatchObject({ comments: [], rounds: [] });
+    expect(await bob.act("comment", { artifact: id, comment: { ...comment, id: "c-2" } })).toMatchObject({ ok: false });
+    expect(await bob.act("dropComment", { artifact: id, id: "c-1" })).toMatchObject({ ok: false });
+    expect(await bob.act("sendComments", { artifact: id, ids: ["c-1"] })).toMatchObject({ ok: false });
+    expect(await bob.act("undoChanges", { artifact: id, newest: 3, marks: [0] })).toMatchObject({ ok: false });
+    expect(await alice.view("comments", { id })).toEqual(said);
   });
 
   it("keeps the new version when the content of the one it pushes out won't go", async () => {
