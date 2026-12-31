@@ -22,7 +22,7 @@ export default defineKit({
     return {
       // Off until a worker's file picks it: `mixins: { linear: [tools] }`.
       [WORKFORCE.slots.uses]: [defineMixin({ name: "linear", resources, presets: { tools: { tools: key === undefined ? [] : linearTools(connectTo(key)) }, default: [] } })],
-      [WORKSTATION.slots.pages]: { linear: { title: "Linear", icon: "kanban", entry: ui("main-page.tsx") } },
+      [WORKSTATION.slots.pages]: { linear: { title: "Linear", entry: ui("main-page.tsx") } },
       [CARDS.slots.renderers]: Object.fromEntries(["issues", "issue", "progress", "activity", "change"].map((name) => [`data:linear:${name}`, { entry: ui(`card-${name}.tsx`) }])),
     };
   },
