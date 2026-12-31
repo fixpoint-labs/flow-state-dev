@@ -244,7 +244,7 @@ describe("the app's model list, on the roster's own hire", () => {
     }
   });
 
-  // Chief of Staff guessed a model twice and learned the list only from the refusal: the list it may pick from is on its turn, and a refusal offers only those.
+  // The hiring worker guessed a model twice and learned the list only from the refusal: the list it may pick from is on its turn, and a refusal offers only those.
   it("tells a worker with hire the models it can name now, and a refusal offers only those", async () => {
     const lab = open([], { models: ["openai/gpt-6-luna", "anthropic/claude-opus-5-5"] });
     try {
