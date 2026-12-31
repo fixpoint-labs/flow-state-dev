@@ -30,7 +30,9 @@ import {
   APP_PLUGIN_REMOVE,
   APP_PLUGIN_STAGE,
   APP_PLUGIN_UPLOAD_PATH,
+  keyRequestLine,
   type ListedPlugin,
+  type PluginKey,
   type PluginReach,
   type DependencyShownAnswer,
   type PluginLibraryAnswer,
@@ -70,6 +72,8 @@ export type PluginChange =
       readonly hash: string;
       readonly source: string;
       readonly replaces?: string;
+      /** The keys it takes: each is set in the app's settings, never here. */
+      readonly keys?: readonly PluginKey[];
       readonly files: readonly PluginChangeFile[];
       readonly draft?: PluginDraftShown;
       /** Each plugin it pulls in, installed or turned on by the same Apply, which names each hash. */
@@ -83,7 +87,7 @@ export type PluginChange =
       /** The plugins (it, or one it pulls in) whose script switch is on: Apply names them. */
       readonly scripts?: readonly string[];
     })
-  | (Shown & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
+  | (Shown & { readonly kind: "on"; readonly keys?: readonly PluginKey[]; readonly hash: string; readonly files: readonly PluginChangeFile[] })
   | (Shown & {
       readonly kind: "off" | "remove";
       /** The enabled plugins that stop loading with it. */
@@ -165,6 +169,7 @@ function dependencyList(change: Extract<PluginChange, { kind: "install" }>): Rea
         createElement("p", { "data-hash": dependency.hash }, `Tree hash ${dependency.hash}`),
         dependency.replaces === undefined ? null : createElement("p", { "data-replaces": dependency.replaces }, `Replaces the tree enabled at ${dependency.replaces}`),
         dependency.source === undefined ? null : createElement("p", null, `From ${dependency.source}`),
+        keyList(dependency.name, dependency.keys),
         dependency.turnsOn ? null : createElement("ul", null, ...dependency.files.map((path) => fileLine({ path, added: null, removed: null }, "install"))),
       ),
     ),
@@ -233,6 +238,18 @@ function pluginIcon(icon: string | undefined): ReactNode {
   );
 }
 
+/** The keys `plugin` takes, each with where it says it sends it: the plugin's word, so the line says whose. */
+function keyList(plugin: string, keys: readonly PluginKey[] | undefined): ReactNode {
+  if (keys === undefined || keys.length === 0) return null;
+  return createElement(
+    "ul",
+    { "data-plugin-keys": plugin },
+    ...keys.map((key) =>
+      createElement("li", { key: key.name, "data-key": key.name }, `${plugin} ${keyRequestLine(key)}`),
+    ),
+  );
+}
+
 /** What a change does, as a heading. */
 function changeTitle(change: PluginChange): string {
   if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
@@ -283,6 +300,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
               createElement("p", { "data-hash": change.hash }, `Tree hash ${change.hash}`),
               change.kind === "install" && change.replaces !== undefined ? createElement("p", { "data-replaces": change.replaces }, `Replaces the tree enabled at ${change.replaces}`) : null,
               change.kind === "install" ? createElement("p", null, `From ${change.source}`) : null,
+              keyList(change.name, change.keys),
               change.kind === "install" && change.draft !== undefined
                 ? createElement(
                     "div",
@@ -470,6 +488,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         ...(shown.icon === undefined ? {} : { icon: shown.icon }),
         hash: shown.hash,
         source: shown.source,
+        ...(shown.keys === undefined ? {} : { keys: shown.keys }),
         ...(replaces === undefined ? {} : { replaces }),
         files: shownFiles(shown),
         ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
@@ -484,7 +503,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
     shownTurnOn: async (named) => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), hash: shown.hash, files: shownFiles(shown) };
+      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), ...(shown.keys === undefined ? {} : { keys: shown.keys }), hash: shown.hash, files: shownFiles(shown) };
     },
     exportPlugin: async ({ scope, name }) => {
       const got = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`);
