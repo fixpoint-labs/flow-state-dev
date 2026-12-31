@@ -119,7 +119,7 @@ describe("the Plugins screen", () => {
   });
 
   it("makes every change in the batch on Review and restart's one Approve", async () => {
-    const stand = server({ settings: settings(FOLDER), turnPluginOff: { ok: true }, turnPluginOn: { ok: true, hash: "eeee4444", files: ["package.json"] } });
+    const stand = server({ settings: settings(FOLDER), turnPluginOff: { ok: true }, turnPluginOn: { ok: true, hash: "eeee4444", files: ["package.json"], workingRootFiles: [] } });
     drawn(stand);
     fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
     // Turning one on shows its tree first: the approval enables it by that hash.
@@ -152,9 +152,30 @@ describe("the Plugins screen", () => {
     expect(within(notes).getAllByText("Artifacts").length).toBeGreaterThan(0);
   });
 
+  it("sets a plugin's key on its own panel, through the keys route, and shows only that plugin's keys", async () => {
+    const keys = [{ name: "GITHUB_TOKEN", from: null, ending: null }, { name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes", title: "Notes service", sentTo: "https://api.notes.example/v1" }] }];
+    const stand = server({ settings: settings([listed("notes", "ready", { version: "0.2.0", enabled: { hash: "cccc2222" }, keys: [{ name: "NOTES_API_KEY" }] })]), keys: { keys, keyFile: "/w/.flow-state/.env" } });
+    const saved: unknown[] = [];
+    const fetcher = stand.fetcher;
+    stand.fetcher = (async (url: string, init?: RequestInit) => {
+      if (!String(url).endsWith("/api/flows/app-admin-keys")) return fetcher(url, init);
+      saved.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Notes"));
+    const panel = await screen.findByRole("region", { name: "Notes" });
+    expect(await within(panel).findByText("Notes uses it. It says it sends it to api.notes.example.", undefined, LOAD)).toBeTruthy();
+    expect(within(panel).queryByText("GITHUB_TOKEN")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Add Notes service key" }));
+    fireEvent.change(within(panel).getByLabelText("NOTES_API_KEY"), { target: { value: " notes-secret " } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved).toEqual([{ keys: { NOTES_API_KEY: "notes-secret" } }]), LOAD);
+  });
+
   /** A stand-in whose upload route takes any pack, and the preview and Apply that follow it. */
   const installing = (preview: Record<string, unknown>, answers: Record<string, unknown> = {}) => {
-    const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, replaces: {}, safeMode: true, ...preview }, applyPlugin: { ok: true }, ...answers });
+    const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, replaces: {}, workingRootFiles: [], safeMode: true, ...preview }, applyPlugin: { ok: true }, ...answers });
     // The upload is a route of its own, outside the guarded flow's actions.
     const fetcher = stand.fetcher;
     const uploads: string[] = [];
@@ -204,6 +225,22 @@ describe("the Plugins screen", () => {
     fireEvent.click(within(approval).getByRole("button", { name: "Approve and restart" }));
     await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "applyPlugin", "restart"]), LOAD);
     expect(adminCalls(stand.posts)[1]!.input).toEqual({ hash: "4b9e1c7a99", scope: "folder", dependencies: ["7a7a7a7a7a"], scripts: ["decision-log"] });
+  });
+
+  it("names the keys an install asks for, its own and a pulled-in plugin's, and where each says it goes", async () => {
+    const { stand } = installing({
+      name: "notes-sync",
+      version: "1.0.0",
+      files: ["package.json"],
+      hash: "4b9e1c7a99",
+      source: "pack notes-sync-1.0.0.fsd-plugin",
+      keys: [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }],
+      dependencies: [{ name: "tally", version: "2.1.3", hash: "7a7a", files: [], turnsOn: false, pulledInBy: ["notes-sync"], keys: [{ name: "TALLY_TOKEN" }] }],
+    });
+    drawn(stand);
+    const { approval } = await pickPack("notes-sync-1.0.0.fsd-plugin");
+    expect(approval.querySelector('[data-plugin-keys="notes-sync"]')?.textContent).toBe("notes-sync asks for a key: Notes (NOTES_API_KEY). It says it sends it to api.notes.example.");
+    expect(approval.querySelector('[data-plugin-keys="tally"]')?.textContent).toBe("tally asks for a key: TALLY_TOKEN. It doesn't say where it sends it.");
   });
 
   it("shows the changes waiting in the install's approval, and makes exactly what it shows", async () => {
@@ -261,7 +298,7 @@ describe("the Plugins screen", () => {
     it(`opened with plugins=preview${strict ? " under StrictMode" : ""}, opens the install dialog at the staged preview and takes the request off the address`, async () => {
       window.history.replaceState(null, "", "/?screen=plugins&plugins=preview");
       try {
-        const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true } });
+        const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, workingRootFiles: [], safeMode: true } });
         drawn(stand, { strict });
         const dialog = await screen.findByRole("dialog", { name: "Install a plugin" }, LOAD);
         expect(await within(dialog).findByText(/Install standup 0\.1\.0/, undefined, LOAD)).toBeTruthy();

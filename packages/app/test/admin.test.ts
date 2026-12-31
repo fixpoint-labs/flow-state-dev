@@ -926,6 +926,31 @@ describe("plugins from the page", () => {
     expect(bad).not.toHaveProperty("icon");
   });
 
+  // FIX-3266: a plugin's key is named before it is installed, set like any other key, and taken only while the plugin is on.
+  it("shows the keys a plugin asks for before Apply, takes them on the keys route once it is on, and refuses them again once it is off", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const keys = [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example" }];
+    const manifest = JSON.stringify({ name: "notes-sync", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { keys } });
+    await op.upload((await packed("notes-sync", { "package.json": manifest })).bytes);
+    const { output } = await op.change("previewPlugin", {});
+    expect(output).toMatchObject({ ok: true, keys });
+    // Staged isn't enabled: nothing takes the key yet.
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "notes-secret-1234" } })).status).toBe(400);
+    await op.change("applyPlugin", { hash: output!.hash });
+    expect((await op.plugins()).plugins).toMatchObject([{ name: "notes-sync", state: "ready", keys }]);
+    expect((await op.keys()).keys.find((k) => k.name === "NOTES_API_KEY")).toEqual({ name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes-sync", title: "Notes", sentTo: "https://api.notes.example" }] });
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "notes-secret-1234" } })).status).toBe(200);
+    expect(readFileSync(join(folderScope(), ".env"), "utf8")).toContain("NOTES_API_KEY=notes-secret-1234");
+    // The key is in the key file and nowhere the page or settings.json reads.
+    expect(JSON.stringify([await op.keys(), await op.plugins()])).not.toContain("notes-secret");
+    expect(readFileSync(join(folderScope(), "settings.json"), "utf8")).not.toContain("notes-secret");
+    await op.change("turnPluginOff", { scope: "folder", name: "notes-sync" });
+    expect((await op.keys()).keys.some((k) => k.name === "NOTES_API_KEY")).toBe(false);
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "again" } })).status).toBe(400);
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "notes-sync" })).output).toMatchObject({ enabled: false, keys });
+  });
+
   it("refuses Apply once the staged tree changed after its preview, or for a hash the preview didn't show, installing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);

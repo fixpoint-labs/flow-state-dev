@@ -161,6 +161,7 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   }
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
+  writeKeys(shown, "", io);
   writeLibraries(shown, "", io);
   for (const dependency of shown.dependencies) {
     const needed = `needed by ${dependency.pulledInBy.join(", ")}`;
@@ -169,6 +170,7 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
     if (!dependency.turnsOn) for (const file of dependency.files) io.write(`  ${file}`);
     io.write(`  Hash: ${dependency.hash}`);
     if (dependency.replaces !== undefined) io.write(`  Replaces the enabled tree: ${dependency.replaces}`);
+    writeKeys(dependency, "  ", io);
     writeLibraries(dependency, "  ", io);
   }
   if ([shown, ...shown.dependencies].some((tree) => tree.libraries.some((library) => library.installScript))) {
@@ -176,6 +178,13 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   }
   for (const { name, from, by } of shown.waiting) {
     io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
+  }
+}
+
+/** The keys a plugin takes, one line each, with where it says it sends each: its own word. */
+function writeKeys(tree: Pick<PluginShown, "keys">, indent: string, io: AppCliIo): void {
+  for (const { name, title, sentTo } of tree.keys ?? []) {
+    io.write(`${indent}Asks for a key, ${title === undefined ? name : `${escapeControls(title)} (${name})`}: ${sentTo === undefined ? "it doesn't say where it sends it." : `it says it sends it to ${new URL(sentTo).host}.`} Set it in Settings, or in the folder's .flow-state/.env.`);
   }
 }
 

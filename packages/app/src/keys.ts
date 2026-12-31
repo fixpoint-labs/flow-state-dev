@@ -112,7 +112,8 @@ export const FOLDER_ENV_REFUSED = {
 
 const REFUSED_LOWER: ReadonlySet<string> = new Set(FOLDER_ENV_REFUSED.names.map((name) => name.toLowerCase()));
 
-function refusedFromFolder(name: string): boolean {
+/** Whether an env file the app finds may never set `name` ({@link FOLDER_ENV_REFUSED}). */
+export function refusedFromFolder(name: string): boolean {
   return REFUSED_LOWER.has(name.toLowerCase()) || FOLDER_ENV_REFUSED.pattern.test(name);
 }
 

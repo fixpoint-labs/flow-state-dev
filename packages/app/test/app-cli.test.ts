@@ -948,6 +948,18 @@ describe("add, pack and share", () => {
     expect(text).toContain(`Waits on base (file:../base), needed by release-notes: it isn't installed and on, so release-notes won't load until it is.`);
   });
 
+  // FIX-3266: said before the yes, as the install view says it.
+  it("add names each key a plugin asks for and where it says it sends it, before the yes", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const dir = pluginDir();
+    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { keys: [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "OTHER_TOKEN" }] } }) });
+    const out = io("n");
+    await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out);
+    const text = out.lines.join("\n");
+    expect(text).toContain("Asks for a key, Notes (NOTES_API_KEY): it says it sends it to api.notes.example.");
+    expect(text).toContain("Asks for a key, OTHER_TOKEN: it doesn't say where it sends it.");
+  });
+
   // FIX-3337 D3: the card lists a plugin's libraries, marks those with an install script, and asks the switch first.
   it("add lists a plugin's libraries, marks the ones with an install script, and asks for the switch before the yes", async () => {
     expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
