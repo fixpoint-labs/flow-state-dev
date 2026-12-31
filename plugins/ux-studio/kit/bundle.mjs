@@ -536,7 +536,7 @@ async function photographApp(url, size, localOnly) {
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
     if (where === "web" && asRoot()) throw new Refused(HERE_ONLY);
     way.local = where === "here";
-    return await withTab(way.flags, 6e4, async (tab) => {
+    return await withTab([...way.flags, "--disable-features=HttpsFirstBalancedMode"], 6e4, async (tab) => {
       await sized(tab, size);
       await tab.send("Page.enable");
       const { frameTree } = await tab.send("Page.getFrameTree");

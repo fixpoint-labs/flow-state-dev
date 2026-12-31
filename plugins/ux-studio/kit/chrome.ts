@@ -186,7 +186,8 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
     if (where === "web" && asRoot()) throw new Refused(HERE_ONLY);
     way.local = where === "here";
-    return await withTab(way.flags, 60_000, async (tab) => {
+    // Else Chrome stops at a warning, with nobody to press on, before a web page that has no https.
+    return await withTab([...way.flags, "--disable-features=HttpsFirstBalancedMode"], 60_000, async (tab) => {
       await sized(tab, size);
       await tab.send("Page.enable");
       const { frameTree } = await tab.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree");
