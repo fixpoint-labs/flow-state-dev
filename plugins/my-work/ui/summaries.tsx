@@ -1,7 +1,7 @@
-/** One line about each text, and whether it asks something of you, written by the small helper model and kept, so each is written once. */
+/** One line about each text, and the sentence in it that asks something of you, from the small helper model and kept, so each is read once. */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import { endsAsking } from "./gist";
+import { gist } from "./gist";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
@@ -24,7 +24,8 @@ const shown = (text: string) => (text.length <= START + END ? text : `${text.sli
 interface Note {
   readonly key: string;
   readonly line: string;
-  readonly asks: boolean;
+  /** The sentence that asks something of you, or "". */
+  readonly ask: string;
 }
 interface Summaries {
   readonly lines: ReadonlyMap<string, Note>;
@@ -72,7 +73,7 @@ export function WithSummaries({ children }: { children: ReactNode }) {
       {children}
       {problem === undefined ? null : (
         <p className="of-quiet">
-          The helper model couldn’t read these: {problem} Until it can, long items show their first words, and an answer stays in sight only when it ends with a question.{" "}
+          The helper model couldn’t read these: {problem} Until it can, long items show their first words, and an answer that asks you something is not picked out: look for it under Recently completed.{" "}
           <button type="button" className="of-link" onClick={() => setProblem(undefined)}>
             Try again
           </button>
@@ -93,13 +94,19 @@ export function useSummary(text: string | undefined): string | undefined {
   return key === undefined ? undefined : shared?.lines.get(key)?.line;
 }
 
-/** Whether an answer still asks something of you: as the helper model read it, else when it ends with a question. Has the model read all of `answers`. */
-export function useAsks(answers: readonly string[]): (answer: string) => boolean {
+/** For the sample: what a model would have said about `text`. No model is asked. */
+export function WithNote({ text, ask, children }: { text: string; ask: string; children: ReactNode }) {
+  const shared = useMemo((): Summaries => ({ lines: new Map([[keyFor(text), { key: keyFor(text), line: gist(text), ask }]]), want: () => {} }), [text, ask]);
+  return <Shared.Provider value={shared}>{children}</Shared.Provider>;
+}
+
+/** The sentence in an answer that asks something of you, or "" when there is none or nobody read it yet. Has the model read all of `answers`. */
+export function useAsks(answers: readonly string[]): (answer: string) => string {
   const shared = useContext(Shared);
   const want = shared?.want;
   useEffect(() => {
     if (want !== undefined) for (const answer of answers) want(keyFor(answer), answer);
   }, [want, answers]);
   const lines = shared?.lines;
-  return useCallback((answer: string) => lines?.get(keyFor(answer))?.asks ?? endsAsking(answer), [lines]);
+  return useCallback((answer: string) => lines?.get(keyFor(answer))?.ask ?? "", [lines]);
 }

@@ -340,6 +340,21 @@
 .of-why {
   font-size: 13px;
 }
+/* The one sentence it is in this list for, in its own words. */
+.of-ask {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-left: 3px solid var(--hl);
+  background: var(--hlbg);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.of-ask > span {
+  display: block;
+  color: var(--ink2);
+  font-size: 12.5px;
+  font-weight: 400;
+}
 .of-card[data-tone="read"] {
   background: none;
 }

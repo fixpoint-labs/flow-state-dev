@@ -675,13 +675,13 @@ describe("my-work screens", () => {
     }, 60_000);
 
     /** An answer longer than a glance, with most of what Markdown has. */
-    const REPORT = `## Findings\n\nThe **settings page** is slow.\n\n1. Load\n   - \`a.ts\` reads twice\n   - see https://example.com/a.\n\n2. Save\n\n> Ship it\n\n\`\`\`diff\n@@ -1 +1 @@\n-old line\n+new line\n\`\`\`\n\n${"More detail. ".repeat(20)}`;
-    /** Answers with `reply`, and writes summaries with `line`, each about something that asks for more. */
-    const helped = (reply: string, line: () => string): ModelResolver => {
+    const REPORT = `## Findings\n\nThe **settings page** is slow.\n\n1. Load\n   - \`a.ts\` reads twice\n   - see https://example.com/a.\n\n2. Save\n\n> Ship it\n\nApprove the second read.\n\n\`\`\`diff\n@@ -1 +1 @@\n-old line\n+new line\n\`\`\`\n\n${"More detail. ".repeat(20)}`;
+    /** Answers with `reply`, and writes summaries with `line`, and always says that it asks for the same thing. */
+    const helped = (reply: string, line: () => string, ask = "Approve the second read."): ModelResolver => {
       const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools }) => {
         const all = JSON.stringify(messages);
         if ((tools ?? []).length > 0) return say(reply);
-        return say(all.includes("work inbox") ? JSON.stringify({ items: [{ number: 1, summary: line(), asks: true }] }) : '{"items":[]}');
+        return say(all.includes("work inbox") ? JSON.stringify({ items: [{ number: 1, summary: line(), ask }] }) : '{"items":[]}');
       };
       const model: GeneratorModel = { modelId: "scripted/helped", generate: step, generateStep: step };
       return Object.assign(() => model, { resolveId: (id: string) => id });
@@ -694,9 +694,9 @@ describe("my-work screens", () => {
       await request("Look at the settings page");
       expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
       expect(screen.queryByText("Findings")).toBeNull();
-      // The model read that it asks something, though it doesn't end with a question. Its buttons are in one place, folded or open.
+      // It stays for the sentence that asks something, which stands on the card. Its buttons are in one place, folded or open.
       const folded = await section("Worth a look");
-      expect(within(folded).getByText("In sight because the answer asks something of you.")).toBeTruthy();
+      expect(within(folded).getByText("Approve the second read.")).toBeTruthy();
       expect(buttons(folded)).toEqual(["Done", "Show all", "Ask for a change", "Copy"]);
       fireEvent.click(within(folded).getByRole("button", { name: "Show all of the answer to Look at the settings page" }));
       expect(buttons(folded)).toEqual(["Done", "Show less", "Ask for a change", "Copy"]);
@@ -712,6 +712,19 @@ describe("my-work screens", () => {
       show();
       expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
       expect(written).toBe(1);
+    }, 60_000);
+
+    it("never keeps a report in sight, whatever the helper model says it asks", async () => {
+      const said = "Codex’s four variations are on the UX Studio page: nested sessions, compact rows with dates, attention-first ordering and expandable session cards.";
+      let read = 0;
+      const { show } = await open(helped(said, () => (read += 1, "Four variations are ready."), said));
+      show();
+      await request("Can you also try some variations using Codex?");
+      const done = await section("Recently completed");
+      expect(await within(done).findByText("Four variations are ready.", {}, { timeout: 20_000 })).toBeTruthy();
+      expect(read).toBe(1);
+      expect(within(done).getByText("New")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Worth a look" })).toBeNull();
     }, 60_000);
 
     it("shows the first words and says why when the helper model can't write, without asking over and over", async () => {

@@ -108,15 +108,15 @@ const READS = 24;
 function useSorted({ jobs, markOf, rescued }: Work, now: number) {
   const ended = useMemo(() => jobs?.filter((job) => job.state !== "open") ?? [], [jobs]);
   const unsure = useMemo(() => ended.flatMap((job) => (job.answer !== undefined && reasonOf(job, { ...markOf(job), rescued, asks: () => true }) === "asks" ? [job.answer] : [])).slice(0, READS), [ended, markOf, rescued]);
-  const asks = useAsks(unsure);
-  const sorted = ended.map((job) => ({ job, reason: reasonOf(job, { ...markOf(job), rescued, asks }) }));
+  const askOf = useAsks(unsure);
+  const sorted = ended.map((job) => ({ job, reason: reasonOf(job, { ...markOf(job), rescued, asks: (answer) => askOf(answer) !== "" }) }));
   const completed = sorted.flatMap(({ job, reason }) => {
     const { done, looked } = markOf(job);
     return reason === undefined ? [{ job, isNew: !done && !looked && !job.passed && now - job.endedAt < DAY }] : [];
   });
   return {
     under: jobs?.filter((job) => job.state === "open") ?? [],
-    look: sorted.flatMap(({ job, reason }) => (reason === undefined ? [] : [{ job, reason }])),
+    look: sorted.flatMap(({ job, reason }) => (reason === undefined ? [] : [{ job, reason, ask: reason === "asks" ? askOf(job.answer!) : "" }])),
     completed,
     news: completed.filter((one) => one.isNew).length,
   };
@@ -237,8 +237,8 @@ export function WorkList({ work, facts, desks, now, play, onAside, openTask, ope
             )
           }
         >
-          {look.slice(0, most).map(({ job, reason }) => (
-            <Finished key={job.key} job={job} reason={reason} onDone={() => settle([job])} {...shared} />
+          {look.slice(0, most).map(({ job, reason, ask }) => (
+            <Finished key={job.key} job={job} reason={reason} ask={ask} onDone={() => settle([job])} {...shared} />
           ))}
           {look.length <= most ? null : (
             <li>
@@ -512,11 +512,8 @@ function MadeFrom({ pieces, team, openTask }: { pieces: readonly Task[]; team: r
   );
 }
 
-/** Why it is in this list, where its card doesn't say so by itself. */
-const WHY: Partial<Record<Reason, string>> = { asks: "In sight because the answer asks something of you.", kept: "You kept this here." };
-
 /** Work that is through and still wants something from you. A long answer starts as one line. Its buttons are in the same place either way. */
-function Finished({ job, reason, onDone, ...rest }: CardProps & { reason: Reason; onDone: () => void }) {
+function Finished({ job, reason, ask, onDone, ...rest }: CardProps & { reason: Reason; ask: string; onDone: () => void }) {
   // Not when it came to nothing: asking again is what matters then.
   const long = job.answer !== undefined && job.state !== "lost" && isLong(job.answer);
   const [open, setOpen] = useState(false);
@@ -524,7 +521,13 @@ function Finished({ job, reason, onDone, ...rest }: CardProps & { reason: Reason
     <li className="of-card">
       <JobTitle text={job.title} />
       <Who who={rest.team.find((one) => one.id === job.lead)} note={`${span(rest.now - job.endedAt)} ago`} />
-      {WHY[reason] === undefined ? null : <p className="of-quiet of-why">{WHY[reason]}</p>}
+      {ask === "" ? null : (
+        <p className="of-ask">
+          <span>It asks you</span>
+          {ask}
+        </p>
+      )}
+      {reason === "kept" ? <p className="of-quiet of-why">You kept this here.</p> : null}
       <Outcome job={job} folded={long && !open} {...rest}>
         {/* Asking again is what matters when nothing came of it. Otherwise it is being done with it. */}
         <Button look={job.state === "lost" ? undefined : "primary"} aria-label={`Done with ${titleOf(job.title)}`} onClick={onDone}>

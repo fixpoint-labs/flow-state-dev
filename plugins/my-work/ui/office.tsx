@@ -7,9 +7,9 @@ import { useKept, useKeptList } from "./kept";
 import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
 import { type Desk, type Facts, type Flight, headline, LEAD, setAside } from "./rules";
-import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
+import { COMPARED, SAMPLE_ASK, SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
 import { Stage, useDesks } from "./stage";
-import { WithSummaries } from "./summaries";
+import { WithNote, WithSummaries } from "./summaries";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
@@ -386,6 +386,7 @@ function SampleWork({ onEnd, onView, moved }: SampleProps) {
   const mark = (those: readonly Job[], what: { done?: boolean; kept?: boolean; looked?: boolean }) => setMarks((was) => ({ ...was, ...Object.fromEntries(those.map(({ key }) => [key, { ...was[key], ...what }])) }));
   const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
   return (
+    <WithNote text={COMPARED} ask={SAMPLE_ASK}>
     <div className="of-office" data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "Your answer got it finished. On your own work you can ask for changes too." : "An invented team and invented work. Answer the question to see it carry on. Nothing is sent."}</SampleNote>
@@ -396,6 +397,7 @@ function SampleWork({ onEnd, onView, moved }: SampleProps) {
         <WorkList work={work} facts={facts} desks={desks} now={now} play={answer} />
       </div>
     </div>
+    </WithNote>
   );
 }
 

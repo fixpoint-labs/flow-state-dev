@@ -7,7 +7,7 @@ One place for the work you hand to your team. It shows what needs you, what is u
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
-2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.6.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.7.0.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, it is marked **New** under **Recently completed**. Press it to read it, and **Ask for a change** to send it back. There is nothing to put away.
@@ -19,12 +19,12 @@ Nothing to hand over yet? **Watch a sample** shows the list with an invented tea
 | Part | What is in it |
 | --- | --- |
 | Needs you | Every question and approval from your team, with a box to answer it there, and how many tasks wait behind it. **Skip** lets a teammate go on without your answer, where it can |
-| Worth a look | Finished work that still wants something from you: its answer asks you to decide or do something, a piece failed and nothing was done about it, or no answer came back. Also anything you kept there. **Done** moves it to the completed ones, and **Mark all done** moves them all |
+| Worth a look | Finished work that still wants something from you: its answer asks you to decide or do something, and the card shows that sentence; a piece failed and nothing was done about it, or no answer came back. Also anything you kept there. **Done** moves it to the completed ones, and **Mark all done** moves them all |
 | Set aside | Questions you put away with **Set aside**, and those of teammates who are no longer on your team. **Bring back** returns one of yours. They stay open in Workstation |
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
 | Recently completed | Everything else that ended in the past week, cancelled work too, a line each. Press one for its answer, who made its pieces and their results. **Keep in sight** moves it to **Worth a look** |
 
-A long question or answer is folded to one line, marked **Summary**, with the whole text one press away. The line is written once by the model for small helper jobs in **Settings**, which gets the text and no tools. The same model says whether an answer asks something of you. It can be wrong, which is why everything it calls finished stays in the list. Until it has read an answer, or when it can't be reached, you see the first words, and only an answer that ends with a question counts as asking. Markdown, tables, code and changes to code are drawn as they were meant.
+A long question or answer is folded to one line, marked **Summary**, with the whole text one press away. The line is written once by the model for small helper jobs in **Settings**, which gets the text and no tools. The same model picks the sentence in an answer that asks something of you. It counts only when that sentence stands in the answer word for word and is a question, an instruction or says that it waits for you. That check knows English; in another language only a question passes. Until the model has read an answer, or when it can't be reached, you see the first words, and the answer is under **Recently completed**. Markdown, tables, code and changes to code are drawn as they were meant.
 
 A change you ask for, and a failed piece you ask to have sorted out, stay on the card of the request. The new answer takes the place of the old one there.
 

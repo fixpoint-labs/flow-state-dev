@@ -22,8 +22,19 @@ export function gist(text: string, most = 200): string {
   const end = cut.lastIndexOf(" ");
   return `${(end > most * 0.6 ? cut.slice(0, end) : cut).replace(/[\s,;:.]+$/, "")}…`;
 }
-/** Its last words are a question. */
-export const endsAsking = (text: string) => /\?["”’')\]]*$/.test(plain(text));
+/** Quotes are drawn in two ways, and a copied sentence may have either. */
+const same = (text: string) => plain(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+const FIRST = "accept|add|answer|approve|choose|close|confirm|decide|delete|enter|fill|give|grant|install|mark|merge|pay|pick|provide|raise|reject|remove|rename|reply|restart|review|send|set|sign|tell|turn";
+/** A question, an order, or words that say it waits for you. An invitation to look at something is none of these. */
+const ASKS = new RegExp(`\\?["')\\]]*$|^(?:(?:also|first|next|now|then|please),? )*(?:${FIRST})\\b|\\byou (?:need|have|must|still need)\\b(?! (?:not|no)\\b)|\\b(?:needs?|waits? (?:for|on)|waiting (?:for|on)) your?\\b`, "i");
+/**
+ * `sentence`, when `text` holds it word for word and it does ask for something. Else "". A model picked it, and
+ * models call a plain report a request too, so its word alone isn't enough.
+ */
+export function askIn(text: string, sentence: string): string {
+  const said = plain(sentence).replace(/^["“'‘]+(?=[^]*["”'’]$)|(?:…|\.\.\.)$/g, "").trim();
+  return said !== "" && same(text).includes(same(said)) && ASKS.test(same(said)) ? said : "";
+}
 /** A heading made of words that may be a whole page. */
 export const titleOf = (text: string) => gist(text, 110);
 
