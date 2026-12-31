@@ -47,10 +47,11 @@
  *   subscriptions ending), other kits' in install order, the app's last.
  *   An answer point is not here: a kit that wants one adds a mixin to `uses`.
  *
- * The kit adds three mixins of workforce's own to those flows, over its
+ * The kit adds four mixins of workforce's own to those flows, over its
  * installation: consulting another conversation (`consultSessions`), the
- * routine tools, and hiring and firing on the user's approval
- * (`hireWorkers`). A worker gets each only by picking it in its file, or by
+ * routine tools, hiring and firing on the user's approval (`hireWorkers`),
+ * and writing skills and giving them to workers on the user's approval
+ * (`writeSkills`). A worker gets each only by picking it in its file, or by
  * naming its tools in its `tools:` line.
  */
 import { defineKit, slot, type MixinRef, type HookSlotFill, type UsesEntry } from "@flow-state-dev/core";
@@ -76,6 +77,7 @@ import { githubServiceFlow, type GitHubServiceFlowOptions } from "../service-flo
 import { internalServiceFlow, type InternalServiceFlow, type InternalServiceFlowOptions } from "../service-flows/internal-events/service-flow";
 import type { HireChecks } from "../workers/hire-blocks";
 import { hireWorkersMixin } from "../workers/roster-tools";
+import { writeSkillsMixin } from "../workers/skill-tools";
 import { createWorkerInstallation, type WorkerInstallation } from "../workers/installation";
 import { reassertRoutineIndexes } from "../routines/reassert-indexes";
 import { hireWorkforce } from "../workers/register";
@@ -271,7 +273,7 @@ function installWorkforce(
   }
   // The `resources/` folders' TypeScript modules: mixins for the flows, resources for the grants.
   const modules = splitResourceModules(generated.resourceModules ?? {});
-  /** What every flow this kit builds adds: the slot's mixins and workforce's own three. */
+  /** What every flow this kit builds adds: the slot's mixins and workforce's own four. */
   const added = (installation: WorkerInstallation): MixinRef[] =>
     [
       ...slots.uses,
@@ -279,6 +281,7 @@ function installWorkforce(
       consultSessionsMixin(installation, config.consult ?? {}),
       createRoutinesMixin(installation),
       hireWorkersMixin(installation, config.hire),
+      writeSkillsMixin(installation, config.hire),
     ] as MixinRef[];
 
   const builtIn: Record<string, WorkerFlowEntry> = {};

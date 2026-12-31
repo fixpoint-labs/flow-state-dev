@@ -23,7 +23,7 @@
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
 import { describeModelRoute, modelKey, type ModelRouteOptions } from "@flow-state-dev/core/models";
-import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
+import type { BlockContext, BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AGENT_FLOW } from "../agent-worker-flow";
 import type { WorkerManifest } from "../manifest";
@@ -34,6 +34,7 @@ import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { appendOnlyNamed, changedLocked, isCopyOf, settingsOfCopy, withoutLocked } from "./copy-settings";
 import { instructionsOf, textOrNull } from "./worker-instructions";
 import { parseWorkerResourceState, workerResourceStateSchema, type WorkerResourceState } from "./worker-row";
+import type { OwnSkill } from "./own-skills";
 
 const workerId = z.string().min(1).regex(/^[^/~][^/]*$/, "a worker id is one path segment and can't start with ~");
 
@@ -176,9 +177,9 @@ function retiredOn(installation: WorkerInstallation, flow: string): readonly Ret
   return installation.workerFlows()[flow]?.retiredSettings ?? [];
 }
 
-/** Refuse `worker` under `id` when its flow would refuse it on a turn. */
-function refuseProblems(installation: WorkerInstallation, id: string, worker: WorkerResourceState): void {
-  const problems = installation.configurationProblems(id, worker);
+/** Refuse `worker` under `id` when its flow would refuse it on a turn; `ownSkills` are the user's own skills it may name. */
+function refuseProblems(installation: WorkerInstallation, id: string, worker: WorkerResourceState, ownSkills: readonly OwnSkill[]): void {
+  const problems = installation.configurationProblems(id, worker, ownSkills);
   if (problems.length > 0) {
     throw new Error(`Worker "${id}" ${problemsClause(problems)}. Nothing was written.`);
   }
@@ -188,10 +189,17 @@ function refuseProblems(installation: WorkerInstallation, id: string, worker: Wo
  * The worker a hire of `input` writes, after every check the write makes short
  * of the roster itself (an id already there): a standard worker's id, a
  * credential, a refused model, a retired setting, and the flow's own schema.
+ * `ownSkills` are the user's own skills the hire may name
+ * (`installation.ownSkills`).
  *
  * @throws With the reason, when any check refuses. Nothing is written.
  */
-export function checkedHire(installation: WorkerInstallation, input: HireInput, checks: HireChecks = {}): WorkerResourceState {
+export function checkedHire(
+  installation: WorkerInstallation,
+  input: HireInput,
+  checks: HireChecks = {},
+  ownSkills: readonly OwnSkill[] = []
+): WorkerResourceState {
   if (installation.standardWorker(input.id) !== undefined) {
     throw new Error(`"${input.id}" is a standard worker, which nobody can hire over. Fork it to get a worker of your own.`);
   }
@@ -206,7 +214,7 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
     settings: input.settings
   });
   refuseRetired(installation, input.id, worker.flow, input.settings);
-  refuseProblems(installation, input.id, worker);
+  refuseProblems(installation, input.id, worker, ownSkills);
   return worker;
 }
 
@@ -250,7 +258,9 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
     }
   };
 
-  const check = (id: string, row: WorkerResourceState): void => refuseProblems(installation, id, row);
+  // The user's own skills the row names are read first, so a row naming one is checked as its turn would run it.
+  const check = async (ctx: BlockContext, id: string, row: WorkerResourceState): Promise<void> =>
+    refuseProblems(installation, id, row, await installation.ownSkills(ctx, row.skills));
 
   const write = async (workers: ResourceCollectionRef, id: string, row: WorkerResourceState): Promise<void> => {
     try {
@@ -277,7 +287,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
     outputSchema: writtenOutput,
     resources: { ...installation.resources },
     execute: async (input, ctx) => {
-      const worker = checkedHire(installation, input, checks);
+      const worker = checkedHire(installation, input, checks, await installation.ownSkills(ctx, input.skills ?? []));
       await write(ctx.resources[WORKERS_RESOURCE], input.id, worker);
       return { id: input.id, flow: worker.flow };
     }
@@ -306,7 +316,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
               const settings = settingsOfCopy(stored, isCopyOf(input.from, stored) ? file : undefined);
               return { ...stored, instructions, additionalInstructions, teamInstructions, settings, forkedFrom: input.from, name: null };
             })();
-      check(input.id, row);
+      await check(ctx, input.id, row);
       await write(workers, input.id, row);
       return { id: input.id, flow: row.flow };
     }
@@ -340,7 +350,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       }
       // The file's worker as it stands, before the edit: a flow kept for standard
       // workers stays read-only even when the edit names another flow.
-      if (copying) check(input.id, current);
+      if (copying) await check(ctx, input.id, current);
       // Board tasks reach a standard worker on its file's flow, so its copy stays there.
       const fileFlow = file === undefined ? undefined : rowFromStandard(file).flow;
       if (fileFlow !== undefined && input.flow !== undefined && input.flow !== fileFlow) {
@@ -365,7 +375,7 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       // stores no grants: its file's stand.
       const kept = withoutRetired(edited.settings, retiredOn(installation, edited.flow));
       const next: WorkerResourceState = { ...edited, settings: copy ? withoutLocked(kept) : kept };
-      check(input.id, next);
+      await check(ctx, input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {
         replace: true
       });
