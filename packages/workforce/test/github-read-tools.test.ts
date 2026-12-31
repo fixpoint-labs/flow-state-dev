@@ -1,0 +1,157 @@
+/**
+ * Researcher reads GitHub through these tools, never its web pages: a page
+ * fetch sent `Accept: text/html` (GitHub's API answered 415) and no token (its
+ * anonymous limit answered 429). What matters here is that they read as the
+ * operator, can only read, and never let the token reach anywhere but GitHub
+ * or back to the model.
+ */
+import { describe, expect, it } from "vitest";
+import { testBlock } from "@flow-state-dev/testing";
+import { githubReadTools, REVIEW_THREADS_QUERY } from "../src/service-flows/github/read-tools";
+import { currentTimeTool } from "../src/current-time-tool";
+
+const TOKEN = "ghp_operator_secret";
+
+/** What a tool's run failed with: `testBlock` hands a failure back on the result. */
+const failure = async (run: Promise<{ error: Error | null }>) => String((await run).error?.message);
+
+interface Sent {
+  url: string;
+  method: string;
+  headers: Headers;
+  body?: string;
+}
+
+/** A GitHub that records each request and answers `answer`. */
+function github(answer: (sent: Sent) => Response = () => new Response("{}", { status: 200 })) {
+  const sent: Sent[] = [];
+  const fetch = (async (url: string, init?: RequestInit) => {
+    const one: Sent = { url, method: init?.method ?? "GET", headers: new Headers(init?.headers), ...(typeof init?.body === "string" ? { body: init.body } : {}) };
+    sent.push(one);
+    return answer(one);
+  }) as typeof globalThis.fetch;
+  return { sent, fetch };
+}
+
+describe("readGitHub", () => {
+  it("GETs the path as JSON with the operator's token, which is what a page fetch never sent", async () => {
+    const gh = github(() => new Response(JSON.stringify({ mergeable_state: "dirty", merged_by: null }), { status: 200 }));
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readGitHub, { input: { path: "/repos/acme/app/pulls/12" } });
+
+    expect(gh.sent).toHaveLength(1);
+    expect(gh.sent[0]).toMatchObject({ url: "https://api.github.com/repos/acme/app/pulls/12", method: "GET" });
+    expect(gh.sent[0]!.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(gh.sent[0]!.headers.get("accept")).toBe("application/vnd.github+json");
+    expect(result.output).toEqual({ status: 200, body: '{"mergeable_state":"dirty","merged_by":null}', truncated: false });
+  });
+
+  it("hands GitHub's refusal back as an answer, so a rate limit is seen as one", async () => {
+    const gh = github(() => new Response('{"message":"API rate limit exceeded"}', { status: 403 }));
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readGitHub, { input: { path: "/rate_limit" } });
+    expect(result.output).toMatchObject({ status: 403, body: expect.stringContaining("rate limit") });
+  });
+
+  // The token goes wherever the URL points: a path that could name another host would lend it.
+  it.each(["@evil.example/x", "https://evil.example/x", "repos/acme/app"])("refuses %s before anything is sent", async (path) => {
+    const gh = github();
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    expect(await failure(testBlock(readGitHub, { input: { path } }))).toMatch(/starting with "\/"/);
+    expect(gh.sent).toHaveLength(0);
+  });
+
+  it.each(["//evil.example/x", "/\\evil.example/x", "/../../x"])("keeps %s on GitHub's own host", async (path) => {
+    const gh = github();
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    await testBlock(readGitHub, { input: { path } });
+    expect(gh.sent.every((s) => new URL(s.url).host === "api.github.com")).toBe(true);
+  });
+
+  it("refuses with no token, naming how to set one, and asks GitHub nothing", async () => {
+    const gh = github();
+    const { readGitHub } = githubReadTools({ token: () => undefined, fetch: gh.fetch });
+    expect(await failure(testBlock(readGitHub, { input: { path: "/user" } }))).toMatch(/GITHUB_TOKEN/);
+    expect(gh.sent).toHaveLength(0);
+  });
+
+  it("keeps the token out of a failed request's error", async () => {
+    const fetch = (async () => {
+      throw new Error(`connect failed, authorization: Bearer ${TOKEN}`);
+    }) as unknown as typeof globalThis.fetch;
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch });
+    const error = await failure(testBlock(readGitHub, { input: { path: "/user" } }));
+    expect(error).toMatch(/couldn't reach GitHub/);
+    expect(error).not.toContain(TOKEN);
+  });
+
+  it("cuts a long answer and says so", async () => {
+    const gh = github(() => new Response("x".repeat(70_000), { status: 200 }));
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readGitHub, { input: { path: "/repos/acme/app/actions/runs/1/logs" } });
+    expect(result.output).toMatchObject({ truncated: true });
+    expect((result.output as { body: string }).body).toHaveLength(60_000);
+  });
+});
+
+describe("readReviewThreads", () => {
+  const page = {
+    data: {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: true, endCursor: "c1" },
+            nodes: [
+              { isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [{ author: { login: "jhoffner" }, body: "Rename this.", createdAt: "2026-12-30T10:00:00Z", url: "https://github.com/acme/app/pull/12#r1" }] } },
+              { isResolved: true, isOutdated: true, path: null, line: null, comments: { nodes: [{ author: null, body: "Done.", createdAt: "2026-12-30T11:00:00Z", url: "https://github.com/acme/app/pull/12#r2" }] } },
+            ],
+          },
+        },
+      },
+    },
+  };
+
+  it("sends the one fixed query, never a mutation, and says which threads are unresolved", async () => {
+    const gh = github(() => new Response(JSON.stringify(page), { status: 200 }));
+    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 12, after: null } });
+
+    expect(gh.sent[0]).toMatchObject({ url: "https://api.github.com/graphql", method: "POST" });
+    const body = JSON.parse(gh.sent[0]!.body!) as { query: string; variables: unknown };
+    expect(body.query).toBe(REVIEW_THREADS_QUERY);
+    expect(body.query.trimStart().startsWith("query ")).toBe(true);
+    expect(body.query).not.toMatch(/mutation/i);
+    expect(body.variables).toEqual({ owner: "acme", name: "app", number: 12, after: null });
+    expect(result.output).toMatchObject({
+      nextPage: "c1",
+      threads: [
+        { resolved: false, outdated: false, path: "src/a.ts", line: 4, comments: [{ author: "jhoffner", body: "Rename this." }] },
+        { resolved: true, outdated: true, path: null, line: null, comments: [{ author: null }] },
+      ],
+    });
+  });
+
+  it("says why GitHub gave no threads", async () => {
+    const gh = github(() => new Response(JSON.stringify({ errors: [{ message: "Could not resolve to a Repository" }] }), { status: 200 }));
+    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    expect(await failure(testBlock(readReviewThreads, { input: { repository: "acme/gone", number: 1, after: null } }))).toMatch(/Could not resolve/);
+  });
+
+  it("asks an Enterprise host's GraphQL root beside its REST one", async () => {
+    const gh = github(() => new Response(JSON.stringify(page), { status: 200 }));
+    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch, apiUrl: "https://ghe.example/api/v3" });
+    await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 12, after: null } });
+    expect(gh.sent[0]!.url).toBe("https://ghe.example/api/graphql");
+  });
+});
+
+describe("currentTime", () => {
+  it("answers the exact moment, to the second, which the date block every worker gets leaves out", async () => {
+    const at = new Date("2026-12-30T17:04:05.123Z");
+    const result = await testBlock(currentTimeTool(() => at), { input: {} });
+    const output = result.output as { utc: string; local: string; timeZone: string };
+    expect(output.utc).toBe("2026-12-30T17:04:05.123Z");
+    expect(output.local).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:05$/);
+    expect(output.timeZone.length).toBeGreaterThan(0);
+  });
+});

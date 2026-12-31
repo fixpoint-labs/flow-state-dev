@@ -105,7 +105,7 @@ export const SKILLS_INDEX_LINE =
   "Before you answer, check the skills listed here. If one fits the request, even in part, load it with `loadSkill` first, then answer.";
 
 /** The server's time zone, by its IANA name. */
-function serverTimeZone(): string {
+export function serverTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
 }
 

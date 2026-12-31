@@ -5,6 +5,7 @@
  * refused naming `GITHUB_TOKEN`, before GitHub is asked anything.
  */
 import { describe, expect, it } from "vitest";
+import { testBlock } from "@flow-state-dev/testing";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { checkGitHubToken, operatorGitHub, operatorGitHubToken, readOperatorGitHubToken } from "../src/index";
 import { normalizeGitHubEvent } from "../src/service-flows";
@@ -217,5 +218,16 @@ describe("the agents' GitHub account as a subscription's self", () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe("the operator's GitHub read tools", () => {
+  // `testBlock` runs as `test-user`: the tools lend the operator's token to nobody else.
+  it("read for no one but the operator, refusing before GitHub is asked", async () => {
+    const { readGitHub, readReviewThreads } = operatorGitHub({ operator: "jhoffner", token: "ghp_operator" }).readTools;
+    const read = await testBlock(readGitHub, { input: { path: "/user" } });
+    expect(read.error?.message).toMatch(/GITHUB_TOKEN/);
+    const threads = await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 1, after: null } });
+    expect(threads.error?.message).toMatch(/GITHUB_TOKEN/);
   });
 });
