@@ -94,6 +94,7 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/cursor": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/github": "workspace:*",
     "@flow-state-dev/harness-manager": "workspace:*",
     "@flow-state-dev/memory": "workspace:*",
     "@flow-state-dev/node": "workspace:*",
@@ -102,7 +103,6 @@
     "@flow-state-dev/tools": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
-    "@flow-state-dev/workstreams": "workspace:*",
     "@openai/codex-sdk": "0.164.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "zod": "^3.24.1"

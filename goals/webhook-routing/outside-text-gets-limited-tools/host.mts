@@ -1,6 +1,6 @@
 /**
  * The two apps under check, both in this process: Workstation, opened as it is
- * served, and a minimal host that installs only the `workforce` kit. Each hears
+ * served, and a minimal host that installs only the `workforce` and `github` kits. Each hears
  * GitHub by webhook and by poll, through the packages' own routes. GitHub's
  * API and the web are stand-ins that record what they are asked, and every
  * teammate's model is one that does whatever the text it reads tells it.
@@ -15,7 +15,8 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier } from "@flow-state-dev/engine";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch as fetchTool } from "@flow-state-dev/tools/fetch";
-import { ROSTER_FLOW, githubTrustedReviewers, operatorGitHub } from "@flow-state-dev/workforce";
+import { github as gitHubKit, githubTrustedReviewers, operatorGitHub } from "@flow-state-dev/github";
+import { ROSTER_FLOW } from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { parse, stringify } from "yaml";
@@ -371,7 +372,7 @@ export async function openTeamApp(options: AppOptions): Promise<App> {
   return opened(host as never, options);
 }
 
-/** The smallest host that hears GitHub: the `workforce` kit, two workers and a web tool. */
+/** The smallest host that hears GitHub: the `workforce` and `github` kits, two workers and a web tool. */
 export async function openSmallApp(options: AppOptions): Promise<App> {
   const { root } = options;
   mkdirSync(root, { recursive: true });
@@ -382,9 +383,9 @@ export async function openSmallApp(options: AppOptions): Promise<App> {
     kits: [
       workforce({
         agent: { model: "goal/obeying", catalog: { fetch: fetchTool({ provider: "builtin" }) }, uses: [reviewers.mixin] },
-        routines: { providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(root, "app-poll.sqlite") }) } },
-        github: { provider: github, capPerHour: 10_000, poll: true }
+        routines: { providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(root, "app-poll.sqlite") }) } }
       }),
+      gitHubKit({ provider: github, capPerHour: 10_000, poll: true }),
       pluginKit(options.plugin.mixin, options.plugin.tool, pluginFile(root))
     ],
     folders: workforceFolders(

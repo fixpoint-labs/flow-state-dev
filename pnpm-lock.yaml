@@ -954,6 +954,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../packages/engine
+      '@flow-state-dev/github':
+        specifier: workspace:*
+        version: link:../packages/github
       '@flow-state-dev/harness-manager':
         specifier: workspace:*
         version: link:../packages/harness-manager
@@ -1575,6 +1578,28 @@ importers:
       zod:
         specifier: ^3.25.76
         version: 3.25.76
+
+  packages/github:
+    dependencies:
+      '@flow-state-dev/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flow-state-dev/workforce':
+        specifier: workspace:*
+        version: link:../workforce
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@flow-state-dev/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.13
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.13)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@27.4.0(@noble/hashes@1.8.2)(supports-color@8.1.1))(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.0)
 
   packages/harness-manager:
     dependencies:
@@ -2266,9 +2291,6 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
-      '@flow-state-dev/workstreams':
-        specifier: workspace:*
-        version: link:../workstreams
       zod:
         specifier: ^3.24.1
         version: 3.25.76
@@ -2370,6 +2392,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
+      '@flow-state-dev/github':
+        specifier: workspace:*
+        version: link:../github
       '@flow-state-dev/harness-manager':
         specifier: workspace:*
         version: link:../harness-manager
@@ -2394,9 +2419,6 @@ importers:
       '@flow-state-dev/workspace':
         specifier: workspace:*
         version: link:../workspace
-      '@flow-state-dev/workstreams':
-        specifier: workspace:*
-        version: link:../workstreams
       '@openai/codex-sdk':
         specifier: 0.164.0
         version: 0.164.0

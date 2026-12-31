@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { utility } from "@flow-state-dev/core";
 import type { EvaluationModel } from "@flow-state-dev/core/types";
-import { deliveryText, operatorGitHub } from "../src/service-flows";
+import { deliveryText } from "../src/service-flows";
 import { MAX_MESSAGE_CHARS } from "../src/messages";
 import { bootSubscriptionsHost, event, pollTimeline, type SubscriptionsHost, type SubscriptionsHostOptions } from "./subscriptions-harness";
 
@@ -145,11 +145,5 @@ describe("the delivery's text", () => {
     expect(text).toMatch(WARNING);
     expect(text).toContain("https://github.com/acme/api/pull/412");
     expect(text).toContain("cut short");
-  });
-
-  it("is checked on GitHub when the host passes the check", () => {
-    const { outsideText } = checkBy();
-    expect(operatorGitHub({ operator: "u", token: "t", outsideText }).outsideText).toBe(outsideText);
-    expect(operatorGitHub({ operator: "u", token: "t" }).outsideText).toBeUndefined();
   });
 });

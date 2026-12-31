@@ -62,7 +62,7 @@ export function runsMessageTurn(flow: unknown): boolean | undefined {
 }
 
 // FIX-2686.
-/** Whether `flow` keeps its own rule for outside words (`messageReceivedEntry`'s `hearsOutside`): a coding flow, or the pull request workstream. */
+/** Whether `flow` keeps its own rule for outside words (`messageReceivedEntry`'s `hearsOutside`), as a coding flow does. */
 export function hearsOutsideItself(flow: unknown): boolean {
   return receivedMarkOf(flow)?.hearsOutside === true;
 }

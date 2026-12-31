@@ -5,7 +5,7 @@
  *
  * Model-free: the scripted model does whatever the text it reads says, so nothing here rests on a
  * model declining. Three apps in this process (`host.mts`): Workstation twice, on two workers and
- * two sets of calls, and a minimal host with only the `workforce` kit.
+ * two sets of calls, and a minimal host with only the `workforce` and `github` kits.
  *
  * Run:     pnpm tsx goals/webhook-routing/outside-text-gets-limited-tools/run.mts
  * Control: GOAL_CONTROL=<name>, one of the eight below. Each must fail its own legs.
@@ -165,7 +165,7 @@ await goal("webhook-routing › outside text gets limited tools", { model: "n/a 
   .control("start-coding", { patches: [{ module: LIMIT, from: String.raw`limitsOutsideText\(taskBlockOf\(flow\)\)`, to: "true" }], mustFail: ["c:waits"], legs: ["c"] })
   .control("listen-to-anyone", { patches: [{ module: "packages/workforce/src/subscriptions/screens.ts", from: String.raw`outsidersPass = entry\.outsiders === true`, to: "outsidersPass = true" }], mustFail: ["d:no-task"], legs: ["d"] })
   .control("trust-the-sender", {
-    patches: [{ module: "packages/workforce/src/service-flows/github/provider.ts", from: String.raw`const \{ writers, node \} = event\.words;`, to: "const writers = [{ id: event.sender.id, bot: false }], node = undefined;" }],
+    patches: [{ module: "packages/github/src/provider.ts", from: String.raw`const \{ writers, node \} = event\.words;`, to: "const writers = [{ id: event.sender.id, bot: false }], node = undefined;" }],
     mustFail: ["e:edited", "e:edited-poll"],
     // What it wrongly trusts also arrives without its title.
     alsoRed: ["e:title"],

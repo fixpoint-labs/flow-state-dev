@@ -142,7 +142,7 @@ export interface CoderFlowOptions {
    */
   onPullRequestRecorded?: (installation: WorkerInstallation) => PullRequestFollower;
   /**
-   * The poster a run's replies to review comments go through (workforce's
+   * The poster a run's replies to review comments go through (`@flow-state-dev/github`'s
    * `operatorGitHub(…).reviewReplies`): a run's brief names its reply folder,
    * and the drafts it writes there are posted, or refused with a line in its
    * session, when its turn ends. Absent: no folder is named and nothing is posted.

@@ -33,7 +33,6 @@ import {
 } from "./keys";
 import { collectionAt } from "@flow-state-dev/core/helpers";
 import { routineMakerSchema } from "../routines/listed-routine";
-import { listsTrustedListScreen } from "../service-flows/github/reviewers-document";
 import { ROSTER_FLOW } from "../workers/keys";
 
 /** The most terms a listed screen carries. */
@@ -105,7 +104,7 @@ const screenSettingsSchema = z.object({
   /**
    * Every sender passes the `sender` and `own` screens: the subscriber's own actions and any
    * bot's too. For a session that reads the thread from the provider itself and acts on no event's
-   * words (a Pull Request workstream's follow, whose judges read GitHub). Set only by host code
+   * words. Set only by host code
    * (`SubscribeWrite`), never a model's input.
    */
   anySender: z.literal(true).optional(),
@@ -241,6 +240,13 @@ export function botsHandedOn(entry: { readonly botsScreenedBy?: string | undefin
 
 type ListedScreen = z.infer<typeof listedScreenSchema>;
 
+/**
+ * The custom screen a coding run's pull-request follow lists to hear only the trusted GitHub
+ * reviewers. Kept here, though GitHub is its own package, because it is in saved follows, and
+ * {@link isLegacyReviewedFollow} answers the same with that package installed or not. **Pinned**.
+ */
+export const GITHUB_REVIEWERS_SCREEN = "github-reviewers";
+
 // FIX-2873; BP-034.
 /**
  * Whether a subscription is a run's pull-request follow saved before the trusted reviewers' one
@@ -254,7 +260,7 @@ export function isLegacyReviewedFollow(entry: { readonly hearsClose?: true | und
   return (
     entry.hearsClose === true &&
     entry.followRev !== 2 &&
-    !listsTrustedListScreen(entry.screens)
+    !entry.screens.some((listed) => listed.screen === "custom" && listed.name === GITHUB_REVIEWERS_SCREEN)
   );
 }
 
