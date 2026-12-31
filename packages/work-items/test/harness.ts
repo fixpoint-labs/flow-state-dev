@@ -26,7 +26,7 @@ export interface Read extends LookInput {
 /** Answers one read. A test replaces it to stall, refuse, throw or answer nonsense. */
 export type Source = (read: Read) => unknown;
 
-export const factsSchema = z.object({ state: z.enum(["open", "merged", "closed"]) });
+const factsSchema = z.object({ state: z.enum(["open", "merged", "closed"]) });
 export type Facts = z.infer<typeof factsSchema>;
 
 /** The `change` type, over `source`. */
