@@ -1332,16 +1332,37 @@ var fixes = defineView({
     }
   })
 });
-var waiting = defineView({
+var ready = async (ctx) => {
+  const now = await boardNow(ctx);
+  return rowsOf(now).filter(({ stands }) => stands.state === "ready").map(({ pull: pull2, stands }) => ({ repository: now.repository, pull: pull2, stands }));
+};
+var needsYouCount = defineView({
   scope: "user",
   description: "How many pull requests are ready to merge.",
-  block: handler({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => rowsOf(await boardNow(ctx)).filter((row) => row.stands.state === "ready").length })
+  block: handler({ name: "needsYouCount", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => (await ready(ctx)).length })
+});
+var needsYou = defineView({
+  scope: "user",
+  description: "The pull requests that are ready to merge, for My Work.",
+  block: handler({
+    name: "needsYou",
+    inputSchema: z3.object({}),
+    outputSchema: z3.array(z3.object({ id: z3.string(), title: z3.string(), why: z3.string(), item: z3.string() })),
+    resources,
+    execute: async (_input, ctx) => (await ready(ctx)).map(({ repository, pull: pull2, stands }) => ({
+      // One set aside comes back when it has new commits.
+      id: `${repository}#${pull2.n}@${pull2.head}`,
+      title: words(`#${pull2.n} ${pull2.title}`, 200),
+      why: words(`Ready to merge. ${stands.notes.join(" ")}`, 300),
+      item: String(pull2.n)
+    }))
+  })
 });
 var actions = { refresh, find, choose, setKind, look, review, stop, settle, fix, handed, team };
 var createFlow = () => defineFlow({
   kind: "pull-request-manager",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { board, pull, fixes, waiting },
+  views: { board, pull, fixes, needsYou, needsYouCount },
   schedules: { static: { refresh: { cron: "*/15 * * * *", input: {}, block: refresh, description: "Reads the open pull requests again, so the count on the tab is right." } } }
 })({ id: "pull-request-manager" });
 
@@ -1446,7 +1467,7 @@ var index_default = defineKit({
   requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { [NAME]: { ...TAB, entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/waiting`, opens: NAME, entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/needsYouCount`, opens: NAME, entry: ui("main-list.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [DESK]: desk }
   }),
   install: () => ({ flows: [createFlow()] })

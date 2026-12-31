@@ -564,10 +564,33 @@ const fixes = defineView({
     },
   }),
 });
-const waiting = defineView({
+const ready = async (ctx: BlockContext) => {
+  const now = await boardNow(ctx);
+  return rowsOf(now).filter(({ stands }) => stands.state === "ready").map(({ pull, stands }) => ({ repository: now.repository!, pull, stands }));
+};
+/** The count on the tab. My Work finds `needsYou` by this name. */
+const needsYouCount = defineView({
   scope: "user",
   description: "How many pull requests are ready to merge.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: async (_input, ctx) => rowsOf(await boardNow(ctx)).filter((row) => row.stands.state === "ready").length }),
+  block: handler({ name: "needsYouCount", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: async (_input, ctx) => (await ready(ctx)).length }),
+});
+const needsYou = defineView({
+  scope: "user",
+  description: "The pull requests that are ready to merge, for My Work.",
+  block: handler({
+    name: "needsYou",
+    inputSchema: z.object({}),
+    outputSchema: z.array(z.object({ id: z.string(), title: z.string(), why: z.string(), item: z.string() })),
+    resources,
+    execute: async (_input, ctx) =>
+      (await ready(ctx)).map(({ repository, pull, stands }) => ({
+        // One set aside comes back when it has new commits.
+        id: `${repository}#${pull.n}@${pull.head}`,
+        title: words(`#${pull.n} ${pull.title}`, 200),
+        why: words(`Ready to merge. ${stands.notes.join(" ")}`, 300),
+        item: String(pull.n),
+      })),
+  }),
 });
 
 const actions = { refresh, find, choose, setKind, look, review, stop, settle, fix, handed, team };
@@ -575,6 +598,6 @@ export const createFlow = () =>
   defineFlow({
     kind: "pull-request-manager",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { board, pull, fixes, waiting },
+    views: { board, pull, fixes, needsYou, needsYouCount },
     schedules: { static: { refresh: { cron: "*/15 * * * *", input: {}, block: refresh, description: "Reads the open pull requests again, so the count on the tab is right." } } },
   })({ id: "pull-request-manager" });

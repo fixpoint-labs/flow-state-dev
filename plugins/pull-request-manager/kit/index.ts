@@ -18,7 +18,7 @@ export default defineKit({
   requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { [NAME]: { ...TAB, entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/waiting`, opens: NAME, entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.sidebars]: { [NAME]: { ...TAB, waiting: `${NAME}/needsYouCount`, opens: NAME, entry: ui("main-list.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [DESK]: desk },
   }),
   install: () => ({ flows: [createFlow()] }),

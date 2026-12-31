@@ -197,7 +197,7 @@ describe("the packed plugin", () => {
     ]);
     expect(listed[2]!.stands.items.map((one) => one.text)).toEqual(["Conflicts with main", "1 failing check: lint", "1 unresolved comment"]);
     expect(listed[3]!.pull.touches).toEqual(["Dependencies"]);
-    expect(await view(app, "waiting")).toBe(3);
+    expect(await view(app, "needsYouCount")).toBe(3);
 
     await run(app, "setKind", { n: 10, kind: "spec" });
     await run(app, "refresh");
@@ -283,7 +283,9 @@ describe("the packed plugin", () => {
     const now = async () => rowsOf(await boardOf(app))[0]!;
     expect((await now()).stands.items.map((one) => one.text)).toEqual(["1 must-fix finding to settle here"]);
     expect((await now()).security).toBe("found");
-    expect(await view(app, "waiting")).toBe(1);
+    expect(await view(app, "needsYouCount")).toBe(1);
+    // What My Work lists is what can be merged, and nothing that waits for something else.
+    expect((await view<{ item: string }[]>(app, "needsYou")).map((one) => one.item)).toEqual(["11"]);
     const must = done!.findings.find((one) => one.said.length === 2)!;
     await run(app, "settle", { n: 12, run: "r1", id: must.id, as: "dismissed" });
     expect((await now()).stands.state).toBe("ready");
