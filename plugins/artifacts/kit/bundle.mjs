@@ -144,7 +144,7 @@ var EDGE = 6;
 var ORDINAL = ["", "1st", "2nd", "3rd"];
 function partCalled(text2, place2) {
   const words2 = text2.trim().split(/\s+/);
-  const some = (from) => `\u201C${from.join(" ").slice(0, 60)}\u201D`;
+  const some = (from) => `\u201C${oneLine(from.join(" "), 120)}\u201D`;
   const part = words2.length <= EDGE * 2 ? some(words2) : `from ${some(words2.slice(0, EDGE))} to ${some(words2.slice(-EDGE))}`;
   if (place2 === void 0) return `In the part ${part}`;
   const line = oneLine(place2.line, 80);

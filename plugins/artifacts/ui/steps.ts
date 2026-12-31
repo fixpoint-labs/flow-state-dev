@@ -43,15 +43,39 @@ export function lasting(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+/** Whether a turn stopped for the user to approve or answer. It also stops for a teammate's reply, which the user can't give. */
+export const asksUser = (stop: { readonly reason: string }): boolean => stop.reason === "user_approval" || stop.reason === "user_input";
+
 const FROM = /^From version \d+, which is on my screen:\n\n/;
 /** The words with the older version they are about, when the newest isn't on screen. */
 export const fromVersion = (text: string, older: number | undefined): string => (older === undefined ? text : `From version ${older}, which is on my screen:\n\n${text}`);
+const ANSWER = "Answer with one call of answerComments. ";
 /** What the user's comments are sent with, up to their own words. */
 const COMMENTS = /^Change artifact \S+, starting from its newest version[^\n]* Answer with one call of answerComments\. [^\n]*\n\n/;
+/** `text`, with the part of the document each comment in it is about right over that comment. */
+function withParts(text: string): string {
+  const line = COMMENTS.exec(text)?.[0];
+  if (line === undefined) return text;
+  const parts = line.slice(line.indexOf(ANSWER) + ANSWER.length).trim();
+  let words = text.slice(line.length);
+  let [from, to] = [0, 0];
+  for (let n = 1; parts.startsWith(`${n}: `, from); n += 1) {
+    const next = parts.slice(from).search(new RegExp(` ${n + 1}: (?:In the |On the whole document)`));
+    const part = parts.slice(from + `${n}: `.length, next < 0 ? undefined : from + next).replace(/\.$/, "");
+    const at = words.indexOf(`${n}. `, to);
+    if (at < 0) break;
+    const over = `${n === 1 && next < 0 ? "" : `${n}. `}${part}:\n`;
+    words = words.slice(0, at) + over + words.slice(at + `${n}. `.length);
+    to = at + over.length;
+    if (next < 0) break;
+    from += next + 1;
+  }
+  return words;
+}
 /** The version named that way, and the words alone. */
 export function readFrom(text: string): { readonly older?: number; readonly words: string } {
   const line = FROM.exec(text)?.[0];
-  return line === undefined ? { words: text.replace(COMMENTS, "") } : { older: Number(/\d+/.exec(line)![0]), words: text.slice(line.length) };
+  return line === undefined ? { words: withParts(text) } : { older: Number(/\d+/.exec(line)![0]), words: text.slice(line.length) };
 }
 
 /** What this reads of a conversation's line. */

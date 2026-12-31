@@ -6,6 +6,7 @@ import { boxed, heard, SANDBOX } from "../../../plugins/artifacts/ui/frame";
 import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
 import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
+import { requestFor } from "../../../plugins/artifacts/ui/comments";
 import { did, doing, fromVersion, inOrder, lasting, readFrom } from "../../../plugins/artifacts/ui/steps";
 import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, makeIn, moveInto, partCalled, readable, around, talkAbout, titled, whichOf, without, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
@@ -65,6 +66,10 @@ describe("a conversation about one artifact", () => {
   it("names the older version the words are about, and shows the words alone", () => {
     expect(readFrom(fromVersion("Shorter", 2))).toEqual({ older: 2, words: "Shorter" });
     expect(readFrom(fromVersion("Shorter", undefined))).toEqual({ words: "Shorter" });
+    // Sent comments show what each is about, in the words Maker gets.
+    const one = { id: "c", on: "v", quote: "In 2026. 2: maybe later", text: "Add visuals", state: "sent" } as const;
+    expect(readFrom(requestFor("a-1", 3, [one])).words).toBe("In the part “In 2026. 2: maybe later”:\nAdd visuals");
+    expect(readFrom(requestFor("a-1", 3, [{ ...one, text: "Two steps:\n1. this\n\n2. that" }, { ...one, quote: "", text: "Shorter" }])).words).toContain("2. On the whole document:\n");
   });
   it("says what Maker does and did in a few words, each thing once", () => {
     const used = (blockName: string, status = "completed") => ({ type: "tool_output", blockName, status });
