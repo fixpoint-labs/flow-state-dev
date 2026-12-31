@@ -977,6 +977,26 @@ describe("my-work screens", () => {
       await waitFor(() => expect(screen.queryByText(/couldn’t be read/)).toBeNull(), { timeout: 10_000 });
     }, 90_000);
 
+    it("shows another user nothing of the first one's history", async () => {
+      const { app, show, Opened } = await open(mover());
+      const page = show();
+      await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 });
+      await moved();
+      view("History");
+      expect((await part("Decided")).getByText("“Skip it, no time”")).toBeTruthy();
+      // The host goes by who the request is from, not by what the page says.
+      const asBob: typeof app.fetcher = (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("x-test-user", "bob");
+        return app.fetcher(input, { ...init, headers });
+      };
+      page.rerender(<FlowProvider userId="bob" baseUrl="" fetcher={asBob}><Opened /></FlowProvider>);
+      expect(screen.queryByText(/Skip it, no time|Move the/)).toBeNull();
+      // Bob's own conversations are read to the end, and there are none.
+      expect(await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 })).toBeTruthy();
+      expect(screen.queryByText(/Skip it, no time|Move the/)).toBeNull();
+    }, 90_000);
+
     it("stops reading when the page is left partway, and reads the rest on coming back", async () => {
       const { app, show } = await open(teamModel(() => say("Hello.")));
       // While `endless`, the list of conversations and each conversation go on for many pages, a step at a time.
