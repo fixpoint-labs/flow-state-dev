@@ -319,7 +319,7 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   gap: var(--s3);
   margin-top: var(--s4);
 }
-.af-root :is(#af-recent, #af-templates) {
+.af-root :is(#af-recent, #af-templates, #af-voice) {
   margin-right: auto;
   font-size: 17px;
   font-weight: 600;
@@ -1002,6 +1002,34 @@ section:has(> .af-work) > h3 {
 }
 .af-diff del + ins {
   margin-left: 3px;
+}
+.af-learn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.af-learn > h3 {
+  margin: 0;
+}
+.af-learn > p {
+  font-size: 14px;
+}
+.af-comments li > strong {
+  font-weight: 500;
+}
+.af-voice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  width: 100%;
+  max-width: 640px;
+}
+.af-voice > h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.af-voice > h2 + p {
+  margin-top: calc(var(--s3) - var(--s5));
 }
 ::highlight(artifacts-comment) {
   background-color: color-mix(in srgb, #eab308 28%, transparent);

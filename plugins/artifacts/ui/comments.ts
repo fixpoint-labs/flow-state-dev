@@ -86,7 +86,7 @@ export function sentences(text: string): string[] {
   return held === "" ? out : [...out, held];
 }
 /** What turns `before` into `after`, sentence by sentence, with where each piece starts in `after`. */
-function pieces(before: string, after: string): Omit<Mark, "comments">[] {
+export function pieces(before: string, after: string): Omit<Mark, "comments">[] {
   const [a, b] = [sentences(before), sentences(after)];
   const out: Omit<Mark, "comments">[] = [];
   let [x, y, at] = [0, 0, 0];

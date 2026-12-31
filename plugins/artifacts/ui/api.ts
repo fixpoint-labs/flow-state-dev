@@ -5,6 +5,7 @@ import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } fro
 import { useClient } from "@flow-state-dev/react";
 import { NO_TALK, type Talk } from "./comments";
 import type { Artifact, Listed, Version } from "./rules";
+import type { Voice } from "./voice";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
@@ -26,6 +27,12 @@ export function useOne(id: string) {
 export function useTalk(id: string, enabled: boolean) {
   const { value, refresh } = useLive<Talk>(FLOW, "comments", { id }, { enabled });
   return { talk: value ?? NO_TALK, refresh };
+}
+
+/** The rules for writing like the user. */
+export function useVoice() {
+  const { value, failed, refresh } = useLive<Voice>(FLOW, "voice");
+  return { voice: value, failed, refresh };
 }
 
 /** The user's templates, newest first. */
@@ -70,7 +77,7 @@ export function useMadeWith(id: string, version: Version): string | undefined {
   return known;
 }
 
-type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string };
+type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string; readonly added?: readonly string[]; readonly left?: number };
 /** Run an action; a refusal is thrown in its own words. */
 export function useAct() {
   const run = useRun(FLOW);

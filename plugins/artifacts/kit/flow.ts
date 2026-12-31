@@ -5,6 +5,7 @@ import { z } from "zod";
 import { around, find, type KindFacts, latest, type Library, listed, moveInto, readable, Refused, remove, rename } from "../ui/rules";
 import { sample } from "./sample";
 import { createTalkActions, dropTalk, joinTalk, readTalk, talkResources, talkSchema } from "./comments";
+import { readVoice, voiceActions, voiceResources, voiceSchema } from "./voice";
 import { changeTemplate, worded } from "../ui/templates";
 import { answering, artifactSchema, change, contentResources, putSample, read, readContent, resources, save } from "./store";
 import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
@@ -76,6 +77,18 @@ const templates = defineView({
     outputSchema: z.object({ templates: z.array(templateSchema) }),
     resources: templateResources,
     execute: (_input, ctx) => ({ templates: readTemplates(ctx) }) as never,
+  }),
+});
+
+const voice = defineView({
+  scope: "user",
+  description: "The rules for writing like the user, those that wait for a yes included.",
+  block: handler({
+    name: "voice",
+    inputSchema: z.object({}),
+    outputSchema: voiceSchema,
+    resources: voiceResources,
+    execute: (_input, ctx) => readVoice(ctx) as never,
   }),
 });
 
@@ -210,12 +223,13 @@ export function createFlow(kinds: readonly KindFacts[]) {
     }),
     draftTemplate,
     ...createTalkActions(ids),
+    ...voiceActions,
   ];
   return defineFlow({
     kind: "artifacts",
     actions: Object.fromEntries(actions.map((block) => [block.name, entry(block)])) as never,
     // What another plugin's server can have done, with no page open: core's `dispatcher({ flowKind: "artifacts", action: "save" })`.
     internal: { actions: { save: entry(saving) } } as never,
-    views: { list, one, content, comments, search, templates },
+    views: { list, one, content, comments, search, templates, voice },
   })({ id: "artifacts" });
 }

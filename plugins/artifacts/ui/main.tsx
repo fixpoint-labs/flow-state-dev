@@ -6,6 +6,7 @@ import { ListView } from "./list-view";
 import { TemplateView } from "./template-view";
 import { isTemplate } from "./templates";
 import { Viewer } from "./viewer";
+import { VOICE, VoiceView } from "./voice-view";
 import "./artifacts.css";
 
 /** In the address in place of an artifact's id: the list, with the form for something new open. With a template's id behind it, `new-t-1`, that one is chosen. */
@@ -36,6 +37,11 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
     refresh();
     onOpen();
   };
+  const backButton = (
+    <Button look="quiet" className="af-back" onClick={back}>
+      ‹ All artifacts
+    </Button>
+  );
   return (
     <Screen accent="teal" className="af-root" ref={top} key={open ?? ""}>
       {open !== undefined && isTemplate(open) ? (
@@ -43,12 +49,10 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
           id={open}
           onUse={() => onOpen(newFrom(open))}
           onGone={back}
-          back={
-            <Button look="quiet" className="af-back" onClick={back}>
-              ‹ All artifacts
-            </Button>
-          }
+          back={backButton}
         />
+      ) : open === VOICE ? (
+        <VoiceView back={backButton} />
       ) : open !== undefined && !asking ? (
         <Viewer
           {...links}

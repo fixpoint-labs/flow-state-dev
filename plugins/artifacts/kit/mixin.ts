@@ -1,4 +1,4 @@
-/** What Maker can do: list, read, search, change and save artifacts, and make one from a template. No other teammate gets these. Chief of Staff is told which templates there are, and nothing else. */
+/** What Maker can do: list, read, search, change and save artifacts, and make one from a template. No other teammate gets these. Chief of Staff is told which templates there are, and those who write documents how the user writes. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -6,6 +6,8 @@ import { find, type KindFacts, latest, LIMITS, listed, Refused } from "../ui/rul
 import { modelOf } from "../ui/templates";
 import { MOST } from "../ui/comments";
 import { answerComments, talkResources } from "./comments";
+import { inWords } from "../ui/voice";
+import { readVoice, voiceResources } from "./voice";
 import { PARTS, partFrom, spotAtLine, spotsOf, withChanges } from "./parts";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
 import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates, templateResources } from "./templates";
@@ -163,18 +165,22 @@ const createSave = (kinds: readonly KindFacts[]) =>
     },
   });
 
+/** The rules under a tag, so that core escapes them: they quote documents, and a document may say anything. */
+const voice = { context: { howTheUserWrites: (_input: unknown, ctx: unknown) => inWords(readVoice(ctx as BlockContext), workerIn(ctx as BlockContext)) || null } };
+
 const LEAD = "teammates.chief-of-staff";
 const templatesIn = (ctx: unknown) => readTemplates(ctx as BlockContext);
 
 export const createMixin = (kinds: readonly KindFacts[]) =>
   defineMixin({
     name: "artifacts",
-    resources: templateResources,
+    resources: { ...templateResources, ...voiceResources },
     presets: {
+      voice,
       tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createAnswer(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
       // Every teammate carries this one, and it says something to the lead alone.
       templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
       how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}`.trim() },
-      default: ["tools", "templates"],
+      default: ["tools", "templates", "voice"],
     },
   });
