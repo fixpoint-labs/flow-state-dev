@@ -7,7 +7,7 @@
  * nothing its branch doesn't:
  *
  * - every task that ran there, and every follow-up of it, ended at least
- *   `afterMs` ago (a plugin or a person still reads a fresh one);
+ *   `afterMs` ago (a plugin or the user still reads a fresh one);
  * - its branch merged (workspace's `workMerged`), or has no commit of its own;
  * - nothing in it is uncommitted, and no run or talk is in it.
  *

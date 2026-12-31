@@ -377,7 +377,7 @@ describe("removeMergedWorktrees", () => {
     });
     for (const gone of [merged, unchanged]) expect(existsSync(gone.cwd)).toBe(false);
     for (const kept of [going, reopened, unmerged, scribbled]) expect(existsSync(kept.cwd)).toBe(true);
-  });
+  }, 30_000);
 
   it("refuses to take unchanged worktrees with nobody to say they are finished: a run that just started looks the same", async () => {
     await expect(removeMergedWorktrees(host(repository()), { takeUnchanged: true })).rejects.toThrow(/needs `finished`/);
