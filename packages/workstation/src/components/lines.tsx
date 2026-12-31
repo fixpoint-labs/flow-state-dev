@@ -162,8 +162,74 @@ const firstLineOf = (text: string) => text.split("\n").map((line) => line.replac
 /** A message's whole words, under its line. */
 const Words = ({ text }: { text: string }) => <MarkdownText compact text={text} />;
 
-const TOLD: EntryState = { word: "told", tone: "text-text-3" };
-const REPLIED: EntryState = { word: "replied", tone: "text-text-3" };
+/** The messages each entry tells after its own, by its item's id (`toldOnce`). None in a popup, which draws every message. */
+export const LaterMessages = createContext<ReadonlyMap<string, readonly DataItem[]>>(new Map());
+
+/** What `item`'s entry tells after it: all of it, and what stands right under it, up to the first that has a line of its own. */
+function useLater(item: DataItem): { later: readonly DataItem[]; under: readonly DataItem[] } {
+  const told = useContext(LaterMessages);
+  const later = told.get(item.id) ?? [];
+  const apart = later.findIndex(({ id }) => told.has(id));
+  return { later, under: apart === -1 ? later : later.slice(0, apart) };
+}
+
+/** `item`, sent to the teammate on the task it names once the board says who that is: a task's id says nothing to a reader. */
+function useSentTo(item: DataItem): DataItem {
+  const { sessionId } = useFlowContext();
+  const { client, pollIntervalMs } = useAppClient();
+  const { to } = item.value as Partial<SentMessageValue>;
+  const taskId = typeof to === "object" && "task" in to ? to.task : undefined;
+  // The read `TaskLine` makes, so one watch serves both.
+  const board = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined && taskId !== undefined });
+  const task = taskId === undefined ? undefined : board.value?.find((row) => row.id === taskId);
+  return task === undefined || workerOf(task) === "" ? item : { ...item, value: { ...(item.value as object), to: workerOf(task) } };
+}
+
+const isReceived = (item: DataItem) => item.dataType === RECEIVED_MESSAGE_DATA_TYPE;
+const wordsOf = (item: DataItem) => (isReceived(item) ? workerReplyTextOf((item.value as Partial<ReceivedMessageValue>).text) : ((item.value as Partial<SentMessageValue>).text ?? ""));
+
+/** What an entry opens to: each message whole, under who wrote it and when, with the answer it waited for or why there is none. */
+function Exchange({ messages }: { messages: readonly DataItem[] }) {
+  const { nameOf = (id: string) => id, who } = useLineContext();
+  return messages.map((item) => {
+    const received = isReceived(item);
+    const { answer, reason } = received ? { answer: null, reason: undefined } : sentWords(item.value as Partial<SentMessageValue>, nameOf);
+    return (
+      <div key={item.id} data-part="message" className="flex w-full flex-col gap-0.5">
+        <p className="flex items-baseline gap-2 text-xs font-medium text-text-2">
+          {received ? nameOf((item.value as Partial<ReceivedMessageValue>).from ?? "") : who}
+          <LineTime ts={item.ts} />
+        </p>
+        <Words text={wordsOf(item)} />
+        {answer === null ? null : (
+          <div data-part="answer" className="mt-1 border-l border-border pl-3">
+            <Words text={answer} />
+          </div>
+        )}
+        {reason === undefined ? null : (
+          <p data-part="reason" className="text-xs text-text-3">
+            {reason}
+          </p>
+        )}
+      </div>
+    );
+  });
+}
+
+const WE_TOLD: EntryState = { word: "told", tone: "text-text-3" };
+const THEY_WROTE: EntryState = { word: "wrote", tone: "text-text-3" };
+const THEY_REPLIED: EntryState = { word: "replied", tone: "text-text-3" };
+const WE_ANSWERED: EntryState = { word: "answered", tone: "text-text-3" };
+
+/** How an exchange stands by its last message, or `alone` while it is only the first; and its length, once it is more than an answer. */
+function exchangeState(later: readonly DataItem[], alone: EntryState): { state: EntryState; time?: string } {
+  const last = later.at(-1);
+  if (last === undefined) return { state: alone };
+  const sent = last.value as Partial<SentMessageValue>;
+  // One that waits for its own answer stands as it does alone.
+  const state = isReceived(last) ? THEY_REPLIED : sent.wait === undefined ? WE_ANSWERED : sentState(sent, sentWords(sent, String).state, false);
+  return { state, ...(later.length > 1 ? { time: `${later.length + 1} messages` } : {}) };
+}
 
 /** How a message this teammate sent stands, `replied` when its popup's read found an answer. */
 function sentState(value: Partial<SentMessageValue>, state: ReturnType<typeof sentWords>["state"], replied: boolean): EntryState {
@@ -171,22 +237,35 @@ function sentState(value: Partial<SentMessageValue>, state: ReturnType<typeof se
   if (state === "refused") return { word: "not sent", tone: "text-destructive" };
   if (state === "failed") return { word: "not answered", tone: "text-destructive" };
   if (state === "waiting") return { word: "asking", tone: "text-brand" };
-  if (replied || value.wait?.status === "answered") return REPLIED;
-  return value.wait === undefined ? TOLD : { word: "no answer yet", tone: "text-text-3" };
+  if (replied || value.wait?.status === "answered") return THEY_REPLIED;
+  return value.wait === undefined ? WE_TOLD : { word: "no answer yet", tone: "text-text-3" };
 }
 
 /**
  * A message this teammate sent (`workforce:sent`), at the size this viewer
  * chose: a line under who it went to, that opens to its words, the answer or
- * why there is none. At full size, and in a popup, it is the registry's line.
+ * why there is none. At full size, and in a popup, it is the registry's line,
+ * with a quiet one under it for the exchange that followed. An answer that
+ * stands apart from the message it answers is a quiet line at every size.
  */
-export function MessageSentLine({ item }: { item: DataItem }) {
+export function MessageSentLine({ item: written }: { item: DataItem }) {
+  const item = useSentTo(written);
   const { nameOf = (id: string) => id, avatarOf, openMessage, sentStatusOf } = useLineContext();
   const size = useEntrySize("message");
-  if (size === "large") return <SentLine item={item} />;
+  const inPopup = useContext(InPopup);
+  const { later, under } = useLater(item);
   const value = item.value as Partial<SentMessageValue>;
   const { messageId } = value;
-  const { state, said, to, worker, text, answer, reason } = sentWords(value, nameOf);
+  const { state, said, to, worker, text } = sentWords(value, nameOf);
+  if (!inPopup && state === "sent" && worker !== undefined && value.wait === undefined && value.inReplyTo !== undefined) return <QuietMessage item={item} later={later} />;
+  if (size === "large") {
+    return under.length === 0 ? <SentLine item={item} /> : (
+      <div className="flex w-full flex-col gap-1.5">
+        <SentLine item={item} />
+        <QuietMessage item={under[0]!} later={under.slice(1)} />
+      </div>
+    );
+  }
   const paused = state === "paused";
   // Only a message that went to a worker, and has its id, has an exchange to open.
   const opens = state === "refused" || paused || worker === undefined || messageId === undefined || openMessage === undefined ? undefined : () => openMessage({ to: worker, messageId, text });
@@ -201,60 +280,56 @@ export function MessageSentLine({ item }: { item: DataItem }) {
       who={paused ? undefined : to}
       title={paused ? said : firstLineOf(text)}
       said
-      state={sentState(value, state, messageId !== undefined && sentStatusOf?.(messageId) === "replied")}
+      {...exchangeState(later, sentState(value, state, messageId !== undefined && sentStatusOf?.(messageId) === "replied"))}
       label={paused ? said : `${said}: ${text}`}
       onOpen={opens}
     >
-      <Words text={text} />
-      {answer === null ? null : (
-        <div data-part="answer" className="border-l border-border pl-3">
-          <Words text={answer} />
-        </div>
-      )}
-      {reason === undefined ? null : (
-        <p data-part="reason" className="text-xs text-text-3">
-          {reason}
-        </p>
-      )}
+      <Exchange messages={[item, ...later]} />
     </WorkEntry>
   );
 }
 
 /**
  * A message another teammate sent this one (`workforce:received`), at the
- * size this viewer chose: a line under who sent it, that opens to its words.
- * At full size, and in a popup, a reply to one this teammate sent is a quiet
- * line (`ReplyLine`), and any other is the lab's report card (`ReportCard`):
- * a header strip with the sender, a note when the message asks for a reply,
- * and its time, that folds the body away; then the message. The registry's
- * received line is the dashed one-box look; the lab draws its own.
+ * size this viewer chose: a line under who sent it, that opens to its words
+ * and the answer. A reply to one this teammate sent is a quiet line
+ * (`QuietMessage`) at every size. At full size, and in a popup, any other is
+ * the lab's report card (`ReportCard`): a header strip with the sender and
+ * its time, that folds the body away; then the message, and a quiet line for
+ * the answer. The registry's received line is the dashed one-box look; the
+ * lab draws its own.
  */
 function ReportLine({ item }: { item: DataItem }) {
   const { nameOf = (id: string) => id, avatarOf } = useLineContext();
   const size = useEntrySize("message");
+  const { later, under } = useLater(item);
   const value = item.value as Partial<ReceivedMessageValue>;
-  const reply = value.inReplyTo !== undefined;
-  if (size === "large") return reply ? <ReplyLine item={item} /> : <ReportCard item={item} />;
+  if (value.inReplyTo !== undefined) return <QuietMessage item={item} later={later} />;
+  if (size === "large") {
+    return under.length === 0 ? <ReportCard item={item} /> : (
+      <div className="flex w-full flex-col gap-1.5">
+        <ReportCard item={item} />
+        <QuietMessage item={under[0]!} later={under.slice(1)} />
+      </div>
+    );
+  }
   const from = value.from ?? "";
-  const text = workerReplyTextOf(value.text);
-  const label = `${reply ? "Reply from" : "From"} ${nameOf(from)}`;
+  const label = `From ${nameOf(from)}`;
   return (
     <WorkEntry
       aria-label={label}
       data-line="received"
       data-from={from}
       data-message-id={value.id ?? ""}
-      {...(reply ? { "data-reply": "true" } : {})}
       size={size}
       face={avatarOf?.(from)}
       who={nameOf(from)}
-      title={firstLineOf(text)}
+      title={firstLineOf(wordsOf(item))}
       said
-      state={reply ? REPLIED : { word: "wrote", tone: "text-text-3" }}
+      {...exchangeState(later, THEY_WROTE)}
       label={label}
     >
-      <Words text={text} />
-      <LineTime ts={item.ts} />
+      <Exchange messages={[item, ...later]} />
     </WorkEntry>
   );
 }
@@ -321,24 +396,30 @@ function ReportCard({ item }: { item: DataItem }) {
 }
 
 /**
- * A reply to a message this teammate sent (`workforce:received` with
- * `inReplyTo`), as one quiet line: who replied and when. The teammate that
- * asked sums the reply up in its own words, so the line carries none of it;
- * the whole line unfolds it, as Markdown, for a reader who wants it.
+ * An answer to an earlier message, by either teammate, as one quiet line: who
+ * answered whom and when, and how many more messages followed it. The teammate
+ * whose conversation this is sums an answer up in its own words, so the line
+ * carries none of it; the whole line unfolds it, as Markdown.
  */
-function ReplyLine({ item }: { item: DataItem }) {
+function QuietMessage({ item: written, later }: { item: DataItem; later: readonly DataItem[] }) {
+  const item = useSentTo(written);
   const { nameOf = (id: string) => id, avatarOf } = useLineContext();
-  const value = item.value as Partial<ReceivedMessageValue>;
-  const from = value.from ?? "";
-  const sender = nameOf(from);
-  const text = workerReplyTextOf(value.text);
+  const received = isReceived(item);
+  const { from = "", id } = item.value as Partial<ReceivedMessageValue>;
+  const sent = sentWords(item.value as Partial<SentMessageValue>, nameOf);
+  const other = received ? from : sent.worker;
+  const name = received ? nameOf(from) : sent.to;
   const [open, setOpen] = useState(false);
-  const opens = text.trim() !== "";
+  const opens = later.length > 0 || wordsOf(item).trim() !== "";
+  const whose = received ? `${name}'s reply` : `the answer to ${name}`;
   const label = (
     <>
-      {avatarOf?.(from) ?? null}
+      {other === undefined ? null : (avatarOf?.(other) ?? null)}
       <span className="min-w-0 truncate">
-        <span className="font-medium text-text-2">{sender}</span> replied
+        {received ? null : "Answered "}
+        <span className="font-medium text-text-2">{name}</span>
+        {received ? " replied" : null}
+        {later.length === 0 ? null : ` · ${later.length + 1} messages`}
       </span>
       <LineTime ts={item.ts} />
     </>
@@ -347,22 +428,22 @@ function ReplyLine({ item }: { item: DataItem }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <section
-        aria-label={`Reply from ${sender}`}
-        data-line="received"
-        data-from={from}
-        data-message-id={value.id ?? ""}
+        aria-label={received ? `Reply from ${name}` : `Answer to ${name}`}
+        data-line={received ? "received" : "sent"}
+        {...(received ? { "data-from": other } : { "data-to": other })}
+        data-message-id={(received ? id : (item.value as Partial<SentMessageValue>).messageId) ?? ""}
         data-reply="true"
         className="w-full"
       >
         {opens ? (
-          <FoldTrigger aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`} className={cn(QUIET_LINE, "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring")}>
+          <FoldTrigger aria-label={`${open ? "Hide" : "Show"} ${whose}`} className={cn(QUIET_LINE, "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring")}>
             {label}
           </FoldTrigger>
         ) : (
           <div className={QUIET_LINE}>{label}</div>
         )}
-        <CollapsibleContent data-part="body" className={QUIET_BODY}>
-          <MarkdownText compact text={text} />
+        <CollapsibleContent data-part="body" className={cn(QUIET_BODY, "flex flex-col gap-2")}>
+          {later.length === 0 ? <Words text={wordsOf(item)} /> : <Exchange messages={[item, ...later]} />}
         </CollapsibleContent>
       </section>
     </Collapsible>

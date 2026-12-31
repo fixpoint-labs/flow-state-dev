@@ -290,7 +290,7 @@ describe("the workstation screen", () => {
       timeout: 2000,
     });
     expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /);
-    expect(entries("received")).toHaveLength(2); // only writer's two older replies so far
+    expect(entries("received")).toHaveLength(0); // writer's two older replies are told by the lines they answer
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
     act(() => leadAnswers());

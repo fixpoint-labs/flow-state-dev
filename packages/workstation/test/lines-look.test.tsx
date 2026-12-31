@@ -97,11 +97,13 @@ describe("a message another worker sent", () => {
     expect(line.textContent).toContain("Nov 12");
   });
 
-  it("a reply to one this worker sent says who replied, and how it starts", () => {
+  it("a reply to one this worker sent is one quiet line that says who replied, and opens to the words", () => {
     drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12", inReplyTo: "msg_1", budget: 3 })]), { nameOf: () => "writer" });
     const line = screen.getByRole("region", { name: "Reply from writer" });
-    expect(line.textContent).toContain("writer · Nov 12");
-    expect(line.querySelector("[data-task-status]")!.textContent).toBe("replied");
+    expect(line.textContent).toContain("writer replied");
+    expect(line.textContent).not.toContain("Nov 12");
+    fireEvent.click(within(line).getByRole("button", { name: "Show writer's reply" }));
+    expect(line.textContent).toContain("Nov 12");
   });
 });
 

@@ -113,9 +113,11 @@ no session list. The design and the decisions behind it are in the
 Workers message each other where you can see it. When Lead messages researcher, a line,
 *Messaged researcher*, shows in Lead's conversation and the message lands in researcher's.
 The line opens researcher's turn on it in a popup: what it read, what it did, and the reply it sent.
-The reply lands in Lead's conversation under researcher's name. A message never interrupts
-the turn you are in: while Lead is answering you, researcher's reply shows as a pending
-line, and Lead reads it right after.
+The reply lands in Lead's conversation. A message and its answer are one line, whichever of the two
+wrote first: it says *replied* or *answered* and opens to both, in order. When the answer comes
+after something else (an answer to you, a line of yours, a new day), a quiet line, *researcher replied*,
+also marks when it came. A message never interrupts the turn you are in: while Lead is answering
+you, researcher's reply shows as a pending line, and Lead reads it right after.
 
 Each worker does real work. researcher reads the working folder's files and searches the web, writer
 drafts from the working folder's files and from pages it fetches, and Lead hands out the

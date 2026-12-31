@@ -3,13 +3,10 @@ import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   FILED_TASK_DATA_TYPE,
-  RECEIVED_MESSAGE_DATA_TYPE,
   SENT_MESSAGE_DATA_TYPE,
-  TASK_RESULT_DATA_TYPE,
   type FiledTaskValue,
   type RosterEntry,
   type SentMessageValue,
-  type TaskResultValue,
 } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
@@ -19,7 +16,6 @@ import { displayName, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
-import { moveOf } from "../lib/working-move";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
 import { ConversationNotch } from "./ConversationNotch";
@@ -33,10 +29,11 @@ import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harn
 import { ConversationScrollButton } from "@flow-state-dev/ui/components/conversation.tsx";
 import { LoadEarlier } from "./LoadEarlier";
 import { LineContext, stillRunningLine, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { drawsLine, Line, workstationRenderers, ToolCallsOf, useLinesNames } from "./lines";
+import { drawsLine, LaterMessages, Line, workstationRenderers, ToolCallsOf, useLinesNames } from "./lines";
 import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
 import { PullRequestStatesProvider } from "./TaskResult";
+import { toldOnce } from "./told-once";
 import { WaitingCard } from "./WaitingCard";
 import { WorkingDots } from "./WorkingDots";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -233,7 +230,11 @@ export function Conversation({
   // The first drawn line of each day, and its day's label.
   const days = useMemo(() => dayBreaks(drawn), [drawn]);
   const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
-  const folded = useMemo(() => foldedResults(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
+  const { folded, later } = useMemo(() => toldOnce(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
+  // One map while the exchanges stay as they are, so a message doesn't redraw with every word of a reply. What changes in one is how its wait stands.
+  const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const laterMessages = useMemo(() => later, [laterKey]);
   const card = (w: Waiting) => (
     <WaitingCard
       key={w.key}
@@ -348,6 +349,7 @@ export function Conversation({
       {/* The session names the conversation's board, which a filed task's card reads. */}
       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={workstationRenderers}>
         <LineContext.Provider value={screenOfLines}>
+        <LaterMessages.Provider value={laterMessages}>
         <PullRequestStatesProvider tasks={tasks}>
         <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId}>
         <ToolCallsOf lines={lines}>
@@ -385,7 +387,7 @@ export function Conversation({
                   {i === markAt && mark ? (
                     <Divider label={mark.summarized ? "Earlier turns summarized" : "Earlier turns out of view"} />
                   ) : null}
-                  {/* A line its renderer draws nothing for takes no room, and a result its task's entry tells isn't drawn. */}
+                  {/* A line its renderer draws nothing for takes no room, and one an entry above tells isn't drawn. */}
                   {review || folded.has(line.id) ? null : (
                     <div
                       // Each line of yours starts a turn: the space around it is what separates one from the next.
@@ -422,6 +424,7 @@ export function Conversation({
         </ToolCallsOf>
         </ReplyButtonsProvider>
         </PullRequestStatesProvider>
+        </LaterMessages.Provider>
         </LineContext.Provider>
       </FlowProvider>
       </div>
@@ -528,44 +531,4 @@ export function waitingCards(
     else before.set(at, [...(before.get(at) ?? []), w]);
   });
   return { before, instead };
-}
-
-/** A task, a message between workers, or a task's ending: what stands together in one stack. */
-const STACKED: readonly string[] = [FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE];
-
-/** Whether `line` leaves a stack of tasks in one piece: it is one of them, the calls that only started them, or draws nothing. */
-function staysInStack(line: ItemLine): boolean {
-  if (line.kind === "data") return STACKED.includes(line.item.dataType);
-  if (line.kind === "steps") return line.items.every((item) => item.type !== "tool_output" || moveOf(item.toolCall.name) === "gather");
-  return !drawsLine(line);
-}
-
-/**
- * The results the conversation doesn't draw, by line id. A task's own entry
- * says how it ended and opens to its result, so a line in the same stack
- * would say it twice. Once there is something between them you would have read
- * past (a reply, a line of yours, other steps, a `divided` line's divider),
- * the result's line stays, to mark when it came over the answer about it. It
- * stays too when the entry can't say: the board no longer has the task, or it
- * was tried again since, and the entry tells the later attempt.
- */
-export function foldedResults(lines: readonly ItemLine[], tasks: readonly CodingBoardTask[] | undefined, divided: (line: ItemLine, index: number) => boolean): ReadonlySet<string> {
-  // One line for each task at most: its last result's.
-  const folded = new Map<string, string>();
-  let stack = new Set<string>();
-  lines.forEach((line, i) => {
-    if (divided(line, i) || !staysInStack(line)) stack = new Set();
-    if (line.kind !== "data") return;
-    const { dataType, value, ts } = line.item;
-    if (dataType === FILED_TASK_DATA_TYPE) stack.add((value as FiledTaskValue).taskId);
-    if (dataType !== TASK_RESULT_DATA_TYPE) return;
-    const { taskId } = value as Partial<TaskResultValue>;
-    if (taskId === undefined) return;
-    folded.delete(taskId);
-    const task = tasks?.find((row) => row.id === taskId);
-    // Open again only if the board wrote it after this ending; a row from before is one the next read brings up to date.
-    const triedAgain = task !== undefined && taskStatus(task) === "running" && (task.updatedAt ?? 0) > (ts ?? 0);
-    if (stack.has(taskId) && (tasks === undefined || task !== undefined) && !triedAgain) folded.set(taskId, line.id);
-  });
-  return new Set(folded.values());
 }

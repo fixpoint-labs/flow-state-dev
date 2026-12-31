@@ -6,7 +6,7 @@
  * entry's own (`TaskCard`, the report card). Where the state stands on a line,
  * and whether it has an icon, is the viewer's choice (`lib/conversation-look`).
  */
-import { ArrowLeftIcon, ArrowRightIcon, BanIcon, CheckIcon, CircleAlertIcon, CircleDashedIcon, CircleIcon, CircleQuestionMarkIcon, GitMergeIcon, GitPullRequestIcon, Maximize2Icon, PauseIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowLeftRightIcon, ArrowRightIcon, BanIcon, CheckIcon, CircleAlertIcon, CircleDashedIcon, CircleIcon, CircleQuestionMarkIcon, GitMergeIcon, GitPullRequestIcon, Maximize2Icon, PauseIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { FoldTrigger } from "@flow-state-dev/ui/components/workforce-lines.tsx";
 import { useConversationLook, type EntrySize } from "../lib/conversation-look";
@@ -16,7 +16,7 @@ import { Collapsible, CollapsibleContent } from "./ui/collapsible";
 import { WorkingDots } from "./WorkingDots";
 
 /** How a message between workers stands, in the conversation's words. */
-type MessageWord = "told" | "asking" | "replied" | "wrote" | "no answer yet" | "not answered" | "not sent" | "paused";
+type MessageWord = "told" | "asking" | "replied" | "wrote" | "answered" | "no answer yet" | "not answered" | "not sent" | "paused";
 
 /** How an entry stands: its word, and the class that colours it. `pill`, when it has one, is the word's on a filled ground. */
 export interface EntryState extends Pick<TaskPresentation, "tone"> {
@@ -38,7 +38,8 @@ const ICONS: Readonly<Record<EntryState["word"], LucideIcon | "dots">> = {
   cancelled: BanIcon,
   told: ArrowRightIcon,
   asking: "dots",
-  replied: ArrowLeftIcon,
+  replied: ArrowLeftRightIcon,
+  answered: ArrowLeftRightIcon,
   wrote: ArrowLeftIcon,
   "no answer yet": CircleDashedIcon,
   "not answered": XIcon,
@@ -118,7 +119,7 @@ export function WorkEntry({
   /** Its words were said, not a task's title: they read lighter. */
   said?: boolean;
   state: EntryState;
-  /** How long it has run. */
+  /** How long it has run, or how many messages it holds. */
   time?: string;
   /** Its accessible name: whose it is and what, in a sentence. */
   label: string;
@@ -132,25 +133,25 @@ export function WorkEntry({
   // The two that put the title first name the worker after it, quietly: the picture usually says whose it is.
   const titleFirst = small || line === "end";
   const words = titleFirst ? (
-    <span className={cn(said ? "text-text-2" : "font-medium text-foreground")}>{title}</span>
+    <span className={cn(!said && "font-medium")}>{title}</span>
   ) : (
     <>
       {who === undefined ? null : <span className="font-medium text-foreground">{who} </span>}
-      <span className="text-text-2">
-        {who === undefined ? null : "· "}
-        {title}
-      </span>
+      {who === undefined ? null : "· "}
+      {title}
     </>
   );
+  // On what cuts the words short, whose colour its "…" takes.
+  const cut = cn("min-w-0 truncate", titleFirst && !said ? "text-foreground" : "text-text-2", NARROW_WORDS);
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
       <section {...rest} data-entry-size={size} className={cn("text-sm", small ? "w-fit max-w-full rounded-lg border border-border bg-card px-2.5" : "w-full")}>
         <div className={cn("group/entry flex min-h-8 cursor-pointer items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0 max-sm:py-1", !small && "-mx-2 rounded-md px-2 hover:bg-accent")} data-part="label" onClick={toggleOnHeader(setOpen)}>
           {face}
           {onOpen === undefined ? (
-            <span className={cn("min-w-0 truncate", NARROW_WORDS)}>{words}</span>
+            <span className={cut}>{words}</span>
           ) : (
-            <button type="button" aria-label={label} title={title} onClick={onOpen} className={cn("min-w-0 truncate rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring", NARROW_WORDS)}>
+            <button type="button" aria-label={label} title={title} onClick={onOpen} className={cn(cut, "rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring")}>
               {words}
             </button>
           )}
