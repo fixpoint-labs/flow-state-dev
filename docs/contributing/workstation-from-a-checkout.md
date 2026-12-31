@@ -348,8 +348,9 @@ once you are on the trusted-reviewers list.
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
 own sign-in or key: Claude Code signed in, or `CLAUDE_CODE_API_KEY`; Codex signed in (`codex login`), or
 `CODEX_API_KEY`; Cursor signed in, or `CURSOR_API_KEY`. Cursor runs on `composer-2.5`. researcher's web
-search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
-`@flow-state-dev/tools` takes); fetching a page needs none.
+search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_SEARCH_API_KEY`, or another
+`@flow-state-dev/tools` takes) in the shell, in Settings under Accounts (*Web search*), or in the folder's `.flow-state/.env`, not a
+`.env.local`, which only `fsdev` reads; fetching a page needs none. `doctor`'s *Web search* row says whether one is set.
 
 The team works in the git repository holding the folder the server opened. A folder no repository
 holds, or a machine with no git, starts the lab with coding off: the start banner, `init` and
