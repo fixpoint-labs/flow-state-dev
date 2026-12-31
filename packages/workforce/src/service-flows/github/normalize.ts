@@ -63,6 +63,13 @@
  * https://docs.github.com/en/webhooks/webhook-events-and-payloads#check_run), so a fork's run
  * lands on no pull request by either rule.
  *
+ * **Whose words.** `words.writers` names the author of what the event carries and whoever sent it: a
+ * comment's or review's author and, when it was edited, its editor; for anything done to a pull request
+ * or issue, its author and whoever did it. `words.heading` is the title without the pull request's or
+ * issue's own title, which its author may not have written last; only an opening GitHub pushed, sent by
+ * its author, keeps it. A polled text also carries `words.node`, its node id: the REST API doesn't say who
+ * edited it. A check, or an object that names no author, has no `words`: it is nobody's.
+ *
  * **`addressed`.** `true` when the event mentions one of the app's agent
  * handles (outside quoted lines and code), assigns one, or requests its review.
  * A mention of anyone else never asks the agent.
@@ -130,6 +137,8 @@ export interface GitHubEventInput {
   readonly received: number;
   /** The webhook's delivery id: provenance only. */
   readonly deliveryId?: string;
+  /** A poll rebuilt it from the API's objects, which don't say who edited a text last. */
+  readonly polled?: true;
 }
 
 /** What normalize reads besides the event. */
@@ -267,7 +276,8 @@ export function githubMentions(body: string): string[] {
   return [...found];
 }
 
-const cut = (text: string): string => (text.length > MAX_SUBSCRIPTION_EVENT_TEXT ? `${text.slice(0, MAX_SUBSCRIPTION_EVENT_TEXT - 1)}…` : text);
+/** A text as an event carries it: cut to {@link MAX_SUBSCRIPTION_EVENT_TEXT}. */
+export const cutEventText = (text: string): string => (text.length > MAX_SUBSCRIPTION_EVENT_TEXT ? `${text.slice(0, MAX_SUBSCRIPTION_EVENT_TEXT - 1)}…` : text);
 
 const labelsOf = (subject: Json | undefined): string[] =>
   (Array.isArray(subject?.labels) ? subject!.labels : []).flatMap((label) => {
@@ -277,6 +287,15 @@ const labelsOf = (subject: Json | undefined): string[] =>
 
 const PR_ACTIONS = new Set(["opened", "closed", "reopened", "assigned", "review_requested"]);
 const ISSUE_ACTIONS = new Set(["opened", "closed", "reopened", "assigned"]);
+
+/** A GitHub account as `words.writers` names one, or `undefined` for one that names no login. */
+function writerOf(account: unknown): Writer | undefined {
+  const login = str(obj(account)?.login);
+  return login === undefined ? undefined : { id: githubLoginId(login), bot: obj(account)?.type === "Bot" };
+}
+
+type Words = NonNullable<SubscriptionEvent["words"]>;
+type Writer = Words["writers"][number];
 
 /**
  * One GitHub event as zero or more normalized events. **Pinned**: the webhook
@@ -296,6 +315,20 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
   const repoThread = githubThreadKey(fullName);
   const audience: SubscriptionEvent["audience"] = repository?.private === true ? "private" : "public";
 
+  /**
+   * Whose words `written` holds, and whoever sent the event. `carriesText`: the event delivers `written`'s body,
+   * so a poll, which can't name who edited it last, leaves its id to look them up by.
+   */
+  const wordsOf = (written: Json, heading: string, carriesText: boolean): Words | undefined => {
+    const author = writerOf(written.user);
+    const acted = writerOf(sender);
+    if (author === undefined || acted === undefined) return undefined;
+    const writers = author.id === acted.id && author.bot === acted.bot ? [author] : [author, acted];
+    if (input.polled !== true || !carriesText) return { writers, heading };
+    const node = str(written.node_id);
+    return node === undefined ? undefined : { writers, heading, node };
+  };
+
   const event = (parts: {
     number?: number;
     kind: string;
@@ -312,6 +345,7 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
     addressed?: boolean;
     /** Who sent it, when not the delivery's sender (a check run's app). */
     from?: SubscriptionEvent["sender"];
+    words?: Words;
   }): SubscriptionEvent[] => {
     if (parts.version === undefined || (parts.from === undefined && senderLogin === "")) return [];
     return [
@@ -323,14 +357,15 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         sender: parts.from ?? { id: githubLoginId(senderLogin), name: senderLogin, role: roleOf(sender, parts.association) },
         audience,
         title: parts.title,
-        text: cut(parts.text),
+        text: cutEventText(parts.text),
         labels: parts.labels,
         url: parts.url,
         received: input.received,
         at: parts.version,
         ...(input.deliveryId === undefined ? {} : { deliveryId: input.deliveryId }),
         ...(parts.closes === true ? { closes: true as const, ...(parts.outcome === undefined ? {} : { outcome: parts.outcome }) } : {}),
-        ...(parts.addressed === true ? { addressed: true as const } : {})
+        ...(parts.addressed === true ? { addressed: true as const } : {}),
+        ...(parts.words === undefined ? {} : { words: parts.words })
       }
     ];
   };
@@ -354,7 +389,8 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         text: body,
         labels: labelsOf(pr),
         url: str(review.html_url) ?? str(pr?.html_url) ?? "",
-        addressed: mentionsAgent(body)
+        addressed: mentionsAgent(body),
+        words: wordsOf(review, `Review (${state}) on #${number}`, true)
       });
     }
     case "pull_request_review_comment":
@@ -376,7 +412,8 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         text: body,
         labels: labelsOf(subject),
         url: str(comment.html_url) ?? "",
-        addressed: mentionsAgent(body)
+        addressed: mentionsAgent(body),
+        words: wordsOf(comment, `Comment on #${number}`, true)
       });
     }
     case "check_run": {
@@ -445,7 +482,8 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
           title: `Pull request #${number} pushed: ${str(pr.title) ?? ""}`,
           text: `head: ${head}`,
           labels: labelsOf(pr),
-          url: str(pr.html_url) ?? ""
+          url: str(pr.html_url) ?? "",
+          words: wordsOf(pr, `Pull request #${number} pushed`, false)
         });
       }
       const subject = obj(isPr ? payload.pull_request : payload.issue);
@@ -472,6 +510,10 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
               ? "merged"
               : action;
       const body = str(subject.body) ?? "";
+      const heading = `${what} #${number} ${words}`;
+      const title = `${heading}: ${str(subject.title) ?? ""}`;
+      // As its author opened it, the title is theirs too. A poll reads the title as it is now.
+      const own = action === "opened" && input.polled !== true && author !== undefined && author.toLowerCase() === senderLogin.toLowerCase();
       return event({
         number,
         kind: isPr ? "pull_request" : "issue",
@@ -479,13 +521,14 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
         version,
         // The subject's association names its author: the sender's only when they wrote it.
         association: author !== undefined && author.toLowerCase() === senderLogin.toLowerCase() ? subject.author_association : undefined,
-        title: `${what} #${number} ${words}: ${str(subject.title) ?? ""}`,
+        title,
         text: action === "opened" ? body : "",
         labels: labelsOf(subject),
         url: str(subject.html_url) ?? "",
         closes: action === "closed",
         ...(action === "closed" && isPr ? { outcome: merged ? ("merged" as const) : ("closed" as const) } : {}),
-        addressed: asks(assignee, reviewer) || (action === "opened" && mentionsAgent(body))
+        addressed: asks(assignee, reviewer) || (action === "opened" && mentionsAgent(body)),
+        words: wordsOf(subject, own ? title : heading, action === "opened")
       });
     }
     default:

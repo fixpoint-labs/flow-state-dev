@@ -14,7 +14,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -105,7 +105,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     folders,
     kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
     debugReads: settings.devtool && opened.local,
-    flows: [...admin.flows, pluginAddsFlow(pluginAdds)],
+    flows: [...admin.flows, pluginAddsFlow(pluginAdds, await pluginIcons(folders))],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),

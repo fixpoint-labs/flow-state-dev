@@ -361,7 +361,11 @@ export async function copyAllowFile(): Promise<AllowFileCopy> {
 export interface AllowFilePutBack {
   /** The names it turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
   readonly off: ReadonlyMap<string, readonly string[]>;
-  /** Whether the allow file says anything else now: an enable, a grant or a folder's entry that came back, or went. */
+  /**
+   * Whether the next start reads anything else from the allow file: an enable, a grant or a folder's
+   * entry that came back, or went. An enable dropped because its plugin's files no longer match it
+   * doesn't count: the failed start left that plugin out too.
+   */
   readonly changed: boolean;
 }
 
@@ -387,7 +391,7 @@ export async function putBackEnables(
   let changed = false;
   await updateRecord(
     async (record) => {
-      // The record as the child found it, read only to name the enables it turns off.
+      // The record as the failed start left it: names the enables turned off, and tells whether anything changed.
       const found = structuredClone(record);
       if (started !== undefined) {
         for (const key of Object.keys(record)) delete record[key];
@@ -400,7 +404,12 @@ export async function putBackEnables(
         const since = new Set([...Object.keys(found[key]?.plugins ?? {}), ...Object.keys(started?.record[key]?.plugins ?? {})]);
         off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
-        for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
+        const before = found[key]?.plugins;
+        for (const [name, enable] of Object.entries(copied)) {
+          if (await keep(scopePath, name, enable)) plugins[name] = enable;
+          // Its files don't match its enable, so the start that failed left it out too: turning it off is no change to the next.
+          else if (before !== undefined && isDeepStrictEqual(before[name], enable)) delete before[name];
+        }
         if (!isDeepStrictEqual(record[key]?.plugins ?? {}, plugins)) record[key] = { ...(record[key] ?? {}), plugins };
       }
       changed ||= !isDeepStrictEqual(found, structuredClone(record));

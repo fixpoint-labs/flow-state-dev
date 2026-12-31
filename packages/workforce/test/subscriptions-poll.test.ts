@@ -108,6 +108,23 @@ describe("one poll per user and thread", () => {
     }));
 });
 
+describe("whose words a poll brings", () => {
+  it("says so on the message as push does: trusted words aren't outside text, anyone else's are", async () => {
+    for (const trusted of [true, false]) {
+      await withPolling(
+        async (host) => {
+          const one = await host.follower("alice");
+          await host.subscribe("alice", one, { thread: PR });
+          pollTimeline.events = [reviewAt(now + 30_000)];
+          await run(host, 5);
+          expect((await host.serviceRows("alice")).map((message) => message.outside)).toEqual([!trusted]);
+        },
+        { trusts: () => trusted }
+      );
+    }
+  });
+});
+
 describe("the mark holds at what is still owed", () => {
   it("lands a delivery the host lost on a later poll, once, and sends no validator while it is owed", () =>
     withPolling(async (host) => {

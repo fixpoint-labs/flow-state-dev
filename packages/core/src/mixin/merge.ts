@@ -283,6 +283,9 @@ export type MergedMixinSurface = {
   // FIX-1613.
   /** History query entries — see `PresetDef.history`. In merge order. */
   historyEntries: Array<NonNullable<PresetDef["history"]>>;
+  // FIX-2686.
+  /** Tools a mixin turns off — see `PresetDef.disabledTools`. */
+  disabledToolEntries: Array<NonNullable<PresetDef["disabledTools"]>>;
   // Generator-only singletons. Last-wins among mixins; block-level
   // setting wins over mixin (handled in the generator block factory).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -307,6 +310,7 @@ export function createEmptyMergedSurface(): MergedMixinSurface {
     toolEntries: [],
     controlToolEntries: [],
     historyEntries: [],
+    disabledToolEntries: [],
     model: undefined,
     providerOptions: undefined,
     caching: undefined,
@@ -328,6 +332,7 @@ export const GENERATOR_ONLY_PRESET_KEYS = [
   "tools",
   "controlTools",
   "history",
+  "disabledTools",
   "model",
   "providerOptions",
   "caching",
@@ -646,6 +651,7 @@ export function mergeSurfaceInto(
   if (surface.controlTools !== undefined) acc.controlToolEntries.push(surface.controlTools);
   // History query (FIX-1613).
   if (surface.history !== undefined) acc.historyEntries.push(surface.history);
+  if (surface.disabledTools !== undefined) acc.disabledToolEntries.push(surface.disabledTools);
   // Singletons: last-wins among mixins; the generator block factory
   // then prefers a block-level setting.
   if (surface.model !== undefined) acc.model = surface.model;

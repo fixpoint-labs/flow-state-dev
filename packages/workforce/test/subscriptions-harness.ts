@@ -268,6 +268,8 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   screens?: SubscriptionScreens;
   /** The GitHub provider's check on what it delivers. */
   outsideText?: SubscriptionProvider["outsideText"];
+  /** Whom the GitHub provider's user trusts. Default: it can't say, so every delivery is outside text. */
+  trusts?: SubscriptionProvider["trusts"];
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
   /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
@@ -291,9 +293,14 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   const index = options.poll === undefined ? undefined : memoryScheduleIndex();
   const poll = index === undefined ? undefined : { index, ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }) };
   const provider: SubscriptionProvider =
-    options.screens === undefined && options.outsideText === undefined
+    options.screens === undefined && options.outsideText === undefined && options.trusts === undefined
       ? github
-      : { ...github, ...(options.screens === undefined ? {} : { screens: options.screens }), ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }) };
+      : {
+          ...github,
+          ...(options.screens === undefined ? {} : { screens: options.screens }),
+          ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }),
+          ...(options.trusts === undefined ? {} : { trusts: options.trusts })
+        };
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
