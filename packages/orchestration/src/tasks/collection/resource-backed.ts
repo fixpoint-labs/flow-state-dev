@@ -28,7 +28,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
-import { isTerminalStatus } from "../schema/task-status";
+import { isTaskStatus, isTerminalStatus } from "../schema/task-status";
 import { assertTaskLedgerIndexes, TASK_CAUSE_INDEX, TASK_PARENT_INDEX, TASK_FOLLOW_UP_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./define-task-collection";
 import { PHASES_IN_PLAY } from "./phase";
 import type { TaskCollectionRef, TaskWriteDeclineReason } from "./types";
@@ -468,6 +468,10 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     async readCommitted(id) {
       const taskRef = mirror.get(id);
       if (taskRef === undefined) return readById(id);
+      // The refresh is an unchanged write, which a store checks against the task schema: a row
+      // stored under a status from before a rename fails it. Nothing moves such a row to a
+      // current status, so what the mirror holds is what is committed, and it is left as stored.
+      if (!isTaskStatus(taskRef.state.status)) return;
       await readCommitted(taskRef, () => undefined);
     },
 
