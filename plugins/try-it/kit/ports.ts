@@ -19,7 +19,7 @@ async function under(root: number): Promise<number[]> {
   const mine = new Set([root]);
   for (let before = 0; before !== mine.size; ) {
     before = mine.size;
-    for (const [pid, parent, group] of all) if (mine.has(parent) || group === root) mine.add(pid);
+    for (const [pid, parent, group] of all) if (mine.has(parent) || mine.has(group)) mine.add(pid);
   }
   return [...mine];
 }

@@ -12,17 +12,18 @@ const { spawn, execFileSync } = require("node:child_process");
 const { rmSync } = require("node:fs");
 const [[file, ...args], copy] = JSON.parse(process.argv[1]);
 const child = spawn(file, args, { stdio: ["ignore", "inherit", "inherit"] });
+// All it has seen: one whose parent ended is under nothing any more, and may still start others.
+const known = new Set();
 const under = () => {
   const all = execFileSync("ps", ["-axo", "pid=,ppid=,pgid="], { encoding: "utf8" }).trim().split("\\n").map((line) => line.trim().split(/\\s+/).map(Number));
-  const mine = new Set([process.pid]);
+  const mine = new Set([process.pid, ...known]);
   for (let before = 0; before !== mine.size; ) {
     before = mine.size;
-    for (const [pid, parent, group] of all) if (mine.has(parent) || group === process.pid) mine.add(pid);
+    for (const [pid, parent, group] of all) if (mine.has(parent) || mine.has(group)) mine.add(pid);
   }
   mine.delete(process.pid);
   return mine;
 };
-const known = new Set();
 const send = (signal) => {
   try { for (const pid of under()) known.add(pid); } catch {}
   if (child.pid) known.add(child.pid);

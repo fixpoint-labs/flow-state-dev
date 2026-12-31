@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
+import { guarded } from "../../../plugins/try-it/kit/guard";
 import { addressFor, checked, guess, type Run, type Setup, wordsOf } from "../../../plugins/try-it/ui/rules";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
@@ -191,6 +192,22 @@ describe("the try-it plugin", () => {
     expect(alive(pid)).toBe(true);
     host.kill("SIGKILL");
     await vi.waitFor(() => expect([alive(pid), existsSync(copy)]).toEqual([false, false]), { timeout: 10_000 });
+  });
+
+  it("ends what a helper starts while it is being stopped", async () => {
+    const copy = mkdtempSync(join(tmpdir(), "try-it-test-"));
+    // The helper has a group of its own and outlives the app; asked to end, it starts one program more.
+    const late = `const late = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); console.log("late " + late.pid);`;
+    const helper = `process.on("SIGTERM", () => { ${late} }); setInterval(() => {}, 1000); console.log("helping");`;
+    const command = [process.execPath, "-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(helper)}], { stdio: "inherit", detached: true }); setInterval(() => {}, 1000)`];
+    let log = "";
+    const app = guarded(command, copy, copy, { PATH: process.env.PATH! }, (text) => void (log += text));
+    await vi.waitFor(() => expect(log).toContain("helping"), { timeout: 5_000 });
+    await app.stop();
+    const pid = Number(/late (\d+)/.exec(log)?.[1]);
+    expect(pid).toBeGreaterThan(0);
+    // Its parent is gone, so it is the system that clears it away, in its own time.
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
   });
 });
 
