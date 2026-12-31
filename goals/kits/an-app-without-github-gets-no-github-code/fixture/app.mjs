@@ -6,7 +6,7 @@
  * - `refused`: `workforce({ github })`.
  */
 import { createHmac } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFlow, handler } from "@flow-state-dev/core";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier, inMemoryStores, runAction } from "@flow-state-dev/engine";
