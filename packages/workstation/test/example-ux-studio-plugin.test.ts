@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net, { type AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -176,6 +177,82 @@ describe("ux-studio plugin", () => {
       net.connect = connect;
       syncBuiltinESMExports();
     }
+  });
+
+  it("keeps the pictures given in a conversation for every set, the newest ones, and makes one a screen when asked", { timeout: 60_000 }, async () => {
+    let app = await open();
+    const { one } = await act(app.client(), "start", { wish: "", source: image });
+    // Take out of the record what an older version never wrote.
+    const store = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
+    const key = `ux-studio/${one!.id}`;
+    const { state } = store.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
+    const older = state.replace(/,"given":\[\]/, "").replace(/,"chat":null/, "");
+    expect(older).not.toMatch(/given|chat/);
+    store.prepare("UPDATE resource_state SET state = ? WHERE resource_key = ?").run(older, key);
+    store.close();
+    app = await app.restart();
+    const client = app.client();
+    expect(await read(client, one!.id)).toMatchObject({ given: [], chat: null });
+
+    const give = (names: string[]) => act(client, "give", { id: one!.id, source: { from: "images", images: names.map((name) => ({ ...image.images[0], name: `${name}.png` })) } });
+    for (const from of [1, 5, 9]) await give([from, from + 1, from + 2, from + 3].map(String));
+    const { one: full } = await give(["Sketch"]);
+    // The first one made place for the last, and its file went with it.
+    expect(full!.given.map((picture) => picture.label)).toEqual([..."23456789", "10", "11", "12", "Sketch"]);
+    expect(full!.screens).toHaveLength(1);
+    const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
+    const brief = readFileSync(join(/Read (.+?)\/brief\.md/.exec(file!.goal)![1]!, "brief.md"), "utf8");
+    const listed = [.../## Pictures they gave([^]*?)## The screens/.exec(brief)![1]!.matchAll(/^- (\S+) \("(\w+)"/gm)];
+    expect(listed.map(([, , name]) => name)).toEqual(["Sketch", "12", "11", "10", ..."98765432"]);
+    for (const [, path] of listed) expect(existsSync(path!)).toBe(true);
+    // They say what is meant. Ideas are drawn for the app's own screens.
+    expect(brief.match(/### Screen/g)).toHaveLength(1);
+  });
+
+  it("works on a brainstorm in the conversation beside it, one set at a time, and builds nothing by itself", { timeout: 60_000 }, async () => {
+    const steps: Parameters<typeof scriptedModel>[0][number][] = [];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await open(resolver);
+    const client = app.client();
+    const { one } = await act(client, "start", { wish: "Find an order faster", source: image });
+    const { one: with2 } = await act(client, "give", { id: one!.id, source: { ...image, images: [{ ...image.images[0], name: "Phone.png" }] } });
+    const { one: talking } = await act(client, "talk", { id: one!.id });
+    const workforce = createWorkforceClient(client);
+    const main = await workforce.ensureWorkerSession({ worker: WORKER });
+    const flow = client.flow(main.flowId ?? main.flowKind);
+    await flow.createSession({ sessionId: talking!.chat!, state: { workerId: WORKER } });
+    const turn = async (session: string, ...script: typeof steps) => {
+      steps.length = calls.length;
+      steps.push(...script);
+      const from = calls.length;
+      const { requestId } = await workforce.send(session, "Go on");
+      await flow.request(requestId).result();
+      return calls.slice(from).map((call) => call.prompt);
+    };
+    const set = (more: object = {}) => callTool("drawUxIdeas", { note: "Calmer", idea: "", improve: [], coder: CODER, again: false, ...more });
+
+    // In its main conversation it is about no brainstorm.
+    const [plain, nowhere] = await turn(main.id, set(), say("Ok."));
+    expect(plain).not.toContain("Find an order faster");
+    expect(nowhere).toContain("only in the conversation beside a brainstorm");
+
+    const phone = with2!.given[0]!.id;
+    const [told, filed, refused] = await turn(talking!.chat!, set({ improve: [phone] }), set(), say("Ok."));
+    expect(told).toContain('"Find an order faster"');
+    expect(told).toContain(`${phone} "Phone"`);
+    expect(filed).toMatch(/Now file this task/);
+    for (const part of [CODER, "local-branch", "brief.md"]) expect(filed).toContain(part);
+    expect(refused).toContain("Set 1 is still being drawn");
+    const asked = (await read(client, one!.id))!;
+    expect(asked.rounds).toHaveLength(1);
+    expect([asked.screens.map((screen) => screen.id), asked.given]).toEqual([[one!.screens[0]!.id, phone], []]);
+    // One whose task was refused can be had again, and it is the same set.
+    const again = (await turn(talking!.chat!, set({ again: true }), say("Ok.")))[1]!;
+    expect(again).toContain(asked.rounds[0]!.key);
+
+    await act(client, "giveUp", { id: one!.id, key: asked.rounds[0]!.key, why: "Stopped" });
+    expect((await turn(talking!.chat!, callTool("chooseUxIdeas", { ideas: ["i9-9"] }), say("Ok.")))[1]).toContain("There is no such idea here");
+    expect((await read(client, one!.id))!.builds).toEqual([]);
   });
 
   it("says when a coding agent left nothing, and takes a new set after", { timeout: 60_000 }, async () => {

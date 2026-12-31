@@ -41,7 +41,9 @@ export const filesOf = (ctx: BlockContext) => (ctx.resources as unknown as { uxS
 
 export const readList = (ctx: BlockContext): readonly Line[] => listOf(ctx).state.brainstorms;
 export async function readOne(ctx: BlockContext, id: string): Promise<Brainstorm | undefined> {
-  return (await recordsOf(ctx).getOptional(id))?.state;
+  const kept = await recordsOf(ctx).getOptional(id);
+  // A read answers what was stored, as it was: one from before a field was added gets its default here.
+  return kept && brainstormSchema.parse(kept.state);
 }
 export async function needOne(ctx: BlockContext, id: string): Promise<Brainstorm> {
   const one = await readOne(ctx, id);
@@ -66,7 +68,7 @@ export async function change(ctx: BlockContext, id: string, by: Change): Promise
   if (kept === undefined) throw new Refused("This brainstorm was deleted.");
   const one = (await retryOnConflict(() =>
     updateStateWith(kept as never, (now: Brainstorm) => {
-      const state = apply(now, by);
+      const state = apply(brainstormSchema.parse(now), by);
       return { state, result: state } as never;
     }),
   )) as Brainstorm;

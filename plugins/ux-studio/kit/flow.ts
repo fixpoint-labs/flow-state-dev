@@ -2,14 +2,14 @@
 import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { apply, type Change, MOST } from "../ui/rules";
+import { apply, chatOf, type Change, MOST } from "../ui/rules";
 import { findBrowser } from "./chrome";
 import { forget, pictureIn, takeBack } from "./files";
 import { running } from "./running";
 import { loadSample, samplePicture } from "./sample";
-import { brainstormSchema, filedSchema, id, listSchema, sourceSchema } from "./schema";
+import { brainstormSchema, filedSchema, id, imagesSchema, listSchema, sourceSchema } from "./schema";
 import { change, drop, listResources, needOne, readList, readOne, resources, told } from "./store";
-import { addPictures, ask, begin, buildToFile } from "./studio";
+import { addPictures, ask, begin, buildToFile, give } from "./studio";
 
 const refused = z.string().optional();
 const answer = z.object({ one: brainstormSchema.optional(), refused });
@@ -29,6 +29,22 @@ const picture = handler({
   outputSchema: answer,
   resources,
   execute: (input, ctx) => told(async () => ({ one: await addPictures(ctx, input.id, input.source) })) as never,
+});
+/** Pictures sent in the conversation, for the coding agent that draws. */
+const given = handler({
+  name: "give",
+  inputSchema: z.object({ id, source: imagesSchema }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await give(ctx, input.id, input.source) })) as never,
+});
+/** Its conversation was opened. */
+const talk = handler({
+  name: "talk",
+  inputSchema: z.object({ id }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id) }) })) as never,
 });
 /** Changes that need no work: a name, a tick, a set looked at, a task filed. */
 const edit = handler({
@@ -125,7 +141,7 @@ const image = defineView({
     execute: async (input, ctx) => {
       const one = await needOne(ctx, input.id);
       if (one.sample) return { data: await samplePicture(input.of) };
-      if (one.screens.some((screen) => screen.id === input.of)) return { data: await pictureIn(ctx, `${one.id}/${input.of}`, "screen") };
+      if ([...one.screens, ...one.given].some((screen) => screen.id === input.of)) return { data: await pictureIn(ctx, `${one.id}/${input.of}`, "screen") };
       const round = one.rounds.find((round) => round.ideas.some((idea) => idea.id === input.of));
       return { data: round === undefined ? null : await pictureIn(ctx, `${one.id}/${round.key}`, input.of) };
     },
@@ -145,6 +161,6 @@ const waiting = defineView({
 export const createFlow = () =>
   defineFlow({
     kind: "ux-studio",
-    actions: Object.fromEntries([start, picture, edit, askForSet, giveUp, build, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
+    actions: Object.fromEntries([start, picture, given, talk, edit, askForSet, giveUp, build, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
     views: { list, one, image, apps, waiting },
   })({ id: "ux-studio" });

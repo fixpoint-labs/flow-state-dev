@@ -4,24 +4,9 @@ import { viewRef } from "@flow-state-dev/client";
 import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { FLOW, type Source } from "./api";
-import { MOST, type Size } from "./rules";
-
-type Image = { readonly name: string; readonly base64: string; readonly width: number; readonly height: number };
-/** Read an image file as one the server takes: no larger than it needs to be, and in a type it knows. */
-async function readImage(file: File): Promise<Image> {
-  const bitmap = await createImageBitmap(file).catch(() => {
-    throw new Error(`${file.name} isn't a picture this browser can open.`);
-  });
-  const by = Math.min(1, 2_000 / bitmap.width, 8_000 / bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * by));
-  canvas.height = Math.max(1, Math.round(bitmap.height * by));
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  let data = canvas.toDataURL("image/png");
-  if (data.length > MOST.fileBytes) data = canvas.toDataURL("image/jpeg", 0.88);
-  return { name: file.name.slice(0, 200) || "Image", base64: data.slice(data.indexOf(",") + 1), width: canvas.width, height: canvas.height };
-}
+import { dataOf } from "./attach";
+import { type Image, readImage } from "./image";
+import type { Size } from "./rules";
 
 type Apps = { browser: boolean; apps: readonly { url: string; title: string }[] };
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -60,7 +45,7 @@ export function SourcePicker({ most, onProblem, children }: { most: number; onPr
       if (pictures.length === 0) return;
       onProblem(undefined);
       try {
-        const read = await Promise.all(pictures.map(readImage));
+        const read = await Promise.all(pictures.map((file) => readImage(file)));
         const room = Math.min(4, most);
         setImages((now) => [...now, ...read].slice(0, room));
         if (images.length + read.length > room) onProblem(room === 1 ? "There is space for one more picture." : `Up to ${room} pictures at a time. The first ${room} were kept.`);
@@ -91,7 +76,7 @@ export function SourcePicker({ most, onProblem, children }: { most: number; onPr
           <ul className="ux-given">
             {images.map((image, at) => (
               <li key={at}>
-                <img src={`data:image/${image.base64.startsWith("/9j/") ? "jpeg" : "png"};base64,${image.base64}`} alt={image.name} />
+                <img src={dataOf(image)} alt={image.name} />
                 <Button look="quiet" aria-label={`Take out ${image.name}`} onClick={() => setImages((now) => now.filter((_, each) => each !== at))}>
                   Take out
                 </Button>

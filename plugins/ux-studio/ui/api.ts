@@ -1,16 +1,16 @@
 /** UX Studio's data as its screens read and change it, and the coding tasks they file, follow and stop. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Client, viewRef } from "@flow-state-dev/client";
-import { type InboxBoardTask, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
+import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
+import type { FileContent } from "@flow-state-dev/core/items";
+import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxViewValue, sessionTurnsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import { useClient } from "@flow-state-dev/react";
-import { apply, type Brainstorm, type Build, buildMessage, type Change, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
+import type { Image } from "./image";
+import { useClient, useView } from "@flow-state-dev/react";
+import { apply, type Brainstorm, type Build, buildMessage, type Change, chatOf, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
 
 export const FLOW = "ux-studio";
 export const DESIGNER = "ux-studio.designer";
 const ROSTER = "workforce-roster";
-/** All the designer may do in a brainstorm's own conversation is hear how a set's task ended: the screens file those. Builds are filed by the designer, in its main one. */
-const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask", "startUxBrainstorm", "readUxBuild"];
 
 /** Where a new picture comes from. `kit/schema.ts` has the same shape. */
 export type Source =
@@ -131,6 +131,20 @@ async function flowOf(client: Client, worker: string): Promise<string> {
   return found.flow;
 }
 
+/** The brainstorm's own conversation with the designer, opened if it isn't yet. It is an ordinary one of Workstation's, so it goes on when the page closes. */
+async function openChat(client: Client, studio: ReturnType<typeof useStudio>, one: Brainstorm, take: (next: Brainstorm | undefined) => void, gone = false): Promise<string> {
+  const sessionId = chatOf(one.id);
+  if (one.chat === sessionId && !gone) return sessionId;
+  try {
+    await client.flow(await flowOf(client, DESIGNER)).createSession({ sessionId, state: { workerId: DESIGNER } });
+    await client.sessions.updateMetadata(sessionId, { title: one.title }).catch(() => undefined);
+  } catch (error) {
+    if ((error as { status?: number }).status !== 409) throw error; // 409: another window, or an earlier try, got this far.
+  }
+  take((await studio("talk", { id: one.id })).one);
+  return sessionId;
+}
+
 /** File a set's task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
 async function file(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
   const work = () => fileNow(client, one, name, coder, task);
@@ -142,16 +156,7 @@ async function fileNow(client: Client, one: Brainstorm, name: string, coder: str
   const there = taskOf(inbox, await teamNow(client), name);
   if (there !== undefined && !ENDED.includes(there.status) && !dead(there)) return { sessionId: there.sessionId, taskId: there.taskId };
   const flow = await flowOf(client, DESIGNER);
-  // Named for its teammate, as a conversation takes nothing more once the teammate it began with is gone.
-  const sessionId = `${DESIGNER.replace(".", "-")}_${one.id}`;
-  if (!inbox.tasks.some((task) => task.ownerSessionId === sessionId)) {
-    await client
-      .flow(flow)
-      .createSession({ sessionId, state: { workerId: DESIGNER, disabledTools: QUIET } })
-      .catch((error: { status?: number }) => {
-        if (error.status !== 409) throw error; // 409: an earlier try got this far.
-      });
-  }
+  const sessionId = chatOf(one.id);
   const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [labelOf(name)] });
   return { sessionId, taskId: String(taskId) };
 }
@@ -178,6 +183,7 @@ export async function askForSet(client: Client, studio: ReturnType<typeof useStu
   take(one);
   const { key, ...rest } = task;
   try {
+    await openChat(client, studio, one!, take);
     const filed = await file(client, one!, key, by.coder, rest);
     take((await studio("edit", { id, change: { do: "filed", key, task: filed } })).one);
   } catch (error) {
@@ -210,6 +216,8 @@ export interface Held {
   readonly choose: (idea: string, on: boolean) => void;
   readonly rename: (title: string) => Promise<boolean>;
   readonly addPictures: (source: Source) => Promise<boolean>;
+  /** Send the designer a message in the brainstorm's conversation, with its pictures. Throws what went wrong. Answers the reply as it comes. */
+  readonly say: (text: string, files: readonly FileContent[], images: readonly Image[]) => Promise<Response>;
   readonly askForSet: (by: { note: string; from: string | null; coder: string }) => Promise<boolean>;
   readonly stopSet: (round: Round, task: Task | undefined) => Promise<boolean>;
   readonly build: (by: { ideas: readonly string[]; note: string; coder: string }) => Promise<boolean>;
@@ -217,6 +225,15 @@ export interface Held {
   /** Hand a build over again, as it was. */
   readonly restartBuild: (build: Build, task: Task | undefined) => Promise<boolean>;
 }
+
+/** Workstation's own way to its teammates: it opens a closed conversation again, and stops what was sent before the press. */
+export function useWorkforce(): WorkforceClient {
+  const client = useClient();
+  return useMemo(() => createWorkforceClient(client), [client]);
+}
+const turnsView = sessionTurnsViewRef();
+/** The turns of a conversation, oldest first. Read every other second where the server can't push them. */
+export const useTurns = (session: string | null) => useView(turnsView, { sessionId: session ?? "" }, { client: useClient(), pollIntervalMs: 2_000, enabled: session !== null }).value;
 
 /** One brainstorm, live, and what can be done to it. */
 export function useBrainstorm(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
@@ -226,6 +243,9 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const [answered, setAnswered] = useState<Brainstorm>();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState<string>();
+  const workforce = useWorkforce();
+  /** Pictures from the conversation that the brainstorm has. */
+  const given = useRef(new WeakSet<Image>());
   const read = value?.one ?? undefined;
   // The newer of the last read and the last answer: a read that began before a change can land after it.
   const gone = value !== undefined && value.one === null;
@@ -294,7 +314,22 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
         failedWith(error);
       });
     },
-    rename: (title: string) => during("rename", () => edit({ do: "rename", title })),
+    rename: (title: string) =>
+      during("rename", async () => {
+        await edit({ do: "rename", title });
+        if (one.chat !== null) await client.sessions.updateMetadata(one.chat, { title: shown.current!.title }).catch(() => undefined);
+      }),
+    say: async (text: string, files: readonly FileContent[], images: readonly Image[]) => {
+      // Before the message: the designer is told of them as its turn begins. A second try sends the message alone.
+      const fresh = images.filter((image) => !given.current.has(image));
+      if (fresh.length > 0) take((await studio("give", { id, source: { from: "images", images: fresh } })).one);
+      for (const image of fresh) given.current.add(image);
+      const send = async (gone: boolean) => workforce.send(await openChat(client, studio, one, take, gone), text, { stream: true, attachments: files });
+      return send(false).catch((error: unknown) => {
+        if (!(error instanceof ClientHttpError) || error.status !== 404) throw error;
+        return send(true); // The user deleted the conversation.
+      });
+    },
     addPictures: (source: Source) => during("pictures", async () => take((await studio("addPictures", { id, source })).one)),
     askForSet: (by: { note: string; from: string | null; coder: string }) => during("set", () => askForSet(client, studio, id, by, take)),
     stopSet: (round: Round, task: Task | undefined) =>

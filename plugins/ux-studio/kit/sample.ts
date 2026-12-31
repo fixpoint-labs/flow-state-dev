@@ -18,7 +18,7 @@ export async function loadSample(ctx: BlockContext): Promise<Brainstorm> {
   if (there !== undefined) return there;
   const at = Date.now();
   const kept = JSON.parse(await readFile(join(folder, "sample.json"), "utf8")) as Brainstorm;
-  const one = { ...kept, id: SAMPLE, at, screens: kept.screens.map((screen) => ({ ...screen, at })), rounds: kept.rounds.map((round) => ({ ...round, at, endedAt: at })) };
+  const one = { ...kept, given: [], chat: null, id: SAMPLE, at, screens: kept.screens.map((screen) => ({ ...screen, at })), rounds: kept.rounds.map((round) => ({ ...round, at, endedAt: at })) };
   await add(ctx, one);
   return one;
 }

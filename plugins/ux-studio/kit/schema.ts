@@ -29,6 +29,8 @@ export const brainstormSchema = z.object({
   at: z.number(),
   rev: z.number(),
   screens: z.array(screen),
+  given: z.array(screen).default([]),
+  chat: z.string().nullable().default(null),
   rounds: z.array(round),
   builds: z.array(build),
   chosen: z.array(id),
@@ -52,9 +54,8 @@ const line = z.object({
 }) satisfies z.ZodType<Line, z.ZodTypeDef, unknown>;
 export const listSchema = z.object({ brainstorms: z.array(line) });
 
-/** Where a new picture comes from: the running app, or images the user gave, as base64 PNG, JPEG or WebP. */
-export const sourceSchema = z.discriminatedUnion("from", [
-  z.object({ from: z.literal("app"), address: z.string().min(1).max(2_000), size: sizeSchema }),
-  z.object({ from: z.literal("images"), images: z.array(z.object({ name: z.string().max(200), base64: z.string().max(9_000_000), width: z.number().int().min(1).max(10_000), height: z.number().int().min(1).max(20_000) })).min(1).max(4) }),
-]);
+/** Images the user gave, as base64 PNG, JPEG or WebP. */
+export const imagesSchema = z.object({ from: z.literal("images"), images: z.array(z.object({ name: z.string().max(200), base64: z.string().max(9_000_000), width: z.number().int().min(1).max(10_000), height: z.number().int().min(1).max(20_000) })).min(1).max(4) });
+/** Where a new picture comes from: the running app, or images. */
+export const sourceSchema = z.discriminatedUnion("from", [z.object({ from: z.literal("app"), address: z.string().min(1).max(2_000), size: sizeSchema }), imagesSchema]);
 export type Source = z.infer<typeof sourceSchema>;

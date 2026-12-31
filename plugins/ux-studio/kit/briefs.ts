@@ -55,6 +55,16 @@ export async function drawBrief(folder: string, one: Brainstorm, round: Round): 
           `They liked "${from.title}" and want it taken further. ${liked?.picture === undefined ? "" : `Its picture is ${liked.picture}. `}${liked?.page === undefined ? `What it changes: ${from.changes.join("; ")}.` : `Its page is ${liked.page}.`} Every idea in this set is a variation of it.`,
           ``,
         ]),
+    ...(one.given.length === 0
+      ? []
+      : [
+          `## Pictures they gave`,
+          ``,
+          `From the conversation about these ideas, newest first: a look they like, a sketch, or something to change. What they said above tells what each is for. They aren't screens to redraw.`,
+          ``,
+          ...(await Promise.all([...one.given].reverse().map(async (picture) => `- ${await screenPath(folder, picture.id)} (${JSON.stringify(picture.label)}${picture.at > (one.rounds.find((each) => each.n === round.n - 1)?.at ?? 0) ? ", new for this set" : ""})`))),
+          ``,
+        ]),
     `## The screens`,
     ``,
     ...shown,
