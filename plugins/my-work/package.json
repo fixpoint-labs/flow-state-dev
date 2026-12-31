@@ -1,8 +1,8 @@
 {
   "name": "my-work",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "private": true,
-  "description": "The work you hand to your team in one place: what needs you, what is ready to read and what is under way. With a drawn office to watch it happen.",
+  "description": "The work you hand to your team in one place: what needs you, what is ready to read, what is under way and what changed since a day. With a drawn office to watch it happen.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"

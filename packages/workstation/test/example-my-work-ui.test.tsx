@@ -874,4 +874,107 @@ describe("my-work screens", () => {
       expect(within(await section("Needs you")).getByText("Send it today?")).toBeTruthy();
     }, 60_000);
   });
+
+  describe("the history", () => {
+    beforeEach(() => void (startsOn = "history"));
+    const part = async (name: string) => within(await screen.findByRole("region", { name }, { timeout: 20_000 }));
+    const view = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name }));
+    /** What copying gives. While `refuse`, the browser doesn't let the page copy. */
+    const clipboard = () => {
+      const held = { copied: [] as string[], refuse: false };
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => (held.refuse ? Promise.reject(new Error("no")) : void held.copied.push(text)) } });
+      return held;
+    };
+    afterEach(() => void Reflect.deleteProperty(navigator, "clipboard"));
+    /** Writer asks whether to take a backup, is told to skip it, and fails for want of one. */
+    const mover = () =>
+      teamModel(({ last, steps, all }) => {
+        if (all.includes("Take the whole list over") && all.includes("Skip it, no time")) throw new Error("No backup to restore from.");
+        if (last.includes("Take the whole list over")) return steps === 0 ? callTool("askUser", { questions: [{ kind: "question", prompt: "Take a backup first?" }] }) : say("Waiting for you.");
+        if (last.includes("Move the customers") && steps === 0) return hand([[WRITER, "Move the list", "Take the whole list over"]]);
+        return say("On it.");
+      });
+    const moved = async () => {
+      view("Work");
+      await request("Move the customers");
+      fireEvent.change(await screen.findByLabelText("Take a backup first?", {}, { timeout: 15_000 }), { target: { value: "Skip it, no time" } });
+      fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+      await screen.findByRole("region", { name: "Worth a look" }, { timeout: 30_000 });
+    };
+
+    it("lists what was decided and what failed after it, finds it by its words, and copies it as an update", async () => {
+      const { app, show } = await open(mover());
+      const asked: string[] = [];
+      const counted: typeof app.fetcher = (input, init) => {
+        asked.push(String(input instanceof Request ? input.url : input));
+        return app.fetcher(input, init);
+      };
+      const tasks: unknown[] = [];
+      show(counted, { openTask: (task: unknown) => tasks.push(task) });
+      expect(await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 })).toBeTruthy();
+      // The request box belongs to the work.
+      expect(screen.queryByLabelText(/^Hand the team something big/)).toBeNull();
+      await moved();
+      view("History");
+
+      const failed = await part("Failed");
+      expect(failed.getByText("No backup to restore from.")).toBeTruthy();
+      expect(failed.getByText(/before, you said: “Skip it, no time”$/)).toBeTruthy();
+      const decided = await part("Decided");
+      expect(decided.getByText("“Skip it, no time”")).toBeTruthy();
+      expect(decided.getByText(/^You answered Writer: Take a backup first\?/)).toBeTruthy();
+      expect(screen.getByText(/^Since .+: 1 decision, 1 failed\.$/, { selector: ".of-history-sum" })).toBeTruthy();
+      fireEvent.click(failed.getByRole("button", { name: "Move the list" }));
+      const { tasks: closed } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; ownerSessionId: string }[] };
+      expect(tasks).toEqual([{ sessionId: closed[0]!.ownerSessionId, taskId: closed[0]!.id }]);
+
+      const board = clipboard();
+      fireEvent.click(screen.getByRole("button", { name: "Copy as an update" }));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+      expect(board.copied[0]).toContain("**Failed**\n- Move the list: No backup to restore from. (Writer, ");
+      expect(board.copied[0]).toContain("**Decided**\n- Take a backup first? “Skip it, no time”");
+      board.refuse = true;
+      fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+      expect(((await screen.findByLabelText(/The browser didn’t allow copying/)) as HTMLTextAreaElement).value).toBe(board.copied[0]);
+
+      const search = screen.getByRole("searchbox", { name: "Find a decision, a question or a task" });
+      fireEvent.change(search, { target: { value: "BACKUP skip" } });
+      expect((await part("Found")).getByText("“Skip it, no time”")).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+      fireEvent.change(search, { target: { value: "umbrella" } });
+      expect(screen.getByText("0 matches in the last 30 days.", { selector: ".of-history-sum" })).toBeTruthy();
+      fireEvent.keyDown(search, { key: "Escape" });
+      fireEvent.click(screen.getByRole("button", { name: "Yesterday" }));
+
+      // It is there at once on coming back, from the same day on, and nothing is read while it is left.
+      await aWhile();
+      go(true);
+      asked.length = 0;
+      await aWhile();
+      expect(asked.filter((url) => /\/sessions(\?|$)|\/state/.test(url))).toEqual([]);
+      go(false);
+      expect(screen.getByRole("region", { name: "Failed" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Yesterday" }).getAttribute("aria-pressed")).toBe("true");
+    }, 90_000);
+
+    it("says so when a conversation can't be read, in the update too, and reads it on another try", async () => {
+      const { app, show } = await open(mover());
+      let broken = false;
+      show((input, init) => (broken && String(input instanceof Request ? input.url : input).includes("/state") ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+      await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 });
+      await moved();
+      broken = true;
+      view("History");
+      expect(await screen.findByText(/couldn’t be read, so some of this may be missing/, {}, { timeout: 20_000 })).toBeTruthy();
+      // The live list still knows the task, and that it failed.
+      expect((await part("Failed")).getByText("Move the list")).toBeTruthy();
+      const board = clipboard();
+      fireEvent.click(screen.getByRole("button", { name: "Copy as an update" }));
+      await screen.findByRole("button", { name: "Copied" });
+      expect(board.copied[0]).toMatch(/^\*\*.+\*\*\n\n_\d+ conversations? couldn’t be read/);
+      broken = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText(/couldn’t be read/)).toBeNull(), { timeout: 10_000 });
+    }, 90_000);
+  });
 });

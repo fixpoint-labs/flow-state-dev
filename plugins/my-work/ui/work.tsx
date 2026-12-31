@@ -374,7 +374,7 @@ export function WorkLine({ work, desks, offerings = NONE, now }: { work: Work; d
   return <h2>{parts.length > 0 ? parts.join(", ") : work.jobs === undefined ? "Your team’s work" : "All clear"}</h2>;
 }
 
-function Section({ title, count, action, rows, children }: { title: string; count: number; action?: ReactNode; rows?: boolean; children: ReactNode }) {
+export function Section({ title, count, action, rows, children }: { title: string; count: number; action?: ReactNode; rows?: boolean; children: ReactNode }) {
   return (
     <section className="of-section" aria-label={title}>
       <header>
@@ -404,7 +404,7 @@ interface CardProps extends Partial<WorkstationLinks> {
   readonly rescued: Work["rescued"];
 }
 /** Someone who isn't on the team now still has an id made of words, such as `teammates.claude-code`. */
-const nameIn = (team: readonly Teammate[], id: string) => {
+export const nameIn = (team: readonly Teammate[], id: string) => {
   const words = /(?:^|\.)([a-z]+(?:-[a-z]+)*)$/.exec(id)?.[1];
   return team.find((one) => one.id === id)?.name ?? words?.replace(/(^|-)([a-z])/g, (_, gap: string, first: string) => `${gap === "" ? "" : " "}${first.toUpperCase()}`) ?? "someone who left";
 };

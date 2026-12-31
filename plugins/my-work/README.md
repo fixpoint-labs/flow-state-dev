@@ -1,13 +1,13 @@
 # My Work
 
-One place for the work you hand to your team. It shows what needs you, what is under way and what was completed, whichever conversation it is in. Finished work moves out of the way by itself.
+One place for the work you hand to your team. It shows what needs you, what is under way and what was completed, whichever conversation it is in. Finished work moves out of the way by itself, and **History** tells what changed since yesterday, last week or last month.
 
 ![An answer that asks for a decision, with its buttons under it, beside a short list of work that was completed](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
-2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.8.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.9.0.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, it is marked **New** under **Recently completed**. Press it to read it, and **Ask for a change** to send it back. There is nothing to put away.
@@ -31,6 +31,19 @@ A change you ask for, and a failed piece you ask to have sorted out, stay on the
 Leave the page and come back, and the list is as you left it: the same cards open, as far down as you were. It reads again only what changed. That lasts while the app stays open in the tab; a reload reads the list anew.
 
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work, and reads back up to 3,000 entries in each. What is older is left out.
+
+## The history
+
+Press **History** to see what your team decided, finished, stopped and failed since **Yesterday**, in the last **7 days** or in the last **30 days**.
+
+- **For a stand-up or a weekly review,** press **Copy as an update** and paste it into a message or a document. The copy also lists what is under way and what waits on you.
+- **"When did we decide that?"** Type a word or two. The search covers your messages, your answers, open questions and tasks of the last 30 days, and a teammate's name works too.
+- **"Why did this fail?"** Each failed task shows what was said in it before it failed, up to three things. The record can't tell which of them mattered, so none is picked.
+- Press a task's title to open it.
+
+It is put together from what your conversations recorded, so it goes back to before you added My Work. A deleted conversation takes its part with it. "Decided" means a question was settled: your answers, a yes or a no, a review's verdict, and a teammate's answer to a question that was for you, under that teammate's name. What you told a teammate about a task is listed apart. If a conversation can't be read, the page says so, and so does the copied update. The first time you open it in a while it reads every conversation of the past month, up to 5,000, and says how far it is.
+
+It took over these parts from the Time Machine plugin. You can remove that one, or keep both: they read the same conversations and don't get in each other's way. The slider, a past day as it stood, and the links you made between a failure and its cause are only in Time Machine.
 
 ## Put something in it from your plugin
 
