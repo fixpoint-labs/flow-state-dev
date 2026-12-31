@@ -1,5 +1,5 @@
 /** The comments beside a document: those that wait to be sent, and Maker's answers with the changes they made. */
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useTalk, useWorking } from "./api";
 import { useEscape } from "./bits";
@@ -58,8 +58,10 @@ export function CommentsPanel({ comments, content, drawn }: { comments: Comments
   const panel = useRef<HTMLElement>(null);
   const shown = isNewest ? waiting : [];
   const unasked = marks.flatMap((mark, at) => (mark.comments.length === 0 ? [{ mark, at }] : []));
+  // Each reads the document up to its place, too much work for every key typed beside a long one.
+  const changed = useMemo(() => marks.flatMap((mark, at) => newWords(mark.comments[0] ?? `change-${at}`, mark, content) ?? []), [marks, content]);
   const spots: Spot[] = [
-    ...marks.flatMap((mark, at) => newWords(mark.comments[0] ?? `change-${at}`, mark, content) ?? []),
+    ...changed,
     ...[...shown, ...answered.filter((one) => !marks.some((mark) => mark.comments.includes(one.id))), ...(writing === undefined ? [] : [writing])].flatMap((one) => (one.quote === "" ? [] : [quoted(one.id, one.quote, one.place)])),
   ];
   const show = useMarks(drawn, spots, writing?.id ?? active, (id) => {

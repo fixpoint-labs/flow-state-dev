@@ -66,6 +66,14 @@ export class Refused extends Error {
     super(message);
   }
 }
+/** Where `find` stands in `text`. `which` names it in a refusal, for when it isn't there, or is there twice. */
+export function onlyPlace(text: string, find: string, which: string): number {
+  if (find === "") throw new Refused(`${which} is empty.`);
+  const at = text.indexOf(find);
+  if (at < 0) throw new Refused(`${which} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
+  if (text.indexOf(find, at + 1) >= 0) throw new Refused(`${which} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+  return at;
+}
 
 /** `text` on one line, cut to `most` characters. */
 export const oneLine = (text: string, most: number): string => {

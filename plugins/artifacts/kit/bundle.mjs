@@ -16,6 +16,13 @@ var Refused = class extends Error {
     this.code = code;
   }
 };
+function onlyPlace(text2, find2, which2) {
+  if (find2 === "") throw new Refused(`${which2} is empty.`);
+  const at2 = text2.indexOf(find2);
+  if (at2 < 0) throw new Refused(`${which2} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
+  if (text2.indexOf(find2, at2 + 1) >= 0) throw new Refused(`${which2} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+  return at2;
+}
 var oneLine = (text2, most) => {
   const line = text2.replace(/\s+/g, " ").trim();
   return line.length <= most ? line : `${line.slice(0, most - 1).trimEnd()}\u2026`;
@@ -506,10 +513,7 @@ function traced(text2, changes, sent) {
   changes.forEach((change2, index) => {
     const nth = index + 1;
     const [find2, put2] = [change2.find, change2.replace].map((one2) => one2.replace(/\r\n?/g, "\n"));
-    if (find2 === "") throw new Refused(`The text to find in change ${nth} is empty.`);
-    const at2 = now.indexOf(find2);
-    if (at2 < 0) throw new Refused(`The text to find in change ${nth} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
-    if (now.indexOf(find2, at2 + 1) >= 0) throw new Refused(`The text to find in change ${nth} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+    const at2 = onlyPlace(now, find2, `The text to find in change ${nth}`);
     const end = at2 + find2.length;
     const met = made2.find((one2) => one2.at < end && one2.at + one2.after.length > at2);
     if (met !== void 0) throw new Refused(`Change ${nth} is on text that change ${met.nth} already changed. Give one change with all of it, and name every comment it is for. Nothing was changed.`);
@@ -1211,10 +1215,7 @@ function withChanges(text2, changes) {
   return changes.reduce((now, change2, index) => {
     const which2 = changes.length === 1 ? "The text to find" : `The text to find in change ${index + 1}`;
     const find2 = change2.find.replace(/\r\n?/g, "\n");
-    if (find2 === "") throw new Refused(`${which2} is empty.`);
-    const start = now.indexOf(find2);
-    if (start < 0) throw new Refused(`${which2} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
-    if (now.indexOf(find2, start + 1) >= 0) throw new Refused(`${which2} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+    const start = onlyPlace(now, find2, which2);
     return now.slice(0, start) + change2.replace.replace(/\r\n?/g, "\n") + now.slice(start + find2.length);
   }, text2);
 }
