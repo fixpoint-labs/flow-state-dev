@@ -287,16 +287,18 @@ export interface Summary {
   readonly head: string;
   readonly models: readonly string[];
   readonly state: Run["state"];
+  /** The pull request's, for when GitHub no longer lists it. Reviews from before 1.4.0 have none. */
+  readonly title?: string;
   /** Findings still open, by how serious they are. */
   readonly must: number;
   readonly should: number;
   readonly minor: number;
   readonly security: number;
 }
-export function summaryOf(run: Run): Summary {
+export function summaryOf(run: Run, title?: string): Summary {
   const open = run.findings.filter((one) => one.settled === null);
   const of = (severity: Severity) => open.filter((one) => severityOf(one) === severity).length;
-  return { run: run.id, at: run.at, head: run.head, models: run.models, state: run.state, must: of("must"), should: of("should"), minor: of("minor"), security: open.filter(isSecurity).length };
+  return { run: run.id, at: run.at, head: run.head, models: run.models, state: run.state, title, must: of("must"), should: of("should"), minor: of("minor"), security: open.filter(isSecurity).length };
 }
 /** The review that speaks for a pull request: the last that got to its end, or the last of all when none did. */
 export const speaking = (runs: readonly Run[]): Run | undefined => [...runs].reverse().find((run) => run.state === "done") ?? runs.at(-1);
@@ -414,6 +416,31 @@ export const rowsOf = (board: Pick<Board, "pulls" | "main" | "reviews">): Row[] 
     const review = board.reviews[pull.n];
     return { pull, review, stands: standing(pull, board.main, board.pulls, review), security: review !== undefined && review.security > 0 ? "found" : isAboutSecurity(pull) ? "about" : null };
   });
+/** What was reviewed here, the newest review first. No `row`: it was merged or closed since, or GitHub has too many to list it. */
+export interface ReviewedHere {
+  readonly n: number;
+  readonly title: string;
+  readonly review: Summary;
+  readonly row: Row | undefined;
+}
+export function reviewedHere(board: Pick<Board, "reviews">, rows: readonly Row[]): ReviewedHere[] {
+  return Object.entries(board.reviews)
+    .map(([key, review]) => {
+      const row = rows.find((one) => one.pull.n === Number(key));
+      return { n: Number(key), title: row?.pull.title ?? review.title ?? `Pull request ${key}`, review, row };
+    })
+    .sort((a, b) => b.review.at - a.review.at);
+}
+/** What the page has open, as its address says it: the whole list, the reviewed ones, or one pull request, reached from either. */
+export interface Place {
+  readonly n: number | undefined;
+  readonly reviewed: boolean;
+}
+export const itemOf = ({ n, reviewed }: Place): string | undefined => [reviewed ? "reviewed" : "", n ?? ""].filter((one) => one !== "").join("-") || undefined;
+export function placeIn(item: string | undefined): Place {
+  const [, reviewed, n] = /^(reviewed)?-?(\d{1,9})?$/.exec(item ?? "") ?? [];
+  return { n: n === undefined ? undefined : Number(n), reviewed: reviewed !== undefined };
+}
 export interface Filter {
   readonly state: State | "all";
   readonly kind: Kind | "security" | "all";

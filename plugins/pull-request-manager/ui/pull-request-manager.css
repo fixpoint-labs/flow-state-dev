@@ -153,6 +153,11 @@
   color: var(--done);
 }
 
+.prm-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .prm-filters {
   display: flex;
   flex-wrap: wrap;
@@ -251,6 +256,11 @@
   font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
+}
+.prm-tag[data-tone="reviewed"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line3);
+  color: var(--ink);
 }
 .prm-tag[data-tone="problem"],
 .prm-tag[data-severity="must"] {

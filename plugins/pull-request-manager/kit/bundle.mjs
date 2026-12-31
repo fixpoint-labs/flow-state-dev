@@ -159,10 +159,10 @@ function keepDismissed(findings, before) {
 var inOrder = (findings) => [...findings].sort(
   (a, b) => Number(a.settled !== null) - Number(b.settled !== null) || SEVERITIES.indexOf(severityOf(a)) - SEVERITIES.indexOf(severityOf(b)) || Number(isDisputed(a)) - Number(isDisputed(b)) || b.said.length - a.said.length || a.path.localeCompare(b.path) || a.line - b.line
 );
-function summaryOf(run) {
+function summaryOf(run, title) {
   const open = run.findings.filter((one) => one.settled === null);
   const of = (severity) => open.filter((one) => severityOf(one) === severity).length;
-  return { run: run.id, at: run.at, head: run.head, models: run.models, state: run.state, must: of("must"), should: of("should"), minor: of("minor"), security: open.filter(isSecurity).length };
+  return { run: run.id, at: run.at, head: run.head, models: run.models, state: run.state, title, must: of("must"), should: of("should"), minor: of("minor"), security: open.filter(isSecurity).length };
 }
 var speaking = (runs) => [...runs].reverse().find((run) => run.state === "done") ?? runs.at(-1);
 var HOLD = /\b(do[ -]?not[ -]?merge|don['’]?t[ -]?merge|never[ -]merge|not[ -]for[ -]merge|on[ -]?hold|hold|wip|work[ -]in[ -]progress|blocked)\b/i;
@@ -729,7 +729,7 @@ var pullSchema = z2.object({
   withheld: z2.boolean()
 });
 var stateSchema = z2.enum(["reading", "checking", "done", "stopped", "failed"]);
-var summarySchema = z2.object({ run: z2.string(), at: z2.number(), head: z2.string(), models: names2, state: stateSchema, must: z2.number(), should: z2.number(), minor: z2.number(), security: z2.number() });
+var summarySchema = z2.object({ run: z2.string(), at: z2.number(), head: z2.string(), models: names2, state: stateSchema, title: z2.string().optional(), must: z2.number(), should: z2.number(), minor: z2.number(), security: z2.number() });
 var troubleSchema = z2.object({ said: z2.string(), at: z2.number() }).nullable();
 var boardSchema = z2.object({
   repository: z2.string().nullable(),
@@ -831,7 +831,7 @@ async function changeReviewed(ctx, repository, n, title, next) {
     return { state: { ...now, title, runs: kept }, result: { runs: kept, result: result2 } };
   });
   const run = speaking(runs);
-  if (run !== void 0) await changeAdded(ctx, repository, (now) => ({ ...now, reviews: { ...now.reviews, [n]: summaryOf(run) } }));
+  if (run !== void 0) await changeAdded(ctx, repository, (now) => ({ ...now, reviews: { ...now.reviews, [n]: summaryOf(run, title) } }));
   return result;
 }
 var changeRun = (ctx, repository, n, title, id, next) => changeReviewed(ctx, repository, n, title, (runs) => {

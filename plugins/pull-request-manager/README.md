@@ -7,7 +7,7 @@ Shows which open pull requests can be merged and what each of the others still n
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.3.2.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.4.0.fsd-plugin`, then **Approve and restart**.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 
@@ -34,6 +34,7 @@ Choose one to three of the models enabled in Settings, and add special instructi
 - A finding quotes the lines it is about. One whose quote isn't in the change is thrown away, and counted.
 - A must-fix finding holds the pull request up until you press **Fixed** or **Not a problem**. What you call no problem stays closed in later reviews.
 - When the pull request changes after a review, the page says so.
+- **Reviewed here**, above the list and in the left sidebar, has every pull request that was reviewed, the newest review first. Each opens with its review first. Merged and closed ones stay there.
 - **Copy** gives Markdown that you can paste on GitHub.
 
 A review can miss things, and it lists the files it didn't read. No finding isn't proof that nothing is wrong.

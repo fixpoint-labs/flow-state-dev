@@ -45,14 +45,13 @@ export const moment = (at: number) => new Date(at).toLocaleString("en-GB", { day
 export const sizeOf = (pull: Pick<Pull, "added" | "removed" | "files">) => `+${pull.added.toLocaleString("en-US")} −${pull.removed.toLocaleString("en-US")} in ${count(pull.files, "file")}`;
 export const whoWrote = (pull: Pull) => (pull.whose === "bot" ? `${pull.author}, a bot` : pull.whose === "ours" ? pull.author : `${pull.author}, ${pull.first ? "first contribution" : "outside contributor"}`);
 
-/** What the reviews here say of a pull request, in a few words. `head`: its newest version. */
-export function reviewWords(review: Summary | undefined, head: string): string {
-  if (review === undefined) return "Not reviewed here";
+/** What the reviews here say of a pull request, in a few words. `head`: its newest version, when that is known. */
+export function reviewWords(review: Summary, head: string | undefined): string {
   if (review.state === "reading" || review.state === "checking") return "Being reviewed";
   if (review.state === "failed") return "The review failed";
   if (review.state === "stopped") return "The review was stopped";
   const left = [review.must > 0 ? `${review.must} must fix` : "", review.should > 0 ? `${review.should} should fix` : "", review.minor > 0 ? `${review.minor} minor` : ""].filter(Boolean).join(", ");
-  return `${left === "" ? "Reviewed, nothing open" : left}${review.head === head ? "" : ", on an older version"}`;
+  return `${left === "" ? "Reviewed, nothing open" : left}${head === undefined || review.head === head ? "" : ", on an older version"}`;
 }
 /** Over a group of findings. */
 export const foundBy = (models: readonly string[], all: readonly string[]) =>

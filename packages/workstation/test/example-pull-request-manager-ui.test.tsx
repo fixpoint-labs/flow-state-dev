@@ -170,6 +170,37 @@ describe("pull-request-manager screens", () => {
     expect(within(main()).queryByRole("button", { name: "Fix this" })).toBeNull();
   }, 60_000);
 
+  it("lists what was reviewed, opens it at its review, and keeps it once it is merged", async () => {
+    const { world } = await draw([JOIN, FINE], { find: () => [claim()] });
+    await setUp();
+    fireEvent.click(await within(main()).findByRole("button", { name: "Reviewed here 0" }, SLOW));
+    expect(within(main()).getByText(/Nothing was reviewed here yet/)).toBeTruthy();
+    press("All open 2", main());
+    fireEvent.click(within(main()).getByRole("button", { name: /^feat: join a team/ }));
+    fireEvent.click(await within(main()).findByRole("button", { name: "Review" }, SLOW));
+    expect(await within(main()).findByText("Something is outstanding", undefined, SLOW)).toBeTruthy();
+    press("All pull requests", main());
+    // Marked in the whole list, and alone in its own.
+    expect(within(main()).getAllByText("Reviewed").map((one) => one.closest("button")!.querySelector("strong")!.textContent)).toEqual(["feat: join a team"]);
+    press("Reviewed here 1", main());
+    const listed = () => within(main()).getByRole("list", { name: /^Reviewed here/ });
+    expect(within(listed()).getAllByRole("button").map((one) => one.textContent)).toEqual([expect.stringMatching(/^feat: join a team#12 · GPT-6 Sol, just nowOutstanding1 must fix$/)]);
+
+    world.pulls.splice(world.pulls.findIndex((pull) => pull.n === JOIN.n), 1);
+    press("All open 2", main());
+    press("Refresh", main());
+    await within(main()).findByRole("button", { name: "All open 1" }, SLOW);
+    // From the sidebar too, though GitHub no longer lists it.
+    press(/^feat: join a team/, list());
+    const reviews = await within(main()).findByRole("region", { name: "Reviews" }, SLOW);
+    expect(within(main()).getByRole("heading", { level: 2 }).textContent).toBe("feat: join a team #12");
+    expect(within(reviews).getByText("Anyone can join")).toBeTruthy();
+    // The review is what was asked for, so it comes first.
+    expect(reviews.compareDocumentPosition(within(main()).getByText(/isn’t among the open pull requests any more/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    press("Reviewed here", main());
+    expect(within(listed()).getByText("Not open any more")).toBeTruthy();
+  }, 40_000);
+
   it("says when a review is of an older version, and gives a failure its real reason", async () => {
     const pull = { ...JOIN };
     let fail = false;

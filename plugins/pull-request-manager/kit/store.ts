@@ -42,7 +42,7 @@ export const pullSchema = z.object({
   withheld: z.boolean(),
 });
 const stateSchema = z.enum(["reading", "checking", "done", "stopped", "failed"]);
-const summarySchema = z.object({ run: z.string(), at: z.number(), head: z.string(), models: names, state: stateSchema, must: z.number(), should: z.number(), minor: z.number(), security: z.number() });
+const summarySchema = z.object({ run: z.string(), at: z.number(), head: z.string(), models: names, state: stateSchema, title: z.string().optional(), must: z.number(), should: z.number(), minor: z.number(), security: z.number() });
 const troubleSchema = z.object({ said: z.string(), at: z.number() }).nullable();
 export const boardSchema = z.object({
   repository: z.string().nullable(),
@@ -161,7 +161,7 @@ export async function changeReviewed<R>(ctx: BlockContext, repository: string, n
     return { state: { ...now, title, runs: kept }, result: { runs: kept, result } };
   });
   const run = speaking(runs);
-  if (run !== undefined) await changeAdded(ctx, repository, (now) => ({ ...now, reviews: { ...now.reviews, [n]: summaryOf(run) } }));
+  if (run !== undefined) await changeAdded(ctx, repository, (now) => ({ ...now, reviews: { ...now.reviews, [n]: summaryOf(run, title) } }));
   return result;
 }
 /** Change one review. Nothing happens when it isn't there any more. */

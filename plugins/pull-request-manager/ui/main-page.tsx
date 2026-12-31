@@ -3,8 +3,9 @@ import { type FormEvent, useState } from "react";
 import { Button, Loading, Problem, SampleNote, Screen, Welcome, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { PluginIcon } from "./icon";
 import { PAGE, useAct, useBoard, useFreshBoard, useNow, useOwnRepository } from "./api";
-import { Overview } from "./overview";
+import { Lists, Overview, ReviewedList } from "./overview";
 import { PullPage } from "./pull-page";
+import { type Board, itemOf, type Place, placeIn } from "./rules";
 import { SAMPLE_BOARD, sampleReviewed } from "./sample";
 import "./pull-request-manager.css";
 
@@ -12,19 +13,24 @@ export default function MainPage({ item, openPage, openTask }: WorkstationLinks 
   const read = useBoard(5_000);
   const now = useNow();
   const [sample, setSample] = useState(false);
-  const [sampleOpen, setSampleOpen] = useState<number>();
+  const [samplePlace, setSamplePlace] = useState<Place>(placeIn(undefined));
   const [choosing, setChoosing] = useState(false);
   const { act, busy, problem } = useAct();
   const board = read.value;
   useFreshBoard(sample ? undefined : board, now);
-  const open = (n?: number) => openPage(PAGE, n === undefined ? undefined : String(n));
-  const n = item !== undefined && /^\d{1,9}$/.test(item) ? Number(item) : undefined;
+  const place = placeIn(item);
+  const { n } = place;
+  const go = (to: Place) => openPage(PAGE, itemOf(to));
 
   if (sample)
     return (
       <Screen accent="amber" className="prm-root prm-page">
-        <SampleNote onRemove={() => (setSample(false), setSampleOpen(undefined))}>A made-up project. Open number 214 to see two models compared.</SampleNote>
-        {sampleOpen === undefined ? <Overview board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} /> : <PullPage n={sampleOpen} board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} openTask={openTask} sample={sampleReviewed(sampleOpen)} />}
+        <SampleNote onRemove={() => (setSample(false), setSamplePlace(placeIn(undefined)))}>A made-up project. Open number 214 to see two models compared.</SampleNote>
+        {samplePlace.n === undefined ? (
+          <Listed board={SAMPLE_BOARD} now={now} reviewed={samplePlace.reviewed} go={setSamplePlace} />
+        ) : (
+          <PullPage key={itemOf(samplePlace)} n={samplePlace.n} fromReviewed={samplePlace.reviewed} board={SAMPLE_BOARD} now={now} onOpen={(to) => setSamplePlace({ ...samplePlace, n: to })} openTask={openTask} sample={sampleReviewed(samplePlace.n)} />
+        )}
       </Screen>
     );
   const chosen = () => {
@@ -65,10 +71,20 @@ export default function MainPage({ item, openPage, openTask }: WorkstationLinks 
           ) : null}
           {choosing && n === undefined ? <Choose label="Use this repository" now={board.repository} onDone={chosen} onCancel={() => setChoosing(false)} /> : null}
           {board.trouble !== null ? <Problem>{board.trouble.said}</Problem> : problem === undefined ? null : <Problem>{problem}</Problem>}
-          {n === undefined ? <Overview key={board.repository} board={board} now={now} onOpen={open} /> : <PullPage key={`${board.repository} ${n}`} n={n} board={board} now={now} onOpen={open} openTask={openTask} />}
+          {n === undefined ? <Listed key={board.repository} board={board} now={now} reviewed={place.reviewed} go={go} /> : <PullPage key={`${board.repository} ${item}`} n={n} fromReviewed={place.reviewed} board={board} now={now} onOpen={(to) => go({ ...place, n: to })} openTask={openTask} />}
         </>
       )}
     </Screen>
+  );
+}
+
+function Listed({ board, now, reviewed, go }: { board: Board; now: number; reviewed: boolean; go: (to: Place) => void }) {
+  const open = (n: number) => go({ n, reviewed });
+  return (
+    <>
+      {board.at === null ? null : <Lists board={board} reviewed={reviewed} onChoose={(to) => go({ n: undefined, reviewed: to })} />}
+      {reviewed ? <ReviewedList board={board} now={now} onOpen={open} /> : <Overview board={board} now={now} onOpen={open} />}
+    </>
   );
 }
 

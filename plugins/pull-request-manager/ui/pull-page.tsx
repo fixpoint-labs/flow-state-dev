@@ -12,6 +12,9 @@ interface Props {
   readonly n: number;
   readonly board: Board;
   readonly now: number;
+  /** Reached from the reviewed ones: its reviews come first. */
+  readonly fromReviewed: boolean;
+  /** Another one, or without a number the list it was opened from. */
   readonly onOpen: (n?: number) => void;
   readonly openTask: WorkstationLinks["openTask"];
   /** In the sample: its reviews, and nothing that needs the server. */
@@ -28,32 +31,35 @@ function Fixable(props: Props & { readonly row: Row }) {
     </FixerProvider>
   );
 }
-function Page({ n, row, board, now, onOpen, openTask, sample }: Props & { readonly row: Row | undefined }) {
+function Page({ n, row, board, now, fromReviewed, onOpen, openTask, sample }: Props & { readonly row: Row | undefined }) {
   const top = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     top.current?.focus({ preventScroll: true });
   }, [n]);
+  const facts =
+    row === undefined ? (
+      <p>
+        {board.at === null ? "GitHub hasn’t been read yet. " : "It isn’t among the open pull requests any more. "}
+        <a href={linkTo(board.repository!, n)} target="_blank" rel="noreferrer">
+          Open on GitHub
+        </a>
+      </p>
+    ) : (
+      <Facts row={row} board={board} now={now} onOpen={onOpen} openTask={openTask} live={sample === undefined} />
+    );
+  const reviews = sample !== undefined ? sample === null ? <p className="prm-empty">Not reviewed in this sample. Number 214 is.</p> : <Reviews n={n} row={row} board={board} reviewed={sample} live={false} /> : <Live n={n} row={row} board={board} />;
   return (
     <>
       <div>
         <button type="button" className="prm-link" onClick={() => onOpen()}>
-          All pull requests
+          {fromReviewed ? "Reviewed here" : "All pull requests"}
         </button>
       </div>
       <h2 ref={top} tabIndex={-1} className="prm-title">
-        {row?.pull.title ?? `Pull request ${n}`} <span className="prm-quiet">#{n}</span>
+        {row?.pull.title ?? board.reviews[n]?.title ?? `Pull request ${n}`} <span className="prm-quiet">#{n}</span>
       </h2>
-      {row === undefined ? (
-        <p>
-          {board.at === null ? "GitHub hasn’t been read yet. " : "It isn’t among the open pull requests any more. "}
-          <a href={linkTo(board.repository!, n)} target="_blank" rel="noreferrer">
-            Open on GitHub
-          </a>
-        </p>
-      ) : (
-        <Facts row={row} board={board} now={now} onOpen={onOpen} openTask={openTask} live={sample === undefined} />
-      )}
-      {sample !== undefined ? sample === null ? <p className="prm-empty">Not reviewed in this sample. Number 214 is.</p> : <Reviews n={n} row={row} board={board} reviewed={sample} live={false} /> : <Live n={n} row={row} board={board} />}
+      {fromReviewed ? reviews : facts}
+      {fromReviewed ? facts : reviews}
     </>
   );
 }

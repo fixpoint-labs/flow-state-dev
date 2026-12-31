@@ -1,8 +1,8 @@
-/** Every open pull request: how many stand where, filters by category and by whose, and what each still needs. */
+/** The two lists: every open pull request with what it still needs, and those reviewed here. */
 import { useMemo, useState } from "react";
 import { Loading } from "@flow-state-dev/workstation/plugin-ui";
-import { type Board, EVERYTHING, type Filter, KINDS, passes, type Row, rowsOf, STATES, WHOSE } from "./rules";
-import { ago, count, KIND_WORDS, reviewWords, sizeOf, STATE_WORDS, WHOSE_WORDS, whoWrote } from "./words";
+import { type Board, EVERYTHING, type Filter, KINDS, passes, reviewedHere, type ReviewedHere, type Row, rowsOf, STATES, WHOSE } from "./rules";
+import { ago, count, KIND_WORDS, modelNames, reviewWords, sizeOf, STATE_WORDS, WHOSE_WORDS, whoWrote } from "./words";
 
 const KEPT = "pull-request-manager.filter";
 function kept(): Filter {
@@ -12,6 +12,50 @@ function kept(): Filter {
   } catch {
     return EVERYTHING;
   }
+}
+
+/** Between the two lists. */
+export function Lists({ board, reviewed, onChoose }: { board: Board; reviewed: boolean; onChoose: (reviewed: boolean) => void }) {
+  return (
+    <div className="prm-lists" role="group" aria-label="Which pull requests">
+      <button type="button" className="prm-chip" aria-pressed={!reviewed} onClick={() => onChoose(false)}>
+        All open <span>{board.total}</span>
+      </button>
+      <button type="button" className="prm-chip" aria-pressed={reviewed} onClick={() => onChoose(true)}>
+        Reviewed here <span>{Object.keys(board.reviews).length}</span>
+      </button>
+    </div>
+  );
+}
+
+export function ReviewedList({ board, now, onOpen }: { board: Board; now: number; onOpen: (n: number) => void }) {
+  const all = useMemo(() => reviewedHere(board, rowsOf(board)), [board]);
+  if (all.length === 0) return <p className="prm-empty">Nothing was reviewed here yet. Open a pull request and press Review.</p>;
+  return (
+    <ul className="prm-rows" aria-label="Reviewed here, the newest review first">
+      {all.map((one) => (
+        <ReviewedEntry key={one.n} one={one} listed={board.at !== null} now={now} onOpen={() => onOpen(one.n)} />
+      ))}
+    </ul>
+  );
+}
+function ReviewedEntry({ one: { n, title, review, row }, listed, now, onOpen }: { one: ReviewedHere; listed: boolean; now: number; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen}>
+        <span className="prm-what">
+          <strong>{title}</strong>
+          <small>
+            #{n} · {modelNames(review.models)}, {ago(review.at, now)}
+          </small>
+        </span>
+        <span className="prm-tags">{row !== undefined ? <span className="prm-tag">{STATE_WORDS[row.stands.state]}</span> : listed ? <span className="prm-tag">Not open any more</span> : null}</span>
+        <span className="prm-missing">
+          <span>{reviewWords(review, row?.pull.head)}</span>
+        </span>
+      </button>
+    </li>
+  );
 }
 
 export function Overview({ board, now, onOpen }: { board: Board; now: number; onOpen: (n: number) => void }) {
@@ -109,6 +153,7 @@ function Entry({ row: { pull, stands, review, security }, now, onOpen }: { row: 
         </span>
         <span className="prm-tags">
           <span className="prm-tag">{KIND_WORDS[pull.kind][0]}</span>
+          {review === undefined ? null : <span className="prm-tag" data-tone="reviewed">Reviewed</span>}
           {pull.whose === "outside" ? <span className="prm-tag">{WHOSE_WORDS.outside}</span> : null}
           {security === null ? null : (
             <span className="prm-tag" data-tone={security === "found" ? "problem" : undefined}>
@@ -119,7 +164,7 @@ function Entry({ row: { pull, stands, review, security }, now, onOpen }: { row: 
         <span className="prm-missing">
           {missing.length === 0 ? <span>{pull.draft ? "Nothing else outstanding" : "Nothing outstanding"}</span> : missing.slice(0, 2).map((one) => <span key={one.id}>{one.text}</span>)}
           {missing.length > 2 ? <small>and {missing.length - 2} more</small> : null}
-          <small>{reviewWords(review, pull.head)}</small>
+          {review === undefined ? null : <small>{reviewWords(review, pull.head)}</small>}
         </span>
       </button>
     </li>
