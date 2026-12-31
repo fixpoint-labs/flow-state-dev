@@ -515,16 +515,19 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       }
     },
 
-    // Decided on the row read committed, then deleted. There is no conditional delete across
-    // instances; the one row removed (a status no write knows) is one no write can change between
-    // the read and the delete.
+    // Decided on the row as stored, then deleted. There is no conditional delete across instances,
+    // and none is needed: nothing moves a row under an unknown status to a current one, so a field
+    // write (a label, metadata) landing between the read and the delete is removed with it.
     async remove(id, refuse) {
       await readById(id);
       const taskRef = mirror.get(id);
       if (taskRef === undefined) throw new Error(`[tasks] task "${id}" not found`);
-      const task = await readCommitted(taskRef, (state) => state);
+      // A plain read of the stored row, never a write: a write back re-checks the row against the
+      // task schema, which an old status fails.
+      const stored = await collection.getOptional(id);
       // Removed since it was read: nothing left to remove.
-      if (typeof task?.id !== "string" || task.id === "") return undefined;
+      if (stored === undefined || !hasTaskId(stored)) return undefined;
+      const task = stored.state;
       const declined = refuse(task);
       if (declined !== undefined) return { declined, status: task.status };
       await collection.delete(id);

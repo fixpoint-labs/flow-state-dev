@@ -1701,6 +1701,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       // cancel included: a person's or an app's cancel discards it, with the holds and wait on it.
       // A model's cancel keeps the refusal.
       if (input.status === "cancelled" && via === "action" && !isTaskStatus(current.status) && collection.discard !== undefined) {
+        // A delete: only for a caller who reaches the row, by the request's verified identity, as a retry.
+        if (!callerReaches(ctx, current)) return taskNotFoundError(input.id);
         const discarded = await collection.discard(input.id);
         if (discarded.outcome === "declined") return declinedWriteToolError(input.id, discarded, STATUS_CLAUSE);
         return { ok: true as const };
