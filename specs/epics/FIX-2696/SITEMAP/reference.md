@@ -192,6 +192,7 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `patterns` | `@flow-state-dev/patterns` | |
 | `tools` | `@flow-state-dev/tools` | |
 | `workspace` | `@flow-state-dev/workspace` | |
+| `work-items` | `@flow-state-dev/work-items` | |
 | `memory` | `@flow-state-dev/memory` | |
 | `workforce` | `@flow-state-dev/workforce` | |
 | `projects` | `@flow-state-dev/projects` | |
