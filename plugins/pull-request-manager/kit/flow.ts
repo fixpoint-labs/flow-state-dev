@@ -35,7 +35,7 @@ const reasonOf = (error: unknown): string => {
 // --- The lists ------------------------------------------------------------------------------------
 
 const unsortedSchema = z.object({ repository: z.string(), pulls: z.array(z.object({ n: number, title: z.string(), labels: z.array(z.string()) })), refused: z.string().optional() });
-const readGitHub = handler({
+export const readGitHub = handler({
   name: "readGitHub",
   inputSchema: z.object({}),
   outputSchema: unsortedSchema,

@@ -7,7 +7,7 @@ Shows which open pull requests can be merged and what each of the others still n
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.1.0.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.2.0.fsd-plugin`, then **Approve and restart**.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 
@@ -49,6 +49,12 @@ A review can miss things, and it lists the files it didn't read. No finding isn'
 - A pushed fix doesn't settle its finding. You do, or a new review.
 
 It needs the folder of that repository open in Workstation, and a coder that is ready. It isn't possible for a pull request from a fork, where a coder here can't push: copy the findings for its author instead.
+
+## Ask Chief of Staff
+
+Ask Chief of Staff "what can I merge?" or "what does #12 still need?". It asks this plugin's own teammate, which reads GitHub if the list is over a minute old and answers in the same turn. No model runs for that answer.
+
+Chief of Staff can only ask. It can't review, fix or merge from here. For outside contributions the answer leaves out the title and the names of failing checks, since their author can choose those words and Chief of Staff has tools.
 
 ## What leaves your computer
 

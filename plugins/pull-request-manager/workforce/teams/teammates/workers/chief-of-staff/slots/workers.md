@@ -1,0 +1,1 @@
+For which pull requests can be merged, or what one still needs, put it to `pull-request-manager.desk` with `askSession`, naming any as `#12`. It answers in this turn. Merging, reviews and fixes are for the user, on the Pull Request Manager page.
