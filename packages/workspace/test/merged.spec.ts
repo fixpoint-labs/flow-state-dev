@@ -349,9 +349,9 @@ describe("removeMergedWorktrees", () => {
     commit(merged.cwd, "m.txt");
     const going = await made("going");
     commit(going.cwd, "g.txt");
-    const reopened = await made("reopened");
-    commit(reopened.cwd, "r.txt");
-    for (const name of ["merged", "going", "reopened"]) mergeCommit(repo, name);
+    const wanted = await made("wanted");
+    commit(wanted.cwd, "w.txt");
+    for (const name of ["merged", "going", "wanted"]) mergeCommit(repo, name);
     const unmerged = await made("unmerged");
     commit(unmerged.cwd, "u.txt");
     const unchanged = await made("unchanged");
@@ -361,7 +361,7 @@ describe("removeMergedWorktrees", () => {
     const finished = async ({ branch: name }: { branch: string | null }) => {
       looks.set(name!, (looks.get(name!) ?? 0) + 1);
       // Its task was opened again while the sweep was judging.
-      return name === "reopened" ? looks.get(name) === 1 : name !== "going";
+      return name === "wanted" ? looks.get(name) === 1 : name !== "going";
     };
 
     const report = await removeMergedWorktrees(h, { finished, takeUnchanged: true, gh: stubGh({}, false, repo).path });
@@ -371,12 +371,12 @@ describe("removeMergedWorktrees", () => {
       merged: "removed proven",
       unchanged: "removed unchanged",
       going: "kept still-needed",
-      reopened: "kept still-needed",
+      wanted: "kept still-needed",
       unmerged: "kept not-merged",
       scribbled: "kept uncommitted-work",
     });
     for (const gone of [merged, unchanged]) expect(existsSync(gone.cwd)).toBe(false);
-    for (const kept of [going, reopened, unmerged, scribbled]) expect(existsSync(kept.cwd)).toBe(true);
+    for (const kept of [going, wanted, unmerged, scribbled]) expect(existsSync(kept.cwd)).toBe(true);
   }, 30_000);
 
   it("refuses to take unchanged worktrees with nobody to say they are finished: a run that just started looks the same", async () => {
