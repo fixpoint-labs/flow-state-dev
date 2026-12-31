@@ -351,7 +351,7 @@ const ORDINAL = ["", "1st", "2nd", "3rd"];
  */
 export function partCalled(text: string, place?: Place): string {
   const words = text.trim().split(/\s+/);
-  const some = (from: readonly string[]) => `“${from.join(" ").slice(0, 60)}”`;
+  const some = (from: readonly string[]) => `“${oneLine(from.join(" "), 120)}”`;
   const part = words.length <= EDGE * 2 ? some(words) : `from ${some(words.slice(0, EDGE))} to ${some(words.slice(-EDGE))}`;
   if (place === undefined) return `In the part ${part}`;
   const line = oneLine(place.line, 80);

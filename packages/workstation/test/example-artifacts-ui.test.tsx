@@ -358,6 +358,66 @@ describe("artifacts screens", () => {
     expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
   });
 
+  it("offers nothing to answer while Maker waits for a teammate, and goes on by itself", async () => {
+    let reply = () => {};
+    const held = new Promise<void>((go) => (reply = go));
+    let asked = 0;
+    const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
+      if (!(options.tools ?? []).some((tool) => tool.name === "saveArtifact")) {
+        // Whoever is asked thinks until the test lets it answer.
+        if (!JSON.stringify(options.messages).includes("Which epics are open?")) return say('{"items":[]}');
+        await held;
+        return say("Two of them.");
+      }
+      asked += 1;
+      return asked === 2 ? say("Two epics are open.") : callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/asks", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as never;
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    render(over(app, <Page item={id} />));
+    const ask = async (text: string) => {
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      await press("Send to Maker");
+    };
+    await ask("Where are we?");
+    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 })).toBeTruthy();
+    const nothingToAnswer = () => {
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(screen.queryByText(/Waiting on the reply/)).toBeNull();
+    };
+    nothingToAnswer();
+    // Nor does the list say that it needs the user.
+    await press(/All artifacts/);
+    expect(await screen.findByRole("button", { name: /Weekly update.*Waiting for a teammate’s answer/ }, { timeout: 5_000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Weekly update.*Waiting for a teammate’s answer/ }));
+    reply();
+    expect(await screen.findByText("Two epics are open.", {}, { timeout: 15_000 })).toBeTruthy();
+    nothingToAnswer();
+  });
+
+  it("stops Maker while it waits for a teammate", async () => {
+    let reply = () => {};
+    const held = new Promise<void>((go) => (reply = go));
+    const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
+      if ((options.tools ?? []).some((tool) => tool.name === "saveArtifact")) return callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
+      if (!JSON.stringify(options.messages).includes("Which epics are open?")) return say('{"items":[]}');
+      await held;
+      return say("Two of them.");
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/asks", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as never;
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    render(over(app, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Where are we?" } });
+    await press("Send to Maker");
+    await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 });
+    await press("Stop");
+    expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull();
+    reply();
+  });
+
   it("stops Maker before it saves", async () => {
     const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say("Done.")];
     const { resolver } = scriptedModel(steps);

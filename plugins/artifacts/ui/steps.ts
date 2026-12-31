@@ -42,6 +42,9 @@ export function lasting(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+/** Whether a turn stopped for the user to approve or answer. It also stops for a teammate's reply, which the user can't give. */
+export const asksUser = (stop: { readonly reason: string }): boolean => stop.reason === "user_approval" || stop.reason === "user_input";
+
 const FROM = /^From version \d+, which is on my screen:\n\n/;
 /** The words with the older version they are about, when the newest isn't on screen. */
 export const fromVersion = (text: string, older: number | undefined): string => (older === undefined ? text : `From version ${older}, which is on my screen:\n\n${text}`);
