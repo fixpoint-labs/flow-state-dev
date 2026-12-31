@@ -224,10 +224,10 @@ describe("the agents' GitHub account as a subscription's self", () => {
 describe("the operator's GitHub read tools", () => {
   // `testBlock` runs as `test-user`: the tools lend the operator's token to nobody else.
   it("read for no one but the operator, refusing before GitHub is asked", async () => {
-    const { readGitHub, readReviewThreads } = operatorGitHub({ operator: "jhoffner", token: "ghp_operator" }).readTools;
+    const { readGitHub, readReviewConversations } = operatorGitHub({ operator: "jhoffner", token: "ghp_operator" }).readTools;
     const read = await testBlock(readGitHub, { input: { path: "/user" } });
     expect(read.error?.message).toMatch(/GITHUB_TOKEN/);
-    const threads = await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 1, after: null } });
-    expect(threads.error?.message).toMatch(/GITHUB_TOKEN/);
+    const conversations = await testBlock(readReviewConversations, { input: { repository: "acme/app", number: 1, after: null } });
+    expect(conversations.error?.message).toMatch(/GITHUB_TOKEN/);
   });
 });

@@ -94,7 +94,7 @@ describe("readGitHub", () => {
   });
 });
 
-describe("readReviewThreads", () => {
+describe("readReviewConversations", () => {
   const page = {
     data: {
       repository: {
@@ -111,10 +111,10 @@ describe("readReviewThreads", () => {
     },
   };
 
-  it("sends the one fixed query, never a mutation, and says which threads are unresolved", async () => {
+  it("sends the one fixed query, never a mutation, and says which conversations are unresolved", async () => {
     const gh = github(() => new Response(JSON.stringify(page), { status: 200 }));
-    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
-    const result = await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 12, after: null } });
+    const { readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readReviewConversations, { input: { repository: "acme/app", number: 12, after: null } });
 
     expect(gh.sent[0]).toMatchObject({ url: "https://api.github.com/graphql", method: "POST" });
     const body = JSON.parse(gh.sent[0]!.body!) as { query: string; variables: unknown };
@@ -124,23 +124,23 @@ describe("readReviewThreads", () => {
     expect(body.variables).toEqual({ owner: "acme", name: "app", number: 12, after: null });
     expect(result.output).toMatchObject({
       nextPage: "c1",
-      threads: [
+      conversations: [
         { resolved: false, outdated: false, path: "src/a.ts", line: 4, comments: [{ author: "jhoffner", body: "Rename this." }] },
         { resolved: true, outdated: true, path: null, line: null, comments: [{ author: null }] },
       ],
     });
   });
 
-  it("says why GitHub gave no threads", async () => {
+  it("says why GitHub gave no conversations", async () => {
     const gh = github(() => new Response(JSON.stringify({ errors: [{ message: "Could not resolve to a Repository" }] }), { status: 200 }));
-    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
-    expect(await failure(testBlock(readReviewThreads, { input: { repository: "acme/gone", number: 1, after: null } }))).toMatch(/Could not resolve/);
+    const { readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    expect(await failure(testBlock(readReviewConversations, { input: { repository: "acme/gone", number: 1, after: null } }))).toMatch(/Could not resolve/);
   });
 
   it("asks an Enterprise host's GraphQL root beside its REST one", async () => {
     const gh = github(() => new Response(JSON.stringify(page), { status: 200 }));
-    const { readReviewThreads } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch, apiUrl: "https://ghe.example/api/v3" });
-    await testBlock(readReviewThreads, { input: { repository: "acme/app", number: 12, after: null } });
+    const { readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch, apiUrl: "https://ghe.example/api/v3" });
+    await testBlock(readReviewConversations, { input: { repository: "acme/app", number: 12, after: null } });
     expect(gh.sent[0]!.url).toBe("https://ghe.example/api/graphql");
   });
 });

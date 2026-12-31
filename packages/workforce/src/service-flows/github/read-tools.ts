@@ -8,7 +8,7 @@
  *   `mergeable_state` and `merged_by`), its check runs, or a workflow run's
  *   jobs. Only `GET` is ever sent, and the path can't leave the API's origin,
  *   so the token reaches GitHub alone.
- * - `readReviewThreads`: a pull request's review threads with whether each is
+ * - `readReviewConversations`: a pull request's review threads with whether each is
  *   resolved, which only GitHub's GraphQL API answers. Its query is fixed and
  *   only the variables come from the input, so no mutation can be sent.
  *
@@ -47,7 +47,7 @@ const readOutputSchema = z.object({
 
 const threadsOutputSchema = z.object({
   warning,
-  threads: z.array(
+  conversations: z.array(
     z.object({
       resolved: z.boolean(),
       outdated: z.boolean(),
@@ -60,7 +60,7 @@ const threadsOutputSchema = z.object({
   nextPage: z.string().nullable(),
 });
 
-/** The one GraphQL document `readReviewThreads` sends: a query, never a mutation. */
+/** The one GraphQL document `readReviewConversations` sends: a query, never a mutation. */
 export const REVIEW_THREADS_QUERY = `query ReviewThreads($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -77,7 +77,7 @@ export const REVIEW_THREADS_QUERY = `query ReviewThreads($owner: String!, $name:
 
 const NO_TOKEN = "GitHub reads need the operator's token: set GITHUB_TOKEN, or sign in with `gh auth login`, and start Workstation again.";
 
-/** Build `readGitHub` and `readReviewThreads`, keyed by their tool names. */
+/** Build `readGitHub` and `readReviewConversations`, keyed by their tool names. */
 export function githubReadTools(options: GitHubReadToolsOptions) {
   const api = new URL((options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "") + "/");
   const send = async (ctx: BlockContext, url: URL, init: { method: "GET" | "POST"; body?: string }) => {
@@ -125,8 +125,8 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
     },
   });
 
-  const readReviewThreads = handler({
-    name: "readReviewThreads",
+  const readReviewConversations = handler({
+    name: "readReviewConversations",
     description:
       "Read a pull request's review threads, each with whether it is resolved or outdated, its file and line, and its comments. " +
       "Read-only: it can't reply to or resolve a thread.",
@@ -148,19 +148,19 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
         const why = answer.errors?.map((e) => e.message).join("; ") || answer.message || `GitHub answered ${res.status}`;
         throw new Error(`Couldn't read ${repository}#${number}'s review threads: ${why}`);
       }
-      const threads = page.nodes.map((t) => ({
+      const conversations = page.nodes.map((t) => ({
         resolved: t.isResolved,
         outdated: t.isOutdated,
         path: t.path ?? null,
         line: t.line ?? null,
         comments: t.comments.nodes.map((c) => ({ author: c.author?.login ?? null, body: c.body, createdAt: c.createdAt, url: c.url })),
       }));
-      const note = await warned(ctx, `GitHub ${repository}#${number} review threads`, threads.flatMap((t) => t.comments.map((c) => c.body)).join("\n"));
-      return { ...(note === undefined ? {} : { warning: note }), threads, nextPage: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null };
+      const note = await warned(ctx, `GitHub ${repository}#${number} review threads`, conversations.flatMap((t) => t.comments.map((c) => c.body)).join("\n"));
+      return { ...(note === undefined ? {} : { warning: note }), conversations, nextPage: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null };
     },
   });
 
-  return { readGitHub, readReviewThreads };
+  return { readGitHub, readReviewConversations };
 }
 
 /** What GitHub's GraphQL API answers `REVIEW_THREADS_QUERY`. */

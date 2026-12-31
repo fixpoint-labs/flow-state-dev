@@ -140,7 +140,7 @@ export type OperatorGitHub = GitHubSubscriptionProvider & {
   readonly call: GitHubCall;
   /** The poster a coding run's review replies go through: hand it to `harnessManager({ replies })`. */
   readonly reviewReplies: ReviewReplies;
-  /** `readGitHub` and `readReviewThreads` (`./read-tools`), on the operator's token for the operator alone: put them in a worker's tool catalog. They only read. */
+  /** `readGitHub` and `readReviewConversations` (`./read-tools`), on the operator's token for the operator alone: put them in a worker's tool catalog. They only read. */
   readonly readTools: ReturnType<typeof githubReadTools>;
 };
 
