@@ -7,6 +7,7 @@ import { type Handed, rescueOf } from "./jobs";
 import { useDraft } from "./kept";
 import { gist, isLong, reviewOf, titleOf } from "./gist";
 import { Rich } from "./rich";
+import { useLastText, useLeft } from "./store";
 import { useSummary } from "./summaries";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
@@ -165,7 +166,7 @@ export function Gist({ text, about = text }: { text: string; about?: string }) {
 
 /** What you are asked, folded when it is long. A coding run's review comes apart: what it did, its commits, and what was asked. */
 export function Asked({ ask, id }: { ask: Desk["asks"][number]["ask"]; id: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useLeft(`ask.${ask.id}`, false);
   const { prompt, kind } = ask.ask;
   const long = isLong(prompt);
   const review = kind === "review" ? reviewOf(prompt) : undefined;
@@ -397,10 +398,11 @@ function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Parti
   );
 }
 export function Result({ conversation, turn }: { conversation: string; turn: string | undefined }) {
-  const said = useLastSaid(conversation, (items) => {
+  const now = useLastSaid(conversation, (items) => {
     const own = items.filter((item) => item.requestId === turn);
     return own.length > 0 ? own : items;
   });
+  const said = useLastText(`said.${conversation}.${turn}`, now);
   return said === undefined ? <Quiet>Loading</Quiet> : said === null ? <Quiet>It finished without writing anything.</Quiet> : <Long text={said} />;
 }
 

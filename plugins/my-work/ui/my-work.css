@@ -358,6 +358,46 @@
 .of-card[data-tone="read"] {
   background: none;
 }
+/* While it is read for the first time. A quick read shows none of it. */
+.of-shapes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  animation: wsp-appear var(--move) 150ms both;
+}
+.of-shapes i,
+.of-shapes b {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+}
+.of-shape-who {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.of-shape-who > i:first-child {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.of-shape-who > b {
+  width: 84px;
+  height: 30px;
+}
+.of-shape-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.of-shape-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+}
+.of-shape-row + .of-shape-row {
+  border-top: 1px solid var(--line);
+}
 .of-card .of-question:not([data-bad]) {
   padding: 0;
   background: none;

@@ -28,6 +28,8 @@ A long question or answer is folded to one line, marked **Summary**, with the wh
 
 A change you ask for, and a failed piece you ask to have sorted out, stay on the card of the request. The new answer takes the place of the old one there.
 
+Leave the page and come back, and the list is as you left it: the same cards open, as far down as you were. It reads again only what changed. That lasts while the app stays open in the tab; a reload reads the list anew.
+
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work, and reads back up to 3,000 entries in each. What is older is left out.
 
 ## The office

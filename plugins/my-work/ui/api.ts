@@ -1,10 +1,10 @@
 /** What the office is drawn from, live, and what its buttons send. All of it is Workstation's own: the plugin keeps nothing. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
-import { errorText, useLive } from "@flow-state-dev/workstation/plugin-ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { lookOf } from "./bot";
-import { type Ask, type Facts, inOrder, type Task, type Teammate, type Waiting } from "./rules";
+import { type Ask, type Facts, inOrder, LEAD, type Task, type Teammate, type Waiting } from "./rules";
+import { useSource, useSources, viewOf } from "./store";
 
 const TEAM = "workforce-roster";
 interface Listed {
@@ -25,72 +25,39 @@ export interface Presence {
   readonly conversation: string | undefined;
 }
 
-/** Keeps `worker`'s presence current. A hook of its own per teammate, since the team's size changes. */
-export function PresenceOf({ worker, onChange }: { worker: string; onChange: (worker: string, presence: Presence | undefined) => void }) {
-  const { value, failed } = useLive<Conversation[]>(TEAM, "workerSessions", { worker });
-  const known = value !== undefined || failed !== undefined;
-  const replying = value?.some((one) => one.running) ?? false;
-  const conversation = value?.find((one) => one.isDefault)?.id;
-  useEffect(() => {
-    if (known) onChange(worker, { replying, conversation });
-  }, [worker, known, replying, conversation, onChange]);
-  useEffect(() => () => onChange(worker, undefined), [worker, onChange]);
-  return null;
-}
-
 export interface Office {
   /** Undefined until the team and its tasks were read. */
   readonly facts: Facts | undefined;
   readonly presence: Readonly<Record<string, Presence>>;
-  readonly setPresence: (worker: string, presence: Presence | undefined) => void;
   readonly failed: string | undefined;
   readonly refresh: () => void;
 }
 
 type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
 /**
- * Every task, finished ones too. Any change to any task asks for all of them again, which is work for
- * Workstation once there are hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
+ * Any change to any task asks for every task again, finished ones too, which is work for Workstation once there are
+ * hundreds. So a change after a quiet moment is read at once, and those that follow share a read.
  */
-function useBoard(minIntervalMs: number) {
-  const client = useClient();
-  const [value, setValue] = useState<Board>();
-  const [failed, setFailed] = useState<string>();
-  const live = useRef<LiveRead>(undefined);
-  useEffect(() => {
-    let why = "Workstation isn’t answering.";
-    const own = client.live<Board>([], {
-      topicsFromResult: true,
-      read: async () => {
-        try {
-          const read = await client.view(viewRef(TEAM, "inbox"), { done: true } as never);
-          return { value: read.value as Board, topics: read.topics, hears: read.hears };
-        } catch (error) {
-          why = errorText(error);
-          throw error;
-        }
-      },
-      pace: { quietMs: 0, minIntervalMs },
-      onValue: setValue,
-      onStale: (stale) => setFailed(stale ? why : undefined),
-    });
-    live.current = own;
-    return () => own.close();
-  }, [client, minIntervalMs]);
-  return { value, failed, refresh: useCallback(() => live.current?.refresh(), []) };
-}
+const BOARD_EVERY = 2_000;
 
-export function useOffice(minIntervalMs = 2_000): Office {
-  const roster = useLive<Listed[]>(TEAM, "roster");
-  const board = useBoard(minIntervalMs);
-  const [presence, setAll] = useState<Readonly<Record<string, Presence>>>({});
-  const setPresence = useCallback(
-    (worker: string, next: Presence | undefined) =>
-      setAll((all) => {
-        const { [worker]: _, ...rest } = all;
-        return next === undefined ? rest : { ...rest, [worker]: next };
-      }),
-    [],
+/** `everyone`: what each teammate is doing matters, not only what Chief of Staff is. */
+export function useOffice(everyone: boolean): Office {
+  const client = useClient();
+  const listed = viewOf<Listed[]>(client, TEAM, "roster");
+  const tasks = viewOf<Board>(client, TEAM, "inbox", { done: true }, BOARD_EVERY);
+  const roster = useSource(listed);
+  const board = useSource(tasks);
+  const workers = useMemo(() => (roster.value ?? []).flatMap(({ id }) => (everyone || id === LEAD ? [id] : [])), [roster.value, everyone]);
+  const talks = useSources(useMemo(() => workers.map((worker) => viewOf<Conversation[]>(client, TEAM, "workerSessions", { worker })), [client, workers]));
+  const presence = useMemo(
+    () =>
+      Object.fromEntries(
+        workers.flatMap((worker, at): [string, Presence][] => {
+          const { value, failed } = talks[at]!;
+          return value === undefined && failed === undefined ? [] : [[worker, { replying: value?.some((one) => one.running) ?? false, conversation: value?.find((one) => one.isDefault)?.id }]];
+        }),
+      ),
+    [workers, talks],
   );
   const team = useMemo(
     () =>
@@ -106,10 +73,10 @@ export function useOffice(minIntervalMs = 2_000): Office {
     [team, board.value, presence],
   );
   const refresh = useCallback(() => {
-    roster.refresh();
-    board.refresh();
-  }, [roster.refresh, board.refresh]);
-  return { facts, presence, setPresence, failed: roster.failed ?? board.failed, refresh };
+    listed.refresh();
+    tasks.refresh();
+  }, [listed, tasks]);
+  return { facts, presence, failed: roster.failed ?? board.failed, refresh };
 }
 
 /** The time, read again every `every` ms. */

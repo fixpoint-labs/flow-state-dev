@@ -1,7 +1,9 @@
 /** One line about each text, and the sentence in it that asks something of you, from the small helper model and kept, so each is read once. */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { errorText, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { gist } from "./gist";
+import { useSource, viewOf } from "./store";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
@@ -35,7 +37,7 @@ const Shared = createContext<Summaries | undefined>(undefined);
 
 /** Writes the lines that are missing for what is drawn inside it, a few at a time. */
 export function WithSummaries({ children }: { children: ReactNode }) {
-  const { value } = useLive<{ lines: Note[] }>(FLOW, "summaries");
+  const { value, current } = useSource(viewOf<{ lines: Note[] }>(useClient(), FLOW, "summaries"));
   const run = useRun(FLOW);
   const [fresh, setFresh] = useState<readonly Note[]>([]);
   const [problem, setProblem] = useState<string>();
@@ -49,7 +51,8 @@ export function WithSummaries({ children }: { children: ReactNode }) {
     wanted.current.set(key, text);
     setAsks((now) => now + 1);
   }, []);
-  const known = value !== undefined;
+  // One written while the page was left isn't asked for again.
+  const known = value !== undefined && current;
   useEffect(() => {
     if (!known || busy || problem !== undefined) return;
     const next = [...wanted.current].filter(([key]) => !lines.has(key) && !asked.current.has(key)).slice(0, AT_ONCE);

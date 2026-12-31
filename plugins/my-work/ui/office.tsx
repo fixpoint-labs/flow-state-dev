@@ -1,28 +1,30 @@
 /** My Work, a page of its own: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, SampleNote, Screen, errorText, messageTeammate, useReducedMotion, type WorkstationLinks, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, Problem, SampleNote, Screen, errorText, messageTeammate, useReducedMotion, type WorkstationLinks, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { type Office, PresenceOf, useNow, useOffice } from "./api";
+import { type Office, useNow, useOffice } from "./api";
 import { useKept, useKeptList } from "./kept";
 import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
 import { type Desk, type Facts, type Flight, headline, LEAD, setAside } from "./rules";
 import { COMPARED, SAMPLE_ASK, SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
 import { Stage, useDesks } from "./stage";
+import { PageShapes } from "./shapes";
+import { Fleeting, useLeft, useLeftPlace } from "./store";
 import { WithNote, WithSummaries } from "./summaries";
-import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
+import { useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
 /** Which of its two views is open is in the address, so a reload or a link lands on it. */
 export default function MyWork({ item, openPage, ...links }: WorkstationPageProps) {
   const view = item === "floor" ? "floor" : "work";
   const onView = useCallback((next: string) => openPage("my-work", next === "floor" ? "floor" : undefined), [openPage]);
-  const live = useOffice();
+  const live = useOffice(view === "floor");
   const [away, putAway, bringBack] = useKeptList<string>("my-work.aside", 200);
   const office = useMemo(() => (live.facts === undefined ? live : { ...live, facts: setAside(live.facts, new Set(away)) }), [live, away]);
   const onAside = useCallback((id: string, gone: boolean) => (gone ? putAway([id]) : bringBack((one) => one === id)), [putAway, bringBack]);
   const [sample, setSample] = useState(false);
-  const { facts, failed, refresh, setPresence } = office;
+  const { facts, failed, refresh } = office;
   const opened = useOpenDesk();
   const work = useWork(office, useNow(2_000));
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand, live.facts);
@@ -32,24 +34,23 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
   useEffect(() => {
     if (back && !sample) sampleButton.current?.focus({ preventScroll: true });
   }, [back, sample]);
+  const page = useRef<HTMLDivElement>(null);
+  useLeftPlace(page, view);
   return (
-    <Screen accent="amber" className="of-root" role="group" aria-label="My Work">
-      {/* The list only needs the main conversation. The drawing shows everyone. */}
-      {facts?.team.map((one) => (view === "floor" || one.id === LEAD ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
-      {work.sessions.map(({ session, since }) => (
-        <Listen key={session} session={session} since={since} hear={work.hear} />
-      ))}
+    <Screen ref={page} accent="amber" className="of-root" role="group" aria-label="My Work">
       {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
       {sample ? (
-        <Sample
-          startsOn={view}
-          onEnd={() => {
-            setSample(false);
-            setBack(true);
-          }}
-        />
+        <Fleeting.Provider value>
+          <Sample
+            startsOn={view}
+            onEnd={() => {
+              setSample(false);
+              setBack(true);
+            }}
+          />
+        </Fleeting.Provider>
       ) : facts === undefined ? (
-        failed === undefined ? <Loading label="Loading your work" /> : null
+        failed === undefined ? <PageShapes /> : null
       ) : (
         <WithSummaries>
         <RealOffice onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
@@ -61,7 +62,9 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
 
 /** Which desk is open, and the way back to it for the keyboard. */
 function useOpenDesk() {
-  const [open, setOpen] = useState<string>();
+  const [was, leave] = useLeft<string | undefined>("desk", undefined);
+  const [open, setOpen] = useState(was);
+  useEffect(() => leave(open), [leave, open]);
   const opener = useRef<HTMLElement>(null);
   const choose = useCallback((id: string, from: HTMLElement) => {
     opener.current = from;
@@ -384,7 +387,7 @@ function SampleWork({ onEnd, onView, moved }: SampleProps) {
   const { desks, now } = useDesks(facts, true);
   const [marks, setMarks] = useState<Readonly<Record<string, { done?: boolean; kept?: boolean; looked?: boolean }>>>({});
   const mark = (those: readonly Job[], what: { done?: boolean; kept?: boolean; looked?: boolean }) => setMarks((was) => ({ ...was, ...Object.fromEntries(those.map(({ key }) => [key, { ...was[key], ...what }])) }));
-  const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
+  const work: Work = { jobs, rescued: NOBODY, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
   return (
     <WithNote text={COMPARED} ask={SAMPLE_ASK}>
     <div className="of-office" data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">

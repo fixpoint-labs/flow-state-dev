@@ -1,13 +1,14 @@
 /** The `my-work` example plugin's screens, built as the page builds them, over the real host. How it looks and what flies are tried in a browser. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { readFileSync } from "node:fs";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { viewRef } from "@flow-state-dev/client";
+import { createClient, viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
+import { messageTeammate } from "../plugin-ui/data";
 import { LEAD, type Waiting } from "../../../plugins/my-work/ui/rules";
 import { callTool, closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
@@ -53,11 +54,16 @@ const hand = (tasks: readonly [assignee: string, title: string, goal: string][])
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
 /** The view a page opens on. Most of these are about the drawing; without an item, it opens on the list of work. */
 let startsOn: string | undefined;
+/** Leaves the page for another one, or comes back to it. */
+let go!: (away: boolean) => void;
 const open = async (model?: ModelResolver) => {
   const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<PageProps>(SLUG, "office.tsx")]);
   // Workstation holds which view is open, in the address.
   function Opened(links: Record<string, unknown>) {
     const [item, setItem] = useState(startsOn);
+    const [away, setAway] = useState(false);
+    go = (next) => act(() => setAway(next));
+    if (away) return <p>Elsewhere</p>;
     return <Page {...links} item={item} openPage={(_page, next) => setItem(next)} />;
   }
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
@@ -66,8 +72,10 @@ const open = async (model?: ModelResolver) => {
         <Opened {...links} />
       </FlowProvider>,
     );
-  return { app, show };
+  return { app, show, Opened };
 };
+/** Longer than the page waits between two reads: this host sends it no notices, so it asks on a timer. */
+const aWhile = () => act(() => new Promise<void>((done) => setTimeout(done, 3_000)));
 /** A desk by what it says. By label: the drawing has no size here, so its buttons count as hidden. */
 const desk = (says: RegExp) => screen.findByLabelText(says, {}, later);
 /** A paragraph by its words, whatever is bold in it. */
@@ -712,6 +720,58 @@ describe("my-work screens", () => {
       show();
       expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
       expect(written).toBe(1);
+    }, 60_000);
+
+    it("comes back to the list as it was left, and reads only what changed meanwhile", async () => {
+      const { app, show } = await open(helped(REPORT, () => "The settings page loads twice."));
+      const asked: string[] = [];
+      const counted: typeof app.fetcher = (input, init) => {
+        asked.push(new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname);
+        return app.fetcher(input, init);
+      };
+      const reads = () => asked.filter((path) => /\/views\/|\/state$/.test(path)).map((path) => path.split("/").at(-1));
+      show(counted);
+      expect(screen.getByRole("status", { name: "Loading your work" })).toBeTruthy();
+      await request("Look at the settings page");
+      await section("Worth a look");
+      fireEvent.click(await screen.findByRole("button", { name: "Show all of the answer to Look at the settings page" }, { timeout: 20_000 }));
+
+      go(true);
+      expect(screen.queryByText("Findings")).toBeNull();
+      go(false);
+      // At once: the same card, still open, with nothing loading.
+      expect(screen.getByText("Findings")).toBeTruthy();
+      expect(screen.queryByRole("status", { name: "Loading your work" })).toBeNull();
+
+      // Something is handed over from another window. Nobody looks at the list, so it isn't read until they do.
+      go(true);
+      await aWhile();
+      const elsewhere = createClient({ userId: "alice", baseUrl: "", fetcher: app.fetcher });
+      asked.length = 0;
+      const title = "Look at the plugins page";
+      const sent = await messageTeammate(elsewhere, LEAD, title);
+      // As another window of the browser notes it.
+      const handed = JSON.parse(localStorage.getItem("my-work.handed")!) as { at: number }[];
+      localStorage.setItem("my-work.handed", JSON.stringify([...handed, { ...handed[0], id: sent.requestId, title, at: Date.now() }]));
+      await elsewhere.flow(sent.flow).request(sent.requestId).result({ pollMs: 50 });
+      await aWhile();
+      expect(reads()).not.toContain("inbox");
+      expect(reads()).not.toContain("sessionTurns");
+      go(false);
+      expect(screen.getByText("Findings")).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Done with Look at the plugins page" }, { timeout: 20_000 })).toBeTruthy();
+      // The conversation is never read from its start again.
+      expect(reads()).not.toContain("state");
+    }, 90_000);
+
+    it("shows another user nothing of the list before", async () => {
+      const { app, show, Opened } = await open(helped(REPORT, () => "The settings page loads twice."));
+      const page = show();
+      await request("Look at the settings page");
+      await section("Worth a look");
+      page.rerender(<FlowProvider userId="bob" baseUrl="" fetcher={app.fetcher}><Opened /></FlowProvider>);
+      expect(screen.queryByText("Look at the settings page")).toBeNull();
+      expect(screen.getByRole("status", { name: "Loading your work" })).toBeTruthy();
     }, 60_000);
 
     it("never keeps a report in sight, whatever the helper model says it asks", async () => {
