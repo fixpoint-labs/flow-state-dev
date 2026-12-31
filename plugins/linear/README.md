@@ -6,13 +6,13 @@ Ask for anything about your Linear issues, and approve every change. Linear Assi
 
 1. In Linear, open **Settings**, then **Security & access**, and make a personal API key. You can limit it to some teams, or to reading.
 2. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/linear --out /tmp`
-3. In Workstation, open **Plugins**, add `/tmp/linear-1.1.0.fsd-plugin` and approve it. An older Workstation, which can't let a plugin name its keys, refuses the file.
+3. In Workstation, open **Plugins**, add `/tmp/linear-1.1.1.fsd-plugin` and approve it. An older Workstation, which can't let a plugin name its keys, refuses the file.
 4. Open **Plugins**, then **Linear**, add the key, and restart.
 5. Start a conversation with **Linear Assistant**.
 
 ## What it can do
 
-It finds and reads issues, comments and people without asking. It creates an issue, changes one or posts a comment only after you approve what will be sent, in the conversation. It has no tool that deletes, and none for projects, cycles or documents.
+It finds and reads issues, comments and people without asking. It creates an issue, changes one or posts a comment only after you approve what will be sent, in the conversation. It has no tool that deletes, and it changes nothing but issues and their comments. Linear's search also covers projects and documents, so it can read those.
 
 In a task it can only read, because a task's card can't answer an approval. Ask for changes in a conversation with it.
 

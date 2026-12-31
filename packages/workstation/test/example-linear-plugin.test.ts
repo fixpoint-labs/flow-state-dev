@@ -87,7 +87,7 @@ describe("linear plugin", () => {
     const host = await open([call("UpdateIssue", args), say("Moved.")]);
     const turn = await host.turn("Finish ENG-1");
     const asked = await turn.asked();
-    expect(asked.message).toBe('```text\nENG-1 Checkout fails on an expired card\nstate: {"name":"Done"}\n```');
+    expect(asked.message).toBe(`\`\`\`text\nENG-1 Checkout fails on an expired card\nissue: {"id":"${linear.issues[0]!.id}"}\nstate: {"name":"Done"}\n\`\`\``);
     expect(writes()).toEqual([]);
     await turn.answer(asked.suspensionId, "approve");
     expect((await turn.done()).status).toBe("completed");
@@ -108,9 +108,16 @@ describe("linear plugin", () => {
     const host = await open([call("PostComment", { body: "Fine\u202e\n```\n**now**", target: { type: "Issue", id: linear.issues[1]!.id } }), say("Posted.")]);
     const turn = await host.turn("Comment");
     const asked = await turn.asked();
-    expect(asked.message).toBe("```text\nENG-2 Send receipts by email\nbody: Fine\\u{202e}\n\\u{60}\\u{60}\\u{60}\n**now**\n```");
+    expect(asked.message).toBe(`\`\`\`text\nENG-2 Send receipts by email\nbody: Fine\\u{202e}\n\\u{60}\\u{60}\\u{60}\n**now**\ntarget: {"type":"Issue","id":"${linear.issues[1]!.id}"}\n\`\`\``);
     await turn.answer(asked.suspensionId, "reject");
     await turn.done();
+  });
+
+  it("asks nothing and sends nothing for a comment on anything but an issue", async () => {
+    const host = await open([call("PostComment", { body: "Ship it", target: { type: "Document", id: linear.issues[1]!.id, anchor: { text: "intro" } } }), say("I can't.")]);
+    await (await host.turn("Comment on the plan")).done();
+    expect(host.calls.at(-1)!.prompt).toContain("Only an issue can be commented on here");
+    expect(writes()).toEqual([]);
   });
 
   it("creates an issue once approved", async () => {

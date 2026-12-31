@@ -24,10 +24,11 @@ function linearTools(key: string) {
       name: tool.name,
       description: `${tool.description} The user approves it first.`,
       execute: async (args: Args, ctx) => {
-        const { issue, target, ...rest } = args;
-        const id = issue?.id ?? target?.id;
+        // Linear also takes a comment on a document, a project or a pull request, whose name isn't looked up here.
+        if (args.target !== undefined && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
+        const id = args.issue?.id ?? args.target?.id;
         const about = id === undefined ? "A new issue" : await nameOf(id, ctx.signal);
-        const lines = Object.entries(rest).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+        const lines = Object.entries(args).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
         // A backtick or a character nobody sees is written as its code: nothing can close the block or hide in it.
         const sent = [about, ...lines].join("\n").replace(/`|[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
         const answer = await ctx.suspendForUser({ kind: "approval", title: `Linear: ${change}`, prompt: `\`\`\`text\n${sent}\n\`\`\`` });

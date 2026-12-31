@@ -15,10 +15,10 @@ function linearTools(key) {
       name: tool.name,
       description: `${tool.description} The user approves it first.`,
       execute: async (args, ctx) => {
-        const { issue, target, ...rest } = args;
-        const id = issue?.id ?? target?.id;
+        if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
+        const id = args.issue?.id ?? args.target?.id;
         const about = id === void 0 ? "A new issue" : await nameOf(id, ctx.signal);
-        const lines = Object.entries(rest).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+        const lines = Object.entries(args).map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
         const sent = [about, ...lines].join("\n").replace(/`|[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
         const answer = await ctx.suspendForUser({ kind: "approval", title: `Linear: ${change}`, prompt: `\`\`\`text
 ${sent}
