@@ -32,6 +32,8 @@ export function EditTeammateDialog({
   const workforce = useWorkforce();
   const name = displayName(worker);
   const close = () => onOpenChange(false);
+  // A flow that takes no picture leaves its plugin's icon on, so a face picked there would never show.
+  const takesLook = takesSetting(worker, "icon") && takesSetting(worker, "color") && (look.picture === undefined || takesSetting(worker, "avatar"));
   // A file's teammate's core instructions and your additions, or a hired one's own.
   const [instructions, setInstructions] = useState<{ value?: WorkerInstructions; problem?: string }>({});
   useEffect(() => {
@@ -55,9 +57,11 @@ export function EditTeammateDialog({
         choices={takesSetting(worker, "model") ? choices : {}}
         current={{
           ...(takesSetting(worker, "model") ? { model: settingOf(worker, "model") ?? defaults?.model } : {}),
-          ...(takesSetting(worker, "icon") && takesSetting(worker, "color") ? { icon: look.face, color: look.color } : {}),
+          ...(takesLook ? { icon: look.face, color: look.color } : {}),
+          ...(takesSetting(worker, "avatar") ? { avatar: settingOf(worker, "avatar") ?? null } : {}),
           ...(worker.userSession === "none" ? {} : { userSession: worker.userSession }),
         }}
+        logo={look.logo}
         workerId={worker.id}
         settings={worker.settings}
         onSave={async (edit) => {
