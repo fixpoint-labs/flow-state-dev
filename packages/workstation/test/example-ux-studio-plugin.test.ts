@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net, { type AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -236,6 +237,29 @@ describe("ux-studio plugin", () => {
     // The next set is told what went wrong in the page it goes on from.
     const { file: next } = await act(client, "ask", { id: one!.id, from: second!.id, note: "Bigger", works: true, coder: CODER });
     expect(readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8")).toMatch(/> .*nothing is not defined/);
+  });
+
+  it("goes on from an idea that was kept before ideas could be tried", { timeout: 60_000 }, async () => {
+    let app = await open();
+    const { one } = await act(app.client(), "start", { wish: "Calmer", source: image });
+    const { file } = await act(app.client(), "ask", { id: one!.id, coder: CODER });
+    await draw(app.client(), file!, (screen) => ({ "idea-1.html": "<!doctype html><h1>Calm</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen, title: "Calm", why: "Less to read.", changes: ["Fewer colors"], effort: "small" }]) }));
+    const idea = (await ended(app.client(), one!.id)).rounds[0]!.ideas[0]!;
+
+    // Take out of the record what an older version never wrote.
+    const kept = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
+    const key = `ux-studio/${one!.id}`;
+    const { state } = kept.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
+    const older = state.replace(/,"(?:broke|works|fresh)":(?:null|false)/g, "");
+    expect(older).not.toMatch(/broke|works|fresh/);
+    kept.prepare("UPDATE resource_state SET state = ? WHERE resource_key = ?").run(older, key);
+    kept.close();
+
+    app = await app.restart();
+    const { file: next } = await act(app.client(), "ask", { id: one!.id, from: idea.id, works: true, coder: CODER });
+    const brief = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
+    expect(brief).toContain("Draw that one idea");
+    expect(brief).not.toContain("it stopped with this error");
   });
 
   it("says when a coding agent left nothing, and takes a new set after", { timeout: 60_000 }, async () => {

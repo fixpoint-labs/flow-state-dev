@@ -754,7 +754,8 @@ var recordsOf = (ctx) => ctx.resources.uxStudio;
 var filesOf = (ctx) => ctx.resources.uxStudioFiles;
 var readList = (ctx) => listOf(ctx).state.brainstorms;
 async function readOne(ctx, id2) {
-  return (await recordsOf(ctx).getOptional(id2))?.state;
+  const kept2 = await recordsOf(ctx).getOptional(id2);
+  return kept2 && brainstormSchema.parse(kept2.state);
 }
 async function needOne(ctx, id2) {
   const one2 = await readOne(ctx, id2);
