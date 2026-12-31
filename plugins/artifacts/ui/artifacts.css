@@ -1213,6 +1213,10 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
 .af-lines:focus-visible {
   outline-offset: -3px;
 }
+.af-mine {
+  display: flex;
+  flex-direction: column;
+}
 /* The page takes the space off every paragraph; an answer's come back. */
 .af-lines [data-entry="assistant"] p + p {
   margin-top: 0.8em;
@@ -1330,11 +1334,18 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   color: var(--ink2);
 }
 .af-write {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--s2);
   padding: 0 var(--s3) var(--s3);
+}
+/* Over the conversation, so its coming and going moves nothing. */
+.af-write > .af-latest {
+  position: absolute;
+  bottom: calc(100% + var(--s2));
+  align-self: center;
 }
 .af-write .af-box {
   box-shadow: none;

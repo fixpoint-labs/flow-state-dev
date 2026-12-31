@@ -52,6 +52,11 @@ describe("a conversation about one artifact", () => {
     const library = add(add(makeIn(EMPTY, waits("s-1")), artifact, { ...version("k1"), session: "s-1" }), { ...artifact, id: "a-2" }, { ...version("k2"), session: "s-1" });
     expect([library.making, library.artifacts.map((one) => one.chat)]).toEqual([[], ["s-1", undefined]]);
   });
+  it("refuses one more waiting conversation than it holds, since the first may still be at work", () => {
+    const full = Array.from({ length: LIMITS.making }, (_, at) => `s-${at}`).reduce((library, session) => makeIn(library, waits(session)), EMPTY);
+    expect(() => makeIn(full, waits("s-more"))).toThrow("Finish one, or dismiss one");
+    expect(add(full, artifact, { ...version("k1"), session: "s-0" }).artifacts[0]!.chat).toBe("s-0");
+  });
   it("keeps the artifacts when a waiting conversation is dropped, and the conversation when versions are joined", () => {
     const two = add(talkAbout(add(EMPTY, artifact, version("k1")), "a-1", "s-1"), { ...artifact, id: "a-2" }, version("k2"));
     expect(without(makeIn(two, waits("s-3")), "s-3").artifacts).toHaveLength(2);

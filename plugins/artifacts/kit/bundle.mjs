@@ -56,7 +56,11 @@ function talkAbout(library, id3, session) {
   if (artifact.sample) throw new Refused("A sample can't be changed. Keep a copy first.");
   return artifact.chat === void 0 ? put(library, { ...artifact, chat: session }) : library;
 }
-var makeIn = (library, one2) => ({ ...library, making: [...library.making ?? [], { ...one2, text: oneLine(one2.text, LIMITS.title) }].slice(-LIMITS.making) });
+function makeIn(library, one2) {
+  const making = library.making ?? [];
+  if (making.length >= LIMITS.making) throw new Refused(`Maker has ${LIMITS.making} things started already. Finish one, or dismiss one under Maker\u2019s work.`);
+  return { ...library, making: [...making, { ...one2, text: oneLine(one2.text, LIMITS.title) }] };
+}
 function addVersion(library, id3, kind, version, newest = latest(find(library, id3)).n) {
   const artifact = find(library, id3);
   if (latest(artifact).n !== newest) throw new Refused(`Its newest version is ${latest(artifact).n}, not ${newest}: someone saved it meanwhile. Read that version, make your change to it, and save again with newest ${latest(artifact).n}.`);
