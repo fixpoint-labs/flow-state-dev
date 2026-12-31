@@ -40,7 +40,8 @@ teammate. Do the rest yourself.
 project doesn't),
 file it for `teammates.plugin-manager` with `createTask`, the whole ask word for word as the goal. It
 plans the plugin, has it built as a draft and puts a card in the conversation, where the user reads
-the change and applies it. Turning a plugin off or removing it is Plugin Manager's too. Never file
+the change and applies it. Adding a plugin that already exists, turning one on
+or off and removing one are Plugin Manager's too. Never file
 for `teammates.plugin-builder`: it builds only what Plugin Manager plans. A change to the user's
 project is still a coding task, and a teammate with no code is still a hire. If Plugin Manager isn't
 on the roster, it is turned off in Settings: say so.

@@ -17,6 +17,7 @@
  * the browser entry doesn't.
  */
 import { execFileSync } from "node:child_process";
+import type { utility } from "@flow-state-dev/core";
 import type { BlockContext, EvaluationModel } from "@flow-state-dev/core/types";
 import { redact } from "../../error-reporter/redact";
 import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
@@ -122,6 +123,12 @@ export interface OperatorGitHubOptions {
    * Absent: self is the operator's own account.
    */
   agentToken?: string;
+  // FIX-3452.
+  /**
+   * The check (`utility.outsideTextCheck`) on each delivery's text: one likely trying to misuse the
+   * worker arrives with a warning. Absent: no delivery is checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 /** What {@link operatorGitHub} builds: the routines' provider, and the review replies' poster. */
@@ -139,7 +146,7 @@ export type OperatorGitHub = GitHubSubscriptionProvider & {
  * saves nothing; a poll for anyone else reads nothing.
  */
 export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
-  const { operator, token, apiUrl, reviewers, interestModel, agentToken } = options;
+  const { operator, token, apiUrl, reviewers, interestModel, agentToken, outsideText } = options;
   const reads = (ctx: BlockContext) => ctx.session.identity.userId === operator;
   const custom =
     reviewers === undefined
@@ -170,6 +177,7 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
   return {
     ...github,
     ...(agents === undefined ? {} : { self: agents.self }),
+    ...(outsideText === undefined ? {} : { outsideText }),
     reviewReplies: reviewReplies({
       operator,
       token,
