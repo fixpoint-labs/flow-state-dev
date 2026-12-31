@@ -123,6 +123,7 @@ import {
   type ProjectBlocks,
   PROJECTS_FLOW
 } from "@flow-state-dev/projects";
+import { workItems } from "@flow-state-dev/work-items";
 import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { workforceFolders } from "./workforce-folders.mts";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -1146,6 +1147,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
         // Clock routines and GitHub's polls tick from two indexes (`serve()` ticks both).
         routines: { index: scheduleIndexAt(clockDb), providers: [github], poll: { index: scheduleIndexAt(pollDb) } },
       }),
+      workItems(),
       gitHubKit({ provider: github, poll: true }),
       // The coder, and which harnesses can run here: the harness kit's `coder` flow, its `readiness` view
       // (read with no session) and its start log, all over the one harness list.

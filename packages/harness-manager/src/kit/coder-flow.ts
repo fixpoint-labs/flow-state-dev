@@ -71,8 +71,9 @@ import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { DROP_SCREENSHOTS, dropScreenshotsEntry } from "./drop-screenshots";
+import { REMOVE_WORKTREES, removeWorktreesEntry } from "./remove-worktrees";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings, type RunRecordState } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
@@ -131,6 +132,16 @@ export interface CoderFlowOptions {
   idleTimeoutMs?: number;
   /** A cap on one run's wall-clock time, however busy its harness is. Default 4 hours; `0` turns it off. */
   runTimeoutMs?: number;
+  /**
+   * Remove an ended task's worktree on `workspace` once `afterMs` passed
+   * since it and every follow-up of it ended, when its branch merged or has
+   * no commit of its own and nothing in it is uncommitted. Looked at each
+   * time one of the user's coding tasks ends. The branch and the coding
+   * agent's conversation are kept, so a retry, a follow-up or a message makes
+   * it again. A mode's own `workspace` is left alone. Absent: every worktree
+   * is kept.
+   */
+  removeWorktrees?: { readonly afterMs: number };
   /** What each run's branch starts with: the app's own name, such as `workstation/`. Default `fsd/`. */
   branchPrefix?: string;
   /**
@@ -284,7 +295,8 @@ const DEFAULT_MODE: ModeSpec = {
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
     options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? (run) => (run.folder !== undefined ? [] : [...options.screenshots!.commands!]) : undefined;
+  const pictures = options.screenshots?.commands;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = pictures?.length ? (run) => (run.folder !== undefined ? [] : [...pictures]) : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
     commands === undefined || run.folder !== undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
@@ -516,6 +528,7 @@ export function coderWorkerFlow(
         return built;
       };
       const modeNames = Object.keys(resolved.modes);
+      const workspaceOf = (record: RunRecordState) => resolved.modes[record.frozenMode ?? resolved.defaultMode]?.workspace ?? options.workspace;
       /**
        * One harness's managers, by the mode each task runs. With one mode, its
        * manager is used as it is.
@@ -536,8 +549,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, onSteered: startOwedSteerTurn }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, workspaceOf, onSteered: startOwedSteerTurn }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board, workspaceOf }),
           },
         ]),
       );
@@ -716,6 +729,7 @@ export function coderWorkerFlow(
         internal: {
           actions: {
             [DROP_SCREENSHOTS]: dropScreenshotsEntry,
+            ...(options.removeWorktrees === undefined ? {} : { [REMOVE_WORKTREES]: removeWorktreesEntry(options.workspace, options.removeWorktrees.afterMs) }),
             onMessageReceived: messageReceivedEntry({
               installation,
               flowKind: CODER_FLOW,

@@ -1,17 +1,20 @@
 /**
  * The GitHub kit: GitHub's events for workforce's conversations.
  *
- * An app lists `github({ provider })` beside `workforce(…)`. It fills workforce's `flows` slot with
+ * An app lists `github({ provider })` beside `workforce(…)` and `workItems()`. It fills workforce's `flows` slot with
  * GitHub's service flow, which takes GitHub's webhook at
  * `/<base>/github-service/webhooks/github`, polls when told to, and delivers each event to the
- * conversations that follow it. The app hands the same provider to workforce's `routines.providers`,
+ * conversations that follow it. It fills the work items kit's `types` slot with `pull-request`, so
+ * each pull request a task records has one shared record. The app hands the same provider to workforce's `routines.providers`,
  * and the coding kit its follower and its replies, itself.
  */
 import { defineKit } from "@flow-state-dev/core";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { workItems } from "@flow-state-dev/work-items";
 import { z } from "zod";
 import type { GitHubSubscriptionProvider } from "./provider";
+import { PULL_REQUEST_ITEM, pullRequestType } from "./pull-request-item";
 import { githubServiceFlow, type GitHubServiceFlowOptions } from "./service-flow";
 
 /** The GitHub kit's config: {@link githubServiceFlow}'s options, but for the installation, which workforce hands it. */
@@ -19,7 +22,7 @@ export type GitHubConfig = Omit<GitHubServiceFlowOptions, "installation">;
 
 const configSchema: z.ZodType<GitHubConfig, z.ZodTypeDef, GitHubConfig> = z
   .object({
-    provider: z.custom<GitHubSubscriptionProvider>((value) => typeof value === "object" && value !== null, {
+    provider: z.custom<GitHubSubscriptionProvider>((value) => typeof (value as { call?: unknown } | null | undefined)?.call === "function", {
       message: "`provider` is GitHub's provider: `operatorGitHub(…)` or `githubSubscriptionProvider(…)`",
     }),
     kind: z.string().min(1).optional(),
@@ -32,20 +35,21 @@ const configSchema: z.ZodType<GitHubConfig, z.ZodTypeDef, GitHubConfig> = z
   .strict();
 
 /**
- * GitHub, as a kit. Requires workforce.
+ * GitHub, as a kit. Requires workforce and the work items kit.
  *
  * @example
  *   const provider = operatorGitHub({ operator: userId, token });
  *   createFlowState({
- *     kits: [workforce({ agent: { model }, routines: { providers: [provider] } }), github({ provider })],
+ *     kits: [workforce({ agent: { model }, routines: { providers: [provider] } }), workItems(), github({ provider })],
  *   });
  */
 export const github = defineKit({
   name: "github",
-  requires: [workforce],
+  requires: [workforce, workItems],
   config: configSchema,
   contributes: ({ config }) => ({
     [workforce.slots.flows]: { github: (installation: WorkerInstallation) => [githubServiceFlow({ ...config, installation })] },
+    [workItems.slots.types]: { [PULL_REQUEST_ITEM]: pullRequestType(config.provider) },
   }),
   install: () => ({ flows: [] }),
 });

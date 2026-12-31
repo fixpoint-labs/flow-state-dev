@@ -100,14 +100,15 @@ const screenSettingsSchema = z.object({
   hostScreens: z.array(listedScreenSchema).optional(),
   /** The subscriber's own id at the provider, for `own`. */
   self: z.string().min(1).optional(),
-  // FIX-3315.
+  // FIX-3315; FIX-3483.
   /**
-   * Every sender passes the `sender` and `own` screens: the subscriber's own actions and any
-   * bot's too. For a session that reads the thread from the provider itself and acts on no event's
-   * words. Set only by host code
-   * (`SubscribeWrite`), never a model's input.
+   * The session reads the thread from the provider itself: an event only tells it to look, and its
+   * words reach nobody. So every sender passes the `sender` and `own` screens, no model reads the
+   * event for it, a poll wakes it once however much it found, it counts as nobody handling the
+   * event, and it isn't one of the user's routines. Set only by host code (`SubscribeWrite`), never
+   * a model's input.
    */
-  anySender: z.literal(true).optional(),
+  readsSource: z.literal(true).optional(),
   /**
    * The subscription hears only what no other subscription heard: an event
    * every ordinary subscription refused on content, of a kind the app

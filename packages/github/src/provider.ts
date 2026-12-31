@@ -29,8 +29,14 @@ export interface GitHubSubscriptionProviderOptions {
   readonly screens?: SubscriptionScreens;
 }
 
-/** GitHub's provider: a {@link SubscriptionProvider}. */
-export type GitHubSubscriptionProvider = SubscriptionProvider;
+/** GitHub's provider: a {@link SubscriptionProvider} that also reads GitHub's REST API. */
+export type GitHubSubscriptionProvider = SubscriptionProvider & {
+  /** One GET of GitHub's REST API as the running request's user, on that user's token; `undefined` when they have none. */
+  readonly call: GitHubCall;
+};
+
+/** How long one request to GitHub may take, its body included, so a GitHub that never answers holds nobody. */
+const GITHUB_TIMEOUT_MS = 20_000;
 
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
@@ -42,7 +48,7 @@ export function githubRepositoryOf(thread: string): string | undefined {
 const LAST_EDIT = "query($id: ID!) { node(id: $id) { ... on Comment { body lastEditedAt editor { __typename login } } } }";
 
 /** Build GitHub's subscription provider. */
-export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
+export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
   // GitHub Enterprise serves REST at `/api/v3` and GraphQL at `/api/graphql`.
   const graphql = `${api.replace(/\/v3$/, "")}/graphql`;
@@ -57,6 +63,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
           "x-github-api-version": "2022-11-28",
           ...headers
         },
+        signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
       });
     } catch (error) {

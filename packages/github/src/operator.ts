@@ -134,8 +134,6 @@ export interface OperatorGitHubOptions {
 
 /** What {@link operatorGitHub} builds: the routines' provider, and the review replies' poster. */
 export type OperatorGitHub = GitHubSubscriptionProvider & {
-  /** One GET of GitHub's REST API as the running request's user, on that user's token. */
-  readonly call: GitHubCall;
   /** The poster a coding run's review replies go through: hand it to `harnessManager({ replies })`. */
   readonly reviewReplies: ReviewReplies;
 };

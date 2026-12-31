@@ -14,6 +14,7 @@ import { fetch, search } from "@flow-state-dev/tools";
 import { github as gitHubKit, githubTrustedReviewers, operatorGitHub, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
 import { runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
+import { workItems } from "@flow-state-dev/work-items";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
@@ -167,6 +168,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
+    workItems(),
     gitHubKit({ provider: github, poll: true }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
@@ -177,6 +179,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
       ...(runTimeoutMs === undefined ? {} : { runTimeoutMs }),
       branchPrefix: "workstation/",
+      removeWorktrees: { afterMs: 24 * 60 * 60_000 }, // A day: a plugin reads a task's files as it ends, and you may still open them.
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),

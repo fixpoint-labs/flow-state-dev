@@ -101,6 +101,7 @@
     "@flow-state-dev/projects": "workspace:*",
     "@flow-state-dev/store-sqlite": "workspace:*",
     "@flow-state-dev/tools": "workspace:*",
+    "@flow-state-dev/work-items": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "@openai/codex-sdk": "0.164.0",

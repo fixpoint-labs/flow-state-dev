@@ -119,7 +119,15 @@ async function boot(options: {
     const read = await post(["harnesses", "views", "codingBoard"], { userId: user, input: { sessionId: conversation } });
     return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
   };
-  return { repo, stub, file, settled, task, board };
+  /** A line typed in the finished run's own session. */
+  const talk = async (id: string, message: string) => {
+    const { sessionId } = (await task(id)).run as { sessionId: string };
+    const sent = await post([(await stores.session.get(sessionId))!.flowKind, sessionId, "actions", "respond"], { userId: user, input: { message } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    await until("the answer", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
+    expect((await stores.request.get(sent.body.request.id))!.status).toBe("completed");
+  };
+  return { repo, stub, file, settled, task, board, talk };
 }
 
 describe("a coding task in a temp folder", () => {
@@ -167,8 +175,12 @@ describe("a coding task in a temp folder", () => {
 
   it("holds the run to its folder where the harness can be held, and still runs one that can't", async () => {
     const held = await boot({ duringRun: report, holds: ["contained", "full"] });
-    expect((await held.settled((await held.file(folder)).id)).status).toBe("done");
+    const { id } = await held.file(folder);
+    expect((await held.settled(id)).status).toBe("done");
     expect(held.stub.runs[0]!.access).toBe("contained");
+    // Its session knows where the project is, so going on with it after the end is held as well.
+    await held.talk(id, "Now change the project");
+    expect(held.stub.runs[1]!).toMatchObject({ cwd: held.stub.runs[0]!.cwd, access: "contained" });
     // The lead for a contained checkout asks for commits, and there are none here.
     expect(held.stub.runs[0]!.prompt).not.toContain("the host commits");
 

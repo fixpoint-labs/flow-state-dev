@@ -404,7 +404,8 @@ describe("the thread key and the follower", () => {
     const provider = { provider: "github", canRead: (thread: string) => (asked.push(thread), false) };
     const followed: string[] = [];
     const follow = followPullRequest({ providers: [provider], onFollowed: (pr) => void followed.push(pr.state ?? "") });
-    const ctx = { session: { state: { workerId: "eng.coder" }, identity: { id: "s1", userId: "alice", orgId: "acme" } } } as never;
+    const notes: string[] = [];
+    const ctx = { session: { state: { workerId: "eng.coder" }, identity: { id: "s1", userId: "alice", orgId: "acme" } }, emit: { status: (note: string) => void notes.push(note) } } as never;
     const recorded = (number: number, state: string) => ({ host: "github.com", owner: "Acme", name: "API", number, url: `u${number}`, key: `k${number}`, state });
     await follow(ctx, recorded(1, "closed"));
     await follow(ctx, recorded(2, "merged"));
@@ -413,5 +414,7 @@ describe("the thread key and the follower", () => {
     await expect(follow(ctx, recorded(3, "open"))).rejects.toThrow(/not_readable/);
     expect(asked).toEqual(["github:acme/api#3"]);
     expect(followed).toEqual(["open"]);
+    // No work item can be opened on this context: a note of its own each time, never the task's failure.
+    expect(notes).toEqual([1, 2, 3].map((n) => expect.stringMatching(new RegExp(`^The work item for u${n} wasn't opened: `))));
   });
 });

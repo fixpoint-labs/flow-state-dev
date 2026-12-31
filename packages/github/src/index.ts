@@ -1,8 +1,9 @@
 /**
  * `@flow-state-dev/github`: GitHub for an app built on workforce.
  *
- * `github({ provider })` is the kit: list it beside `workforce(…)`, and GitHub's events reach the
- * conversations that follow them, by webhook or by poll. Beside it are the values an app hands to
+ * `github({ provider })` is the kit: list it beside `workforce(…)` and `workItems()`, and GitHub's events
+ * reach the conversations that follow them, by webhook or by poll, and each pull request a task
+ * records has one work item. Beside it are the values an app hands to
  * the other kits: a provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted
  * reviewers who may steer a coding run (`githubTrustedReviewers`), and the follower a coding run's
  * pull request is followed through (`followPullRequest`).
