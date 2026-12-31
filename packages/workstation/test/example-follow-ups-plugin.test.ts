@@ -118,6 +118,25 @@ describe("follow-ups plugin", () => {
     expect((await show()).notes.map((one) => one.title)).toEqual(["Launch planning", "Weekly sync"]);
   }, 90_000);
 
+  it("offers My Work each open promise from its due day on, again under a new id once it moved, and none of the sample", async () => {
+    const mine = promised("Alex: I'll book the van for Sam by Monday.", { who: "me", what: "book the van", to: "Sam", due_words: "by Monday", due: "2026-12-07" });
+    const app = await openedFollowUps(reader([{ promises: [mine, numbers, promised("Sam: I'll call the bank.")], updates: [] }]));
+    await app.run("loadSample", { today: FIRST });
+    expect(await app.items()).toEqual([]);
+    const { promises } = (await app.run("read", read("n1", `${mine.quote}\n${PROMISE}\nSam: I'll call the bank.`))).book;
+    const [van, q3] = promises.map((one) => one.id);
+    // Proposed is not on the list yet.
+    expect(await app.items()).toEqual([]);
+    await app.run("act", { act: { do: "confirm", ids: promises.map((one) => one.id) } });
+    expect(await app.items()).toEqual([
+      { id: `${q3}-2026-12-04`, title: "Send the Q3 numbers to finance", why: "Dana promised this by Fri 4 Dec. Has it come?", item: q3, from: "2026-12-04" },
+      { id: `${van}-2026-12-07`, title: "Book the van", why: "You promised this to Sam by Mon 7 Dec.", item: van, from: "2026-12-07" },
+    ]);
+    await app.run("act", { act: { do: "edit", id: van, due: "2026-12-09" } });
+    await app.run("act", { act: { do: "close", id: q3, as: "done", day: LATER } });
+    expect(await app.items()).toMatchObject([{ id: `${van}-2026-12-09`, from: "2026-12-09" }]);
+  }, 60_000);
+
   it("reads several notes sent at once one after the other", async () => {
     const notes = reader([{ promises: [promised("Sam: I'll call the bank.")], updates: [] }, { promises: [promised("Sam: I'll book the van.")], updates: [] }]);
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {

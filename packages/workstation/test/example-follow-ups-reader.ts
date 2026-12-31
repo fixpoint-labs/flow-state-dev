@@ -34,6 +34,8 @@ export async function openedFollowUps(model: { resolver: ModelResolver }) {
     fetcher: app.fetcher,
     restart: async () => around(await app.restart()),
     show: async (user = "alice") => (await app.client(user).view(viewRef("follow-ups", "show"), {} as never)).value as Book,
+    /** What My Work is offered. */
+    items: async () => (await app.client().view(viewRef("follow-ups", "needsYou"), {} as never)).value as { id: string; from: string }[],
     text: async (id: string, user = "alice") => ((await app.client(user).view(viewRef("follow-ups", "note"), { id } as never)).value as { text: string | null }).text,
     run: async (action: string, input: Record<string, unknown>) => {
       const sent = await app.client().flow("follow-ups").send(action, input, { sessionId: `follow-ups-test-${(sessions += 1)}` });

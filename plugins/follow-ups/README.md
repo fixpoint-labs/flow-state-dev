@@ -7,7 +7,7 @@ Paste your meeting notes. Follow-ups finds who promised what and by when, keeps 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/follow-ups --out /tmp`
-2. In Workstation, open **Plugins** on the left, press **Install plugin**, choose `/tmp/follow-ups-1.4.0.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** on the left, press **Install plugin**, choose `/tmp/follow-ups-1.5.0.fsd-plugin`, then **Approve and restart**.
 3. Open **Follow-ups** on the left, then **Show me a sample**. Today's notes say Dana's numbers went out: press **Close it**.
 4. Remove the sample. Paste notes of your own, give your name as the notes write it, and press **Find follow-ups**.
 
@@ -28,6 +28,10 @@ Paste your meeting notes. Follow-ups finds who promised what and by when, keeps 
 - **You still say yes.** What it brings in waits on the Follow-ups page like notes you paste. No teammate can add, move or close a promise.
 - What comes out of notes is marked for Chief of Staff as other people's words, not as yours. A mark lowers the risk that a model follows a request planted in some notes. It doesn't rule it out.
 - For long notes, paste them on the Follow-ups page. Chief of Staff types notes out again to send them, which is slow and can change a word.
+
+## In My Work
+
+With the My Work plugin (1.8.0 or newer), an open promise shows there under **Needs you** from the day it is due, yours and other people's. Press **Open** to see it here. Close it or move its date, and it goes. Follow-ups works the same without My Work.
 
 ## Good to know
 

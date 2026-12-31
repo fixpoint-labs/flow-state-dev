@@ -349,6 +349,11 @@ function dueText(due, today2) {
   if (days2 === -1) return "1 day late";
   return days2 < 0 ? `${-days2} days late` : dayText(due, today2);
 }
+var dueItems = (book) => (book.sample ? [] : settled(book).promises).flatMap((one) => one.status === "open" && one.due !== null ? [{ ...one, due: one.due }] : []).sort((a, b) => a.due.localeCompare(b.due) || Number(b.who === ME) - Number(a.who === ME)).map(({ id: id2, who: who2, what, to, due }) => {
+  const by = `by ${dayText(due, due)}`;
+  const why = who2 === ME ? `You promised this${isName(to) ? ` to ${to}` : ""} ${by}.` : who2 === null ? `Nobody owns this, and it is needed ${by}.` : `${who2} promised this ${by}. Has it come?`;
+  return { id: `${id2}-${due}`, title: capital(what), why, item: id2, from: due };
+});
 var capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 var nameOf = (who2) => who2 === null ? "No owner" : who2 === ME ? "You" : who2;
 
@@ -689,7 +694,7 @@ var count = defineView({
   scope: "user",
   description: "How many things from the user's notes wait for a yes. None for the sample.",
   block: handler({
-    name: "waiting",
+    name: "needsYouCount",
     inputSchema: z3.object({}),
     outputSchema: z3.number(),
     resources,
@@ -698,6 +703,17 @@ var count = defineView({
       const { changes, fresh } = waiting(book);
       return book.sample ? 0 : changes.length + fresh.length;
     }
+  })
+});
+var needsYou = defineView({
+  scope: "user",
+  description: "The open promises with a date, each from its day on, for My Work. None from the sample.",
+  block: handler({
+    name: "needsYou",
+    inputSchema: z3.object({}),
+    outputSchema: z3.array(z3.object({ id: z3.string(), title: z3.string(), why: z3.string(), item: z3.string(), from: z3.string() })),
+    resources,
+    execute: (_input, ctx) => dueItems(readBook(ctx))
   })
 });
 var note = defineView({
@@ -709,7 +725,7 @@ var actions = { read: readNotes, again: readAgain, act, loadSample };
 var createFlow = () => defineFlow({
   kind: "follow-ups",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { show: show2, waiting: count, note }
+  views: { show: show2, needsYou, needsYouCount: count, note }
 })({ id: "follow-ups" });
 
 // ../../plugins/follow-ups/kit/keeper.ts
@@ -865,7 +881,7 @@ var index_default = defineKit({
   name: "follow-ups",
   requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
-    [WORKSTATION.slots.pages]: { "follow-ups": { title: "Follow-ups", icon: "list-checks", waiting: "follow-ups/waiting", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "follow-ups": { title: "Follow-ups", icon: "list-checks", waiting: "follow-ups/needsYouCount", entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [KEEPER]: keeper }
   }),

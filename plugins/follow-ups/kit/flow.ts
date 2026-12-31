@@ -2,7 +2,7 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, clean, isDay, LONGEST, oldLines, type Reading, Refused, waiting, weigh } from "../ui/rules";
+import { type Act, clean, dueItems, isDay, LONGEST, oldLines, type Reading, Refused, waiting, weigh } from "../ui/rules";
 import { sampleBook, sampleTexts } from "../ui/sample";
 import { notesInWords, readingSchema, TASK } from "./reader";
 import { bookSchema, change, changedSchema, dropTexts, keepText, readBook, resources, textOf } from "./store";
@@ -171,7 +171,7 @@ const count = defineView({
   scope: "user",
   description: "How many things from the user's notes wait for a yes. None for the sample.",
   block: handler({
-    name: "waiting",
+    name: "needsYouCount",
     inputSchema: z.object({}),
     outputSchema: z.number(),
     resources,
@@ -180,6 +180,17 @@ const count = defineView({
       const { changes, fresh } = waiting(book);
       return book.sample ? 0 : changes.length + fresh.length;
     },
+  }),
+});
+const needsYou = defineView({
+  scope: "user",
+  description: "The open promises with a date, each from its day on, for My Work. None from the sample.",
+  block: handler({
+    name: "needsYou",
+    inputSchema: z.object({}),
+    outputSchema: z.array(z.object({ id: z.string(), title: z.string(), why: z.string(), item: z.string(), from: z.string() })),
+    resources,
+    execute: (_input, ctx) => dueItems(readBook(ctx)),
   }),
 });
 const note = defineView({
@@ -193,5 +204,5 @@ export const createFlow = () =>
   defineFlow({
     kind: "follow-ups",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { show, waiting: count, note },
+    views: { show, needsYou, needsYouCount: count, note },
   })({ id: "follow-ups" });

@@ -581,6 +581,17 @@ export function pressing(book: Book, today: string): { group: Group | "Updates";
     ...(soon > 0 ? [{ group: "Next 7 days" as const, text: `${soon} due in the next 7 days` }] : []),
   ];
 }
+/** What My Work shows on the day a promise is due and after, the oldest first. A moved promise is a new item, so one the user set aside comes back. */
+export const dueItems = (book: Book): { id: string; title: string; why: string; item: string; from: string }[] =>
+  (book.sample ? [] : settled(book).promises)
+    .flatMap((one) => (one.status === "open" && one.due !== null ? [{ ...one, due: one.due }] : []))
+    .sort((a, b) => a.due.localeCompare(b.due) || Number(b.who === ME) - Number(a.who === ME))
+    .map(({ id, who, what, to, due }) => {
+      const by = `by ${dayText(due, due)}`;
+      const why = who === ME ? `You promised this${isName(to) ? ` to ${to}` : ""} ${by}.` : who === null ? `Nobody owns this, and it is needed ${by}.` : `${who} promised this ${by}. Has it come?`;
+      return { id: `${id}-${due}`, title: capital(what), why, item: id, from: due };
+    });
+
 // --- Writing it out ------------------------------------------------------------------------------
 
 /** What `who` owes the user that is worth a word now: late or due within the week, else all that is open. Always with the one named by `about`. */
