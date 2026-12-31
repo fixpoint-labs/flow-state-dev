@@ -40,6 +40,7 @@ export type { FormerName } from "../former-name";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, hostLibrariesFrom, pluginKits, type PluginKit } from "./plugins/manifest";
+export { pluginTrustedKits } from "./plugins/trusted";
 export { startSources } from "./plugins/sources";
 export { admittedRemote } from "./plugins/fetch-tree";
 export { packPlugin, sharePlugin } from "./plugins/pack";
