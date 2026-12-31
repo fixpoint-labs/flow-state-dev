@@ -1,4 +1,4 @@
-/** The chats, beside the page. Workstation keeps this on the screen while another list is shown, so it also takes up a chat that was cut off. */
+/** The chats, beside the page. Workstation keeps this mounted while another list is shown or the panel is folded, so it also takes up a chat that was cut off. */
 import { Button, Loading, Problem, Screen, type WorkstationSidebarProps } from "@flow-state-dev/workstation/plugin-ui";
 import { type Team, useChats, useTakeUp, useTeammates } from "./api";
 import { Faces, listed } from "./parts";

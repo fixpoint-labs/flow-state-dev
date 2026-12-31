@@ -17,7 +17,7 @@ async function reached(ctx: BlockContext, installation: WorkerInstallation): Pro
   return (await installation.roster(ctx)).filter((worker) => worker.id !== HOST && worker.problem === undefined && !taskOnly.some(({ id }) => id === worker.id));
 }
 
-/** Everyone a chat can have. A teammate that works by task only is left out, unless the user names it. */
+/** Everyone a chat can have. A teammate that keeps no conversation with the user (`userSession: none`) is left out, unless the user names it: a message still reaches it. */
 export async function everyone(ctx: BlockContext, installation: WorkerInstallation): Promise<readonly Person[]> {
   return (await reached(ctx, installation)).filter(({ id }) => installation.standardWorker(id)?.declared.userSession !== "none").map(person);
 }

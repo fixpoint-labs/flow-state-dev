@@ -1,6 +1,6 @@
 {
   "name": "group-chat",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Several teammates in one chat, and the chat picks who answers",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

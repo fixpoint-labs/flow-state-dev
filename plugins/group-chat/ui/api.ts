@@ -100,8 +100,8 @@ async function lostIn(client: Client, chat: Chat): Promise<readonly string[] | u
 const moving = ({ turns, round }: Chat) => turns.length > 0 || round.state === "choosing" || round.state === "answering";
 
 /**
- * Take up chats that were cut off, as when Workstation closed while someone was answering. The list
- * beside the page stays on the screen while another is shown, so this runs wherever the user is.
+ * Take up chats that were cut off, as when Workstation closed while someone was answering. Only the
+ * list beside the page does: Workstation keeps it mounted, even folded, wherever the user is.
  */
 export function useTakeUp(chats: readonly Chat[] | undefined): void {
   const client = useClient();

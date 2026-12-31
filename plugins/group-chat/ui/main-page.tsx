@@ -1,7 +1,7 @@
 /** Group Chat's page: the open chat, or a new one. Which chat is open is in the page's address. */
 import { Button, Loading, Problem, Screen, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useEffect, useState } from "react";
-import { useChats, useTakeUp, useTeammates } from "./api";
+import { useChats, useTeammates } from "./api";
 import { ChatScreen } from "./chat";
 import { Start } from "./start";
 import "./group-chat.css";
@@ -11,7 +11,6 @@ const PAGE = "group-chat";
 export default function MainPage({ item, openPage }: WorkstationPageProps) {
   const { value, failed, refresh } = useChats();
   const team = useTeammates();
-  useTakeUp(value?.chats);
   const chat = value?.chats.find(({ id }) => id === item);
   return (
     <Screen accent="teal" className="gc-page">
