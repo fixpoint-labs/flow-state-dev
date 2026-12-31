@@ -130,6 +130,23 @@ describe("in the app", () => {
     expect(screen.getByRole("listitem", { name: "No exclamation marks" })).toBeTruthy();
   });
 
+  it("keeps one person's rules from another", async () => {
+    const app = await openPlugin(SLUG, { model: modelWith(() => ({ rules: [{ rule: "Theirs", edits: [1], again: "" }] })).resolver });
+    const bob = async (action: string, input: Record<string, unknown>) => (await (await app.client("bob").flow(SLUG).send(action, input, { sessionId: "bobs" })).result({ pollMs: 50 })).output as { ok: boolean };
+    const rulesOf = async (user?: string) => ((await app.client(user).view(viewRef(SLUG, "voice"))).value as Voice).rules;
+    const { id } = await act(app, "save", { title: "Plan", kind: "document", content: "It is great!", note: "", by: MAKER });
+    await act(app, "save", { artifact: id, title: "", kind: "document", content: "It is good.", note: "", by: "" });
+    await act(app, "addRules", { text: "Numbers as figures" });
+    const mine = await rulesOf();
+    expect(mine).toHaveLength(1);
+    expect(await rulesOf("bob")).toEqual([]);
+    expect((await bob("learnFromEdit", { artifact: id, version: 2 })).ok).toBe(false);
+    expect((await bob("agreeRule", { id: mine[0]!.id, text: "Changed" })).ok).toBe(false);
+    expect((await bob("dropRule", { id: mine[0]!.id })).ok).toBe(false);
+    await bob("addRules", { text: "Bob's own" });
+    expect(await rulesOf()).toEqual(mine);
+  });
+
   it("has nothing to learn from a version a teammate made, or one that reads the same", async () => {
     const app = await openPlugin(SLUG, { model: modelWith(() => ({ rules: [] })).resolver });
     const { id } = await act(app, "save", { title: "Plan", kind: "document", content: "One", note: "", by: MAKER });
