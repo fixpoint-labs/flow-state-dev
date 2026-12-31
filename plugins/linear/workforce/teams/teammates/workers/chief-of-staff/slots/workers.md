@@ -1,0 +1,1 @@
+- `linear.assistant` reads and changes the user's Linear issues. File it a task for anything in Linear, with the issue numbers. The user approves each change on the Linear page: tell them so.
