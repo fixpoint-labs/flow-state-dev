@@ -112,7 +112,7 @@ on the item. No new page.
 | Already here | What this does with it |
 |---|---|
 | `followPullRequest`, called for each recorded pull request | **Extends.** It follows for the task as today, then opens the item, even for one already merged or closed, which it skips today |
-| `subscriptions` · `subscribe`, `anySender`, `hearsClose` | **Builds on.** The item's follow is a subscription like any other |
+| `subscriptions` · `subscribe`, `hearsClose` | **Builds on.** The item's follow is a subscription like any other |
 | `checksOf`, `requiredChecks`, `everyPage`, kept by FIX-3482 | **Extends** in one place: no checks at all says `none`, where today it says `running` |
 | `readPullRequest`, which says only whether the latest commit has a review | **Replaces** with a read of what each review said |
 | The old Pull Request workstream's follow ([FIX-3315](../FIX-3315/DECISIONS.md#d1)) | **Replaces.** It named the task, so a cancel ended it |
@@ -121,7 +121,7 @@ on the item. No new page.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | The type `pull-request` | `work-item` | It fills that kit's slot. `accept` is a comparison, with no model |
-| Four effects for a follow marked `anySender` | `subscriptions` · that same mark | The mark means "this session reads GitHub itself", and today it only lets every sender through. These four are new, each with a test: no model reads its events, a poll wakes it once, it isn't a routine ([D2](DECISIONS.md#d2)), and it doesn't count as somebody handling the event |
+| Four effects for a follow marked `readsSource` | `subscriptions` · its mark `anySender` | **Renamed.** Today that mark only lets every sender through, and nothing sets it once FIX-3482 is in. The new name says what's true of the session: it reads GitHub itself. The four effects are new, each with a test: no model reads its events, a poll wakes it once, it isn't a routine ([D2](DECISIONS.md#d2)), and it doesn't count as somebody handling the event |
 
 | The debt | |
 |---|---|
@@ -129,7 +129,7 @@ on the item. No new page.
 | **Adds** | One more follow per open pull request, on the poll its task's follow already uses. About six reads of GitHub per look |
 | **Leaves** | A closed pull request isn't watched, so a reopen shows when someone opens the panel. The run's own copy of the state stays, for the *Pull Requests* tab |
 
-**Net: up a little.** One type and four small effects of a mark that exists. No new option.
+**Net: up a little.** One type and four small effects of a mark that exists, under a clearer name. No new option.
 
 ## Sign off
 

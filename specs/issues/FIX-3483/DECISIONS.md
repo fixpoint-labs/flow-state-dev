@@ -55,7 +55,7 @@ For all of them, the first that's true: anyone asking for changes, anyone approv
 |---|---|
 | **Instead of** | Listing it with everything else that runs as you |
 | **Because** | A listed routine can be paused or deleted. Do that to this one and the item stops hearing, while still showing its last facts as if all were well. Then the next look would start the follow again, so the delete wouldn't even hold |
-| **Locks in** | The routines list, and the commands that pause or delete one, skip a follow marked `anySender`. Only server code can set that mark, so nobody can hide a routine with it |
+| **Locks in** | The routines list, and the commands that pause or delete one, skip a follow marked `readsSource`. Only server code can set that mark, so nobody can hide a routine with it |
 
 ![Whether the item's follow is in the list of routines: not listed, chosen, beside listed like any other. Decides it: what happens when someone deletes it. Price: the list leaves out one thing that runs as you](figures/d2-routines.svg)
 
@@ -83,7 +83,7 @@ the item then, which is what cancel is for in phase 2.
 **The follow**
 
 - **What it's made of.** `subscribe` to the item's session, with its tenant, for `review`, `check` and
-  `push`, with `hearsClose` and `anySender`. No task, no screens. Comments aren't heard, since they change
+  `push`, with `hearsClose` and `readsSource`. No task, no screens. Comments aren't heard, since they change
   no fact.
 - **It takes nothing from anyone else.** An app can have a coordinator hear what no follow handled. The
   item's follow doesn't count as handling, or that coordinator would go quiet.
@@ -164,7 +164,7 @@ It read the code and ran nothing. **Sound after one change of order, made here.*
 | New factors | An app whose coordinator hears what nobody handled. The item's follow would have silenced it, so it doesn't count |
 | Necessity | Each of the four effects stops a named failure: a model call per event, a missed check, a delete that doesn't hold, a silent coordinator |
 | Ergonomics | An app adds one line. Nothing to set |
-| Concerns | The four effects hang on one mark, `anySender`. A second user of the mark would get all four |
+| Concerns | The four effects hang on one mark, so a second user of it gets all four. That's why it's renamed from `anySender` to `readsSource`: hearing every sender isn't a reason to skip the check on outside text |
 
 ## How it got here
 
