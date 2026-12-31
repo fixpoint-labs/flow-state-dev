@@ -89,7 +89,7 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
           </button>
         </Problem>
       )}
-      <Announce>{open !== undefined ? "Ideas are being drawn." : came === undefined ? "" : came.failed !== null ? "The last set didn't come." : `Set ${came.n} is here, with ${came.ideas.length} ideas.`}</Announce>
+      <Announce>{open !== undefined ? "Ideas are being drawn." : came === undefined ? "" : came.failed !== null ? "The last set didn't come." : `Set ${came.n} is here, with ${came.ideas.length === 1 ? "1 idea" : `${came.ideas.length} ideas`}.`}</Announce>
 
       <section aria-label="The app now">
         <h3>The app now</h3>
