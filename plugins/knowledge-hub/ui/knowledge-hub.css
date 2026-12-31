@@ -1,0 +1,591 @@
+/* The plugin's own styles. Every class starts with "kh-"; colours are Workstation's variables. */
+/* A page has no padding of its own. */
+.kh-page {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 24px 64px;
+}
+.kh-page h3,
+.kh-side h3 {
+  color: var(--ink3);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kh-page section > h3 {
+  margin-bottom: var(--s2);
+}
+.kh-quiet {
+  color: var(--ink3);
+}
+.kh-trouble {
+  color: var(--red);
+}
+.kh-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kh-link:hover {
+  text-decoration: underline;
+}
+.kh-page summary {
+  width: fit-content;
+  color: var(--ink2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.kh-page details[open] > summary {
+  margin-bottom: var(--s3);
+}
+
+/* Putting something down */
+.kh-write {
+  position: relative;
+}
+.kh-write textarea {
+  display: block;
+  min-height: 96px;
+  padding: var(--s3) var(--s3) 52px;
+  background: var(--card);
+  resize: vertical;
+}
+.kh-write button {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+}
+
+/* Filing */
+.kh-filing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.kh-filing > div {
+  flex: 1 1 300px;
+}
+.kh-filing strong {
+  font-weight: 600;
+}
+.kh-filing p {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.kh-filing label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.kh-page select.wsp-field {
+  width: auto;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.kh-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+}
+
+/* Captures, and pieces of work */
+.kh-captures,
+.kh-heads,
+.kh-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kh-capture {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.kh-capture > strong {
+  font-weight: 600;
+}
+.kh-about {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.kh-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px var(--s3);
+}
+.kh-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s3);
+  color: var(--ink3);
+  font-size: 12.5px;
+}
+.kh-meta b {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--ink2);
+  font-weight: 500;
+}
+.kh-meta em {
+  font-style: normal;
+  color: var(--ink2);
+}
+.kh-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.kh-capture .kh-acts {
+  margin-right: -8px;
+}
+.kh-capture .kh-acts .wsp-btn[data-look="quiet"] {
+  min-height: 28px;
+  padding: 0 8px;
+}
+.kh-hand {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+}
+.kh-hand select {
+  min-width: 0;
+  max-width: 220px;
+}
+
+/* Long text starts folded */
+.kh-folded:not([data-open]) > div {
+  max-height: 130px;
+  overflow: hidden;
+}
+.kh-folded[data-long]:not([data-open]) > div {
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.kh-folded > .kh-link {
+  font-size: 13px;
+}
+.kh-folded .kh-document,
+.kh-past .kh-document {
+  max-width: none;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* A note */
+.kh-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.kh-note > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2) var(--s4);
+  align-items: start;
+}
+.kh-note h2 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.kh-note > header > .kh-meta {
+  grid-row: 2;
+}
+.kh-heads button {
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kh-heads button:hover {
+  border-color: var(--line3);
+  background: var(--wash2);
+}
+.kh-heads :is(strong, small) {
+  display: block;
+  font-weight: 500;
+}
+.kh-heads small {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.kh-history li {
+  font-size: 13px;
+}
+.kh-past {
+  margin-top: var(--s2);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+.kh-manage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s4);
+  font-size: 13px;
+}
+.kh-manage label > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.kh-manage select {
+  max-width: 320px;
+}
+
+/* Writing a note */
+.kh-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.kh-edit > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s3);
+}
+.kh-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.kh-edit textarea {
+  line-height: 1.6;
+  resize: vertical;
+}
+.kh-edit select.wsp-field {
+  flex: 1;
+  min-height: 38px;
+}
+
+/* Import and connect */
+.kh-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding-bottom: var(--s5);
+}
+.kh-page .kh-panel > h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.kh-panel > p {
+  max-width: 64ch;
+  color: var(--ink2);
+}
+.kh-panel label.wsp-btn:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.kh-panel label[data-disabled] {
+  opacity: 0.5;
+}
+.kh-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--s2);
+  align-items: start;
+  width: 100%;
+}
+.kh-copy > span {
+  grid-column: 1 / -1;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.kh-copy pre {
+  margin: 0;
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The list beside the page, and the page's own */
+.kh-side {
+  gap: var(--s3);
+}
+.kh-side > .wsp-btn {
+  margin: 0 8px;
+}
+.kh-finder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.kh-side .kh-finder > .wsp-field {
+  width: auto;
+  margin: 0 8px;
+}
+.kh-side :is(h3, .kh-quiet, .kh-link) {
+  padding: 0 8px 4px;
+}
+.kh-side .kh-link {
+  font-size: 13px;
+}
+.kh-side ul,
+.kh-finder ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kh-side li button,
+.kh-finder li button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.kh-finder li button {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.kh-side, .kh-finder) li button:hover {
+  background: var(--wash2);
+}
+:is(.kh-side, .kh-finder) li button[aria-current] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.kh-side small,
+.kh-tabs small {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.kh-tabs {
+  display: none;
+  gap: 4px;
+  overflow-x: auto;
+}
+.kh-tabs button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.kh-tabs button[aria-current] {
+  background: var(--wash2);
+  color: var(--ink);
+}
+/* Workstation folds the list beside the page away under this width. */
+@media (max-width: 1023px) {
+  .kh-tabs {
+    display: flex;
+  }
+}
+@media (max-width: 560px) {
+  .kh-page {
+    padding: 12px 16px 48px;
+  }
+  .kh-edit > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kh-hand {
+    flex: 1 1 100%;
+  }
+  .kh-hand select {
+    flex: 1;
+    max-width: none;
+  }
+}
+@media (pointer: coarse) {
+  :is(.kh-side, .kh-finder) li button,
+  .kh-tabs button {
+    min-height: 44px;
+  }
+  .kh-page select.wsp-field,
+  .kh-capture .kh-acts .wsp-btn[data-look="quiet"] {
+    min-height: 40px;
+  }
+}
+
+/* Markdown */
+.kh-document {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.kh-paper {
+  padding: var(--s5) clamp(var(--s4), 5%, var(--s6));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.kh-document {
+  width: 100%;
+  max-width: 70ch;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.wsp-root .kh-document :is(h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.wsp-root .kh-document h2 {
+  font-size: 19px;
+}
+.wsp-root .kh-document h3 {
+  font-size: 16px;
+}
+.wsp-root .kh-document :is(h4, h5, h6) {
+  font-size: 15px;
+}
+.wsp-root .kh-document p {
+  margin: 0 0 0.9em;
+  text-wrap: pretty;
+}
+.kh-document :is(ul, ol) {
+  margin: 0 0 0.9em;
+  padding-left: 1.5em;
+}
+.kh-document ul {
+  list-style: disc;
+}
+.kh-document ol {
+  list-style: decimal;
+}
+.kh-document li {
+  margin: 0.25em 0;
+}
+.kh-document li :is(ul, ol) {
+  margin: 0.25em 0;
+}
+.kh-document li[data-box] {
+  list-style: none;
+}
+.kh-document li[data-box] > input {
+  width: 15px;
+  height: 15px;
+  margin: 0 0.5em 0 -1.5em;
+  vertical-align: -2px;
+}
+.kh-document blockquote {
+  margin: 0 0 0.9em;
+  padding-left: 1em;
+  border-left: 3px solid var(--line2);
+  color: var(--ink2);
+}
+.kh-document a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kh-document .kh-nowhere {
+  text-decoration: underline dotted var(--line3);
+  text-underline-offset: 3px;
+}
+.kh-document code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--wash2);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.kh-document pre {
+  margin: 0 0 0.9em;
+  padding: var(--s3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.kh-document pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.kh-document hr {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid var(--line2);
+}
+.kh-document .kh-table {
+  margin: 0 0 0.9em;
+  overflow-x: auto;
+}
+.kh-document table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.kh-document :is(th, td) {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.wsp-root .kh-document > :first-child {
+  margin-top: 0;
+}
+.wsp-root .kh-document > :last-child {
+  margin-bottom: 0;
+}

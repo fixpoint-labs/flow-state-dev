@@ -1,0 +1,108 @@
+/** The page (`workstation.pages`): the inbox, what is to be done, and each note. The list of notes is beside it. */
+import { type ReactNode, useEffect, useMemo } from "react";
+import { Button, Loading, Problem, SampleNote, Screen, Welcome, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { type Hub, HubPage, PAGE, places, useActs, useHub, useHubPage, useKnowTeam } from "./api";
+import { Finder } from "./finder";
+import { PluginIcon } from "./icon";
+import { Aside, Inbox } from "./inbox";
+import { More } from "./more";
+import { Editor, NoteView } from "./note";
+import { WorkList } from "./work";
+import "./knowledge-hub.css";
+
+export default function MainPage({ item = "inbox", openPage, openTask }: WorkstationPageProps) {
+  const { value: hub, failed, refresh } = useHub();
+  const { act, busy, said, tell } = useActs(refresh);
+  useKnowTeam(hub?.team);
+  const page = useMemo(() => (hub === undefined ? null : { hub, act, busy, go: (to: string) => openPage(PAGE, to), tell: (words: string) => tell(words === "" ? undefined : { words, failed: true }) }), [hub, act, busy, openPage, tell]);
+  // What went wrong in one place says nothing about the next.
+  useEffect(() => tell(undefined), [item, tell]);
+  return (
+    <Screen accent="teal" className="kh-page">
+      {failed === undefined ? null : <Problem onRetry={refresh}>{hub === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
+      {page === null ? (
+        failed === undefined ? <Loading /> : null
+      ) : (
+        <HubPage.Provider value={page}>
+          <Tabs hub={page.hub} item={item} onOpen={page.go} />
+          {said === undefined ? null : <Problem onClose={() => tell(undefined)}>{said.words}</Problem>}
+          {page.hub.sample ? (
+            <SampleNote busy={busy} onRemove={() => void act("clearSample")}>
+              A made-up week of planning a booking app. The first thing you keep takes its place.
+            </SampleNote>
+          ) : null}
+          <Place item={item} openTask={openTask} refresh={refresh} />
+        </HubPage.Provider>
+      )}
+    </Screen>
+  );
+}
+
+function Place({ item, openTask, refresh }: Pick<WorkstationPageProps, "item" | "openTask"> & { refresh: () => void }): ReactNode {
+  switch (item) {
+    case "inbox":
+      return <Home refresh={refresh} />;
+    case "work":
+      return <WorkList openTask={openTask} refresh={refresh} />;
+    case "aside":
+      return <Aside />;
+    case "more":
+      return <More refresh={refresh} />;
+    case "new":
+      return <Editor />;
+    case "notes":
+      return <Notes />;
+    default:
+      return <NoteView key={item} id={item!} />;
+  }
+}
+/** On a wide screen the list beside the page has them, so this is only for a narrow one. */
+function Notes() {
+  const { hub, go } = useHubPage();
+  return (
+    <>
+      <Finder hub={hub} onOpen={go} />
+      <Button onClick={() => go("new")}>New note</Button>
+    </>
+  );
+}
+
+function Home({ refresh }: { refresh: () => void }) {
+  const { hub, act, busy } = useHubPage();
+  const empty = hub.waits + hub.aside.length + hub.notes.length + hub.desk.work.length === 0;
+  return (
+    <>
+      <Inbox refresh={refresh} />
+      {!empty ? null : (
+        <Welcome
+          icon={<PluginIcon size={56} />}
+          title="Put it down now, find it later"
+          actions={
+            <Button disabled={busy} onClick={() => void act("loadSample")}>
+              Show me a sample
+            </Button>
+          }
+        >
+          Keep a thought in your own words. The Librarian files it into notes, your team can look them up, and what needs doing waits for you to hand over.
+        </Welcome>
+      )}
+    </>
+  );
+}
+
+/** Only where the list beside the page is folded away. */
+function Tabs({ hub, item, onOpen }: { hub: Hub; item: string; onOpen: (item: string) => void }) {
+  const [inbox, ...others] = places(hub);
+  const known = [inbox!, { item: "notes", name: "Notes", count: hub.notes.length }, ...others];
+  const at = known.some((one) => one.item === item) ? item : "notes";
+  return (
+    <nav className="kh-tabs" aria-label="Knowledge Hub">
+      {known.map((one) => (
+        <button key={one.item} type="button" aria-current={one.item === at ? "page" : undefined} onClick={() => onOpen(one.item)}>
+          {one.name}
+          {one.count === 0 ? null : <small>{one.count}</small>}
+        </button>
+      ))}
+    </nav>
+  );
+}

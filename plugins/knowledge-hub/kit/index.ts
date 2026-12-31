@@ -1,0 +1,27 @@
+/** Knowledge Hub: its page with a list of its own beside it, a button under each reply, the flow behind them, a teammate that keeps things and looks them up, and the results of work that was handed over. It adds no tool to anyone. */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineKit } from "@flow-state-dev/core";
+import { createFlow } from "./flow";
+import { LIBRARIAN, librarian } from "./librarian";
+import { takeResult } from "./results";
+
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", replyButtons: "workstation.replyButtons" } } as const;
+const WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows", taskSettled: "workforce.hooks.taskSettled" } } as const;
+
+/** A screen's file in this plugin's `ui/`. */
+const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
+const TAB = { title: "Knowledge Hub", icon: "book-open" } as const;
+
+export default defineKit({
+  name: "knowledge-hub",
+  requires: [WORKSTATION, WORKFORCE],
+  contributes: () => ({
+    [WORKSTATION.slots.pages]: { "knowledge-hub": { ...TAB, entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.sidebars]: { "knowledge-hub": { ...TAB, waiting: "knowledge-hub/needsYouCount", opens: "knowledge-hub", entry: ui("main-list.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", entry: ui("reply-button.tsx") } },
+    [WORKFORCE.slots.workerFlows]: { [LIBRARIAN]: librarian },
+    [WORKFORCE.slots.taskSettled]: [takeResult],
+  }),
+  install: () => ({ flows: [createFlow()] }),
+});
