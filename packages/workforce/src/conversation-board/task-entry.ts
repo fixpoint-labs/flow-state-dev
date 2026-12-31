@@ -63,6 +63,7 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY,
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
+import { markTurnFrom } from "../messages/outside-text";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./ledger";
 import { noteRoutedSession, routedSessionResources } from "./routed-session";
 import { sessionIdOfFiling } from "./filing-session";
@@ -244,7 +245,10 @@ const startAtFiledHop = handler({
     const claim = currentWorkerClaim(ctx);
     if (claim === undefined) return {};
     const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
-    const mark = hopMarkOf(ledger?.get(claim.taskId)?.metadata?.[FILED_HOP]);
+    const task = ledger?.get(claim.taskId);
+    // A task outside text filed or wrote on runs marked (FIX-2686).
+    await markTurnFrom(ctx, task);
+    const mark = hopMarkOf(task?.metadata?.[FILED_HOP]);
     if (mark !== undefined) await startTurnAtHop(ctx, mark.hop, mark.chain);
     return {};
   }

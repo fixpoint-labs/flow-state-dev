@@ -2,7 +2,7 @@
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { aboutIn, type Brainstorm, drawing, MOST, Refused, STAYS_HERE } from "../ui/rules";
+import { aboutIn, type Brainstorm, DRAWN_IN, drawing, MOST, Refused, STAYS_HERE } from "../ui/rules";
 import { running } from "./running";
 import { change, needOne, readOne, resources } from "./store";
 import { ask, begin, buildToFile } from "./studio";
@@ -17,7 +17,7 @@ const startUxBrainstorm = handler({
     fresh: z.boolean().describe("True when the screen they want doesn't exist yet, so there is nothing to photograph. The wish then says all that it must do."),
     works: z.boolean().describe("True when they want to try the ideas, not only see them: a prototype, a mock-up that can be clicked. Each one is then a page that works."),
   }),
-  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), input: z.object({ landOn: z.string() }) }).optional() }),
+  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), input: z.object({ workIn: z.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -33,7 +33,7 @@ const startUxBrainstorm = handler({
       const size = input.phone ? "phone" : "desktop";
       const one = await begin(ctx, { wish: input.wish, by: "teammate", source: input.fresh ? { from: "new", size } : { from: "app", address, size } });
       const { file } = await ask(ctx, one.id, { note: "", from: null, works: input.works, coder: null });
-      return { said: `"${one.title}" is open in UX Studio${input.fresh ? "" : `, with a picture of ${one.screens[0]!.label}`}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
+      return { said: `"${one.title}" is open in UX Studio${input.fresh ? "" : `, with a picture of ${one.screens[0]!.label}`}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: DRAWN_IN } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Not started. ${error.message}` };
@@ -81,7 +81,7 @@ const drawUxIdeas = handler({
     coder: z.enum(CODERS).describe("Who draws it."),
     again: z.boolean().describe("True only when createTask refused the task this answered before, to have it once more."),
   }),
-  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), assignee: z.string(), input: z.object({ landOn: z.string() }) }).optional() }),
+  outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), assignee: z.string(), input: z.object({ workIn: z.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -90,7 +90,7 @@ const drawUxIdeas = handler({
       if (open !== undefined && (!input.again || open.task !== null)) return { said: `Nothing to file. Set ${open.n} is still being drawn. The user can stop it on the page.` };
       if (input.improve.length > 0) await change(ctx, one.id, { do: "improve", pictures: input.improve });
       const { file } = await ask(ctx, one.id, { note: input.note, from: input.idea.trim() || null, works: input.works, coder: input.coder });
-      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { title: file.title, goal: file.goal, assignee: input.coder, input: STAYS_HERE } };
+      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { title: file.title, goal: file.goal, assignee: input.coder, input: DRAWN_IN } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Nothing to file. ${error.message}` };

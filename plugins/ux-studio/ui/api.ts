@@ -6,7 +6,7 @@ import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxVie
 import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import type { Image } from "./image";
 import { useClient, useView } from "@flow-state-dev/react";
-import { apply, type Brainstorm, type Build, buildMessage, type Change, type Filed, type Line, Refused, type Round, type Size, STAYS_HERE } from "./rules";
+import { apply, type Brainstorm, type Build, buildMessage, type Change, DRAWN_IN, type Filed, type Line, Refused, type Round, type Size } from "./rules";
 
 export const FLOW = "ux-studio";
 export const DESIGNER = "ux-studio.designer";
@@ -159,7 +159,7 @@ async function fileNow(client: Client, sessionId: string, name: string, coder: s
   const there = taskOf(inbox, await teamNow(client), name);
   if (there !== undefined && !ENDED.includes(there.status) && !dead(there)) return { sessionId: there.sessionId, taskId: there.taskId };
   const flow = await flowOf(client, DESIGNER);
-  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: STAYS_HERE, assignee: coder, labels: [labelOf(name)] });
+  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, input: DRAWN_IN, assignee: coder, labels: [labelOf(name)] });
   return { sessionId, taskId: String(taskId) };
 }
 /** Stop a task: the run it has going first, as calling off the task alone lets it work on to its end. */

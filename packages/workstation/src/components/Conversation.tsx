@@ -87,7 +87,6 @@ export function Conversation({
   onViewTasks,
   pin,
   sessionMenu,
-  onSent,
 }: {
   worker: RosterEntry;
   /** The roster as read: an empty conversation names the worker's delegates from it. */
@@ -110,12 +109,10 @@ export function Conversation({
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */
   onViewTasks?: () => void;
-  /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
-  pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  /** Whether what is open (this teammate, or one of its sessions) is pinned to the rail, and the header's Pin / Unpin; no button without it. */
+  pin?: { readonly what: "teammate" | "session"; readonly pinned: boolean; readonly onToggle: () => void };
   /** The composer's menu of the teammate's sessions; none without it. */
   sessionMenu?: ReactNode;
-  /** Called with a line once the server took it. */
-  onSent?: (text: string) => void;
 }) {
   const calls = useConversationCalls();
   const followed = useConversation(sessionId);
@@ -436,7 +433,6 @@ export function Conversation({
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
           await calls.send(sessionId, text, attachments);
-          onSent?.(text);
         }}
       />
     </main>

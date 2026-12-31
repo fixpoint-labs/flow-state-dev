@@ -24,6 +24,7 @@ import { logRuntimeEvent, type RuntimeLogger } from "../execution/logging";
 import { isTerminalStartRefusal } from "../execution/terminal-refusal";
 import { resolveSessionStorageKey } from "../stores/scope-keys";
 import type { SessionStore, WakeRecord, WakeStore } from "../stores/types";
+import type { DeliveryOrigin } from "../execution/delivery-origin";
 import { dispatchInternalAs } from "./dispatch-internal";
 import type { InboundTransportHost } from "../transports/types";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -94,6 +95,8 @@ export async function fireWakeThrough(
       ...(wake.resolvedBy !== undefined ? { resolvedBy: wake.resolvedBy } : {})
     },
     metadata: { wake: { entry: wake.entry, dueAt: wake.dueAt } },
+    // FIX-2686: a wake an outside delivery's run owed runs as that delivery's.
+    ...(wake.origin !== undefined ? { origin: wake.origin } : {}),
     signal: controller.signal
   });
   // Never rejects: a refusal's clear (or its failure) is logged here.
@@ -208,6 +211,8 @@ export type RequestWakesInputs = {
   identity: { userId: string; tenantId: string | undefined; orgId: string; sessionId: string; resolvedBy?: string };
   /** The running flow instance's id: the address the request's own session's wakes fire on. */
   flowId: string;
+  /** The outside delivery that started the running request (`readDeliveryOrigin`), which the wakes it owes keep. */
+  origin?: DeliveryOrigin;
   /** How long a write this request owes may take to land: its lease. */
   fenceMs: number;
   maxDebtAgeMs: number;
@@ -253,6 +258,7 @@ export function createRequestWakes(inputs: RequestWakesInputs): RequestWakes {
         flowKind,
         userId: identity.userId,
         orgId: identity.orgId,
+        ...(inputs.origin !== undefined ? { origin: inputs.origin } : {}),
         dueAt: spec.dueAt,
         landBy: now() + inputs.fenceMs
       });

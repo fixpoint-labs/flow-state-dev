@@ -41,6 +41,15 @@ export async function drawBrief(folder: string, one: Brainstorm, round: Round): 
     }),
   );
   const before = one.rounds.filter((earlier) => earlier.n < round.n && earlier.ideas.length > 0);
+  const seen = await Promise.all(
+    before.flatMap((earlier) =>
+      earlier.ideas.map(async (idea) => {
+        const { picture } = await ideaPaths(join(folder, earlier.key), idea.id);
+        const liked = one.chosen.includes(idea.id) || one.builds.some((build) => build.ideas.includes(idea.id));
+        return `${liked ? "+" : "-"} ${idea.title}: ${idea.why}${picture === undefined ? "" : ` (${picture})`}`;
+      }),
+    ),
+  );
   const from = round.from === null ? undefined : ideaOf(one, round.from);
   const fromRound = from === undefined ? undefined : roundOf(one, from.id);
   const liked = from === undefined ? undefined : await ideaPaths(join(folder, fromRound!.key), from.id);
@@ -89,9 +98,9 @@ export async function drawBrief(folder: string, one: Brainstorm, round: Round): 
       : [
           `## Ideas they have seen`,
           ``,
-          `Don't suggest these again. The ones marked + are to be built, or were picked: they show the user's taste.`,
+          `Don't suggest these again. The ones marked + are to be built, or were picked: they show the user's taste. The pictures of what was drawn are named after each: open the ones that bear on this set.`,
           ``,
-          ...before.flatMap((earlier) => earlier.ideas.map((idea) => `${one.chosen.includes(idea.id) || one.builds.some((build) => build.ideas.includes(idea.id)) ? "+" : "-"} ${idea.title}: ${idea.why}`)),
+          ...seen,
           ``,
         ]),
     `## How to work`,

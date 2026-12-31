@@ -83,14 +83,17 @@ function handedTo(ctx: BlockContext, brainstorm: string, task = ""): string {
 }
 /**
  * Lay a copy of `folders` where a coding agent can open it, each under its own name, with the brief that
- * `write` makes of it. Answers the task's folder. A screen with no picture is refused.
+ * `write` makes of it. Answers the task's folder. A screen with no picture is refused. Of the sets in
+ * `seen` only the pictures go along, those there are.
  */
-export async function handOut(ctx: BlockContext, brainstorm: string, task: string, folders: { screens: readonly string[]; sets: readonly string[] }, write: (folder: string) => string | Promise<string>): Promise<string> {
+export async function handOut(ctx: BlockContext, brainstorm: string, task: string, folders: { screens: readonly string[]; sets: readonly string[]; seen?: readonly string[] }, write: (folder: string) => string | Promise<string>): Promise<string> {
   const at = handedTo(ctx, brainstorm, task);
-  for (const folder of new Set([...folders.screens, ...folders.sets])) {
+  const whole = new Set([...folders.screens, ...folders.sets]);
+  for (const folder of new Set([...whole, ...(folders.seen ?? [])])) {
     const files = await kept(ctx, `${brainstorm}/${folder}`);
+    if (!whole.has(folder)) for (const name of [...files.keys()]) if (!/^[\w-]+\.png$/.test(name)) files.delete(name);
     // One made before 1.4.0, which kept its pictures elsewhere.
-    if (files.size === 0) throw new Refused("This brainstorm's pictures were saved by an older UX Studio and didn't move to this one. Start a new brainstorm.");
+    if (files.size === 0 && whole.has(folder)) throw new Refused("This brainstorm's pictures were saved by an older UX Studio and didn't move to this one. Start a new brainstorm.");
     for (const [name, file] of files) {
       const to = join(at, folder, name);
       await mkdir(dirname(to), { recursive: true });
@@ -122,13 +125,13 @@ export async function ideaPaths(folder: string, idea: string): Promise<{ picture
 }
 
 /**
- * Where in its checkout a coding agent leaves its pages: Workstation's own folder for what a run hands the
- * server, which git ignores there, so a set of ideas is never taken for a change to the project.
+ * Where in its working folder a coding agent leaves its pages: Workstation's own folder for what a run hands the
+ * server. Git ignores it, so a set drawn in a checkout is never taken for a change to the project.
  */
 export const outFolder = (key: string): string => join(".flow-state", "data", "harness-manager", "ux-studio", key);
 const TAKEN = /^[\w-]+\.(html|css|js|svg|png|jpg|jpeg|webp|woff2)$/;
 
-/** Take in what a coding agent drew in `checkout`: keep its pages, and photograph each. */
+/** Take in what a coding agent drew in the folder `checkout`: keep its pages, and photograph each. */
 export async function takeIdeas(ctx: BlockContext, brainstorm: string, checkout: string, round: Round, screens: readonly Screen[]): Promise<Idea[]> {
   const out = join(checkout, outFolder(round.key));
   const set = `${brainstorm}/${round.key}`;

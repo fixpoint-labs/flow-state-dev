@@ -1,7 +1,7 @@
 /** Running a `ux-studio` brainstorm in the real host, with a stand-in for the coding agent that draws: shared by the plugin's two test files. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { expect, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import type { ModelResolver } from "@flow-state-dev/core/types";
@@ -38,27 +38,33 @@ export const act = async (client: Client, action: string, input: Record<string, 
   return answer;
 };
 export const read = async (client: Client, id: string) => ((await client.view(viewRef(SLUG, "one"), { id } as never)).value as { one: Brainstorm | null }).one;
-/** File a set's task with the designer, as the screens do, and do the coding agent's part: leave `files` where the brief says, in the run's own checkout. */
+/** The temp folders that coding runs were given. */
+const folders = () =>
+  readdirSync(dirname(process.env.HOME!), { recursive: true, withFileTypes: true })
+    .filter((each) => each.isDirectory() && basename(each.parentPath) === ".temp")
+    .map((each) => join(each.parentPath, each.name));
+/** File a set's task with the designer, as the screens do, and do the coding agent's part: leave `files` where the brief says, in the folder the run was given. It gets no worktree. */
 export async function draw(client: Client, set: NonNullable<Answer["file"]>, files: (screen: string) => Record<string, string>) {
   const workforce = createWorkforceClient(client);
   const session = await workforce.ensureWorkerSession({ worker: WORKER });
   const flow = client.flow(session.flowId ?? session.flowKind);
-  const sent = await flow.send("createTask_tasks", { title: set.title, goal: set.goal, assignee: CODER }, { sessionId: session.id });
+  const before = folders();
+  const sent = await flow.send("createTask_tasks", { title: set.title, goal: set.goal, assignee: CODER, input: { workIn: "temp-folder" } }, { sessionId: session.id });
   expect(((await sent.result({ pollMs: 20 })).output as { ok?: boolean }).ok).not.toBe(false);
   const brief = readFileSync(join(/Read (.+?)\/brief\.md/.exec(set.goal)![1]!, "brief.md"), "utf8");
   const out = /Write these in `([^`]+)`/.exec(brief)![1]!;
   const screen = /Screen "([^"]+)"/.exec(brief)![1]!;
-  const checkout = await vi.waitFor(
+  const folder = await vi.waitFor(
     () => {
-      const trees = execFileSync("git", ["-C", project(), "worktree", "list", "--porcelain"], { encoding: "utf8" }).split("\n").filter((line) => line.startsWith("worktree "));
-      const newest = trees.slice(1).at(-1)?.slice("worktree ".length);
-      if (newest === undefined || !existsSync(newest)) throw new Error("no checkout yet");
-      return newest;
+      const made = folders().find((each) => !before.includes(each));
+      if (made === undefined) throw new Error("no folder yet");
+      return made;
     },
     { timeout: 20_000, interval: 10 },
   );
-  mkdirSync(join(checkout, out), { recursive: true });
-  for (const [name, text] of Object.entries(files(screen))) writeFileSync(join(checkout, out, name), text);
+  expect(execFileSync("git", ["-C", project(), "worktree", "list"], { encoding: "utf8" }).trim().split("\n")).toHaveLength(1);
+  mkdirSync(join(folder, out), { recursive: true });
+  for (const [name, text] of Object.entries(files(screen))) writeFileSync(join(folder, out, name), text);
   return brief;
 }
 export const ended = (client: Client, id: string) =>

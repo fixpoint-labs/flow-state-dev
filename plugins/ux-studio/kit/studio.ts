@@ -79,7 +79,8 @@ const pictured = (one: Brainstorm, id: string): boolean => one.screens.some((scr
 async function toFile(ctx: BlockContext, one: Brainstorm): Promise<ToFile> {
   const round = drawing(one)!;
   const from = one.rounds.filter((earlier) => earlier.ideas.some((idea) => idea.id === round.from)).map((earlier) => earlier.key);
-  const folder = await handOut(ctx, one.id, round.key, { screens: [...round.screens.filter((id) => pictured(one, id)), ...one.given.map((picture) => picture.id)], sets: from }, (at) => drawBrief(at, one, round));
+  const seen = one.rounds.filter((earlier) => earlier.n < round.n).map((earlier) => earlier.key);
+  const folder = await handOut(ctx, one.id, round.key, { screens: [...round.screens.filter((id) => pictured(one, id)), ...one.given.map((picture) => picture.id)], sets: from, seen }, (at) => drawBrief(at, one, round));
   return { title: `UI ideas: ${one.title}`, goal: drawGoal(folder, round.key), key: round.key };
 }
 

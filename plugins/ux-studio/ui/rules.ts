@@ -325,8 +325,10 @@ export function readTold(text: string, screens: readonly string[]): readonly Tol
     .slice(0, MOST.ideas);
 }
 
-/** What each of its tasks says about where its work goes: a branch on this computer, for the user to look at. Left out, a finished one opens a pull request by itself, one for every design tried. */
+/** Where a build's work goes: a branch on this computer, for the user to look at. Left out, a finished one opens a pull request by itself, one for every design tried. */
 export const STAYS_HERE = { landOn: "local-branch" } as const;
+/** Where a set is drawn: it changes no code, so it needs no worktree. Its pages and pictures are kept as resources once it ends. */
+export const DRAWN_IN = { workIn: "temp-folder" } as const;
 
 /** The goal of the task that draws a set. The key in it is how the server knows the task again. */
 export const drawGoal = (folder: string, key: string): string =>

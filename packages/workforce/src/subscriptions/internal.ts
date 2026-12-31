@@ -7,3 +7,6 @@
  */
 // FIX-2536: polling's mechanics, for goals.
 export { SUBSCRIPTION_POLLS_PATTERN } from "./keys";
+// FIX-3482: what the GitHub package builds its follow and its reviewers' screen on.
+export { installationPolling, pollingOn } from "./poll";
+export { GITHUB_REVIEWERS_SCREEN, type IndexEntry } from "./rows";
