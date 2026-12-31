@@ -4,7 +4,7 @@
  * fills view lists a slot's fills without the kit that gave them, so the Plugins screen reads this
  * instead, through {@link pluginAddsFlow}'s view (`plugin-adds-ref.ts`). Recorded from the call the
  * start makes, never a second one. The flow answers each plugin's icon too, which its teammates wear
- * (`src/lib/looks.ts`).
+ * (`src/lib/looks.ts`) and a tab that names no icon shows (`src/components/rail-tabs.ts`).
  */
 import { defineFlow, defineView, handler, type KitInstance } from "@flow-state-dev/core";
 import { z } from "zod";

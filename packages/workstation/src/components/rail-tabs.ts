@@ -6,11 +6,14 @@
  * first and then the slots' tabs, lowest `order` first. A page has a tab of its own unless it
  * says `rail: false` or a sidebar opens it (`opens`), when that sidebar's tab stands for both.
  */
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useAppClient } from "../app";
 import { DEFAULT_SIDEBAR, inKeptOrder, SESSIONS_SIDEBAR, useRailOrder } from "../lib/rail";
 import type { TeammateListKey } from "../lib/roster";
 import { inOrder, usePluginFills } from "../lib/plugin-fills";
 import type { UiSlotFill } from "@flow-state-dev/app/react";
+import { useView } from "@flow-state-dev/react";
+import { pluginAddsView, pluginIconsView } from "../../server/plugin-adds-ref.ts";
 
 /** One tab of the left rail. */
 export interface RailTab {
@@ -19,6 +22,8 @@ export interface RailTab {
   readonly kind: "sidebar" | "page";
   readonly title: string;
   readonly icon?: string;
+  /** Its plugin's own icon, as a `data:` address: what a tab that names no `icon` shows. */
+  readonly logo?: string;
   /** The view, `<flow>/<view>`, that counts what in it waits on the user. */
   readonly waiting?: string;
   /** The page picking this sidebar also opens. */
@@ -49,6 +54,20 @@ export function usePluginPages(): { settled: boolean; fills: UiSlotFill[] } {
   return usePluginFills("pages", NO_KEYS, "page", "Workstation's own key");
 }
 
+/**
+ * The logo of the plugin that adds a sidebar or a page, as a `data:` address. A fill doesn't say whose
+ * it is, so its plugin is the one whose adds list it. Both reads are set at the server's start, so no timer.
+ */
+export function usePluginLogo(): (kind: RailTab["kind"], key: string) => string | undefined {
+  const { client } = useAppClient();
+  const adds = useView(pluginAddsView, {}, { client, pollIntervalMs: null }).value;
+  const icons = useView(pluginIconsView, {}, { client, pollIntervalMs: null }).value;
+  return useCallback((kind, key) => {
+    const plugin = Object.keys(adds ?? {}).find((name) => adds![name]!.some((add) => add.kind === kind && add.key === key));
+    return plugin === undefined ? undefined : icons?.[plugin];
+  }, [adds, icons]);
+}
+
 const textField = (fill: UiSlotFill, name: string) => {
   const value = fill.fields?.[name];
   return typeof value === "string" ? value : undefined;
@@ -59,6 +78,7 @@ export function useRailTabs(): { tabs: readonly RailTab[]; move: (tab: string, p
   const { order, move } = useRailOrder();
   const sidebars = usePluginSidebars();
   const pages = usePluginPages().fills;
+  const logoOf = usePluginLogo();
   const tabs = useMemo(() => {
     const opened = new Set(sidebars.map((fill) => textField(fill, "opens")));
     const own = new Set(sidebars);
@@ -69,10 +89,12 @@ export function useRailTabs(): { tabs: readonly RailTab[]; move: (tab: string, p
         const icon = textField(fill, "icon");
         const waiting = textField(fill, "waiting");
         const opens = own.has(fill) ? textField(fill, "opens") : undefined;
-        return { key: fill.key, kind: own.has(fill) ? "sidebar" : "page", title: fill.title ?? fill.key, ...(icon === undefined ? {} : { icon }), ...(waiting === undefined ? {} : { waiting }), ...(opens === undefined ? {} : { opens }) };
+        const kind = own.has(fill) ? "sidebar" : "page";
+        const logo = logoOf(kind, fill.key);
+        return { key: fill.key, kind, title: fill.title ?? fill.key, ...(logo === undefined ? {} : { logo }), ...(icon === undefined ? {} : { icon }), ...(waiting === undefined ? {} : { waiting }), ...(opens === undefined ? {} : { opens }) };
       }),
     ];
     return inKeptOrder(listed.map(tabId), order).map((id) => listed.find((tab) => tabId(tab) === id)!);
-  }, [sidebars, pages, order]);
+  }, [sidebars, pages, order, logoOf]);
   return { tabs, move: (tab, place) => move(tabs.map(tabId), tab, place) };
 }

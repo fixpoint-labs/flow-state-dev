@@ -22,9 +22,10 @@ const ICONS: Record<TabIconName, LucideIcon> = {
   table: TableIcon, tag: TagIcon, target: TargetIcon, user: UserRoundIcon, volume: Volume2Icon, wallet: WalletIcon, wrench: WrenchIcon,
 };
 
-/** A plugin tab's mark: the icon it names, else its title's first letter. */
-export function TabIcon({ icon, title }: { icon: string | undefined; title: string }) {
+/** A plugin tab's mark: the icon it names, else its plugin's `logo`, a `data:` address, else its title's first letter. */
+export function TabIcon({ icon, logo, title }: { icon: string | undefined; logo?: string; title: string }) {
   const Icon = icon !== undefined && Object.hasOwn(ICONS, icon) ? ICONS[icon as TabIconName] : undefined;
   if (Icon !== undefined) return <Icon aria-hidden data-tab-icon={icon} className="size-4 shrink-0" />;
+  if (logo !== undefined) return <img src={logo} alt="" draggable={false} data-tab-icon="logo" className="size-5 shrink-0 rounded-sm" />;
   return <span aria-hidden className="font-mono text-sm font-semibold">{title.trim().charAt(0).toUpperCase()}</span>;
 }

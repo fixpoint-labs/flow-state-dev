@@ -128,7 +128,7 @@ export function Switcher({
                             onPickTab?.(tab);
                           }}
                         >
-                          <TabIcon icon={tab.icon} title={tab.title} />
+                          <TabIcon icon={tab.icon} logo={tab.logo} title={tab.title} />
                           <span className="truncate">{tab.title}</span>
                         </CommandItem>
                       ))}

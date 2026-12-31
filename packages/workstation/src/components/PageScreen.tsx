@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { WORKSTATION_KIT } from "../lib/plugin-fills";
-import { usePluginPages } from "./rail-tabs";
+import { usePluginLogo, usePluginPages } from "./rail-tabs";
 import { useFillLinks } from "./fill-links";
 import type { OpenPage, WorkstationPageProps } from "./fill-props";
 import { TabIcon } from "./TabIcon";
@@ -20,7 +20,8 @@ export function PageScreen({ page }: { page: OpenPage }) {
   const scroll = useItemScroll(page.key, page.item);
   const fill = fills.find((f) => f.key === page.key);
   const title = fill?.title ?? page.key;
-  const icon = fill?.fields?.icon;
+  const icon = typeof fill?.fields?.icon === "string" ? fill.fields.icon : undefined;
+  const logo = usePluginLogo()("page", page.key);
   return (
     <main aria-label={title} data-page={page.key} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-col bg-background outline-none">
       {fill === undefined ? (
@@ -28,7 +29,7 @@ export function PageScreen({ page }: { page: OpenPage }) {
       ) : (
         <>
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-6 text-text-2">
-            {typeof icon === "string" ? <TabIcon icon={icon} title={title} /> : null}
+            {icon === undefined && logo === undefined ? null : <TabIcon icon={icon} logo={logo} title={title} />}
             <h1 className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</h1>
           </header>
           <div data-page-body {...scroll} className="min-h-0 flex-1 overflow-auto">

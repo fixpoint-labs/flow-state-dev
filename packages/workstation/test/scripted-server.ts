@@ -25,6 +25,7 @@
  * whether the engine retries it (`retryable`) as the engine does: by its
  * source, the built-in ones and a host's own (`retrySources`).
  */
+import type { PluginAdds } from "../server/plugin-adds.ts";
 import { listedFills, pluginViewAt } from "./ui-fills";
 import { createElement, type ReactNode } from "react";
 import { ClientHttpError, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
@@ -94,6 +95,8 @@ export interface ScriptedOptions {
   userSessions?: Record<string, "ongoing" | "as-needed">;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
+  /** What each plugin adds to the rail, by plugin name. Default none. */
+  pluginAdds?: PluginAdds;
   /** Each plugin's icon, by plugin name. Default none. */
   pluginIcons?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
@@ -656,6 +659,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return rosterEntries();
     },
     context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
+    adds: () => options.pluginAdds ?? {},
     icons: () => options.pluginIcons ?? {},
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },

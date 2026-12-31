@@ -271,6 +271,23 @@ describe("a plugin's tabs on the left rail", () => {
     expect(await screen.findByText("Reading every contract")).toBeTruthy();
   });
 
+  it("show the plugin's own logo where a tab names no icon, on the rail and over the page, and never another plugin's", async () => {
+    const LOGO = "data:image/svg+xml;base64,PHN2Zy8+";
+    setUiFills([{ ...PAGE, fields: {} }, { slot: "pages", key: "report", title: "Report", component: () => null }, { slot: "sidebars", key: "notes", title: "Notes", fields: { icon: "table" }, component: () => null }]);
+    const adds = { legal: [{ kind: "page" as const, key: "contracts", title: "Contracts" }, { kind: "sidebar" as const, key: "notes", title: "Notes", icon: "table" }], plain: [{ kind: "page" as const, key: "report", title: "Report" }] };
+    const { client } = stubServer();
+    render(
+      <TestProvider server={scriptedServer({ speed: 0.05, pluginAdds: adds, pluginIcons: { legal: LOGO } })} client={client}>
+        <App />
+      </TestProvider>,
+    );
+    await waitFor(async () => expect((await rail()).querySelector('[data-rail-page="contracts"] img')?.getAttribute("src")).toBe(LOGO));
+    expect((await rail()).querySelector('[data-rail-page="report"]')?.textContent).toBe("R");
+    expect((await rail()).querySelector('[data-rail-sidebar="notes"] [data-tab-icon="table"]')).toBeTruthy();
+    fireEvent.click(within(await rail()).getByRole("button", { name: "Contracts" }));
+    await waitFor(() => expect(document.querySelector('[data-page="contracts"] header img')?.getAttribute("src")).toBe(LOGO));
+  });
+
   it("give a sidebar and the page it opens one tab, and the sidebar marks the item that is open", async () => {
     setUiFills([PAGE, SIDEBAR]);
     renderApp();

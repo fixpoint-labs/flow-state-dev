@@ -13,7 +13,7 @@ import { TAB_ICONS } from "./tab-icons.ts";
 
 const placed = { title: z.string().min(1), order: z.number().optional() };
 
-/** What a tab drawn as an icon alone takes: one of Workstation's own icons, by name; without one, the title's first letter. */
+/** What a tab drawn as an icon alone takes: one of Workstation's own icons, by name. Without one, a page's or a sidebar's tab shows its plugin's own icon (`flowState.icon`), and the title's first letter stands in where there is none. */
 const icon = z.enum(TAB_ICONS).optional();
 
 /** What a page and a sidebar share: each has a tab on the left rail. */

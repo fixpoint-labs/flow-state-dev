@@ -36,9 +36,9 @@ const LISTS: Record<TeammateListKey, { readonly icon: LucideIcon; readonly hint:
   sessions: { icon: MessagesSquareIcon, hint: "The teammates you turn to for a piece of work" },
 };
 
-/** A tab's mark: a built-in list's own icon, else the one its plugin names. */
+/** A tab's mark: a built-in list's own icon, else its plugin's. */
 function TabMark({ tab }: { tab: RailTab }) {
-  if (tab.list === undefined) return <TabIcon icon={tab.icon} title={tab.title} />;
+  if (tab.list === undefined) return <TabIcon icon={tab.icon} logo={tab.logo} title={tab.title} />;
   const Icon = LISTS[tab.list].icon;
   return <Icon aria-hidden className="size-4 shrink-0" />;
 }
