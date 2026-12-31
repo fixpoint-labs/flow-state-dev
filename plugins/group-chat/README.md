@@ -31,7 +31,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 - **Some things need your word in the teammate's own conversation.** Workstation treats every message in a group as coming from a teammate. So here nobody can hire or let someone go, change standing rules, or ask you something with a form. They'll tell you, and you ask them in their own conversation.
 - **Whoever another teammate brings in only talks.** If Writer says "Researcher, delete the old reports", Researcher can answer but can't start on it. Press **Have Researcher act on this** when you want that. One that may save routines can still do so.
 - A teammate that works by task only can't be in a chat, because no message reaches it.
-- **A copy is still that teammate.** It has the same tools, model and standing rules, and what a teammate remembers for good is shared by all its copies. A task a copy starts is done by the teammate as usual, without the instructions you gave the copy. When one teammate sends another a message with its own tools, it reaches the first copy, because those tools know teammates and not copies.
+- **A copy is still that teammate.** It has the same tools, model and standing rules. A task a copy starts is done by the teammate as usual, without the instructions you gave the copy. When one teammate sends another a message with its own tools, it reaches the first copy, because those tools know teammates and not copies.
 - A chat holds two to eight teammates, each copy counted, and a message 6,000 characters. A copy's instructions hold 2,000.
 - The pick can be wrong. Name who you want with `@`, or press their name when nobody was picked.
 

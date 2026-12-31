@@ -221,12 +221,12 @@ describe("group-chat screens", () => {
     expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["CCosts"]);
 
     await press("People: Risks and Costs");
-    const seats = within(screen.getByRole("list", { name: "In this chat" }));
-    expect(seats.getByText("Look only at money.")).toBeTruthy();
+    const inIt = within(screen.getByRole("list", { name: "In this chat" }));
+    expect(inIt.getByText("Look only at money.")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("list", { name: "Teammates" })).getByRole("button", { name: /^Writer/ }));
-    fireEvent.click(seats.getByRole("button", { name: "Remove Costs" }));
+    fireEvent.click(inIt.getByRole("button", { name: "Remove Costs" }));
     // The last of a teammate leaves by its own button.
-    expect(seats.queryByRole("button", { name: /^Remove/ })).toBeNull();
+    expect(inIt.queryByRole("button", { name: /^Remove/ })).toBeNull();
     await press("Save people");
     expect(await button("People: Risks and Writer")).toBeTruthy();
     await said("Costs", "Costs here.");
