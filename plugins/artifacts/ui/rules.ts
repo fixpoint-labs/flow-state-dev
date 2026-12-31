@@ -76,7 +76,7 @@ export interface Listed {
   readonly chat?: string;
 }
 
-/** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. */
+/** The most artifacts a user keeps, the conversations that may wait for something new, the newest versions kept of each, and lengths in characters. */
 export const LIMITS = { artifacts: 300, making: 20, versions: 30, title: 120, note: 200, content: 200_000 } as const;
 
 /** Why a change was refused, in words for the user or a teammate. `gone`: what it was about was deleted. */
@@ -138,7 +138,11 @@ export function talkAbout(library: Library, id: string, session: string): Librar
 }
 
 /** Have conversation `one` wait for what is made in it. */
-export const makeIn = (library: Library, one: Making): Library => ({ ...library, making: [...(library.making ?? []), { ...one, text: oneLine(one.text, LIMITS.title) }].slice(-LIMITS.making) });
+export function makeIn(library: Library, one: Making): Library {
+  const making = library.making ?? [];
+  if (making.length >= LIMITS.making) throw new Refused(`Maker has ${LIMITS.making} things started already. Finish one, or dismiss one under Maker’s work.`);
+  return { ...library, making: [...making, { ...one, text: oneLine(one.text, LIMITS.title) }] };
+}
 
 /** Add a version to artifact `id`. Its kind stays: a document's next version is a document. */
 export function addVersion(library: Library, id: string, kind: string, version: NewVersion, newest = latest(find(library, id)).n): Library {

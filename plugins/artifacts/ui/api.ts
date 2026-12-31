@@ -1,9 +1,9 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { viewRef } from "@flow-state-dev/client";
+import { ClientHttpError, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useClient } from "@flow-state-dev/react";
-import { createWorkforceClient, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { useClient, useView } from "@flow-state-dev/react";
+import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
@@ -217,7 +217,8 @@ export function useStart() {
       try {
         early.set(session, await workforce.send(session, text, { stream: true }));
       } catch (error) {
-        if (about === undefined) await act("dropTalk", { session }).catch(() => undefined);
+        // Only when the server refused it: with no answer at all, Maker may be at work there.
+        if (about === undefined && error instanceof ClientHttpError && error.status < 500) await act("dropTalk", { session }).catch(() => undefined);
         throw error;
       }
       return session;
@@ -226,24 +227,15 @@ export function useStart() {
   );
 }
 
-export interface Turn {
-  readonly id: string;
-  readonly status: string;
-  readonly startedAt: number;
-  readonly error: { readonly message: string } | null;
-}
+/** How often a conversation's state is read where the server can't push it, in milliseconds. */
+const EVERY = 2_000;
+const turnsView = sessionTurnsViewRef();
 /** The turns of a conversation, oldest first. */
-export const useTurns = (session: string | undefined): readonly Turn[] | undefined => useLive<readonly Turn[]>(ROSTER, "sessionTurns", { sessionId: session ?? "" }, { enabled: session !== undefined }).value;
+export const useTurns = (session: string | undefined) => useView(turnsView, { sessionId: session ?? "" }, { client: useClient(), pollIntervalMs: EVERY, enabled: session !== undefined }).value;
 
-const ROSTER = "workforce-roster";
-interface Talk {
-  readonly id: string;
-  readonly running: boolean;
-  readonly closed: boolean;
-  readonly updatedAt: number;
-}
+const talksView = workerSessionsViewRef();
 /** The user's conversations with Maker, the newest first after its main one. */
-const useTalks = () => useLive<readonly Talk[]>(ROSTER, "workerSessions", { worker: MAKER }).value;
+const useTalks = () => useView(talksView, { worker: MAKER }, { client: useClient(), pollIntervalMs: EVERY }).value;
 /** The conversations where Maker works now. */
 export function useWorking(): ReadonlySet<string> {
   const talks = useTalks();
@@ -283,7 +275,7 @@ export interface Work {
 /** Every task Maker has open, and those that failed lately: what waits for the user first, then the newest. */
 export function useWork(): readonly Work[] {
   // Without the finished ones, which can be many.
-  const { value } = useLive<Inbox>(ROSTER, "inbox");
+  const { value } = useLive<Inbox>("workforce-roster", "inbox");
   return useMemo(() => {
     const asked = new Map((value?.items ?? []).flatMap((item) => (item.task === null ? [] : [[item.task.board + item.task.taskId, item.holds[0]?.ask.prompt ?? ""] as const])));
     const work = (value?.tasks ?? [])

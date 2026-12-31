@@ -1,5 +1,5 @@
 /** An artifact's own conversation with Maker, beside it: what was said, what Maker is doing, each version where it was made, and the box to write in. */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApprovalRenderer,
   conversationLines,
@@ -12,6 +12,7 @@ import {
   suspensionShape,
   useDraftSend,
   useFlowContext,
+  useJumpToLatest,
   useSessionFeed,
   type ItemLine,
   type RendererRegistry,
@@ -138,9 +139,6 @@ function Working({ items, since }: { items: readonly Used[]; since?: number }) {
 const worded = (line: ItemLine): ItemLine =>
   line.kind !== "user" ? line : { ...line, item: { ...line.item, content: line.item.content.map((part) => (part.type !== "output_text" ? part : { ...part, text: ((one) => (one.older === undefined ? one.words : `Version ${one.older}: ${one.words}`))(readFrom(part.text)) })) } };
 
-/** Within this many pixels of its end, a conversation stays at its end as it grows. */
-const NEAR = 80;
-
 export function Chat({ session, artifact, older, hint, asked, onVersion, onChanges, onSaved, onSent }: ChatProps) {
   const page = useFlowContext();
   const renderers = useRenderers();
@@ -157,8 +155,7 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
   const draft = useDraftSend("artifacts", about);
   const [problem, setProblem] = useState<string>();
   const box = useRef<HTMLTextAreaElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const scroll = useJumpToLatest({ resetKey: here ?? null });
 
   // The first answer began before this followed the conversation it is in.
   useEffect(() => {
@@ -183,7 +180,7 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked.n, text === ""]);
 
-  const lines = useMemo(() => inOrder(conversationLines(feed?.items ?? [], (turns ?? []) as never, { renderers })).map(worded), [feed?.items, turns, renderers]);
+  const lines = useMemo(() => inOrder(conversationLines(feed?.items ?? [], turns ?? [], { renderers })).map(worded), [feed?.items, turns, renderers]);
   const last = lines.at(-1);
   const running = (turns ?? []).filter((turn) => turn.status === "in_progress");
   // A turn just sent is on screen before it is listed.
@@ -194,14 +191,10 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
   // While its words arrive, they show that it is at work.
   const writing = !using.some((item) => item.status === "in_progress") && lines.some((line) => line.kind === "assistant" && line.streaming === true);
 
-  useLayoutEffect(() => {
-    if (atEnd.current && list.current !== null) list.current.scrollTop = list.current.scrollHeight;
-  }, [lines, busy]);
-
   const send = () => {
     if (!draft.canSend || draft.sending) return;
     setProblem(undefined);
-    atEnd.current = true;
+    scroll.sent();
     void draft.submit(async (message) => {
       const words = fromVersion(message, older);
       if (here === undefined) setOpened(await start(words, artifact));
@@ -237,15 +230,12 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
     <FlowProvider userId={page.userId} baseUrl={page.baseUrl} apiPath={page.apiPath} fetcher={page.fetcher} flowKind={flow ?? "agent"} sessionId={here} renderers={renderers}>
       <Around.Provider value={around}>
         <div
-          ref={list}
+          ref={scroll.ref}
           className="af-lines"
           // Read by the keyboard too.
           tabIndex={0}
           role="log"
           aria-label="Conversation with Maker"
-          onScroll={({ currentTarget: node }) => {
-            atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR;
-          }}
         >
           {feed?.hasEarlier ? (
             <Button look="quiet" onClick={() => void feed.loadEarlier()}>
@@ -254,7 +244,15 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
           ) : null}
           {loading ? <p className="af-quiet" role="status">Loading the conversation</p> : null}
           {here === undefined || (!loading && lines.length === 0 && !busy) ? <Empty artifact={artifact} /> : null}
-          <ItemsRenderer lines={lines} toolGroupRenderer={Steps} />
+          {lines.map((line) =>
+            line.kind === "user" ? (
+              <div key={line.id} className="af-mine" {...scroll.mine(line.id)}>
+                <ItemsRenderer lines={[line]} />
+              </div>
+            ) : (
+              <ItemsRenderer key={line.id} lines={[line]} toolGroupRenderer={Steps} />
+            ),
+          )}
           {busy && !writing ? <Working items={using} since={running[0]?.startedAt} /> : null}
           {feed?.error ? <Problem onRetry={feed.retry}>This conversation couldn’t be read.</Problem> : null}
         </div>
@@ -265,6 +263,11 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
             send();
           }}
         >
+          {scroll.atEnd ? null : (
+            <Button className="af-latest" onClick={scroll.jump}>
+              Jump to latest
+            </Button>
+          )}
           {(draft.failure ?? problem) === undefined ? null : <Problem>{draft.failure ?? problem}</Problem>}
           <div className="af-box">
             {older === undefined ? null : (
