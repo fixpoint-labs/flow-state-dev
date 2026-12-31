@@ -11,7 +11,9 @@
  * Every row write passes through one of two functions here, {@link patch}
  * for a field write and {@link transition} for a status move (claims and
  * lease reclaims are a third shape of the same write, through
- * `storage.writeEach`). A refused write is decided as a value (`decide`
+ * `storage.writeEach`). One more removes a row instead of writing it:
+ * `discard`, through `storage.remove`, for a row under a status the board
+ * doesn't know. A refused write is decided as a value (`decide`
  * returns `{ decline }`), never thrown by a table method; a backing may
  * throw internally to unwind its own write.
  *
