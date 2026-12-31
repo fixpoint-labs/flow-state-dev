@@ -1,4 +1,4 @@
-/** The teammate who has the word: its answer as it writes it, what it is doing, and anything it needs the user to allow. */
+/** The teammate who has the word: what it did and said so far, and anything it needs the user to allow. */
 import { ApprovalRenderer, conversationLines, FlowProvider, ItemsRenderer, QuestionRenderer, type RendererRegistry, SchemaFormRenderer, SelectionRenderer, suspensionShape, useFlowContext, useRequestStream, useSessionFeed } from "@flow-state-dev/react";
 import { useMemo } from "react";
 import type { Person } from "./api";
@@ -28,7 +28,9 @@ export function Speaker({ turn, who }: { turn: Turn; who: Person }) {
   const feed = useSessionFeed(sent ? turn.session : undefined, { itemTypes: ["suspension_resume"] });
   const stream = useRequestStream({ flowKind: who.flow, source: { requestId: turn.request }, enabled: sent, reconnect: true, reconnectToken: feed?.items?.length ?? 0 });
   const renderers = useMemo(() => ({ ...page.renderers, suspension: Waiting }) as RendererRegistry, [page.renderers]);
-  const lines = useMemo(() => conversationLines(stream.items, [{ id: turn.request, status: stream.status }] as never, { renderers }).filter(({ kind }) => KINDS.has(kind)), [stream.items, stream.status, turn.request, renderers]);
+  // Words come to a page as they are written only where the page itself started the turn. The server
+  // started this one, so what is still being written has no words here yet.
+  const lines = useMemo(() => conversationLines(stream.items, [{ id: turn.request, status: stream.status }] as never, { renderers }).filter((line) => KINDS.has(line.kind) && !("streaming" in line)), [stream.items, stream.status, turn.request, renderers]);
   const waits = stream.status === "suspended";
   const wrote = lines.at(-1)?.kind === "assistant";
   return (

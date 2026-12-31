@@ -1,9 +1,10 @@
 /** The rules of a group chat, without a host: whose turn it is, when it stops, and who a line calls. */
 import { describe, expect, it } from "vitest";
-import { added, ask, answering, begin, calledIn, type Chat, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER } from "../../../plugins/group-chat/ui/rules";
+import { added, ask, answering, begin, calledIn, type Chat, checkGroup, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, stop, titleOf, TURNS, USER, whoAt } from "../../../plugins/group-chat/ui/rules";
+import { readChat } from "../../../plugins/group-chat/kit/store";
 
 const PEOPLE = ["a", "b", "c"];
-const opened = () => begin({ id: "chat", title: "", people: PEOPLE, by: USER }, 1);
+const opened = () => begin({ id: "chat", title: "", people: PEOPLE, setup: {}, by: USER }, 1);
 const asked = (...people: string[]) => choose(say(opened(), { by: USER, text: "Hello" }, 2), people);
 let count = 0;
 /** Give the word to the next in line, and have them say `text`. */
@@ -85,7 +86,7 @@ describe("group chat rules", () => {
 
   it("hears everyone chosen for the message itself, even past the turn limit", () => {
     const people = Array.from({ length: MOST_PEOPLE }, (_, i) => `p${i}`);
-    let chat = choose(say(begin({ id: "chat", title: "", people, by: USER }, 1), { by: USER, text: "All of you?" }, 2), people);
+    let chat = choose(say(begin({ id: "chat", title: "", people, setup: {}, by: USER }, 1), { by: USER, text: "All of you?" }, 2), people);
     for (const who of people) {
       const now = turn(chat);
       expect(now.who).toBe(who);
@@ -113,9 +114,41 @@ describe("group chat rules", () => {
   });
 
   it("takes one who left out of the line", () => {
-    expect(setPeople(asked("a", "b"), ["b", "c"]).round.queue).toEqual(["b"]);
-    expect(() => setPeople(opened(), ["a", "a"])).toThrow("A group chat needs at least 2 teammates.");
-    expect(() => setPeople(opened(), Array.from({ length: MOST_PEOPLE + 1 }, (_, i) => `p${i}`))).toThrow(Refused);
+    expect(setPeople(asked("a", "b"), { people: ["b", "c"], setup: {} }).round.queue).toEqual(["b"]);
+  });
+
+  it("holds two to eight, each with a name of its own to be called by", () => {
+    const own = (id: string) => ({ a: "Ada", b: "Bo" })[id] ?? id;
+    const check = (people: readonly string[], names: Record<string, string> = {}) => checkGroup({ people, setup: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name, instructions: "" }])) }, own);
+    expect(() => check(["a", "a"])).toThrow("A group chat needs at least 2 teammates.");
+    expect(() => check(Array.from({ length: MOST_PEOPLE + 1 }, (_, i) => `p${i}`))).toThrow(Refused);
+    // Two copies of one teammate are a group.
+    expect(check(["a", "a#1"], { "a#1": "  Ada   the\nsecond " })).toEqual({ people: ["a", "a#1"], setup: { "a#1": { name: "Ada the second", instructions: "" } } });
+    expect(() => check(["a", "a#1"])).toThrow("Give each copy of Ada a name.");
+    expect(() => check(["a", "a#1"], { "a#1": "ada" })).toThrow("Two in this chat are called ada. Give one another name.");
+    expect(() => check(["a", "b"], { a: "Bo" })).toThrow("Two in this chat are called Bo.");
+    // What was written for one who isn't in it, or says nothing new, isn't kept.
+    expect(check(["a", "b"], { a: "Ada", "a#1": "Else" }).setup).toEqual({});
+  });
+
+  it("keeps the name of a copy that left for what it said, and nothing else of it", () => {
+    const setup = { "a#1": { name: "Risks", instructions: "Only risks." }, b: { name: "", instructions: "Be brief." } };
+    const chat = begin({ id: "chat", title: "", people: ["a", "a#1", "b"], setup, by: USER }, 1);
+    expect(setPeople(chat, { people: ["a", "c"], setup: {} }).setup).toEqual({ "a#1": { name: "Risks", instructions: "" } });
+  });
+
+  it("takes a teammate on a copy's board for that copy, and any other for the first of them", () => {
+    const people = ["b", "a#1", "a", "a#2"];
+    expect([whoAt(people, "a", ""), whoAt(people, "a", "2"), whoAt(people, "b", "2"), whoAt(people, "x", "2")]).toEqual(["a", "a#2", "b", "x"]);
+    expect(whoAt(["b", "a#1"], "a", "")).toBe("a#1");
+  });
+
+  it("goes on with a chat an earlier version kept, which has no setup and nobody marked as asked", async () => {
+    const { setup: _setup, round: { asked: _asked, ...round }, ...rest } = asked("a", "b");
+    const kept = { ...rest, round };
+    const chat = (await readChat({ resources: { groupChats: { getOptional: async () => ({ state: kept }) } } } as never, "chat"))!;
+    expect(turn(chat).who).toBe("a");
+    expect(setPeople(chat, { people: ["a", "b"], setup: {} }).people).toEqual(["a", "b"]);
   });
 
   it("refuses an empty line and one that is too long, and names itself by the first words", () => {

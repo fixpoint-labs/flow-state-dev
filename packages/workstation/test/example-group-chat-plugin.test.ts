@@ -123,6 +123,98 @@ describe("group-chat plugin", () => {
     expect(calls.filter(({ who }) => who === "Researcher").at(-1)!.read).toContain(`From ${WRITER}: All set.`);
   }, 60_000);
 
+  describe("with copies of one teammate", () => {
+    const RISKS = `${RESEARCHER}#risks`;
+    const COSTS = `${RESEARCHER}#costs`;
+    const SETUP = { [RISKS]: { name: "Risks", instructions: "Look only at what could go wrong." }, [COSTS]: { name: "Costs", instructions: "Look only at money." } };
+    /** Which one is speaking, by what the chat told it. */
+    const as = ({ read }: { read: readonly string[] }) => /In this chat you are ([^.]+)\./.exec(read.at(-1)!)?.[1];
+
+    it("has them answer one after another, each by its own instructions, and tell its own words from the others'", async () => {
+      const { resolver, calls } = group({ choose: once(RISKS, COSTS), answer: (_who, call) => `${as(call)} speaking.` });
+      const app = await openPlugin(SLUG, { model: resolver });
+      const chat = await openChat(app.client(), [RISKS, COSTS, WRITER], "", SETUP);
+      expect(chat.opened).toBeUndefined();
+      await chat.say("Should we move the servers?");
+      await chat.settled();
+      expect((await chat.shown()).filter(({ type }) => type === "reply").map(({ value }) => [value.by, value.text])).toEqual([[RISKS, "Risks speaking."], [COSTS, "Costs speaking."]]);
+      // The one who picks tells them apart by what each was told.
+      expect(calls[0]!.read.join("\n")).toContain(`- id: ${RISKS}\n  name: Risks`);
+      expect(calls[0]!.read.join("\n")).toContain("told: Look only at what could go wrong.");
+      const [risks, costs] = calls.filter(({ who }) => who === "Researcher");
+      expect(risks!.read.at(-1)).toContain("In this chat you are Risks. For it, the user told you:\n\nLook only at what could go wrong.\n\nIt's your turn");
+      expect(risks!.read.at(-1)).toContain("Also in the chat: Costs (another copy of you, with a conversation of its own: Look only at money.), Writer.");
+      expect(risks!.tools).toEqual(expect.arrayContaining(["createTask", "tell"]));
+      // The second read the first, as someone else's words.
+      expect(costs!.read).toContain("From group-chat.host: Risks, a teammate and not the user, wrote in your group chat:\n\n> Risks speaking.");
+      expect(costs!.own).toEqual([]);
+
+      await chat.say("Both again?");
+      await chat.settled();
+      const [, , risksAgain, costsAgain] = calls.filter(({ who }) => who === "Researcher");
+      expect([risksAgain!.own, costsAgain!.own]).toEqual([["Risks speaking."], ["Costs speaking."]]);
+      // The user's lines are there for each, once.
+      for (const { read: heard } of [risksAgain!, costsAgain!]) expect(heard.join("\n").split("Should we move the servers?")).toHaveLength(2);
+      await chat.say("@Writer, sum it up");
+      await chat.settled();
+      const writer = calls.find(({ who }) => who === "Writer")!;
+      expect(writer.read.filter((one) => one.includes("speaking.")).map((one) => /Risks|Costs/.exec(one)![0])).toEqual(["Risks", "Costs", "Risks", "Costs"]);
+      expect(writer.read.at(-1)).toContain(`Risks (${RESEARCHER}: Look only at what could go wrong.)`);
+    }, 60_000);
+
+    it("shows what a copy started and told someone under that copy's name, and tells the others", async () => {
+      const steps = [callTool("createTask", { title: "Price the move", goal: "What does it cost?", assignee: "self" }), callTool("tell", { to: WRITER, text: "Wait for my number." }), "Working on it."];
+      const { resolver, calls } = group({
+        choose: once(COSTS),
+        answer: (who, { read: heard }) => (who === "Writer" ? "I'll wait." : heard.join("\n").includes("wrote in your group chat") ? (steps.shift() ?? "It is 40 a month.") : "40 a month."),
+      });
+      const app = await openPlugin(SLUG, { model: resolver });
+      const chat = await openChat(app.client(), [RESEARCHER, COSTS, WRITER], "", { [COSTS]: SETUP[COSTS]! });
+      await chat.say("What would it cost?");
+      const replies = async () => (await chat.shown()).filter(({ type }) => type === "reply").map(({ value }) => value);
+      await expect.poll(async () => (await replies()).length, { timeout: 15_000 }).toBe(4);
+      expect(await replies()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ by: COSTS, text: "Wait for my number.", to: WRITER }),
+        expect.objectContaining({ by: WRITER, text: "I'll wait.", to: COSTS }),
+        expect.objectContaining({ by: COSTS, text: "Working on it.", tasks: [expect.objectContaining({ title: "Price the move", to: RESEARCHER })] }),
+        expect.objectContaining({ by: COSTS, text: "It is 40 a month.", after: "Price the move" }),
+      ]));
+      // The turn that reported the task was none the chat gave, and it still knew who it is there and what for.
+      const report = calls.find(({ who, own }) => who === "Researcher" && own.includes("Working on it."))!;
+      expect(report.read.join("\n")).toContain("Researcher is called Costs here. For this chat, the user told Costs:\n\nLook only at money.");
+      await chat.say("@Researcher, do you agree?");
+      await chat.settled();
+      const first = calls.filter(({ who }) => who === "Researcher").at(-1)!;
+      expect(as(first)).toBe("Researcher");
+      expect(first.own).toEqual([]);
+      const heard = first.read.join("\n");
+      expect(heard).not.toContain("is called Costs here");
+      for (const text of ["> Wait for my number.", `From ${WRITER}: I'll wait.`, "> It is 40 a month."]) expect(heard).toContain(text);
+    }, 60_000);
+
+    it("lets the user add one to a chat, who finds what was said, and take one out again", async () => {
+      const { resolver, calls } = group({ choose: once(WRITER), answer: (who, call) => `${as(call) ?? who} here.` });
+      const app = await openPlugin(SLUG, { model: resolver });
+      const client = app.client();
+      const chat = await openChat(client, BOTH);
+      await chat.say("Hello, Writer");
+      await chat.settled();
+      expect(await chat.act("people", { people: [...BOTH, COSTS], setup: {} })).toBe("Give each copy of Researcher a name.");
+      expect(await chat.act("people", { people: [...BOTH, COSTS], setup: { [COSTS]: { name: "writer", instructions: "" } } })).toMatch(/Two in this chat are called writer/);
+      expect(await chat.act("people", { people: [...BOTH, COSTS], setup: { [COSTS]: SETUP[COSTS] } })).toBeUndefined();
+      await chat.say("@Costs, and you?");
+      await chat.settled();
+      const costs = calls.find((call) => as(call) === "Costs")!;
+      expect(costs.read.slice(0, 2)).toEqual(["From group-chat.host: The user wrote in your group chat:\n\nHello, Writer", `From ${WRITER}: Writer here.`]);
+      expect(await chat.act("people", { people: BOTH, setup: {} })).toBeUndefined();
+      // What it said keeps its name, and it is no longer there to be asked.
+      expect((await chat.now()).setup).toEqual({ [COSTS]: { name: "Costs", instructions: "" } });
+      expect(await chat.act("ask", { worker: COSTS })).toMatch(/isn't in this chat/);
+      expect(await chat.act("remove")).toBeUndefined();
+      expect(await chatsOf(client)).toEqual([]);
+    }, 60_000);
+  });
+
   it("says so when nobody needs to answer", async () => {
     const { resolver, calls } = group({});
     const app = await openPlugin(SLUG, { model: resolver });

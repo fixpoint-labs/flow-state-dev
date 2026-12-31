@@ -1,6 +1,6 @@
 /** The chats, beside the page. Workstation keeps this mounted while another list is shown or the panel is folded, so it also takes up a chat that was cut off. */
 import { Button, Loading, Problem, Screen, type WorkstationSidebarProps } from "@flow-state-dev/workstation/plugin-ui";
-import { type Team, useChats, useTakeUp, useTeammates } from "./api";
+import { inChat, type Team, useChats, useTakeUp, useTeammates } from "./api";
 import { Faces, listed } from "./parts";
 import { answering, type Chat, isNew, USER } from "./rules";
 import "./group-chat.css";
@@ -10,12 +10,13 @@ const PAGE = "group-chat";
 /** What a row says under its name: who is at it now, else the last line. */
 function standing(chat: Chat, team: Team): string {
   const now = answering(chat);
-  if (now !== undefined) return `${team.of(now.worker).name} is answering`;
+  const of = inChat(team, chat);
+  if (now !== undefined) return `${of(now.worker).name} is answering`;
   if (chat.round.state === "choosing") return "Choosing who answers";
   if (chat.round.state === "held") return "Waiting for you: keep going?";
   const last = chat.recent.at(-1);
-  if (last === undefined) return listed(chat.people.map((id) => team.of(id).name));
-  return `${last.by === USER ? "You" : team.of(last.by).name}: ${last.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim()}`;
+  if (last === undefined) return listed(chat.people.map((id) => of(id).name));
+  return `${last.by === USER ? "You" : of(last.by).name}: ${last.text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim()}`;
 }
 
 export default function MainList({ page, openPage }: WorkstationSidebarProps) {
@@ -41,7 +42,7 @@ export default function MainList({ page, openPage }: WorkstationSidebarProps) {
                   {isNew(chat) && open !== chat.id ? <span className="gc-new" role="img" aria-label="New" /> : null}
                 </strong>
                 <small>{standing(chat, team)}</small>
-                <Faces people={chat.people.map(team.of)} />
+                <Faces people={chat.people.map(inChat(team, chat))} />
               </button>
             </li>
           ))}

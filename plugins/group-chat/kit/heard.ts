@@ -7,13 +7,13 @@ import { dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { Started } from "../ui/words";
-import { chatOf } from "./board";
+import { placeOf } from "./board";
 import { HOST, KIND } from "./names";
 import { why } from "./why";
 
 const started = z.object({ session: z.string(), id: z.string(), title: z.string(), to: z.string() });
-/** What a chat is told. `text` is empty when nothing was said, and `problem` says why. `after` is the task whose end it is about. */
-export const heardSchema = z.object({ chat: z.string(), message: z.string(), by: z.string(), text: z.string(), problem: z.string(), tasks: z.array(started), after: z.string().default("") });
+/** What a chat is told. `by` is the teammate, and `tag` the copy whose board it was on. `text` is empty when nothing was said, and `problem` says why. `after` is the task whose end it is about. */
+export const heardSchema = z.object({ chat: z.string(), tag: z.string().default(""), message: z.string(), by: z.string(), text: z.string(), problem: z.string(), tasks: z.array(started), after: z.string().default("") });
 export type Heard = z.infer<typeof heardSchema>;
 
 /** Tell the chat, in the chat's own conversation. */
@@ -52,14 +52,14 @@ const which = handler({
   inputSchema: ended,
   outputSchema: heardSchema,
   execute: (input, ctx) => {
-    const none: Heard = { chat: "", message: "", by: "", text: "", problem: "", tasks: [], after: "" };
+    const none: Heard = { chat: "", tag: "", message: "", by: "", text: "", problem: "", tasks: [], after: "" };
     const { messageBoardId, workerId } = ctx.session.state as { messageBoardId?: unknown; workerId?: unknown };
-    const chat = typeof messageBoardId === "string" ? chatOf(messageBoardId) : undefined;
+    const place = typeof messageBoardId === "string" ? placeOf(messageBoardId) : undefined;
     // Cut off rather than over: the screens notice, and tell the chat through `resume`.
-    if (chat === undefined || typeof workerId !== "string" || input.status === "interrupted") return none;
+    if (place === undefined || typeof workerId !== "string" || input.status === "interrupted") return none;
     const problem = input.status === "completed" ? "" : input.status === "aborted" ? "It was stopped." : why(input.error);
     const { tasks, ended: after, said } = leftBy(ctx, input.requestId);
-    const about = { ...none, chat, by: workerId, problem, tasks };
+    const about = { ...none, ...place, by: workerId, problem, tasks };
     if (input.actionName === "onTaskSettled") return workerId === HOST || said.trim() === "" ? none : { ...about, message: input.requestId, text: said, after };
     const message = (ctx.request.state as { workforceReceivedMessageId?: unknown }).workforceReceivedMessageId;
     if (input.actionName !== "onMessageReceived" || typeof message !== "string") return none;

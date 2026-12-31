@@ -6,14 +6,14 @@ import { defineView, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { answering, ask, begin, calledIn, checkPeople, goOn as carryOn, isNew, PATIENCE_MS, rename, say, setPeople, stop, USER } from "../ui/rules";
+import { answering, ask, begin, calledIn, checkGroup, type Group, goOn as carryOn, isNew, PATIENCE_MS, rename, say, setPeople, stop, teammateOf, USER } from "../ui/rules";
 import { OPENED } from "../ui/words";
-import { chatOf, closeBoard, seat } from "./board";
+import { closeBoards, placeOf } from "./board";
 import { chosen } from "./choose";
 import { asTask, asMessage, openedSchema, openFor } from "./intake";
-import { KIND } from "./names";
+import { KIND, SENT } from "./names";
 import { checkReachable, peopleOf } from "./people";
-import { chatSchema, people, toldSchema } from "./schema";
+import { chatSchema, group, toldSchema } from "./schema";
 import { addChat, changeChat, chatResources, dropChat, readChat, readChats, told } from "./store";
 import { heardSchema } from "./heard";
 import { turnsOf } from "./turns";
@@ -25,7 +25,7 @@ const went = toldSchema.extend({ go: z.boolean() });
 
 export const groupChat = workerFlow((installation) => {
   const resources = { ...installation.resources, ...workerMessagesResources, ...chatResources };
-  const { goOn, speak, answered, settle } = turnsOf(installation, resources);
+  const { goOn, speak, answered, seatAll, settle, tellAll } = turnsOf(installation, resources);
   const here = (ctx: BlockContext) => ctx.session.identity.id;
   /** One change to the chat this conversation is. */
   const change = <S extends z.ZodTypeAny>(name: string, inputSchema: S, make: (input: z.infer<S>, ctx: BlockContext) => Promise<unknown>) =>
@@ -41,19 +41,28 @@ export const groupChat = workerFlow((installation) => {
 
   /** A new line, from the user or a teammate: whoever it names with @ answers it, and else that is chosen next. */
   const take = async (ctx: BlockContext, by: string, text: string): Promise<void> => {
+    const before = await readChat(ctx, here(ctx));
     const chat = await changeChat(ctx, here(ctx), (now) => say(now, { by, text }, Date.now()));
-    const called = calledIn(text, await peopleOf(ctx, installation, chat.people));
+    await seatAll(ctx, before!);
+    await tellAll(ctx, chat, { id: `${SENT}${crypto.randomUUID()}`, ...chat.round.line });
+    const called = calledIn(text, await peopleOf(ctx, installation, chat, chat.people));
     if (called.length > 0) await chosen(ctx, chat.round.n, true, { people: called.map((one) => ({ id: one, why: "" })), named: true });
   };
 
-  const openInput = z.object({ title: z.string().max(200).default(""), people });
-  const open = change("openGroupChat", openInput, async (input, ctx) => {
-    const list = checkPeople(input.people);
-    await checkReachable(ctx, installation, list);
-    await addChat(ctx, begin({ id: here(ctx), title: input.title, people: list, by: USER }, Date.now()));
+  /** Who the user wants in the chat, or why they can't be. Those in it already may have left the team since. */
+  const checked = async (ctx: BlockContext, input: Group, already: readonly string[] = []): Promise<Group> => {
+    const names = new Map((await peopleOf(ctx, installation, { setup: {} }, input.people.map(teammateOf))).map(({ id, name }) => [id, name]));
+    const now = checkGroup(input, (teammate) => names.get(teammate) ?? teammate);
+    const known = already.map(teammateOf);
+    await checkReachable(ctx, installation, [...new Set(now.people.map(teammateOf))].filter((one) => !known.includes(one)));
+    return now;
+  };
+  const openInput = group.extend({ title: z.string().max(200).default("") });
+  const open = change("openGroupChat", openInput, async ({ title, ...input }, ctx) => {
+    await addChat(ctx, begin({ id: here(ctx), title, ...(await checked(ctx, input)), by: USER }, Date.now()));
   });
   const beginFor = step("beginGroupChat", openedSchema, async (input, ctx) => {
-    await addChat(ctx, begin({ id: here(ctx), title: input.title, people: input.people, by: input.by }, Date.now()));
+    await addChat(ctx, begin({ id: here(ctx), title: input.title, people: input.people, setup: {}, by: input.by }, Date.now()));
     if ((await readChat(ctx, here(ctx)))!.round.n > 0) return; // A task taken up again after a restart.
     ctx.emit.data(OPENED, { by: input.by, text: input.text });
     await take(ctx, input.by, input.text);
@@ -99,13 +108,10 @@ export const groupChat = workerFlow((installation) => {
       resume: { inputSchema: lostInput, block: resume, ...queued },
       stop: { inputSchema: nothing, block: change("stopGroupChat", nothing, (_input, ctx) => changeChat(ctx, here(ctx), stop)), concurrency: "allow" },
       people: {
-        inputSchema: z.object({ people }),
-        block: change("setPeople", z.object({ people }), async (input, ctx) => {
-          const list = checkPeople(input.people);
-          const before = (await readChat(ctx, here(ctx)))?.people ?? [];
-          await checkReachable(ctx, installation, list.filter((one) => !before.includes(one)));
-          const chat = await changeChat(ctx, here(ctx), (now) => setPeople(now, list));
-          await seat(ctx, chat.id, chat.people);
+        inputSchema: group,
+        block: change("setPeople", group, async (input, ctx) => {
+          const next = await checked(ctx, input, (await readChat(ctx, here(ctx)))?.people);
+          await seatAll(ctx, await changeChat(ctx, here(ctx), (now) => setPeople(now, next)));
         }),
         concurrency: "allow",
       },
@@ -114,8 +120,9 @@ export const groupChat = workerFlow((installation) => {
       remove: {
         inputSchema: nothing,
         block: change("removeGroupChat", nothing, async (_input, ctx) => {
+          const chat = await readChat(ctx, here(ctx));
           await dropChat(ctx, here(ctx));
-          await closeBoard(ctx, here(ctx));
+          if (chat !== undefined) await closeBoards(ctx, chat);
         }),
         concurrency: "allow",
       },
@@ -130,6 +137,6 @@ export const groupChat = workerFlow((installation) => {
     views: { chats, waiting },
     onTaskReceived: asTask(installation, resources, openFor),
     // On a chat's own board a message to this teammate is said to the chat, and the hook shows it there. Anywhere else it asks for a new chat.
-    onMessageReceived: sequencer({ name: "hearMessage", inputSchema: line }).stepIf((_input, ctx) => chatOf((ctx.session.state as { messageBoardId?: string }).messageBoardId ?? "") === undefined, asMessage(installation, resources, openFor)),
+    onMessageReceived: sequencer({ name: "hearMessage", inputSchema: line }).stepIf((_input, ctx) => placeOf((ctx.session.state as { messageBoardId?: string }).messageBoardId ?? "") === undefined, asMessage(installation, resources, openFor)),
   };
 });

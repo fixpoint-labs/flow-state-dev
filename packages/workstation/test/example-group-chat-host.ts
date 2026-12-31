@@ -2,7 +2,7 @@
 import { viewRef, type Client } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { expect } from "vitest";
-import type { Chat } from "../../../plugins/group-chat/ui/rules";
+import type { Chat, Group } from "../../../plugins/group-chat/ui/rules";
 import { say } from "./example-plugin-host";
 
 export const SLUG = "group-chat";
@@ -17,6 +17,8 @@ export interface Call {
   readonly tools: readonly string[];
   /** What it read after its instructions, one entry for each message. */
   readonly read: readonly string[];
+  /** Those of them it reads as its own words. */
+  readonly own: readonly string[];
   /** Fires when the user stops the turn. */
   readonly signal?: AbortSignal;
 }
@@ -25,6 +27,8 @@ interface Script {
   readonly choose?: (text: string) => readonly string[];
   /** What it says, or a tool it calls. */
   readonly answer?: (who: string, call: Call) => string | GeneratorModelResult | Promise<string | GeneratorModelResult>;
+  /** Called once a teammate wrote the first word of what it says; the rest follows when it is done. */
+  readonly writing?: () => Promise<void>;
 }
 
 /** A model that chooses and answers as `script` says. Memory's own calls get an empty answer. */
@@ -38,7 +42,7 @@ export function group(script: Script): { resolver: ModelResolver; calls: Call[];
       const chooser = system.includes("who speaks next in a group chat");
       const read = messages.filter(({ role }) => role !== "system").map(({ content }) => words(content));
       if (!chooser && (options.tools ?? []).length === 0) return say('{"items":[]}');
-      const call: Call = { who: chooser ? "chooser" : (/You are ([^,.]+)[,.]/.exec(system)?.[1] ?? "?"), tools: (options.tools ?? []).map(({ name }) => name).sort(), read, signal: options.signal };
+      const call: Call = { who: chooser ? "chooser" : (/You are ([^,.]+)[,.]/.exec(system)?.[1] ?? "?"), tools: (options.tools ?? []).map(({ name }) => name).sort(), read, own: messages.filter(({ role }) => role === "assistant").map(({ content }) => words(content)), signal: options.signal };
       calls.push(call);
       if (!chooser) {
         const answer = (await script.answer?.(call.who, call)) ?? `${call.who} says hello.`;
@@ -47,7 +51,16 @@ export function group(script: Script): { resolver: ModelResolver; calls: Call[];
       models.add(id);
       return say(JSON.stringify({ next: (script.choose?.(read.join("\n")) ?? []).map((one) => ({ id: one, why: "knows it" })) }));
     };
-    return { modelId: `scripted/${id}`, generate: step, generateStep: step };
+    if (script.writing === undefined) return { modelId: `scripted/${id}`, generate: step, generateStep: step };
+    async function* streamStep(options: Parameters<typeof step>[0]) {
+      const full = await step(options);
+      const [first = "", ...rest] = (full.text ?? "").split(/(?<= )/);
+      if (first !== "") yield { type: "text_delta" as const, textDelta: first };
+      if ((options.tools ?? []).length > 0) await script.writing!();
+      if (rest.length > 0) yield { type: "text_delta" as const, textDelta: rest.join("") };
+      yield { type: "finish" as const, finishReason: full.finishReason, fullResult: full };
+    }
+    return { modelId: `scripted/${id}`, generate: step, generateStep: step, streamStep } as GeneratorModel;
   };
   return { resolver: Object.assign((id: string) => play(id), { resolveId: (id: string) => id }) as ModelResolver, calls, models };
 }
@@ -94,8 +107,8 @@ export function chatAs(client: Client, id: string) {
 }
 
 /** Open a chat as the page does: a conversation of the plugin's teammate, then who is in it. */
-export async function openChat(client: Client, people: readonly string[], title = "") {
+export async function openChat(client: Client, people: readonly string[], title = "", setup: Group["setup"] = {}) {
   const { id } = (await client.flow(SLUG).createSession({ state: { workerId: "group-chat.host" } } as never)) as { id: string };
   const chat = chatAs(client, id);
-  return { ...chat, opened: await chat.act("open", { title, people }) };
+  return { ...chat, opened: await chat.act("open", { title, people, setup }) };
 }

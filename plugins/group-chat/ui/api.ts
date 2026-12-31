@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
-import { type Chat, PATIENCE_MS } from "./rules";
+import { type Chat, type Group, PATIENCE_MS, teammateOf } from "./rules";
 
 export const FLOW = "group-chat";
 const HOST = "group-chat.host";
@@ -15,6 +15,8 @@ const COLORS = ["coral", "amber", "mint", "teal", "iris", "orchid", "rose", "sla
 export interface Person {
   readonly id: string;
   readonly name: string;
+  /** What it is called everywhere, when that isn't its name in this chat. */
+  readonly usual?: string;
   readonly about: string;
   readonly color: string;
   /** The flow it runs on, which its turns are read and stopped through. Empty for one who has left the team. */
@@ -47,6 +49,15 @@ export function useTeammates(): Team {
   }, [roster]);
 }
 
+/** Everyone as a chat knows them: by its own ids, with the names and instructions the user gave them there. */
+export function inChat(team: Team, { setup }: Pick<Group, "setup">): Team["of"] {
+  return (id) => {
+    const one = team.of(teammateOf(id));
+    const { name = "", instructions = "" } = setup[id] ?? {};
+    return { ...one, id, ...(name === "" ? {} : { name, usual: one.name }), about: instructions || one.about };
+  };
+}
+
 /** Run an action of the chat `id` in its own conversation: resolves once it is done, and rejects with why not, in words for the user. */
 export async function act(client: Client, id: string, action: string, input: Record<string, unknown> = {}): Promise<void> {
   const sent = await client.flow(FLOW).send(action, input, { sessionId: id });
@@ -60,11 +71,11 @@ export function useAct(id: string) {
   return useCallback((action: string, input?: Record<string, unknown>) => act(client, id, action, input), [client, id]);
 }
 
-/** Open a chat with `people`, and answer with its id. Nothing is said in it yet. */
-export async function openChat(client: Client, people: readonly string[]): Promise<string> {
+/** Open a chat with `group` in it, and answer with its id. Nothing is said in it yet. */
+export async function openChat(client: Client, group: Group): Promise<string> {
   const { id } = await client.flow(FLOW).createSession({ state: { workerId: HOST } });
   try {
-    await act(client, id, "open", { people });
+    await act(client, id, "open", { ...group });
   } catch (error) {
     await client.sessions.delete(id).catch(() => undefined);
     throw error;

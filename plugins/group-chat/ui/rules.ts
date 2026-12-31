@@ -13,6 +13,9 @@ export const TURNS = 6;
 export const PATIENCE_MS = 30 * 60_000;
 /** What one message may hold, in characters. */
 export const LONGEST = 6_000;
+/** The same for what the user tells one of them for the chat, and for what they call them in it. */
+export const LONGEST_INSTRUCTIONS = 2_000;
+export const LONGEST_NAME = 40;
 /** What the choice of who answers reads: the latest lines, each cut to a length. */
 const RECENT = 14;
 const RECENT_CHARS = 1_000;
@@ -20,20 +23,41 @@ const RECENT_CHARS = 1_000;
 /** Something the user must be told in words: nothing was stored. */
 export class Refused extends Error {}
 
-/** One thing said. `by` is a teammate's id, or {@link USER}. Always written by the server. */
+/**
+ * Who is in a chat goes by an id of the chat's own. The first of a teammate has the teammate's id. A
+ * copy has `<teammate>#<tag>`: the same teammate, in a conversation of its own. No teammate's id
+ * holds a `#`, and a tag is never used twice in a chat, so a new copy never finds an old one's words.
+ */
+export const teammateOf = (id: string): string => id.split("#")[0]!;
+/** A copy's tag, and nothing for the first of a teammate. */
+export const tagOf = (id: string): string => id.split("#")[1] ?? "";
+/** Who `teammate` is in the conversation that belongs to `tag`: that copy, else the first of them in the chat. */
+export const whoAt = (people: readonly string[], teammate: string, tag: string): string =>
+  people.find((id) => teammateOf(id) === teammate && tagOf(id) === tag) ?? people.find((id) => teammateOf(id) === teammate) ?? teammate;
+
+/** What the user calls one of them in this chat, and what they told them for it. Empty: as everywhere else. */
+export interface Setup {
+  readonly name: string;
+  readonly instructions: string;
+}
+/** Who is in a chat, in order, and how those the user set up for it are set up. */
+export interface Group {
+  readonly people: readonly string[];
+  readonly setup: Readonly<Record<string, Setup>>;
+}
+
+/** One thing said. `by` is who said it, by its id in the chat, or {@link USER}. Always written by the server. */
 export interface Line {
   readonly by: string;
   readonly text: string;
 }
 export type Asked = "chosen" | "pressed";
-/** A teammate who was given the word and hasn't answered yet. */
+/** One of the chat who was given the word and hasn't answered yet. */
 export interface Turn {
   /** The message on the board that gave it to them. */
   readonly message: string;
   readonly worker: string;
   readonly round: number;
-  /** Someone had the word in this round before, so the user's line is on the board already. */
-  readonly again: boolean;
   /** How the user's own line came to them: they were `chosen` for it, or the user `pressed` their name. Theirs is a turn to work in. Without it a teammate's words brought them in, and they only talk. */
   readonly asked?: Asked;
   readonly at: number;
@@ -59,10 +83,9 @@ export interface Round {
   /** Something was said since the last choice of who answers. */
   readonly fresh: boolean;
 }
-export interface Chat {
+export interface Chat extends Group {
   readonly id: string;
   readonly title: string;
-  readonly people: readonly string[];
   /** Who opened it. */
   readonly by: string;
   readonly at: number;
@@ -73,11 +96,27 @@ export interface Chat {
   readonly recent: readonly Line[];
 }
 
-export function checkPeople(people: readonly string[]): readonly string[] {
+/** Who the user wants in a chat, tidied, or why it can't be. `own` is the name a teammate has everywhere. */
+export function checkGroup({ people, setup }: Group, own: (teammate: string) => string): Group {
   const each = [...new Set(people)];
   if (each.length < FEWEST) throw new Refused(`A group chat needs at least ${FEWEST} teammates.`);
   if (each.length > MOST_PEOPLE) throw new Refused(`A group chat holds at most ${MOST_PEOPLE} teammates.`);
-  return each;
+  const names = new Set<string>();
+  const kept: Record<string, Setup> = {};
+  for (const id of each) {
+    const usual = own(teammateOf(id));
+    const typed = (setup[id]?.name ?? "").replace(/\s+/g, " ").trim();
+    const name = tagOf(id) === "" && typed === usual ? "" : typed;
+    const instructions = (setup[id]?.instructions ?? "").trim();
+    if (name === "" && tagOf(id) !== "") throw new Refused(`Give each copy of ${usual} a name.`);
+    if (name.length > LONGEST_NAME) throw new Refused(`A name holds at most ${LONGEST_NAME} characters.`);
+    if (instructions.length > LONGEST_INSTRUCTIONS) throw new Refused(`Instructions hold at most ${LONGEST_INSTRUCTIONS.toLocaleString("en-US")} characters.`);
+    // They are called by name, so a name is one of theirs only.
+    if (names.has((name || usual).toLowerCase())) throw new Refused(`Two in this chat are called ${name || usual}. Give one another name.`);
+    names.add((name || usual).toLowerCase());
+    if (name !== "" || instructions !== "") kept[id] = { name, instructions };
+  }
+  return { people: each, setup: kept };
 }
 const checkText = (text: string): string => {
   const said = text.trim();
@@ -93,11 +132,11 @@ export function titleOf(text: string): string {
 }
 
 const NO_ROUND: Round = { n: 0, line: { by: USER, text: "" }, state: "done", queue: [], asked: {}, given: 0, limit: 0, last: "", fresh: false };
-export function begin(chat: { id: string; title: string; people: readonly string[]; by: string }, now: number): Chat {
-  return { ...chat, title: chat.title.trim().slice(0, 80), people: checkPeople(chat.people), at: now, lastAt: now, seenAt: now, turns: [], round: NO_ROUND, recent: [] };
+export function begin(chat: Group & { id: string; title: string; by: string }, now: number): Chat {
+  return { ...chat, title: chat.title.trim().slice(0, 80), at: now, lastAt: now, seenAt: now, turns: [], round: NO_ROUND, recent: [] };
 }
 
-const remember = (chat: Chat, line: Line): readonly Line[] => [...chat.recent, { by: line.by, text: line.text.slice(0, RECENT_CHARS) }].slice(-RECENT);
+const remember = (chat: Chat, { by, text }: Line): readonly Line[] => [...chat.recent, { by, text: text.length > RECENT_CHARS ? `${text.slice(0, RECENT_CHARS)}…` : text }].slice(-RECENT);
 
 /** A new message: what the one before it had still to come is dropped, and who answers is open. */
 export function say(chat: Chat, line: Line, now: number): Chat {
@@ -136,7 +175,7 @@ export function next(chat: Chat, message: string, now: number): Chat {
   if (worker === undefined) return { ...chat, round: { ...round, state: round.fresh ? "choosing" : "done", fresh: false } };
   if (round.given >= round.limit) return { ...chat, round: { ...round, state: "held" } };
   const { [worker]: how, ...asked } = round.asked;
-  const turn: Turn = { message, worker, round: round.n, again: round.given > 0, ...(how === undefined ? {} : { asked: how }), at: now, session: "", request: "" };
+  const turn: Turn = { message, worker, round: round.n, ...(how === undefined ? {} : { asked: how }), at: now, session: "", request: "" };
   return { ...chat, turns: [...chat.turns, turn], round: { ...round, queue, asked, given: round.given + 1 } };
 }
 
@@ -173,7 +212,7 @@ export function goOn(chat: Chat): Chat {
   return round.state !== "held" ? chat : { ...chat, round: { ...round, state: "answering", limit: round.given + TURNS } };
 }
 
-/** The user gives the word to one teammate, whoever was chosen. */
+/** The user gives the word to one of them, whoever was chosen. */
 export function ask(chat: Chat, worker: string): Chat {
   const { round } = chat;
   if (!chat.people.includes(worker)) throw new Refused("That teammate isn't in this chat.");
@@ -184,9 +223,10 @@ export function ask(chat: Chat, worker: string): Chat {
   return { ...chat, round: { ...round, queue, asked, state: round.state === "choosing" ? "choosing" : "answering", limit: Math.max(round.limit, round.given + queue.length) } };
 }
 
-export function setPeople(chat: Chat, people: readonly string[]): Chat {
-  const now = checkPeople(people);
-  return { ...chat, people: now, round: { ...chat.round, queue: chat.round.queue.filter((id) => now.includes(id)) } };
+/** Change who is in it. Those who left keep the name their words are shown under. */
+export function setPeople(chat: Chat, { people, setup }: Group): Chat {
+  const left = Object.entries(chat.setup).flatMap(([id, { name }]) => (people.includes(id) || name === "" ? [] : [[id, { name, instructions: "" }] as const]));
+  return { ...chat, people, setup: { ...Object.fromEntries(left), ...setup }, round: { ...chat.round, queue: chat.round.queue.filter((id) => people.includes(id)) } };
 }
 export function rename(chat: Chat, title: string): Chat {
   const name = title.replace(/\s+/g, " ").trim().slice(0, 80);

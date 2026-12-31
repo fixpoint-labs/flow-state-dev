@@ -2,20 +2,26 @@
 import { useClient } from "@flow-state-dev/react";
 import { Loading } from "@flow-state-dev/workstation/plugin-ui";
 import { useState } from "react";
-import { FLOW, openChat, type Team } from "./api";
+import { FLOW, inChat, openChat, type Team } from "./api";
 import { Composer } from "./composer";
 import { PluginIcon } from "./icon";
 import { Line } from "./lines";
-import { PeoplePicker } from "./people";
-import { FEWEST } from "./rules";
+import { PeoplePicker, wrongWith } from "./people";
+import type { Group } from "./rules";
 import { SAMPLE, sampleOf } from "./sample";
+
+const NOBODY: Group = { people: [], setup: {} };
+/** Who was picked for a chat not yet started, kept while the user looks at another page: what they wrote for each would be lost. */
+let picked = NOBODY;
 
 export function Start({ team, first, onOpen }: { team: Team; first: boolean; onOpen: (id: string) => void }) {
   const client = useClient();
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const people = chosen.map(team.of);
+  const [group, setGroup] = useState(picked);
+  const pick = (next: Group) => setGroup((picked = next));
+  const wrong = wrongWith(group, team);
   const start = async (message: string) => {
-    const id = await openChat(client, chosen);
+    const id = await openChat(client, group);
+    picked = NOBODY;
     await client.flow(FLOW).send("respond", { message }, { sessionId: id });
     onOpen(id);
   };
@@ -28,12 +34,12 @@ export function Start({ team, first, onOpen }: { team: Team; first: boolean; onO
       </header>
       <section aria-label="Who is in it">
         <h3>Who is in it</h3>
-        {team.ready ? <PeoplePicker people={team.all.filter(({ offered }) => offered)} chosen={chosen} onChange={setChosen} /> : <Loading label="Loading your team" />}
+        {team.ready ? <PeoplePicker team={team} group={group} onChange={pick} /> : <Loading label="Loading your team" />}
       </section>
       <section aria-label="First message">
         <h3>First message</h3>
-        <Composer draft="new" people={people} placeholder="What should they talk about?" sendWord="Start chat" onSend={start} disabled={chosen.length < FEWEST}>
-          {chosen.length < FEWEST ? <span className="gc-state">Pick at least {FEWEST} teammates</span> : null}
+        <Composer draft="new" people={group.people.map(inChat(team, group))} placeholder="What should they talk about?" sendWord="Start chat" onSend={start} disabled={wrong !== undefined}>
+          {wrong === undefined ? null : <span className="gc-state">{wrong}</span>}
         </Composer>
       </section>
       {first ? (

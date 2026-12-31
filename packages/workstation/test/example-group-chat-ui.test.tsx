@@ -172,6 +172,80 @@ describe("group-chat screens", () => {
     expect(calls.filter(({ who, tools }) => who === "Researcher" && tools.includes("createTask"))).toHaveLength(1);
   }, 60_000);
 
+  it("shows that someone is at it until there are words to read", async () => {
+    let began = 0;
+    let write = () => {};
+    await draw({ choose: once(WRITER), writing: () => ((began += 1), new Promise<void>((done) => (write = done))) });
+    await start("Hello");
+    await vi.waitFor(() => expect(began).toBe(1), SLOW);
+    try {
+      // The answer has begun, and its words aren't here yet.
+      const line = await screen.findByRole("article", { name: "Writer" }, SLOW);
+      await new Promise((done) => setTimeout(done, 700));
+      expect(within(line).getByText("is answering")).toBeTruthy();
+      expect(line.querySelector(".gc-dots")).toBeTruthy();
+    } finally {
+      write();
+    }
+    await said("Writer", "Writer says hello.");
+    await vi.waitFor(() => expect(document.querySelector(".gc-dots")).toBeNull(), SLOW);
+  }, 60_000);
+
+  it("puts a second copy of a teammate in, with its own name and instructions, and takes it out again", async () => {
+    const as = (heard: readonly string[]) => /In this chat you are ([^.]+)\./.exec(heard.at(-1)!)?.[1];
+    let filed = false;
+    const { calls } = await draw({ choose: (text) => (text.includes("The last line is from the user") ? [RESEARCHER, /- id: (\S+#\S+)/.exec(text)?.[1] ?? WRITER] : []), answer: (_who, { read }) => (as(read) === "Costs" && !filed ? ((filed = true), callTool("createTask", { title: "Price the move", goal: "What does it cost?", assignee: "self" })) : `${as(read) ?? "Costs"} here.`) });
+    await press(/^Researcher/);
+    await press("Add a copy of Researcher");
+    // Two of one teammate are enough for a chat, and each has a name from the start.
+    const name = await screen.findByLabelText("Name in this chat") as HTMLInputElement;
+    expect(name.value).toBe("Researcher 2");
+    type("What would the move take?");
+    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(name, { target: { value: "researcher" } });
+    expect(screen.getByText("Two in this chat are called researcher. Give one another name.")).toBeTruthy();
+    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(name, { target: { value: "Costs" } });
+    fireEvent.change(screen.getByLabelText("Instructions for this chat"), { target: { value: "Look only at money." } });
+    await press("Instructions for Researcher");
+    fireEvent.change(screen.getByLabelText("Name in this chat"), { target: { value: "Risks" } });
+    await press("Start chat");
+
+    await said("Risks", "Risks here.");
+    const [line] = await said("Costs", "Costs here.");
+    // Which teammate it is stands beside its name, and a task goes to the teammate, not to one of its copies.
+    expect(within(line!).getByText("Researcher", { selector: "header small" })).toBeTruthy();
+    expect((await button(/^Price the move/)).textContent).toBe("Price the moveResearcher");
+    expect(calls.find(({ read }) => as(read) === "Costs")!.read.at(-1)).toContain("the user told you:\n\nLook only at money.");
+    type("@co");
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["CCosts"]);
+
+    await press("People: Risks and Costs");
+    const seats = within(screen.getByRole("list", { name: "In this chat" }));
+    expect(seats.getByText("Look only at money.")).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("list", { name: "Teammates" })).getByRole("button", { name: /^Writer/ }));
+    fireEvent.click(seats.getByRole("button", { name: "Remove Costs" }));
+    // The last of a teammate leaves by its own button.
+    expect(seats.queryByRole("button", { name: /^Remove/ })).toBeNull();
+    await press("Save people");
+    expect(await button("People: Risks and Writer")).toBeTruthy();
+    await said("Costs", "Costs here.");
+  }, 60_000);
+
+  it("keeps who was picked for a new chat while another page is open", async () => {
+    const Page = await loadScreen<PageProps>(SLUG, "main-page.tsx");
+    const app = await openPlugin(SLUG);
+    const page = <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}><Page openPage={() => {}} openTask={() => {}} /></FlowProvider>;
+    const first = render(page);
+    await press(/^Researcher/);
+    await press("Instructions for Researcher");
+    fireEvent.change(screen.getByLabelText("Instructions for this chat"), { target: { value: "Be quick." } });
+    first.unmount();
+    render(page);
+    expect((await button(/^Researcher/)).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Be quick.")).toBeTruthy();
+  }, 60_000);
+
   it("goes on without a teammate who never answers", async () => {
     let end = (_: Error) => {};
     await draw({ choose: once(WRITER, RESEARCHER), answer: (who) => (who === "Writer" ? new Promise<string>((_, failed) => (end = failed)) : `${who} here.`) });
@@ -201,7 +275,8 @@ describe("group-chat screens", () => {
     await press("People: Writer and Researcher");
     const panel = within(screen.getByRole("list", { name: "Teammates" }));
     fireEvent.click(panel.getByRole("button", { name: /^Researcher/ }));
-    expect(((await button("Pick at least 2")) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Pick at least 2 teammates")).toBeTruthy();
+    expect(((await button("Save people")) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(panel.getByRole("button", { name: /^Plugin Manager/ }));
     await press("Save people");
     await press("People: Writer and Plugin Manager");

@@ -1,13 +1,20 @@
 /** Who can be in a chat: teammates a message reaches, as Workforce's own list has them. */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { rosterDisplayName, type RosterWorker, workerRecipients, type WorkerInstallation } from "@flow-state-dev/workforce";
-import { Refused } from "../ui/rules";
+import { type Group, Refused, teammateOf } from "../ui/rules";
 import { HOST } from "./names";
 
 export interface Person {
   readonly id: string;
   readonly name: string;
   readonly description: string;
+}
+/** One of a chat: `id` is the one it has there, and `name` what it is called there. */
+export interface Seated extends Person {
+  /** What its teammate is called everywhere. */
+  readonly usual: string;
+  /** What the user told it for this chat. */
+  readonly instructions: string;
 }
 const person = (worker: RosterWorker): Person => ({ id: worker.id, name: rosterDisplayName(worker), description: worker.description ?? "" });
 
@@ -22,15 +29,15 @@ export async function everyone(ctx: BlockContext, installation: WorkerInstallati
   return (await reached(ctx, installation)).filter(({ id }) => installation.standardWorker(id)?.declared.userSession !== "none").map(person);
 }
 
-/** The people `ids` name, in that order. One who has left the roster is skipped. */
-export async function peopleOf(ctx: BlockContext, installation: WorkerInstallation, ids: readonly string[]): Promise<readonly Person[]> {
-  const all = await reached(ctx, installation);
-  return ids.flatMap((id) => all.filter((worker) => worker.id === id).map(person));
+/** Those `ids` name in a chat, in that order. One who has left the roster is skipped. */
+export async function peopleOf(ctx: BlockContext, installation: WorkerInstallation, { setup }: Pick<Group, "setup">, ids: readonly string[]): Promise<readonly Seated[]> {
+  const all = (await reached(ctx, installation)).map(person);
+  return ids.flatMap((id) => all.filter((one) => one.id === teammateOf(id)).map((one) => ({ ...one, id, name: setup[id]?.name || one.name, usual: one.name, instructions: setup[id]?.instructions ?? "" })));
 }
 
-/** Refuse anyone a message can't reach, by name. */
-export async function checkReachable(ctx: BlockContext, installation: WorkerInstallation, ids: readonly string[]): Promise<void> {
-  const found = await peopleOf(ctx, installation, ids);
-  const missing = ids.filter((id) => !found.some((one) => one.id === id));
+/** Refuse any teammate a message can't reach, by id. */
+export async function checkReachable(ctx: BlockContext, installation: WorkerInstallation, teammates: readonly string[]): Promise<void> {
+  const found = await reached(ctx, installation);
+  const missing = teammates.filter((id) => !found.some((one) => one.id === id));
   if (missing.length > 0) throw new Refused(`${missing.join(", ")} can't be in a group chat: no message reaches them.`);
 }

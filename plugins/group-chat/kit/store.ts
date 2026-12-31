@@ -9,7 +9,9 @@ export const chatResources = {
   groupChats: defineResourceCollection({ pattern: "group-chats/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: chatSchema }),
 } as const;
 
-type Kept = { readonly state: Chat };
+/** A chat as it is stored. One kept by an earlier version gets what that version had no field for. */
+type Kept = { readonly state: unknown };
+const chatOf = ({ state }: Kept): Chat => chatSchema.parse(state) as Chat;
 type Chats = {
   getOptional(id: string): Promise<Kept | undefined>;
   getOrCreate(id: string, chat: Chat): Promise<Kept>;
@@ -19,9 +21,12 @@ type Chats = {
 // The context a block gets isn't typed by the resources it declares, so the cast is here once.
 const chatsOf = (ctx: BlockContext) => (ctx.resources as unknown as { groupChats: Chats }).groupChats;
 
-export const readChats = async (ctx: BlockContext): Promise<readonly Chat[]> => (await chatsOf(ctx).list()).map(({ state }) => state);
-export const readChat = async (ctx: BlockContext, id: string): Promise<Chat | undefined> => (await chatsOf(ctx).getOptional(id))?.state;
-export const addChat = async (ctx: BlockContext, chat: Chat): Promise<Chat> => (await chatsOf(ctx).getOrCreate(chat.id, chat)).state;
+export const readChats = async (ctx: BlockContext): Promise<readonly Chat[]> => (await chatsOf(ctx).list()).map(chatOf);
+export const readChat = async (ctx: BlockContext, id: string): Promise<Chat | undefined> => {
+  const kept = await chatsOf(ctx).getOptional(id);
+  return kept === undefined ? undefined : chatOf(kept);
+};
+export const addChat = async (ctx: BlockContext, chat: Chat): Promise<Chat> => chatOf(await chatsOf(ctx).getOrCreate(chat.id, chat));
 export const dropChat = (ctx: BlockContext, id: string): Promise<void> => chatsOf(ctx).delete(id);
 
 /** Change a chat as it is now, in one step, so an answer and the user's own line never lose each other. A `Refused` is thrown, and nothing is stored. */
@@ -29,8 +34,8 @@ export async function changeChat(ctx: BlockContext, id: string, change: (now: Ch
   const kept = await chatsOf(ctx).getOptional(id);
   if (kept === undefined) throw new Refused("This group chat was deleted.");
   return (await retryOnConflict(() =>
-    updateStateWith(kept as never, (now: Chat) => {
-      const state = change(now);
+    updateStateWith(kept as never, (now: unknown) => {
+      const state = change(chatOf({ state: now }));
       return { state, result: state } as never;
     }),
   )) as Chat;

@@ -31,6 +31,7 @@ export function Spoken({ who, note, children }: { who: Person; note?: string; ch
       <div>
         <header>
           <strong>{who.name}</strong>
+          {who.usual === undefined ? null : <small>{who.usual}</small>}
           {note === undefined ? null : <small>{note}</small>}
         </header>
         {children}
@@ -77,7 +78,7 @@ function Asked({ value, of, people, onAsk }: { value: Picked; of: (id: string) =
   );
 }
 
-/** The tasks someone started in a turn, each opening where every task in Workstation does. */
+/** The tasks someone started in a turn, each opening where every task in Workstation does. A task is a teammate's, whatever one of it is called in the chat. */
 function Tasks({ tasks, of, onTask }: { tasks: readonly Started[]; of: (id: string) => Person; onTask?: OpenTask }) {
   return (
     <ul className="gc-tasks" aria-label="Tasks started">
@@ -85,7 +86,7 @@ function Tasks({ tasks, of, onTask }: { tasks: readonly Started[]; of: (id: stri
         <li key={id}>
           <button type="button" onClick={() => onTask?.({ sessionId: session, taskId: id })}>
             <b>{title}</b>
-            {to === "" ? null : <small>{of(to).name}</small>}
+            {to === "" ? null : <small>{of(to).usual ?? of(to).name}</small>}
           </button>
         </li>
       ))}

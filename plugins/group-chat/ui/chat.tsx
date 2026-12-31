@@ -2,12 +2,12 @@
 import { useClient, useJumpToLatest, useSessionFeed } from "@flow-state-dev/react";
 import { Announce, Button, errorText, Loading, Problem, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { deleteChat, FLOW, type Team, useAct } from "./api";
+import { deleteChat, FLOW, inChat, type Team, useAct } from "./api";
 import { Composer } from "./composer";
 import { entriesOf, type Entry, Line } from "./lines";
 import { Dots, Faces, listed } from "./parts";
-import { PeoplePicker } from "./people";
-import { answering, type Chat, FEWEST, isNew, type Turn } from "./rules";
+import { PeoplePicker, wrongWith } from "./people";
+import { answering, type Chat, type Group, isNew, type Turn } from "./rules";
 import { Speaker } from "./speaker";
 
 export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Chat; team: Team; refresh: () => void; onGone: () => void; openTask: WorkstationPageProps["openTask"] }) {
@@ -43,7 +43,8 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
     return () => document.removeEventListener("visibilitychange", look);
   }, [fresh, chat.lastAt, act]);
 
-  const people = chat.people.map(team.of);
+  const of = inChat(team, chat);
+  const people = chat.people.map(of);
   const { round } = chat;
   const now = answering(chat);
   // An answer lands in the conversation a moment before the chat's record says so: it is drawn once.
@@ -64,7 +65,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
   const stop = async () => {
     if (!(await doing("stop"))) return;
     // One that ended meanwhile refuses: there is nothing left to stop.
-    await Promise.all(chat.turns.map((turn: Turn) => (turn.request === "" || team.of(turn.worker).flow === "" ? undefined : client.flow(team.of(turn.worker).flow).request(turn.request).abort().catch(() => undefined))));
+    await Promise.all(chat.turns.map((turn: Turn) => (turn.request === "" || of(turn.worker).flow === "" ? undefined : client.flow(of(turn.worker).flow).request(turn.request).abort().catch(() => undefined))));
   };
 
   return (
@@ -83,10 +84,10 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           {feed?.hasEarlier ? <Button look="quiet" onClick={() => void feed.loadEarlier()}>Show earlier messages</Button> : null}
           {feed?.error ? <Problem onRetry={feed.retry}>This chat couldn't be read.</Problem> : feed?.items === undefined ? <Loading label="Loading this chat" /> : null}
           {entries.map((entry, i) => (
-            <Line key={entry.id} entry={entry} of={team.of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
+            <Line key={entry.id} entry={entry} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
           ))}
           {speaking.map((turn) => (
-            <Speaker key={turn.message} turn={turn} who={team.of(turn.worker)} />
+            <Speaker key={turn.message} turn={turn} who={of(turn.worker)} />
           ))}
           {feed?.items !== undefined && entries.length === 0 && quiet ? <p className="gc-quiet">Nothing was said yet.</p> : null}
         </div>
@@ -102,7 +103,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           <div className="gc-held" role="status">
             <span>
               <mark>Your call</mark>
-              They have taken {round.given} turns on this.{round.queue.length === 0 ? "" : ` ${listed(round.queue.map((id) => team.of(id).name))} would go next.`}
+              They have taken {round.given} turns on this.{round.queue.length === 0 ? "" : ` ${listed(round.queue.map((id) => of(id).name))} would go next.`}
             </span>
             <Button onClick={() => void doing("carryOn")}>Keep going</Button>
             <Button look="quiet" onClick={() => void doing("stop")}>That's enough</Button>
@@ -112,13 +113,13 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           {round.state === "choosing" || round.state === "answering" ? (
             <>
               <span className="gc-state">
-                {round.state === "choosing" ? <><Dots /> Choosing who answers</> : round.queue.length > 0 ? `Then ${listed(round.queue.map((id) => team.of(id).name))}` : ""}
+                {round.state === "choosing" ? <><Dots /> Choosing who answers</> : round.queue.length > 0 ? `Then ${listed(round.queue.map((id) => of(id).name))}` : ""}
               </span>
               <Button onClick={() => void stop()}>Stop</Button>
             </>
           ) : null}
         </Composer>
-        <Announce>{now !== undefined ? `${team.of(now.worker).name} is answering` : round.state === "held" ? "The group is waiting for you to say whether it goes on" : ""}</Announce>
+        <Announce>{now !== undefined ? `${of(now.worker).name} is answering` : round.state === "held" ? "The group is waiting for you to say whether it goes on" : ""}</Announce>
       </div>
     </div>
   );
@@ -126,12 +127,11 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
 
 function ChatBar({ chat, team, open, onOpen, doing, onDelete }: { chat: Chat; team: Team; open: boolean; onOpen: (open: boolean) => void; doing: (action: string, input?: Record<string, unknown>) => Promise<boolean>; onDelete: () => Promise<void> }) {
   const [title, setTitle] = useState<string>();
-  const [chosen, setChosen] = useState<readonly string[]>();
+  const [chosen, setChosen] = useState<Group>();
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
-  const people = chat.people.map(team.of);
-  const picked = chosen ?? chat.people;
-  const same = picked.length === chat.people.length && picked.every((id) => chat.people.includes(id));
+  const people = chat.people.map(inChat(team, chat));
+  const wrong = chosen === undefined ? undefined : wrongWith(chosen, team);
   const keep = async (save: boolean) => {
     const next = title;
     setTitle(undefined);
@@ -173,19 +173,19 @@ function ChatBar({ chat, team, open, onOpen, doing, onDelete }: { chat: Chat; te
       </div>
       {open ? (
         <div className="gc-panel">
-          <PeoplePicker people={[...people, ...team.all.filter((one) => one.offered && !chat.people.includes(one.id))]} chosen={picked} onChange={setChosen} busy={busy} />
+          <PeoplePicker team={team} group={chosen ?? chat} onChange={setChosen} busy={busy} />
           <div className="gc-panel-foot">
             <Button
-              disabled={busy || same || picked.length < FEWEST}
+              disabled={busy || chosen === undefined || wrong !== undefined}
               onClick={async () => {
                 setBusy(true);
-                if (await doing("people", { people: [...picked] })) close();
+                if (await doing("people", { ...chosen })) close();
                 setBusy(false);
               }}
             >
-              {picked.length < FEWEST ? `Pick at least ${FEWEST}` : "Save people"}
+              Save people
             </Button>
-            <span />
+            <span className="gc-quiet">{wrong}</span>
             {sure ? (
               <>
                 <span className="gc-quiet">Delete this chat? Teammates may still remember what was said.</span>
