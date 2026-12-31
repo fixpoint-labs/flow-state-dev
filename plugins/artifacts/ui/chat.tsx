@@ -1,0 +1,321 @@
+/** An artifact's own conversation with Maker, beside it: what was said, what Maker is doing, each version where it was made, and the box to write in. */
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ApprovalRenderer,
+  conversationLines,
+  FlowProvider,
+  isSendKey,
+  ItemsRenderer,
+  QuestionRenderer,
+  SchemaFormRenderer,
+  SelectionRenderer,
+  suspensionShape,
+  useDraftSend,
+  useFlowContext,
+  useSessionFeed,
+  type ItemLine,
+  type RendererRegistry,
+} from "@flow-state-dev/react";
+import { Button, Problem, errorText, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { MAKER, takeEarly, useStart, useTurns, useWorkforce } from "./api";
+import { exactly, when } from "./bits";
+import type { Artifact } from "./rules";
+import SavedCard from "./saved-card";
+import { did, doing, fromVersion, inOrder, lasting, readFrom, type Used } from "./steps";
+
+/** Words something on the page put in the box, for the user to go on with. Each has a new `n`. */
+export interface Asked {
+  readonly text: string;
+  readonly n: number;
+}
+export interface ChatProps {
+  /** The conversation. None until the first words are sent. */
+  readonly session?: string;
+  /** What it is about, once that is made. */
+  readonly artifact?: Artifact;
+  /** The version on screen, when that isn't the newest. */
+  readonly older?: number;
+  readonly hint: string;
+  readonly asked: Asked;
+  /** Put the version `n` on screen, or what changed in it. */
+  readonly onVersion: (n: number) => void;
+  readonly onChanges: (n: number) => void;
+  /** Maker saved something this page hasn't read yet. */
+  readonly onSaved: () => void;
+  /** Something was sent, so what comes next is about the newest version. */
+  readonly onSent: () => void;
+}
+
+/** What waits for the user is answered here: the page's own card answers only in the teammate's main conversation. */
+const CARDS = { approval: ApprovalRenderer, question: QuestionRenderer, selection: SelectionRenderer, form: SchemaFormRenderer } as const;
+function Waiting(props: Parameters<typeof ApprovalRenderer>[0]) {
+  const Card = CARDS[suspensionShape(props.item) as keyof typeof CARDS] as typeof ApprovalRenderer;
+  return (
+    <div className="af-ask">
+      <Card {...props} />
+    </div>
+  );
+}
+
+type Shown = Pick<ChatProps, "artifact" | "older" | "onVersion" | "onChanges" | "onSaved"> & { readonly retry: (turn: string) => void };
+const Around = createContext<Shown | undefined>(undefined);
+
+/** Where Maker saved a version: one line that puts it on screen. */
+function VersionLine({ item }: { item: { value: { id: string; version: number } } }) {
+  const { artifact, older, onVersion, onChanges, onSaved } = useContext(Around)!;
+  const { id, version } = item.value;
+  const unread = artifact === undefined || (artifact.id === id && artifact.versions.at(-1)!.n < version);
+  const read = useRef(onSaved);
+  read.current = onSaved;
+  useEffect(() => {
+    if (unread) read.current();
+  }, [unread]);
+  // Something else, made here all the same, is the card it is in every conversation.
+  if (artifact !== undefined && artifact.id !== id) return <SavedCard item={item} />;
+  const saved = artifact?.versions.find((one) => one.n === version);
+  if (saved === undefined) return <p className="af-quiet">Version {version}{unread ? "" : ", which isn’t kept any more"}</p>;
+  return (
+    <div className="af-made" data-on={(older ?? artifact!.versions.at(-1)!.n) === version || undefined}>
+      <button type="button" title={exactly(saved.at)} onClick={() => onVersion(version)}>
+        <strong>Version {version}</strong>
+        {saved.note === "" ? null : <span>{saved.note}</span>}
+      </button>
+      {artifact!.versions[0]!.n === version ? null : (
+        <button type="button" className="af-link" aria-label={`See what changed in version ${version}`} onClick={() => onChanges(version)}>
+          See what changed
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What Maker did between two messages, as one quiet line. */
+function Steps({ items }: { items: readonly unknown[] }) {
+  const said = did(items as readonly Used[]);
+  return said === "" ? null : <p className="af-did">{said}</p>;
+}
+
+function Failed({ item, line }: { item: { error?: { message?: string }; message?: string }; line?: { requestId: string; retryable?: boolean } }) {
+  const { retry } = useContext(Around)!;
+  const why = item.error?.message ?? item.message ?? "";
+  return (
+    <div role="alert" className="wsp-note" data-tone="problem">
+      <span>Maker didn’t finish. {why}</span>
+      {line?.retryable ? <Button onClick={() => retry(line.requestId)}>Try again</Button> : null}
+    </div>
+  );
+}
+const Stopped = () => <p className="af-did">You stopped it.</p>;
+
+/** Workstation's own way of drawing a conversation, but for what this one says in fewer words. */
+function useRenderers(): RendererRegistry {
+  const { renderers } = useFlowContext();
+  return useMemo(() => ({ ...renderers, suspension: Waiting, error: Failed, stopped: Stopped, data: { ...renderers?.data, "artifacts:saved": VersionLine } }) as unknown as RendererRegistry, [renderers]);
+}
+
+/** What Maker is doing, and for how long. */
+function Working({ items, since }: { items: readonly Used[]; since?: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="af-now" role="status">
+      <span className="af-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      {doing(items)}
+      {/* Out of the status, which would be read out each second. */}
+      {since === undefined ? null : <span aria-hidden="true">{lasting(now - since)}</span>}
+    </p>
+  );
+}
+
+/** The user's words alone. The version they are about is a line over them. */
+const worded = (line: ItemLine): ItemLine =>
+  line.kind !== "user" ? line : { ...line, item: { ...line.item, content: line.item.content.map((part) => (part.type !== "output_text" ? part : { ...part, text: ((one) => (one.older === undefined ? one.words : `Version ${one.older}: ${one.words}`))(readFrom(part.text)) })) } };
+
+/** Within this many pixels of its end, a conversation stays at its end as it grows. */
+const NEAR = 80;
+
+export function Chat({ session, artifact, older, hint, asked, onVersion, onChanges, onSaved, onSent }: ChatProps) {
+  const page = useFlowContext();
+  const renderers = useRenderers();
+  const workforce = useWorkforce();
+  const start = useStart();
+  const flow = useTeam()?.find((one) => one.id === MAKER)?.flow;
+  /** The conversation just opened, until the artifact itself names it. */
+  const [opened, setOpened] = useState<string>();
+  const here = session ?? opened;
+  const feed = useSessionFeed(here);
+  const turns = useTurns(here);
+  // The same box while what it is about gets made or its conversation opens.
+  const [about] = useState(artifact?.id ?? session ?? "");
+  const draft = useDraftSend("artifacts", about);
+  const [problem, setProblem] = useState<string>();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+
+  // The first answer began before this followed the conversation it is in.
+  useEffect(() => {
+    if (feed === undefined) return;
+    const response = takeEarly(feed.sessionId);
+    if (response !== undefined) feed.followResponse(response);
+  }, [feed]);
+
+  // Words from the page go after what the user wrote already.
+  const { text, setText } = draft;
+  const words = useRef(text);
+  words.current = text;
+  useEffect(() => {
+    if (asked.n === 0) return;
+    if (asked.text !== "") setText(words.current.trim() === "" ? asked.text : `${words.current.trimEnd()}\n${asked.text}`);
+    box.current?.focus();
+  }, [asked, setText]);
+  useEffect(() => {
+    const node = box.current;
+    if (node !== null && document.activeElement === node && asked.n > 0) node.setSelectionRange(node.value.length, node.value.length);
+    // Once the words are in the box.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked.n, text === ""]);
+
+  const lines = useMemo(() => inOrder(conversationLines(feed?.items ?? [], (turns ?? []) as never, { renderers })).map(worded), [feed?.items, turns, renderers]);
+  const last = lines.at(-1);
+  const running = (turns ?? []).filter((turn) => turn.status === "in_progress");
+  // A turn just sent is on screen before it is listed.
+  const arriving = turns !== undefined && last !== undefined && !turns.some((turn) => turn.id === last.requestId);
+  const busy = running.length > 0 || arriving || draft.sending;
+  const steps = lines.findLast((line) => line.kind === "steps" && line.requestId === last?.requestId && line.ended !== true);
+  const using = steps?.kind === "steps" ? (steps.items as readonly Used[]) : [];
+  // While its words arrive, they show that it is at work.
+  const writing = !using.some((item) => item.status === "in_progress") && lines.some((line) => line.kind === "assistant" && line.streaming === true);
+
+  useLayoutEffect(() => {
+    if (atEnd.current && list.current !== null) list.current.scrollTop = list.current.scrollHeight;
+  }, [lines, busy]);
+
+  const send = () => {
+    if (!draft.canSend || draft.sending) return;
+    setProblem(undefined);
+    atEnd.current = true;
+    void draft.submit(async (message) => {
+      const words = fromVersion(message, older);
+      if (here === undefined) setOpened(await start(words, artifact));
+      else {
+        const response = await workforce.send(here, words, { stream: true });
+        if (response.headers.get("content-type")?.includes("text/event-stream")) feed?.followResponse(response);
+      }
+      onSent();
+    });
+  };
+  const stop = () => {
+    if (here === undefined) return;
+    workforce.stopTurns(here).catch((error: unknown) => setProblem(errorText(error)));
+  };
+  // A conversation beneath a full window listens for the stop keys too, and would stop itself.
+  const onStop = useRef(stop);
+  onStop.current = stop;
+  useEffect(() => {
+    if (!busy) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "." || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) onStop.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy]);
+
+  const around: Shown = { artifact, older, onVersion, onChanges, onSaved, retry: (turn) => void workforce.retryTurn(here!, turn).catch((error: unknown) => setProblem(errorText(error))) };
+  const loading = here !== undefined && feed?.items === undefined && !feed?.error;
+  return (
+    <FlowProvider userId={page.userId} baseUrl={page.baseUrl} apiPath={page.apiPath} fetcher={page.fetcher} flowKind={flow ?? "agent"} sessionId={here} renderers={renderers}>
+      <Around.Provider value={around}>
+        <div
+          ref={list}
+          className="af-lines"
+          // Read by the keyboard too.
+          tabIndex={0}
+          role="log"
+          aria-label="Conversation with Maker"
+          onScroll={({ currentTarget: node }) => {
+            atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < NEAR;
+          }}
+        >
+          {feed?.hasEarlier ? (
+            <Button look="quiet" onClick={() => void feed.loadEarlier()}>
+              Show earlier messages
+            </Button>
+          ) : null}
+          {loading ? <p className="af-quiet" role="status">Loading the conversation</p> : null}
+          {here === undefined || (!loading && lines.length === 0 && !busy) ? <Empty artifact={artifact} /> : null}
+          <ItemsRenderer lines={lines} toolGroupRenderer={Steps} />
+          {busy && !writing ? <Working items={using} since={running[0]?.startedAt} /> : null}
+          {feed?.error ? <Problem onRetry={feed.retry}>This conversation couldn’t be read.</Problem> : null}
+        </div>
+        <form
+          className="af-write"
+          onSubmit={(event) => {
+            event.preventDefault();
+            send();
+          }}
+        >
+          {(draft.failure ?? problem) === undefined ? null : <Problem>{draft.failure ?? problem}</Problem>}
+          <div className="af-box">
+            {older === undefined ? null : (
+              <span className="af-chip" title="What you write is about this version. The change is saved as the newest.">
+                <span>Version {older}</span>
+              </span>
+            )}
+            <textarea
+              ref={box}
+              className="wsp-field"
+              aria-label="Message to Maker"
+              placeholder={hint}
+              rows={1}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (!isSendKey(event, { enterSends: true })) return;
+                event.preventDefault();
+                send();
+              }}
+            />
+            {busy && !draft.canSend ? (
+              <Button aria-label="Stop" title="Stop Maker" disabled={running.length === 0} onClick={stop}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />
+                </svg>
+              </Button>
+            ) : (
+              <Button type="submit" look="primary" aria-label="Send to Maker" title="Send to Maker" disabled={!draft.canSend || draft.sending}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
+                </svg>
+              </Button>
+            )}
+          </div>
+        </form>
+      </Around.Provider>
+    </FlowProvider>
+  );
+}
+
+function Empty({ artifact }: { artifact?: Artifact }) {
+  if (artifact === undefined) return null;
+  const last = artifact.versions.at(-1)!;
+  return (
+    <div className="af-empty">
+      <strong>Work on this with Maker</strong>
+      <p>Ask for a change and it is saved as a new version. The older ones stay, and so does this conversation.</p>
+      <p className="af-quiet">
+        Now at version {last.n}, from {when(last.at)}.
+      </p>
+    </div>
+  );
+}

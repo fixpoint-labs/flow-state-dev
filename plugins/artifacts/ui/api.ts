@@ -1,23 +1,24 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
-import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { viewRef } from "@flow-state-dev/client";
+import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import type { Artifact, Listed, Version } from "./rules";
+import { createWorkforceClient, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
 export const MAKER = "artifacts.maker";
 
-/** Every artifact in short, newest change first. */
+/** Every artifact in short, newest change first, and the conversations where something is still to be made. */
 export function useList() {
-  const { value, failed, refresh } = useLive<{ artifacts: readonly Listed[] }>(FLOW, "list");
-  return { artifacts: value?.artifacts, failed, refresh };
+  const { value, failed, refresh } = useLive<{ artifacts: readonly Listed[]; making: readonly Making[] }>(FLOW, "list");
+  return { artifacts: value?.artifacts, making: value?.making, failed, refresh };
 }
 
-/** One artifact with its versions. `null` once it was deleted. */
-export function useOne(id: string) {
-  const { value, failed, refresh } = useLive<{ artifact: Artifact | null }>(FLOW, "one", { id });
+/** One artifact with its versions. `null` once it was deleted. With no `id`, nothing. */
+export function useOne(id: string | undefined) {
+  const { value, failed, refresh } = useLive<{ artifact: Artifact | null }>(FLOW, "one", { id: id ?? "" }, { enabled: id !== undefined });
   return { artifact: value?.artifact, failed, refresh };
 }
 
@@ -143,7 +144,7 @@ export function useMatches(artifacts: readonly Listed[], search: string) {
 }
 
 const WORDS = "artifacts.words.";
-/** What is being written to Maker about `about`, kept while the window is open: looking at something else must not cost a long request. */
+/** What is being written about `about`, kept while the window is open: looking at something else must not cost a long request. */
 export function useWords(about: string): readonly [string, (text: string) => void] {
   const [text, setText] = useState(() => sessionStorage.getItem(WORDS + about) ?? "");
   const set = useCallback(
@@ -176,109 +177,109 @@ export function useOther(slug: string, openPage: WorkstationLinks["openPage"] | 
   return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
 }
 
-// --- Work put to Maker. Each is a task of Workstation's, so it goes on when the page closes, starts again after a restart, and opens where every task does.
+// --- Conversations with Maker. Each artifact has one, an ordinary conversation of Workstation's with that teammate, so it goes on when the page closes and is in Sessions too.
+
+/** Workstation's own way to its teammates: it opens a closed conversation again, and stops what was sent before the press. */
+export function useWorkforce(): WorkforceClient {
+  const client = useClient();
+  return useMemo(() => createWorkforceClient(client), [client]);
+}
+
+/** Answers that began before their conversation was on screen, by conversation. The server sends the words as they come only to who asked. */
+const early = new Map<string, Response>();
+export function takeEarly(session: string): Response | undefined {
+  const response = early.get(session);
+  early.delete(session);
+  return response;
+}
+
+/** What was chosen for something new, beside the words. */
+export interface Chosen {
+  readonly kind?: string;
+  readonly template?: string;
+  readonly own?: boolean;
+}
+/** Opens a conversation with Maker and sends the first words there: about `artifact`, or about something new. Resolves to the conversation. */
+export function useStart() {
+  const client = useClient();
+  const workforce = useWorkforce();
+  const run = useRun(FLOW);
+  const act = useAct();
+  return useCallback(
+    async (text: string, about?: { readonly id: string; readonly title: string }, chosen: Chosen = {}): Promise<string> => {
+      const { id } = await workforce.startSession(MAKER);
+      // Noted before anything is sent, so Maker's first turn knows what the conversation is about.
+      const answer = await run<Answer & { session?: string }>("talk", { session: id, text: oneLine(text, LIMITS.title), ...(about === undefined ? chosen : { artifact: about.id }) });
+      const session = answer.session;
+      if (session !== id) await client.sessions.delete(id).catch(() => undefined);
+      if (session === undefined) throw new Error(answer.said ?? "That didn’t work. Try again.");
+      if (session === id) await client.sessions.updateMetadata(id, { title: about?.title ?? oneLine(text, LIMITS.title) }).catch(() => undefined);
+      try {
+        early.set(session, await workforce.send(session, text, { stream: true }));
+      } catch (error) {
+        if (about === undefined) await act("dropTalk", { session }).catch(() => undefined);
+        throw error;
+      }
+      return session;
+    },
+    [client, workforce, run, act],
+  );
+}
+
+export interface Turn {
+  readonly id: string;
+  readonly status: string;
+  readonly startedAt: number;
+  readonly error: { readonly message: string } | null;
+}
+/** The turns of a conversation, oldest first. */
+export const useTurns = (session: string | undefined): readonly Turn[] | undefined => useLive<readonly Turn[]>(ROSTER, "sessionTurns", { sessionId: session ?? "" }, { enabled: session !== undefined }).value;
 
 const ROSTER = "workforce-roster";
-/** The teammate whose tasks they are: it can hand work to everyone. Each stands in a conversation of its own, apart from the user's. */
-const LEAD = "teammates.chief-of-staff";
-/** All it may do there is hear how the task ended. */
-const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask"];
-/** Marks a task put to Maker from here, with the artifact it changes behind it, if any. */
-const LABEL = "artifacts:";
-const TITLE = 80;
+interface Talk {
+  readonly id: string;
+  readonly running: boolean;
+  readonly closed: boolean;
+  readonly updatedAt: number;
+}
+/** The user's conversations with Maker, the newest first after its main one. */
+const useTalks = () => useLive<readonly Talk[]>(ROSTER, "workerSessions", { worker: MAKER }).value;
+/** The conversations where Maker works now. */
+export function useWorking(): ReadonlySet<string> {
+  const talks = useTalks();
+  return useMemo(() => new Set((talks ?? []).flatMap((one) => (one.running ? [one.id] : []))), [talks]);
+}
 
-export interface Where {
+/** Work that failed is listed this long, in milliseconds. */
+const RECENT = 7 * 24 * 60 * 60_000;
+/** This many conversations are looked at for work that goes on or failed. */
+const LOOKED = 12;
+/** The conversations about something kept that were used lately. */
+export function useRecentTalks(artifacts: readonly Listed[]): readonly { readonly session: string; readonly artifact: Listed }[] {
+  const talks = useTalks();
+  return useMemo(() => {
+    const about = new Map(artifacts.flatMap((one) => (one.chat === undefined ? [] : [[one.chat, one] as const])));
+    return (talks ?? [])
+      .filter((one) => about.has(one.id) && !one.closed && Date.now() - one.updatedAt < RECENT)
+      .slice(0, LOOKED)
+      .map((one) => ({ session: one.id, artifact: about.get(one.id)! }));
+  }, [talks, artifacts]);
+}
+
+type Listing = { id: string; ownerSessionId: string; title: string; status: string; assignee: string | null; error: string | null; run: { sessionId: string } | null; createdAt: number | null; updatedAt: number | null };
+type Inbox = { tasks: readonly Listing[]; items: readonly { task: { board: string; taskId: string } | null; holds: readonly { ask: { prompt: string } }[] }[] };
+/** One of the tasks Maker was given by a teammate. */
+export interface Work {
   /** The conversation the task stands in. */
   readonly sessionId: string;
   readonly taskId: string;
-}
-/** Something Maker was asked for here: a change to artifact `about`, or "" for something new. */
-export interface Order extends Where {
-  readonly about: string;
-  readonly text: string;
-  readonly at: number;
-  /** For a change: the version it starts from, and the newest one there was then. */
-  readonly from?: number;
-  readonly newest?: number;
-}
-/** How a task stands. `said` is Maker's words once it is done, what it asks while it waits, or what went wrong; `ran` the conversation Maker works on it in. */
-export interface Standing {
-  readonly state: "working" | "waiting" | "done" | "failed";
-  readonly said: string;
-  readonly ran?: string;
-}
-const STORED = "artifacts.orders";
-const readOrders = (): readonly Order[] => {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORED) ?? "[]");
-    return Array.isArray(stored) ? (stored as Order[]).filter((one) => typeof one.taskId === "string") : [];
-  } catch {
-    return [];
-  }
-};
-let orders: readonly Order[] | undefined;
-const listeners = new Set<() => void>();
-const allOrders = (): readonly Order[] => (orders ??= readOrders());
-/** Starts from what is stored, not what this window last saw: another one may have written since. */
-function setOrders(change: (now: readonly Order[]) => readonly Order[]) {
-  orders = change(readOrders());
-  localStorage.setItem(STORED, JSON.stringify(orders));
-  for (const tell of listeners) tell();
-}
-const subscribe = (tell: () => void) => {
-  // Nobody listened, so another window's changes went by unheard.
-  if (listeners.size === 0) orders = readOrders();
-  listeners.add(tell);
-  const elsewhere = (event: StorageEvent) => {
-    if (event.key !== STORED) return;
-    orders = readOrders();
-    tell();
-  };
-  window.addEventListener("storage", elsewhere);
-  return () => {
-    listeners.delete(tell);
-    window.removeEventListener("storage", elsewhere);
-  };
-};
-/** What Maker was asked for on the list's own form, oldest first. */
-export function useOrders(): readonly Order[] {
-  const all = useSyncExternalStore(subscribe, allOrders);
-  return useMemo(() => all.filter((one) => one.about === ""), [all]);
-}
-export const forget = (order: Order) => setOrders((now) => now.filter((one) => one.taskId !== order.taskId));
-
-type Row = { id: string; status: string; error: string | null; asks: readonly { ask: { prompt: string } }[]; run?: { sessionId: string } | null; detail: { answer: string | null } | null };
-/** How `order` stands now, or nothing until it was read. */
-export function useStanding(order: Order | undefined): Standing | undefined {
-  const { value } = useLive<readonly Row[]>("harnesses", "codingBoard", { sessionId: order?.sessionId ?? "", taskId: order?.taskId }, { enabled: order !== undefined });
-  return useMemo(() => {
-    if (order === undefined || value === undefined) return undefined;
-    const row = value.find((one) => one.id === order.taskId);
-    if (row === undefined) return { state: "failed", said: "Its task isn’t there any more." };
-    const ran = row.run?.sessionId;
-    if (row.status === "done") return { state: "done", said: row.detail?.answer ?? "", ran };
-    if (row.status === "cancelled") return { state: "failed", said: "You stopped it.", ran };
-    if (row.status === "failed") return { state: "failed", said: row.error ?? "It doesn’t say why.", ran };
-    const asks = row.asks[0]?.ask.prompt;
-    return asks === undefined ? { state: "working", said: "", ran } : { state: "waiting", said: asks, ran };
-  }, [order, value]);
-}
-
-type Listing = { id: string; ownerSessionId: string; title: string; status: string; assignee: string | null; labels: readonly string[]; error: string | null; run: { sessionId: string } | null; createdAt: number | null; updatedAt: number | null };
-type Inbox = { tasks: readonly Listing[]; items: readonly { task: { board: string; taskId: string } | null; holds: readonly { ask: { prompt: string } }[] }[] };
-/** One of Maker's tasks, whoever gave it. */
-export interface Work extends Where {
   readonly title: string;
   readonly state: "queued" | "working" | "waiting" | "failed";
   /** What it asks, or why it failed. */
   readonly said: string;
-  /** The artifact it changes, when it was asked for here. */
-  readonly about?: string;
   /** When it was filed, or failed. */
   readonly at: number;
 }
-/** A failed task is listed this long, in milliseconds. */
-const RECENT = 7 * 24 * 60 * 60_000;
 /** Every task Maker has open, and those that failed lately: what waits for the user first, then the newest. */
 export function useWork(): readonly Work[] {
   // Without the finished ones, which can be many.
@@ -290,107 +291,22 @@ export function useWork(): readonly Work[] {
       .map((task): Work => {
         const asks = asked.get(`${task.ownerSessionId}.tasks${task.id}`);
         const state = task.status === "failed" ? "failed" : asks !== undefined ? "waiting" : task.run === null ? "queued" : "working";
-        const label = task.labels.find((one) => one.startsWith(LABEL));
-        return { sessionId: task.ownerSessionId, taskId: task.id, title: task.title, state, said: state === "failed" ? (task.error ?? "") : (asks ?? ""), about: label?.slice(LABEL.length), at: (state === "failed" ? task.updatedAt : task.createdAt) ?? 0 };
+        return { sessionId: task.ownerSessionId, taskId: task.id, title: task.title, state, said: state === "failed" ? (task.error ?? "") : (asks ?? ""), at: (state === "failed" ? task.updatedAt : task.createdAt) ?? 0 };
       });
     return work.filter((one) => one.state !== "failed" || Date.now() - one.at < RECENT).sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || b.at - a.at);
   }, [value]);
 }
-/** The artifacts Maker is changing now. */
-export function useWorking(): ReadonlySet<string> {
-  const work = useWork();
-  return useMemo(() => new Set(work.flatMap((one) => (one.state === "failed" || !one.about ? [] : [one.about]))), [work]);
-}
 
 const HIDDEN = "artifacts.hidden";
-/** The failed tasks the user put away. */
-export function useHidden(): readonly [ReadonlySet<string>, (taskId: string) => void] {
+/** The failures the user put away: a task's id, or that of the turn that failed. */
+export function useHidden(): readonly [ReadonlySet<string>, (id: string) => void] {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(JSON.parse(localStorage.getItem(HIDDEN) ?? "[]") as string[]));
-  const hide = useCallback((taskId: string) => {
+  const hide = useCallback((id: string) => {
     setHidden((now) => {
-      const next = [...now, taskId].slice(-200);
+      const next = [...now, id].slice(-200);
       localStorage.setItem(HIDDEN, JSON.stringify(next));
       return new Set(next);
     });
   }, []);
   return [hidden, hide];
-}
-
-/** Between two tries to reach the server, in milliseconds. */
-const AGAIN = 2_000;
-/** For this long after sending, in milliseconds, the server may not have heard of it yet. */
-const ARRIVING = 20_000;
-/** Run an action of the tasks in conversation `sessionId`. It runs once, even when the answer to sending it is lost. */
-async function onTasks(client: Client, sessionId: string, action: string, input: Record<string, unknown>): Promise<{ taskId?: string }> {
-  const flow = await flowOf(client, LEAD);
-  const requestId = newId("artifacts");
-  const sent = Date.now();
-  await client
-    .flow(flow)
-    .send(action, input, { sessionId, requestId })
-    .catch((error: unknown) => {
-      // Turned down, so nothing runs. Any other failure leaves that open, and asking after it will tell.
-      if (error instanceof ClientHttpError) throw error;
-    });
-  for (;;) {
-    try {
-      const done = await client.flow(flow).request(requestId).result({ pollMs: 150 });
-      const output = (done.output ?? {}) as { ok?: boolean; error?: string; taskId?: string };
-      if (done.status !== "completed" || output.ok === false) throw new Refusal((done.error?.message ?? output.error ?? "Workstation didn’t take it. Try again.").replace(/^[a-z_]+: /, ""));
-      return output;
-    } catch (error) {
-      if (error instanceof Refusal || Date.now() - sent > ARRIVING) throw error;
-      await new Promise((go) => setTimeout(go, AGAIN));
-    }
-  }
-}
-class Refusal extends Error {}
-async function flowOf(client: Client, worker: string): Promise<string> {
-  const roster = (await client.view(viewRef(ROSTER, "roster"))).value as { id: string; flow: string }[];
-  const found = roster.find((one) => one.id === worker);
-  if (found === undefined) throw new Error(`${worker === MAKER ? "Maker" : "Chief of Staff"} isn’t on your team any more.`);
-  return found.flow;
-}
-/** The finished task from here that Maker worked on in conversation `ran`: what comes next goes on there, where Maker still knows what was said. */
-async function earlier(client: Client, ran: string): Promise<Where | undefined> {
-  if (ran === "") return undefined;
-  const { tasks } = (await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox;
-  const task = tasks.filter((one) => one.run?.sessionId === ran && one.status === "done" && one.labels.some((label) => label.startsWith(LABEL))).at(-1);
-  return task === undefined ? undefined : { sessionId: task.ownerSessionId, taskId: task.id };
-}
-
-/** Puts something to Maker about `about`. With `ran`, it goes on in that conversation when it can. */
-export function useSend(about: string) {
-  const client = useClient();
-  return useCallback(
-    async (text: string, message: string, go: { ran?: string; from?: number; newest?: number } = {}) => {
-      await flowOf(client, MAKER);
-      const after = await earlier(client, go.ran ?? "");
-      const line = text.trim().split("\n")[0]!;
-      const task = { goal: message, title: line.length > TITLE ? `${line.slice(0, TITLE - 1)}…` : line, labels: [LABEL + about] };
-      const sessionId = after?.sessionId ?? (await client.flow(await flowOf(client, LEAD)).createSession({ state: { workerId: LEAD, disabledTools: QUIET } })).id;
-      // To the conversation, so that no model runs only to hear that it is done.
-      const { taskId } = await onTasks(client, sessionId, "createTask_tasks", after === undefined ? { ...task, assignee: MAKER, resultTo: "conversation" } : { ...task, followUpOf: after.taskId });
-      setOrders((now) => [...now.filter((one) => about === "" || one.about !== about), { about, text, at: Date.now(), from: go.from, newest: go.newest, sessionId, taskId: taskId! }]);
-    },
-    [client, about],
-  );
-}
-
-/** What Maker was asked last about artifact `about`, how it stands, and a way to stop it. */
-export function useMaker(about: string) {
-  const client = useClient();
-  const all = useSyncExternalStore(subscribe, allOrders);
-  const order = useMemo(() => all.find((one) => one.about === about), [all, about]);
-  const standing = useStanding(order);
-  const send = useSend(about);
-  /** Have Maker stop: its run, and then the task. One that just finished is none the worse. */
-  const stop = useCallback(async () => {
-    if (order === undefined) return;
-    const { value } = await client.view(viewRef("harnesses", "codingBoard"), { sessionId: order.sessionId, taskId: order.taskId } as never);
-    const run = (value as readonly { id: string; run?: { requestId: string } | null }[]).find((one) => one.id === order.taskId)?.run;
-    await onTasks(client, order.sessionId, "updateTask_tasks", { id: order.taskId, status: "cancelled" }).catch(() => undefined);
-    if (run) await client.flow(await flowOf(client, MAKER)).request(run.requestId).abort().catch(() => undefined);
-  }, [client, order]);
-  return { order, standing, send, stop };
 }

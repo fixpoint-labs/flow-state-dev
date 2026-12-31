@@ -5,8 +5,9 @@ import { partFrom, PARTS, spotAtLine, spotsOf, withChanges } from "../../../plug
 import { boxed, heard, SANDBOX } from "../../../plugins/artifacts/ui/frame";
 import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
-import { gist, inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
-import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, readable, around, titled, whichOf, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
+import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
+import { did, doing, fromVersion, inOrder, lasting, readFrom } from "../../../plugins/artifacts/ui/steps";
+import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, makeIn, moveInto, partCalled, readable, around, talkAbout, titled, whichOf, without, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
 const APP = "<!doctype html><title>Tip splitter</title><button>Split</button><script>1</script>";
@@ -40,14 +41,39 @@ describe("files that work without Workstation", () => {
   });
 });
 
-describe("a reply in one line", () => {
-  it("says the first sentence without its marks, and that there is more", () => {
-    expect(gist("I added **search** (now version 3). It ranks pages.\n\n- **Search:** at the top\n- Not tested")).toEqual({ line: "I added search (now version 3).", more: true });
-    expect(gist(`${"word ".repeat(60)}end`).line).toMatch(/^(word )+word…$/);
+describe("a conversation about one artifact", () => {
+  const waits = (session: string) => ({ session, at: 1, text: "A tip splitter", kind: "app", template: "", own: false });
+  const artifact = { id: "a-1", title: "Tips", kind: "app" };
+  it("has one for each artifact, whichever window opens it first", () => {
+    const library = talkAbout(talkAbout(add(EMPTY, artifact, version("k1")), "a-1", "s-1"), "a-1", "s-2");
+    expect(library.artifacts[0]!.chat).toBe("s-1");
   });
-  it("leaves a short one whole", () => {
-    expect(gist("Moved it by a week. Check the date.")).toEqual({ line: "Moved it by a week. Check the date.", more: false });
-    expect(gist("")).toEqual({ line: "", more: false });
+  it("gives what is made in a waiting conversation that conversation, and the next thing made there none", () => {
+    const library = add(add(makeIn(EMPTY, waits("s-1")), artifact, { ...version("k1"), session: "s-1" }), { ...artifact, id: "a-2" }, { ...version("k2"), session: "s-1" });
+    expect([library.making, library.artifacts.map((one) => one.chat)]).toEqual([[], ["s-1", undefined]]);
+  });
+  it("keeps the artifacts when a waiting conversation is dropped, and the conversation when versions are joined", () => {
+    const two = add(talkAbout(add(EMPTY, artifact, version("k1")), "a-1", "s-1"), { ...artifact, id: "a-2" }, version("k2"));
+    expect(without(makeIn(two, waits("s-3")), "s-3").artifacts).toHaveLength(2);
+    expect(moveInto(two, "a-1", "a-2").artifacts[0]!.chat).toBe("s-1");
+  });
+  it("names the older version the words are about, and shows the words alone", () => {
+    expect(readFrom(fromVersion("Shorter", 2))).toEqual({ older: 2, words: "Shorter" });
+    expect(readFrom(fromVersion("Shorter", undefined))).toEqual({ words: "Shorter" });
+  });
+  it("says what Maker does and did in a few words, each thing once", () => {
+    const used = (blockName: string, status = "completed") => ({ type: "tool_output", blockName, status });
+    expect(did([used("readArtifact"), used("searchArtifact"), used("editArtifact")])).toBe("Read it and made the change");
+    expect([doing([used("editArtifact", "in_progress")]), doing([used("editArtifact")])]).toEqual(["Making the change", "Thinking"]);
+    expect([lasting(8_400), lasting(100_000)]).toEqual(["8s", "1m 40s"]);
+  });
+  it("puts what an answer took over it, and no answer before its first word", () => {
+    const line = (kind: string, id: string, more = {}) => ({ kind, id, requestId: "r-1", ...more });
+    const said = (text: string) => ({ item: { content: [{ text }] } });
+    const lines = [line("user", "u"), line("assistant", "m", said("Done.")), line("steps", "s1", { items: [1] }), line("data", "v2"), line("steps", "s2", { items: [2] })];
+    expect(inOrder(lines).map((one) => one.id)).toEqual(["u", "s1", "m", "v2"]);
+    expect(inOrder(lines)[1]!).toMatchObject({ items: [1, 2] });
+    expect(inOrder([line("assistant", "m", said(""))])).toEqual([]);
   });
 });
 

@@ -2,10 +2,10 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { around, find, type KindFacts, latest, type Library, listed, moveInto, readable, Refused, remove, rename } from "../ui/rules";
+import { around, find, type KindFacts, latest, type Library, listed, makeIn, moveInto, readable, Refused, remove, rename, talkAbout, without } from "../ui/rules";
 import { sample } from "./sample";
 import { changeTemplate, worded } from "../ui/templates";
-import { answering, artifactSchema, change, contentResources, putSample, read, readContent, resources, save } from "./store";
+import { answering, artifactSchema, change, contentResources, makingSchema, putSample, read, readContent, resources, save } from "./store";
 import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
 
 /** `ok`, or `said`: why not, in words. `code` is "gone" when the artifact was deleted. */
@@ -18,17 +18,17 @@ const changing = (ctx: BlockContext, next: (now: Library) => Library) =>
 const id = z.string().min(1).max(100);
 const text = z.string().max(400).default("");
 
-const listedSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), sample: z.boolean(), by: z.string(), n: z.number(), at: z.number(), key: z.string(), sessions: z.array(z.string()), replies: z.array(z.string()) });
+const listedSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), sample: z.boolean(), by: z.string(), n: z.number(), at: z.number(), key: z.string(), sessions: z.array(z.string()), replies: z.array(z.string()), chat: z.string().optional() });
 
 const list = defineView({
   scope: "user",
-  description: "Every artifact in short, newest change first.",
+  description: "Every artifact in short, newest change first, and the conversations where something is still to be made.",
   block: handler({
     name: "list",
     inputSchema: z.object({}),
-    outputSchema: z.object({ artifacts: z.array(listedSchema) }),
+    outputSchema: z.object({ artifacts: z.array(listedSchema), making: z.array(makingSchema) }),
     resources,
-    execute: (_input, ctx) => ({ artifacts: read(ctx).artifacts.map(listed).sort((a, b) => b.at - a.at) }) as never,
+    execute: (_input, ctx) => ({ artifacts: read(ctx).artifacts.map(listed).sort((a, b) => b.at - a.at), making: read(ctx).making ?? [] }) as never,
   }),
 });
 const one = defineView({
@@ -124,6 +124,26 @@ export function createFlow(kinds: readonly KindFacts[]) {
       resources: contentResources,
       execute: (input, ctx) => changing(ctx, (now) => rename(now, input.id, input.title)),
     }),
+    // A conversation with Maker the page just opened: about an artifact, or about something to be made in it.
+    handler({
+      name: "talk",
+      inputSchema: z.object({ session: id, artifact: id.optional(), text, kind: z.string().max(60).default(""), template: z.string().max(100).default(""), own: z.boolean().default(false) }),
+      outputSchema: answer.extend({ session: z.string().optional() }),
+      resources: contentResources,
+      execute: ({ artifact, ...making }, ctx) =>
+        answering(async () => {
+          const after = await change(ctx, (now) => (artifact === undefined ? makeIn(now, { ...making, at: Date.now() }) : talkAbout(now, artifact, making.session)));
+          // Another window may have opened one first, and there is one for each artifact.
+          return { session: artifact === undefined ? making.session : find(after, artifact).chat! };
+        }),
+    }),
+    handler({
+      name: "dropTalk",
+      inputSchema: z.object({ session: id }),
+      outputSchema: answer,
+      resources: contentResources,
+      execute: (input, ctx) => changing(ctx, (now) => without(now, input.session)),
+    }),
     handler({
       name: "remove",
       inputSchema: z.object({ id }),
@@ -153,7 +173,7 @@ export function createFlow(kinds: readonly KindFacts[]) {
       inputSchema: z.object({}),
       outputSchema: answer,
       resources: contentResources,
-      execute: (_input, ctx) => changing(ctx, (now) => ({ artifacts: now.artifacts.filter((artifact) => !artifact.sample) })),
+      execute: (_input, ctx) => changing(ctx, (now) => ({ ...now, artifacts: now.artifacts.filter((artifact) => !artifact.sample) })),
     }),
     handler({
       name: "saveTemplate",

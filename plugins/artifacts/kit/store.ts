@@ -6,8 +6,9 @@ import { z } from "zod";
 import { type Artifact, add, addVersion, dropped, EMPTY, find, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
 
 export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string(), model: z.string().optional() });
-export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
-const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
+export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean(), chat: z.string().optional() });
+export const makingSchema = z.object({ session: z.string(), at: z.number(), text: z.string(), kind: z.string(), template: z.string(), own: z.boolean() });
+const librarySchema = z.object({ artifacts: z.array(artifactSchema), making: z.array(makingSchema).optional() });
 
 /** What a block that reads or changes the list declares. */
 export const resources = {
@@ -102,5 +103,5 @@ export async function save(ctx: BlockContext, kinds: readonly string[], given: S
 export async function putSample(ctx: BlockContext, sample: readonly { artifact: Artifact; contents: readonly string[] }[]): Promise<void> {
   if (read(ctx).artifacts.length > 0) return;
   for (const { artifact, contents } of sample) await Promise.all(artifact.versions.map((version, at) => contentsOf(ctx).upsert(version.key, { text: contents[at]! })));
-  await change(ctx, (now) => (now.artifacts.length > 0 ? now : { artifacts: sample.map((one) => one.artifact) }));
+  await change(ctx, (now) => (now.artifacts.length > 0 ? now : { ...now, artifacts: sample.map((one) => one.artifact) }));
 }

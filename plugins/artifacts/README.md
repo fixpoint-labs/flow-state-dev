@@ -11,9 +11,9 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 - **Find it again.** Under the box is a gallery that shows what each artifact looks like, the newest first. An app runs in it for two seconds and then stands still. The left sidebar lists the names by kind, newest first, and searches titles and contents.
 - **See it as what it is.** A document is typeset, with a list of its headings. An app runs, at the width of a phone or a desktop. A screen design lays its screens out side by side, at the size of a phone and of a desktop. A drawing is drawn. *Full window* gives any of them the whole window; Esc brings the rest back.
 - **See what changed.** Compare any two versions word by word, or side by side. Two versions of an app run next to each other, and two of a design are compared screen by screen, with the unchanged ones left out.
-- **Ask for a change.** Say what should be different, and Maker, a teammate that comes with the plugin, saves a new version with a line on what it changed. In a document you can select a few words and press *Change this part*, and in a design you can open one screen and change that. If you saved something while Maker worked, it starts again from yours. Nothing is ever overwritten, and any older version can be made the newest again.
+- **Work on it with Maker.** Every artifact has its own conversation with Maker, a teammate that comes with the plugin. It stands beside the artifact, and it is still there when you come back. Say what should be different, and Maker saves a new version with a line on what it changed; each version is one press away in the conversation, and so is what changed in it. Look at an older version while you write, and Maker knows you mean that one. In a document you can select a few words and press *Change this part*, and in a design you can open one screen and change that. If you saved something while Maker worked, it starts again from yours. Nothing is ever overwritten, and any older version can be made the newest again.
 - **Make another like it.** *More*, *Save as template* keeps what makes an artifact work: its look, layout, controls and approach, apart from its subject. A model describes it, and you change the words before they are saved. Chief of Staff then knows the template and uses it when it fits what you ask for, or you press it yourself at the bottom of the page.
-- **See what Maker is doing.** The page shows every task Maker has open and those that failed in the last week, whoever gave them, with what Maker asks or why it failed. Each opens like any task in Workstation: its steps, a box to answer in, and a way to try again.
+- **See what Maker is doing.** The page shows each conversation where Maker is at work, waits for your answer or failed, and the tasks your teammates gave it. A conversation opens beside its artifact. A task opens like any task in Workstation.
 - **Keep the model that made it.** Each version says which model made it, whatever Maker runs on now, and a template makes the next one on that model. When it is off or has no key, you are told and choose another.
 - **Take it with you.** *Export* gives a document as a PDF, a Word file, a web page or Markdown, or copies it with its formatting; an app as one HTML file that runs in any browser; a screen design as a PDF with a page for each screen, or a web page; and a drawing as a PDF, PNG or SVG. A PDF is saved from the print window.
 
@@ -22,7 +22,7 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 1. Open **Artifacts** from the left rail and press **Show me a sample**. Open the launch brief and press **Compare**.
 2. Go back, open the plan calculator, and try it as a phone would show it. Open the booking screens to see a design. **Remove sample** clears all of it.
 3. Type "a one-page brief from this folder's README" in the box at the top, press Enter, and open it when Maker is done.
-4. Type a change under **Ask for a change**. Compare the two versions when it is there.
+4. Write a change to Maker in the conversation beside it, and press **See what changed** when the new version is there.
 
 ## Good to know
 
@@ -51,7 +51,7 @@ The component gets `{ content, title, version, onProblem }`. Name `artifacts` in
 
 ## Add a panel beside an artifact
 
-Fill the slot `artifacts.beside` with `{ title, kind?, entry }`, where `kind` is the kind it is for. Its component stands under *Ask for a change* and gets `{ artifact, version, content, drawn, ask }`: the artifact with its versions, the version on screen and its content, a ref to where it is drawn, and a way to write a request to Maker for the user to send.
+Fill the slot `artifacts.beside` with `{ title, kind?, entry }`, where `kind` is the kind it is for. Its component gets a tab beside the artifact, next to *Maker* and *Versions*, and gets `{ artifact, version, content, drawn, ask }`: the artifact with its versions, the version on screen and its content, a ref to where it is drawn, and a way to write a request to Maker for the user to send.
 
 ## Save from another plugin
 

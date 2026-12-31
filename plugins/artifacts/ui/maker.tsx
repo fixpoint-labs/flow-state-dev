@@ -1,10 +1,9 @@
-/** Asking Maker, and how it is going. */
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+/** Asking Maker for something new, and everything it has going. */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { forget, useHidden, useWork, type Order, type Standing, type Work } from "./api";
+import { useAct, useHidden, useRecentTalks, useTurns, useWork } from "./api";
 import { exactly, when } from "./bits";
-import { Markdown, Words } from "./document-view";
-import { gist } from "./markdown";
+import { inTalk, type Listed, type Making } from "./rules";
 
 export interface MakerFormProps {
   readonly label: string;
@@ -18,8 +17,8 @@ export interface MakerFormProps {
   readonly autoFocus?: boolean;
   /** Each new number puts the keyboard at the end of the words. */
   readonly start?: number;
-  /** What the words are for, in the box before them. With this, even `null`, the button is an arrow in the box. */
-  readonly chip?: ReactNode;
+  /** What the words are for, in the box before them. */
+  readonly chip: ReactNode;
 }
 
 export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, chip }: MakerFormProps) {
@@ -56,13 +55,13 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
       }}
     >
       <label htmlFor={id}>{label}</label>
-      <div className={chip === undefined ? "af-maker" : "af-box"}>
+      <div className="af-box">
         {chip}
         <textarea
           ref={box}
           id={id}
           className="wsp-field"
-          rows={chip === undefined ? 2 : 1}
+          rows={1}
           value={text}
           placeholder={hint}
           autoFocus={autoFocus}
@@ -74,14 +73,10 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
             void send();
           }}
         />
-        <Button type="submit" look="primary" disabled={!ready} aria-label={chip === undefined ? undefined : button} title={chip === undefined ? undefined : button}>
-          {chip === undefined ? (
-            sending ? "Sending" : button
-          ) : (
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
-            </svg>
-          )}
+        <Button type="submit" look="primary" disabled={!ready} aria-label={button} title={button}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
+          </svg>
         </Button>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
@@ -89,110 +84,76 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   );
 }
 
-/** What Maker is doing, asks, or said when it was done. With something `saved`, that is what matters and a long reply starts folded; without, the reply is all there is. */
-export function Progress({ order, standing, saved, name = "Maker", onStop, onAgain, onOpen, children }: { order: Order; standing: Standing; saved: boolean; /** What was made, where several replies stand together. */ name?: string; onStop?: () => Promise<void>; onAgain?: (text: string) => void; onOpen?: () => void; children?: ReactNode }) {
-  const [stopping, setStopping] = useState<string>();
-  /** The reply the user folded or unfolded, and which of the two. */
-  const [turned, setTurned] = useState<{ taskId: string; open: boolean }>();
-  const { state, said } = standing;
-  const { line, more } = useMemo(() => gist(said), [said]);
-  const open = more && (turned?.taskId === order.taskId ? turned.open : !saved);
-  const look = (label: string) => (onOpen === undefined ? null : <Button onClick={onOpen}>{label}</Button>);
-  if (state === "failed")
-    return (
-      <div role="alert" className="wsp-note" data-tone="problem">
-        <span>Maker didn’t finish. {said}</span>
-        {look("See what happened")}
-        <Button
-          onClick={() => {
-            onAgain?.(order.text);
-            forget(order);
-          }}
-        >
-          Try again
-        </Button>
-      </div>
-    );
-  if (state !== "done")
-    return (
-      <div className="wsp-note" role="status" data-working={state === "working" || undefined}>
-        <span>
-          <strong>{state === "waiting" ? "Maker needs your answer." : "Maker is working on it."}</strong> “{clip(state === "waiting" ? said : order.text)}”
-        </span>
-        {look(state === "waiting" ? "Answer" : "See its work")}
-        <Button
-          look="quiet"
-          disabled={stopping === order.taskId}
-          onClick={() => {
-            setStopping(order.taskId);
-            void onStop?.();
-          }}
-        >
-          {stopping === order.taskId ? "Stopping" : "Stop"}
-        </Button>
-      </div>
-    );
+/** One thing Maker has going, or that failed. */
+interface Line {
+  readonly key: string;
+  readonly title: string;
+  readonly state: "queued" | "working" | "waiting" | "failed";
+  readonly said: string;
+  readonly at: number;
+  readonly open: () => void;
+  readonly drop?: () => void;
+}
+/** What a line says under its title. */
+const says = ({ state, said }: Line) => (state === "failed" ? `Failed. ${said}` : state === "waiting" ? said : state === "queued" ? "Waiting to start" : "Working");
+
+function WorkLine({ line }: { line: Line }) {
   return (
-    <div className="wsp-note" role="status">
-      <span>
-        {open ? <strong>Maker’s reply</strong> : <><strong>{name}:</strong> {more ? line : line !== "" ? <Words>{said}</Words> : saved ? "Done." : "It ended without saving anything or saying why. Its reply may have been cut off."}</>}
-      </span>
-      {more ? (
-        <Button look="quiet" aria-expanded={open} onClick={() => setTurned({ taskId: order.taskId, open: !open })}>
-          {open ? "Show less" : "Read all"}
+    <li data-state={line.state}>
+      <button type="button" onClick={line.open}>
+        <i aria-hidden />
+        <span className="af-title">
+          <span title={line.title}>{line.title}</span>
+          <span className="af-quiet" title={line.said || undefined}>
+            {says(line)}
+          </span>
+        </span>
+        <time className="af-quiet" dateTime={new Date(line.at).toISOString()} title={exactly(line.at)}>
+          {when(line.at)}
+        </time>
+      </button>
+      {line.drop === undefined ? null : (
+        <Button look="quiet" aria-label={`Dismiss ${line.title}`} onClick={line.drop}>
+          Dismiss
         </Button>
-      ) : null}
-      {saved ? null : look("See its work")}
-      {children}
-      <Button look="quiet" onClick={() => forget(order)}>
-        Dismiss
-      </Button>
-      {open ? (
-        <div className="af-said" tabIndex={0} role="group" aria-label="Maker’s reply">
-          <Markdown>{said}</Markdown>
-        </div>
-      ) : null}
-    </div>
+      )}
+    </li>
   );
 }
-const clip = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` : text);
 
-/** What a task's line says under its title. */
-const says = (one: Work) =>
-  one.state === "failed" ? `Failed. ${one.said}` : one.state === "waiting" ? `Needs your answer. ${one.said}` : one.state === "queued" ? "Waiting to start" : "Working";
+/** A conversation with Maker, while it goes on, waits for the user, or ended in a failure nobody put away. With `onDrop`, nothing is made in it yet, so it stays until something is. */
+function TalkLine({ session, title, at, hidden, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
+  const last = useTurns(session)?.at(-1);
+  if (last === undefined) return null;
+  const line = { key: session, title, at: at ?? last.startedAt, open: onOpen };
+  if (last.status === "in_progress") return <WorkLine line={{ ...line, state: "working", said: "" }} />;
+  if (last.status === "suspended") return <WorkLine line={{ ...line, state: "waiting", said: "Needs your answer" }} />;
+  if (last.status === "failed" && !hidden.has(last.id)) return <WorkLine line={{ ...line, state: "failed", said: last.error?.message ?? "It doesn’t say why.", drop: onDrop ?? (() => onHide(last.id)) }} />;
+  return onDrop === undefined ? null : <WorkLine line={{ ...line, state: "waiting", said: last.status === "aborted" ? "You stopped it before anything was made" : "Maker answered, and nothing is made yet", drop: onDrop }} />;
+}
 
-/** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Workstation does: what Maker did, its question, and a way to try again. */
-export function Tasks({ openTask }: { openTask: WorkstationLinks["openTask"] }) {
+/** Everything Maker has going, and what failed lately: the conversations here, which open on this page, and the tasks teammates gave it, which open as every task in Workstation does. */
+export function Tasks({ artifacts, making, openTask, onOpen, onChanged }: { artifacts: readonly Listed[]; making: readonly Making[]; openTask: WorkstationLinks["openTask"]; onOpen: (item: string) => void; onChanged: () => void }) {
   const [hidden, hide] = useHidden();
+  const act = useAct();
   const work = useWork().filter((one) => !hidden.has(one.taskId));
+  const talks = useRecentTalks(artifacts);
   const id = useId();
-  if (work.length === 0) return null;
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className="af-doing">
       <h3 id={id}>Maker’s work</h3>
-      <ul className="af-list af-work">
-        {work.map((one) => (
-          <li key={one.sessionId + one.taskId} data-state={one.state}>
-            <button type="button" onClick={() => openTask({ sessionId: one.sessionId, taskId: one.taskId })}>
-              <i aria-hidden />
-              <span className="af-title">
-                <span title={one.title}>{one.title}</span>
-                <span className="af-quiet" title={one.said || undefined}>
-                  {says(one)}
-                </span>
-              </span>
-              <time className="af-quiet" dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>
-                {when(one.at)}
-              </time>
-            </button>
-            {one.state === "failed" ? (
-              <Button look="quiet" aria-label={`Dismiss ${one.title}`} onClick={() => hide(one.taskId)}>
-                Dismiss
-              </Button>
-            ) : null}
-          </li>
+      <ul className="af-list af-tasks">
+        {[...making].reverse().map((one) => (
+          <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
+        ))}
+        {talks.map(({ session, artifact }) => (
+          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} onOpen={() => onOpen(artifact.id)} onHide={hide} />
+        ))}
+        {work.map(({ taskId, sessionId, ...one }) => (
+          <WorkLine key={sessionId + taskId} line={{ ...one, key: taskId, said: one.state === "waiting" ? `Needs your answer. ${one.said}` : one.said, open: () => openTask({ sessionId, taskId }), ...(one.state === "failed" ? { drop: () => hide(taskId) } : {}) }} />
         ))}
       </ul>
     </section>
   );
 }
+const NONE: ReadonlySet<string> = new Set();
