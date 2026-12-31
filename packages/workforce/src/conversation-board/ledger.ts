@@ -29,8 +29,8 @@
  * Each is a debt with a due time: the ending's writer owes the filer's wake
  * first, and the filer's pass pays what its fast path missed (`./board`).
  */
-import type { AcrossSessionsCollection, AcrossSessionsEntry, AcrossSessionsWhere, BlockContext } from "@flow-state-dev/core/types";
-import { runningSessionOf } from "@flow-state-dev/core/internal";
+import type { AcrossSessionsEntry, AcrossSessionsWhere, BlockContext } from "@flow-state-dev/core/types";
+import { heldSessionReach, runningSessionOf, type HeldSessionSeam } from "@flow-state-dev/core/internal";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -52,6 +52,7 @@ import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
 import { INFERRED_FORWARD_METADATA } from "../messages/hop";
+import { OUTSIDE_TEXT_METADATA } from "../messages/outside-text";
 import { FILLED_FOR } from "../task-input/filing-check";
 import { WORKER_TASK_BOARD_ID } from "../task-board-id";
 
@@ -144,12 +145,14 @@ export const conversationLedgerResources = taskLedgerResources(conversationLedge
 /**
  * Session `session`'s conversation board, the running session's own when
  * omitted, or `undefined` when the running flow doesn't declare the ledger.
- * Another session's board is reached through `ctx.resources.at`, which admits
- * only the running owner's sessions.
+ * Another session's board is one the server recorded (the filer's, a claim's,
+ * a routed task's holder), never one a model or a payload named, so a turn a
+ * webhook started reads it too (`heldSessionReach`). Only the running owner's
+ * sessions are admitted, as by `ctx.resources.at`.
  */
 export async function conversationLedgerAt(ctx: BlockContext, session?: string): Promise<TaskCollectionRef | undefined> {
   const named = session !== undefined && session !== runningSessionOf(ctx)?.id ? session : undefined;
-  const resources = named === undefined ? ctx.resources : (ctx.resources.at({ session: named }) as BlockContext["resources"]);
+  const resources = named === undefined ? ctx.resources : heldSessionReach(ctx).at({ session: named });
   const collection = resolveResourceCollection({ resources }, CONVERSATION_LEDGER_ID);
   if (collection === undefined) return undefined;
   return getOrCreateTaskCollection({
@@ -177,15 +180,19 @@ export async function ledgerFromBirthState(ctx: BlockContext): Promise<TaskColle
  * session whose board holds it: one store query a page
  * (`ctx.resources.acrossSessions()`), admitted as `ctx.resources.at` admits,
  * and in a view heard on the owner's change topic. `where` narrows it in the
- * store's query; `enough` stops paging once that many rows are read.
+ * store's query; `enough` stops paging once that many rows are read. A run a
+ * webhook started is refused, unless `reach` is `heldSessionReach`'s: only for
+ * a read that starts from what the server recorded, never from an id a model
+ * or a caller named.
  */
 export async function boardEntriesAcrossSessions(
   ctx: BlockContext,
   ledgerId: string,
   where?: AcrossSessionsWhere,
-  enough = Number.POSITIVE_INFINITY
+  enough = Number.POSITIVE_INFINITY,
+  reach: Pick<HeldSessionSeam, "acrossSessions"> = ctx.resources
 ): Promise<AcrossSessionsEntry[]> {
-  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[ledgerId];
+  const across = reach.acrossSessions()[ledgerId];
   if (across === undefined) return [];
   const entries: AcrossSessionsEntry[] = [];
   let after: string | undefined;
@@ -212,7 +219,7 @@ export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session:
  * board, so the task's cascade reaches them here.
  */
 async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
-  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
+  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId }, undefined, heldSessionReach(ctx));
   return [...new Set(entries.map((entry) => entry.session))];
 }
 
@@ -235,7 +242,7 @@ export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, t
  * or a patch can't forge an owed notice, or clear one, or
  * point a row at a session as its split, or set the hop count its turn starts at, or the
  * project it was filed in, or the app's server session fields it was filed with, or the links its user typed, or set or clear the forward a task filed on an
- * inferred turn was inferred from (the mark its approval guards read), or the
+ * inferred turn was inferred from (the mark its approval guards read), or the mark outside text leaves on it, or the
  * flow and declaration its input was filled for.
  */
 export function callerMetadata(
@@ -243,6 +250,6 @@ export function callerMetadata(
 ): Record<string, unknown> | undefined {
   const unmarked = withoutNoticeMarkers(metadata);
   if (unmarked === undefined) return unmarked;
-  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
+  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [OUTSIDE_TEXT_METADATA]: _outside, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
   return rest;
 }

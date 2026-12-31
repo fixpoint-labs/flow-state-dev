@@ -24,8 +24,8 @@ import type { CodingState } from "./server/coding-state.ts";
 import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
-import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
-import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
+import { LOOK, openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
+import { mainSessionResolver, sessionMixins } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
 import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, workstation, workstationSidebar } from "./kit.mts";
@@ -157,12 +157,12 @@ export async function openWorkstation(options: WorkstationOptions) {
   const kits = [
     workforce({
       agent: {
-        settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).nullable().optional() },
-        showSettings: ["icon", "color", "model", "suggestions", "preferredCoder"],
+        settings: { ...LOOK, suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).nullable().optional() },
+        showSettings: ["icon", "color", "avatar", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },

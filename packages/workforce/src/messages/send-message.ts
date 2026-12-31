@@ -59,7 +59,8 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KE
 import { newChainId, TURN_CHAIN_STATE, TURN_PAID_STATE, TURN_POSTED_ON_BOARD_STATE, TURN_SENT_STATE, turnChainOf, turnHopOf } from "./hop";
 import { carriesPass, dispatchMessage, dropOwed, endMessage, isFinalRefusal, oweMessage } from "./delivery";
 import { messageLimitsOf } from "./message-limits";
-import { messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
+import { hearsOutsideItself, messageHearingOf, noReplyError, runsMessageTurn } from "./received-mark";
+import { turnFromOutside } from "./outside-text";
 import { checkTargetSession, checkTaskTarget, type MessageTarget } from "./message-target";
 import { boardPostRefusal, boardSessionAddress, messageBoardWorkers, messageBoardOfState, openPairMessageBoard, workgroupOfSession } from "./message-board";
 import {
@@ -319,6 +320,10 @@ export async function sendMessage(
   let messageBoardId: string | undefined;
   if (typeof to !== "string") {
     // A task's session or a conversation, checked on its record (FIX-2160).
+    // Outside text names no other conversation: the turn it woke reaches only its own work (FIX-2686).
+    if ("session" in to && turnFromOutside(ctx)) {
+      return refuse("outside_text: this turn was started by text from outside, so it can't message another conversation. The user can, by replying here.");
+    }
     if (input.inReplyTo !== undefined) {
       return refuse("no_such_message: an answer goes to the worker that sent the message, by its id. Leave inReplyTo out, or send to that worker.");
     }
@@ -379,6 +384,12 @@ export async function sendMessage(
     }
   }
 
+  // ---- a coding agent is no place for outside words -----------------------
+  // Its files and shell aren't held to the short list, so what reaches it is a task the user said yes to.
+  if (options.exempt !== true && turnFromOutside(ctx) && hearsOutsideItself(installation.workerFlows()[destination.flow]?.flow)) {
+    return refuse(`outside_text: this turn was started by text from outside, so it can't message "${recipientId}", which runs a coding agent. File it a task, which waits for the user's yes, or say here what is needed. Nothing was sent.`);
+  }
+
   // ---- a waited message needs a turn to answer it -------------------------
   // The flow it lands on, which for an answer is the original sender's.
   if (options.waitUntil !== undefined && runsMessageTurn(installation.workerFlows()[destination.flow]?.flow) === false) {
@@ -391,6 +402,7 @@ export async function sendMessage(
     destination,
     exchange,
     addressed,
+    ...(turnFromOutside(ctx) ? { outside: true } : {}),
     ...(messageBoardId === undefined ? {} : { messageBoardId })
   });
 }
@@ -421,6 +433,9 @@ interface ServiceMessage {
   // FIX-3452.
   /** What the check found in the text it delivers. */
   readonly outsideText?: WorkerMessageResourceState["outsideText"];
+  // FIX-2686.
+  /** `false` only for a trusted reviewer's words, or the team's own event: the turn it wakes keeps every tool. */
+  readonly outside: boolean;
   // FIX-2630 D2.
   /** A published event's publishing turn: the message lands in its chain, one hop past it, instead of the delivering run's. */
   readonly after?: HopAt;
@@ -456,7 +471,8 @@ export async function sendServiceMessage(
       addressed: { addressedBy: "session" as const },
       ...(message.forward === undefined ? {} : { forward: message.forward }),
       ...(message.closes === undefined ? {} : { closes: message.closes }),
-      ...(message.outsideText === undefined ? {} : { outsideText: message.outsideText })
+      ...(message.outsideText === undefined ? {} : { outsideText: message.outsideText }),
+      outside: message.outside
     }
   );
 }
@@ -522,6 +538,8 @@ interface Resolved {
   readonly closes?: WorkerMessageResourceState["closes"];
   /** What the check found in a service's text: the mark the message carries. */
   readonly outsideText?: WorkerMessageResourceState["outsideText"];
+  /** Whether outside text wrote it, or woke the turn that sends it: the mark the message carries. */
+  readonly outside?: boolean;
   /** The message board it goes on, checked: the sender is on it. */
   readonly messageBoardId?: string;
 }
@@ -554,6 +572,7 @@ async function sendTo(
     ...(resolved.forward === undefined ? {} : { forward: resolved.forward }),
     ...(resolved.closes === undefined ? {} : { closes: resolved.closes }),
     ...(resolved.outsideText === undefined ? {} : { outsideText: resolved.outsideText }),
+    ...(resolved.outside === undefined ? {} : { outside: resolved.outside }),
     text: input.text,
     ...(resolved.messageBoardId === undefined ? {} : { messageBoardId: resolved.messageBoardId }),
     exchange: resolved.exchange ?? id,
@@ -593,8 +612,10 @@ async function sendTo(
  * `waitEndedAt` only while this is unset, so a claimed answer is either that
  * wait's or a message.
  */
-export async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">): Promise<void> {
-  if (row.inReplyTo === undefined) return;
+export async function claimAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo" | "outside">): Promise<void> {
+  // A turn outside text woke answers no wait: its words would reach a running turn that has every
+  // tool. They land as a message instead (FIX-2686).
+  if (row.inReplyTo === undefined || row.outside === true) return;
   const asked = await messageLogOf(ctx).getOptional(row.inReplyTo);
   if (asked?.state.deadlineAt !== undefined && asked.state.answeredBy === undefined) {
     await asked.updateState((current) => (current.answeredBy === undefined ? { ...current, answeredBy: row.id } : current));
@@ -615,7 +636,7 @@ async function releaseAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceS
 }
 
 /** {@link claimAnswer} for a repeat of a send that went out: the first send's claim, if its process ended before it. */
-async function markAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo">, outcome: SendOutcome): Promise<SendOutcome> {
+async function markAnswer(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "inReplyTo" | "outside">, outcome: SendOutcome): Promise<SendOutcome> {
   if (outcome.ok) await claimAnswer(ctx, row);
   return outcome;
 }

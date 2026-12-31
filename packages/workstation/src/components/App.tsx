@@ -3,6 +3,7 @@ import { harnessReadinessViewRef, refreshPullRequests } from "@flow-state-dev/ha
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { pluginIconsView } from "../../server/plugin-adds-ref.ts";
 import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
@@ -16,7 +17,7 @@ import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
+import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
@@ -64,7 +65,7 @@ import { useLineRenderers } from "./lines";
  *
  * The left side is a list panel (`WorkersList`) showing one sidebar: *Direct
  * Reports*, *Sessions*, or one a plugin adds. A rail beside it holds the lead and the
- * teammates you pinned from a conversation's header, and the tabs (a sidebar, or a page a
+ * teammates and sessions you pinned from a conversation's header or the list, and the tabs (a sidebar, or a page a
  * plugin adds), each in the order you put them in. Settings and Plugins (the address's `screen`) and a
  * plugin's page (`page` and `item`) open in the conversation's place. The right panel has its own rail of tabs; clicking the
  * open one folds the panel. Pins, the rail's order, the open sidebar and both folds are kept in
@@ -89,7 +90,7 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 const KEYS = [
   ["⌘K / Ctrl+K", "Switch to any teammate or session, or hire a teammate"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
-  ["Alt+0", "The first teammate pinned to the rail"],
+  ["Alt+0", "The first pin on the rail"],
   ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
   ["Alt+Shift+↑ / Alt+Shift+↓", "Move the pin or tab the cursor is on along the rail"],
   ["/", "Put the cursor in the composer"],
@@ -241,6 +242,8 @@ export function App() {
   // What the lab works on and with (its context view), and which harnesses can run (the harness kit's readiness view);
   // Re-check reads readiness again, checked anew.
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
+  // Set at the server's start, so no timer: the restart that changes one loads the page again.
+  const pluginIcons = useView(pluginIconsView, {}, { client, pollIntervalMs: null }).value;
   // Coding off: the harness kit serves no readiness view, so nothing reads it and there are no chips.
   const codingOff = context?.coding.on === false;
   const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: !codingOff });
@@ -276,8 +279,10 @@ export function App() {
   const isCoding = useCallback((id: string) => workers.some((w) => w.id === id && takesTasks(w)), [workers]);
   const lookOf = useCallback((id: string) => {
     const found = workers.find((w) => w.id === id);
-    return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
-  }, [workers]);
+    const plugin = context?.plugins[id];
+    const logo = plugin === undefined ? undefined : pluginIcons?.[plugin];
+    return lookOfRow(found === undefined ? { id, name: id, logo } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color"), avatar: settingOf(found, "avatar"), logo });
+  }, [workers, context?.plugins, pluginIcons]);
   const teammates = workers.filter(isTeammate);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
@@ -435,6 +440,14 @@ export function App() {
   const panelShown = screen === undefined && worker !== undefined && sessionId !== undefined;
   const sidebar = useSidebar();
   const rail = useRailPins();
+  const pins = railPins(rail.pins, teammates, listed);
+  // A session's pin opens it. A teammate's opens the teammate as it was left, or on its main session when what was left has a pin of its own.
+  const pickPin = ({ worker: { id }, session }: RailPin) => {
+    if (session !== undefined) return pickSession(id, session.id);
+    const left = open.beside[id];
+    if (left !== undefined && pins.some((pin) => pin.id === left)) return pickSession(id, mains[id]!);
+    selectWorker(id);
+  };
   const [openSidebar, setOpenSidebar] = useOpenSidebar();
   const { tabs, move: moveTab } = useRailTabs();
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
@@ -506,8 +519,8 @@ export function App() {
     help: () => setKeysOpen(true),
     rail: (n) => {
       if (n === 0) {
-        const first = rail.pins.find((id) => teammates.some((w) => w.id === id));
-        if (first !== undefined) selectWorker(first);
+        const first = pins[0];
+        if (first !== undefined) pickPin(first);
         return;
       }
       const picked = tabs[n - 1];
@@ -573,7 +586,9 @@ export function App() {
             settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
             plugins={{ open: screen === "plugins", onOpen: () => openScreen("plugins") }}
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
-            pins={rail.pins}
+            pins={pins}
+            onPickPin={pickPin}
+            onTogglePin={rail.toggle}
             onMovePin={rail.move}
             openSidebar={{ tabs, open: openSidebar, onPick: pickTab, onMove: moveTab }}
             navigation={navigation}
@@ -623,10 +638,8 @@ export function App() {
                     onClosed={() => selectWorker(worker.id, mains[worker.id])}
                   />
                 }
-                // A session beside the main one is named after the first line written in it.
-                onSent={beside === undefined ? undefined : (text) => void sessionCalls.nameFrom(beside, text)}
-                // The lead is always pinned, so it has nothing to toggle.
-                pin={worker.id === LEAD_WORKER ? undefined : { pinned: rail.pins.includes(worker.id), onToggle: () => rail.toggle(worker.id) }}
+                // A session beside the main one is pinned itself; the main one is the teammate's own pin. The lead is always pinned, so it has nothing to toggle.
+                pin={beside === undefined && worker.id === LEAD_WORKER ? undefined : { what: beside === undefined ? "teammate" : "session", pinned: rail.pins.includes(beside ?? worker.id), onToggle: () => rail.toggle(beside ?? worker.id) }}
                 // The panel beside the conversation lists its tasks: View opens the panel (over the conversation on a narrow window) and brings that list into sight.
                 onViewTasks={() => {
                   setPanelFolded(false);
