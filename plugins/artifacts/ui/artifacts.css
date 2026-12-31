@@ -1257,9 +1257,15 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
 .af-lines [data-entry="assistant"] p + p {
   margin-top: 0.8em;
 }
-/* A version sits right under the answer it came with, whose own button shows only when pointed at. */
-.af-lines > [data-entry="assistant"] + .af-made {
-  margin-top: -14px;
+/* An answer's words are otherwise as tall as the whole answer, which pushes its Copy button onto the next line. */
+.af-lines > [data-entry="assistant"] > :first-child {
+  height: auto;
+}
+/* A version sits right under the answer it came with, whose Copy button shows only when pointed at. */
+@media (hover: hover) {
+  .af-lines > [data-entry="assistant"] + .af-made {
+    margin-top: -14px;
+  }
 }
 .af-lines > .af-did {
   color: var(--ink3);
