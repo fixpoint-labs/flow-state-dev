@@ -83,13 +83,13 @@ describe("doctor's coding agent rows", () => {
 
 describe("doctor's web search row", () => {
   const SEARCH_KEYS = ["PARALLEL_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "PERPLEXITY_API_KEY", "SERPER_API_KEY", "BRAVE_SEARCH_API_KEY"];
-  const row = async () => (await workstationReadiness(folder())).find((check) => check.label === "Web search");
+  const webSearchEntry = async () => (await workstationReadiness(folder())).find((check) => check.label === "Web search");
   const noSearchKeys = () => SEARCH_KEYS.forEach((name) => vi.stubEnv(name, ""));
 
   // Researcher told the user "Web search has no provider here": the row says so before a task does, and where the key goes.
   it("with no search key, says Researcher can't search and that the key goes in .flow-state/.env", async () => {
     noSearchKeys();
-    const entry = await row();
+    const entry = await webSearchEntry();
     expect(entry?.ready).toBe(false);
     expect(entry?.reason).toMatch(/can't search the web/);
     expect(entry?.remedy).toMatch(/\.flow-state\/\.env/);
@@ -98,12 +98,12 @@ describe("doctor's web search row", () => {
   it("is ready once any one search provider's key is set", async () => {
     noSearchKeys();
     vi.stubEnv("BRAVE_SEARCH_API_KEY", "a-key");
-    expect((await row())?.ready).toBe(true);
+    expect((await webSearchEntry())?.ready).toBe(true);
   }, 60_000);
 
   it("does not count BRAVE_API_KEY, the name Brave's own pages use: the search tool reads BRAVE_SEARCH_API_KEY", async () => {
     noSearchKeys();
     vi.stubEnv("BRAVE_API_KEY", "a-key");
-    expect((await row())?.ready).toBe(false);
+    expect((await webSearchEntry())?.ready).toBe(false);
   }, 60_000);
 });
