@@ -19,7 +19,7 @@ import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../host.mts";
 import { devtool } from "../kit.mts";

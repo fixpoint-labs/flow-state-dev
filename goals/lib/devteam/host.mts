@@ -84,8 +84,6 @@ import {
   createRoutinesMixin,
   createWorkforceMixin,
   defineAgentWorkerFlow,
-  githubTrustedReviewers,
-  operatorGitHub,
   defineWorkerInventoryCollection,
   inventoryWorkers,
   inventoryWriterActions,
@@ -128,6 +126,7 @@ import {
 import { readWorkforceRoster, type WorkforceRoster } from "@flow-state-dev/workforce/loader";
 import { workforceFolders } from "./workforce-folders.mts";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { github as gitHubKit, githubTrustedReviewers, operatorGitHub } from "@flow-state-dev/github";
 import { CODER_FLOW, codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { defineFlow } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
@@ -444,7 +443,7 @@ export interface OpenLabOptions {
    */
   usage?: Readonly<Record<string, HarnessUsageReader>>;
   /**
-   * The operator's GitHub token (workforce's `operatorGitHubToken`): a GitHub routine
+   * The operator's GitHub token (the GitHub package's `operatorGitHubToken`): a GitHub routine
    * reads GitHub with it, for the Lab's owner ({@link LAB_USER_ID}) only.
    * Absent: a GitHub routine is refused, naming `GITHUB_TOKEN`; clock routines
    * still run.
@@ -753,7 +752,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   const resources = resourcesFromDocs(
     roster.documents.map((doc) => (Object.hasOwn(replaced, doc.ref) ? { ...doc, body: replaced[doc.ref]! } : doc)),
   );
-  // The trusted GitHub reviewers: workforce's one stored list, `GITHUB_REVIEWERS` its default until the
+  // The trusted GitHub reviewers: the org's one stored list, `GITHUB_REVIEWERS` its default until the
   // operator first saves it, read now, at open. The Shift Coordinator's tool is its only writer.
   const reviewers = githubTrustedReviewers({ operator: LAB_USER_ID, judgeModel: EVALUATION_MODEL, holders: ["shift-coordinator"] });
   // GitHub for routines, on the operator's token and for the operator alone. A routine's `interest` is judged on the
@@ -1146,8 +1145,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       workforce({
         // Clock routines and GitHub's polls tick from two indexes (`serve()` ticks both).
         routines: { index: scheduleIndexAt(clockDb), providers: [github], poll: { index: scheduleIndexAt(pollDb) } },
-        github: { provider: github, poll: true },
       }),
+      gitHubKit({ provider: github, poll: true }),
       // The coder, and which harnesses can run here: the harness kit's `coder` flow, its `readiness` view
       // (read with no session) and its start log, all over the one harness list.
       harnesses({ ...coderConfig, logReadiness: true }),

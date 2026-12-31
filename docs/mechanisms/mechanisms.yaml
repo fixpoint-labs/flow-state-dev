@@ -788,16 +788,6 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3308/SPEC.md
 
-  - id: pull-request-workstream
-    job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer act on the current head), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
-    package: "@flow-state-dev/workforce"
-    anchor: pullRequestWorkstream
-    file: packages/workforce/src/service-flows/github/pull-request-workstream.ts
-    builtOn: [workstream, workforce]
-    overlaps: []
-    status: canonical
-    doc: specs/issues/FIX-3315/SPEC.md
-
   # ── Workforce ─────────────────────────────────────────────────────────────
   - id: workforce
     job: "Workers from an app's files, each running on one registered copy of the flow it names. An app installs it as a kit, `workforce` from `@flow-state-dev/workforce/kit`, whose install builds the installation and hires it (FIX-2627); its slots take worker flows, mixins for the flows it builds, and flows built on the installation. The define* factories beside it are the records and flows a workforce app composes, not separate frameworks."
@@ -808,6 +798,16 @@ mechanisms:
     overlaps: []
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
+
+  - id: github
+    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`). An app without it installs no GitHub code."
+    package: "@flow-state-dev/github"
+    anchor: github
+    file: packages/github/src/kit.ts
+    builtOn: [workforce, kit]
+    overlaps: []
+    status: canonical
+    doc: specs/issues/FIX-3482/SPEC.md
 
   - id: worker-loader
     job: Read the workforce folder in every folder in scope (WORKER.md, teams, skills, packages, resources, references, and the code fsdev gen registers), one slot per convention filled by the shared walk, each reader handed one file and a rejection failing the install, and assemble the fills into the records the workforce kit hires. Node-only.

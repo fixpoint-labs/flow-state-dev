@@ -25,18 +25,16 @@ import { createMockModelResolver } from "@flow-state-dev/testing";
 import {
   SUBSCRIPTIONS_PATTERN,
   WORKER_MESSAGES_PATTERN,
-  followPullRequest,
   messageReceivedEntry,
-  normalizeGitHubEvent,
   subscribe,
   subscriptionResources,
   workerConfigSchema,
   workerMessagesResources,
   workerFlow,
-  workerTaskEntry,
-  type GitHubSubscriptionProvider
+  workerTaskEntry
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { followPullRequest, github as gitHubKit, normalizeGitHubEvent, type GitHubSubscriptionProvider } from "@flow-state-dev/github";
 import { z } from "zod";
 import { silentLogger, workforceFolders, workforceTree } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
@@ -57,7 +55,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
   // An object's version read from the delivery's arrival, not from GitHub's own time.
   "version-from-delivery": [
     {
-      module: "packages/workforce/src/service-flows/github/normalize.ts",
+      module: "packages/github/src/normalize.ts",
       from: String.raw`object: \{ id: parts\.id, version: parts\.version \},`,
       to: "object: { id: parts.id, version: input.received },"
     }
@@ -163,7 +161,7 @@ const bindingHandler = handler({
 });
 const toBinding = (e: { payload: any }) => ({ label: String(e.payload?.action ?? "") });
 const prNumber = (e: { payload: any }) => `pr-${e.payload?.pull_request?.number ?? e.payload?.issue?.number ?? e.payload?.check_run?.pull_requests?.[0]?.number}`;
-// Otherwise GitHub's service flow is the workforce kit's own, configured below.
+// Otherwise GitHub's service flow is the GitHub kit's, configured below.
 const bindingFlows: FlowInstance[] =
   SESSION_ID
     ? [defineFlow({
@@ -204,9 +202,8 @@ const webhook = createWebhookTransportAdapter({
 const stores = inMemoryStores();
 const state = createFlowState({
   kits: [
-    workforce({
-      ...(SESSION_ID ? {} : { github: { provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 } })
-    })
+    workforce({}),
+    ...(SESSION_ID ? [] : [gitHubKit({ provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 })])
   ],
   folders: workforceFolders(directory),
   fill: { [workforce.slots.workerFlows]: { coder } },

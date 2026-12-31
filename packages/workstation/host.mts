@@ -11,7 +11,8 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, pullRequestWorkstreamKit, runProjectLookup, type OperatorGitHubTokenRead, type PullRequestWorkstreamOptions, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { github as gitHubKit, githubTrustedReviewers, operatorGitHub, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
+import { runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
@@ -89,8 +90,6 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
-  /** The Pull Request workstream's reviewer, an act posting one GitHub review on each head a coding task's pull request reaches. Unset: no workstream. */
-  pullRequestReview?: PullRequestWorkstreamOptions["review"];
   /** Kits installed beside the lab's own, such as a plugin's that fills the `workstation` kit's slots. */
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
@@ -153,7 +152,6 @@ export async function openWorkstation(options: WorkstationOptions) {
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, outsideText, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
-  const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstreamKit({ review: options.pullRequestReview, github, installation: () => installation });
   const kits = [
     workforce({
       agent: {
@@ -167,8 +165,8 @@ export async function openWorkstation(options: WorkstationOptions) {
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
-      github: { provider: github, poll: true },
     }),
+    gitHubKit({ provider: github, poll: true }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
@@ -180,9 +178,8 @@ export async function openWorkstation(options: WorkstationOptions) {
       branchPrefix: "workstation/",
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
-      onPullRequestRecorded: reviewers.follow(github, prWorkstream === undefined ? {} : { workstream: prWorkstream.workstream }),
+      onPullRequestRecorded: reviewers.follow(github),
     }),
-    ...(prWorkstream === undefined ? [] : [prWorkstream.kit]),
     workstation(),
     options.sidebar ?? workstationSidebar(),
     options.coder ?? coder(),

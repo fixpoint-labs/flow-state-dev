@@ -6,7 +6,7 @@
  */
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 import { codingState } from "./coding-state.ts";
 import { folderSettings } from "./kit.ts";

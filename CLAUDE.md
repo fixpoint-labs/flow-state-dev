@@ -137,7 +137,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/bullmq`            | BullMQ host/runtime adapter — durable background jobs, native cron, full-flow worker dispatch |
 | `@flow-state-dev/mcp`               | MCP transport adapter                                                   |
 | `@flow-state-dev/scheduled`         | Schedule collections, resolver and schedule-index contract (the dispatch endpoint is the engine's) |
-| `@flow-state-dev/workstreams`       | The workstreams kit: work that runs in milestones, as config of act and judge blocks (`defineWorkstream`), one flow that runs it to a judged done, `openWorkstream` by key, and the progress entry anyone in the org reads |
+| `@flow-state-dev/workstreams`       | The workstreams kit (private, not published): work that runs in milestones, as config of act and judge blocks (`defineWorkstream`), one flow that runs it to a judged done, `openWorkstream` by key, and the progress entry anyone in the org reads |
 | `@flow-state-dev/voice-openai`      | OpenAI voice transport                                                  |
 | `@flow-state-dev/claude-code`       | Claude Code integration — run a Claude Code agent in-process as a harness block (Agent SDK) |
 | `@flow-state-dev/codex`             | Codex integration — run OpenAI's Codex agent as a block through the Codex SDK, returning core's neutral harness handle |
@@ -145,6 +145,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/tools`             | Reusable tool blocks                                                    |
 | `@flow-state-dev/orchestration`     | Task substrate, dispatchers, the task-board primitive, and the skills runtime |
 | `@flow-state-dev/workforce`         | The workforce kit (`workforce`, from `./kit`), the `WORKER.md` loader, and personas (Layer 2 on orchestration) |
+| `@flow-state-dev/github`            | GitHub as a kit on workforce: `github({ provider })` serves its webhook or polls it, and delivers its events to the conversations that follow them; also the provider, the trusted reviewers and the follower of a coding run's pull request |
 | `@flow-state-dev/projects`          | Shared and private projects: their entries, files, MCP servers and keys, and the writes and reads on them. Workforce depends on it, never the reverse |
 | `@flow-state-dev/patterns`          | Higher-level composition patterns (built on the task board)             |
 | `@flow-state-dev/harness-manager`   | Task-board worker that turns a row into a supervised coding run — own checkout, verdict before settlement, question channel, and the coding harness as a slot |

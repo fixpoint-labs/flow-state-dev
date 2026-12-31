@@ -448,7 +448,7 @@ export interface ManagerOptions {
   awaitPullRequests?: boolean;
   /**
    * Act on each pull request a run records for the first time, in the request
-   * that records it. workforce's `followPullRequest({ providers })` subscribes
+   * that records it. `@flow-state-dev/github`'s `followPullRequest({ providers })` subscribes
    * the run's session, so reviews, comments and CI reach it from then on.
    * Unset, nothing follows. A follower that throws is a status note.
    */

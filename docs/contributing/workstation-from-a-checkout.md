@@ -404,9 +404,9 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a
   GitHub pull request or to do something on a clock, and to list, pause or delete what it follows.
   A pull request's events are polled (no public URL) on the operator's own GitHub token, for the
-  operator alone (workforce's `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
+  operator alone (`@flow-state-dev/github`'s `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
   each from a SQLite file of its own beside the store.
-- **Trusted reviewers** are workforce's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
+- **Trusted reviewers** are the GitHub package's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
   its default until it is first saved. A coding run follows its pull request through the list's
   follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which

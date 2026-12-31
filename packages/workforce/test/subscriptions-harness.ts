@@ -34,8 +34,8 @@ import {
   type SubscriptionProvider,
   type SubscriptionScreens
 } from "../src/subscriptions";
-import type { PullRequestFollower } from "@flow-state-dev/core/harness";
-import { defineSubscriptionServiceFlow, followPullRequest, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
+import { PULL_REQUEST_EVENT, type PullRequestFollower } from "@flow-state-dev/core/harness";
+import { defineSubscriptionServiceFlow, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
 import { createRoutinesMixin } from "../src/routines";
 import { workerRoutineVerbs } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
@@ -45,6 +45,7 @@ import { boardWorkers, bootBoardHost, ORG, SCHEDULER_SECRET, type BoardHostOptio
 import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../src/subscriptions/keys";
+import { installationPolling, pollingOn } from "../src/subscriptions/poll";
 
 /** Users whose read access to private threads a test has taken away. */
 export const revoked = new Set<string>();
@@ -119,6 +120,28 @@ function memoryScheduleIndex(): ScheduleIndex & { entries: Map<string, ScheduleI
   };
 }
 
+/**
+ * A coding session's follow of the pull request it opened, written as the GitHub package's
+ * `followPullRequest` writes it: that package needs this one, so its follower can't be used here.
+ * Its own tests hold the two to the same stored subscription (`packages/github/test/follow.test.ts`).
+ */
+export const standInFollower = (installation: WorkerInstallation): PullRequestFollower =>
+  Object.assign(
+    async (ctx: BlockContext, pr: Parameters<PullRequestFollower>[1], run?: Parameters<PullRequestFollower>[2]) => {
+      if (pr.state === "closed" || pr.state === "merged") return;
+      const polling = pollingOn(installation);
+      const outcome = await subscribe(
+        ctx,
+        [github],
+        { provider: "github", thread: `github:${pr.owner}/${pr.name}#${pr.number}`, kinds: ["review", "comment", "check"], interest: `Reviews, comments and CI on pull request #${pr.number}, which this session opened.` },
+        undefined,
+        { hearsClose: true, closes: { event: PULL_REQUEST_EVENT, key: pr.key }, notAfterClose: true, ...(run?.taskId === undefined ? {} : { taskId: run.taskId }), ...(polling === undefined ? {} : { polling }) }
+      );
+      if ("refused" in outcome && !outcome.refused.startsWith("closed:")) throw new Error(outcome.refused);
+    },
+    { resources: { ...subscriptionResources, ...installationPolling(installation).resources } }
+  );
+
 const doorInput = z.object({ message: z.string() });
 
 /** What a woken follower publishes on, by its session, and what each try came to: a relay of routines, with no model. */
@@ -183,7 +206,7 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
   const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesMixin(installation), ...(internal === undefined ? [] : [internal.mixin])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
   const chatPlain = generator({ name: "follower-chat-plain", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, user: (input) => input.message, itemVisibility: { client: true, history: true } });
   // A coding session's follower, as a host hands harness-manager one (FIX-2535 D2).
-  const follower = followerOf?.(installation) ?? followPullRequest({ providers: [github], installation });
+  const follower = (followerOf ?? standInFollower)(installation);
   // A task's turn: `[subscribe:<thread>]` subscribes the task's session to it, `[follow-pr:<n>]` follows
   // acme/api's PR #n as a coding session that opened it does, `[hold]` waits on the host's hold, then
   // `[fail]` fails the task.
@@ -268,7 +291,7 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   screens?: SubscriptionScreens;
   /** The GitHub provider's check on what it delivers. */
   outsideText?: SubscriptionProvider["outsideText"];
-  /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
+  /** The coding session's pull-request follower, built on the installation; default {@link standInFollower}. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
   /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
   keepsCloses?: true | "throws";
