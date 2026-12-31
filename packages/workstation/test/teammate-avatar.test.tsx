@@ -129,6 +129,22 @@ describe("a picture of its own", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hire" }));
     await waitFor(() => expect(onHire).toHaveBeenLastCalledWith({ id: "tester", description: "Tests", instructions: "" }));
   });
+
+  it("stays, picked and shown, when the hire starts from another role after it, as the model and list do", async () => {
+    const onHire = vi.fn(async (_hire: { settings?: Record<string, unknown> }) => {});
+    render(<HireForm onHire={onHire as never} onCancel={() => {}} />);
+    await upload("the new teammate");
+    fireEvent.click(screen.getByRole("radio", { name: "Editor" }));
+    const own = screen.getByRole("radio", { name: "your picture" });
+    expect(own.getAttribute("aria-checked")).toBe("true");
+    expect(pictureIn(own)).toBe(UPLOADED);
+    // The role's own face is one press away, and takes the picture off the hire.
+    fireEvent.click(screen.getByRole("radio", { name: "visor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hire" }));
+    await waitFor(() => expect(onHire).toHaveBeenCalled());
+    expect(onHire.mock.calls[0]![0].settings).toMatchObject({ icon: "visor" });
+    expect(onHire.mock.calls[0]![0].settings).not.toHaveProperty("avatar");
+  });
 });
 
 it("marks a picture for running, needs you and queued, and leaves it plain otherwise", () => {
