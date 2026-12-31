@@ -39,14 +39,24 @@ const HIRE = "Hire a teammate";
 const wordsOf = (w: RosterEntry) => [displayName(w), w.description ?? ""];
 const best = (scores: readonly number[]) => Math.max(0, ...scores);
 
+/** One session in the switcher: a teammate's beside its main one, which its name opens. */
+export interface SwitcherSession {
+  readonly id: string;
+  readonly name: string;
+  readonly worker: RosterEntry;
+  readonly closed: boolean;
+}
+
 /**
  * ⌘K: every teammate, found by its name, its role or its id, each plugin's tab
- * on the rail by its title, and *Hire a teammate*. Focus goes back where it was when it closes without a pick.
+ * on the rail by its title, *Hire a teammate*, and every session, closed ones too, by its name or its teammate's. Focus goes back where it was when it closes without a pick.
  */
 export function Switcher({
   open,
   onOpenChange,
   teammates,
+  sessions = [],
+  onPickSession,
   tabs = [],
   onPickTab,
   onPick,
@@ -55,6 +65,8 @@ export function Switcher({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   teammates: RosterEntry[];
+  sessions?: readonly SwitcherSession[];
+  onPickSession?: (session: SwitcherSession) => void;
   /** The rail's tabs; the built-in lists are left out, as their teammates are listed. */
   tabs?: readonly RailTab[];
   onPickTab?: (tab: RailTab) => void;
@@ -72,7 +84,7 @@ export function Switcher({
         className="top-24 translate-y-0 gap-0 overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">Switch to a teammate</DialogTitle>
-        <DialogDescription className="sr-only">Find a teammate by name or role, or hire one.</DialogDescription>
+        <DialogDescription className="sr-only">Find a teammate by name or role, or a session by name, or hire a teammate.</DialogDescription>
         <Command label="Switch to a teammate" filter={match}>
           <CommandInput placeholder={plugins.length === 0 ? "A teammate…" : "A teammate or a page…"} />
           <CommandList>
@@ -137,6 +149,28 @@ export function Switcher({
                       >
                         {HIRE}
                       </CommandItem>
+                    </CommandGroup>
+                  ),
+                },
+                {
+                  name: "Sessions",
+                  best: (search) => best(sessions.map((each) => match(each.id, search, [each.name, displayName(each.worker)]))),
+                  list: sessions.length === 0 ? null : (
+                    <CommandGroup heading="Sessions">
+                      {sessions.map((each) => (
+                        <CommandItem
+                          key={each.id}
+                          value={each.id}
+                          keywords={[each.name, displayName(each.worker)]}
+                          onSelect={() => {
+                            focus.picked();
+                            onPickSession?.(each);
+                          }}
+                        >
+                          <span className="truncate">{each.name}</span>
+                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">{each.closed ? `${displayName(each.worker)} · closed` : displayName(each.worker)}</span>
+                        </CommandItem>
+                      ))}
                     </CommandGroup>
                   ),
                 },

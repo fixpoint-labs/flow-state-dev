@@ -45,6 +45,12 @@ function patchedHook(): string | undefined {
     if (!source.includes(from)) throw new Error(`no-reserve: the hook has no "${from}"`);
     return source.replace(from, "return;");
   }
+  if (control === "no-follow") {
+    const source = readFileSync(HOOK, "utf8");
+    const from = "const follow = options.follow ?? false;";
+    if (!source.includes(from)) throw new Error(`no-follow: the hook has no "${from}"`);
+    return source.replace(from, "const follow = false;");
+  }
   if (control === "mount-history") {
     const source = readFileSync(HOOK, "utf8");
     // The attach site, not the settle one: the one followed by the first change.

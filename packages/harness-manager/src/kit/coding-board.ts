@@ -10,8 +10,9 @@
  * names the conversation; it selects among what the caller may read and never
  * admits. A task's harness is what its run reported, else what it froze, else
  * its worker's (`harnessOfWorker`). With a `taskId`, that row
- * also carries its answer (`detail`, cut as `getTask` cuts output) and its
- * report (`runReport`); no other row does, so the board stays bounded.
+ * also carries its answer (`detail`, cut as `getTask` cuts output), its
+ * report (`runReport`) and what its latest finished run came back with
+ * (`result`); no other row does, so the board stays bounded.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
@@ -33,6 +34,9 @@ import { landOnSchema, workDestinationOf, workInSchema, type WorkDestination } f
 import { claimedCodingTask } from "./coder-flow";
 import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
+import { readTaskResult, TASK_RESULTS, taskResultAt, taskResultCollection, type TaskResult } from "../task-result";
+import { commandCheckResultSchema } from "../command-check";
+import { screenshotCaptureSchema } from "../screenshots";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait, SESSION_PULL_REQUESTS_PAGE, sessionPullRequestOf, type SessionPullRequest } from "../pull-request-wait";
@@ -102,6 +106,25 @@ const codingTaskSchema = listedTaskSchema.extend({
    */
   report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
   /**
+   * Only on the task the input's `taskId` names, `null` on every other: what
+   * its latest finished coding run came back with, whether the task is still
+   * open (its pull request waits to merge) or over. The words are cut as
+   * `detail` cuts them; `screenshots` are references to the user's kept
+   * images, `null` once the task ended. `null` before a run finished. Optional
+   * so a client reading a server from before it guards with `== null`.
+   */
+  result: z
+    .object({
+      answer: z.string().nullable(),
+      answerCut: z.boolean(),
+      report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+      branch: z.string().nullable(),
+      checks: z.array(commandCheckResultSchema).nullable(),
+      screenshots: screenshotCaptureSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  /**
    * Only on the task the input's `taskId` names, `null` on every other: the
    * requests its runs were admitted under, every attempt's, once each (its
    * spend's, and its current run's), so a screen shows only the task's own
@@ -134,7 +157,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       name: "harness-manager-coding-board",
       inputSchema: codingBoardInputSchema,
       outputSchema: codingBoardSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection, [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection, [TASK_RESULTS]: taskResultCollection, [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
       execute: async (input, ctx) => {
         const sessions = requireRequestHost(ctx).sessions;
         if (sessions === undefined) throw new Error("This host can't read your sessions, so the coding board can't answer here.");
@@ -202,6 +225,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null, destination: null } : runOf(entry, task);
         }));
+        const named = input.taskId === undefined ? undefined : full.get(input.taskId);
+        const result = named === undefined ? null : resultOf(await readTaskResult(ctx, taskResultAt(BOARD, input.sessionId, named)));
         return listed.map((entry, at) => {
           const task = full.get(entry.id);
           const { harness, modelRefused, destination } = runs[at]!;
@@ -228,6 +253,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             filedWork: filedWork.get(entry.id) ?? null,
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
+            result: entry.id === input.taskId ? result : null,
             requests: entry.id === input.taskId ? requestsOf(task) : null,
           };
         });
@@ -337,6 +363,14 @@ function detailOf(task: Task | undefined): { answer: string | null; answerCut: b
   if (answer === undefined) return { answer: null, answerCut: false };
   const { value, cut } = readable(answer);
   return { answer: value as string, answerCut: cut };
+}
+
+/** A task's kept result as the opened task answers it, its words cut as {@link detailOf} cuts them. */
+function resultOf(kept: TaskResult | undefined): NonNullable<CodingBoardTask["result"]> | null {
+  if (kept === undefined) return null;
+  const { value, cut } = readable(kept.answer);
+  const answer = value as string | null;
+  return { answer, answerCut: cut, report: runReport(answer), branch: kept.branch, checks: kept.checks, screenshots: kept.screenshots };
 }
 
 /** The coding board view, as {@link codingBoardView} builds it. Import as a type in client code. */

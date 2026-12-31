@@ -13,7 +13,7 @@
  * entry as the service, then each owner run it names, through the host
  * (`routeServiceEvent`), and waits for them and the messages they send.
  */
-import { defineFlow, generator, handler } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, utility } from "@flow-state-dev/core";
 import type { BlockContext, FlowInstance, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { routeServiceEvent } from "@flow-state-dev/engine/internal";
 import { runAction } from "@flow-state-dev/engine";
@@ -266,6 +266,8 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   poll?: { everyMinutes?: number };
   /** The app's own screens on the GitHub provider: its custom functions and its interest model. */
   screens?: SubscriptionScreens;
+  /** The GitHub provider's check on what it delivers. */
+  outsideText?: SubscriptionProvider["outsideText"];
   /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
   /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
@@ -288,7 +290,10 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   let host: InboundTransportHost | undefined;
   const index = options.poll === undefined ? undefined : memoryScheduleIndex();
   const poll = index === undefined ? undefined : { index, ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }) };
-  const provider: SubscriptionProvider = options.screens === undefined ? github : { ...github, screens: options.screens };
+  const provider: SubscriptionProvider =
+    options.screens === undefined && options.outsideText === undefined
+      ? github
+      : { ...github, ...(options.screens === undefined ? {} : { screens: options.screens }), ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }) };
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
@@ -534,6 +539,13 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   /** The service's messages that landed in `sessionId`, as the model reads them. */
   const heard = async (sessionId: string) => (await board.messages(sessionId)).filter((m) => m.text.startsWith("From service:")).map((m) => m.text);
 
+  /** The lines `sessionId`'s conversation shows about outside text that was flagged or couldn't be checked. */
+  const outsideNotices = async (sessionId: string) => {
+    const requests = await (await board.state.getRuntime()).stores.request.list({ sessionId, withItems: true });
+    const items = requests.flatMap((request) => (request as unknown as { items?: Array<Record<string, any>> }).items ?? []);
+    return items.filter((item) => item.type === "data" && item.dataType === utility.OUTSIDE_TEXT_NOTICE).map((item) => item.value as utility.OutsideTextNotice);
+  };
+
   /** `userId`'s subscription entries, from the store. */
   const subscriptionRows = async (userId: string) => {
     const runtime = await board.state.getRuntime();
@@ -574,6 +586,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     holdFirstDispatch,
     failFirstTake,
     heard,
+    outsideNotices,
     subscriptionRows,
     cursorOf,
     serviceRows,

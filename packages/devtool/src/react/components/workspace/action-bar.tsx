@@ -2,11 +2,10 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import type { ActionInputSchema } from "@flow-state-dev/client";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { useDebug } from "../../context/debug-context";
 import { readLastAction, writeLastAction } from "../../config";
-import { SchemaForm } from "./schema-form";
+import { GROWING, SchemaForm, isSendKey } from "./schema-form";
 
 type ActionBarProps = {
   /**
@@ -23,16 +22,17 @@ type ActionBarProps = {
   isSending: boolean;
 };
 
-/** Each field's default, or an enum's first value, as the form starts. */
+/**
+ * What a form starts with: a required choice on its first value. Everything
+ * else starts empty. A field with a default is left out, so the server applies
+ * it and the form shows only what it sends.
+ */
 export function getDefaults(schema: ActionInputSchema | undefined): Record<string, unknown> {
   if (!schema || schema.type !== "object") return {};
   const defaults: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(schema.fields)) {
-    if (field.default !== undefined) {
-      defaults[key] = field.default;
-    } else if (field.type === "enum" && field.required && field.enumValues?.length) {
-      // Only a required choice starts on its first value. An optional one
-      // starts on the form's "—" and is left out unless picked: an action that
+    if (field.type === "enum" && field.required && field.enumValues?.length) {
+      // Never an optional choice, which is left out unless picked: an action that
       // refuses a field alongside another (an answer sent with a status) must
       // not be sent one nobody chose.
       defaults[key] = field.enumValues[0];
@@ -41,9 +41,9 @@ export function getDefaults(schema: ActionInputSchema | undefined): Record<strin
   return defaults;
 }
 
-/** Whether a schema has fields a form can draw. */
+/** Whether a form can draw a schema. One with no fields draws as such. */
 function isRenderable(schema: ActionInputSchema | undefined): boolean {
-  return schema !== undefined && schema.type === "object" && Object.keys(schema.fields).length > 0;
+  return schema !== undefined && schema.type === "object";
 }
 
 /** The action input a filled form stands for; empty optional fields are left out. */
@@ -176,26 +176,23 @@ export function ActionBar({
     }
   }, [selectedAction, flowId, sessionId, inputMode, jsonInput, formValues, currentSchema, onSendAction]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey && !isSending) {
-      e.preventDefault();
-      void handleSend();
-    }
-  };
-
   const disabled = !flowId || !sessionId || isSending;
+
+  const send = (
+    <Button className="h-8 flex-none" onClick={handleSend} disabled={disabled} aria-label="Send action" title="Enter sends. Shift+Enter starts a new line.">
+      {isSending && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+      <span>Send ↵</span>
+    </Button>
+  );
 
   return (
     // The panel frames the composer (top hairline, inspector ground, padding),
     // so this root adds none of its own.
     <div className="flex flex-col gap-2.5">
-      {/* Row 1: Action selector + Form/JSON toggle + Debug + Send */}
       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-        <span className="font-fs-mono text-[10px] font-medium uppercase tracking-[.14em] whitespace-nowrap text-fs-ink3">
-          Action
-        </span>
         <select
-          className="h-7 min-w-[120px] px-2 rounded-none border border-fs-ink/35 bg-fs-card text-fs-ink font-fs-mono text-xs focus:border-fs-blue focus:ring-2 focus:ring-fs-blue/20 outline-none disabled:opacity-50"
+          aria-label="Action"
+          className="h-8 min-w-0 max-w-full rounded-none border border-fs-ink bg-fs-card px-2 font-fs-mono text-xs font-semibold text-fs-ink outline-none focus:border-fs-blue focus:ring-2 focus:ring-fs-blue/20 disabled:opacity-50"
           value={selectedAction}
           onChange={(e) => handleActionChange(e.target.value)}
           disabled={disabled}
@@ -206,69 +203,64 @@ export function ActionBar({
           ))}
         </select>
 
+        <div className="flex-1" />
+
         {hasForm && (
           <Tabs value={inputMode} onValueChange={handleModeChange} className="flex-none">
-            <TabsList className="items-stretch gap-0 border border-fs-ink/45">
+            <TabsList className="items-stretch gap-0 border border-fs-ink/35">
               <TabsTrigger value="form" className={SEGMENT}>Form</TabsTrigger>
-              <TabsTrigger value="json" className={`${SEGMENT} border-l border-l-fs-ink/45`}>JSON</TabsTrigger>
+              <TabsTrigger value="json" className={`${SEGMENT} border-l border-l-fs-ink/35`}>JSON</TabsTrigger>
             </TabsList>
           </Tabs>
         )}
-
-        <div className="flex-1" />
-
-        {/* The form and the JSON field both send on Enter (Shift+Enter does not). */}
-        <span className="font-fs-mono text-[10.5px] whitespace-nowrap text-fs-ink4">↵ send</span>
-
         <button
           type="button"
           onClick={toggleDebugMode}
           title="Debug Mode"
           aria-pressed={isDebugMode}
-          className={`h-7 flex-none border px-2.5 font-fs-mono text-[11.5px] font-medium whitespace-nowrap outline-none hover:border-fs-ink focus-visible:ring-2 focus-visible:ring-fs-blue/40 ${
+          className={`h-7 flex-none border px-2.5 font-fs-mono text-[11px] font-medium whitespace-nowrap outline-none hover:border-fs-ink focus-visible:ring-2 focus-visible:ring-fs-blue/40 ${
             isDebugMode ? "border-fs-blue text-fs-blue" : "border-fs-ink/35 text-fs-ink2"
           }`}
         >
           debug {isDebugMode ? "on" : "off"}
         </button>
-
-        <Button
-          className="h-7 flex-none px-3.5"
-          onClick={handleSend}
-          disabled={disabled}
-          aria-label="Send action"
-        >
-          {isSending && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
-          <span>Send action →</span>
-        </Button>
       </div>
 
-      {/* Row 2: Input area */}
-      {inputMode === "json" ? (
-        <div className="relative">
-          <Input
-            className={`h-8 ${jsonError ? "border-fs-red" : ""}`}
-            value={jsonInput}
-            onChange={(e) => { setJsonInput(e.target.value); setJsonError(null); }}
-            onKeyDown={handleKeyDown}
-            placeholder='{"key": "value"}'
-            disabled={disabled}
-          />
-          {jsonError && (
-            <div className="absolute left-0 top-full z-20 mt-1 border border-fs-red bg-fs-card px-2 py-1 font-fs-mono text-[10.5px] text-fs-red">
-              {jsonError}
-            </div>
-          )}
-        </div>
-      ) : currentSchema ? (
+      {inputMode === "form" && currentSchema ? (
         <SchemaForm
+          // Which fields are open belongs to one action of one flow.
+          key={`${flowId}:${selectedAction}`}
           schema={currentSchema}
           values={formValues}
           onChange={setFormValues}
           disabled={disabled}
           onSubmit={handleSend}
-        />
-      ) : null}
+        >
+          {send}
+        </SchemaForm>
+      ) : (
+        <div className="flex items-end gap-4">
+          <div className="min-w-0 flex-1">
+            <textarea
+              rows={1}
+              aria-label="Input as JSON"
+              className={GROWING}
+              value={jsonInput}
+              onChange={(e) => { setJsonInput(e.target.value); setJsonError(null); }}
+              onKeyDown={(e) => {
+                if (!isSendKey(e) || isSending) return;
+                e.preventDefault();
+                void handleSend();
+              }}
+              placeholder='{"key": "value"}'
+              aria-invalid={jsonError !== null || undefined}
+              disabled={disabled}
+            />
+            {jsonError !== null && <p role="alert" className="mt-1 text-xs text-fs-red">{jsonError}</p>}
+          </div>
+          {send}
+        </div>
+      )}
     </div>
   );
 }
