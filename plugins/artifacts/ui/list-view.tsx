@@ -1,13 +1,13 @@
 /** The page: a box to have something made, what is kept as a gallery, newest change first, and the templates. The names alone are in the list beside the page. */
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { forget, useAct, useMatches, useModels, useNames, useOrders, useSend, useStanding, useTemplates, useWords, type Order } from "./api";
+import { useAct, useMatches, useModels, useNames, useStart, useTemplates, useWords } from "./api";
 import { Make, Nothing } from "./make";
-import { Progress, Tasks } from "./maker";
+import { Tasks } from "./maker";
 import { exactly, settleOn, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { Preview } from "./preview";
-import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
+import { inTalk, kindOf, LIMITS, titleOf, type Listed, type Making } from "./rules";
 import { isSameModel, shortModel, type Template } from "./templates";
 
 /** With this many, a list needs a search. */
@@ -17,14 +17,11 @@ const FIRST = 12;
 /** How the list was left, for coming back to it: what it was narrowed to, whether all of it was shown, and the row that was opened. */
 const left: { search: string; only: string; whole: boolean; row?: { id: string; at: number } } = { search: "", only: "", whole: false };
 
-/** `asking` starts in the box for something new, with the template `from`. Sending that goes back to the list's own address. */
-export function ListView({ artifacts, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; openTask: WorkstationLinks["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
+/** `asking` starts in the box for something new, with the template `from`. Sending opens the conversation it starts. */
+export function ListView({ artifacts, making, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; making: readonly Making[]; asking?: boolean; from?: string; openTask: WorkstationLinks["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
-  const orders = useOrders();
-  const send = useSend("");
-  /** The conversation of Maker's that the box answers in. */
-  const [answering, setAnswering] = useState<string>();
+  const begin = useStart();
   const [adding, setAdding] = useState(false);
   /** Each new number puts the keyboard in the box. */
   const [start, setStart] = useState(0);
@@ -68,7 +65,6 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
     onOpen(id);
   };
   const choose = (next: { kind?: string; template?: string }) => {
-    setAnswering(undefined);
     setAs(next.kind ?? "");
     setChosen(next.template ?? "");
     setOwn(false);
@@ -81,25 +77,20 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
         kind={as}
         onKind={(kind) => choose({ kind })}
         template={template}
-        answering={answering !== undefined}
-        onClear={() => (answering === undefined ? choose({}) : setAnswering(undefined))}
+        onClear={() => choose({})}
         text={draft}
         onText={setDraft}
         autoFocus={asking}
         start={start}
-        busy={answering === undefined && off !== undefined && !own}
+        busy={off !== undefined && !own}
         onSend={async (text) => {
-          const kind = kinds.find((one) => one.id === as);
-          if (answering !== undefined) await send(text, text, { ran: answering });
-          else if (template !== undefined) await send(text, `Make this from template ${template.id} and save it as a new artifact.${own ? " Make it on your own model this time, not the template's." : ""}\n\n${text}`);
-          else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
-          setAnswering(undefined);
-          setAs("");
-          setChosen("");
-          if (asking) onOpen();
+          const session = await begin(text, undefined, template === undefined ? { kind: as } : { template: template.id, own });
+          onChanged();
+          // Once the box has let go of the words it sent.
+          setTimeout(() => onOpen(inTalk(session)));
         }}
       >
-        {answering !== undefined || template === undefined ? null : off === undefined ? (
+        {template === undefined ? null : off === undefined ? (
           <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
         ) : (
           <div className="wsp-note" data-tone={own ? undefined : "problem"} role="status">
@@ -112,21 +103,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
         )}
       </Make>
       {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
-      <Tasks openTask={openTask} />
-      {orders.map((order) => (
-        <Outcome
-          key={order.taskId}
-          order={order}
-          artifacts={artifacts}
-          openTask={openTask}
-          onOpen={open}
-          onReply={(ran) => {
-            forget(order);
-            setAnswering(ran);
-            setStart((n) => n + 1);
-          }}
-        />
-      ))}
+      <Tasks artifacts={artifacts} making={making} openTask={openTask} onOpen={onOpen} onChanged={onChanged} />
       {adding ? (
         <AddFile
           onClose={() => setAdding(false)}
@@ -204,34 +181,6 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
         </section>
       )}
     </>
-  );
-}
-
-/** What came of something asked for here, once Maker is done: until then it is among Maker's work. */
-function Outcome({ order, artifacts, openTask, onOpen, onReply }: { order: Order; artifacts: readonly Listed[]; openTask: WorkstationLinks["openTask"]; onOpen: (id: string) => void; onReply: (ran: string) => void }) {
-  const standing = useStanding(order);
-  if (standing?.state !== "done") return null;
-  const { ran } = standing;
-  // The newest thing from the conversation Maker worked in.
-  const made = artifacts.find((one) => ran !== undefined && one.sessions.includes(ran));
-  return (
-    <Progress order={order} standing={standing} saved={made !== undefined} name={made?.title} onOpen={() => openTask(order)}>
-      {made !== undefined ? (
-        <Button
-          look="primary"
-          onClick={() => {
-            forget(order);
-            onOpen(made.id);
-          }}
-        >
-          Open
-        </Button>
-      ) : ran === undefined ? null : (
-        <Button look="primary" onClick={() => onReply(ran)}>
-          Reply
-        </Button>
-      )}
-    </Progress>
   );
 }
 

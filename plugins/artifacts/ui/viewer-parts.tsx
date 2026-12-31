@@ -8,8 +8,7 @@ import { latest, LIMITS, type Artifact, type Version } from "./rules";
 /** Every version with what changed in it, newest first. */
 export function History({ artifact, at, names, disabled, onPick }: { artifact: Artifact; at?: number; names: (id: string) => string; disabled: boolean; onPick: (version: Version) => void }) {
   return (
-    <section className="af-history">
-      <h3>Versions</h3>
+    <section className="af-history" aria-label="Versions">
       <ol>
         {[...artifact.versions].reverse().map((one) => (
           <li key={one.n}>
