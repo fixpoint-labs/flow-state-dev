@@ -74,8 +74,8 @@ export interface StandIn {
   readonly issues: StandInIssue[];
   /** Every tool call, in order. */
   readonly calls: { tool: string; args: Json }[];
-  /** Refuse every key. */
-  readonly set: { refuse?: boolean };
+  /** Refuse every key, or take each call to `silent` and never answer. */
+  readonly set: { refuse?: boolean; silent?: string };
   close(): Promise<void>;
 }
 
@@ -117,6 +117,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
         return {
           entities: args.entities.flatMap((one: { type: string; id: string }) => {
             if (one.type === "Team") return one.id === TEAM.key ? [TEAM] : [];
+            if (one.type === "User") return [SAM, KIM].filter((user) => user.id === one.id);
             const issue = find(one.id);
             return issue === undefined ? [] : [{ ...entryOf(issue), description: issue.description }];
           }),
@@ -165,6 +166,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
     if (bad !== undefined) return said(`Input validation error: Invalid arguments for tool ${name}: ${bad}`, true);
     try {
       const result = answer(name, args);
+      if (set.silent === name) return void req.socket.destroy(); // Done, and the answer is lost on the way.
       return said(JSON.stringify(result), false, result);
     } catch (error) {
       return said((error as Error).message, true);
