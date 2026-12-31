@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.8.2.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.8.3.fsd-plugin`, approve it and restart.
 3. Press the light bulb on the left rail, then **Show me a sample**. **Try it** in its second set opens an idea that works.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -32,7 +32,7 @@ They aren't generated images. UX Studio opens your app in a browser of its own, 
 
 An idea you can try does run its script, which a coding agent wrote. It runs in a closed box inside Workstation: it can't read anything of Workstation's, open a window, or load or send anything over the network. Two things the box can't stop. The browser may still look up the name in an address it then refuses, so a hostile page could give away a few letters that way. And a page that gets stuck after you press something can hold up Workstation until you close or reload it. A page that gets stuck by itself is found when its picture is taken, and never opens in your window.
 
-It opens apps on the computer Workstation runs on, and pages on the open web, but nothing on a private network. A page from the web is only photographed, not copied, because the coding agent reads the copy and a stranger's page could tell it what to do. The agent then works from the picture. Where Workstation runs as root, only apps on that computer are opened.
+It opens apps on the computer Workstation runs on, and pages on the open web, but nothing on a private network. A page from the web is only photographed, not copied, because the coding agent reads the copy and a stranger's page could tell it what to do. The agent then works from the picture. Where Workstation runs as root, only apps on that computer are opened, and ideas are pictures only, none to try.
 
 ## What it doesn't do
 

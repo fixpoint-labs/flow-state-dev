@@ -170,6 +170,10 @@ const QUIET = `new Promise((done) => {
 /** Whether the browser must run without its own sandbox: Chrome doesn't start as root with it. */
 const asRoot = (): boolean => process.getuid?.() === 0;
 const HERE_ONLY = "Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.";
+/** Throws where a page's scripts mustn't run: as root, a page that breaks out of Chrome has the whole computer. */
+export function mayRunPages(): void {
+  if (asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio draws no ideas you can try. Ask for pictures instead.");
+}
 const NOTHING: Copied = { html: "", css: "", assets: [] };
 
 /**
@@ -271,6 +275,7 @@ export function photographIdea(read: (path: string) => Promise<Buffer | undefine
  * the user's window (`ui/frame.ts`). Answers the first thing that went wrong in it too. One that never comes to rest is refused here.
  */
 export function photographWorking(page: string, size: Size): Promise<Picture & { broke?: string }> {
+  mayRunPages();
   return withTab(CUT_OFF, 40_000, async (tab) => {
     await sized(tab, size);
     let broke: string | undefined;

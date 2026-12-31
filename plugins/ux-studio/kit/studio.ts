@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { addressOf, apply, type Brainstorm, type Build, buildGoal, type Change, drawGoal, drawing, line, MOST, Refused, type Screen, SIZES, titleFor } from "../ui/rules";
 import { buildBrief, drawBrief } from "./briefs";
-import { photographApp } from "./chrome";
+import { mayRunPages, photographApp } from "./chrome";
 import { forget, handOut, keepImage, keepScreen, takeBack, takeIdeas } from "./files";
 import type { Source, Start } from "./schema";
 import { add, change, needOne, readOne } from "./store";
@@ -78,6 +78,8 @@ async function toFile(ctx: BlockContext, one: Brainstorm): Promise<ToFile> {
 export async function ask(ctx: BlockContext, id: string, by: { note: string; from: string | null; works: boolean; coder: string | null }): Promise<{ one: Brainstorm; file: ToFile }> {
   const now = await needOne(ctx, id);
   if (drawing(now)?.task === null) return { one: now, file: await toFile(ctx, now) };
+  // Said now, not once the agent has drawn them.
+  if (by.works) mayRunPages();
   const asked: Change = { do: "ask", ...by, key: `${id}_${randomBytes(12).toString("hex")}`, at: Date.now() };
   // Its files first: without them there is nothing to put on the record.
   const file = await toFile(ctx, apply(now, asked));

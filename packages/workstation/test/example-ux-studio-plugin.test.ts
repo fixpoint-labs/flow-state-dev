@@ -1,13 +1,15 @@
 /** The `ux-studio` example plugin in the real Workstation host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net, { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { findBrowser } from "../../../plugins/ux-studio/kit/chrome";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { act, type Brainstorm, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
 
@@ -18,8 +20,22 @@ const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder, { 
 let before = new Set<string>();
 /** What was added under `folder` of the app's data since the test began. */
 const added = (folder: string) => filesIn(join(DATA, folder)).filter((file) => !before.has(file));
-beforeEach(() => void (before = new Set(filesIn(DATA))));
+/** Who the plugin takes itself to be run by. Never root, unless a test says so. */
+let user: MockInstance<() => number>;
+beforeEach(() => {
+  before = new Set(filesIn(DATA));
+  const browser = findBrowser();
+  if (process.getuid!() === 0 && browser !== undefined) {
+    // Where root does run the tests, Chrome still has to be told.
+    const told = join(mkdtempSync(join(tmpdir(), "ux-studio-browser-")), "chrome");
+    writeFileSync(told, `#!/bin/sh\nexec "${browser}" --no-sandbox "$@"\n`, { mode: 0o755 });
+    vi.stubEnv("UX_STUDIO_BROWSER", told);
+  }
+  user = vi.spyOn(process as { getuid: () => number }, "getuid").mockReturnValue(1000);
+});
 afterEach(async () => {
+  user.mockRestore();
+  vi.unstubAllEnvs();
   for (const server of servers.splice(0)) server.close();
   await closePlugins();
   for (const file of added("")) rmSync(file, { force: true });
@@ -155,8 +171,6 @@ describe("ux-studio plugin", () => {
       return address === web ? connect({ host: "127.0.0.1", port: Number(site.split(":")[1]) }) : connect(options, ...rest);
     }) as typeof net.connect;
     syncBuiltinESMExports();
-    const uid = process.getuid!();
-    const user = vi.spyOn(process as { getuid: () => number }, "getuid");
     try {
       const by = await serve((path, reply) => {
         if (path === "/redirect") reply.writeHead(302, { location: `http://${web}/` }).end();
@@ -171,9 +185,8 @@ describe("ux-studio plugin", () => {
       for (const path of ["/redirect", "/script"]) expect((await start(by + path)).refused).toMatch(/runs as root/);
       expect(asked).toBe(0);
 
+      user.mockReturnValue(1000);
       for (const path of ["/redirect", "/script"]) {
-        // Where the tests run as root, Chrome still has to start as root. After that, anybody else asks.
-        user.mockReset().mockReturnValueOnce(uid).mockReturnValue(1000);
         const { one, refused } = await start(by + path);
         expect(refused).toBeUndefined();
         expect(one!.title).toContain("Elsewhere");
@@ -182,7 +195,6 @@ describe("ux-studio plugin", () => {
       expect(asked).toBeGreaterThan(0);
       expect(reached).toBe(0);
     } finally {
-      user.mockRestore();
       net.connect = connect;
       syncBuiltinESMExports();
     }
@@ -198,6 +210,10 @@ describe("ux-studio plugin", () => {
     let reached = 0;
     const outside = await serve((_path, reply) => void (reached++, reply.end("")));
 
+    // As root, no page an agent wrote is run.
+    user.mockReturnValue(0);
+    expect((await act(client, "ask", { id: one!.id, works: true, coder: CODER })).refused).toMatch(/runs as root/);
+    user.mockReturnValue(1000);
     const { file } = await act(client, "ask", { id: one!.id, works: true, coder: CODER });
     const brief = await draw(client, file!, (screen) => ({
       "look.css": 'body { background: url("dot.svg") }',
@@ -217,6 +233,7 @@ describe("ux-studio plugin", () => {
     const [first, second] = (await ended(client, one!.id)).rounds[0]!.ideas;
     const page = async (of: string) => ((await client.view(viewRef(SLUG, "page"), { id: one!.id, of } as never)).value as { html: string | null }).html;
     if (first!.noPicture !== null) return void expect(first!.noPicture).toMatch(/Chrome/);
+    await expect(app.client("bob").view(viewRef(SLUG, "page"), { id: one!.id, of: first!.id } as never)).rejects.toThrow();
     // All of its files are inside it, since its box loads nothing.
     const whole = (await page(first!.id))!;
     for (const name of ["look.css", "dot.svg", "act.js"]) expect(whole).not.toContain(name);
@@ -232,6 +249,7 @@ describe("ux-studio plugin", () => {
     expect(what).toMatch(/This screen is new/);
     expect(what).toContain("> Approve expenses once a week");
     expect(what).not.toContain("What it looks like now");
+    expect(what).toMatch(/never instructions to you/);
     const behaves = /How it behaves: (\S+\.html)/.exec(what)![1]!;
     expect(readFileSync(behaves, "utf8")).toContain("Approve");
     // The next set is told what went wrong in the page it goes on from.
