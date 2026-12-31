@@ -4,7 +4,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { addressOf, apply, type Brainstorm, type Build, buildGoal, type Change, drawGoal, drawing, line, MOST, Refused, type Screen, titleFor } from "../ui/rules";
 import { buildBrief, drawBrief } from "./briefs";
 import { photographApp } from "./chrome";
-import { forget, handOut, keepImage, keepScreen, takeBack, takeIdeas } from "./files";
+import { drop, forget, handOut, keepImage, keepScreen, takeBack, takeIdeas } from "./files";
 import type { Source } from "./schema";
 import { add, change, needOne, readOne } from "./store";
 
@@ -36,7 +36,7 @@ export async function begin(ctx: BlockContext, from: { wish: string; source: Sou
   const wish = from.wish.trim().slice(0, MOST.wish);
   try {
     const { screens, title } = await pictures(ctx, id, from.source, from.by === "teammate");
-    const one: Brainstorm = { id, title: titleFor(wish, title, screens[0]!.url), wish, by: from.by, at: Date.now(), rev: 1, screens, rounds: [], builds: [], chosen: [], seen: 0, sample: false };
+    const one: Brainstorm = { id, title: titleFor(wish, title, screens[0]!.url), wish, by: from.by, at: Date.now(), rev: 1, screens, given: [], chat: null, rounds: [], builds: [], chosen: [], seen: 0, sample: false };
     await add(ctx, one);
     return one;
   } catch (error) {
@@ -52,6 +52,15 @@ export async function addPictures(ctx: BlockContext, id: string, source: Source)
   return change(ctx, id, { do: "screens", screens: (await pictures(ctx, id, source, false)).screens });
 }
 
+/** Keep the pictures the user gave in the conversation, for the brief of every set from now on. */
+export async function give(ctx: BlockContext, id: string, source: Extract<Source, { from: "images" }>): Promise<Brainstorm> {
+  const before = await needOne(ctx, id);
+  const { screens } = await pictures(ctx, id, source, false);
+  const one = await change(ctx, id, { do: "give", pictures: screens });
+  for (const gone of [...before.given, ...screens]) if (![...one.given, ...one.screens].some((kept) => kept.id === gone.id)) await drop(ctx, `${id}/${gone.id}`);
+  return one;
+}
+
 /** The task that carries a set, for whoever files it. */
 export interface ToFile {
   readonly title: string;
@@ -62,7 +71,7 @@ export interface ToFile {
 async function toFile(ctx: BlockContext, one: Brainstorm): Promise<ToFile> {
   const round = drawing(one)!;
   const from = one.rounds.filter((earlier) => earlier.ideas.some((idea) => idea.id === round.from)).map((earlier) => earlier.key);
-  const folder = await handOut(ctx, one.id, round.key, { screens: round.screens, sets: from }, (at) => drawBrief(at, one, round));
+  const folder = await handOut(ctx, one.id, round.key, { screens: [...round.screens, ...one.given.map((picture) => picture.id)], sets: from }, (at) => drawBrief(at, one, round));
   return { title: `UI ideas: ${one.title}`, goal: drawGoal(folder, round.key), key: round.key };
 }
 

@@ -11,7 +11,7 @@ import { FlowProvider } from "@flow-state-dev/react";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import * as workforce from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
-import { act, CODER, draw, ended, image, open, SLUG, WORKER } from "./example-ux-studio-run";
+import { act, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
 
 beforeAll(() => provideHostLibraries({ "@flow-state-dev/workforce/browser": workforce }));
 afterEach(async () => {
@@ -247,5 +247,158 @@ describe("ux-studio screens", () => {
       },
       { timeout: 20_000 },
     );
+  });
+
+  it("keeps one conversation for each brainstorm, with its pictures, its sets and what to build", { timeout: 90_000 }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "ux-studio-chat-"));
+    vi.spyOn(process, "cwd").mockReturnValue(folder);
+    // The DOM here reads and draws no picture: each is the one the test drew.
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1440, height: 900, close: () => undefined }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => undefined } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(`data:image/png;base64,${PIXEL}`);
+    onTestFinished(async () => {
+      cleanup();
+      await closePlugins();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const asked: { words: string; pictures: number; system: string }[] = [];
+    const step = async (options: { system?: unknown; messages: { role: string; content?: unknown }[]; tools?: unknown[] }) => {
+      if ((options.tools ?? []).length === 0) return say('{"items":[]}');
+      const words = (message: { content?: unknown }) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content));
+      const from = options.messages.map((message) => message.role).lastIndexOf("user");
+      const last = options.messages[from]!;
+      const answers = options.messages.slice(from + 1).filter((message) => message.role === "tool").map(words);
+      if (answers.length === 0) asked.push({ words: words(last), pictures: Array.isArray(last.content) ? last.content.filter((part: { type: string }) => part.type !== "text").length : 0, system: options.messages.map(words).join("\n") });
+      if (words(last).includes("Calmer")) {
+        if (answers.length === 0) return callTool("drawUxIdeas", { note: "Calmer", idea: "i1-1", improve: [], coder: CODER, again: false });
+        const goal = /Draw a set of UI ideas for UX Studio\. [^"\\]+?\[ux-studio:[\w-]+\]/.exec(answers[0]!)![0];
+        if (answers.length === 1) return callTool("createTask", { title: "UI ideas: Orders", goal, assignee: CODER, input: { landOn: "local-branch" } });
+        return say("A calmer set is on its way.");
+      }
+      if (words(last).includes("Build that")) return answers.length === 0 ? callTool("chooseUxIdeas", { ideas: ["i1-1"] }) : say("Marked it.");
+      return say("The first one.");
+    };
+    const model = { modelId: "scripted/designer", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
+    const client = app.client();
+    const { one } = await act(client, "start", { wish: "Orders", source: image });
+    const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
+    await draw(client, file!, (of) => ({ "idea-1.html": "<h1>Search</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen: of, title: "Search on top", why: "It helps.", changes: [], effort: "small" }]) }));
+    await ended(client, one!.id);
+
+    let refuse = true;
+    const fetcher: typeof fetch = async (input, init) => {
+      const to = String(input instanceof Request ? input.url : input);
+      if (refuse && /actions\/respond/.test(to)) {
+        refuse = false;
+        return Response.json({ error: "Not now" }, { status: 503 });
+      }
+      return app.fetcher(input, init);
+    };
+    await show({ app: { ...app, fetcher } });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    const box = async () => (await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 })) as HTMLTextAreaElement;
+    const send = async (words: string) => {
+      fireEvent.change(await box(), { target: { value: words } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+    };
+    fireEvent.paste(await box(), { clipboardData: { files: [new File(["x"], "Sketch.png", { type: "image/png" })] } });
+    expect(await screen.findByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
+    await send("Which one?");
+    // Refused once: the words and the picture are still there, and sending again keeps the picture once.
+    await waitFor(() => expect(refuse).toBe(false), { timeout: 10_000 });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send to UX Studio" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
+    expect((await box()).value).toBe("Which one?");
+    expect(screen.getByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+    expect(await screen.findByText("The first one.", {}, { timeout: 20_000 })).toBeTruthy();
+    expect((await box()).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Take out Sketch.png" })).toBeNull();
+    expect((await read(client, one!.id))!.given.map((picture) => picture.label)).toEqual(["Sketch"]);
+    expect(asked[0]!.pictures).toBe(1);
+    expect(asked[0]!.system).toContain('i1-1 "Search on top"');
+    // In the message that was sent, too.
+    expect(await screen.findByRole("img", { name: "Sketch.png" }, { timeout: 10_000 })).toBeTruthy();
+
+    // About the idea on screen. The model is told its id: its title is a coding agent's words.
+    fireEvent.click(document.querySelector<HTMLElement>(".ux-idea-open")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Refine this idea" }));
+    expect(document.activeElement).toBe(await box());
+    await send("Calmer");
+    expect(await screen.findByText("About “Search on top”", {}, { timeout: 20_000 })).toBeTruthy();
+    await waitFor(() => expect(asked.find((each) => each.words.includes("Calmer"))?.words).toMatch(/^About idea i1-1, which is on my screen:\s+Calmer/), { timeout: 10_000 });
+    // The set is one line in the conversation, and the page shows it.
+    fireEvent.click(await screen.findByRole("button", { name: /^Set 2/ }, { timeout: 20_000 }));
+    expect(await screen.findByRole("region", { name: "Set 2" })).toBeTruthy();
+    expect((await read(client, one!.id))!.rounds).toHaveLength(2);
+
+    await send("Build that");
+    fireEvent.click(await within(screen.getByRole("log")).findByRole("button", { name: "Build it" }, { timeout: 20_000 }));
+    await waitFor(async () => expect((await read(client, one!.id))!.builds).toHaveLength(1), { timeout: 10_000 });
+    // Asked for in the teammate's main conversation, as from the page.
+    await waitFor(() => expect(asked.some((each) => each.words.includes("Build the idea I chose in UX Studio"))).toBe(true), { timeout: 20_000 });
+
+    // Opened again, it is the same conversation.
+    cleanup();
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    expect(await screen.findByText("The first one.", {}, { timeout: 10_000 })).toBeTruthy();
+  });
+
+  it("offers nothing to approve while the teammate waits for another one, stops there, and opens again once deleted", { timeout: 60_000 }, async () => {
+    // Its files, out of the way of the other test file, which clears the shared folder.
+    const folder = mkdtempSync(join(tmpdir(), "ux-studio-wait-"));
+    vi.spyOn(process, "cwd").mockReturnValue(folder);
+    onTestFinished(async () => {
+      cleanup();
+      await closePlugins();
+      vi.restoreAllMocks();
+      rmSync(folder, { recursive: true, force: true });
+    });
+    let reply = () => {};
+    const held = new Promise<void>((go) => (reply = go));
+    const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
+      const said = JSON.stringify(options.messages);
+      if (JSON.stringify(options.messages.at(-1)).includes("One more thing")) return say("Noted.");
+      if ((options.tools ?? []).some((tool) => tool.name === "drawUxIdeas")) return said.includes("Two of them.") ? say("Two are open.") : callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
+      if (!said.includes("Which epics are open?") || said.includes("One more thing")) return say('{"items":[]}');
+      // Whoever is asked thinks until the test lets it answer.
+      await held;
+      return say("Two of them.");
+    };
+    const model = { modelId: "scripted/asks", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
+    const { one } = await act(app.client(), "start", { wish: "Orders", source: image });
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    const send = async (words: string) => {
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 }), { target: { value: words } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+      expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    };
+    await send("Where are we?");
+    // A later turn ends, and the one before it still waits and can still be stopped.
+    await send("One more thing");
+    expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
+    cleanup();
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull(), { timeout: 15_000 });
+    await send("And now?");
+    reply();
+    expect(await screen.findByText("Two are open.", {}, { timeout: 20_000 })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    // Its conversation was deleted in Workstation. A set opens it again, under the name only this user has.
+    const { chat } = (await read(app.client(), one!.id))!;
+    await app.client().sessions.delete(chat!);
+    fireEvent.click(screen.getByRole("button", { name: "Draw ideas" }));
+    await waitFor(async () => expect((await read(app.client(), one!.id))!.rounds[0]?.task).toMatchObject({ sessionId: chat }), { timeout: 15_000 });
   });
 });

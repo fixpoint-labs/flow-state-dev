@@ -3,6 +3,8 @@
 export const MOST = {
   brainstorms: 40,
   screens: 6,
+  /** Pictures given in its conversation. The oldest make place for new ones. */
+  given: 12,
   rounds: 20,
   ideas: 4,
   builds: 20,
@@ -98,6 +100,10 @@ export interface Brainstorm {
   /** Counts its changes, so the newer of two answers is known. */
   readonly rev: number;
   readonly screens: readonly Screen[];
+  /** Pictures the user gave in the conversation: what they mean, not how the app looks now. */
+  readonly given: readonly Screen[];
+  /** Its own conversation with the designer, once there is one. */
+  readonly chat: string | null;
   readonly rounds: readonly Round[];
   readonly builds: readonly Build[];
   /** Ideas the user ticked to build. */
@@ -177,8 +183,14 @@ export const titleFor = (wish: string, page: string, url: string | null): string
 export type Change =
   | { readonly do: "rename"; readonly title: string }
   | { readonly do: "choose"; readonly idea: string; readonly on: boolean }
+  /** These and no others. */
+  | { readonly do: "chosen"; readonly ideas: readonly string[] }
   | { readonly do: "seen"; readonly rounds: number }
   | { readonly do: "screens"; readonly screens: readonly Screen[] }
+  | { readonly do: "give"; readonly pictures: readonly Screen[] }
+  /** These pictures from the conversation are screens of the app, to draw ideas for. */
+  | { readonly do: "improve"; readonly pictures: readonly string[] }
+  | { readonly do: "talk"; readonly session: string }
   | { readonly do: "ask"; readonly note: string; readonly from: string | null; readonly key: string; readonly coder: string | null; readonly at: number }
   | { readonly do: "filed"; readonly key: string; readonly task: Filed }
   | { readonly do: "came"; readonly key: string; readonly ideas: readonly Idea[]; readonly failed: string | null; readonly at: number }
@@ -204,11 +216,25 @@ function made(one: Brainstorm, change: Change): Brainstorm {
       if (ideaOf(one, change.idea) === undefined) throw new Refused("That idea is gone.");
       if (one.chosen.includes(change.idea) === change.on) return one;
       return { ...one, chosen: change.on ? [...one.chosen, change.idea] : one.chosen.filter((id) => id !== change.idea) };
+    case "chosen":
+      if (change.ideas.some((id) => ideaOf(one, id) === undefined)) throw new Refused("There is no such idea here.");
+      return { ...one, chosen: [...new Set(change.ideas)] };
     case "seen":
       return change.rounds > one.seen ? { ...one, seen: Math.min(change.rounds, one.rounds.length) } : one;
     case "screens":
       if (one.screens.length + change.screens.length > MOST.screens) throw new Refused(`A brainstorm holds ${MOST.screens} pictures. Start another one for more.`);
       return { ...one, screens: [...one.screens, ...change.screens] };
+    case "give":
+      if (one.sample) throw new Refused("This is the sample. Start a brainstorm of your own to talk about it.");
+      return { ...one, given: [...one.given, ...change.pictures].slice(-MOST.given) };
+    case "improve": {
+      const wanted = one.given.filter((picture) => change.pictures.includes(picture.id));
+      return wanted.length === 0 ? one : { ...made(one, { do: "screens", screens: wanted }), given: one.given.filter((picture) => !wanted.includes(picture)) };
+    }
+    case "talk":
+      if (one.sample) throw new Refused("This is the sample. Start a brainstorm of your own to talk about it.");
+      // Two windows that open it together get one.
+      return one.chat === null ? { ...one, chat: change.session } : one;
     case "ask": {
       if (one.sample) throw new Refused("This is the sample. Start a brainstorm of your own to get new ideas.");
       if (drawing(one) !== undefined) throw new Refused("A set is already being drawn.");
@@ -292,6 +318,11 @@ export const STAYS_HERE = { landOn: "local-branch" } as const;
 export const drawGoal = (folder: string, key: string): string =>
   `Draw a set of UI ideas for UX Studio. Read ${folder}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 export const keyIn = (goal: string): string | undefined => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
+
+/** A name for the conversation about brainstorm `one`. All users' conversations share one list of names, so `secret` keeps anybody else from taking this one first. */
+export const chatOf = (one: string, secret: string): string => `ux-studio-designer_${one}_${secret}`;
+/** The brainstorm that conversation is about. */
+export const aboutIn = (session: string): string | undefined => /^ux-studio-designer_([^_]+)_\w+$/.exec(session)?.[1];
 
 /** What names a build in the message that asks for it, and in its task's goal: its brainstorm and itself. The page finds the task by the build's own id. */
 export const buildKey = (one: string, build: string): string => `${one}_${build}`;

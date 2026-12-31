@@ -1,7 +1,7 @@
 /** One brainstorm: the app as it is, its sets of ideas with the newest first, what is being built, and what was chosen. */
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Announce, Button, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { buildOf, coderName, type Held, left, over, type RoundState, roundState, type Standing, useBuilds, useCoders, useKept, useNow, useStudio, useTasks } from "./api";
+import { buildOf, coderName, type Held, left, over, type RoundState, roundState, type Standing, useBuilds, useCoders, useKept, useNow, useStudio, useTasks, useWorkforce } from "./api";
 import { BuildMark, Builds } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { EFFORT } from "./idea";
@@ -13,9 +13,10 @@ import { SourcePicker } from "./source";
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
 
-export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { held: Held } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
+export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, openTeammate }: { held: Held; toggle: ReactNode; onTalk: () => void } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
   const { one, busy, problem } = held;
   const studio = useStudio();
+  const workforce = useWorkforce();
   const { coders, coder, choose } = useCoders();
   const [removing, setRemoving] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -25,6 +26,8 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
   const remove = async () => {
     try {
       await studio("remove", { id: one.id });
+      // It is about nothing now. Closed, not deleted: Workstation still finds it.
+      if (one.chat !== null) await workforce.closeSession(one.chat).catch(() => undefined);
       openPage("ux-studio");
     } catch (error) {
       setRemoving(errorText(error));
@@ -76,6 +79,7 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
             </Button>
           </span>
         )}
+        {toggle}
       </header>
       {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish">{one.wish}</p> : null}
       {one.sample ? <SampleNote onRemove={() => void remove()}>A made-up hotel app, with a set of ideas for it.</SampleNote> : null}
@@ -121,7 +125,7 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
       {one.sample ? null : (
         <>
           {coders?.length === 0 ? <NoCoder /> : null}
-          {open === undefined ? <NextSet held={held} coders={coders} coder={coder} onChoose={choose} /> : null}
+          {open === undefined ? <NextSet held={held} onTalk={onTalk} coders={coders} coder={coder} onChoose={choose} /> : null}
         </>
       )}
       {one.builds.length === 0 ? null : (
@@ -130,7 +134,7 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
         </section>
       )}
       {sets.map((round) => (
-        <section key={round.key} className="ux-set" aria-label={`Set ${round.n}`}>
+        <section key={round.key} id={`ux-${round.key}`} className="ux-set" aria-label={`Set ${round.n}`}>
           <header>
             <h3>{one.rounds.length === 1 ? "Ideas" : `Set ${round.n}`}</h3>
             <span className="ux-soft">{one.sample ? "" : time(round.endedAt ?? round.at)}</span>
@@ -220,8 +224,8 @@ function AddPictures({ held, onDone }: { held: Held; onDone: () => void }) {
 
 type Coders = Pick<ReturnType<typeof useCoders>, "coders" | "coder"> & { onChoose: (id: string) => void };
 
-/** Ask for another set. It leads until something is chosen to build. */
-function NextSet({ held, coders, coder, onChoose }: { held: Held } & Coders) {
+/** Ask for the first set, or another. What another should do differently is said in the conversation. */
+function NextSet({ held, onTalk, coders, coder, onChoose }: { held: Held; onTalk: () => void } & Coders) {
   const { one, busy } = held;
   const [note, setNote] = useKept(`ux-studio.next.${one.id}`);
   const first = one.rounds.length === 0;
@@ -236,9 +240,15 @@ function NextSet({ held, coders, coder, onChoose }: { held: Held } & Coders) {
         void draw();
       }}
     >
-      <input className="wsp-field" aria-label="Anything to say about the next set?" placeholder={first ? "Anything it should know?" : "What should the next set do differently?"} maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      {first ? (
+        <input className="wsp-field" aria-label="Anything to say about the first set?" placeholder="Anything it should know?" maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      ) : (
+        <button type="button" className="ux-link" onClick={onTalk}>
+          Say what should be different
+        </button>
+      )}
       <CoderPicker coders={coders} coder={coder} onChoose={onChoose} label="Drawn by" />
-      <Button type="submit" look={one.chosen.length === 0 ? "primary" : undefined} disabled={busy !== undefined || coder === undefined}>
+      <Button type="submit" look={first ? "primary" : undefined} disabled={busy !== undefined || coder === undefined}>
         {busy === "set" ? "Handing it over…" : first ? "Draw ideas" : "Ask for a new set"}
       </Button>
     </form>
