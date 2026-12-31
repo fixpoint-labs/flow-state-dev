@@ -71,6 +71,16 @@ export async function drawBrief(folder: string, one: Brainstorm, round: Round): 
           ``,
           ...(from.broke === null ? [] : [`When it ran, it stopped with this error. Don't bring it along:`, ``, quoted(from.broke), ``]),
         ]),
+    ...(one.given.length === 0
+      ? []
+      : [
+          `## Pictures they gave`,
+          ``,
+          `From the conversation about these ideas, newest first: a look they like, a sketch, or something to change. What they said above tells what each is for. They aren't screens to redraw.`,
+          ``,
+          ...(await Promise.all([...one.given].reverse().map(async (picture) => `- ${await screenPath(folder, picture.id)} (${JSON.stringify(picture.label)}${picture.at > (one.rounds.find((each) => each.n === round.n - 1)?.at ?? 0) ? ", new for this set" : ""})`))),
+          ``,
+        ]),
     `## The screens`,
     ``,
     ...shown,

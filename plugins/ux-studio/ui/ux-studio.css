@@ -1,8 +1,16 @@
 /* UX Studio's own styles. Every class starts with "ux-"; colors are Workstation's variables. */
 .ux-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  container: ux-page / inline-size;
+}
+.ux-page > .ux-root {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 20px 24px 40px;
+  padding: 20px clamp(16px, 3cqi, 24px) 40px;
 }
 .ux-soft {
   color: var(--ink3);
@@ -828,6 +836,399 @@
   overflow-wrap: anywhere;
 }
 
+/* One brainstorm or idea, and beside it the conversation with UX Studio. Each fills the height and scrolls by itself. */
+.ux-page:has(.ux-wide) {
+  height: 100%;
+  min-height: 0;
+}
+.ux-page > .ux-root:has(> .ux-wide) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+.ux-wide {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.ux-wide > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+.ux-work {
+  padding: 20px clamp(16px, 3cqi, 24px) 40px;
+  overflow-y: auto;
+  container: ux-work / inline-size;
+}
+.ux-work > * {
+  max-width: 1180px;
+  margin-inline: auto;
+}
+.ux-work .ux-set {
+  scroll-margin-top: var(--s4);
+}
+.ux-beside {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+.ux-beside > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  height: 44px;
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Only one of the two fits: the work, until the other is asked for. */
+.ux-wide:not([data-over]) > .ux-beside,
+.ux-wide[data-over] > .ux-work {
+  visibility: hidden;
+}
+.wsp-btn.ux-if-wide {
+  display: none;
+  width: 32px;
+  padding: 0;
+}
+@container ux-page (min-width: 900px) {
+  .ux-wide[data-side="open"] {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
+  }
+  .ux-wide[data-side="open"] > .ux-beside {
+    grid-column: 2;
+    border-left: 1px solid var(--line);
+  }
+  .ux-wide[data-side] > .ux-work,
+  .ux-wide[data-side="open"] > .ux-beside {
+    visibility: visible;
+  }
+  .ux-wide[data-side="closed"] > .ux-beside {
+    display: none;
+  }
+  .wsp-btn.ux-if-wide {
+    display: inline-flex;
+  }
+  .wsp-btn.ux-if-narrow {
+    display: none;
+  }
+}
+
+/* The conversation */
+.ux-chat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.ux-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+  padding: var(--s4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ux-lines > * {
+  flex: none;
+}
+.ux-lines:focus-visible {
+  outline-offset: -3px;
+}
+.ux-mine {
+  display: flex;
+  flex-direction: column;
+}
+/* An answer's words are as tall as they are. Told to fill the line, they push the button for touch out of it, over what comes next. */
+.ux-lines [data-entry="assistant"] > :first-child {
+  height: auto;
+}
+/* The page takes the space off every paragraph; an answer's come back. */
+.ux-lines [data-entry="assistant"] p + p {
+  margin-top: 0.8em;
+}
+.ux-lines > .ux-did {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ux-doing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ux-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.ux-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+  animation: ux-breathe 0.6s ease-in-out infinite alternate;
+}
+.ux-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.ux-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+/* A set, and what was chosen to build, where it was asked for. */
+.ux-made {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.ux-made > span,
+.ux-made > button:first-child {
+  flex: 1 1 200px;
+}
+.ux-made > button:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-made:has(> button:first-child:hover) {
+  border-color: var(--line3);
+}
+.ux-made strong {
+  margin-right: var(--s2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.ux-made-ideas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ux-made-ideas .ux-picture {
+  border-radius: var(--radius-sm);
+}
+/* What UX Studio asks: drawn by the framework, which leaves its look to the page. */
+.ux-ask {
+  padding: var(--s3);
+  border: 1px solid var(--line3);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+}
+.ux-ask :is(textarea, input:not([type="checkbox"], [type="radio"]), select) {
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.ux-ask button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ux-ask button:hover {
+  background: var(--wash);
+}
+.ux-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  margin: auto;
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  text-wrap: balance;
+}
+.ux-empty strong {
+  font-weight: 600;
+}
+.ux-empty p {
+  max-width: 34ch;
+  color: var(--ink2);
+}
+.ux-write {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: 0 var(--s3) var(--s3);
+}
+/* Over the conversation, so its coming and going moves nothing. */
+.ux-write > .ux-latest {
+  position: absolute;
+  bottom: calc(100% + var(--s2));
+  align-self: center;
+}
+.ux-write .ux-box .wsp-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 9px;
+}
+/* The idea on screen, which the words are about. */
+.ux-about {
+  flex: 1 1 100%;
+  overflow: hidden;
+  padding: 0 6px;
+  color: var(--ink3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Pictures in the box, and in what was sent. */
+.ux-strip {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ux-strip li {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+.ux-strip img {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}
+.ux-strip li[data-state="uploading"] {
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-strip li[data-state="uploading"] img {
+  opacity: 0.5;
+}
+.ux-strip button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink2);
+  cursor: pointer;
+}
+.ux-strip button svg {
+  width: 12px;
+  height: 12px;
+}
+.ux-mine > .ux-soft {
+  align-self: flex-end;
+  margin-bottom: var(--s1);
+}
+.ux-sents {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-bottom: var(--s1);
+}
+.ux-sent {
+  display: grid;
+  place-items: center;
+  min-width: 96px;
+  height: 120px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-sent img {
+  display: block;
+  max-width: 220px;
+  height: 100%;
+  object-fit: contain;
+}
+.ux-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+  padding: 9px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--card);
+  transition: border-color var(--quick);
+}
+.ux-box[data-over] {
+  border-color: var(--blue);
+  background: var(--bluebg);
+}
+.ux-box:focus-within {
+  border-color: var(--line3);
+}
+.ux-box textarea.wsp-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 220px;
+  padding: 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: 14px;
+  line-height: 22px;
+  resize: none;
+  field-sizing: content;
+}
+.ux-box svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 @media (pointer: coarse) {
   .ux-tab,
   .ux-chip,
@@ -836,18 +1237,15 @@
     min-height: 44px;
   }
 }
-@media (max-width: 720px) {
+@container (max-width: 720px) {
   /* The name goes under the two buttons. */
-  .ux-one > .ux-head {
-    justify-content: space-between;
+  .ux-one > .ux-head > .ux-back {
+    margin-right: auto;
   }
   .ux-one > .ux-head h2,
   .ux-one > .ux-head .ux-name-form {
     flex-basis: 100%;
     order: 1;
-  }
-  .ux-page {
-    padding: 16px 16px 32px;
   }
   .ux-idea-head {
     flex-direction: column;

@@ -36,9 +36,13 @@ async function kept(ctx: BlockContext, folder: string): Promise<Map<string, Held
 }
 const bytesOf = async (file: Held | undefined): Promise<Buffer | undefined> => (file === undefined ? undefined : Buffer.from((await file.readFile()).bytes));
 
+/** Delete what is kept under `folder`. */
+export async function drop(ctx: BlockContext, folder: string): Promise<void> {
+  for (const name of (await kept(ctx, folder)).keys()) await filesOf(ctx).delete(`${folder}/${name}`);
+}
 /** Delete all the files of a brainstorm, and what its tasks were handed. */
 export async function forget(ctx: BlockContext, brainstorm: string): Promise<void> {
-  for (const name of (await kept(ctx, brainstorm)).keys()) await filesOf(ctx).delete(`${brainstorm}/${name}`);
+  await drop(ctx, brainstorm);
   await rm(handedTo(ctx, brainstorm), { recursive: true, force: true });
 }
 

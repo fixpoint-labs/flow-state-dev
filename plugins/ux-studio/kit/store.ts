@@ -68,7 +68,7 @@ export async function change(ctx: BlockContext, id: string, by: Change): Promise
   if (kept === undefined) throw new Refused("This brainstorm was deleted.");
   const one = (await retryOnConflict(() =>
     updateStateWith(kept as never, (now: Brainstorm) => {
-      const state = apply(now, by);
+      const state = apply(brainstormSchema.parse(now), by);
       return { state, result: state } as never;
     }),
   )) as Brainstorm;
