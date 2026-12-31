@@ -81,7 +81,7 @@ describe("linear page", () => {
 });
 
 describe("linear cards", () => {
-  const row = (over: Record<string, unknown>) => ({ id: "ENG-1", title: "Checkout fails", url: "https://linear.app/example/issue/ENG-1", status: "Todo", type: "unstarted", priority: "High", assignee: "Sam Rivera", due: null, project: null, cycle: null, labels: [], updated: null, ...over });
+  const entry = (over: Record<string, unknown>) => ({ id: "ENG-1", title: "Checkout fails", url: "https://linear.app/example/issue/ENG-1", status: "Todo", type: "unstarted", priority: "High", assignee: "Sam Rivera", due: null, project: null, cycle: null, labels: [], updated: null, ...over });
   const query = { view: { type: "All" }, filter: { assignee: { $is: "current" } } };
 
   async function draw(name: string, value: object) {
@@ -99,7 +99,7 @@ describe("linear cards", () => {
     linear.issues[0]!.description = "Pay with **an expired card**.";
     await draw("issues", {
       title: "Assigned to you", query, first: null, groupBy: "priority", layout: "list", more: false, at: Date.now(),
-      issues: [row({ id: "ENG-7", title: "Slow page", priority: "Low", status: "In Review", type: "started" }), row({}), row({ id: "ENG-9", title: "Lost order", priority: "Urgent", due: "2020-01-01" })],
+      issues: [entry({ id: "ENG-7", title: "Slow page", priority: "Low", status: "In Review", type: "started" }), entry({}), entry({ id: "ENG-9", title: "Lost order", priority: "Urgent", due: "2020-01-01" })],
     });
     expect(headings()).toEqual(["Urgent1", "High1", "Low1"]);
     expect(screen.getByText(/^Was due/)).toBeTruthy();
@@ -113,7 +113,7 @@ describe("linear cards", () => {
 
   it("asks Linear the same again on request, says how much of it is shown, and never shows a part as the whole", async () => {
     linear.issues.push(...more(8));
-    await draw("issues", { title: "Mine", query, first: null, groupBy: "none", layout: "list", more: true, at: Date.now(), issues: [row({})] });
+    await draw("issues", { title: "Mine", query, first: null, groupBy: "none", layout: "list", more: true, at: Date.now(), issues: [entry({})] });
     expect(screen.getByText("first 1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Read it from Linear again" }));
     expect(await screen.findByText("Made-up issue 107", undefined, { timeout: 5_000 })).toBeTruthy();
@@ -126,13 +126,13 @@ describe("linear cards", () => {
   });
 
   it("puts the assistant's own groups first and everything it left out last, as a board", async () => {
-    await draw("issues", { title: "Next", query, first: null, groupBy: "status", layout: "board", groups: [{ title: "Can start now", issues: ["ENG-2"] }], more: false, at: Date.now(), issues: [row({}), row({ id: "ENG-2", title: "Receipts" })] });
+    await draw("issues", { title: "Next", query, first: null, groupBy: "status", layout: "board", groups: [{ title: "Can start now", issues: ["ENG-2"] }], more: false, at: Date.now(), issues: [entry({}), entry({ id: "ENG-2", title: "Receipts" })] });
     expect(headings()).toEqual(["Can start now1", "Everything else1"]);
     expect(within(screen.getByRole("group", { name: "Board" })).getByText("Receipts")).toBeTruthy();
   });
 
   it("links to nothing but https, and draws outside text as text", async () => {
-    await draw("issue", { ...row({ url: "javascript:alert(1)" }), description: "<img src=x> ![shot](https://uploads.example/a.png) [bad](javascript:alert(1))", cut: false, estimate: null, parent: null, created: null, subs: [], moreSubs: false, relations: [], pulls: [{ number: 1, title: "Fix", url: "javascript:alert(1)", status: "open" }], history: [], at: Date.now() });
+    await draw("issue", { ...entry({ url: "javascript:alert(1)" }), description: "<img src=x> ![shot](https://uploads.example/a.png) [bad](javascript:alert(1))", cut: false, estimate: null, parent: null, created: null, subs: [], moreSubs: false, relations: [], pulls: [{ number: 1, title: "Fix", url: "javascript:alert(1)", status: "open" }], history: [], at: Date.now() });
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getAllByRole("link").map((one) => one.getAttribute("href"))).toEqual(["https://uploads.example/a.png"]);
   });
