@@ -488,7 +488,7 @@ describe.each(BACKINGS)("a stored status the board does not know (%s)", (_name, 
     // A later request, reading the store afresh, finds no row.
     const later = await seed({ ...stored, id: "other", goal: "other", status: "queued" } as unknown as Task);
     expect(later.get("t")).toBeUndefined();
-    expect(later.list().map((row) => row.id)).toEqual(["other"]);
+    expect(later.list().map((task) => task.id)).toEqual(["other"]);
   });
 
   it("declines a discard of a row whose status the board knows: that one is cancelled", async () => {

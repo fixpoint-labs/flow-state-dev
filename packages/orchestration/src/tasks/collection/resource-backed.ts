@@ -522,11 +522,11 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
       await readById(id);
       const taskRef = mirror.get(id);
       if (taskRef === undefined) throw new Error(`[tasks] task "${id}" not found`);
-      const row = await readCommitted(taskRef, (state) => state);
+      const task = await readCommitted(taskRef, (state) => state);
       // Removed since it was read: nothing left to remove.
-      if (typeof row?.id !== "string" || row.id === "") return undefined;
-      const declined = refuse(row);
-      if (declined !== undefined) return { declined, status: row.status };
+      if (typeof task?.id !== "string" || task.id === "") return undefined;
+      const declined = refuse(task);
+      if (declined !== undefined) return { declined, status: task.status };
       await collection.delete(id);
       if (mirror.get(id) === taskRef) mirror.delete(id);
       return { committed: true };

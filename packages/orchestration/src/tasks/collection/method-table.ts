@@ -201,11 +201,11 @@ export interface TaskStorage {
    */
   insert(rows: readonly Task[], check: (board: TaskBoardView) => void, inserted: (row: Task) => void): Promise<void>;
   /**
-   * Remove one row from the store, unless `refuse` names a reason on the row as committed.
+   * Remove one row from the store, unless `refuse` names a reason on the task as committed.
    *
    * @throws when the board has no row `id`.
    */
-  remove(id: string, refuse: (row: Task) => TaskWriteDeclineReason | undefined): Promise<TaskWritten<true>>;
+  remove(id: string, refuse: (task: Task) => TaskWriteDeclineReason | undefined): Promise<TaskWritten<true>>;
   /** The retry budget this storage enforces atomically against the whole board; omitted, retries are counted, not capped. */
   readonly retryBudget?: number;
   /** What every ending records besides its cascade: the ledger's recorder and the delivery's notice. */
@@ -847,7 +847,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
     // Decided on the status alone, the check every other write declines `unknown-status` by: the
     // row's other fields are never read in today's shape.
     async discard(id) {
-      const removed = await storage.remove(id, (row) => (isTaskStatus(row.status) ? "disallowed" : undefined));
+      const removed = await storage.remove(id, (task) => (isTaskStatus(task.status) ? "disallowed" : undefined));
       if (removed === undefined) return { outcome: "unchanged" };
       if ("declined" in removed) return { outcome: "declined", reason: removed.declined, status: removed.status };
       return { outcome: "recorded" };

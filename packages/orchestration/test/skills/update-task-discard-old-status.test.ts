@@ -19,7 +19,7 @@ import { createFakeResourceCollection } from "../helpers";
 import { buildDelegationCtx } from "./delegation-ctx";
 
 /** A board holding one row from before the rename, with a pull-request wait on it, and one current row. */
-async function boardWithAnOldRow(): Promise<TaskCollectionRef> {
+async function boardWithAnOldTask(): Promise<TaskCollectionRef> {
   const store = createFakeResourceCollection();
   await store.create("old", {
     id: "old",
@@ -58,19 +58,19 @@ const publicUpdate = (board: TaskCollectionRef) =>
 
 describe("updateTask's cancel of a row under an old status", () => {
   it("through the board's public action, discards the row and leaves the others", async () => {
-    const board = await boardWithAnOldRow();
+    const board = await boardWithAnOldTask();
     const { ctx } = buildDelegationCtx({ self: false });
 
     const result = await runForTest(publicUpdate(board), { id: "old", status: "cancelled" }, ctx);
 
     expect(result).toEqual({ ok: true });
     expect(board.get("old")).toBeUndefined();
-    expect(board.list().map((row) => row.id)).toEqual(["live"]);
+    expect(board.list().map((task) => task.id)).toEqual(["live"]);
     expect(board.get("live")?.status).toBe("queued");
   });
 
   it("through a model's tool, is still refused by the old word, and the row stays as stored", async () => {
-    const board = await boardWithAnOldRow();
+    const board = await boardWithAnOldTask();
     const { ctx } = buildDelegationCtx({ self: false });
 
     const result = await runForTest(modelsTool(board), { id: "old", status: "cancelled" }, ctx);
@@ -80,7 +80,7 @@ describe("updateTask's cancel of a row under an old status", () => {
   });
 
   it("through the public action, still cancels a row under a current status", async () => {
-    const board = await boardWithAnOldRow();
+    const board = await boardWithAnOldTask();
     const { ctx } = buildDelegationCtx({ self: false });
 
     await runForTest(publicUpdate(board), { id: "live", status: "cancelled" }, ctx);
