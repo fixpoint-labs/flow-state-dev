@@ -250,6 +250,9 @@ describe("ux-studio plugin", () => {
     const again = (await turn(talking!.chat!, set({ again: true }), say("Ok.")))[1]!;
     expect(again).toContain(asked.rounds[0]!.key);
 
+    // Another user can't get into it.
+    await expect(createWorkforceClient(app.client("bob")).send(talking!.chat!, "Hello")).rejects.toThrow();
+
     await act(client, "giveUp", { id: one!.id, key: asked.rounds[0]!.key, why: "Stopped" });
     expect((await turn(talking!.chat!, callTool("chooseUxIdeas", { ideas: ["i9-9"] }), say("Ok.")))[1]).toContain("There is no such idea here");
     expect((await read(client, one!.id))!.builds).toEqual([]);
@@ -301,6 +304,15 @@ describe("ux-studio plugin", () => {
     expect(await list(app.client("bob"))).toEqual([]);
     expect(await read(app.client("bob"), one!.id)).toBeNull();
     await expect(picture("bob")).rejects.toThrow();
+
+    // Conversations of all users share one list of names, so this one's can't be worked out from the page's address.
+    const { one: talking } = await act(app.client(), "talk", { id: one!.id });
+    expect(talking!.chat).toMatch(new RegExp(`^ux-studio-designer_${one!.id}_[0-9a-f]{32}$`));
+    expect((await act(app.client(), "talk", { id: one!.id })).one!.chat).toBe(talking!.chat);
+    for (const action of ["talk", "give"]) expect((await act(app.client("bob"), action, { id: one!.id, source: image })).refused).toMatch(/deleted/);
+    await act(app.client(), "sample", {});
+    expect((await act(app.client(), "talk", { id: "b-sample" })).refused).toMatch(/sample/);
+    await act(app.client(), "remove", { id: "b-sample" });
 
     app = await app.restart();
     expect((await list(app.client())).map((line) => line.id)).toEqual([one!.id]);

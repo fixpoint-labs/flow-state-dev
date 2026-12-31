@@ -347,7 +347,16 @@ describe("ux-studio screens", () => {
     expect(await screen.findByText("The first one.", {}, { timeout: 10_000 })).toBeTruthy();
   });
 
-  it("offers nothing to approve while the teammate waits for another one, and stops there", { timeout: 60_000 }, async () => {
+  it("offers nothing to approve while the teammate waits for another one, stops there, and opens again once deleted", { timeout: 60_000 }, async () => {
+    // Its files, out of the way of the other test file, which clears the shared folder.
+    const folder = mkdtempSync(join(tmpdir(), "ux-studio-wait-"));
+    vi.spyOn(process, "cwd").mockReturnValue(folder);
+    onTestFinished(async () => {
+      cleanup();
+      await closePlugins();
+      vi.restoreAllMocks();
+      rmSync(folder, { recursive: true, force: true });
+    });
     let reply = () => {};
     const held = new Promise<void>((go) => (reply = go));
     const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
@@ -360,7 +369,7 @@ describe("ux-studio screens", () => {
     };
     const model = { modelId: "scripted/asks", generate: step, generateStep: step };
     const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
-    await act(app.client(), "start", { wish: "Orders", source: image });
+    const { one } = await act(app.client(), "start", { wish: "Orders", source: image });
     await show({ app });
     fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
     const send = async (words: string) => {
@@ -376,5 +385,11 @@ describe("ux-studio screens", () => {
     reply();
     expect(await screen.findByText("Two are open.", {}, { timeout: 20_000 })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+
+    // Its conversation was deleted in Workstation. A set opens it again, under the name only this user has.
+    const { chat } = (await read(app.client(), one!.id))!;
+    await app.client().sessions.delete(chat!);
+    fireEvent.click(screen.getByRole("button", { name: "Draw ideas" }));
+    await waitFor(async () => expect((await read(app.client(), one!.id))!.rounds[0]?.task).toMatchObject({ sessionId: chat }), { timeout: 15_000 });
   });
 });

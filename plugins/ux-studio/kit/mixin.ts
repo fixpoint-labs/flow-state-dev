@@ -2,7 +2,7 @@
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { aboutIn, type Brainstorm, drawing, ideaOf, MOST, Refused, STAYS_HERE } from "../ui/rules";
+import { aboutIn, type Brainstorm, drawing, MOST, Refused, STAYS_HERE } from "../ui/rules";
 import { running } from "./running";
 import { change, needOne, readOne, resources } from "./store";
 import { ask, begin, buildToFile } from "./studio";
@@ -102,10 +102,7 @@ const chooseUxIdeas = handler({
   resources,
   execute: async ({ ideas }, ctx) => {
     try {
-      let one = await hereIn(ctx);
-      if (ideas.some((id) => ideaOf(one, id) === undefined)) throw new Refused("There is no such idea here.");
-      for (const idea of one.chosen) if (!ideas.includes(idea)) one = await change(ctx, one.id, { do: "choose", idea, on: false });
-      for (const idea of ideas) one = await change(ctx, one.id, { do: "choose", idea, on: true });
+      await change(ctx, (await hereIn(ctx)).id, { do: "chosen", ideas });
       ctx.emit.data("ux-studio:chosen", { ideas });
       return { said: "Marked. The user sees a Build button right here. Nothing is built until they press it." };
     } catch (error) {
@@ -116,7 +113,7 @@ const chooseUxIdeas = handler({
 });
 
 /** What the teammate is told of the brainstorm its conversation is beside. */
-export function told(one: Brainstorm): string {
+export function standing(one: Brainstorm): string {
   const words = (text: string) => JSON.stringify(text);
   const built = (id: string) => one.builds.some((build) => build.ideas.includes(id));
   const coder = one.rounds.findLast((round) => round.coder !== null)?.coder;
@@ -149,7 +146,7 @@ export const mixin = defineMixin({
         const id = aboutIn(sessionOf(ctx as BlockContext));
         if (id === undefined) return undefined;
         const one = await readOne(ctx as BlockContext, id);
-        return one === undefined ? "The user deleted the brainstorm this conversation was about. Say so if they ask for anything here." : told(one);
+        return one === undefined ? "The user deleted the brainstorm this conversation was about. Say so if they ask for anything here." : standing(one);
       },
     },
     default: ["tools"],

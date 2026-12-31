@@ -89,6 +89,9 @@ function made(one2, change2) {
       if (ideaOf(one2, change2.idea) === void 0) throw new Refused("That idea is gone.");
       if (one2.chosen.includes(change2.idea) === change2.on) return one2;
       return { ...one2, chosen: change2.on ? [...one2.chosen, change2.idea] : one2.chosen.filter((id2) => id2 !== change2.idea) };
+    case "chosen":
+      if (change2.ideas.some((id2) => ideaOf(one2, id2) === void 0)) throw new Refused("There is no such idea here.");
+      return { ...one2, chosen: [...new Set(change2.ideas)] };
     case "seen":
       return change2.rounds > one2.seen ? { ...one2, seen: Math.min(change2.rounds, one2.rounds.length) } : one2;
     case "screens":
@@ -102,7 +105,8 @@ function made(one2, change2) {
       return wanted.length === 0 ? one2 : { ...made(one2, { do: "screens", screens: wanted }), given: one2.given.filter((picture2) => !wanted.includes(picture2)) };
     }
     case "talk":
-      return one2.chat === change2.session ? one2 : { ...one2, chat: change2.session };
+      if (one2.sample) throw new Refused("This is the sample. Start a brainstorm of your own to talk about it.");
+      return one2.chat === null ? { ...one2, chat: change2.session } : one2;
     case "ask": {
       if (one2.sample) throw new Refused("This is the sample. Start a brainstorm of your own to get new ideas.");
       if (drawing(one2) !== void 0) throw new Refused("A set is already being drawn.");
@@ -164,8 +168,8 @@ function readTold(text, screens) {
 var STAYS_HERE = { landOn: "local-branch" };
 var drawGoal = (folder2, key) => `Draw a set of UI ideas for UX Studio. Read ${folder2}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 var keyIn = (goal) => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
-var chatOf = (one2) => `ux-studio-designer_${one2}_chat`;
-var aboutIn = (session) => /^ux-studio-designer_([\w-]+)_chat$/.exec(session)?.[1];
+var chatOf = (one2, secret) => `ux-studio-designer_${one2}_${secret}`;
+var aboutIn = (session) => /^ux-studio-designer_([^_]+)_\w+$/.exec(session)?.[1];
 var buildKey = (one2, build3) => `${one2}_${build3}`;
 var buildGoal = (folder2, one2, build3) => `Build what the user chose in UX Studio. Read ${folder2}/brief.md first and do what it says. [ux-studio:${buildKey(one2, build3)}]`;
 
@@ -818,9 +822,9 @@ async function takeIdeas(ctx, brainstorm, checkout, round2, screens) {
     if (bytes !== void 0) drawn.set(name, bytes);
   }
   await put(ctx, set, Object.fromEntries(drawn));
-  const told3 = readTold((await readInside(out, "ideas.json"))?.toString("utf8") ?? "", round2.screens);
+  const told2 = readTold((await readInside(out, "ideas.json"))?.toString("utf8") ?? "", round2.screens);
   const ideas = [];
-  for (const [at2, one2] of told3.entries()) {
+  for (const [at2, one2] of told2.entries()) {
     const id2 = `i${round2.n}-${at2 + 1}`;
     const screen2 = screens.find((each) => each.id === one2.screen);
     if (screen2 === void 0) continue;
@@ -977,7 +981,7 @@ async function drawBrief(folder2, one2, round2) {
   ].join("\n");
 }
 function buildBrief(folder2, one2, build3) {
-  const told3 = build3.ideas.map((id2, at2) => {
+  const told2 = build3.ideas.map((id2, at2) => {
     const idea2 = ideaOf(one2, id2);
     const round2 = one2.rounds.find((each) => each.ideas.includes(idea2));
     const screen2 = one2.screens.find((each) => each.id === idea2.screen);
@@ -999,7 +1003,7 @@ function buildBrief(folder2, one2, build3) {
     ``,
     `The user chose ${build3.ideas.length === 1 ? "this idea" : `these ${build3.ideas.length} ideas`} from pictures. Open each picture before you start. The finished screen should look like it.`,
     ``,
-    ...told3,
+    ...told2,
     ...build3.note === "" ? [] : [`## What the user added`, ``, quoted(build3.note), ``],
     `## How to work`,
     ``,
@@ -1123,7 +1127,7 @@ var talk = handler({
   inputSchema: z3.object({ id }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id) }) }))
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id, randomBytes2(16).toString("hex")) }) }))
 });
 var edit = handler({
   name: "edit",
@@ -1353,10 +1357,7 @@ var chooseUxIdeas = handler3({
   resources,
   execute: async ({ ideas }, ctx) => {
     try {
-      let one2 = await hereIn(ctx);
-      if (ideas.some((id2) => ideaOf(one2, id2) === void 0)) throw new Refused("There is no such idea here.");
-      for (const idea2 of one2.chosen) if (!ideas.includes(idea2)) one2 = await change(ctx, one2.id, { do: "choose", idea: idea2, on: false });
-      for (const idea2 of ideas) one2 = await change(ctx, one2.id, { do: "choose", idea: idea2, on: true });
+      await change(ctx, (await hereIn(ctx)).id, { do: "chosen", ideas });
       ctx.emit.data("ux-studio:chosen", { ideas });
       return { said: "Marked. The user sees a Build button right here. Nothing is built until they press it." };
     } catch (error) {
@@ -1365,7 +1366,7 @@ var chooseUxIdeas = handler3({
     }
   }
 });
-function told2(one2) {
+function standing(one2) {
   const words = (text) => JSON.stringify(text);
   const built = (id2) => one2.builds.some((build3) => build3.ideas.includes(id2));
   const coder = one2.rounds.findLast((round2) => round2.coder !== null)?.coder;
@@ -1395,7 +1396,7 @@ var mixin = defineMixin({
         const id2 = aboutIn(sessionOf(ctx));
         if (id2 === void 0) return void 0;
         const one2 = await readOne(ctx, id2);
-        return one2 === void 0 ? "The user deleted the brainstorm this conversation was about. Say so if they ask for anything here." : told2(one2);
+        return one2 === void 0 ? "The user deleted the brainstorm this conversation was about. Say so if they ask for anything here." : standing(one2);
       }
     },
     default: ["tools"]

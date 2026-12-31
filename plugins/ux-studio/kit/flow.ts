@@ -38,13 +38,13 @@ const given = handler({
   resources,
   execute: (input, ctx) => told(async () => ({ one: await give(ctx, input.id, input.source) })) as never,
 });
-/** Its conversation was opened. */
+/** Its conversation is about to be opened. Answers its name, the same one every time. */
 const talk = handler({
   name: "talk",
   inputSchema: z.object({ id }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id) }) })) as never,
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id, randomBytes(16).toString("hex")) }) })) as never,
 });
 /** Changes that need no work: a name, a tick, a set looked at, a task filed. */
 const edit = handler({
