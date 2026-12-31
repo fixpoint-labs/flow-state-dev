@@ -6,7 +6,7 @@
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { CODER_FLOW, type LandOn, type WorkDestination, type WorkIn } from "@flow-state-dev/harness-manager/kit";
+import { CODER_FLOW, type LandOn, type WorkDestination } from "@flow-state-dev/harness-manager/kit";
 import { turnDelegates, workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { harnessName } from "../src/lib/harness-name.ts";
 
@@ -36,7 +36,7 @@ export function codersMixin(installation: () => WorkerInstallation | undefined, 
 /** Where a coding task works and lands when it doesn't say, as the host is given it. */
 export interface CodingPlaceOptions {
   /** Where it works (`workstation.codingWorkIn`). Default `worktree`. */
-  codingWorkIn?: WorkIn;
+  codingWorkIn?: WorkDestination["workIn"];
   /** Where a worktree task's commits go (`workstation.codingLandOn`). Default `pull-request`. */
   codingLandOn?: LandOn;
 }

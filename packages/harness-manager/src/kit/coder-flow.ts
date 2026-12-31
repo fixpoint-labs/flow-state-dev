@@ -269,7 +269,7 @@ const DEFAULT_MODE: ModeSpec = {
   instructions: (run) =>
     codingBrief(run, {
       instructions: workerConfigOf(run.ctx).instructions as string | undefined,
-      terms: [
+      terms: run.folder !== undefined ? [] : [
         "Work in this directory only. If the task asks a question, read what you need, answer it in full, and change nothing. " +
           "If it asks for a change, commit what you change with git.",
       ],
@@ -284,10 +284,10 @@ const DEFAULT_MODE: ModeSpec = {
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
     options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? [...options.screenshots.commands] : undefined;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? (run) => (run.folder !== undefined ? [] : [...options.screenshots!.commands!]) : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
-    commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
+    commands === undefined || run.folder !== undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
   return commandCheck(mode, {
     commands: onChange,
     timeoutMs: options.checks?.timeoutMs ?? CHECKS_TIMEOUT_MS,
