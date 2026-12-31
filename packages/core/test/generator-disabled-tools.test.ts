@@ -136,4 +136,70 @@ describe("generator disabledTools", () => {
     expect(warn.mock.calls[0]![0]).toContain('"wirte"');
     expect(warn.mock.calls[0]![0]).not.toContain('"write"');
   });
+
+  // A list of what to turn off can't name a tool that doesn't exist yet. With
+  // `except`, one a mixin starts bringing later is off without anyone knowing it.
+  it("turns off everything but `except`, whoever brought it, and refuses a call to the rest", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ran: string[] = [];
+    const plugin = defineMixin({
+      name: "plugin",
+      presets: { on: { tools: [tool("brandNew", ran)], controlTools: [tool("control", ran)] }, default: ["on"] }
+    });
+    const { model, seen } = stepModel([call("brandNew"), call("control"), call("lookup"), done], {
+      resolveSearchTool: () => ({ name: "web_search", tool: {} })
+    });
+    const block = generator({
+      name: "answer",
+      model,
+      prompt: "p",
+      search: true,
+      uses: [plugin],
+      tools: [tool("lookup", ran), tool("write", ran)],
+      disabledTools: () => ({ except: ["lookup", "notHere"] })
+    });
+
+    await runForTest(block, {}, createMockContext());
+
+    expect(seen.map(offered)).toEqual(seen.map(() => ["lookup"]));
+    expect(seen[0]!.providerTools ?? []).toEqual([]);
+    expect(ran).toEqual(["lookup"]);
+    // A kept name with no tool turns nothing on, so there is nothing to warn about.
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("notHere");
+  });
+
+  // The limit has to hold on every generator that installs the mixin, whatever that block says itself.
+  it.each(["static", "dynamic"])("a mixin's `disabledTools` (%s uses) covers tools it didn't bring, and the block's own can't lift it", async (how) => {
+    const ran: string[] = [];
+    let limited = true;
+    const limit = defineMixin({
+      name: "limit",
+      presets: { on: { disabledTools: () => (limited ? { except: ["lookup", "readNote"] } : []) }, default: ["on"] }
+    });
+    const run = async (on: boolean) => {
+      limited = on;
+      const { model, seen } = stepModel([call("write"), done]);
+      const block = generator({
+        name: "answer",
+        model,
+        prompt: "p",
+        uses: how === "static" ? [limit] : [() => [limit]],
+        tools: [tool("lookup", ran), tool("write", ran), tool("readNote", ran)],
+        disabledTools: () => ["readNote"]
+      });
+      await runForTest(block, {}, createMockContext());
+      return offered(seen[0]!);
+    };
+    expect(await run(true)).toEqual(["lookup"]);
+    expect(ran).toEqual([]);
+    expect(await run(false)).toEqual(["lookup", "write"]);
+    expect(ran).toEqual(["write"]);
+  });
+
+  it("a mixin's `disabledTools` turned off with its preset turns nothing off", async () => {
+    const limit = defineMixin({ name: "limit", presets: { on: { disabledTools: () => ({ except: [] }) }, default: ["on"] } });
+    const { model, seen } = stepModel([done]);
+    await runForTest(generator({ name: "answer", model, prompt: "p", uses: [limit.with({ on: false })], tools: [tool("lookup")] }), {}, createMockContext());
+    expect(offered(seen[0]!)).toEqual(["lookup"]);
+  });
 });

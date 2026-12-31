@@ -302,6 +302,7 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       name: manifest.name,
       version: manifest.version,
       ...(icon === undefined ? {} : { icon }),
+      ...(manifest.flowState.keys === undefined ? {} : { keys: manifest.flowState.keys }),
       files: [...files],
       workingRootFiles: [...workingRootFiles],
       hash,
@@ -479,7 +480,7 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
     const shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.manifest.name}", not "${name}".`);
     const icon = shownPluginIcon(dir, shown.manifest.flowState.icon);
-    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
+    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), ...(shown.manifest.flowState.keys === undefined ? {} : { keys: shown.manifest.flowState.keys }), files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
   let files: readonly string[] = [];
   let workingRootFiles: readonly string[] = [];

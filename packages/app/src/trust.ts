@@ -154,7 +154,7 @@ export interface TrustedKit {
 }
 
 /** Each kit's settings key, and the hash of the `trustedOnly` values it reads from the folder's `settings.json` now. */
-function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<string, string> {
+export function trustedOnlyHashes(folder: string, kits: readonly TrustedKit[]): Record<string, string> {
   const file = readSettingsFile(folder);
   const hashes: Record<string, string> = {};
   for (const kit of kits) {
@@ -233,17 +233,18 @@ export async function resolveTrust(workingRoot: string, kits: readonly TrustedKi
  * its `--trust`). Its plugin enables are kept.
  *
  * Records, for each of `kits` by its settings key, a hash of the
- * `trustedOnly` values it reads from the folder's `settings.json` now: the
- * values `init` showed the operator (the empty set's hash for a kit with
- * none). It replaces what an earlier grant recorded, so only the kits given
+ * `trustedOnly` values it reads from the folder's `settings.json` (the empty
+ * set's hash for a kit with none): now, or as `confirmed` holds them, which a
+ * caller that asks takes with {@link trustedOnlyHashes} before it shows the
+ * values, so one changed during the question stays unconfirmed. It replaces what an earlier grant recorded, so only the kits given
  * here are confirmed. `kits` is required.
  *
  * @throws SettingsError when the folder's `settings.json` isn't a JSON object.
  */
-export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[]): Promise<void> {
+export async function grantTrust(workingRoot: string, kits: readonly TrustedKit[], confirmed?: Readonly<Record<string, string>>): Promise<void> {
   const folder = join(workingRoot, FLOW_STATE_DIR);
   const key = recordKey(folder);
-  const trustedOnlyHash = trustedOnlyHashes(folder, kits);
+  const trustedOnlyHash = { ...(confirmed ?? trustedOnlyHashes(folder, kits)) };
   await updateRecord((record) => {
     record[key] = {
       ...record[key],
@@ -361,7 +362,11 @@ export async function copyAllowFile(): Promise<AllowFileCopy> {
 export interface AllowFilePutBack {
   /** The names it turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
   readonly off: ReadonlyMap<string, readonly string[]>;
-  /** Whether the allow file says anything else now: an enable, a grant or a folder's entry that came back, or went. */
+  /**
+   * Whether the next start reads anything else from the allow file: an enable, a grant or a folder's
+   * entry that came back, or went. An enable dropped because its plugin's files no longer match it
+   * doesn't count: the failed start left that plugin out too.
+   */
   readonly changed: boolean;
 }
 
@@ -387,7 +392,7 @@ export async function putBackEnables(
   let changed = false;
   await updateRecord(
     async (record) => {
-      // The record as the child found it, read only to name the enables it turns off.
+      // The record as the failed start left it: names the enables turned off, and tells whether anything changed.
       const found = structuredClone(record);
       if (started !== undefined) {
         for (const key of Object.keys(record)) delete record[key];
@@ -400,7 +405,12 @@ export async function putBackEnables(
         const since = new Set([...Object.keys(found[key]?.plugins ?? {}), ...Object.keys(started?.record[key]?.plugins ?? {})]);
         off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
-        for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
+        const before = found[key]?.plugins;
+        for (const [name, enable] of Object.entries(copied)) {
+          if (await keep(scopePath, name, enable)) plugins[name] = enable;
+          // Its files don't match its enable, so the start that failed left it out too: turning it off is no change to the next.
+          else if (before !== undefined && isDeepStrictEqual(before[name], enable)) delete before[name];
+        }
         if (!isDeepStrictEqual(record[key]?.plugins ?? {}, plugins)) record[key] = { ...(record[key] ?? {}), plugins };
       }
       changed ||= !isDeepStrictEqual(found, structuredClone(record));

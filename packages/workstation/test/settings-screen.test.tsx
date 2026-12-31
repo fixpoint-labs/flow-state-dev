@@ -25,6 +25,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
+import { SEARCH_KEYS } from "../src/lib/search-keys";
 import { workstationApp } from "../server/app";
 import { canReply, enabledModels } from "../server/model-list";
 import { DEFAULT_MODEL } from "../server/work-models";
@@ -448,7 +449,19 @@ describe("the Settings screen", () => {
     const keysIn = (section: string) => [...screen.getByRole("region", { name: section }).querySelectorAll("p")].map((p) => p.textContent ?? "").filter((text) => /^[A-Z_]+$/.test(text));
     expect(keysIn("Direct API").sort()).toEqual([...DIRECT_API_KEY_NAMES].sort());
     expect(keysIn("Harnesses")).toEqual(["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY"]);
+    expect(keysIn("Web search")).toEqual(Object.keys(SEARCH_KEYS));
     expect(keysIn("Other services")).toEqual(["GITHUB_TOKEN"]);
+  });
+
+  // Researcher said "Web search has no provider here" and Settings had nowhere to set one.
+  it("saves a web search provider's key into the folder's key file", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Accounts");
+    fireEvent.click(await screen.findByRole("button", { name: "Add Tavily key" }, LOAD));
+    fireEvent.change(screen.getByLabelText("TAVILY_API_KEY"), { target: { value: "tvly-for-search" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Tavily key" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(readFileSync(keyFile(root), "utf8").trim()).toBe("TAVILY_API_KEY=tvly-for-search"), LOAD);
+    await screen.findByRole("button", { name: "Remove Tavily key" }, LOAD);
   });
 
   it("saves Claude Code's own key apart from the Anthropic one", async () => {

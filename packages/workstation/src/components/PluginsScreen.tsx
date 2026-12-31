@@ -15,10 +15,11 @@ import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
-import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
+import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { adminKeysView } from "../../server/admin-ref.ts";
 import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
 import { useAppClient } from "../app";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
@@ -26,6 +27,7 @@ import type { Look } from "../lib/looks";
 import { titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
 import { useRestart } from "./AppScreen";
+import { KeyRow } from "./KeyRow";
 import { Avatar } from "./Avatar";
 import { InstallPluginDialog } from "./InstallPluginDialog";
 import { TabIcon } from "./TabIcon";
@@ -652,6 +654,8 @@ function PluginPanel({
         </div>
       </div>
 
+      {listed.state === "ready" && listed.keys !== undefined ? <PluginKeys names={listed.keys.map((key) => key.name)} onSaved={onSaved} /> : null}
+
       {listed.state === "ready" && listed.config !== null ? (
         <div className="mt-6">
           <PartHeading note={`saved under ${listed.key}`}>Settings</PartHeading>
@@ -673,6 +677,36 @@ function PluginPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** The keys a plugin takes, each set here as it is on the Settings screen: in the folder's key file, applied by a restart. */
+function PluginKeys({ names, onSaved }: { names: readonly string[]; onSaved: () => void }) {
+  const { client, pollIntervalMs } = useAppClient();
+  const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
+  const keys = (read.value as KeysAnswer | undefined)?.keys.filter((key) => names.includes(key.name));
+  return (
+    <div className="mt-6">
+      <PartHeading note="kept in this folder's key file, never in settings.json">Keys</PartHeading>
+      <div data-plugin-keys-panel="" className="rounded-lg border border-border bg-surface p-4">
+        {keys === undefined ? (
+          <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {keys.map((key) => (
+              <KeyRow
+                key={key.name}
+                entry={key}
+                onSaved={() => {
+                  read.refresh();
+                  onSaved();
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
 

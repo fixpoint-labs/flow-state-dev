@@ -236,14 +236,15 @@ export type Routed = z.infer<typeof routedSchema>;
 
 /**
  * Whether no subscription heard a routed event, each by its own choice: every
- * verdict a refusal on the event's content, none cut, and no subscription
+ * verdict a refusal on the event's content, and no subscription
  * hearing it as its thread's close. Only such an event
  * may be forwarded as unmatched: one refused `interest:
  * unjudged`, or by a screen that failed, was heard by nobody but not unheard,
- * so an outage forwards nothing.
+ * so an outage forwards nothing. One heard only by subscriptions that read the
+ * source themselves is unheard: they handle nothing.
  */
-export function unheard(routed: Pick<Routed, "verdicts" | "verdictsCut" | "closeHeard">): boolean {
-  return routed.closeHeard !== true && routed.verdictsCut === 0 && routed.verdicts.every(refusedOnContent);
+export function unheard(routed: Pick<Routed, "unmatched">): boolean {
+  return routed.unmatched !== undefined;
 }
 
 const deliveredSchema = z.object({
@@ -291,6 +292,9 @@ export function deliveryText(event: SubscriptionEvent, thread: string, held: num
   }
   return head + body + tail;
 }
+
+/** Whether a subscription that hears an event handles it: one that reads the source itself only looks. */
+const handles = (candidate: Screening["pending"][number]): boolean => candidate.entry.readsSource !== true;
 
 /** The text of an event as the check reads it: what {@link deliveryText} quotes, and whose it is. */
 const outsideTextOf = (event: SubscriptionEvent): utility.OutsideText => ({
@@ -415,9 +419,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       const ordinaryVerdicts = ordinary.map(verdictOf);
       // Unheard: every ordinary verdict refused on content (none passed, none failed or held), and no
       // subscription hears it as its thread's close. Read before the owner-run cap, so an event the cap
-      // cut off still counts as heard.
-      const closeHeard = closing.some((c) => c.entry.hearsClose === true);
-      const unheard = ordinaryVerdicts.every(refusedOnContent) && !closeHeard;
+      // cut off still counts as heard. One that reads the source itself handles nothing, so it doesn't count.
+      const closeHeard = closing.some((c) => c.entry.hearsClose === true && handles(c));
+      const unheard = ordinaryVerdicts.every((verdict, i) => !handles(ordinary[i]!) || refusedOnContent(verdict)) && !closeHeard;
       const take = (candidate: Candidate, verdict: Routed["verdicts"][number], forward?: ForwardMark): boolean => {
         // Past the cap, a passing subscription is refused: the event reaches no more sessions.
         const capped = verdict.pass && delivered.size >= maxOwnerRuns;
@@ -440,8 +444,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       }
       // The closed thread's subscriptions the event doesn't reach still end.
       for (const candidate of closing) if (!delivered.has(candidate.subscription)) ownerRuns.push(runFor(candidate, true));
-      // Checked once for the event, and only when a run will deliver it.
-      const mark = delivered.size > 0 || closeHeard ? await provider.outsideText?.read(outsideTextOf(event), ctx) : undefined;
+      // Checked once for the event, and only when a run will deliver it to someone who reads its words.
+      const mark = closeHeard || nominated.some((c) => delivered.has(c.subscription) && handles(c)) ? await provider.outsideText?.read(outsideTextOf(event), ctx) : undefined;
       const dropped = !forwardedKinds.includes(event.kind)
         ? ("kind not forwarded" as const)
         : unmatched.length === 0
@@ -464,6 +468,15 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     .step(finish);
 
   // ---- delivery, as the subscriber -----------------------------------------
+
+  /** Whether the subscription's user trusts everyone whose words `event` carries: a provider that can't say, or fails, answers no. */
+  const trustsWords = async (event: SubscriptionEvent, entry: SubscriptionResourceState, ctx: BlockContext): Promise<boolean> => {
+    try {
+      return (await provider.trusts?.(event, entry, ctx)) === true;
+    } catch {
+      return false;
+    }
+  };
 
   /**
    * Deliver `event` on `row`, past its kinds, its private thread's read check, its cursor and its cap.
@@ -533,8 +546,11 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     const opens = conversation === row.sessionId ? { state: criteriaState(criteria) } : {};
     let sent: Awaited<ReturnType<typeof sendServiceMessage>>;
     try {
-      const mark = await check();
+      // Nobody reads the words sent to a session that reads the source itself, so no model does either.
+      const mark = row.readsSource === true ? undefined : await check();
       const { source, author } = outsideTextOf(event);
+      // Asked as each event is sent, so an edit to whom the user trusts applies to the next one. Unanswered is no.
+      const trusted = await trustsWords(event, row, ctx);
       sent = await sendServiceMessage(
         ctx,
         installation,
@@ -542,8 +558,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         {
           sender: serviceSender(row.provider),
           to: { sessionId: row.sessionId, flow: row.flow, worker: row.worker, ...opens },
-          text: deliveryText(event, row.thread, slot.held, forward, mark),
+          text: deliveryText(trusted ? { ...event, title: event.words?.heading ?? event.title } : event, row.thread, slot.held, forward, mark),
           id,
+          outside: !trusted,
           ...(mark === undefined ? {} : { outsideText: { ...mark, source, author } }),
           ...(forward === undefined ? {} : { forward: { as: forward, url: event.url } }),
           // FIX-3008: a close it hears names what closed, so a stop naming the same ends.
@@ -589,13 +606,14 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     return sent.ok ? { act: "sent" } : { act: "refused", reason: sent.error };
   };
 
+  const screenResources = Object.assign({}, ...Object.values(provider.screens?.custom ?? {}).map((custom) => custom.resources ?? {})) as Record<string, never>;
   const deliver = handler({
     name: "subscription-deliver",
     inputSchema: deliverInputSchema,
     outputSchema: deliveredSchema,
-    // The custom screens run again here, so the resources they read are declared here too.
+    // The custom screens run again here, and `trusts` may, so the resources they read are declared here too.
     resources: {
-      ...Object.assign({}, ...Object.values(provider.screens?.custom ?? {}).map((custom) => custom.resources ?? {})),
+      ...screenResources,
       ...subscriptionResources,
       ...workerMessagesResources
     } as typeof subscriptionResources & typeof workerMessagesResources,
@@ -692,6 +710,17 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       );
   };
 
+  /**
+   * Whether `close` was sent to `subscription` before it last started. One that reads its source stops itself on a
+   * close, maybe before the poll is done with it, and starts again once the thread is open again: that old close
+   * doesn't end it. One never sent the close, or sent it since, hasn't started again after it.
+   */
+  const startedSince = async (ctx: BlockContext, subscription: SubscriptionResourceState, close: SubscriptionEvent): Promise<boolean> => {
+    if (subscription.readsSource !== true) return false;
+    const sent = (await messageLogOf(ctx).getOptional(deliveryMessageId(close.object, subscription.sessionId, subscription.tenantId)))?.state;
+    return sent !== undefined && sent.at <= subscription.at;
+  };
+
   /** Whether a subscription already settled this version: seen, or screened by an earlier poll. */
   const judged = (cursor: SubscriptionCursor | undefined, object: SubscriptionEvent["object"]): boolean =>
     cursor !== undefined && (seenBefore(cursor, object) || (cursor.screened ?? []).some(([id, version]) => id === object.id && version >= object.version));
@@ -766,14 +795,14 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         // Heard already by an ordinary subscription of this user's: an unmatched one never takes it.
         const heard = subs.some((s) => {
           const cursor = cursors.get(s.id);
-          return s.unmatched !== true && cursor !== undefined && seenBefore(cursor, event.object);
+          return s.unmatched !== true && s.readsSource !== true && cursor !== undefined && seenBefore(cursor, event.object);
         });
         const candidates = subs
           .filter((s) => (s.kinds === undefined || s.kinds.includes(event.kind)) && !judged(cursors.get(s.id), event.object))
           // An unmatched subscription hears only the kinds the app forwards, and only what nobody heard.
           .filter((s) => s.unmatched !== true || (forwardedKinds.includes(event.kind) && !heard))
           .map(candidateOf);
-        const closing = closedThreadOf(event) === thread ? subs.map(candidateOf) : [];
+        const closing = closedThreadOf(event) === thread ? (await Promise.all(subs.map(async (s) => ((await startedSince(ctx, s, event)) ? [] : [candidateOf(s)])))).flat() : [];
         if (candidates.length > 0 || closing.length > 0) screenings.push({ event, nominated: candidates, pending: candidates, verdicts: [], closing });
       }
       return { thread, key, screenings };
@@ -803,7 +832,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     name: "subscription-poll-settle",
     inputSchema: z.object({ fetched: z.object({ thread: z.string(), key: z.string() }), screened: z.array(screeningSchema) }),
     outputSchema: settledSchema,
-    resources: pollResources,
+    resources: { ...screenResources, ...pollResources },
     execute: async ({ fetched: { thread, key }, screened: screenings }, ctx) => {
       const counts = { delivered: 0, screened: 0, owed: 0, gaveUp: 0 };
       const pollRef = await pollSchedulesOf(ctx)!.getOptional(key);
@@ -835,6 +864,18 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
        * given up. Keyed as the owed count is.
        */
       const deferredCloses = new Set<string>();
+      /**
+       * The one event this fire sends each subscription that reads the source itself, its latest: one look reads
+       * everything before it too. The latest, so that while its send isn't taken it's still owed, and nothing newer hides it.
+       */
+      const latest = new Map<string, SubscriptionEvent>();
+      for (const { event, nominated, verdicts } of screenings) {
+        if (closedThreadOf(event) === thread) continue;
+        for (const { subscription, entry } of nominated) {
+          const id = subscriptionIdOfSlot(subscription, entry);
+          if (subs.get(id)?.readsSource === true && verdicts.some((v) => v.subscription === subscription && v.pass)) latest.set(id, event);
+        }
+      }
       for (const screening of screenings) {
         const { event } = screening;
         /** The provider's check on this event, asked once however many of this user's sessions hear it. */
@@ -854,11 +895,11 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         const ordinary = screening.nominated.filter((c) => c.entry.unmatched !== true);
         const unmatched = screening.nominated.filter((c) => c.entry.unmatched === true);
         const unheard =
-          ordinary.every((c) => {
+          ordinary.filter(handles).every((c) => {
             const verdict = verdictOf(c);
             return verdict !== undefined && refusedOnContent(verdict);
-          }) && !screening.closing.some((c) => c.entry.hearsClose === true);
-        const undecided = ordinary.some((c) => {
+          }) && !screening.closing.some((c) => c.entry.hearsClose === true && handles(c));
+        const undecided = ordinary.filter(handles).some((c) => {
           const verdict = verdictOf(c);
           return verdict === undefined || (!verdict.pass && !refusedOnContent(verdict));
         });
@@ -877,6 +918,11 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           // Refused, or past the owner-run cap: refused for good, as routing refuses past `maxOwnerRuns` on push.
           if (!verdict.pass || runs >= maxOwnerRuns) {
             screen(id, event);
+            return;
+          }
+          if (sub.readsSource === true && closedThreadOf(event) !== thread && latest.get(id) !== event) {
+            const cursorRef = await subscriptionCursorsOf(ctx).getOrCreate(id);
+            await retryOnConflict(() => cursorRef.updateState((c) => ({ ...c, seen: withSeen(c, event.object) })));
             return;
           }
           runs += 1;
@@ -953,6 +999,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             {
               sender: serviceSender(sub.provider),
               to: { sessionId: sub.sessionId, flow: sub.flow, worker: sub.worker },
+              outside: true,
               text: `An event on ${sub.thread} couldn't be delivered after ${POLL_GIVE_UP_AFTER} polls and was given up: ${event.title} ${event.url}`,
               id: `${deliveryMessageId(event.object, sub.sessionId, sub.tenantId)}:gave-up`
             },
@@ -981,6 +1028,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             {
               sender: serviceSender(sub.provider),
               to: { sessionId: sub.sessionId, flow: sub.flow, worker: sub.worker },
+              outside: true,
               text: `${sub.thread} was busier than one poll reads: some of its events since the last poll may be missing here. Check it directly.`,
               id: `sub_poll-incomplete@${fetched.through}:${sub.sessionId}`
             },

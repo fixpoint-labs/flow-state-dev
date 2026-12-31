@@ -41,6 +41,11 @@
  * `landsOnly` can land a message as its items with no turn (a coordinator
  * set to `inferredWork: off` does for an inferred forward), through the same
  * turnless landing a flow with no turn has.
+ *
+ * A message from outside (`./outside-text`) wakes a marked turn, which has a
+ * short list of tools, and marks a task it answers or steers. A flow whose
+ * turn wouldn't hold to that list lands it as a line, through the same landing,
+ * unless it keeps its own rule (`hearsOutside`).
  */
 import { handler, sequencer, utility, type DeclaredResources } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
@@ -54,6 +59,7 @@ import {
   RECEIVED_FORWARD_STATE,
   RECEIVED_LANDED_STATE,
   RECEIVED_MESSAGE_ID_STATE,
+  RECEIVED_OUTSIDE_STATE,
   TURN_POSTED_ON_BOARD_STATE,
   RECEIVED_TURNLESS_STATE,
   startTurnAtHop
@@ -67,6 +73,7 @@ import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose, steerOpenTask } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
+import { limitsOutsideText, messageFromOutside, noteOutsideTurn, turnFromOutside } from "./outside-text";
 import { payPlace } from "./send-message";
 import { wakeHeldWait } from "./wait-for-reply";
 import { claimAnswer } from "./send-message";
@@ -221,13 +228,14 @@ async function answerOnBoard(ctx: BlockContext, installation: WorkerInstallation
     ...(to.state === undefined ? {} : { toState: to.state }),
     hop,
     chain,
+    ...(turnFromOutside(ctx) ? { outside: true } : {}),
     status: "delivered",
     deliveredAt: now,
     at: now
   });
   await postToBoard(ctx, boardId, id, messageLimitsOf(installation).boardWindow);
   // The answer the sender's wait reads once this request ends (`./wait-for-reply`).
-  if (waited) await claimAnswer(ctx, { id, inReplyTo: heard.id });
+  if (waited) await claimAnswer(ctx, { id, inReplyTo: heard.id, outside: turnFromOutside(ctx) });
 }
 
 /**
@@ -263,6 +271,15 @@ export function messageReceivedEntry(options: {
    * workstream's, which hears any sender and whose judges read the source instead.
    */
   readonly landsWords?: false;
+  // FIX-2686.
+  /**
+   * `true`: the flow keeps its own rule for whose outside words its turn hears, as a coding
+   * flow's trusted reviewers list does, so a message from outside runs `turn` as any other does.
+   * Without it, such a message runs `turn` only when the turn holds itself to the short list
+   * of tools (its model step uses `workerTurnTools`), marked; on any other flow it lands as a
+   * line, and no turn runs.
+   */
+  readonly hearsOutside?: true;
   // FIX-2990.
   /**
    * What the flow does with a close a subscription heard (`message.closes`, a
@@ -291,6 +308,9 @@ export function messageReceivedEntry(options: {
       // The answer a wait in this session still holds (FIX-2318): it wakes that wait, as the
       // wait's result, and lands as nothing here. Not woken yet: left taken by this request,
       // which ends, so the answer's sender's pass sends it again.
+      const outside = messageFromOutside(row) && options.hearsOutside !== true;
+      // Nothing on this flow would hold a turn to the short list, so none runs on it.
+      const unheard = outside && !limitsOutsideText(options.turn);
       const wake = await wakeHeldWait(ctx, row);
       if (wake === "retry") return { act: "none" };
       if (wake === "woken") {
@@ -301,7 +321,7 @@ export function messageReceivedEntry(options: {
       // wait, as the sender's words, and the task's owed turn reads it.
       // FIX-3008: the close of a pull request a task's review stop names ends that stop, and the
       // run reads the pull request; queued behind the stop instead, it would wait for the user forever.
-      const waitedFor = (await answerExternalWait(ctx, row)) || (await releaseStopOnClose(ctx, row));
+      const waitedFor = (!unheard && (await answerExternalWait(ctx, row, outside))) || (await releaseStopOnClose(ctx, row));
       // FIX-2990: a close nothing waited for is still news: the flow keeps it (a coding
       // session's pull-request record). One to a task session whose tasks failed or were cancelled
       // runs no turn: their follows hear only the close, and it must not wake them.
@@ -326,8 +346,8 @@ export function messageReceivedEntry(options: {
       // Queued behind the user's stop, before anything lands. Not admitted:
       // this request ends with the take, and a resend takes it over.
       if ((await queueBehindUser(ctx, row)) === "not_admitted") return { act: "none" };
-      if (options.steersOpenTask === true) {
-        const steered = await steerOpenTask(ctx, row);
+      if (options.steersOpenTask === true && !unheard) {
+        const steered = await steerOpenTask(ctx, row, outside);
         if (steered === "steered") return landAsNews();
         // No room on the task: the message ends refused, with why, never delivered.
         if (steered === "refused") {
@@ -374,17 +394,19 @@ export function messageReceivedEntry(options: {
           { agentName: row.from, itemVisibility: { client: true, history: false } }
         );
       }
+      if (outside) noteOutsideTurn(ctx);
       // Beside it, what the check found: a flagged or unchecked text shows the user whose it is.
       if (row.outsideText !== undefined) utility.noteOutsideText(ctx, row.outsideText, row.outsideText);
       // Landed once these are stored: the sending session's pass stops sending
       // it. A taker killed before this is taken over, and the message shows twice.
       await emit.stored();
       await markDelivered(ctx, row.id);
-      const turnless = options.turn !== undefined && options.landsOnly !== undefined && (await options.landsOnly(ctx, row));
+      const turnless = options.turn !== undefined && (unheard || (options.landsOnly !== undefined && (await options.landsOnly(ctx, row))));
       await ctx.request.atomicState(() => ({
         [RECEIVED_LANDED_STATE]: true,
         [RECEIVED_MESSAGE_ID_STATE]: row.id,
         ...(row.forward === undefined ? {} : { [RECEIVED_FORWARD_STATE]: row.forward }),
+        ...(outside ? { [RECEIVED_OUTSIDE_STATE]: true } : {}),
         ...(turnless ? { [RECEIVED_TURNLESS_STATE]: true } : {})
       }));
       return turnless ? { act: "landed" } : { act: "heard", received };
@@ -429,7 +451,8 @@ export function messageReceivedEntry(options: {
   const entry = { inputSchema: messageReceivedInputSchema, block, concurrency: AFTER_REPLY_CONCURRENCY };
   const mark: ReceivedMark = {
     ...(options.hears === undefined ? {} : { hears: options.hears }),
-    runsTurn: options.turn !== undefined
+    runsTurn: options.turn !== undefined,
+    ...(options.hearsOutside === true ? { hearsOutside: true as const } : {})
   };
   (entry as Record<symbol, unknown>)[RECEIVED_MARK] = mark;
   return entry;
