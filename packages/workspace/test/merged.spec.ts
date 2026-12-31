@@ -341,6 +341,48 @@ describe("removeMergedWorktrees", () => {
     expect(existsSync(two.cwd)).toBe(true);
   });
 
+  it("takes only what its owner is done with, an unchanged one included, and asks again just before each removal", async () => {
+    const repo = repository();
+    const h = host(repo);
+    const made = async (name: string) => await h.provision({ kind: "repo", repo }, { place: ["k", name], branch: name });
+    const merged = await made("merged");
+    commit(merged.cwd, "m.txt");
+    const going = await made("going");
+    commit(going.cwd, "g.txt");
+    const reopened = await made("reopened");
+    commit(reopened.cwd, "r.txt");
+    for (const name of ["merged", "going", "reopened"]) mergeCommit(repo, name);
+    const unmerged = await made("unmerged");
+    commit(unmerged.cwd, "u.txt");
+    const unchanged = await made("unchanged");
+    const scribbled = await made("scribbled");
+    writeFileSync(join(scribbled.cwd, "notes.txt"), "unsaved");
+    const asked = new Map<string, number>();
+    const finished = async ({ branch: name }: { branch: string | null }) => {
+      asked.set(name!, (asked.get(name!) ?? 0) + 1);
+      // Its task was opened again while the sweep was judging.
+      return name === "reopened" ? asked.get(name) === 1 : name !== "going";
+    };
+
+    const report = await removeMergedWorktrees(h, { finished, takeUnchanged: true, gh: stubGh({}, false, repo).path });
+
+    const by = Object.fromEntries(report.worktrees.map((entry) => [entry.worktree.branch, `${entry.outcome} ${entry.code}`]));
+    expect(by).toMatchObject({
+      merged: "removed proven",
+      unchanged: "removed unchanged",
+      going: "kept still-needed",
+      reopened: "kept still-needed",
+      unmerged: "kept not-merged",
+      scribbled: "kept uncommitted-work",
+    });
+    for (const gone of [merged, unchanged]) expect(existsSync(gone.cwd)).toBe(false);
+    for (const kept of [going, reopened, unmerged, scribbled]) expect(existsSync(kept.cwd)).toBe(true);
+  });
+
+  it("refuses to take unchanged worktrees with nobody to say they are finished: a run that just started looks the same", async () => {
+    await expect(removeMergedWorktrees(host(repository()), { takeUnchanged: true })).rejects.toThrow(/needs `finished`/);
+  });
+
   it("counts the kept worktrees GitHub could not be asked about", async () => {
     const repo = repository();
     const h = host(repo);

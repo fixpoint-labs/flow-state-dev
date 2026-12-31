@@ -34,10 +34,12 @@ import {
   steerFromLine,
   type LineSteerRefusal,
 } from "@flow-state-dev/orchestration/internal";
-import { checkoutGitDirs } from "@flow-state-dev/workspace";
+import { checkoutGitDirs, WORKTREES, worktreesCollection, type WorkspaceHost } from "@flow-state-dev/workspace";
+import { existsSync } from "node:fs";
 import { z } from "zod";
 import { resolveOwnership, type HarnessSlot } from "./manager";
 import { readRunRecord, runTopic, RUNS, runRecordCollection, type RunRecordState } from "./run-record";
+import { restoreCheckout } from "./restore-checkout";
 import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { HARNESS_USAGE } from "./usage-keys";
 import { acquireCheckout, checkoutLeaseFromState, releaseCheckout, runTaskBoardSegment } from "./workspace";
@@ -125,6 +127,12 @@ export interface HarnessTalkTurnOptions {
    * checkout it runs in. Default 10 minutes.
    */
   readonly talkTimeoutMs?: number;
+  /**
+   * The workspace host the finished run worked on, so a talk whose worktree
+   * was removed since makes it again from the run's branch. Absent: such a
+   * talk is refused, `cannot-continue`.
+   */
+  readonly workspaceOf?: (record: RunRecordState) => WorkspaceHost;
 }
 
 /** How a host builds the door. */
@@ -253,7 +261,7 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
     outputSchema: talkPromptSchema,
     sequencerStateSchema: talkStateSchema,
     // A talk reads the finished run and records its harness usage.
-    resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection },
+    resources: { [RUNS]: runRecordCollection, [HARNESS_USAGE]: harnessUsageCollection, [WORKTREES]: worktreesCollection },
     uses: options.uses,
     execute: async (input, ctx) => {
       const board = await options.taskBoard(ctx);
@@ -275,6 +283,10 @@ export function harnessTalkTurn(options: HarnessTalkTurnOptions) {
         lockPath: lease.lockPath,
         leaseToken: lease.token,
       });
+      // Under the hold, so no removal lands between this and the run. The rescue below lets go.
+      const host = options.workspaceOf?.(record);
+      const there = host === undefined ? existsSync(record.workspacePath) : await restoreCheckout(ctx, host, record);
+      if (!there) throw new SessionDoorRefused("cannot-continue");
       return { prompt: input.message };
     },
   });
