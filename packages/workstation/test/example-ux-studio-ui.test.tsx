@@ -361,8 +361,9 @@ describe("ux-studio screens", () => {
     const held = new Promise<void>((go) => (reply = go));
     const step = async (options: { tools?: readonly { name: string }[]; messages: readonly unknown[] }) => {
       const said = JSON.stringify(options.messages);
+      if (JSON.stringify(options.messages.at(-1)).includes("One more thing")) return say("Noted.");
       if ((options.tools ?? []).some((tool) => tool.name === "drawUxIdeas")) return said.includes("Two of them.") ? say("Two are open.") : callTool("askSession", { to: "teammates.chief-of-staff", prompt: "Which epics are open?" });
-      if (!said.includes("Which epics are open?")) return say('{"items":[]}');
+      if (!said.includes("Which epics are open?") || said.includes("One more thing")) return say('{"items":[]}');
       // Whoever is asked thinks until the test lets it answer.
       await held;
       return say("Two of them.");
@@ -379,6 +380,14 @@ describe("ux-studio screens", () => {
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     };
     await send("Where are we?");
+    // A later turn ends, and the one before it still waits and can still be stopped.
+    await send("One more thing");
+    expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
+    cleanup();
+    await show({ app });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull(), { timeout: 15_000 });
     await send("And now?");
