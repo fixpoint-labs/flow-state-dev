@@ -56,7 +56,7 @@ Set keys in your shell, or in `.flow-state/.env` at the repository root (the Set
 | Claude Code signed in (an API key or a Claude subscription), or `CLAUDE_CODE_API_KEY` | Coding tasks on Claude Code. |
 | Codex signed in (`codex login`, with an API key or a ChatGPT sign-in), or `CODEX_API_KEY` | Coding tasks on Codex. |
 | Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Workstation's default coder runs on it. |
-| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_SEARCH_API_KEY` (or `PARALLEL_API_KEY`, `SERPER_API_KEY`, `PERPLEXITY_API_KEY`) | Optional. Workstation's researcher uses one to search the web; without one it can only fetch pages it has an address for. `pnpm flow-state doctor` has a *Web search* row. |
+| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_SEARCH_API_KEY` (or `PARALLEL_API_KEY`, `SERPER_API_KEY`, `PERPLEXITY_API_KEY`) | Optional. Workstation's researcher uses one to search the web; without one it can only fetch pages it has an address for. Set it in Settings under Accounts; `pnpm flow-state doctor` has a *Web search* row. |
 
 You only need the coding-agent sign-ins for the coding workers. At startup Workstation logs which coding agents this machine can run and what to run for any that can't.
 

@@ -9,6 +9,7 @@ import { launchEnv } from "@flow-state-dev/app/host";
 import { resolveProvider } from "@flow-state-dev/tools/search";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
+import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { codingState } from "./coding-state.ts";
 import { folderSettings } from "./kit.ts";
 
@@ -50,7 +51,7 @@ export async function workstationReadiness(workingRoot: string) {
           return {
             ready: false,
             reason: "no search provider key is set, so Researcher can fetch pages it has an address for but can't search the web",
-            remedy: "Add one search provider's key (TAVILY_API_KEY, EXA_API_KEY, BRAVE_SEARCH_API_KEY, PARALLEL_API_KEY, SERPER_API_KEY or PERPLEXITY_API_KEY) to .flow-state/.env, then restart",
+            remedy: `Set one search provider's key (${Object.keys(SEARCH_KEYS).join(", ")}) in Settings under Accounts, or in .flow-state/.env, then restart`,
           };
         }
       },

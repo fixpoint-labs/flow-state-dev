@@ -2,4 +2,4 @@
 "@flow-state-dev/workstation": patch
 ---
 
-`flow-state doctor` has a *Web search* row. It says when no search provider key is set, so Researcher can fetch pages but can't search the web, and where the key goes: the folder's `.flow-state/.env`. A `.env.local` is read by `fsdev`, not by Workstation (FIX-3503).
+Settings under Accounts has a *Web search* section with a key for each search provider Researcher can use (Parallel, Tavily, Exa, Perplexity, Serper, Brave Search), so a provider can be set without editing `.flow-state/.env`. `flow-state doctor` has a *Web search* row that says when no search key is set and where it goes. A `.env.local` is read by `fsdev`, not by Workstation (FIX-3503).
