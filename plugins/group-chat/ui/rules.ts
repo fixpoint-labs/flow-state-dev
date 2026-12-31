@@ -9,6 +9,8 @@ export const FEWEST = 2;
 export const MOST_PEOPLE = 8;
 /** Turns one message may set going before the chat waits for the user. This is what stops teammates answering each other forever. */
 export const TURNS = 6;
+/** How long a teammate has to answer. Past it the chat goes on without them. */
+export const PATIENCE_MS = 30 * 60_000;
 /** What one message may hold, in characters. */
 export const LONGEST = 6_000;
 /** What the choice of who answers reads: the latest lines, each cut to a length. */

@@ -7,7 +7,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/group-chat --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.0.0.fsd-plugin`, then press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.0.1.fsd-plugin`, then press **Approve and restart**.
 3. Open **Group Chat** in the left rail. Pick **Researcher**, **Writer** and **Chief of Staff**, write "What should our next release notes lead with?" and press **Start chat**.
 4. Watch who is asked, and why. Then write "@Writer, make that shorter": only Writer answers.
 
@@ -16,7 +16,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 - **Picks who answers.** The small model Workstation keeps for quick jobs reads the last lines and names who should speak, in order. The chat shows who was asked and why. When nobody needs to answer, it says so, and you can ask someone yourself.
 - **Lets you name them.** Type `@` and a name, and that teammate answers, with nothing to pick. `@everyone` asks them all.
 - **Lets them talk to each other.** They answer one at a time, and each reads what was said before. After the last one, the chat looks once more at who should speak: someone who was asked something, or who would correct what was said.
-- **Stops them.** One message sets off six turns at most, or one for each teammate asked if that is more. Then the chat waits, and you choose **Keep going** or **That's enough**. **Stop** ends it at any moment, and writing again drops whoever was still to come.
+- **Stops them.** One message sets off six turns at most, or one for each teammate asked if that is more. Then the chat waits, and you choose **Keep going** or **That's enough**. **Stop** ends it at any moment, and writing again drops whoever was still to come. A teammate who hasn't answered after 30 minutes is passed over.
 - **Shows answers as they are written**, and which tools a teammate is using meanwhile.
 - **Keeps every chat** in a list beside the page, with a mark on those that have something new. You can rename a chat, change who is in it, or delete it.
 - **Picks up after a restart.** If Workstation closes while someone is answering, the chat goes on with whoever is next, and says so when an answer was cut off.

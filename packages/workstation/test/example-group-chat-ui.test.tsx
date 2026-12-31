@@ -2,7 +2,7 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { group, once, RESEARCHER, SLUG, WRITER } from "./example-group-chat-host";
@@ -139,6 +139,22 @@ describe("group-chat screens", () => {
     held = false;
     await press("Ask again");
     await said("Writer", "Writer again.");
+  }, 60_000);
+
+  it("goes on without a teammate who never answers", async () => {
+    let end = (_: Error) => {};
+    await draw({ choose: once(WRITER, RESEARCHER), answer: (who) => (who === "Writer" ? new Promise<string>((_, failed) => (end = failed)) : `${who} here.`) });
+    await start("Both of you?");
+    expect(await screen.findByText("is answering", { selector: "small" }, SLOW)).toBeTruthy();
+    const real = Date.now;
+    const later = vi.spyOn(Date, "now").mockImplementation(() => real() + 31 * 60_000);
+    try {
+      expect(await screen.findByText(/didn't answer: it took longer than 30 minutes\./, {}, { timeout: 20_000 })).toBeTruthy();
+      await said("Researcher", "Researcher here.");
+    } finally {
+      later.mockRestore();
+      end(new Error("Over.")); // So the host can close.
+    }
   }, 60_000);
 
   it("renames a chat, changes who is in it, and deletes it only after a second press", async () => {

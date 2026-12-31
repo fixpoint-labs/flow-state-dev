@@ -6,7 +6,7 @@ import { defineView, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { answering, ask, begin, calledIn, checkPeople, goOn as carryOn, isNew, rename, say, setPeople, stop, USER } from "../ui/rules";
+import { answering, ask, begin, calledIn, checkPeople, goOn as carryOn, isNew, PATIENCE_MS, rename, say, setPeople, stop, USER } from "../ui/rules";
 import { OPENED } from "../ui/words";
 import { closeBoard, seat } from "./board";
 import { chosen } from "./choose";
@@ -58,9 +58,10 @@ export const groupChat = workerFlow((installation) => {
     await take(ctx, input.by, input.text);
   });
 
-  // Nothing in the app takes up a turn that was running when it closed. The page sees that one has ended without a word, and says so here.
+  // Nothing in the app takes up a turn that was running when it closed, or ends one that never answers. The page sees both, and says so here.
   const resume = step("resumeGroupChat", lostInput, async (input, ctx) => {
-    for (const message of input.lost) await settle(ctx, message, "It was cut off before it finished.");
+    const turns = (await readChat(ctx, here(ctx)))?.turns ?? [];
+    for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, message, Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished.");
   });
 
   const chats = defineView({

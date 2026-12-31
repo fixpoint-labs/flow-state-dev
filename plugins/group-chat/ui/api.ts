@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
-import type { Chat } from "./rules";
+import { type Chat, PATIENCE_MS } from "./rules";
 
 export const FLOW = "group-chat";
 const HOST = "group-chat.host";
@@ -77,7 +77,7 @@ export async function deleteChat(client: Client, id: string): Promise<void> {
 }
 
 const RUNNING = new Set(["in_progress", "suspended"]);
-/** What a chat that should be moving waits for that is over: turns that ended without a word reaching it. `undefined` when it is fine. */
+/** What a chat that should be moving waits for in vain: turns that ended without a word reaching it, or never end. One that waits for the user isn't among them. `undefined` when it is fine. */
 async function lostIn(client: Client, chat: Chat): Promise<readonly string[] | undefined> {
   const now = Date.now();
   const lost: string[] = [];
@@ -89,7 +89,7 @@ async function lostIn(client: Client, chat: Chat): Promise<readonly string[] | u
       continue;
     }
     const request = (await client.sessions.requests(turn.session, { limit: 20 })).find(({ id }) => id === turn.request);
-    if (request === undefined || !RUNNING.has(request.status)) lost.push(turn.message);
+    if (request === undefined || !RUNNING.has(request.status) || (request.status === "in_progress" && now - turn.at > PATIENCE_MS)) lost.push(turn.message);
   }
   if (lost.length > 0) return lost;
   const { state } = chat.round;

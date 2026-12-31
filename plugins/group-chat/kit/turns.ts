@@ -13,7 +13,7 @@ import { dispatcher, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { sendMessage, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { answering, type Chat, heard, next, placed, USER } from "../ui/rules";
+import { answering, type Chat, heard, next, PATIENCE_MS, placed, USER } from "../ui/rules";
 import { REPLY, type Reply } from "../ui/words";
 import { answerTo, boardOf, chatOf, hide, messageOf, seat } from "./board";
 import { choosing } from "./choose";
@@ -21,9 +21,6 @@ import { HOST, KIND, SENT } from "./names";
 import { peopleOf, type Person } from "./people";
 import { changeChat, readChat } from "./store";
 import { why } from "./why";
-
-/** How long a teammate has to answer. Past it the message is no longer waited on, and the user can go on without it. */
-const PATIENCE_MS = 30 * 60_000;
 
 /** What the teammate given the word reads: whose line it is, the line, and who else is there. The chat's name stays out: a teammate may have written it. */
 export function wording(chat: Chat, worker: string, people: readonly Person[]): string {

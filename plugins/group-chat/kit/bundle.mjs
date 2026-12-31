@@ -13,6 +13,7 @@ var USER = "";
 var FEWEST = 2;
 var MOST_PEOPLE = 8;
 var TURNS = 6;
+var PATIENCE_MS = 30 * 6e4;
 var LONGEST = 6e3;
 var RECENT = 14;
 var RECENT_CHARS = 1e3;
@@ -441,7 +442,6 @@ var asMessage = (installation, resources, open) => opening("groupChatMessage", i
 import { dispatcher as dispatcher2, handler as handler3, sequencer as sequencer3 } from "@flow-state-dev/core";
 import { sendMessage } from "@flow-state-dev/workforce";
 import { z as z4 } from "zod";
-var PATIENCE_MS = 30 * 6e4;
 function wording(chat, worker, people2) {
   const name = (id) => people2.find((one) => one.id === id)?.name ?? id;
   const { line: line4 } = chat.round;
@@ -582,7 +582,8 @@ var groupChat = workerFlow((installation) => {
     await take(ctx, input.by, input.text);
   });
   const resume = step("resumeGroupChat", lostInput, async (input, ctx) => {
-    for (const message of input.lost) await settle(ctx, message, "It was cut off before it finished.");
+    const turns = (await readChat(ctx, here(ctx)))?.turns ?? [];
+    for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, message, Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished.");
   });
   const chats = defineView({
     scope: "user",
