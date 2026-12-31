@@ -357,11 +357,11 @@ describe("removeMergedWorktrees", () => {
     const unchanged = await made("unchanged");
     const scribbled = await made("scribbled");
     writeFileSync(join(scribbled.cwd, "notes.txt"), "unsaved");
-    const asked = new Map<string, number>();
+    const looks = new Map<string, number>();
     const finished = async ({ branch: name }: { branch: string | null }) => {
-      asked.set(name!, (asked.get(name!) ?? 0) + 1);
+      looks.set(name!, (looks.get(name!) ?? 0) + 1);
       // Its task was opened again while the sweep was judging.
-      return name === "reopened" ? asked.get(name) === 1 : name !== "going";
+      return name === "reopened" ? looks.get(name) === 1 : name !== "going";
     };
 
     const report = await removeMergedWorktrees(h, { finished, takeUnchanged: true, gh: stubGh({}, false, repo).path });
