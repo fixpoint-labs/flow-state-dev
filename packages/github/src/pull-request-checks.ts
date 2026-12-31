@@ -1,3 +1,4 @@
+// Internal, and called by nothing in the package until FIX-3483.
 /**
  * A pull request's state and checks, read from GitHub as the running user.
  *
