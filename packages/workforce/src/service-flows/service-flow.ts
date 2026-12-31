@@ -236,14 +236,15 @@ export type Routed = z.infer<typeof routedSchema>;
 
 /**
  * Whether no subscription heard a routed event, each by its own choice: every
- * verdict a refusal on the event's content, none cut, and no subscription
+ * verdict a refusal on the event's content, and no subscription
  * hearing it as its thread's close. Only such an event
  * may be forwarded as unmatched: one refused `interest:
  * unjudged`, or by a screen that failed, was heard by nobody but not unheard,
- * so an outage forwards nothing.
+ * so an outage forwards nothing. One heard only by subscriptions that read the
+ * source themselves is unheard: they handle nothing.
  */
-export function unheard(routed: Pick<Routed, "verdicts" | "verdictsCut" | "closeHeard">): boolean {
-  return routed.closeHeard !== true && routed.verdictsCut === 0 && routed.verdicts.every(refusedOnContent);
+export function unheard(routed: Pick<Routed, "unmatched">): boolean {
+  return routed.unmatched !== undefined;
 }
 
 const deliveredSchema = z.object({
@@ -291,6 +292,9 @@ export function deliveryText(event: SubscriptionEvent, thread: string, held: num
   }
   return head + body + tail;
 }
+
+/** Whether a subscription that hears an event handles it: one that reads the source itself only looks. */
+const handles = (candidate: Screening["pending"][number]): boolean => candidate.entry.readsSource !== true;
 
 /** The text of an event as the check reads it: what {@link deliveryText} quotes, and whose it is. */
 const outsideTextOf = (event: SubscriptionEvent): utility.OutsideText => ({
@@ -415,9 +419,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       const ordinaryVerdicts = ordinary.map(verdictOf);
       // Unheard: every ordinary verdict refused on content (none passed, none failed or held), and no
       // subscription hears it as its thread's close. Read before the owner-run cap, so an event the cap
-      // cut off still counts as heard.
-      const closeHeard = closing.some((c) => c.entry.hearsClose === true);
-      const unheard = ordinaryVerdicts.every(refusedOnContent) && !closeHeard;
+      // cut off still counts as heard. One that reads the source itself handles nothing, so it doesn't count.
+      const closeHeard = closing.some((c) => c.entry.hearsClose === true && handles(c));
+      const unheard = ordinaryVerdicts.every((verdict, i) => !handles(ordinary[i]!) || refusedOnContent(verdict)) && !closeHeard;
       const take = (candidate: Candidate, verdict: Routed["verdicts"][number], forward?: ForwardMark): boolean => {
         // Past the cap, a passing subscription is refused: the event reaches no more sessions.
         const capped = verdict.pass && delivered.size >= maxOwnerRuns;
@@ -440,8 +444,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       }
       // The closed thread's subscriptions the event doesn't reach still end.
       for (const candidate of closing) if (!delivered.has(candidate.subscription)) ownerRuns.push(runFor(candidate, true));
-      // Checked once for the event, and only when a run will deliver it.
-      const mark = delivered.size > 0 || closeHeard ? await provider.outsideText?.read(outsideTextOf(event), ctx) : undefined;
+      // Checked once for the event, and only when a run will deliver it to someone who reads its words.
+      const mark = closeHeard || nominated.some((c) => delivered.has(c.subscription) && handles(c)) ? await provider.outsideText?.read(outsideTextOf(event), ctx) : undefined;
       const dropped = !forwardedKinds.includes(event.kind)
         ? ("kind not forwarded" as const)
         : unmatched.length === 0
@@ -542,7 +546,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     const opens = conversation === row.sessionId ? { state: criteriaState(criteria) } : {};
     let sent: Awaited<ReturnType<typeof sendServiceMessage>>;
     try {
-      const mark = await check();
+      // Nobody reads the words sent to a session that reads the source itself, so no model does either.
+      const mark = row.readsSource === true ? undefined : await check();
       const { source, author } = outsideTextOf(event);
       // Asked as each event is sent, so an edit to whom the user trusts applies to the next one. Unanswered is no.
       const trusted = await trustsWords(event, row, ctx);
@@ -779,14 +784,21 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         // Heard already by an ordinary subscription of this user's: an unmatched one never takes it.
         const heard = subs.some((s) => {
           const cursor = cursors.get(s.id);
-          return s.unmatched !== true && cursor !== undefined && seenBefore(cursor, event.object);
+          return s.unmatched !== true && s.readsSource !== true && cursor !== undefined && seenBefore(cursor, event.object);
         });
         const candidates = subs
           .filter((s) => (s.kinds === undefined || s.kinds.includes(event.kind)) && !judged(cursors.get(s.id), event.object))
           // An unmatched subscription hears only the kinds the app forwards, and only what nobody heard.
           .filter((s) => s.unmatched !== true || (forwardedKinds.includes(event.kind) && !heard))
           .map(candidateOf);
-        const closing = closedThreadOf(event) === thread ? subs.map(candidateOf) : [];
+        // One that reads its source stops itself on a close, maybe before this poll is done with it, and starts
+        // again once the thread is open again: that old close, sent it before it started, doesn't end it.
+        const startedSince = (s: SubscriptionResourceState) => {
+          const cursor = cursors.get(s.id);
+          const sent = (cursor !== undefined && seenBefore(cursor, event.object)) || owed.some(([id, object, version]) => id === s.id && object === event.object.id && version === event.object.version);
+          return s.readsSource === true && s.at > event.at && sent;
+        };
+        const closing = closedThreadOf(event) === thread ? subs.filter((s) => !startedSince(s)).map(candidateOf) : [];
         if (candidates.length > 0 || closing.length > 0) screenings.push({ event, nominated: candidates, pending: candidates, verdicts: [], closing });
       }
       return { thread, key, screenings };
@@ -848,6 +860,8 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
        * given up. Keyed as the owed count is.
        */
       const deferredCloses = new Set<string>();
+      /** The subscriptions that read the source themselves and were already sent an event by this fire: one look reads everything it found. */
+      const woken = new Set<string>();
       for (const screening of screenings) {
         const { event } = screening;
         /** The provider's check on this event, asked once however many of this user's sessions hear it. */
@@ -867,11 +881,11 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         const ordinary = screening.nominated.filter((c) => c.entry.unmatched !== true);
         const unmatched = screening.nominated.filter((c) => c.entry.unmatched === true);
         const unheard =
-          ordinary.every((c) => {
+          ordinary.filter(handles).every((c) => {
             const verdict = verdictOf(c);
             return verdict !== undefined && refusedOnContent(verdict);
-          }) && !screening.closing.some((c) => c.entry.hearsClose === true);
-        const undecided = ordinary.some((c) => {
+          }) && !screening.closing.some((c) => c.entry.hearsClose === true && handles(c));
+        const undecided = ordinary.filter(handles).some((c) => {
           const verdict = verdictOf(c);
           return verdict === undefined || (!verdict.pass && !refusedOnContent(verdict));
         });
@@ -892,8 +906,14 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
             screen(id, event);
             return;
           }
+          if (woken.has(id) && closedThreadOf(event) !== thread) {
+            const cursorRef = await subscriptionCursorsOf(ctx).getOrCreate(id);
+            await retryOnConflict(() => cursorRef.updateState((c) => ({ ...c, seen: withSeen(c, event.object) })));
+            return;
+          }
           runs += 1;
           const delivered = await deliverToRow(ctx, id, sub, event, forward, check);
+          if (delivered.act === "sent" && sub.readsSource === true) woken.add(id);
           if (delivered.act === "refused") screen(id, event);
           else if (delivered.act === "unsent" || delivered.act === "inflight") oweNow(id);
           else if (delivered.act === "sent") {

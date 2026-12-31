@@ -21,12 +21,18 @@
  *
  * A pull request on a host other than `github.com` is not followed, nor one
  * recorded already closed or merged, nor one whose close the session already heard.
+ *
+ * Then the pull request's work item is opened, whatever state it was recorded in: one shared record
+ * that outlives the task, with a follow of its own (`pull-request-item.ts`).
  */
 import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { subscribe, subscriptionResources, type SubscribeInput, type SubscribeOutcome, type SubscriptionProvider, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { installationPolling, pollingOn } from "@flow-state-dev/workforce/internal";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { openWorkItem, workItemResources } from "@flow-state-dev/work-items";
 import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
+import { PULL_REQUEST_ITEM } from "./pull-request-item";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */
 const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
@@ -69,7 +75,7 @@ export function pullRequestThread(pr: Pick<RecordedPullRequest, "host" | "owner"
   return pr.host.toLowerCase() === "github.com" ? githubThreadKey(`${pr.owner}/${pr.name}`, pr.number) : undefined;
 }
 
-/** Build the follower: each newly recorded GitHub pull request subscribes the session to it. */
+/** Build the follower: each newly recorded GitHub pull request subscribes the session to it, then opens its work item. */
 export function followPullRequest(options: FollowPullRequestOptions): PullRequestFollower {
   // A removed key fails loudly: dropped quietly, it would let every sender through (BP-034).
   if (Object.hasOwn(options, "allow")) {
@@ -80,11 +86,10 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
     throw new Error("followPullRequest no longer takes `workstream`: the Pull Request workstream is gone. Remove it; the task still hears its pull request.");
   }
   const screens = options.screens;
-  const follower = async (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): Promise<void> => {
-    const thread = pullRequestThread(pr);
+  const follow = async (ctx: BlockContext, pr: RecordedPullRequest, thread: string, run?: FollowingRun): Promise<void> => {
     // Recorded already closed or merged (the branch check found it late): its closing event has
     // passed, so nothing would end a subscription made now.
-    if (thread === undefined || pr.state === "closed" || pr.state === "merged") return;
+    if (pr.state === "closed" || pr.state === "merged") return;
     const polling = options.installation === undefined ? undefined : pollingOn(options.installation);
     const outcome = await subscribe(
       ctx,
@@ -115,7 +120,21 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
     // Closed since it was recorded: nothing left to follow, and nothing went wrong.
     if ("refused" in outcome && !outcome.refused.startsWith("closed:")) throw new Error(outcome.refused);
   };
+  // FIX-3483.
+  const follower = async (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): Promise<void> => {
+    const thread = pullRequestThread(pr);
+    if (thread === undefined) return;
+    try {
+      // First: a poll hears only what happens after it starts, so anything before this could lose the task a check.
+      await follow(ctx, pr, thread, run);
+    } finally {
+      // Its own note, so it never reads as the task's follow failing.
+      await openWorkItem(ctx, { type: PULL_REQUEST_ITEM, key: pr.key }).catch((error: unknown) =>
+        ctx.emit.status(`The work item for ${pr.url} wasn't opened: ${errorText(error)}`, { transient: false })
+      );
+    }
+  };
   return Object.assign(follower, {
-    resources: options.installation === undefined ? subscriptionResources : { ...subscriptionResources, ...installationPolling(options.installation).resources }
+    resources: { ...subscriptionResources, ...workItemResources, ...(options.installation === undefined ? {} : installationPolling(options.installation).resources) }
   });
 }

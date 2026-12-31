@@ -16,6 +16,7 @@ import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier }
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch as fetchTool } from "@flow-state-dev/tools/fetch";
 import { github as gitHubKit, githubTrustedReviewers, operatorGitHub } from "@flow-state-dev/github";
+import { workItems } from "@flow-state-dev/work-items";
 import { ROSTER_FLOW } from "@flow-state-dev/workforce";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -385,6 +386,7 @@ export async function openSmallApp(options: AppOptions): Promise<App> {
         agent: { model: "goal/obeying", catalog: { fetch: fetchTool({ provider: "builtin" }) }, uses: [reviewers.mixin] },
         routines: { providers: [github], poll: { index: sqliteScheduleIndex({ filename: join(root, "app-poll.sqlite") }) } }
       }),
+      workItems(),
       gitHubKit({ provider: github, capPerHour: 10_000, poll: true }),
       pluginKit(options.plugin.mixin, options.plugin.tool, pluginFile(root))
     ],

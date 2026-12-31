@@ -5,6 +5,7 @@
  * Two accounts by token: the operator, who reviews and merges, and the coding agents', who opens. A
  * pull request's head is its branch's tip in the bare repository, so a push is a real push. No check
  * reports until the run says so (`check`), so the run decides whether anything follows a push.
+ * Reviews, the merge, a close and a reopen are the run's to make too, as whoever it names.
  * `bin/` holds the `gh` a run's own commands reach.
  */
 import { execFileSync } from "node:child_process";
@@ -15,7 +16,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 const REPO = "acme/app";
-const LOGINS: Record<string, string> = { "operator-token": "goal-operator", "agent-token": "goal-agent" };
+const OPERATOR = "goal-operator";
+const LOGINS: Record<string, string> = { "operator-token": OPERATOR, "agent-token": "goal-agent" };
 
 type Row = Record<string, any>;
 interface Pull {
@@ -24,14 +26,19 @@ interface Pull {
   branch: string;
   by: string;
   state: "open" | "closed";
+  draft: boolean;
   createdAt: string;
   updatedAt: string;
   mergedAt: string | null;
   closedBy: string | null;
   head: string;
   reviews: Row[];
-  comments: Row[];
+  /** What its timeline says of its state: each close and reopen. */
+  timeline: Row[];
 }
+
+/** What a reviewer says with a review. */
+type ReviewState = "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
 
 export interface ScriptedGitHub {
   /** The repository's full name, `owner/name`. */
@@ -49,19 +56,23 @@ export interface ScriptedGitHub {
   /** Pull request `n` as GitHub has it: its state, its head, its reviews. */
   pull(n: number): Readonly<Pull>;
   pulls(): readonly Readonly<Pull>[];
-  /** Every commit pull request `n` has, oldest first: each is one push of the scripted harness. */
-  heads(n: number): string[];
   /** Report `name` on commit `sha`: running without a conclusion. A second report updates the run. */
   check(sha: string, name: string, conclusion?: "success" | "failure"): void;
-  /** Post a review on pull request `n`'s head as the operator, with one review comment when `thread` is given. */
-  review(n: number, body: string, thread?: string): void;
+  /** Post a review on pull request `n`'s head as `by`. */
+  review(n: number, by: string, state: ReviewState): void;
   /** Merge pull request `n`, as its owner does. */
   merge(n: number): void;
+  /** Close pull request `n` without merging it. */
+  closeUnmerged(n: number): void;
+  reopen(n: number): void;
   close(): void;
 }
 
-/** Start it under `dir`, its `main` holding `files` and requiring the checks `required`. */
-export async function scriptedGitHub(dir: string, required: readonly string[], files: Record<string, string>): Promise<ScriptedGitHub> {
+/**
+ * Start it under `dir`, its `main` holding `files` and requiring the checks `required`. A pull request
+ * whose title `mergedAtOnce` picks is merged in the same moment it is opened.
+ */
+export async function scriptedGitHub(dir: string, required: readonly string[], files: Record<string, string>, mergedAtOnce: (title: string) => boolean = () => false): Promise<ScriptedGitHub> {
   const bare = join(dir, `${REPO}.git`);
   const seed = join(dir, "seed");
   mkdirSync(bare, { recursive: true });
@@ -101,7 +112,7 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
   const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
   const repository = { full_name: REPO, name: "app", private: false, default_branch: "main", owner: { login: "acme" }, url: `https://api.github.com/repos/${REPO}` };
   const pullJson = (p: Pull) => ({
-    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: false, labels: [],
+    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: p.draft, labels: [],
     state: p.state, merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
     created_at: p.createdAt, updated_at: p.updatedAt, user: user(p.by), author_association: "COLLABORATOR",
     head: { ref: p.branch, sha: p.head, repo: repository }, base: { ref: "main", sha: tip("main"), repo: repository },
@@ -111,17 +122,17 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
     started_at: run.startedAt, completed_at: run.completedAt, html_url: `https://github.com/${REPO}/runs/${run.id}`,
     app: { slug: "github-actions", type: "Bot", login: "github-actions[bot]" }, check_suite: { id: run.id + 500_000 },
   });
-  const review = (p: Pull, by: string, sha: string, body: string, comments: Row[]) => {
+  /** `now()`, moved past pull request `p`'s last change: GitHub's times are whole seconds, and two changes must not share one. */
+  const changed = (p: Pull) => (p.updatedAt = `${new Date(Math.max(Date.now(), Date.parse(p.updatedAt) + 1_000)).toISOString().slice(0, 19)}Z`);
+  const review = (p: Pull, by: string, sha: string, state: ReviewState, body: string) => {
     const id = ++ids;
-    const base = { user: user(by), author_association: "OWNER", commit_id: sha };
-    p.reviews.push({ ...base, id, body, state: "COMMENTED", submitted_at: now(), html_url: `${url(p.number)}#pullrequestreview-${id}` });
-    for (const c of comments) p.comments.push({ ...base, id: ++ids, body: c.body, path: c.path, line: c.line, pull_request_review_id: id, created_at: now(), updated_at: now(), html_url: `${url(p.number)}#discussion_r${ids}`, pull_request_url: `https://api.github.com/repos/${REPO}/pulls/${p.number}` });
-    p.updatedAt = now();
-    return p.reviews.at(-1)!;
+    p.reviews.push({ user: user(by), author_association: "COLLABORATOR", commit_id: sha, id, body, state, submitted_at: changed(p), html_url: `${url(p.number)}#pullrequestreview-${id}` });
   };
-  const merge = (p: Pull, by: string) => {
-    git(bare, "update-ref", `refs/heads/merged/${p.number}`, p.head);
-    [p.state, p.updatedAt, p.mergedAt, p.closedBy] = ["closed", now(), now(), by];
+  const close = (p: Pull, merged: boolean) => {
+    const at = changed(p);
+    if (merged) git(bare, "update-ref", `refs/heads/merged/${p.number}`, p.head);
+    [p.state, p.mergedAt, p.closedBy] = ["closed", merged ? at : null, OPERATOR];
+    p.timeline.push({ event: "closed", id: ++ids, created_at: at, actor: user(OPERATOR) });
   };
 
   const answer = (method: string, path: string, body: Row, login: string): [number, unknown] => {
@@ -135,8 +146,9 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
       const branch = String(body.head).split(":").pop()!;
       const open = pulls.find((p) => p.branch === branch && p.state === "open");
       if (open !== undefined) return [422, { message: `a pull request for branch "${branch}" into branch "main" already exists:\n${url(open.number)}` }];
-      pulls.push({ number: pulls.length + 1, title: String(body.title), branch, by: login, state: "open", createdAt: now(), updatedAt: now(), mergedAt: null, closedBy: null, head: tip(branch), reviews: [], comments: [] });
+      pulls.push({ number: pulls.length + 1, title: String(body.title), branch, by: login, state: "open", draft: body.draft === true, createdAt: now(), updatedAt: now(), mergedAt: null, closedBy: null, head: tip(branch), reviews: [], timeline: [] });
       refresh();
+      if (mergedAtOnce(String(body.title))) close(pulls.at(-1)!, true);
       return [201, pullJson(pulls.at(-1)!)];
     }
     if (at === "/pulls") {
@@ -149,10 +161,9 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
       if (p === undefined) return [404, { message: "Not Found" }];
       const [, kind, , rest] = m;
       if (rest === undefined) return [200, kind === "pulls" ? pullJson(p) : { ...pullJson(p), pull_request: { url: `${api}${at}` }, closed_by: p.closedBy === null ? null : user(p.closedBy) }];
-      if (rest === "reviews" && method === "POST") return [200, review(p, login, body.commit_id ?? p.head, body.body ?? "", (body.comments ?? []) as Row[])];
       if (rest === "reviews") return [200, p.reviews];
-      if (rest === "comments") return [200, kind === "pulls" ? p.comments : []];
-      if (rest === "timeline") return [200, p.closedBy === null ? [] : [{ event: "closed", created_at: p.updatedAt, actor: user(p.closedBy) }]];
+      if (rest === "comments") return [200, []];
+      if (rest === "timeline") return [200, p.timeline];
     }
     m = /^\/commits\/([0-9a-f]{40})\/(check-runs|check-suites|status)$/.exec(at);
     if (m !== null) {
@@ -234,21 +245,22 @@ const call = async (method, path, body) => {
   // Git reaches the repository's https address in the bare one, whoever pushes and as which account.
   const gitconfig = `[url "${bare}"]\n\tinsteadOf = https://github.com/${REPO}.git\n[user]\n\tname = goal\n\temail = goal@example.com\n`;
   return {
-    repo: REPO, api, gitconfig, bin, operator: LOGINS["operator-token"]!, operatorToken: "operator-token", agentToken: "agent-token",
+    repo: REPO, api, gitconfig, bin, operator: OPERATOR, operatorToken: "operator-token", agentToken: "agent-token",
     pull: (n) => (refresh(), pulls[n - 1]!),
     pulls: () => (refresh(), pulls),
-    heads: (n) => (refresh(), git(bare, "rev-list", "--reverse", `main..${pulls[n - 1]!.head}`).split("\n").filter(Boolean)),
     check: (sha, name, conclusion) => {
       let run = runs.find((r) => r.sha === sha && r.name === name);
       if (run === undefined) runs.push((run = { id: ++ids, sha, name, startedAt: now(), completedAt: null, conclusion: null }));
       if (conclusion !== undefined) [run.conclusion, run.completedAt] = [conclusion, now()];
     },
-    review: (n, body, thread) => {
-      refresh();
+    review: (n, by, state) => (refresh(), review(pulls[n - 1]!, by, pulls[n - 1]!.head, state, "")),
+    merge: (n) => (refresh(), close(pulls[n - 1]!, true)),
+    closeUnmerged: (n) => (refresh(), close(pulls[n - 1]!, false)),
+    reopen: (n) => {
       const p = pulls[n - 1]!;
-      review(p, LOGINS["operator-token"]!, p.head, body, thread === undefined ? [] : [{ body: thread, path: "goal-work", line: 1 }]);
+      [p.state, p.closedBy] = ["open", null];
+      p.timeline.push({ event: "reopened", id: ++ids, created_at: changed(p), actor: user(OPERATOR) });
     },
-    merge: (n) => (refresh(), merge(pulls[n - 1]!, LOGINS["operator-token"]!)),
     close: () => {
       server.closeAllConnections();
       server.close();

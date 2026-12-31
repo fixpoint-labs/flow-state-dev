@@ -55,7 +55,9 @@ await goal("kits › an app without github() gets no GitHub code", { model: "n/a
     writeFileSync(join(project, "package.json"), JSON.stringify({ name: "an-app", private: true, type: "module" }));
 
     const needed = closureOf(SOURCE!, ["engine", "workforce"]);
-    const packages = CONTROL ? needed : [...needed, "github"];
+    /** What `github` needs on top, itself included. */
+    const added = CONTROL ? [] : closureOf(SOURCE!, ["github"]).filter((name) => !needed.includes(name));
+    const packages = [...needed, ...added];
     if (process.env.GOAL_PREBUILT !== "1") {
       for (const name of closureOf(SOURCE!, CONTROL ? ["engine", "workforce"] : ["engine", "github"], true)) {
         say(`building ${name}`);
@@ -71,7 +73,7 @@ await goal("kits › an app without github() gets no GitHub code", { model: "n/a
 
     return {
       project,
-      addGitHub: () => install(["github"]),
+      addGitHub: () => install(added),
       /** The app's one line of JSON. */
       app(...args: string[]): { status: number | null; answer: any; stderr: string } {
         const ran = spawnSync(process.execPath, ["app.mjs", ...args], { cwd: project, env, encoding: "utf8", timeout: 60_000 });

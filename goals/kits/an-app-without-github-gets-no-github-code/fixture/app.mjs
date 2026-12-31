@@ -2,7 +2,7 @@
  * An app on workforce, run with plain node from the empty folder its packages were installed in.
  * `node app.mjs <case> [comment]`; one JSON line on stdout. The cases:
  * - `without`: `workforce()` alone, and one signed GitHub review to the webhook address.
- * - `with`: `github()` beside it, a session following the pull request, and the same review twice.
+ * - `with`: `github()` and the `workItems()` it needs beside it, a session following the pull request, and the same review twice.
  * - `refused`: `workforce({ github })`.
  */
 import { createHmac } from "node:crypto";
@@ -29,8 +29,9 @@ if (run === "refused") {
   process.exit(0);
 }
 
-// Loaded only here: `without` must run in a folder where the package isn't installed.
+// Loaded only here: `without` must run in a folder where neither package is installed.
 const gitHubPackage = run === "with" ? await import("@flow-state-dev/github") : undefined;
+const workItemsPackage = run === "with" ? await import("@flow-state-dev/work-items") : undefined;
 /** GitHub's REST API, as far as this app asks it: one public repository, and who the user is. */
 const answers = { "/user": { login: "alice-gh", id: 1 }, "/repos/acme/api": { full_name: "acme/api", private: false } };
 const provider = gitHubPackage?.githubSubscriptionProvider({
@@ -67,7 +68,7 @@ const coder = workerFlow(
 );
 
 const state = createFlowState({
-  kits: [workforce({}), ...(gitHubPackage === undefined ? [] : [gitHubPackage.github({ provider })])],
+  kits: [workforce({}), ...(gitHubPackage === undefined ? [] : [workItemsPackage.workItems(), gitHubPackage.github({ provider })])],
   folders: { scopes: [{ path: HERE, scope: "folder" }], trusted: (root) => root === HERE },
   fill: { [workforce.slots.workerFlows]: { coder } },
   stores: { default: { primary: inMemoryStores() } },
