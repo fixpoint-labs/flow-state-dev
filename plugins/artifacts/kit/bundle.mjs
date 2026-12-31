@@ -1021,12 +1021,12 @@ var refOf2 = (ctx) => ctx.resources.artifactVoice;
 var readVoice = (ctx) => refOf2(ctx).state;
 var changeVoice = (ctx, next) => retryOnConflict3(
   () => updateStateWith3(refOf2(ctx), (now) => {
-    const state = next(now);
-    return { state, result: state };
+    const result = next(now);
+    return { state: result.voice, result };
   })
 );
 var changing = (ctx, next) => answering(async () => {
-  await changeVoice(ctx, next);
+  await changeVoice(ctx, (now) => ({ voice: next(now) }));
   return {};
 });
 var freshId = () => `r-${crypto.randomUUID().slice(0, 13)}`;
@@ -1053,7 +1053,7 @@ var begin = handler2({
       const at2 = artifact.versions.findIndex((one2) => one2.n === input.version);
       const [before, after] = [artifact.versions[at2 - 1], artifact.versions[at2]];
       if (artifact.kind !== "document" || after?.by !== "" || before === void 0) throw new Refused("There is no edit of yours to learn from here.");
-      const [old, now] = [await readContent(ctx, before.key), await readContent(ctx, after.key)];
+      const [old, now] = await Promise.all([readContent(ctx, before.key), readContent(ctx, after.key)]);
       const edits = old === void 0 || now === void 0 ? [] : editsOf(old, now);
       if (edits.length === 0) throw new Refused("You changed no words here, so there is nothing to learn.");
       return { edits: [...edits] };
@@ -1099,9 +1099,8 @@ var keep = handler2({
   parentInputSchema: job,
   resources: voiceResources,
   execute: async (found2, ctx) => {
-    let done;
-    await changeVoice(ctx, (now) => (done = learned(now, ctx.parent.input.edits, found2.rules, freshId)).voice);
-    return { ok: true, added: [...done.added], left: done.left };
+    const { added, left } = await changeVoice(ctx, (now) => learned(now, ctx.parent.input.edits, found2.rules, freshId));
+    return { ok: true, added: [...added], left };
   }
 });
 var failed = handler2({ name: "habitsFailed", inputSchema: z3.unknown(), outputSchema: answer2, execute: () => ({ ok: false, said: "Your edits couldn\u2019t be read. They are safe, and you can try again." }) });

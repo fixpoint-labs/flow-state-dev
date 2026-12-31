@@ -184,6 +184,10 @@ function Waits({ one, working, onEdit, onDrop }: { one: Comment; working: boolea
 function Difference({ mark }: { mark: Mark }) {
   const [before, after] = [says(mark.before), says(mark.after)];
   if (before === after) return <p className="af-quiet">The same words, written another way.</p>;
+  return <Changed before={before} after={after} />;
+}
+/** Words with what was taken out and put in marked. */
+export function Changed({ before, after }: { before: string; after: string }) {
   return <p>{words(before, after).map(({ is, text }, at) => (is === "gone" ? <del key={at}>{text}</del> : is === "new" ? <ins key={at}>{text}</ins> : <span key={at}>{text}</span>))}</p>;
 }
 

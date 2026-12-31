@@ -1014,7 +1014,8 @@ section:has(> .af-work) > h3 {
 .af-learn > p {
   font-size: 14px;
 }
-.af-comments li > strong {
+.af-learn li > strong,
+.af-voice li > strong {
   font-weight: 500;
 }
 .af-voice {

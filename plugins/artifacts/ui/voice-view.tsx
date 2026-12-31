@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useNames, useVoice } from "./api";
 import { useEscape } from "./bits";
-import { words } from "./compare";
+import { Changed } from "./comments-view";
 import { VOICE_LIMITS, WRITERS, type Rule } from "./voice";
 
 /** In the address in place of an artifact's id. */
@@ -58,7 +58,7 @@ function RuleCard({ rule, run }: { rule: Rule; run: Rules["run"] }) {
       {quote === undefined ? null : (
         <div className="af-diff">
           <span className="af-quiet">{rule.quotes.length === 1 ? "You changed:" : `You changed, and ${rule.quotes.length - 1} more like it:`}</span>
-          <p>{words(quote.before, quote.after).map(({ is, text: part }, at) => (is === "gone" ? <del key={at}>{part}</del> : is === "new" ? <ins key={at}>{part}</ins> : <span key={at}>{part}</span>))}</p>
+          <Changed before={quote.before} after={quote.after} />
         </div>
       )}
       {text !== undefined ? null : (
@@ -103,7 +103,7 @@ export function LearnFrom({ artifact, version, onOpen, onClose }: { artifact: st
       {state.is === "done" ? (
         <>
           <p className="af-quiet" role="status">
-            {state.added.length === 0 ? "These edits show no new habit." : "Nobody follows one of these until you say yes."}
+            {state.added.length === 0 ? "These edits show no new habit." : rules.some((rule) => !rule.on) ? "Nobody follows one of these until you say yes." : ""}
             {state.left === 0 ? "" : ` There was no room for ${state.left} more: you have ${VOICE_LIMITS.rules} rules.`}
           </p>
           <ul>{rules.map((rule) => <RuleCard key={rule.id} rule={rule} run={run} />)}</ul>

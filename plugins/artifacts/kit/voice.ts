@@ -14,16 +14,17 @@ export const voiceResources = {
 } as const;
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactVoice: { readonly state: Voice } }).artifactVoice;
 export const readVoice = (ctx: BlockContext): Voice => refOf(ctx).state;
-const changeVoice = (ctx: BlockContext, next: (now: Voice) => Voice) =>
+/** Writes the voice `next` gives, and answers with all it gave. */
+const changeVoice = <T extends { readonly voice: Voice }>(ctx: BlockContext, next: (now: Voice) => T): Promise<T> =>
   retryOnConflict(() =>
     updateStateWith(refOf(ctx) as never, (now: unknown) => {
-      const state = next(now as Voice);
-      return { state, result: state } as never;
+      const result = next(now as Voice);
+      return { state: result.voice, result } as never;
     }),
-  );
+  ) as Promise<T>;
 const changing = (ctx: BlockContext, next: (now: Voice) => Voice) =>
   answering(async () => {
-    await changeVoice(ctx, next);
+    await changeVoice(ctx, (now) => ({ voice: next(now) }));
     return {};
   });
 const freshId = () => `r-${crypto.randomUUID().slice(0, 13)}`;
@@ -58,7 +59,7 @@ const begin = handler({
       const at = artifact.versions.findIndex((one) => one.n === input.version);
       const [before, after] = [artifact.versions[at - 1], artifact.versions[at]];
       if (artifact.kind !== "document" || after?.by !== "" || before === undefined) throw new Refused("There is no edit of yours to learn from here.");
-      const [old, now] = [await readContent(ctx, before.key), await readContent(ctx, after.key)];
+      const [old, now] = await Promise.all([readContent(ctx, before.key), readContent(ctx, after.key)]);
       const edits = old === undefined || now === undefined ? [] : editsOf(old, now);
       if (edits.length === 0) throw new Refused("You changed no words here, so there is nothing to learn.");
       return { edits: [...edits] };
@@ -103,9 +104,8 @@ const keep = handler({
   parentInputSchema: job,
   resources: voiceResources,
   execute: async (found, ctx) => {
-    let done: ReturnType<typeof learned> | undefined;
-    await changeVoice(ctx, (now) => (done = learned(now, (ctx.parent!.input as Job).edits, found.rules, freshId)).voice);
-    return { ok: true, added: [...done!.added], left: done!.left };
+    const { added, left } = await changeVoice(ctx, (now) => learned(now, (ctx.parent!.input as Job).edits, found.rules, freshId));
+    return { ok: true, added: [...added], left };
   },
 });
 const failed = handler({ name: "habitsFailed", inputSchema: z.unknown(), outputSchema: answer, execute: () => ({ ok: false, said: "Your edits couldn’t be read. They are safe, and you can try again." }) });
