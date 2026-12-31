@@ -121,7 +121,7 @@ on the item. No new page.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | The type `pull-request` | `work-item` | It fills that kit's slot. `accept` is a comparison, with no model |
-| Four effects for a follow marked `anySender` | `subscriptions` · that same mark | It already means "this session reads GitHub itself". So no model reads its events, a poll wakes it once, it isn't a routine ([D2](DECISIONS.md#d2)), and it doesn't count as somebody handling the event |
+| Four effects for a follow marked `anySender` | `subscriptions` · that same mark | The mark means "this session reads GitHub itself", and today it only lets every sender through. These four are new, each with a test: no model reads its events, a poll wakes it once, it isn't a routine ([D2](DECISIONS.md#d2)), and it doesn't count as somebody handling the event |
 
 | The debt | |
 |---|---|

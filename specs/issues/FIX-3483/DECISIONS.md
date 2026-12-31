@@ -111,7 +111,8 @@ the item then, which is what cancel is for in phase 2.
 
 **Cost**
 
-- **One poll for both follows.** Polls are per person and pull request, so the item shares the task's.
+- **One poll for both follows.** A poll belongs to a person and a pull request, never to a task or an item.
+  It runs while anyone's follow on it is live, so cancelling every task leaves the item's poll running.
 - **A poll wakes the item once, however much it found.** The other events are marked heard, and the close is
   still sent. At every five minutes that's about 12 looks an hour, or some 70 of the 5,000 reads
   GitHub allows. Without this, a push with many checks would pass today's limit of 30 messages an hour, and
@@ -147,6 +148,7 @@ the item then, which is what cancel is for in phase 2.
 | Follow in `followPullRequest`, not in the look | A reopened pull request would need a second place that follows |
 | Watch closed pull requests for a reopen | A poll for each closed one, for good, to catch something rare |
 | Lift the limit of 30 for the item | On a public repository, anyone could then use up your GitHub reads by posting reviews |
+| One follow that updates the item and passes events on to the task | The item would have to know its tasks, which is phase 2's. It saves no reads, since the two share a poll |
 | Update the facts from the event itself | A repeated or late event would save something false |
 
 ## Analysis
