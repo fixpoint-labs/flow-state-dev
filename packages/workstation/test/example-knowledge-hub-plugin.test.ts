@@ -52,14 +52,14 @@ describe("knowledge-hub plugin", () => {
     let fails: "sort" | "write" | undefined = "sort";
     let forgets = false;
     let meanwhile: (() => Promise<unknown>) | undefined;
-    const { resolver } = librarianModel([{ has: "price", note: "Pricing" }, { has: "room", note: "Rooms" }], async (kind, prompt) => {
+    const { resolver } = librarianModel([{ has: "price", note: "Pricing" }, { has: "kitchen", note: "Kitchens" }], async (kind, prompt) => {
       if (fails === kind && (kind === "sort" || prompt.includes('title="Pricing"'))) throw new Error("no model");
       if (kind === "write") await meanwhile?.();
       return kind === "write" && forgets ? { body: "Short now." } : undefined;
     });
     const app = await openPlugin(SLUG, { model: resolver });
     await keep(app, "The price is twelve euros because phones are hard.");
-    await keep(app, "There are two rooms.");
+    await keep(app, "There are two kitchens.");
     expect(await run(app, "file", { by: "user" })).toMatchObject({ filed: 0, left: 2 });
     expect(await show(app)).toMatchObject({ filing: false, waits: 2, desk: { last: { trouble: expect.stringContaining("still waits in the inbox") } } });
 

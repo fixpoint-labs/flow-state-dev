@@ -73,16 +73,16 @@ describe("knowledge-hub screens", () => {
 
   it("finds a note by a word in its text, and keeps what is being written", async () => {
     const app = await openPlugin(SLUG);
-    await run(app, "edit", { do: "newNote", id: "n-1", type: "topic", about: "", tags: [], title: "Rooms", body: "Two rooms with a **heater**." });
+    await run(app, "edit", { do: "newNote", id: "n-1", type: "topic", about: "", tags: [], title: "Kitchens", body: "Two kitchens with a **heater**." });
     await open(app, "n-1");
     fireEvent.click(await main().findByRole("button", { name: "Edit" }));
-    fireEvent.change(main().getByRole("textbox", { name: "Text" }), { target: { value: "Three rooms." } });
+    fireEvent.change(main().getByRole("textbox", { name: "Text" }), { target: { value: "Three kitchens." } });
     fireEvent.click(list().getByRole("button", { name: /^Inbox/ }));
     fireEvent.change(list().getByRole("searchbox"), { target: { value: "heater" } });
-    fireEvent.click(await within(await list().findByRole("region", { name: "Notes found" })).findByRole("button", { name: "Rooms" }));
-    expect(((await main().findByRole("textbox", { name: "Text" })) as HTMLTextAreaElement).value).toBe("Three rooms.");
+    fireEvent.click(await within(await list().findByRole("region", { name: "Notes found" })).findByRole("button", { name: "Kitchens" }));
+    expect(((await main().findByRole("textbox", { name: "Text" })) as HTMLTextAreaElement).value).toBe("Three kitchens.");
     fireEvent.click(main().getByRole("button", { name: "Save" }));
-    expect(await main().findByText("Three rooms.")).toBeTruthy();
+    expect(await main().findByText("Three kitchens.")).toBeTruthy();
     expect(await main().findByText("1 earlier version")).toBeTruthy();
   });
 

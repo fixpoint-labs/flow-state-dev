@@ -14,14 +14,14 @@ const placed = (note: number, title: string, captures: number[], related: string
 
 describe("what a model answers", () => {
   let n = 0;
-  const plan = (sorted: Partial<Sorted>, heads = [head("a", "Pricing"), head("b", "Rooms")]) => planned({ ...none, ...sorted }, ["c1", "c2"], ["a"], ["t.writer"], heads, () => `new${(n += 1)}`);
+  const plan = (sorted: Partial<Sorted>, heads = [head("a", "Pricing"), head("b", "Kitchens")]) => planned({ ...none, ...sorted }, ["c1", "c2"], ["a"], ["t.writer"], heads, () => `new${(n += 1)}`);
 
   it("can't name a capture, a note or a teammate that wasn't listed", () => {
     expect(plan({ notes: [placed(7, "Ghost", [9])], aside: [{ capture: 5, why: "" }], work: [{ title: "Do it", goal: "", who: 4, captures: [1] }] })).toEqual({ jobs: [], aside: [], work: [{ title: "Do it", goal: "Do it", who: "", captures: ["c1"] }] });
   });
   it("can't make a second note on a subject that has one, even one it wasn't shown", () => {
-    const { jobs } = plan({ notes: [placed(0, "rooms!", [1]), placed(0, "New", [1]), placed(0, "new", [2], ["Pricing", "Nowhere", "New"])] });
-    expect(jobs).toMatchObject([{ note: "b", fresh: false, title: "Rooms" }, { fresh: true, title: "New", captures: ["c1", "c2"], related: ["a"] }]);
+    const { jobs } = plan({ notes: [placed(0, "kitchens!", [1]), placed(0, "New", [1]), placed(0, "new", [2], ["Pricing", "Nowhere", "New"])] });
+    expect(jobs).toMatchObject([{ note: "b", fresh: false, title: "Kitchens" }, { fresh: true, title: "New", captures: ["c1", "c2"], related: ["a"] }]);
   });
   it("can't set aside what it also filed", () => {
     expect(plan({ notes: [placed(1, "", [1])], aside: [{ capture: 1, why: "No" }, { capture: 2, why: "Small talk" }] }).aside).toEqual([{ capture: "c2", why: "Small talk" }]);
@@ -55,7 +55,7 @@ describe("filing", () => {
 });
 
 it("finds a note by its title before one that only mentions the word", () => {
-  const notes = [{ ...head("a", "Launch"), body: "The pricing is open. Pricing matters." }, { ...head("b", "Pricing"), body: "" }, { ...head("c", "Rooms"), body: "Two" }];
+  const notes = [{ ...head("a", "Launch"), body: "The pricing is open. Pricing matters." }, { ...head("b", "Pricing"), body: "" }, { ...head("c", "Kitchens"), body: "Two" }];
   expect(findNotes(notes, "what about the pricing?").map((one) => one.id)).toEqual(["b", "a"]);
   expect(findNotes(notes, "the and of")).toEqual([]);
 });
