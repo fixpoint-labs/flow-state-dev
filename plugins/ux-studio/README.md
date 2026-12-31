@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.9.3.fsd-plugin`, and press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.9.4.fsd-plugin`, and press **Approve and restart**.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -38,7 +38,7 @@ It opens apps on the computer Workstation runs on, and pages on the open web, bu
 - Start your app.
 - Follow a brainstorm across several pages by itself. Add a picture of each, up to six.
 
-Pictures and pages are kept as files of the brainstorm, in the storage Workstation uses for all of its files. Deleting a brainstorm deletes them. A coding agent gets a copy of what its task needs, in a folder under `ux-studio` in Workstation's data folder.
+Pictures and pages are kept as files of the brainstorm, in the storage Workstation uses for all of its files. Deleting a brainstorm deletes them. A coding agent gets a copy of what its task needs, in a folder under `ux-studio` in Workstation's data folder. It draws a set in a temp folder of its own in `.flow-state`, with no worktree and no branch, and can look at the pictures of the sets before it. It needs a Workstation that can give a task a temp folder.
 
 ## Remove it
 

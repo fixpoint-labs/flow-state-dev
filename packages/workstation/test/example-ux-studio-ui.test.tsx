@@ -274,7 +274,7 @@ describe("ux-studio screens", () => {
       if (words(last).includes("Calmer")) {
         if (answers.length === 0) return callTool("drawUxIdeas", { note: "Calmer", idea: "i1-1", improve: [], coder: CODER, again: false });
         const goal = /Draw a set of UI ideas for UX Studio\. [^"\\]+?\[ux-studio:[\w-]+\]/.exec(answers[0]!)![0];
-        if (answers.length === 1) return callTool("createTask", { title: "UI ideas: Orders", goal, assignee: CODER, input: { landOn: "local-branch" } });
+        if (answers.length === 1) return callTool("createTask", { title: "UI ideas: Orders", goal, assignee: CODER, input: { workIn: "temp-folder" } });
         return say("A calmer set is on its way.");
       }
       if (words(last).includes("Build that")) return answers.length === 0 ? callTool("chooseUxIdeas", { ideas: ["i1-1"] }) : say("Marked it.");
