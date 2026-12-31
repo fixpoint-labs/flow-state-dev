@@ -166,6 +166,7 @@ function readTold(text, screens) {
   }).slice(0, MOST.ideas);
 }
 var STAYS_HERE = { landOn: "local-branch" };
+var DRAWN_IN = { workIn: "temp-folder" };
 var drawGoal = (folder2, key) => `Draw a set of UI ideas for UX Studio. Read ${folder2}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
 var keyIn = (goal) => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
 var chatOf = (one2, secret) => `ux-studio-designer_${one2}_${secret}`;
@@ -787,9 +788,13 @@ function handedTo(ctx, brainstorm, task = "") {
 }
 async function handOut(ctx, brainstorm, task, folders, write) {
   const at2 = handedTo(ctx, brainstorm, task);
-  for (const folder2 of /* @__PURE__ */ new Set([...folders.screens, ...folders.sets])) {
+  const whole = /* @__PURE__ */ new Set([...folders.screens, ...folders.sets]);
+  for (const folder2 of /* @__PURE__ */ new Set([...whole, ...folders.seen ?? []])) {
     const files = await kept(ctx, `${brainstorm}/${folder2}`);
-    if (files.size === 0) throw new Refused("This brainstorm's pictures were saved by an older UX Studio and didn't move to this one. Start a new brainstorm.");
+    if (!whole.has(folder2)) {
+      for (const name of [...files.keys()]) if (!/^[\w-]+\.png$/.test(name)) files.delete(name);
+    }
+    if (files.size === 0 && whole.has(folder2)) throw new Refused("This brainstorm's pictures were saved by an older UX Studio and didn't move to this one. Start a new brainstorm.");
     for (const [name, file] of files) {
       const to = join2(at2, folder2, name);
       await mkdir(dirname(to), { recursive: true });
@@ -911,6 +916,15 @@ async function drawBrief(folder2, one2, round2) {
     })
   );
   const before = one2.rounds.filter((earlier) => earlier.n < round2.n && earlier.ideas.length > 0);
+  const seen = await Promise.all(
+    before.flatMap(
+      (earlier) => earlier.ideas.map(async (idea2) => {
+        const { picture: picture2 } = await ideaPaths(join4(folder2, earlier.key), idea2.id);
+        const liked2 = one2.chosen.includes(idea2.id) || one2.builds.some((build3) => build3.ideas.includes(idea2.id));
+        return `${liked2 ? "+" : "-"} ${idea2.title}: ${idea2.why}${picture2 === void 0 ? "" : ` (${picture2})`}`;
+      })
+    )
+  );
   const from = round2.from === null ? void 0 : ideaOf(one2, round2.from);
   const fromRound = one2.rounds.find((earlier) => earlier.ideas.some((idea2) => idea2.id === round2.from));
   const liked = from === void 0 ? void 0 : await ideaPaths(join4(folder2, fromRound.key), from.id);
@@ -948,9 +962,9 @@ async function drawBrief(folder2, one2, round2) {
     ...before.length === 0 ? [] : [
       `## Ideas they have seen`,
       ``,
-      `Don't suggest these again. The ones marked + are to be built, or were picked: they show the user's taste.`,
+      `Don't suggest these again. The ones marked + are to be built, or were picked: they show the user's taste. The pictures of what was drawn are named after each: open the ones that bear on this set.`,
       ``,
-      ...before.flatMap((earlier) => earlier.ideas.map((idea2) => `${one2.chosen.includes(idea2.id) || one2.builds.some((build3) => build3.ideas.includes(idea2.id)) ? "+" : "-"} ${idea2.title}: ${idea2.why}`)),
+      ...seen,
       ``
     ],
     `## How to work`,
@@ -1064,7 +1078,8 @@ async function give(ctx, id2, source) {
 async function toFile(ctx, one2) {
   const round2 = drawing(one2);
   const from = one2.rounds.filter((earlier) => earlier.ideas.some((idea2) => idea2.id === round2.from)).map((earlier) => earlier.key);
-  const folder2 = await handOut(ctx, one2.id, round2.key, { screens: [...round2.screens, ...one2.given.map((picture2) => picture2.id)], sets: from }, (at2) => drawBrief(at2, one2, round2));
+  const seen = one2.rounds.filter((earlier) => earlier.n < round2.n).map((earlier) => earlier.key);
+  const folder2 = await handOut(ctx, one2.id, round2.key, { screens: [...round2.screens, ...one2.given.map((picture2) => picture2.id)], sets: from, seen }, (at2) => drawBrief(at2, one2, round2));
   return { title: `UI ideas: ${one2.title}`, goal: drawGoal(folder2, round2.key), key: round2.key };
 }
 async function ask(ctx, id2, by) {
@@ -1275,7 +1290,7 @@ var startUxBrainstorm = handler3({
     address: z5.string().max(2e3).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
     phone: z5.boolean().describe("True to see it as on a phone.")
   }),
-  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), input: z5.object({ landOn: z5.string() }) }).optional() }),
+  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), input: z5.object({ workIn: z5.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -1290,7 +1305,7 @@ var startUxBrainstorm = handler3({
       }
       const one2 = await begin(ctx, { wish: input.wish, by: "teammate", source: { from: "app", address, size: input.phone ? "phone" : "desktop" } });
       const { file } = await ask(ctx, one2.id, { note: "", from: null, coder: null });
-      return { said: `"${one2.title}" is open in UX Studio, with a picture of ${one2.screens[0].label}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
+      return { said: `"${one2.title}" is open in UX Studio, with a picture of ${one2.screens[0].label}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: DRAWN_IN } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Not started. ${error.message}` };
@@ -1333,7 +1348,7 @@ var drawUxIdeas = handler3({
     coder: z5.enum(CODERS).describe("Who draws it."),
     again: z5.boolean().describe("True only when createTask refused the task this answered before, to have it once more.")
   }),
-  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), assignee: z5.string(), input: z5.object({ landOn: z5.string() }) }).optional() }),
+  outputSchema: z5.object({ said: z5.string(), file: z5.object({ title: z5.string(), goal: z5.string(), assignee: z5.string(), input: z5.object({ workIn: z5.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
@@ -1342,7 +1357,7 @@ var drawUxIdeas = handler3({
       if (open2 !== void 0 && (!input.again || open2.task !== null)) return { said: `Nothing to file. Set ${open2.n} is still being drawn. The user can stop it on the page.` };
       if (input.improve.length > 0) await change(ctx, one2.id, { do: "improve", pictures: input.improve });
       const { file } = await ask(ctx, one2.id, { note: input.note, from: input.idea.trim() || null, coder: input.coder });
-      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { title: file.title, goal: file.goal, assignee: input.coder, input: STAYS_HERE } };
+      return { said: "Now file this task, with the title, goal, assignee and input copied exactly.", file: { title: file.title, goal: file.goal, assignee: input.coder, input: DRAWN_IN } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Nothing to file. ${error.message}` };

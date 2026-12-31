@@ -109,6 +109,14 @@ describe("ux-studio plugin", () => {
     const further = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
     expect(readFileSync(/Its page is (\S+\.html)\./.exec(further)![1]!, "utf8")).toContain("Search on top");
     if (idea!.noPicture !== null) expect(further).not.toContain("Its picture is");
+
+    // One that starts afresh can still look at the pictures of what they have seen, and at nothing else of it.
+    await act(client, "giveUp", { id: one!.id, key: next!.key, why: "Stopped" });
+    const { file: afresh } = await act(client, "ask", { id: one!.id, coder: CODER });
+    const at = /Read (.+?)\/brief\.md/.exec(afresh!.goal)![1]!;
+    const seen = /Put search on top: It is what people come for\.(?: \((\S+)\))?$/m.exec(readFileSync(join(at, "brief.md"), "utf8"))!;
+    expect(seen[1] !== undefined && existsSync(seen[1])).toBe(idea!.noPicture === null);
+    expect(existsSync(join(at, drawn.rounds[0]!.key, `${idea!.id}.html`))).toBe(false);
   });
 
   it("opens no private address for anybody, and follows no app to one", { timeout: 90_000 }, async () => {
@@ -241,7 +249,7 @@ describe("ux-studio plugin", () => {
     expect(told).toContain('"Find an order faster"');
     expect(told).toContain(`${phone} "Phone"`);
     expect(filed).toMatch(/Now file this task/);
-    for (const part of [CODER, "local-branch", "brief.md"]) expect(filed).toContain(part);
+    for (const part of [CODER, "temp-folder", "brief.md"]) expect(filed).toContain(part);
     expect(refused).toContain("Set 1 is still being drawn");
     const asked = (await read(client, one!.id))!;
     expect(asked.rounds).toHaveLength(1);
@@ -287,7 +295,7 @@ describe("ux-studio plugin", () => {
     await turn(WORKER, "Ideas for the orders page, please");
     // Without a browser on the machine, that is what it says instead.
     if (/ux-studio:b-/.test(calls[3]!.prompt)) {
-      expect(calls[3]!.prompt).toContain("local-branch");
+      expect(calls[3]!.prompt).toContain("temp-folder");
       expect(visits).toBeGreaterThan(0);
       expect(await list(app.client())).toHaveLength(1);
     } else expect(calls[3]!.prompt).toMatch(/Chrome/);
