@@ -2,7 +2,8 @@
  * `doctor`'s coding row: the coding state `start` resolves (`codingState`), for the folder `doctor`
  * opened. On in a repository with git; off with no git, saying git isn't installed and how to install it.
  * With coding off, `doctor` checks no coding agent and loads none of their packages; with it on, each
- * agent's row is its own check, with the keys the `pass` setting names.
+ * agent's row is its own check, with the keys the `pass` setting names. Its web search row is ready once one
+ * search provider's key is set, and says where to put one when none is.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -42,7 +43,7 @@ describe("doctor's coding row", () => {
   it("with coding off, checks no coding agent and loads none of their packages", async () => {
     const root = folder();
     vi.stubEnv("PATH", "");
-    expect((await workstationReadiness(root)).map((check) => check.label)).toEqual(["Coding", "GitHub"]);
+    expect((await workstationReadiness(root)).map((check) => check.label)).toEqual(["Coding", "Web search", "GitHub"]);
     expect(loaded.count).toBe(0);
   }, 60_000);
 
@@ -77,5 +78,32 @@ describe("doctor's coding agent rows", () => {
     writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify({ workstation: { pass: ["ANTHROPIC_AUTH_TOKEN"] } }));
     await grantTrust(root, [workstation]);
     expect(await claude()).toMatchObject({ ready: true, reason: null });
+  }, 60_000);
+});
+
+describe("doctor's web search row", () => {
+  const SEARCH_KEYS = ["PARALLEL_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "PERPLEXITY_API_KEY", "SERPER_API_KEY", "BRAVE_SEARCH_API_KEY"];
+  const row = async () => (await workstationReadiness(folder())).find((check) => check.label === "Web search");
+  const noSearchKeys = () => SEARCH_KEYS.forEach((name) => vi.stubEnv(name, ""));
+
+  // Researcher told the user "Web search has no provider here": the row says so before a task does, and where the key goes.
+  it("with no search key, says Researcher can't search and that the key goes in .flow-state/.env", async () => {
+    noSearchKeys();
+    const entry = await row();
+    expect(entry?.ready).toBe(false);
+    expect(entry?.reason).toMatch(/can't search the web/);
+    expect(entry?.remedy).toMatch(/\.flow-state\/\.env/);
+  }, 60_000);
+
+  it("is ready once any one search provider's key is set", async () => {
+    noSearchKeys();
+    vi.stubEnv("BRAVE_SEARCH_API_KEY", "a-key");
+    expect((await row())?.ready).toBe(true);
+  }, 60_000);
+
+  it("does not count BRAVE_API_KEY, the name Brave's own pages use: the search tool reads BRAVE_SEARCH_API_KEY", async () => {
+    noSearchKeys();
+    vi.stubEnv("BRAVE_API_KEY", "a-key");
+    expect((await row())?.ready).toBe(false);
   }, 60_000);
 });
