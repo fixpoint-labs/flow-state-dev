@@ -14,7 +14,8 @@
       "width": 1440,
       "height": 948,
       "url": "http://localhost:5173/",
-      "copied": true
+      "copied": true,
+      "fresh": false
     }
   ],
   "rounds": [
@@ -45,7 +46,8 @@
           "effort": "medium",
           "width": 1440,
           "height": 900,
-          "noPicture": null
+          "noPicture": null,
+          "broke": null
         },
         {
           "id": "i1-2",
@@ -61,7 +63,8 @@
           "effort": "small",
           "width": 1440,
           "height": 1124,
-          "noPicture": null
+          "noPicture": null,
+          "broke": null
         },
         {
           "id": "i1-3",
@@ -76,7 +79,8 @@
           "effort": "large",
           "width": 1440,
           "height": 900,
-          "noPicture": null
+          "noPicture": null,
+          "broke": null
         },
         {
           "id": "i1-4",
@@ -91,15 +95,53 @@
           "effort": "medium",
           "width": 1440,
           "height": 1104,
-          "noPicture": null
+          "noPicture": null,
+          "broke": null
         }
       ],
       "failed": null,
-      "endedAt": 0
+      "endedAt": 0,
+      "works": false
+    },
+    {
+      "n": 2,
+      "at": 0,
+      "note": "",
+      "from": "i1-1",
+      "screens": [
+        "s-now"
+      ],
+      "key": "b-sample_2",
+      "coder": null,
+      "task": null,
+      "ideas": [
+        {
+          "id": "i2-1",
+          "screen": "s-now",
+          "title": "Put the guests still to arrive first",
+          "why": "The desk opens this screen to see who is coming. Today that is the last thing on it, in no order.",
+          "changes": [
+            "Guests still to arrive lead the screen, by time",
+            "The late guest is marked",
+            "Each line says if the room is ready",
+            "Check in is one press",
+            "A room that is still being cleaned offers one that is ready",
+            "A check in can be undone"
+          ],
+          "effort": "medium",
+          "width": 1440,
+          "height": 900,
+          "noPicture": null,
+          "broke": null
+        }
+      ],
+      "failed": null,
+      "endedAt": 0,
+      "works": true
     }
   ],
   "builds": [],
   "chosen": [],
-  "seen": 1,
+  "seen": 2,
   "sample": true
 }

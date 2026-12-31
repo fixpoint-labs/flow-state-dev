@@ -237,7 +237,8 @@
   gap: var(--s4);
   width: min(100%, 680px);
 }
-.ux-new > .ux-back {
+.ux-new > .ux-back,
+.ux-new > .ux-tabs {
   align-self: flex-start;
 }
 .ux-panel {
@@ -676,6 +677,9 @@
 .ux-idea-nav .ux-back {
   flex: 0 1 auto;
   min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ux-idea-step {
   display: inline-flex;
@@ -699,6 +703,9 @@
   margin: var(--s2) 0 0;
   padding-left: 18px;
   list-style: disc;
+}
+.ux-idea-more ul + h3 {
+  margin-top: var(--s4);
 }
 .ux-idea-more li + li {
   margin-top: var(--s1);
@@ -780,6 +787,45 @@
 .ux-compare-stage:has(input:focus-visible) {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+
+/* A working idea, over the whole window */
+.ux-trying .wsp-window-body {
+  gap: var(--s3);
+  overflow: hidden;
+}
+.ux-trying .ux-tabs {
+  align-self: center;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ux-trying .ux-tab {
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-stage {
+  flex: 1;
+  min-height: 0;
+}
+.ux-stage-size {
+  overflow: hidden;
+  margin: 0 auto;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ux-stage iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+}
+.ux-asked {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 @media (pointer: coarse) {

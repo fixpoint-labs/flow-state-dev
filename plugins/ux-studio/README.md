@@ -1,14 +1,14 @@
 # UX Studio
 
-Takes a picture of your running app and brings back ideas for a better one, drawn as finished screens. Choose the ones to build, or ask for a new set.
+Takes a picture of your running app and brings back ideas for a better one, drawn as finished screens. Or say what a new screen is for, and try out a few before anyone builds one. Choose the ones to build, or ask for a new set.
 
 ![UX Studio](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.7.1.fsd-plugin`, approve it and restart.
-3. Press the light bulb on the left rail, then **Show me a sample**.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/ux-studio-1.8.0.fsd-plugin`, approve it and restart.
+3. Press the light bulb on the left rail, then **Show me a sample**. **Try it** in its second set opens an idea that works.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
 You need:
@@ -18,16 +18,19 @@ You need:
 
 ## What it does
 
-- **A brainstorm** starts from the app's address, or from images you choose, drop or paste. Each one is kept with all of its sets, up to 20. The list on the left has them all, and marks the ones with new ideas.
+- **A brainstorm** starts from the app's address, or from images you choose, drop or paste. For a screen that doesn't exist yet, it starts from what you say it must do, and the ideas go about it in different ways. Each one is kept with all of its sets, up to 20. The list on the left has them all, and marks the ones with new ideas.
 - **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
+- **Try** an idea before it is built. Tick **Ideas I can try** when you ask for a set, and each of its up to three ideas is a page you can press and type in, with made-up data. **Try it** opens one over the whole window, with the others of its set a press away. **Make it work** on an idea you only have a picture of brings that one back as a page that works.
 - **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
 - **Go on** by asking for a new set, with or without a word on what should be different, or by refining one idea. The agent is told what you have seen and what you chose.
 - **Build** asks the UX Studio teammate, one of your direct reports, for the chosen ideas. It hands them to a coding agent as one task, shows that task in its conversation, tells you how it went and tries again when it failed. The work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
-- **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page".
+- **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page", or "Prototype a screen for approving expenses".
 
 ## How the pictures are made
 
-They aren't generated images. UX Studio opens your app in a browser of its own, photographs it and copies its page. The coding agent redraws that copy with your project's code beside it, and each page is photographed again. Scripts don't run on the agent's pages, and they can't reach the network.
+They aren't generated images. UX Studio opens your app in a browser of its own, photographs it and copies its page. The coding agent redraws that copy with your project's code beside it, and each page is photographed again. Scripts don't run on those pages, and they can't reach the network.
+
+An idea you can try does run its script, which a coding agent wrote. It runs in a closed box inside Workstation: it can't read anything of Workstation's, open a window, or load or send anything over the network. Two things the box can't stop. The browser may still look up the name in an address it then refuses, so a hostile page could give away a few letters that way. And a page that gets stuck after you press something can hold up Workstation until you close or reload it. A page that gets stuck by itself is found when its picture is taken, and never opens in your window.
 
 It opens apps on the computer Workstation runs on, and pages on the open web, but nothing on a private network. A page from the web is only photographed, not copied, because the coding agent reads the copy and a stranger's page could tell it what to do. The agent then works from the picture. Where Workstation runs as root, only apps on that computer are opened.
 

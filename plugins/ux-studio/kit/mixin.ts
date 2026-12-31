@@ -8,18 +8,20 @@ import { ask, begin, buildToFile } from "./studio";
 
 const startUxBrainstorm = handler({
   name: "startUxBrainstorm",
-  description: "Start a UX Studio brainstorm: photograph the app running on this computer, and write the brief for a set of UI ideas. Answers the task to file for a coder, who draws them.",
+  description: "Start a UX Studio brainstorm: photograph the app running on this computer, or take a screen that doesn't exist yet from the user's words, and write the brief for a set of UI ideas. Answers the task to file for a coder, who draws them.",
   inputSchema: z.object({
     wish: z.string().max(MOST.wish).describe("What the user wants to be better about the UI, in their own words. Empty when they said nothing in particular."),
     address: z.string().max(2_000).describe("The address of the running app or page, such as localhost:3000/orders, when it was named. Empty to use the one app that is running."),
     phone: z.boolean().describe("True to see it as on a phone."),
+    fresh: z.boolean().describe("True when the screen they want doesn't exist yet, so there is nothing to photograph. The wish then says all that it must do."),
+    works: z.boolean().describe("True when they want to try the ideas, not only see them: a prototype, a mock-up that can be clicked. Each one is then a page that works."),
   }),
   outputSchema: z.object({ said: z.string(), file: z.object({ title: z.string(), goal: z.string(), input: z.object({ landOn: z.string() }) }).optional() }),
   resources,
   execute: async (input, ctx) => {
     try {
       let address = input.address.trim();
-      if (address === "") {
+      if (address === "" && !input.fresh) {
         const apps = await running();
         if (apps.length !== 1) {
           const which = apps.map((one) => `${one.url} (${one.title || "no title"})`).join(", ");
@@ -27,9 +29,10 @@ const startUxBrainstorm = handler({
         }
         address = apps[0]!.url;
       }
-      const one = await begin(ctx, { wish: input.wish, by: "teammate", source: { from: "app", address, size: input.phone ? "phone" : "desktop" } });
-      const { file } = await ask(ctx, one.id, { note: "", from: null, coder: null });
-      return { said: `"${one.title}" is open in UX Studio, with a picture of ${one.screens[0]!.label}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
+      const size = input.phone ? "phone" : "desktop";
+      const one = await begin(ctx, { wish: input.wish, by: "teammate", source: input.fresh ? { from: "new", size } : { from: "app", address, size } });
+      const { file } = await ask(ctx, one.id, { note: "", from: null, works: input.works, coder: null });
+      return { said: `"${one.title}" is open in UX Studio${input.fresh ? "" : `, with a picture of ${one.screens[0]!.label}`}. Now file this task for a coder, with the goal and input copied exactly.`, file: { title: file.title, goal: file.goal, input: STAYS_HERE } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { said: `Not started. ${error.message}` };

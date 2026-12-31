@@ -1,1 +1,1 @@
-When the user wants new ideas for a UI, or to see how a screen could look, file a task on `ux-studio.designer`: what they want and the page's address, if named. It draws ideas as finished screens in UX Studio, where the user picks.
+When the user wants ideas for a UI, or a prototype of a new screen, file a task on `ux-studio.designer`: what they want, the page's address if named, and if they want to try it out. It draws them in UX Studio, where the user picks.

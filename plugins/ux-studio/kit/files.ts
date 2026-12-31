@@ -3,7 +3,7 @@
  * kept, read and deleted where the brainstorm itself is, on whatever storage the app has:
  *
  *   <brainstorm>/<screen>/   screen.webp, screen.png, and page.html, styles.css, assets/ when its page was copied
- *   <brainstorm>/<set key>/  the coding agent's pages, and a picture of each
+ *   <brainstorm>/<set key>/  the coding agent's pages, a picture of each, and <idea>.works.html for one that can be tried
  *
  * A coding agent can open only real files, so a task gets a copy of what it needs in a folder of its own
  * ({@link handOut}). Nothing is read back from there.
@@ -14,8 +14,9 @@ import { dirname, extname, join, resolve } from "node:path";
 import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { type Idea, MOST, readTold, Refused, type Round, type Screen } from "../ui/rules";
-import { type Picture, photographIdea, readInside, TYPES } from "./chrome";
+import { type Picture, photographIdea, photographWorking, readInside, TYPES } from "./chrome";
 import type { Copied } from "./copy-page";
+import { inOne } from "./in-one";
 import { filesOf, type Held } from "./store";
 
 type Body = string | Uint8Array;
@@ -105,6 +106,10 @@ export async function screenPath(folder: string, screen: string): Promise<string
   return join(folder, screen, ["screen.png", "screen.jpg", "screen.webp"].find((name) => names.includes(name)) ?? "screen.png");
 }
 
+/** The page of a working idea as it runs, in one file. */
+export const workingPage = async (ctx: BlockContext, folder: string, idea: string): Promise<string | null> =>
+  (await bytesOf(await filesOf(ctx).getOptional(`${folder}/${idea}.works.html`)))?.toString("utf8") ?? null;
+
 /** What a coding agent can open of idea `idea`: its picture and its page, whichever there are. */
 export async function ideaPaths(folder: string, idea: string): Promise<{ picture: string | undefined; page: string | undefined }> {
   const names = await readdir(folder).catch(() => [] as string[]);
@@ -117,7 +122,7 @@ export async function ideaPaths(folder: string, idea: string): Promise<{ picture
  * server, which git ignores there, so a set of ideas is never taken for a change to the project.
  */
 export const outFolder = (key: string): string => join(".flow-state", "data", "harness-manager", "ux-studio", key);
-const TAKEN = /^[\w-]+\.(html|css|svg|png|jpg|jpeg|webp|woff2)$/;
+const TAKEN = /^[\w-]+\.(html|css|js|svg|png|jpg|jpeg|webp|woff2)$/;
 
 /** Take in what a coding agent drew in `checkout`: keep its pages, and photograph each. */
 export async function takeIdeas(ctx: BlockContext, brainstorm: string, checkout: string, round: Round, screens: readonly Screen[]): Promise<Idea[]> {
@@ -139,13 +144,19 @@ export async function takeIdeas(ctx: BlockContext, brainstorm: string, checkout:
     // Under the idea's own name too, for a later set that goes on from it.
     const page = drawn.get(one.file);
     if (page !== undefined) await put(ctx, set, { [`${id}.html`]: page });
-    const idea = { id, screen: screen.id, title: one.title, why: one.why, changes: one.changes, effort: one.effort };
+    const idea = { id, screen: screen.id, title: one.title, why: one.why, changes: one.changes, effort: one.effort, broke: null };
     try {
       // Its page asks for its own files, and for those of the page it was drawn from.
       const copied = await kept(ctx, `${brainstorm}/${screen.id}`);
-      const picture = await photographIdea(async (path) => drawn.get(path) ?? bytesOf(copied.get(path)), one.file, screen.size);
+      const read = async (path: string) => drawn.get(path) ?? bytesOf(copied.get(path));
+      let picture: Picture & { broke?: string };
+      if (round.works) {
+        const page = await inOne(one.file, read);
+        picture = await photographWorking(page, screen.size);
+        await put(ctx, set, { [`${id}.works.html`]: page });
+      } else picture = await photographIdea(read, one.file, screen.size);
       await put(ctx, set, { [`${id}.webp`]: picture.sharp, [`${id}.png`]: picture.plain });
-      ideas.push({ ...idea, width: picture.width, height: picture.height, noPicture: null });
+      ideas.push({ ...idea, width: picture.width, height: picture.height, noPicture: null, broke: picture.broke ?? null });
     } catch (error) {
       ideas.push({ ...idea, width: screen.width, height: screen.height, noPicture: error instanceof Error ? error.message : "It couldn't be drawn." });
     }

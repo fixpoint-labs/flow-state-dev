@@ -43,6 +43,8 @@ describe("ux-studio plugin", () => {
     expect(files).toContain("icon.svg");
     const sample = JSON.parse(readFileSync(new URL("../../../plugins/ux-studio/sample/sample.json", import.meta.url), "utf8")) as Brainstorm;
     for (const { id } of [...sample.screens, ...sample.rounds.flatMap((round) => round.ideas)]) expect(files).toContain(`sample/${id}.webp`);
+    // The one that can be tried has its page.
+    expect(files).toContain("sample/i2-1.works.html");
     expect(files).not.toContain("screenshot.png");
   });
 
@@ -108,6 +110,13 @@ describe("ux-studio plugin", () => {
     const further = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
     expect(readFileSync(/Its page is (\S+\.html)\./.exec(further)![1]!, "utf8")).toContain("Search on top");
     if (idea!.noPicture !== null) expect(further).not.toContain("Its picture is");
+    expect(further).toContain("idea-4.html");
+    // To have it made to work is to get that one back, and nothing else.
+    await act(client, "giveUp", { id: one!.id, key: next!.key, why: "You stopped it." });
+    const { file: again } = await act(client, "ask", { id: one!.id, from: idea!.id, works: true, coder: CODER });
+    const working = readFileSync(join(/Read (.+?)\/brief\.md/.exec(again!.goal)![1]!, "brief.md"), "utf8");
+    expect(working).toContain("Draw that one idea");
+    expect(working).not.toContain("idea-2.html");
   });
 
   it("opens no private address for anybody, and follows no app to one", { timeout: 90_000 }, async () => {
@@ -178,6 +187,57 @@ describe("ux-studio plugin", () => {
     }
   });
 
+  it("draws a screen that doesn't exist yet as pages that work, shut in, and takes one on to be built", { timeout: 120_000 }, async () => {
+    const app = await open();
+    const client = app.client();
+    const source = { from: "new", size: "phone" };
+    expect((await act(client, "start", { wish: " ", source })).refused).toMatch(/what the new screen is for/);
+    const { one } = await act(client, "start", { wish: "Approve expenses once a week", source });
+    expect(one!.screens).toMatchObject([{ fresh: true, copied: false }]);
+    let reached = 0;
+    const outside = await serve((_path, reply) => void (reached++, reply.end("")));
+
+    const { file } = await act(client, "ask", { id: one!.id, works: true, coder: CODER });
+    const brief = await draw(client, file!, (screen) => ({
+      "look.css": 'body { background: url("dot.svg") }',
+      "dot.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+      "act.js": "document.querySelector('button').onclick = () => { document.title = '</script>' }",
+      "idea-1.html": '<!doctype html><html><head><link rel="stylesheet" href="look.css"></head><body><img src="./dot.svg"><button>Approve</button><script src="act.js"></script></body></html>',
+      "idea-2.html": `<h1>One at a time</h1><script>
+        new Image().src = "http://${outside}/image"; fetch("http://${outside}/fetch").catch(() => {}); try { new WebSocket("ws://${outside}/socket") } catch {}
+        document.body.insertAdjacentHTML("beforeend", '<iframe src="http://${outside}/frame"></iframe>');
+        setTimeout(() => nothing.like.it(), 50);</script>`,
+      "ideas.json": JSON.stringify(["idea-1.html", "idea-2.html"].map((file, at) => ({ file, screen, title: `Way ${at + 1}`, why: "", changes: [], effort: "small" }))),
+    }));
+    expect(brief).toContain("> Approve expenses once a week");
+    expect(brief).toMatch(/doesn't exist yet/);
+    expect(brief).toMatch(/Make each page work/);
+
+    const [first, second] = (await ended(client, one!.id)).rounds[0]!.ideas;
+    const page = async (of: string) => ((await client.view(viewRef(SLUG, "page"), { id: one!.id, of } as never)).value as { html: string | null }).html;
+    if (first!.noPicture !== null) return void expect(first!.noPicture).toMatch(/Chrome/);
+    // All of its files are inside it, since its box loads nothing.
+    const whole = (await page(first!.id))!;
+    for (const name of ["look.css", "dot.svg", "act.js"]) expect(whole).not.toContain(name);
+    expect(whole.match(/data:image\/svg\+xml;base64,/g)).toHaveLength(2);
+    expect(whole).toContain("'<\\/script>'");
+    expect(first!.broke).toBeNull();
+    expect(second!.broke).toMatch(/nothing is not defined/);
+    expect(reached).toBe(0);
+
+    // It is taken on as any idea is, with no picture of a screen that never was.
+    const { build } = await act(client, "build", { id: one!.id, ideas: [first!.id], note: "", coder: CODER });
+    const what = readFileSync(added("ux-studio").find((file) => file.includes(build!) && file.endsWith("brief.md"))!, "utf8");
+    expect(what).toMatch(/This screen is new/);
+    expect(what).toContain("> Approve expenses once a week");
+    expect(what).not.toContain("What it looks like now");
+    const behaves = /How it behaves: (\S+\.html)/.exec(what)![1]!;
+    expect(readFileSync(behaves, "utf8")).toContain("Approve");
+    // The next set is told what went wrong in the page it goes on from.
+    const { file: next } = await act(client, "ask", { id: one!.id, from: second!.id, note: "Bigger", works: true, coder: CODER });
+    expect(readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8")).toMatch(/> .*nothing is not defined/);
+  });
+
   it("says when a coding agent left nothing, and takes a new set after", { timeout: 60_000 }, async () => {
     const app = await open();
     const client = app.client();
@@ -191,7 +251,7 @@ describe("ux-studio plugin", () => {
   it("starts from its teammate, on this computer's own apps only, and gives the tool to nobody else", { timeout: 60_000 }, async () => {
     let visits = 0;
     const address = await serve((_path, reply) => (visits++, reply.end("<title>Orders</title><h1>Orders</h1>")));
-    const tool = (to: string) => callTool("startUxBrainstorm", { wish: "Calmer", address: to, phone: false });
+    const tool = (to: string) => callTool("startUxBrainstorm", { wish: "Calmer", address: to, phone: false, fresh: false, works: false });
     const { resolver, calls } = scriptedModel([tool("example.com"), say("Not started."), tool(address), say("Started."), say("Hello.")]);
     const app = await open(resolver);
     const workforce = createWorkforceClient(app.client());

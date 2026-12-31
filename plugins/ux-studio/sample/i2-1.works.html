@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Harbor Front Desk</title><style>:root { --ink: #1d2b33; --soft: #637680; --line: #dde5e8; --bg: #f4f7f8; --teal: #0f4c5c; --teal2: #e3eef0; --red: #b23a48; --amber: #b7791f; --green: #2f7d5b; }
+* { box-sizing: border-box; }
+body { margin: 0px; font: 14px / 1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+.shell { display: grid; grid-template-columns: 216px 1fr; min-height: 100vh; }
+.side { background: rgb(255, 255, 255); border-right: 1px solid var(--line); padding: 18px 12px; }
+.brand { display: flex; gap: 10px; align-items: center; font-weight: 650; font-size: 16px; padding: 0px 8px 18px; }
+.brand img { width: 28px; height: 28px; }
+.nav a { display: block; padding: 8px 10px; border-radius: 7px; color: var(--soft); text-decoration: none; margin-bottom: 2px; }
+.nav a.on { background: var(--teal2); color: var(--teal); font-weight: 600; }
+.main { padding: 24px 32px 48px; }
+.top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0px; }
+.top p { margin: 2px 0px 0px; color: var(--soft); }
+.btn { border: 1px solid var(--line); background: rgb(255, 255, 255); border-radius: 7px; padding: 8px 13px; font: inherit; color: var(--ink); }
+.btn.main-btn { background: var(--teal); border-color: var(--teal); color: rgb(255, 255, 255); }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.stat { background: rgb(255, 255, 255); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.stat span { color: var(--soft); font-size: 13px; }
+.stat b { display: block; font-size: 26px; margin-top: 2px; font-weight: 600; }
+.card { background: rgb(255, 255, 255); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+.card h2 { font-size: 15px; margin: 0px 0px 12px; }
+.bars { display: flex; align-items: flex-end; gap: 10px; height: 170px; }
+.bars div { flex: 1 1 0%; background: rgb(159, 195, 203); border-radius: 4px 4px 0px 0px; position: relative; }
+.bars span { position: absolute; bottom: -20px; left: 0px; right: 0px; text-align: center; font-size: 12px; color: var(--soft); }
+.chart { padding-bottom: 36px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; color: var(--soft); font-weight: 500; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+td { padding: 11px 10px; border-bottom: 1px solid rgb(237, 242, 243); }
+tr:last-child td { border: 0px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: rgb(238, 242, 243); color: var(--soft); }
+@media (max-width: 700px) {
+  .shell { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .main { padding: 16px; }
+}
+</style><style>.two{display:grid;grid-template-columns:1fr 330px;gap:18px;align-items:start}.arr{padding:0}.arr header{display:flex;justify-content:space-between;align-items:baseline;padding:16px 18px 10px}.arr h2{margin:0;font-size:17px}.arr header span{color:var(--soft)}
+.a{display:grid;grid-template-columns:64px 1fr auto auto;gap:16px;align-items:center;padding:14px 18px;border-top:1px solid #edf2f3}.a time{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}.a b{font-weight:600;font-size:15px;display:block}.a small{color:var(--soft);font-size:13px}.st{font-size:13px;display:flex;align-items:center;gap:6px;white-space:nowrap}.st:before{content:"";width:8px;height:8px;border-radius:9px;background:var(--green)}.st.wait:before{background:var(--amber)}
+.late{background:#fdf6ec}.late time{color:var(--amber)}.stats.sm .stat{padding:10px 14px}.stats.sm .stat b{font-size:20px}.chart .bars{height:120px;gap:6px}.in{padding:12px 18px;border-top:1px solid #edf2f3;color:var(--soft);font-size:13px}.rest td,.rest th{padding-left:0}
+.a .btn{min-width:88px}.a.gone{opacity:.62}.a.gone time{font-weight:400}.link{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--teal);cursor:pointer}.ask{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}.ask p{margin:0 auto 0 0}
+.done{position:fixed;left:50%;bottom:28px;translate:-50% 0;display:flex;gap:16px;align-items:center;padding:12px 18px;border-radius:10px;background:#17323b;color:#fff;box-shadow:0 8px 24px #0003}.done .link{color:#9ddbe6}.btn:focus-visible,.link:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+</style></head><body><div id="app"><div class="shell"><aside class="side"><div class="brand"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzBmNGM1YyIvPjxwYXRoIGQ9Ik04IDIwYzMgMyA1IDMgOCAwczUtMyA4IDBNMTYgN3YxMU0xMSAxMmgxMCIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuNCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg==" alt="">Harbor</div><nav class="nav"><a href="#" class="on">Overview</a><a href="#" class="">Bookings</a><a href="#" class="">Rooms</a><a href="#" class="">Guests</a><a href="#" class="">Housekeeping</a><a href="#" class="">Reports</a></nav></aside>
+<main class="main"><div class="top"><div><h1>Overview</h1><p>Friday 14 March</p></div><div><button class="btn">Export</button> <button class="btn main-btn">New booking</button></div></div><section class="stats sm"><div class="stat"><span>Occupancy</span><b>94%</b></div><div class="stat"><span>Arrivals</span><b id="count">4</b></div><div class="stat"><span>Departures</span><b>9</b></div><div class="stat"><span>Average rate</span><b>$186</b></div></section><div class="two"><section class="card arr" id="arrivals"></section><section class="card chart"><h2>Occupancy this week</h2><div class="bars"><div style="height:62%"><span>Mon</span></div><div style="height:58%"><span>Tue</span></div><div style="height:71%"><span>Wed</span></div><div style="height:80%"><span>Thu</span></div><div style="height:94%"><span>Fri</span></div><div style="height:97%"><span>Sat</span></div><div style="height:76%"><span>Sun</span></div></div></section></div></main></div></div>
+<div class="done" id="done" role="status" hidden></div>
+<script>
+const guests = [
+  { at: "09:10", name: "Sofia Marino", stay: "315 \u00b7 Twin \u00b7 5 nights", in: true },
+  { at: "10:05", name: "Tom\u00e1s Rivera", stay: "207 \u00b7 Standard \u00b7 3 nights", in: true },
+  { at: "10:40", name: "Grace Lindholm", stay: "109 \u00b7 Standard \u00b7 left today", in: true, left: true },
+  { at: "11:30", name: "Jonas Lindqvist", stay: "311 \u00b7 Twin \u00b7 1 night \u00b7 25 minutes late", late: true, ready: true },
+  { at: "14:00", name: "Amara Osei", stay: "204 \u00b7 Harbor view \u00b7 2 nights", ready: true },
+  { at: "16:15", name: "Priya Raman", stay: "118 \u00b7 Suite \u00b7 4 nights", ready: false },
+  { at: "18:45", name: "Helen Zhou", stay: "402 \u00b7 Harbor view \u00b7 2 nights", ready: true },
+];
+let everyone = false, asking = null, hide;
+const list = document.getElementById("arrivals"), done = document.getElementById("done");
+const make = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+function checkIn(guest) {
+  guest.in = true; asking = null; draw();
+  clearTimeout(hide);
+  done.replaceChildren(guest.name + " is checked in.", make("button", { className: "link", textContent: "Undo", onclick() { guest.in = false; done.hidden = true; draw(); } }));
+  done.hidden = false;
+  hide = setTimeout(() => (done.hidden = true), 6000);
+}
+function draw() {
+  const toCome = guests.filter((g) => !g.in), ready = toCome.filter((g) => g.ready).length;
+  document.getElementById("count").textContent = toCome.length;
+  const rows = (everyone ? guests : toCome).map((g) => {
+    const main = g === toCome[0];
+    const row = make("div", { className: "a" + (g.late && !g.in ? " late" : "") + (g.in ? " gone" : "") }, make("time", {}, g.at), make("div", {}, make("b", {}, g.name), make("small", {}, g.in ? g.stay.replace(/ \u00b7 25 minutes late/, "") : g.stay)));
+    if (g.in) row.append(make("span", {}, g.left ? "Checked out" : "Here"));
+    else {
+      row.append(make("span", { className: "st" + (g.ready ? "" : " wait") }, g.ready ? "Room ready" : "Being cleaned"), make("button", { className: "btn" + (main ? " main-btn" : ""), textContent: "Check in", onclick() { if (g.ready) return checkIn(g); asking = asking === g ? null : g; draw(); } }));
+      if (asking === g) row.append(make("div", { className: "ask" }, make("p", {}, "Room 118 is still being cleaned. Suite 120 is free and ready."), make("button", { className: "btn main-btn", textContent: "Give them 120", onclick() { g.stay = g.stay.replace("118", "120"); checkIn(g); } }), make("button", { className: "btn", textContent: "Wait for 118", onclick() { asking = null; draw(); } })));
+    }
+    return row;
+  });
+  const here = guests.length - toCome.length;
+  list.replaceChildren(
+    make("header", {}, make("h2", {}, toCome.length ? "Still to arrive" : "Everyone has arrived"), make("span", {}, toCome.length ? toCome.length + (toCome.length === 1 ? " guest, " : " guests, ") + ready + (ready === 1 ? " room ready" : " rooms ready") : "")),
+    ...rows,
+    make("div", { className: "in" }, here + (everyone ? " of these guests are checked in or gone. " : " more guests are checked in or gone. "), make("button", { className: "link", textContent: everyone ? "Show who is to arrive" : "Show everyone", onclick() { everyone = !everyone; draw(); } })));
+}
+draw();
+</script></body></html>

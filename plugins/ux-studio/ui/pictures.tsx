@@ -2,7 +2,8 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { usePicture } from "./api";
-import type { Idea, Screen, Size } from "./rules";
+import type { Brainstorm, Idea, Screen, Size } from "./rules";
+import { Try } from "./try";
 
 /** A picture, or what stands in its place. `top` shows only the start of a tall one. */
 export function Picture({ brainstorm, of, alt, size, top, none }: { brainstorm: string; of: string | null; alt: string; size: Size; top?: boolean; none?: string }) {
@@ -63,11 +64,12 @@ export function CopyPicture({ brainstorm, of, name, children }: { brainstorm: st
   );
 }
 
-/** The idea and the screen as it is now, one over the other, with a line to drag between them. */
-export function Compare({ brainstorm, idea, screen }: { brainstorm: string; idea: Idea; screen: Screen }) {
+/** The idea and the screen as it is now, one over the other, with a line to drag between them. A screen that doesn't exist yet has only the idea. */
+export function Compare({ one, idea, screen }: { one: Brainstorm; idea: Idea; screen: Screen }) {
+  const brainstorm = one.id;
   // How much of the idea shows, from the right.
   const [at, setAt] = useState(100);
-  const now = usePicture(brainstorm, screen.id);
+  const now = usePicture(brainstorm, screen.fresh ? null : screen.id);
   const then = usePicture(brainstorm, idea.noPicture === null ? idea.id : null);
   const look = (to: number, word: string): ReactNode => (
     <button type="button" className="ux-tab" aria-pressed={at === to} onClick={() => setAt(to)}>
@@ -83,12 +85,17 @@ export function Compare({ brainstorm, idea, screen }: { brainstorm: string; idea
   return (
     <figure className="ux-compare" data-size={screen.size}>
       <div className="ux-compare-bar">
-        <div className="ux-tabs" role="group" aria-label="Which to show">
-          {look(0, "Now")}
-          {look(50, "Half and half")}
-          {look(100, "Idea")}
-        </div>
-        <span className="ux-soft">Drag across the picture to compare.</span>
+        {screen.fresh ? null : (
+          <>
+            <div className="ux-tabs" role="group" aria-label="Which to show">
+              {look(0, "Now")}
+              {look(50, "Half and half")}
+              {look(100, "Idea")}
+            </div>
+            <span className="ux-soft">Drag across the picture to compare.</span>
+          </>
+        )}
+        <Try one={one} idea={idea} />
         {at === 0 ? (
           <CopyPicture key="now" brainstorm={brainstorm} of={screen.id} name={`${screen.label}, as it is now`}>
             Copy the screen now
@@ -99,16 +106,16 @@ export function Compare({ brainstorm, idea, screen }: { brainstorm: string; idea
           </CopyPicture>
         )}
       </div>
-      <div className="ux-compare-stage" style={{ "--at": `${100 - at}%`, aspectRatio: `${idea.width} / ${Math.max(idea.height, (screen.height / screen.width) * idea.width)}` } as CSSProperties}>
+      <div className="ux-compare-stage" style={{ "--at": `${100 - at}%`, aspectRatio: `${idea.width} / ${screen.fresh ? idea.height : Math.max(idea.height, (screen.height / screen.width) * idea.width)}` } as CSSProperties}>
         {typeof now === "string" ? <img src={now} alt={`${screen.label}, as it is now`} draggable={false} /> : null}
         {typeof then === "string" ? (
           <span className="ux-compare-over">
-            <img src={then} alt={`${screen.label}, with the idea: ${idea.title}`} draggable={false} />
+            <img src={then} alt={screen.fresh ? idea.title : `${screen.label}, with the idea: ${idea.title}`} draggable={false} />
           </span>
         ) : null}
-        {now === null || then === null ? <span className="ux-picture-none">The picture didn't load.</span> : null}
+        {(now === null && !screen.fresh) || then === null ? <span className="ux-picture-none">The picture didn't load.</span> : null}
         <span className="ux-compare-line" hidden={at === 0 || at === 100} />
-        <input type="range" min={0} max={100} value={100 - at} aria-label="Compare the screen now with the idea" aria-valuetext={`${at}% idea`} onChange={(event) => setAt(100 - Number(event.target.value))} />
+        {screen.fresh ? null : <input type="range" min={0} max={100} value={100 - at} aria-label="Compare the screen now with the idea" aria-valuetext={`${at}% idea`} onChange={(event) => setAt(100 - Number(event.target.value))} />}
       </div>
     </figure>
   );

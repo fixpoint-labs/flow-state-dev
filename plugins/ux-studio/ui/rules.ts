@@ -18,6 +18,10 @@ export const MOST = {
   assetBytes: 600_000,
   /** One file of an idea, and one uploaded picture. */
   fileBytes: 6_000_000,
+  /** Ideas in a set of working ones: each takes the agent longer. */
+  working: 3,
+  /** A working idea with its files inside, in characters. */
+  page: 12_000_000,
 } as const;
 
 export type Size = "desktop" | "phone";
@@ -29,7 +33,7 @@ export const SIZES: Readonly<Record<Size, { readonly width: number; readonly hei
 /** Something the user should hear in these words. Nothing was changed. */
 export class Refused extends Error {}
 
-/** A picture of the app as it is, or one the user gave. */
+/** A picture of the app as it is, or one the user gave. Or a screen that doesn't exist yet, which has none. */
 export interface Screen {
   readonly id: string;
   readonly label: string;
@@ -41,6 +45,8 @@ export interface Screen {
   readonly url: string | null;
   /** Its page was copied, so ideas are drawn on the real one. */
   readonly copied: boolean;
+  /** It doesn't exist yet: the ideas are what it could be. */
+  readonly fresh: boolean;
 }
 export type Effort = "small" | "medium" | "large";
 export interface Idea {
@@ -55,6 +61,8 @@ export interface Idea {
   readonly height: number;
   /** Why there is no picture of it. */
   readonly noPicture: string | null;
+  /** What went wrong in it when it ran, for a working one. */
+  readonly broke: string | null;
 }
 /** One set of ideas: asked for, being drawn, then here. */
 export interface Round {
@@ -64,6 +72,8 @@ export interface Round {
   readonly note: string;
   /** The idea it goes on from. */
   readonly from: string | null;
+  /** Its ideas are pages that work, to try and not only to look at. */
+  readonly works: boolean;
   /** The screens there were, newest first in use. */
   readonly screens: readonly string[];
   /** Made by the server; the task that carries it is this round's. */
@@ -114,6 +124,7 @@ export interface Line {
   readonly at: number;
   readonly rev: number;
   readonly by: "user" | "teammate";
+  /** The picture it is known by: a screen's, or its newest idea's when there is no screen yet. */
   readonly screen: string | null;
   readonly size: Size;
   readonly ideas: number;
@@ -131,7 +142,7 @@ export const lineOf = (one: Brainstorm): Line => ({
   at: one.rounds.at(-1)?.at ?? one.at,
   rev: one.rev,
   by: one.by,
-  screen: one.screens.at(-1)?.id ?? null,
+  screen: (one.screens.filter((screen) => !screen.fresh).at(-1) ?? ideasOf(one).filter((idea) => idea.noPicture === null).at(-1))?.id ?? null,
   size: one.screens.at(-1)?.size ?? "desktop",
   ideas: ideasOf(one).length,
   rounds: one.rounds.length,
@@ -143,6 +154,9 @@ export const lineOf = (one: Brainstorm): Line => ({
 
 export const ideasOf = (one: Brainstorm): readonly Idea[] => one.rounds.flatMap((round) => round.ideas);
 export const ideaOf = (one: Brainstorm, id: string): Idea | undefined => ideasOf(one).find((idea) => idea.id === id);
+export const roundOf = (one: Brainstorm, idea: string): Round | undefined => one.rounds.find((round) => round.ideas.some((each) => each.id === idea));
+/** Whether an idea can be tried. One that never came to rest has no picture, and isn't run in the user's window either. */
+export const canTry = (one: Brainstorm, idea: Idea): boolean => idea.noPicture === null && roundOf(one, idea.id)!.works;
 /** The set being drawn now. */
 export const drawing = (one: Brainstorm): Round | undefined => one.rounds.find((round) => round.endedAt === null);
 
@@ -179,7 +193,7 @@ export type Change =
   | { readonly do: "choose"; readonly idea: string; readonly on: boolean }
   | { readonly do: "seen"; readonly rounds: number }
   | { readonly do: "screens"; readonly screens: readonly Screen[] }
-  | { readonly do: "ask"; readonly note: string; readonly from: string | null; readonly key: string; readonly coder: string | null; readonly at: number }
+  | { readonly do: "ask"; readonly note: string; readonly from: string | null; readonly works: boolean; readonly key: string; readonly coder: string | null; readonly at: number }
   | { readonly do: "filed"; readonly key: string; readonly task: Filed }
   | { readonly do: "came"; readonly key: string; readonly ideas: readonly Idea[]; readonly failed: string | null; readonly at: number }
   | { readonly do: "build"; readonly build: Omit<Build, "failed"> }
@@ -216,7 +230,7 @@ function made(one: Brainstorm, change: Change): Brainstorm {
       if (one.screens.length === 0) throw new Refused("Add a picture of the app first.");
       const from = change.from === null ? undefined : ideaOf(one, change.from);
       if (change.from !== null && from === undefined) throw new Refused("That idea is gone.");
-      const round: Round = { n: one.rounds.length + 1, at: change.at, note: change.note.trim().slice(0, MOST.note), from: change.from, screens: from === undefined ? current(one).map((screen) => screen.id) : [from.screen], key: change.key, coder: change.coder, task: null, ideas: [], failed: null, endedAt: null };
+      const round: Round = { n: one.rounds.length + 1, at: change.at, note: change.note.trim().slice(0, MOST.note), from: change.from, works: change.works, screens: from === undefined ? current(one).map((screen) => screen.id) : [from.screen], key: change.key, coder: change.coder, task: null, ideas: [], failed: null, endedAt: null };
       return { ...one, rounds: [...one.rounds, round] };
     }
     case "filed":

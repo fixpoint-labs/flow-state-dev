@@ -15,8 +15,8 @@ export const CODER = "teammates.claude-code";
 export const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
 export const image = { from: "images", images: [{ name: "Orders.png", base64: PIXEL, width: 1440, height: 900 }] };
 
-export type Idea = { id: string; title: string; effort: string; noPicture: string | null };
-export type Brainstorm = { id: string; title: string; screens: { id: string; copied: boolean }[]; rounds: { key: string; ideas: Idea[]; failed: string | null; endedAt: number | null; task: unknown }[]; builds: { id: string }[]; chosen: string[] };
+export type Idea = { id: string; title: string; effort: string; noPicture: string | null; broke: string | null };
+export type Brainstorm = { id: string; title: string; screens: { id: string; copied: boolean; fresh: boolean }[]; rounds: { key: string; works: boolean; ideas: Idea[]; failed: string | null; endedAt: number | null; task: unknown }[]; builds: { id: string }[]; chosen: string[] };
 export type Answer = { one?: Brainstorm; refused?: string; file?: { title: string; goal: string; key: string }; folder?: string; build?: string };
 
 /** The project the open plugin works in (`example-plugin-host.ts` puts it beside the home folder it sets). */

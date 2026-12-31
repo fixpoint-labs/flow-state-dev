@@ -23,6 +23,16 @@ async function readImage(file: File): Promise<Image> {
   return { name: file.name.slice(0, 200) || "Image", base64: data.slice(data.indexOf(",") + 1), width: canvas.width, height: canvas.height };
 }
 
+export const SizeTabs = ({ size, onSize }: { size: Size; onSize: (size: Size) => void }) => (
+  <div className="ux-tabs" role="group" aria-label="Screen size">
+    {(["desktop", "phone"] as const).map((one) => (
+      <button key={one} type="button" className="ux-tab" aria-pressed={size === one} onClick={() => onSize(one)}>
+        {one === "desktop" ? "Desktop" : "Phone"}
+      </button>
+    ))}
+  </div>
+);
+
 type Apps = { browser: boolean; apps: readonly { url: string; title: string }[] };
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const LAST = "ux-studio.address";
@@ -117,13 +127,7 @@ export function SourcePicker({ most, onProblem, children }: { most: number; onPr
                   localStorage.setItem(LAST, event.target.value);
                 }}
               />
-              <div className="ux-tabs" role="group" aria-label="Screen size">
-                {(["desktop", "phone"] as const).map((one) => (
-                  <button key={one} type="button" className="ux-tab" aria-pressed={size === one} onClick={() => setSize(one)}>
-                    {one === "desktop" ? "Desktop" : "Phone"}
-                  </button>
-                ))}
-              </div>
+              <SizeTabs size={size} onSize={setSize} />
             </div>
             <div className="ux-found">
               {found?.apps.map((app) => (

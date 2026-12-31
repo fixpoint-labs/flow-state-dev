@@ -9,6 +9,8 @@ import { CopyPicture, Picture } from "./pictures";
 import { type Brainstorm, current, drawing, type Idea, ideaOf, MOST, type Round } from "./rules";
 import { since, time } from "./words";
 import { SourcePicker } from "./source";
+import { Try } from "./try";
+import { Working } from "./working";
 
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
@@ -77,8 +79,8 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
           </span>
         )}
       </header>
-      {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish">{one.wish}</p> : null}
-      {one.sample ? <SampleNote onRemove={() => void remove()}>A made-up hotel app, with a set of ideas for it.</SampleNote> : null}
+      {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish ux-asked">{one.wish}</p> : null}
+      {one.sample ? <SampleNote onRemove={() => void remove()}>A made-up hotel app, with two sets of ideas for it. The one in set 2 works, so you can try it.</SampleNote> : null}
       {problem === undefined ? null : (
         <Problem>
           {problem}{" "}
@@ -91,8 +93,9 @@ export function BrainstormScreen({ held, openPage, openTask, openTeammate }: { h
 
       <section aria-label="The app now">
         <h3>The app now</h3>
+        {one.screens.some((screen) => screen.fresh) ? <p className="ux-soft">This screen doesn't exist yet. The ideas follow your project's own look. Add a picture of the app if they need more to go by.</p> : null}
         <ul className="ux-now">
-          {current(one).map((screen) => (
+          {current(one).filter((screen) => !screen.fresh).map((screen) => (
             <li key={screen.id}>
               <Picture brainstorm={one.id} of={screen.id} alt={`${screen.label}, as it is now`} size={screen.size} top />
               <span className="ux-now-words">
@@ -225,8 +228,9 @@ function NextSet({ held, coders, coder, onChoose }: { held: Held } & Coders) {
   const { one, busy } = held;
   const [note, setNote] = useKept(`ux-studio.next.${one.id}`);
   const first = one.rounds.length === 0;
+  const [works, setWorks] = useState(one.rounds.at(-1)?.works ?? one.screens.some((screen) => screen.fresh));
   const draw = async () => {
-    if (coder !== undefined && (await held.askForSet({ note, from: null, coder: coder.id }))) setNote("");
+    if (coder !== undefined && (await held.askForSet({ note, from: null, works, coder: coder.id }))) setNote("");
   };
   return (
     <form
@@ -237,6 +241,7 @@ function NextSet({ held, coders, coder, onChoose }: { held: Held } & Coders) {
       }}
     >
       <input className="wsp-field" aria-label="Anything to say about the next set?" placeholder={first ? "Anything it should know?" : "What should the next set do differently?"} maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      <Working on={works} onChange={setWorks} />
       <CoderPicker coders={coders} coder={coder} onChoose={onChoose} label="Drawn by" />
       <Button type="submit" look={one.chosen.length === 0 ? "primary" : undefined} disabled={busy !== undefined || coder === undefined}>
         {busy === "set" ? "Handing it over…" : first ? "Draw ideas" : "Ask for a new set"}
@@ -285,7 +290,7 @@ function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: 
         </p>
         <span className="ux-actions">
           {state === "lost" ? (
-            <Button disabled={held.busy !== undefined || coder === undefined} onClick={() => void held.askForSet({ note: round.note, from: round.from, coder: coder! })}>
+            <Button disabled={held.busy !== undefined || coder === undefined} onClick={() => void held.askForSet({ note: round.note, from: round.from, works: round.works, coder: coder! })}>
               Try again
             </Button>
           ) : null}
@@ -320,6 +325,7 @@ function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea
         <CopyPicture brainstorm={one.id} of={idea.noPicture === null ? idea.id : null} name={idea.title}>
           Copy picture
         </CopyPicture>
+        <Try one={one} idea={idea} quiet />
         {one.sample ? null : standing === undefined || over(standing) || chosen ? (
           <label className="ux-pick">
             <input type="checkbox" checked={chosen} aria-label={`Build: ${idea.title}`} onChange={(event) => held.choose(idea.id, event.target.checked)} />
