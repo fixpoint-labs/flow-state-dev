@@ -94,7 +94,7 @@ const LIVE: readonly EntryState["word"][] = ["running", "asking", "quiet", "wait
  * One entry, as a line or in a small box. Its words open its popup when it has one (`onOpen`), and so does the icon
  * after its arrow: a line keeps it in sight while the work is under way or waits on you, and shows it on the rest when
  * pointed at. Anywhere else on it, and its arrow, open `children` in place under it. In a narrow window how it stands
- * goes under the words, which would have no room beside it.
+ * goes under the words, which would have no space beside it.
  */
 export function WorkEntry({
   size,
@@ -166,7 +166,7 @@ export function WorkEntry({
           <FoldTrigger aria-label={`${open ? "Hide" : "Show"} details: ${label}`} className={cn(CHEVRON, "-ml-1")} />
           {onOpen === undefined ? (
             // Keeps the ends of a stack's lines under each other.
-            !small && line === "end" ? <span className="size-6 shrink-0" /> : null
+            !small && line === "end" ? <span className="-ml-2 size-6 shrink-0" /> : null
           ) : (
             // The words are the same button, and have the tab stop.
             <button
@@ -186,7 +186,7 @@ export function WorkEntry({
           )}
         </div>
         <CollapsibleContent data-part="body" className="flex flex-col items-start gap-2 pt-0.5 pb-2.5 pl-7">
-          {/* Where a narrow window leaves no room for the name beside the title. */}
+          {/* Where a narrow window leaves no space for the name beside the title. */}
           {titleFirst && who !== undefined ? <span className="text-xs text-text-3 sm:hidden">{who}</span> : null}
           {children}
         </CollapsibleContent>

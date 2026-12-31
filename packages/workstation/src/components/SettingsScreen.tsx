@@ -475,7 +475,7 @@ function ConversationSettings() {
   return (
     <ScreenSection title="Conversations" description="How conversations look to you. Kept in this browser, and it applies at once.">
       <div className="flex flex-col divide-y divide-border text-sm">
-        <SettingRow label="Tasks and messages" hint="How much room a task, or a message between teammates, takes. A line or a small card opens in place to the rest." changed={false}>
+        <SettingRow label="Tasks and messages" hint="How much space a task, or a message between teammates, takes. A line or a small card opens in place to the rest." changed={false}>
           {choice("Tasks and messages", look.size, SIZES, SIZE_WORDS, (size) => setConversationLook({ size }))}
         </SettingRow>
         {/* The other sizes draw no lines. */}

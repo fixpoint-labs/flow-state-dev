@@ -479,7 +479,10 @@ function ResultLine({ item }: { item: DataItem }) {
             </button>
           )}
           <TaskLanded taskId={taskId} />
-          <LineTime ts={item.ts} />
+          {/* A narrow window's width goes to what finished. */}
+          <span className="contents max-sm:hidden">
+            <LineTime ts={item.ts} />
+          </span>
           <FoldTrigger aria-label={open ? `Hide ${whose} result` : `Show ${whose} result`} className={CHEVRON} />
         </div>
         <CollapsibleContent data-part="body" className={QUIET_BODY}>

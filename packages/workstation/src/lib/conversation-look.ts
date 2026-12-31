@@ -6,7 +6,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { readRecord, writeStored } from "./stored";
 
-/** How much room an entry takes: a line of text, the line in a box, or the full-width card with everything on it. */
+/** How much space an entry takes: a line of text, the line in a box, or the full-width card with everything on it. */
 export type EntrySize = "line" | "small" | "large";
 /** What an entry is, for the size that goes by it. */
 export type EntryKind = "coding" | "task" | "message";
