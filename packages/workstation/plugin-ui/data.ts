@@ -1,6 +1,7 @@
 /** How a plugin's screen reads and writes: its flow's views and actions, the team, and a message to a teammate, all through the page's one client. */
 import { useCallback, useSyncExternalStore } from "react";
 import { viewRef, type Client } from "@flow-state-dev/client";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, rosterView } from "@flow-state-dev/workforce/browser";
 
@@ -35,7 +36,7 @@ export function useRun(flow: string) {
   const client = useClient();
   return useCallback(
     async <T = unknown>(action: string, input: Record<string, unknown> = {}): Promise<T> => {
-      const sent = await client.flow(flow).send(action, input, { sessionId: newId(flow) });
+      const sent = await client.flow(flow).send(action, input, { sessionId: oneOffSessionId() });
       const done = await sent.result({ pollMs: 100 });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "That didn't work. Try again.");
       return done.output as T;

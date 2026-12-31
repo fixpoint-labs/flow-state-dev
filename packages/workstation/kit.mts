@@ -9,7 +9,7 @@ import { defineKit } from "@flow-state-dev/core";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { configSchema } from "./server/config-schema.ts";
 import { slots } from "./server/slots.ts";
-export type { OpenPage, WorkstationCardProps, WorkstationContentTabProps, WorkstationLinks, WorkstationPageProps, WorkstationPanelTabProps, WorkstationReplyButtonProps, WorkstationSheetProps, WorkstationSidebarProps, WorkstationWorkerSettingsProps } from "./src/components/fill-props.ts";
+export type { OpenPage, WorkstationCardProps, WorkstationContentTabProps, WorkstationLinks, WorkstationPageProps, WorkstationPanelTabProps, WorkstationReplyButtonProps, WorkstationResultSectionProps, WorkstationSheetProps, WorkstationSidebarProps, WorkstationWorkerSettingsProps } from "./src/components/fill-props.ts";
 
 /**
  * Workstation's kit. Its `config` is Workstation's settings, `.flow-state/settings.json` → `workstation`

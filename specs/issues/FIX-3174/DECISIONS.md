@@ -120,7 +120,7 @@ It comes down to the new concept: always-on needs a workforce slot; a reference 
   copies, never picking one silently. Turn one off or rename it. This is new only for an app
   with a skills-only plugin already enabled, whose skill reached no one; pre-1.0 it is refused
   by name, with no precedence rule (a second collision behaviour beside the one there is).
-- **Both ship as packs** from `packages/workforce/plugins/`, filling workforce's existing slots.
+- **Both ship as packs**, filling workforce's existing slots. Amended in the implementation PR (the owner, 2026-12-22): they live in the top-level `plugins/`, one folder per plugin, the home of every first-party plugin, which a later Discover page lists. Not in `packages/workforce/plugins/`, and no npm package ships them.
 
 ## Considered and dropped
 

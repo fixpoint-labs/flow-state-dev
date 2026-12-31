@@ -35,6 +35,7 @@ import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
 import { movedLine } from "../lib/model-moves";
+import { OUTSIDE_TEXT, readOutsideTextNotice } from "../lib/outside-text";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -50,7 +51,7 @@ import { PluginDraftCard } from "./PluginDraftCard";
 import { PullRequestLink } from "./PullRequestLink";
 import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
-import { CompactReport } from "./TaskReview";
+import { CompactReport } from "./task-parts";
 import {
   WorkerReplyCollapsibleBody,
   WorkerReplyStaticBody,
@@ -99,6 +100,9 @@ function clockTime(ts: number | undefined): string | undefined {
  */
 export const InPopup = createContext(false);
 
+/** What sits under a message in the space below it, shown while it is pointed at; in the flow, always there, where nothing hovers. */
+const ON_POINT = "absolute top-full pt-1 opacity-0 transition-opacity pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100";
+
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
@@ -108,16 +112,16 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
     const text = textOf(item);
     const at = clockTime(item.ts);
     return (
-      <div className="flex flex-col items-end gap-1.5">
+      <div className="group/mine relative flex flex-col items-end gap-1.5">
         {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
-          <div className="max-w-[min(560px,85%)] rounded-[14px_14px_4px_14px] border border-(--mine-line) bg-(--mine) px-4 py-2.5 text-base leading-[1.6] whitespace-pre-wrap text-(--on-mine)" data-entry="user">
+          <div className="max-w-[min(560px,85%)] rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)" data-entry="user">
             {text}
           </div>
         ) : null}
         {at === undefined ? null : (
-          <time dateTime={new Date(item.ts).toISOString()} className="px-1 font-mono text-xs text-text-3" data-part="time">
+          <time dateTime={new Date(item.ts).toISOString()} className={cn(ON_POINT, "right-1 group-hover/mine:opacity-100 font-mono text-xs text-text-3")} data-part="time">
             {at}
           </time>
         )}
@@ -128,13 +132,13 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const text = textOf(item);
   const moved = movedLine(item.model);
   return (
-    <div className="group/reply py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
+    <div className="group/reply relative text-base leading-[1.6]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
-        <div className="mt-1 flex flex-wrap items-center">
+        <div data-part="reply-buttons" className={cn(ON_POINT, "pointer-events-none right-0 z-10 -mt-1 flex flex-wrap items-center rounded-md border border-border bg-card p-0.5 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:mt-1 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0")}>
           <CopyReply text={text} />
           {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
           {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
@@ -198,7 +202,7 @@ function ReportCard({ item }: { item: DataItem }) {
     "data-from": from,
     "data-message-id": value.id ?? "",
     "data-collapsed-default": String(collapsed),
-    className: "group/report relative w-full overflow-hidden rounded-lg border border-border bg-card shadow-(--shadow-card)",
+    className: "group/report relative w-full overflow-hidden rounded-xl border border-border bg-card",
   };
 
   const label = (
@@ -209,12 +213,12 @@ function ReportCard({ item }: { item: DataItem }) {
       <LineTime ts={item.ts} />
     </>
   );
-  const strip = "flex w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left text-sm";
+  const strip = "flex w-full items-center gap-2 px-3.5 py-2 text-left text-sm";
   // A long message's whole header is its fold's trigger: nothing in it is a control of its own.
   const header = collapsed ? (
     <FoldTrigger
       aria-label={open ? `Collapse message from ${sender}` : `Show full message from ${sender}`}
-      className={cn(strip, "group-data-[state=closed]/report:border-b-0 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}
+      className={cn(strip, "hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring")}
       data-part="label"
     >
       {label}
@@ -262,13 +266,11 @@ function ReplyLine({ item }: { item: DataItem }) {
     <>
       {avatarOf?.(from) ?? null}
       <span className="min-w-0 truncate">
-        <span className="font-medium text-foreground">{sender}</span> replied
+        <span className="font-medium text-text-2">{sender}</span> replied
       </span>
-      <span className="flex-1" />
       <LineTime ts={item.ts} />
     </>
   );
-  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
@@ -278,22 +280,27 @@ function ReplyLine({ item }: { item: DataItem }) {
         data-from={from}
         data-message-id={value.id ?? ""}
         data-reply="true"
-        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+        className="w-full"
       >
         {opens ? (
-          <FoldTrigger aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+          <FoldTrigger aria-label={open ? `Hide ${sender}'s reply` : `Show ${sender}'s reply`} className={cn(QUIET_LINE, "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring")}>
             {label}
           </FoldTrigger>
         ) : (
-          <div className={strip}>{label}</div>
+          <div className={QUIET_LINE}>{label}</div>
         )}
-        <CollapsibleContent data-part="body" className="border-t border-border px-4 py-3">
+        <CollapsibleContent data-part="body" className={QUIET_BODY}>
           <MarkdownText compact text={text} />
         </CollapsibleContent>
       </section>
     </Collapsible>
   );
 }
+
+/** A line about something done rather than said, as a run of tool steps reads: words with no box, and a chevron right after them when it opens. */
+const QUIET_LINE = "flex max-w-full items-center gap-2 rounded-sm text-left text-sm text-text-3 transition-colors";
+/** What such a line opens to: set in from it, along a hairline. */
+const QUIET_BODY = "mt-2 border-l border-border pl-4";
 
 /** A path as its last two segments: the folder a CLAUDE.md is in, and its name. */
 const fileOf = (path: string) => path.split("/").filter((part) => part !== "").slice(-2).join("/");
@@ -315,17 +322,15 @@ function LoadedLine({ item }: { item: DataItem }) {
     ...(model === null ? [] : [model]),
     ...(effort === null ? [] : [`effort ${effort.level}${!effort.reported ? " (asked)" : ""}`]),
   ];
-  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <section aria-label="What Claude Code loaded" data-line="claude-code-loaded" className="w-full overflow-hidden rounded-lg border border-dashed border-border">
-        <FoldTrigger aria-label={open ? "Hide what Claude Code loaded" : "Show what Claude Code loaded"} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
-          <span className="shrink-0 font-medium text-foreground">Loaded</span>
+      <section aria-label="What Claude Code loaded" data-line="claude-code-loaded" className="w-full">
+        <FoldTrigger aria-label={open ? "Hide what Claude Code loaded" : "Show what Claude Code loaded"} className={cn(QUIET_LINE, "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring")}>
+          <span className="shrink-0 font-medium text-text-2">Loaded</span>
           <span className="min-w-0 truncate">{parts.join(" · ")}</span>
-          <span className="flex-1" />
         </FoldTrigger>
         <CollapsibleContent asChild>
-          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+          <dl data-part="body" className={cn(QUIET_BODY, "flex flex-col gap-2.5 text-sm")}>
             <div>
               <dt className="text-xs text-text-3">CLAUDE.md</dt>
               {instructions.length === 0 ? <dd className="text-xs">none</dd> : instructions.map((path) => <dd key={path} className="font-mono text-xs break-all">{path}</dd>)}
@@ -338,6 +343,27 @@ function LoadedLine({ item }: { item: DataItem }) {
         </CollapsibleContent>
       </section>
     </Collapsible>
+  );
+}
+
+/**
+ * A text from outside that was flagged, or that nothing could check: what the check
+ * said, where the text was read and who wrote it. The worker read it with the same
+ * warning; the text itself stays where it was read.
+ */
+function OutsideTextLine({ item }: { item: DataItem }) {
+  const notice = readOutsideTextNotice(item.value);
+  if (notice === undefined) return null;
+  const { flagged, title, why, source, author } = notice;
+  return (
+    <div role="note" data-line="outside-text" className={cn("w-full rounded-lg border px-3 py-1.5 text-sm text-text-2", flagged ? "border-warning-line bg-warning-soft" : "border-dashed border-border")}>
+      <span className={cn("font-medium", flagged ? "text-warning-text" : "text-foreground")}>{title}</span>
+      <span>{` · ${why}`}</span>
+      <div className="text-xs break-all text-text-3">
+        {source}
+        {author === undefined ? null : ` by ${author}`}
+      </div>
+    </div>
   );
 }
 
@@ -435,14 +461,14 @@ function ResultReportLine({ item }: { item: DataItem }) {
         data-line="result"
         data-task-id={taskId ?? ""}
         data-status={failed ? "failed" : cancelled ? "cancelled" : "done"}
-        className="group/result relative w-full overflow-hidden rounded-lg border border-dashed border-success/60 bg-success/5 shadow-(--shadow-card)"
+        className="group/result relative w-full overflow-hidden rounded-xl border border-border bg-card"
       >
-        <div className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label" onClick={toggleOnHeader(setOpen)}>
+        <div className="flex cursor-pointer items-center gap-2 px-3.5 py-2 text-sm group-data-[state=open]/result:border-b group-data-[state=open]/result:border-border" data-part="label" onClick={toggleOnHeader(setOpen)}>
           {from === "" ? null : avatarOf?.(from) ?? null}
           {opens === undefined ? (
-            <span className={cn("min-w-0 truncate font-semibold", failed && "text-destructive")}>{said}</span>
+            <span className={cn("min-w-0 truncate font-medium", failed && "text-destructive")}>{said}</span>
           ) : (
-            <button type="button" aria-label={said} onClick={opens} className={cn("min-w-0 truncate text-left font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring", failed && "text-destructive")}>
+            <button type="button" aria-label={said} onClick={opens} className={cn("min-w-0 truncate text-left font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring", failed && "text-destructive")}>
               {said}
             </button>
           )}
@@ -699,13 +725,11 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
   const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
   const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
   const opens = call !== undefined || details.length > 0;
-  const strip = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text-2";
   const label = (
     <>
       <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
-      <span className="shrink-0 font-medium text-foreground">{answer.said}</span>
-      {item.message ? <span className="min-w-0 truncate text-text-3">{item.message}</span> : null}
-      <span className="flex-1" />
+      <span className="shrink-0 font-medium text-text-2">{answer.said}</span>
+      {item.message ? <span className="min-w-0 truncate">{item.message}</span> : null}
     </>
   );
   return (
@@ -714,17 +738,17 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
         aria-label={`${who ?? "The agent"} asks`}
         data-line="approval"
         data-resolution={resolution}
-        className="w-full overflow-hidden rounded-lg border border-dashed border-border"
+        className="w-full"
       >
         {opens ? (
-          <FoldTrigger aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`} className={cn(strip, "hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-ring")}>
+          <FoldTrigger aria-label={open ? `Hide what you ${answer.verb}` : `Show what you ${answer.verb}`} className={cn(QUIET_LINE, "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring")}>
             {label}
           </FoldTrigger>
         ) : (
-          <div className={strip}>{label}</div>
+          <div className={QUIET_LINE}>{label}</div>
         )}
         <CollapsibleContent asChild>
-          <dl data-part="body" className="flex flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
+          <dl data-part="body" className={cn(QUIET_BODY, "flex flex-col gap-2.5 text-sm")}>
             {call === undefined ? null : (
               <div>
                 <dt className="text-xs text-text-3">Tool</dt>
@@ -750,7 +774,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
  * The lab's registry: the registry's failed, stopped and approval lines and
  * workforce's lines, the lab's bubbles for messages (a task's brief folded),
  * its own live card for a filed task, and the line a Claude Code run writes
- * naming what it loaded. Module level, so the registry is one object. A
+ * naming what it loaded, and the line a flagged text from outside leaves. Module level, so the registry is one object. A
  * status, source or trace item draws nothing in the lab.
  */
 export const workstationRenderers: RendererRegistry = {
@@ -768,6 +792,7 @@ export const workstationRenderers: RendererRegistry = {
     [PLUGIN_DRAFT_DATA_TYPE]: DraftLine,
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
     [CLAUDE_CODE_LOADED]: LoadedLine,
+    [OUTSIDE_TEXT]: OutsideTextLine,
   },
 };
 

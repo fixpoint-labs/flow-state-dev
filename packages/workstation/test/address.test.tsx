@@ -15,6 +15,7 @@ import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server"
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
 import { setUiFills } from "./ui-fills";
+import { writeAddress, writeSettingsSection } from "../src/lib/address";
 
 const fast = () => scriptedServer({ speed: 0.05 });
 
@@ -211,5 +212,20 @@ describe("the page's address", () => {
     rerender(draw("session-a", "task-a"));
     await screen.findByRole("dialog", { name: /draft the notes/i });
     expect(missing).toEqual([]);
+  });
+});
+
+describe("the Settings section in the address", () => {
+  it("is kept while Settings is open and dropped when anything else opens, so it never reopens a section elsewhere", () => {
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    writeSettingsSection("accounts");
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    expect(params().get("section")).toBe("accounts");
+    writeAddress({ worker: "w", screen: "plugins" }, "replace");
+    expect(params().get("section")).toBeNull();
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    writeSettingsSection("coding");
+    writeAddress({ worker: "w" }, "replace");
+    expect(params().get("section")).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
  * builds it (its restart parent, start secret and supervised restart, the folder's settings, keys
  * and trust), with only the model swapped for the scripted one (`script.mts`) through
  * `workstationApp`'s override. `GOAL_PAGES` names the pages it serves (a built folder); `GOAL_OUTSIDE`
- * the absolute folder the misled turn points at. Started through `start.mjs`, which loads tsx the
+ * the absolute folder the misled turn points at; `GOAL_GIT` the address of the plugin leg g adds. Started through `start.mjs`, which loads tsx the
  * way `teammates.mjs` does, so each restarted child loads it the same way.
  */
 import { createAppCli } from "@flow-state-dev/app/host";
@@ -25,6 +25,6 @@ const cli = createAppCli({
   oldLayout: OLD_LAYOUT,
   pages: need("GOAL_PAGES"),
   gitRepository: true,
-  start: (opened) => workstationApp(opened, { modelResolver: scriptedResolver(need("GOAL_OUTSIDE")) as never, scriptedHarnessStepMs: 200 }),
+  start: (opened) => workstationApp(opened, { modelResolver: scriptedResolver(need("GOAL_OUTSIDE"), need("GOAL_GIT")) as never, scriptedHarnessStepMs: 200 }),
 });
 await cli.run(process.argv);

@@ -230,7 +230,7 @@ describe("cross-flow fire-and-forget", () => {
         action: "charge",
         flowKind: RECIPIENT,
         flowId: RECIPIENT,
-        from: { block: "notify-billing", sessionId: "s_sender" }
+        from: { block: "notify-billing", sessionId: "s_sender", requestId: sent.requestId }
       });
     } finally {
       await state.dispose();
@@ -311,7 +311,7 @@ describe("three-request reverse delivery across flows", () => {
         type: "internal",
         action: "confirm",
         flowKind: SENDER,
-        from: { block: "confirm-to-sender", sessionId: handle.sessionId }
+        from: { block: "confirm-to-sender", sessionId: handle.sessionId, requestId: handle.requestId }
       });
     } finally {
       await state.dispose();

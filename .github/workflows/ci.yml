@@ -153,51 +153,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test scripts/mechanisms.test.mjs
 
-  # Advisory, never required (FIX-2315): maps the PR's new public exports to rows
-  # of docs/mechanisms/mechanisms.yaml, labels `new-mechanism` and
-  # `mechanism-overlap`, and keeps one comment. The script catches its own errors
-  # and the job is continue-on-error, so it cannot fail a run. A fork PR's token
-  # is read-only, so the script posts nothing there. Its header owns the rules.
-  mechanisms:
-    name: Mechanism classifier (advisory)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-
-    steps:
-      # Depth 2: the checkout is the PR merged into its base, and the base is
-      # the merge's first parent (`HEAD^1`), as in the fallow job.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Classify new exports against the mechanism list
-        run: node scripts/classify-mechanism-pr.mjs HEAD^1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-
   # The export check (FIX-2448): no published package root gains a name that no
   # app, example, lab or docs page uses, and no adopter code gains an import of
   # an `/internal` path. A ratchet against the base, read in place, so names
   # that already fail don't fail this run; the script's header owns the rules.
   # Its own job because it needs the base commit: depth 2, and on a PR the base
-  # is the merge's first parent (`HEAD^1`), as in the mechanisms job.
+  # is the merge's first parent (`HEAD^1`). The advisory mechanism classifier
+  # rides here for the same checkout and install; the write permissions are its.
   export-check:
     name: Export check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
 
     steps:
       - uses: actions/checkout@v4
@@ -264,6 +233,18 @@ jobs:
         env:
           GOAL_LEGS: lever
         run: pnpm tsx goals/vocabulary/one-glossary/retire-a-word-in-one-place/run.mts
+
+      # Advisory, never required (FIX-2315): maps the PR's new public exports to rows
+      # of docs/mechanisms/mechanisms.yaml, labels `new-mechanism` and
+      # `mechanism-overlap`, and keeps one comment. The script catches its own errors
+      # and the step is continue-on-error, so it cannot fail the job. A fork PR's token
+      # is read-only, so the script posts nothing there. Its header owns the rules.
+      - name: Classify new exports against the mechanism list (advisory)
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+        continue-on-error: true
+        run: node scripts/classify-mechanism-pr.mjs HEAD^1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   # The package tests, split across runners by scripts/test-shards.mjs. Each
   # shard runs its packages one at a time, as `pnpm test` does: two at once on
@@ -471,20 +452,27 @@ jobs:
       - name: Pack, install Workstation by itself, run its command
         run: node scripts/packed-install/run.mjs --apps
 
+  # The process guards and Fallow share one runner: both want full history, and
+  # Fallow's install costs less than a second runner's queue wait.
   guards:
     name: Process guards
     runs-on: ubuntu-latest
 
     steps:
-      # Full history, as before the changeset guard moved to changeset-refs.yml,
+      # Full history, as before the changeset guard moved to pr-checks.yml,
       # so the git-reading guards below see the same checkout they always did.
+      # Fallow's audit step also checks out the PR's base commit to tell new
+      # findings from inherited ones.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
 
       # Issue and epic specs merge into specs/ after approval and required checks,
       # so their PRs run this guard too. Only standing project specs retain the
@@ -496,7 +484,7 @@ jobs:
           !startsWith(github.head_ref, 'project/')
         run: node scripts/validate-spec-folder.mjs
 
-      # The changeset guard runs in changeset-refs.yml: it reads the PR title,
+      # The changeset guard runs in pr-checks.yml: it reads the PR title,
       # so it must re-run on `edited`, which this workflow does not.
 
       # `private` is the only field `changeset publish` filters on, and an npm
@@ -557,6 +545,15 @@ jobs:
         if: github.event_name == 'push'
         run: node scripts/check-docs-page.mjs
 
+      # Warn-only for now: a PR that adds or grows a comment block past 12 lines in
+      # package source gets an annotation, never a red run. Adding `--fail` to the
+      # command makes it a gate. The script header owns what counts as a block.
+      - name: The long-comment warning reads its plants
+        run: node --test scripts/check-long-comments.test.mjs
+      - name: Comment blocks this PR adds past 12 lines (warning)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-long-comments.mjs HEAD^1
+
       # A goal that guards a check with `xs.length > 0 &&` skips it on an empty
       # list and prints PASS having read nothing (FIX-1183). Goals floor the
       # list with tell.over instead; the script header owns the one shape it
@@ -578,29 +575,16 @@ jobs:
       - name: The goal DSL check refuses its plants
         run: node goals/scripts/check-goal-dsl.mjs --control
 
-  fallow:
-    name: Fallow (broken imports & new dead code)
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The audit step checks out the PR's base commit to tell new findings
-          # from inherited ones.
-          fetch-depth: 0
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
+      # Fallow (broken imports & new dead code). Installs after the guards, so they
+      # read the tree as before, and runs even when a guard above is red.
+      - name: Install (for Fallow)
+        if: ${{ !cancelled() }}
+        run: pnpm install --frozen-lockfile
 
       # Whole tree, every run: undeclared dependencies and imports that don't
       # resolve. These are clean on main, so any finding is new.
       - name: Unresolved imports & unlisted dependencies
+        if: ${{ !cancelled() }}
         run: pnpm fallow:ci
 
       # PRs only: fails on unused files, exports, types or dependencies this
@@ -611,14 +595,14 @@ jobs:
       # the merge's first parent (`HEAD^1`), not `pull_request.base.sha`,
       # which goes stale as the base branch moves.
       - name: New dead code
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
         run: pnpm fallow:new-dead-code HEAD^1
 
       # PRs only: new duplication and complexity in the changed files, reported
       # without failing (see .fallowrc.json). `pnpm fallow` locally shows the
       # whole backlog.
       - name: New duplication & complexity
-        if: github.event_name == 'pull_request'
+        if: ${{ github.event_name == 'pull_request' && !cancelled() }}
         run: pnpm fallow:audit --base HEAD^1
 
   e2e:

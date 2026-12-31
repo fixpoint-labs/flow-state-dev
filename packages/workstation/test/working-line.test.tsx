@@ -186,7 +186,7 @@ describe("a running task's feed ends in a live working line", () => {
   it("is not shown once its run's lease has lapsed: nothing works on the task, though its row still says running", async () => {
     const { popup } = open({ ...RUNNING, leaseUntil: Date.now() - 60_000 });
     // The task is open and its header still reads; only the live line goes.
-    expect(await within(popup).findByText("Fix session log ordering")).toBeTruthy();
+    expect(await within(popup).findByRole("button", { name: "Try again" })).toBeTruthy();
     expect(line(popup)).toBeNull();
   });
 

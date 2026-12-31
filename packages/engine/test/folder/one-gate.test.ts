@@ -14,10 +14,10 @@ import { fillFromFiles, passedPlugins, type FileSlot, type FolderSources } from 
 
 vi.mock("../../src/folder/tree", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/folder/tree")>();
-  return { ...real, readTree: vi.fn(real.readTree) };
+  return { ...real, readPluginTree: vi.fn(real.readPluginTree) };
 });
 
-const hashed = vi.mocked(tree.readTree);
+const hashed = vi.mocked(tree.readPluginTree);
 const dirs: string[] = [];
 afterEach(() => {
   hashed.mockClear();
