@@ -61,9 +61,10 @@ function using(app: Pick<OpenedPlugin, "client">, user = "alice") {
     save: (content: string, more = {}) => act("save", { title: "Weekly update", kind: "document", content, note: "", by: "", ...more }),
   };
 }
-async function turn(app: OpenedPlugin, worker: string, message: string) {
+async function turn(app: OpenedPlugin, worker: string, message: string, before?: (session: string) => Promise<void>) {
   const workforce = createWorkforceClient(app.client());
   const session = await workforce.ensureWorkerSession({ worker });
+  await before?.(session.id);
   const { requestId } = await workforce.send(session.id, message);
   const done = await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
   expect(done.status).toBe("completed");
@@ -185,6 +186,22 @@ describe("artifacts plugin", () => {
     expect(calls[4]!.prompt).toContain("# Brief");
     expect([await content(brief!.id, 1), await content(brief!.id, 2)]).toEqual(["# Brief", "# Short"]);
     expect((await one(brief!.id))!.versions[1]!.note).toBe("Made it shorter");
+  });
+
+  it("makes a new artifact in the conversation the page opened for it, and goes on about it there", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "Brief", note: "", content: "# Brief" }), say("Made it."), say("Hello.")];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const { act, view, one, list } = using(app);
+    const session = await turn(app, MAKER, "Write a brief", async (id) => void (await act("talk", { session: id, text: "A brief", kind: "document" })));
+    expect(calls[0]!.prompt).toContain("The user chose its kind: document.");
+    const [brief] = await list();
+    expect([(await one(brief!.id))!.chat, (await view<{ making: unknown[] }>("list")).making]).toEqual([session, []]);
+    await turn(app, MAKER, "Shorter");
+    expect(calls[2]!.prompt).toContain(`${brief!.id}, a document titled "Brief". Its newest version is 1.`);
+    // Another window that opened a conversation too is sent to the first one, and nobody else has any.
+    expect(await act("talk", { session: "s-late", artifact: brief!.id })).toMatchObject({ ok: true, session });
+    expect(await using(app, "bob").act("talk", { session: "s-bob", artifact: brief!.id })).toMatchObject({ ok: false });
   });
 
   it("lets Maker fix one place in an app of any length it can hold, and refuses what doesn't fit", async () => {

@@ -5,7 +5,6 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
-import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
@@ -28,9 +27,9 @@ const over = (app: OpenedPlugin, children: ReactNode) => (
 /** The page as Workstation draws it: which artifact is open is held outside it. */
 const loadPage = async () => {
   const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
-  return function Opened({ item: first }: { item?: string }) {
+  return function Opened({ item: first, ...links }: { item?: string; openTask?: unknown }) {
     const [item, setItem] = useState(first);
-    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+    return <Page {...links} item={item} openPage={(_page, next) => setItem(next)} />;
   };
 };
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
@@ -65,12 +64,11 @@ describe("artifacts screens", () => {
 
     steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, newest: 1, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
     render(over(app, <Page item={opened} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "A week later" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "A week later" } });
     await press("Send to Maker");
     expect(await screen.findByText("Moved it by a week.", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(await screen.findByText("Moved the launch", {}, { timeout: 5_000 })).toBeTruthy();
-
-    await press("Compare");
+    // The version stands where it was made, and what changed is one press from there.
+    await press("See what changed in version 2");
     expect(await screen.findByText("1 changed")).toBeTruthy();
     expect(document.querySelector("del")!.textContent).toContain("14");
     expect(document.querySelector("ins")!.textContent).toContain("21");
@@ -92,7 +90,8 @@ describe("artifacts screens", () => {
     await press(/Spring launch brief/);
     expect(went).toEqual([["artifacts", expect.any(String)]]);
     rerender(page((went[0] as [string, string])[1]));
-    const versions = await screen.findByRole("complementary", { name: "Changes and versions" });
+    const versions = await screen.findByRole("complementary", { name: "Maker and versions" });
+    fireEvent.click(within(versions).getByRole("tab", { name: "Versions" }));
     fireEvent.click(within(versions).getByRole("button", { name: /^Version 1/ }));
     expect(await screen.findByText("This is an older version. The newest is version 3.")).toBeTruthy();
     await press(/All artifacts/);
@@ -111,7 +110,7 @@ describe("artifacts screens", () => {
       await press("Full window");
       const full = screen.getByRole<HTMLDialogElement>("dialog", { name: `My ${kind}` });
       expect(full.open).toBe(true);
-      expect(within(full).queryByRole("textbox", { name: "Ask for a change" })).toBeNull();
+      expect(within(full).queryByRole("textbox", { name: "Message to Maker" })).toBeNull();
       expect(document.querySelector("iframe")).toBe(frame);
       if (frame !== null) expect(full.contains(frame)).toBe(true);
       if (kind === "app") fireEvent.keyDown(document.body, { key: "Escape" });
@@ -225,49 +224,9 @@ describe("artifacts screens", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it("keeps waiting for Maker when the server can't be reached for a moment", async () => {
-    const { resolver } = scriptedModel([say("Nothing to change.")]);
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
-    const { id } = await saved(app, { content: "# One" });
-    let failures = 0;
-    const flaky = ((input: RequestInfo | URL, init?: RequestInit) => {
-      if (/\/requests\//.test(String(input instanceof Request ? input.url : input)) && failures < 2) {
-        failures += 1;
-        return Promise.reject(new TypeError("Failed to fetch"));
-      }
-      return app.fetcher(input as never, init);
-    }) as typeof app.fetcher;
-    render(over({ ...app, fetcher: flaky }, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
-    await press("Send to Maker");
-    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
-    expect(failures).toBeGreaterThan(0);
-    // It saved nothing, so there is nothing to compare.
-    expect(screen.queryByRole("button", { name: "See what changed" })).toBeNull();
-  });
-
-  it("follows what Maker took on even when the answer to sending it was lost", async () => {
-    const { resolver } = scriptedModel([say("Nothing to change.")]);
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
-    const { id } = await saved(app, { content: "# One" });
-    let lost = 0;
-    const deaf = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const answer = await app.fetcher(input as never, init);
-      if (!/\/createTask_tasks(\?|$)/.test(String(input instanceof Request ? input.url : input))) return answer;
-      lost += 1;
-      throw new TypeError("Failed to fetch");
-    }) as typeof app.fetcher;
-    render(over({ ...app, fetcher: deaf }, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
-    await press("Send to Maker");
-    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
-    expect(lost).toBe(1);
-  });
-
-  it("lists every task Maker has, opens each, and says what it asks or why it failed", async () => {
+  it("shows what Maker has going, in conversations here and in tasks from teammates, and why one failed", async () => {
     const { resolver } = scriptedModel([
       callTool("askUser", { questions: [{ kind: "question", prompt: "Which parts should it show?" }] }),
-      say("I need to know the parts."),
       callTool("saveArtifact", { artifact: "", newest: 0, kind: "app", title: "Parts", note: "", content: "<p>Parts</p>" }),
       say("Made it."),
     ]);
@@ -278,13 +237,17 @@ describe("artifacts screens", () => {
       return (input[0].tools ?? []).some((tool) => tool.name === "saveArtifact") ? quick(...input) : say("I see.");
     };
     const model = Object.assign(() => ({ modelId: "scripted/tasks", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as typeof resolver;
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<object>(SLUG, "main-page.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
     const opened: { sessionId: string; taskId: string }[] = [];
-    render(over(app, <Page {...{ openPage: () => {}, openTask: (task: { sessionId: string; taskId: string }) => void opened.push(task) }} />));
+    render(over(app, <Page {...{ openTask: (task: { sessionId: string; taskId: string }) => void opened.push(task) }} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "What should Maker make?" }), { target: { value: "Draw the parts" } });
     await press("Ask Maker");
+    // It opens at its conversation, where Maker's question stands.
+    expect(await screen.findByText("Which parts should it show?", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.getByText("What Maker makes shows up here.")).toBeTruthy();
+    await press(/All artifacts/);
     const list = await screen.findByRole("region", { name: "Maker’s work" }, { timeout: 5_000 });
-    fireEvent.click(await within(list).findByRole("button", { name: /Draw the parts.*Needs your answer\. Which parts should it show\?/ }, { timeout: 10_000 }));
+    const waits = await within(list).findByRole("button", { name: /Draw the parts.*Needs your answer/ }, { timeout: 5_000 });
 
     // One another teammate gave Maker, which fails.
     const client = app.client();
@@ -293,19 +256,46 @@ describe("artifacts screens", () => {
     const flow = client.flow(roster.find((one) => one.id === LEAD)!.flow);
     const lead = await flow.createSession({ state: { workerId: LEAD } });
     await flow.send("createTask_tasks", { goal: "This is the lead's own", title: "A map", assignee: "artifacts.maker", maxAttempts: 1 }, { sessionId: lead.id });
-    const failed = await within(list).findByRole("button", { name: /A map.*Failed\..*prompt is too long/ }, { timeout: 15_000 });
-    fireEvent.click(failed);
-    expect(opened).toEqual([{ sessionId: expect.any(String), taskId: expect.any(String) }, { sessionId: lead.id, taskId: expect.any(String) }]);
-    expect(opened[0]!.sessionId).not.toBe(lead.id);
+    fireEvent.click(await within(list).findByRole("button", { name: /A map.*Failed\..*prompt is too long/ }, { timeout: 15_000 }));
+    expect(opened).toEqual([{ sessionId: lead.id, taskId: expect.any(String) }]);
     await press("Dismiss A map");
     expect(within(list).queryByText("A map")).toBeNull();
 
-    // Answered where the task opens, it goes on from there.
-    const tasks = (await client.view(viewRef("harnesses", "codingBoard"), { sessionId: opened[0]!.sessionId } as never)).value as { asks: InboxHold[] }[];
-    await createInboxClient(client).answerOne(tasks[0]!.asks[0]!, { text: "All of them" });
+    // Answered in its conversation, it goes on there, and what it makes shows up beside it.
+    fireEvent.click(waits);
+    fireEvent.change((await screen.findByText("Which parts should it show?")).parentElement!.querySelector("textarea")!, { target: { value: "All of them" } });
+    await press("Submit");
     expect(await screen.findByText("Made it.", {}, { timeout: 15_000 })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Open" }, { timeout: 5_000 })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Maker’s work" })).toBeNull(), { timeout: 5_000 });
+    expect(await screen.findByRole("heading", { name: "Parts" }, { timeout: 5_000 })).toBeTruthy();
+  });
+
+  it("keeps one conversation for each artifact, with what is said about an older version marked as that", async () => {
+    const { resolver, calls } = scriptedModel([say("Which week do you mean?"), say("Then nothing changes.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    await saved(app, { artifact: id, content: "# Two" });
+    const { unmount } = render(over(app, <Page item={id} />));
+    const ask = async (text: string) => {
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      await press("Send to Maker");
+    };
+    await ask("Move it");
+    expect(await screen.findByText("Which week do you mean?", {}, { timeout: 10_000 })).toBeTruthy();
+    // Maker knows which artifact this is about, and the user's words stay as written.
+    expect(calls[0]!.prompt).toContain(`${id}, a document titled "Weekly update". Its newest version is 2.`);
+    unmount();
+
+    // Opened again, it is the same conversation.
+    render(over(app, <Page item={id} />));
+    expect(await screen.findByText("Which week do you mean?", {}, { timeout: 5_000 })).toBeTruthy();
+    await press("Older version");
+    await ask("The second");
+    expect(await screen.findByText("Then nothing changes.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(calls[1]!.prompt).toContain("Which week do you mean?");
+    expect(calls[1]!.prompt).toContain("From version 1, which is on my screen:");
+    expect(screen.getByText("Version 1: The second")).toBeTruthy();
+    // Nothing was saved, so there is nothing to compare.
+    expect(screen.queryByRole("button", { name: /^See what changed/ })).toBeNull();
   });
 
   it("leaves another window's unsaved changes alone", async () => {
@@ -339,48 +329,12 @@ describe("artifacts screens", () => {
     expect(frame.srcdoc).toContain("default-src 'none'");
     expect(frame.srcdoc).not.toMatch(/<script|href|example\.com/);
     await press("Change this screen");
-    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
+    expect((screen.getByRole("textbox", { name: "Message to Maker" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
     await press("Compare");
     expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
   });
 
-  it("folds a long reply to a line above what was made, and shows one that asks in full", async () => {
-    const long = "I added a search. It ranks the pages.\n\n- **Search:** at the top\n- **Not tested:** the picker";
-    const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say(long), say(`Which one?\n\n- The first\n- The second`)];
-    const { resolver } = scriptedModel(steps);
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
-    const { id } = await saved(app, { content: "# One" });
-    steps[0] = callTool("saveArtifact", { artifact: id, newest: 1, kind: "document", title: "", note: "", content: "# Two" });
-    render(over(app, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Add a search" } });
-    await press("Send to Maker");
-    await screen.findByRole("button", { name: "See what changed" }, { timeout: 10_000 });
-    expect(screen.getByText("I added a search.", { exact: false }).textContent).toBe("Maker: I added a search.");
-    expect(screen.queryByRole("group", { name: "Maker’s reply" })).toBeNull();
-    await press("Read all");
-    expect(within(screen.getByRole("group", { name: "Maker’s reply" })).getAllByRole("listitem").map((one) => one.textContent)).toEqual(["Search: at the top", "Not tested: the picker"]);
-    await press("Show less");
-    expect(screen.queryByRole("group", { name: "Maker’s reply" })).toBeNull();
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Ask for a change" }), { target: { value: "Drop one" } });
-    await press("Send to Maker");
-    expect(within(await screen.findByRole("group", { name: "Maker’s reply" }, { timeout: 10_000 })).getAllByRole("listitem")).toHaveLength(2);
-  });
-
-  it("answers Maker's question in the conversation it was asked in", async () => {
-    const { resolver, calls } = scriptedModel([say("Which week do you mean?"), say("Then nothing changes.")]);
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
-    const { id } = await saved(app, { content: "# One" });
-    render(over(app, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Move it" } });
-    await press("Send to Maker");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Reply to Maker" }, { timeout: 10_000 }), { target: { value: "The second" } });
-    await press("Send to Maker");
-    expect(await screen.findByText("Then nothing changes.", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(calls[1]!.prompt).toContain("Which week do you mean?");
-  });
-
-  it("stops Maker before it saves, and has the request ready to send again", async () => {
+  it("stops Maker before it saves", async () => {
     const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say("Done.")];
     const { resolver } = scriptedModel(steps);
     const quick = resolver("any").generateStep!;
@@ -401,14 +355,12 @@ describe("artifacts screens", () => {
       return response;
     };
     render(over({ ...app, fetcher }, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Shorter" } });
     await press("Send to Maker");
     await press("Stop");
     expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
     const { artifact } = (await app.client().view(viewRef(SLUG, "one"), { id } as never)).value as { artifact: { versions: unknown[] } };
     expect(artifact.versions).toHaveLength(1);
-    await press("Try again");
-    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("Shorter");
   });
 
   it("says in the box what is to be made: a kind, or a template picked below, and never both", async () => {
@@ -431,10 +383,12 @@ describe("artifacts screens", () => {
     fireEvent.click(kind("Drawing"));
     fireEvent.change(box, { target: { value: "A teapot" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(heard.some((one) => one.includes("Make this, as kind drawing, and save it as a new artifact") && one.includes("A teapot"))).toBe(true), { timeout: 10_000 });
-    // Ready for the next one.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Drawing" })).toBeNull());
-    expect((box as HTMLTextAreaElement).value).toBe("");
+    await waitFor(() => expect(heard.some((one) => one.includes("The user chose its kind: drawing.") && one.includes("A teapot"))).toBe(true), { timeout: 10_000 });
+    // Its conversation is on screen, and the box behind is ready for the next one.
+    expect(await screen.findByText("A teapot")).toBeTruthy();
+    await press(/All artifacts/);
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "What should Maker make?" })).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Remove Drawing" })).toBeNull();
   });
 
   it("saves an artifact as a template, and makes a new one from it on the model the user chooses", async () => {
@@ -466,7 +420,7 @@ describe("artifacts screens", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Ask Maker" }).disabled).toBe(true);
     await press("Use Maker’s model this time");
     await press("Ask Maker");
-    await waitFor(() => expect(heard.some((one) => /Make this from template t-[\w-]+ and save it as a new artifact\. Make it on your own model this time/.test(one) && one.includes("Explain payments"))).toBe(true), { timeout: 10_000 });
+    await waitFor(() => expect(heard.some((one) => /The user chose template t-[\w-]+: make it with makeFromTemplate\. Pass `ownModel` true/.test(one) && one.includes("Explain payments"))).toBe(true), { timeout: 10_000 });
   });
 
   it("lets the user write a template's words when no model can, and change or delete it later", async () => {

@@ -49,9 +49,7 @@ export interface MakeProps {
   readonly kind: string;
   readonly onKind: (kind: string) => void;
   readonly template?: { readonly name: string; readonly kind: string };
-  /** The words are an answer to Maker, not something new. */
-  readonly answering: boolean;
-  /** Takes the template out of the box, or gives up the answer. */
+  /** Takes the template out of the box. */
   readonly onClear: () => void;
   readonly text: string;
   readonly onText: (text: string) => void;
@@ -64,17 +62,17 @@ export interface MakeProps {
   readonly children?: ReactNode;
 }
 
-export function Make({ kind: chosen, onKind, template, answering, onClear, children, ...form }: MakeProps) {
+export function Make({ kind: chosen, onKind, template, onClear, children, ...form }: MakeProps) {
   const kinds = useKinds();
   const kind = kinds.find((one) => one.id === chosen);
-  const chip = answering ? { label: "Answer", clear: onClear } : template !== undefined ? { label: template.name, kind: template.kind, clear: onClear } : kind === undefined ? undefined : { label: kind.title, kind: kind.id, clear: () => onKind("") };
+  const chip = template !== undefined ? { label: template.name, kind: template.kind, clear: onClear } : kind === undefined ? undefined : { label: kind.title, kind: kind.id, clear: () => onKind("") };
   return (
     <div className="af-make">
       <MakerForm
         {...form}
-        label={answering ? "Reply to Maker" : "What should Maker make?"}
-        hint={answering ? "Your answer" : template !== undefined ? "What the new one is about" : "A brief, a small app, a screen, a diagram"}
-        button={answering ? "Send" : "Ask Maker"}
+        label="What should Maker make?"
+        hint={template !== undefined ? "What the new one is about" : "A brief, a small app, a screen, a diagram"}
+        button="Ask Maker"
         chip={
           chip === undefined ? null : (
             <span className="af-chip" key={chip.label}>
@@ -90,8 +88,7 @@ export function Make({ kind: chosen, onKind, template, answering, onClear, child
         }
       />
       {children}
-      {answering ? null : (
-        <div className="af-kinds" role="group" aria-label="Kind">
+      <div className="af-kinds" role="group" aria-label="Kind">
           {kinds.map((one) => {
             const on = template === undefined && one.id === chosen;
             return (
@@ -107,8 +104,7 @@ export function Make({ kind: chosen, onKind, template, answering, onClear, child
               </button>
             );
           })}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

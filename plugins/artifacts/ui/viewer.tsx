@@ -1,12 +1,15 @@
-/** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+/** One artifact: drawn as what it is, with everything that can be done with it, and its conversation with Maker beside it. */
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Announce, Button, FullWindow, Loading, Problem, errorText, newId, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { PluginIcon } from "./icon";
-import { useAct, useContent, useMadeWith, useMaker, useNames, useOne, useWords } from "./api";
-import { MakerForm, Progress } from "./maker";
-import { Beside } from "./beside";
-import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
+import { useAct, useContent, useMadeWith, useNames, useOne, useSay, useStart, useWords } from "./api";
+import { Chat, type Asked } from "./chat";
+import { Beside, useBeside } from "./beside";
+import { MakerForm } from "./maker";
 import { CommentsPanel, useComments } from "./comments-view";
+import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
 import { CompareView, type Pair } from "./compare-view";
 import { boardPage } from "./design";
 import { svgFile } from "./drawing-view";
@@ -22,7 +25,11 @@ import { LearnFrom, VOICE } from "./voice-view";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 export interface ViewerProps extends Partial<WorkstationLinks> {
-  readonly id: string;
+  /** The artifact, or none while it is still being made in conversation `session`. */
+  readonly id?: string;
+  readonly session?: string;
+  /** Something was saved in the conversation that has no artifact yet. */
+  readonly onMade?: () => void;
   /** The version to open at. Without one, the newest. */
   readonly version?: number;
   /** Back to the list, when there is one behind this. */
@@ -33,49 +40,215 @@ export interface ViewerProps extends Partial<WorkstationLinks> {
   readonly onClose?: () => void;
 }
 
-export function Viewer({ id, ...props }: ViewerProps) {
+const SIDE = "artifacts.side";
+/** What is on screen and what stands beside it, which the artifact and its conversation both change. */
+interface Bench {
+  readonly picked: number | undefined;
+  readonly pick: (n: number | undefined) => void;
+  readonly pair: Pair | undefined;
+  readonly compare: (pair: Pair | undefined) => void;
+  /** Puts words in the box for Maker and the keyboard behind them. */
+  readonly ask: (text: string) => void;
+  /** Where the panels beside the artifact are drawn, by their tab. */
+  readonly places: Places;
+  /** Opens a tab beside the artifact. */
+  readonly turn: (tab: string) => void;
+  /** Shows the conversation, or puts it away. */
+  readonly toggle: ReactNode;
+}
+
+const CHAT = "chat";
+const COMMENTS = "comments";
+const VERSIONS = "versions";
+
+export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) {
   const { artifact, failed, refresh } = useOne(id);
-  const around = (children: ReactNode) => (props.onClose === undefined ? children : <FullWindow icon={<PluginIcon size={24} />} accent="teal" className="af-root" closeLabel="Exit full window" title="Artifact" onClose={props.onClose}>{children}</FullWindow>);
+  const [picked, pick] = useState(wanted);
+  const [pair, compare] = useState<Pair>();
+  const [asked, setAsked] = useState<Asked>({ text: "", n: 0 });
+  const [tab, setTab] = useState(CHAT);
+  const [side, setSide] = useState(() => localStorage.getItem(SIDE) !== "closed");
+  /** Where only one of the two fits, whether that is the conversation. */
+  const [over, setOver] = useState(id === undefined);
+  const [places, setPlaces] = useState<Places>({});
+  const added = useBeside(artifact?.kind);
+  // An artifact that just came is what the user waited for.
+  const waited = useRef(id === undefined);
+  useEffect(() => {
+    if (artifact == null || !waited.current) return;
+    waited.current = false;
+    setOver(false);
+  }, [artifact]);
+
+  const show = (open: boolean) => {
+    setSide(open);
+    if (open) localStorage.removeItem(SIDE);
+    else localStorage.setItem(SIDE, "closed");
+  };
+  const turn = (to: string) => {
+    show(true);
+    setOver(true);
+    setTab(to);
+  };
+  const ask = (text: string) => {
+    turn(CHAT);
+    setAsked(({ n }) => ({ text, n: n + 1 }));
+  };
+  const around = (children: ReactNode) =>
+    props.onClose === undefined ? (
+      children
+    ) : (
+      <FullWindow icon={<PluginIcon size={24} />} accent="teal" className="af-root" closeLabel="Exit full window" title={artifact?.title ?? "Artifact"} onClose={props.onClose}>
+        {children}
+      </FullWindow>
+    );
   const back = props.onBack === undefined ? null : (
     <Button look="quiet" className="af-back" onClick={props.onBack}>
       ‹ All artifacts
     </Button>
   );
-  if (artifact === undefined)
-    return around(
-      <>
+  const alone = (what: ReactNode) =>
+    around(
+      <div className="af-alone">
         {back}
-        {failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}
-      </>,
+        {what}
+      </div>,
     );
-  if (artifact === null)
-    return around(
-      <>
-        {back}
-        <p className="af-quiet">This artifact was deleted.</p>
-      </>,
-    );
-  return <Opened {...props} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />;
+  if (artifact === null) return alone(<p className="af-quiet">This artifact was deleted.</p>);
+  if (artifact === undefined && session === undefined) return alone(failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>);
+
+  const newest = artifact === undefined ? undefined : latest(artifact);
+  const older = picked === undefined || picked === newest?.n || !artifact?.versions.some((one) => one.n === picked) ? undefined : picked;
+  const tabs = [
+    { key: CHAT, title: "Maker" },
+    ...(artifact === undefined || artifact.sample || artifact.kind !== "document" ? [] : [{ key: COMMENTS, title: "Comments" }]),
+    ...(artifact === undefined || artifact.versions.length === 1 ? [] : [{ key: VERSIONS, title: "Versions" }]),
+    ...(artifact === undefined || artifact.sample ? [] : added.map((fill) => ({ key: fill.key, title: fill.title ?? fill.key }))),
+  ];
+  const open = tabs.some((one) => one.key === tab) ? tab : CHAT;
+  const toggle = (
+    <>
+      <Button className="af-if-wide" aria-pressed={side} aria-label={side ? "Hide the conversation" : "Show the conversation"} title={side ? "Hide the conversation" : "Show the conversation"} onClick={() => show(!side)}>
+        <SideIcon />
+      </Button>
+      <Button className="af-if-narrow" onClick={() => setOver(true)}>
+        Maker
+      </Button>
+    </>
+  );
+  const bench: Bench = { picked, pick, pair, compare, ask, turn, places, toggle };
+  return around(
+    <div className="af-wide" data-side={side ? "open" : "closed"} data-over={over || undefined}>
+      <div className="af-work">
+        {artifact === undefined ? (
+          <>
+            {back}
+            <Making toggle={toggle} />
+          </>
+        ) : (
+          <Opened {...props} bench={bench} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />
+        )}
+      </div>
+      <aside className="af-beside" aria-label="Maker and versions">
+        <header>
+          <Button look="quiet" className="af-if-narrow" onClick={() => setOver(false)}>
+            ‹ Artifact
+          </Button>
+          <div role="tablist" aria-label="Beside the artifact" onKeyDown={walk}>
+            {tabs.map((one) => (
+              <button key={one.key} type="button" role="tab" aria-selected={one.key === open} tabIndex={one.key === open ? 0 : -1} onClick={() => setTab(one.key)}>
+                {one.title}
+              </button>
+            ))}
+          </div>
+        </header>
+        {/* Each stays where it is while another is on top: words half written, and marks a panel made in the document. */}
+        {tabs.map(({ key, title }) => (
+          <div key={key} role="tabpanel" aria-label={title} hidden={key !== open} className={key === CHAT ? "af-chat" : "af-panels"}>
+            {key !== CHAT || artifact?.sample ? (
+              <Place name={key} onPlace={setPlaces} />
+            ) : (
+              <Chat
+                session={session ?? artifact?.chat}
+                artifact={artifact}
+                older={older}
+                hint={artifact === undefined ? "Tell Maker more" : (HINTS[artifact.kind] ?? "Say what should be different")}
+                asked={asked}
+                onVersion={(n) => {
+                  compare(undefined);
+                  pick(n === newest?.n ? undefined : n);
+                  setOver(false);
+                }}
+                onChanges={(n) => {
+                  const at = artifact!.versions.findIndex((one) => one.n === n);
+                  compare({ from: artifact!.versions[at - 1]!.n, to: n });
+                  setOver(false);
+                }}
+                onSaved={id === undefined ? (props.onMade ?? refresh) : refresh}
+                onSent={() => {
+                  pick(undefined);
+                  compare(undefined);
+                }}
+              />
+            )}
+          </div>
+        ))}
+      </aside>
+    </div>,
+  );
 }
+
+type Places = Readonly<Record<string, HTMLElement | null>>;
+/** Where a panel goes that is drawn from elsewhere. */
+function Place({ name, onPlace }: { name: string; onPlace: (change: (now: Places) => Places) => void }) {
+  const at = useCallback((node: HTMLElement | null) => onPlace((now) => ({ ...now, [name]: node })), [name, onPlace]);
+  return <div ref={at} />;
+}
+
+const SideIcon = () => (
+  <svg viewBox="0 0 16 16" width="16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+    <rect x="1.7" y="2.7" width="12.6" height="10.6" rx="2" />
+    <path d="M10 2.7v10.6" />
+  </svg>
+);
+
+/** Arrow keys go along the tabs. */
+function walk(event: KeyboardEvent<HTMLElement>) {
+  const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+  if (by === undefined) return;
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")];
+  const next = all[all.indexOf(document.activeElement as HTMLElement) + by];
+  if (next === undefined) return;
+  event.preventDefault();
+  next.click();
+  next.focus();
+}
+
+/** In the place of something Maker hasn't saved yet. */
+const Making = ({ toggle }: { toggle: ReactNode }) => (
+  <>
+    <div className="af-bar af-end">{toggle}</div>
+    <div className="af-making">
+      <p>What Maker makes shows up here.</p>
+    </div>
+  </>
+);
 
 type Panel = "template" | "rename" | "join" | "delete";
 
-function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openTask }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
+function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate }: Omit<ViewerProps, "id" | "session" | "version"> & { bench: Bench; artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
-  const { order, standing, send, stop } = useMaker(artifact.id);
+  const client = useClient();
+  const { picked, pick: setPicked, pair, compare: setPair } = bench;
   const newest = latest(artifact);
+  /** The newest version when this was opened. One after it is news. */
+  const [first] = useState(newest.n);
   const kind = kinds.find((one) => one.id === artifact.kind);
 
-  // No number: the newest, whichever that is by then.
-  const [picked, setPicked] = useState<number | undefined>(wanted === newest.n ? undefined : wanted);
-  const [pair, setPair] = useState<Pair>();
   const [panel, setPanel] = useState<Panel>();
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
-  const [draft, setDraft] = useWords(artifact.id);
-  /** Goes up each time something writes in the request, to bring the keyboard there. */
-  const [start, setStart] = useState(0);
   /** The artifact alone, over the whole window. */
   const [full, setFull] = useState(false);
   const [editing, setEditing] = useState<Draft & { content: string }>();
@@ -137,8 +310,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   };
   const ask = (text: string) => {
     setFull(false);
-    setDraft(text);
-    setStart((n) => n + 1);
+    bench.ask(text);
   };
 
   const run = async (work: () => Promise<unknown>, done?: string) => {
@@ -160,9 +332,29 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     return () => clearTimeout(timer);
   }, [said]);
 
-  /** From the press on Send until Maker's task is there. */
+  /** From the press on Send until Maker has them. */
   const [sending, setSending] = useState(false);
   const comments = useComments(artifact, version, sending, run);
+  const [words, setWords] = useWords(`comments.${artifact.id}`);
+  const start = useStart();
+  const say = useSay();
+  /** Every comment that waits, and what stands in the box as one more on the whole document. */
+  const sendComments = async (text: string) => {
+    setSending(true);
+    try {
+      const extra = text === "" ? [] : [{ id: newId("comment"), text }];
+      for (const one of extra) await act("comment", { artifact: artifact.id, comment: { ...one, on: newest.key, quote: "" } });
+      // It is a comment by now, so it must not be sent twice.
+      setWords("");
+      const { message } = await act("sendComments", { artifact: artifact.id, ids: [...comments.waiting, ...extra].map((one) => one.id) });
+      if (artifact.chat === undefined) await start(message!, artifact);
+      else await say(artifact.chat, message!);
+      refresh();
+    } finally {
+      setSending(false);
+      comments.refresh();
+    }
+  };
 
   const drawn = () => body.current?.querySelector("[data-document]") ?? undefined;
   const name = (extension: string) => fileName(artifact.title, version.n, extension);
@@ -205,37 +397,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     }
   };
 
-  // What Maker saved since it was asked. The user, or another teammate, may have saved something too.
-  const made = order?.from === undefined || standing?.state !== "done" ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === standing.ran).at(-1);
-  const others = made !== undefined && artifact.versions.some((one) => one.n > order!.newest! && one.n < made.n && one.session !== made.session);
-  const came = made === undefined ? undefined : { from: others ? artifact.versions[artifact.versions.indexOf(made) - 1]!.n : order!.from!, to: made.n };
-  /** Maker answered without saving anything, so with a question or a reason. */
-  const answered = standing?.state === "done" && made === undefined;
-
-  /** Every comment that waits, and what stands in the box as one more on the whole document. */
-  const sendComments = async (text: string) => {
-    setSending(true);
-    try {
-      const extra = text === "" ? [] : [{ id: newId("comment"), text }];
-      for (const one of extra) await act("comment", { artifact: artifact.id, comment: { ...one, on: newest.key, quote: "" } });
-      // It is a comment by now, so it must not be sent twice.
-      setDraft("");
-      const all = [...comments.waiting, ...extra];
-      const { message } = await act("sendComments", { artifact: artifact.id, ids: all.map((one) => one.id) });
-      await send(all.length === 1 ? all[0]!.text : `${all.length} comments: ${all[0]!.text}`, message!, { ran: answered ? standing.ran : newest.session, from: newest.n, newest: newest.n });
-      setPicked(undefined);
-      setPair(undefined);
-    } finally {
-      setSending(false);
-      comments.refresh();
-    }
-  };
-  const change = (text: string) =>
-    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { ran: answered ? standing.ran : version.session, from: version.n, newest: newest.n }).then(() => {
-      setPicked(undefined);
-      setPair(undefined);
-    });
-
   const edit = (from: Draft) => {
     setPair(undefined);
     setPanel(undefined);
@@ -248,19 +409,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       onOpen?.(id!);
     });
 
-  const talking = comments.isNewest && comments.waiting.length > 0;
-  const asking = artifact.sample ? (
-    <div className="af-maker">
-      <p className="af-quiet">Here you would ask Maker for a change. A sample stays as it is, so keep a copy to try one.</p>
-      {onOpen === undefined ? null : (
-        <Button className="af-copy" disabled={content === undefined} onClick={keepCopy}>
-          Keep a copy
-        </Button>
-      )}
-    </div>
-  ) : (
-    <MakerForm label={talking ? "Anything else about the document" : answered ? "Reply to Maker" : "Ask for a change"} hint={talking ? "Leave it empty to send only your comments" : answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button={talking ? (comments.waiting.length === 1 ? "Send your comment to Maker" : `Send ${comments.waiting.length} comments to Maker`) : "Send to Maker"} text={draft} onText={setDraft} onSend={talking ? sendComments : change} ready={talking} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
-  );
+  const at = artifact.versions.indexOf(version);
+  const step = (by: number) => setPicked(at + by === artifact.versions.length - 1 ? undefined : artifact.versions[at + by]!.n);
+  const still = editing !== undefined || pair !== undefined;
   const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
     <div className="wsp-note" role="status">
       <span>{link.address === "" ? "That link doesn’t lead to a web page." : <>This link leads to <span className="af-address">{link.address}</span></>}</span>
@@ -286,9 +437,29 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       <header className="af-head">
         <Sign kind={artifact.kind} />
         <div>
-          <h2 ref={heading} tabIndex={-1} title={artifact.title}>
-            {artifact.title}
-          </h2>
+          {panel === "rename" ? (
+            <Rename
+              title={artifact.title}
+              onClose={closePanel}
+              onSave={(title) =>
+                run(async () => {
+                  await act("rename", { id: artifact.id, title });
+                  // Its conversation goes by the same name in Sessions.
+                  if (artifact.chat !== undefined) await client.sessions.updateMetadata(artifact.chat, { title }).catch(() => undefined);
+                })
+              }
+            />
+          ) : (
+            <h2 ref={heading} tabIndex={-1} title={artifact.title}>
+              {artifact.sample ? (
+                artifact.title
+              ) : (
+                <button type="button" title="Rename" onClick={() => openPanel("rename")}>
+                  {artifact.title}
+                </button>
+              )}
+            </h2>
+          )}
           <p className="af-quiet">
             {kind?.title ?? "Unknown kind"} by {openTeammate !== undefined && version.by !== "" ? <button type="button" className="af-link" onClick={() => openTeammate(version.by)}>{names(version.by)}</button> : names(version.by)},{" "}
             <time dateTime={new Date(version.at).toISOString()} title={exactly(version.at)}>
@@ -297,22 +468,34 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             {madeWith === undefined || madeWith === "" ? "" : `, with ${shortModel(madeWith)}`}
           </p>
         </div>
+        <div className="af-line af-end">
+          {artifact.versions.length === 1 ? (
+            <span className="af-quiet">Version {version.n}</span>
+          ) : (
+            <span className="af-pick" role="group" aria-label="Versions">
+              <button type="button" aria-label="Older version" disabled={still || at === 0} onClick={() => step(-1)}>
+                <Turn to="M10 3.5L5.5 8l4.5 4.5" />
+              </button>
+              <select aria-label="Version" value={version.n} disabled={still} onChange={(event) => setPicked(Number(event.target.value) === newest.n ? undefined : Number(event.target.value))}>
+                {[...artifact.versions].reverse().map((one) => (
+                  <option key={one.n} value={one.n}>
+                    Version {one.n}
+                    {one === newest ? ", newest" : ""}
+                  </option>
+                ))}
+              </select>
+              <button type="button" aria-label="Newer version" disabled={still || version === newest} onClick={() => step(1)}>
+                <Turn to="M6 3.5l4.5 4.5L6 12.5" />
+              </button>
+            </span>
+          )}
+          {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: "To make another that looks and works like it.", run: () => openPanel("template") }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
+          {bench.toggle}
+        </div>
       </header>
       {stale ? <Problem onRetry={refresh}>This may be out of date.</Problem> : null}
 
       <div className="af-bar">
-        {artifact.versions.length === 1 ? (
-          <span className="af-quiet">Version {version.n}</span>
-        ) : (
-          <select className="af-select" aria-label="Version" data-pick value={version.n} disabled={editing !== undefined || pair !== undefined} onChange={(event) => setPicked(Number(event.target.value) === newest.n ? undefined : Number(event.target.value))}>
-            {[...artifact.versions].reverse().map((one) => (
-              <option key={one.n} value={one.n}>
-                Version {one.n}
-                {one === newest ? ", newest" : ""}
-              </option>
-            ))}
-          </select>
-        )}
         {artifact.versions.length === 1 ? null : (
           <Button aria-pressed={pair !== undefined} disabled={editing !== undefined} onClick={() => (pair === undefined ? compareWith(besides(artifact, version)) : stopComparing())}>
             Compare
@@ -325,24 +508,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         <Button disabled={content === undefined || editing !== undefined} onClick={() => setFull(true)}>
           Full window
         </Button>
-        {artifact.sample ? null : (
-          <Button look="quiet" className="af-jump" onClick={() => setStart((n) => n + 1)}>
-            Ask for a change
-          </Button>
-        )}
-        {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: "To make another that looks and works like it.", run: () => openPanel("template") }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
-      {order === undefined || standing === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
-        <Progress order={order} standing={standing} saved={came !== undefined} onStop={stop} onAgain={comments.waiting.some((one) => one.state === "sent") ? () => setStart((n) => n + 1) : ask} onOpen={openTask && (() => openTask(order))}>
-          {came === undefined ? null : (
-            <Button look="primary" onClick={() => compareWith(came)}>
-              See what changed
-            </Button>
-          )}
-        </Progress>
-      )}
       {kept === undefined || editing !== undefined || pair !== undefined || artifact.sample ? null : (
         <div className="wsp-note">
           <span>You have unsaved changes to version {kept.from}.</span>
@@ -383,7 +551,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           }}
         />
       ) : null}
-      {panel === "rename" ? <Rename title={artifact.title} onClose={closePanel} onSave={(title) => run(() => act("rename", { id: artifact.id, title }))} /> : null}
       {panel === "join" ? (
         <Join
           artifact={artifact}
@@ -442,6 +609,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </p>
       )}
 
+      {learn === undefined || version !== newest || editing !== undefined ? null : <LearnFrom key={learn} artifact={artifact.id} version={learn} onOpen={onOpen && (() => onOpen(VOICE))} onClose={() => setLearn(undefined)} />}
       {full ? null : notice}
 
       <Full full={full} title={artifact.title} onExit={() => setFull(false)}>
@@ -484,6 +652,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
                   onPick={(text, place) => {
                     if (!comments.isNewest) return ask(`${partCalled(text, place)}: `);
                     setFull(false);
+                    bench.turn(COMMENTS);
                     comments.start(text, place);
                   }}
                 />
@@ -493,43 +662,69 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           )}
         </div>
       </Full>
-      <Announce>{came !== undefined ? `Version ${came.to} is here.` : ""}</Announce>
+      <Announce>{newest.n > first && newest.by !== "" ? `Version ${newest.n} is here.` : ""}</Announce>
     </>
   );
-  const inside = (
-    <div className="af-wide">
-      <div className="af-work">{work}</div>
-      <aside className="af-beside" aria-label="Changes and versions">
-        {content === undefined ? null : <CommentsPanel key={version.key} comments={comments} content={content} drawn={body} />}
-        {learn === undefined ? null : <LearnFrom key={learn} artifact={artifact.id} version={learn} onOpen={onOpen && (() => onOpen(VOICE))} onClose={() => setLearn(undefined)} />}
-        {asking}
-        {artifact.sample || content === undefined ? null : <Beside artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
-        {artifact.versions.length === 1 ? null : (
-          <History
-            artifact={artifact}
-            at={pair === undefined ? version.n : undefined}
-            names={names}
-            disabled={editing !== undefined}
-            onPick={(one) => {
-              setPair(undefined);
-              setPicked(one === newest ? undefined : one.n);
-            }}
-          />
-        )}
-      </aside>
-    </div>
-  );
-  return onClose === undefined ? (
-    inside
-  ) : (
-    <FullWindow icon={<PluginIcon size={24} />} accent="teal" className="af-root" closeLabel="Exit full window" title={artifact.title} onClose={onClose}>
-      {inside}
-    </FullWindow>
+  const { [CHAT]: chat, [COMMENTS]: commented, [VERSIONS]: versions, ...added } = bench.places;
+  return (
+    <>
+      {work}
+      {artifact.sample && chat
+        ? createPortal(
+            <div className="af-empty">
+              <strong>Work on this with Maker</strong>
+              <p>Here you would ask Maker for a change. A sample stays as it is, so keep a copy to try one.</p>
+              {onOpen === undefined ? null : (
+                <Button disabled={content === undefined} onClick={keepCopy}>
+                  Keep a copy
+                </Button>
+              )}
+            </div>,
+            chat,
+          )
+        : null}
+      {commented && comments.takes && content !== undefined
+        ? createPortal(
+            <CommentsPanel key={version.key} comments={comments} content={content} drawn={body} onPick={() => bench.turn(COMMENTS)}>
+              {comments.working ? (
+                <p className="af-quiet">
+                  Maker is working.{" "}
+                  <button type="button" className="af-link" onClick={() => bench.turn(CHAT)}>
+                    See the conversation
+                  </button>
+                </p>
+              ) : comments.isNewest && comments.waiting.length > 0 ? (
+                <MakerForm label="Anything else about the document" hint="Leave it empty to send only your comments" button={comments.waiting.length === 1 ? "Send your comment to Maker" : `Send ${comments.waiting.length} comments to Maker`} text={words} onText={setWords} onSend={sendComments} ready named />
+              ) : null}
+            </CommentsPanel>,
+            commented,
+          )
+        : null}
+      {versions
+        ? createPortal(
+            <History
+              artifact={artifact}
+              at={pair === undefined ? version.n : undefined}
+              names={names}
+              disabled={editing !== undefined}
+              onPick={(one) => {
+                setPair(undefined);
+                setPicked(one === newest ? undefined : one.n);
+              }}
+            />,
+            versions,
+          )
+        : null}
+      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
+    </>
   );
 }
 
-/** After this long, in milliseconds, a change Maker saved is no news. The list of versions still tells what it was. */
-const OLD = 24 * 60 * 60 * 1_000;
+const Turn = ({ to }: { to: string }) => (
+  <svg viewBox="0 0 16 16" width="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={to} />
+  </svg>
+);
 
 const HINTS: Record<string, string> = {
   document: "Cut it to one page and make the opening plainer",

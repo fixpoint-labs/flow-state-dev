@@ -9,7 +9,7 @@ import { z as z5 } from "zod";
 
 // ../../plugins/artifacts/ui/rules.ts
 var EMPTY = { artifacts: [] };
-var LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 2e5 };
+var LIMITS = { artifacts: 300, making: 20, versions: 30, title: 120, note: 200, content: 2e5 };
 var Refused = class extends Error {
   constructor(message, code) {
     super(message);
@@ -37,18 +37,26 @@ var find = (library, id4) => {
   if (found2 === void 0) throw new Refused("That artifact isn't there any more.", "gone");
   return found2;
 };
-var listed = ({ id: id4, title, kind, sample: sample2, versions }) => {
+var listed = ({ id: id4, title, kind, sample: sample2, versions, chat }) => {
   const { by, n, at: at2, key } = versions.at(-1);
   const given = (of) => [...new Set(versions.map(of).filter((one2) => one2 !== ""))];
-  return { id: id4, title, kind, sample: sample2, by, n, at: at2, key, sessions: given((one2) => one2.session), replies: given((one2) => one2.reply) };
+  return { id: id4, title, kind, sample: sample2, by, n, at: at2, key, sessions: given((one2) => one2.session), replies: given((one2) => one2.reply), ...chat === void 0 ? {} : { chat } };
 };
-var put = (library, artifact) => ({ artifacts: library.artifacts.map((one2) => one2.id === artifact.id ? artifact : one2) });
+var put = (library, artifact) => ({ ...library, artifacts: library.artifacts.map((one2) => one2.id === artifact.id ? artifact : one2) });
 var kept = (versions) => versions.slice(-LIMITS.versions);
 function add(library, artifact, version) {
   const real = library.artifacts.filter((one2) => !one2.sample);
   if (real.length >= LIMITS.artifacts) throw new Refused(`Artifacts holds ${LIMITS.artifacts} at most. Delete one you don't need first.`);
-  return { artifacts: [...real, { ...artifact, title: titled(artifact.title) || "Untitled", sample: false, versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
+  const here2 = library.making?.find((one2) => one2.session === version.session);
+  return { ...without(library, here2?.session), artifacts: [...real, { ...artifact, title: titled(artifact.title) || "Untitled", sample: false, ...here2 === void 0 ? {} : { chat: here2.session }, versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
 }
+var without = (library, session) => session === void 0 || library.making === void 0 ? library : { ...library, making: library.making.filter((one2) => one2.session !== session) };
+function talkAbout(library, id4, session) {
+  const artifact = find(library, id4);
+  if (artifact.sample) throw new Refused("A sample can't be changed. Keep a copy first.");
+  return artifact.chat === void 0 ? put(library, { ...artifact, chat: session }) : library;
+}
+var makeIn = (library, one2) => ({ ...library, making: [...library.making ?? [], { ...one2, text: oneLine(one2.text, LIMITS.title) }].slice(-LIMITS.making) });
 function addVersion(library, id4, kind, version, newest = latest(find(library, id4)).n) {
   const artifact = find(library, id4);
   if (latest(artifact).n !== newest) throw new Refused(`Its newest version is ${latest(artifact).n}, not ${newest}: someone saved it meanwhile. Read that version, make your change to it, and save again with newest ${latest(artifact).n}.`);
@@ -62,7 +70,7 @@ function rename(library, id4, title) {
 }
 function remove(library, id4) {
   const gone = find(library, id4);
-  return { artifacts: library.artifacts.filter((one2) => one2 !== gone) };
+  return { ...library, artifacts: library.artifacts.filter((one2) => one2 !== gone) };
 }
 function moveInto(library, from, into) {
   const moved = find(library, from);
@@ -70,7 +78,8 @@ function moveInto(library, from, into) {
   if (from === into) throw new Refused("Choose another artifact.");
   if (moved.kind !== target.kind) throw new Refused("Only two of the same kind can be joined.");
   const next = moved.versions.map((version, at2) => ({ ...version, n: latest(target).n + 1 + at2 }));
-  return remove(put(library, { ...target, versions: kept([...target.versions, ...next]) }), from);
+  const chat = target.chat ?? moved.chat;
+  return remove(put(library, { ...target, ...chat === void 0 ? {} : { chat }, versions: kept([...target.versions, ...next]) }), from);
 }
 function dropped(before, after) {
   const held = new Set(after.artifacts.flatMap((one2) => one2.versions.map((version) => version.key)));
@@ -774,8 +783,9 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string(), model: z.string().optional() });
-var artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
-var librarySchema = z.object({ artifacts: z.array(artifactSchema) });
+var artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean(), chat: z.string().optional() });
+var makingSchema = z.object({ session: z.string(), at: z.number(), text: z.string(), kind: z.string(), template: z.string(), own: z.boolean() });
+var librarySchema = z.object({ artifacts: z.array(artifactSchema), making: z.array(makingSchema).optional() });
 var resources = {
   artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
 };
@@ -831,7 +841,7 @@ async function save(ctx, kinds, given) {
 async function putSample(ctx, sample2) {
   if (read(ctx).artifacts.length > 0) return;
   for (const { artifact, contents } of sample2) await Promise.all(artifact.versions.map((version, at2) => contentsOf(ctx).upsert(version.key, { text: contents[at2] })));
-  await change(ctx, (now) => now.artifacts.length > 0 ? now : { artifacts: sample2.map((one2) => one2.artifact) });
+  await change(ctx, (now) => now.artifacts.length > 0 ? now : { ...now, artifacts: sample2.map((one2) => one2.artifact) });
 }
 
 // ../../plugins/artifacts/kit/comments.ts
@@ -1375,16 +1385,16 @@ var changing2 = (ctx, next) => answering(async () => {
 });
 var id3 = z5.string().min(1).max(100);
 var text = z5.string().max(400).default("");
-var listedSchema = z5.object({ id: z5.string(), title: z5.string(), kind: z5.string(), sample: z5.boolean(), by: z5.string(), n: z5.number(), at: z5.number(), key: z5.string(), sessions: z5.array(z5.string()), replies: z5.array(z5.string()) });
+var listedSchema = z5.object({ id: z5.string(), title: z5.string(), kind: z5.string(), sample: z5.boolean(), by: z5.string(), n: z5.number(), at: z5.number(), key: z5.string(), sessions: z5.array(z5.string()), replies: z5.array(z5.string()), chat: z5.string().optional() });
 var list = defineView({
   scope: "user",
-  description: "Every artifact in short, newest change first.",
+  description: "Every artifact in short, newest change first, and the conversations where something is still to be made.",
   block: handler4({
     name: "list",
     inputSchema: z5.object({}),
-    outputSchema: z5.object({ artifacts: z5.array(listedSchema) }),
+    outputSchema: z5.object({ artifacts: z5.array(listedSchema), making: z5.array(makingSchema) }),
     resources,
-    execute: (_input, ctx) => ({ artifacts: read(ctx).artifacts.map(listed).sort((a, b) => b.at - a.at) })
+    execute: (_input, ctx) => ({ artifacts: read(ctx).artifacts.map(listed).sort((a, b) => b.at - a.at), making: read(ctx).making ?? [] })
   })
 });
 var one = defineView({
@@ -1494,6 +1504,24 @@ function createFlow(kinds) {
       resources: contentResources,
       execute: (input, ctx) => changing2(ctx, (now) => rename(now, input.id, input.title))
     }),
+    // A conversation with Maker the page just opened: about an artifact, or about something to be made in it.
+    handler4({
+      name: "talk",
+      inputSchema: z5.object({ session: id3, artifact: id3.optional(), text, kind: z5.string().max(60).default(""), template: z5.string().max(100).default(""), own: z5.boolean().default(false) }),
+      outputSchema: answer3.extend({ session: z5.string().optional() }),
+      resources: contentResources,
+      execute: ({ artifact, ...making }, ctx) => answering(async () => {
+        const after = await change(ctx, (now) => artifact === void 0 ? makeIn(now, { ...making, at: Date.now() }) : talkAbout(now, artifact, making.session));
+        return { session: artifact === void 0 ? making.session : find(after, artifact).chat };
+      })
+    }),
+    handler4({
+      name: "dropTalk",
+      inputSchema: z5.object({ session: id3 }),
+      outputSchema: answer3,
+      resources: contentResources,
+      execute: (input, ctx) => changing2(ctx, (now) => without(now, input.session))
+    }),
     handler4({
       name: "remove",
       inputSchema: z5.object({ id: id3 }),
@@ -1531,7 +1559,7 @@ function createFlow(kinds) {
       inputSchema: z5.object({}),
       outputSchema: answer3,
       resources: contentResources,
-      execute: (_input, ctx) => changing2(ctx, (now) => ({ artifacts: now.artifacts.filter((artifact) => !artifact.sample) }))
+      execute: (_input, ctx) => changing2(ctx, (now) => ({ ...now, artifacts: now.artifacts.filter((artifact) => !artifact.sample) }))
     }),
     handler4({
       name: "saveTemplate",
@@ -1704,7 +1732,7 @@ var searchArtifact = handler5({
 });
 function saved(ctx, { id: id4, version }) {
   ctx.emit.data("artifacts:saved", { id: id4, version });
-  return { said: `Saved as version ${version} of artifact ${id4}. The user sees it as a card here.` };
+  return { said: `Saved as version ${version} of artifact ${id4}. The user sees it here.` };
 }
 var made = (ctx, tool) => ({ by: workerIn(ctx), session: String(ctx.session.identity.id), reply: "", model: modelOf(modelBehind(ctx, "tool_output", tool)) });
 var createEdit = (kinds) => handler5({
@@ -1771,6 +1799,17 @@ var createSave = (kinds) => handler5({
   }
 });
 var voice2 = { context: { howTheUserWrites: (_input, ctx) => inWords(readVoice(ctx), workerIn(ctx)) || null } };
+function here({ artifacts, making }, session) {
+  const about = artifacts.find((one3) => one3.chat === session);
+  if (about !== void 0)
+    return `This whole conversation is about one artifact, which the user sees beside it: ${about.id}, a ${about.kind} titled ${JSON.stringify(about.title)}. Its newest version is ${latest(about).n}. Every change the user asks for here is to this artifact: save each as its next version. Read it again before you change it, since the user can edit it too. Only when the user clearly asks for a separate thing, make a new artifact.`;
+  const one2 = making?.find((waits2) => waits2.session === session);
+  if (one2 === void 0) return "";
+  return [
+    "This whole conversation is about one artifact, which isn't made yet. When you save it, the user sees it beside this conversation.",
+    ...one2.template !== "" ? [`The user chose template ${one2.template}: make it with makeFromTemplate.${one2.own ? " Pass `ownModel` true." : ""}`] : one2.kind !== "" ? [`The user chose its kind: ${one2.kind}.`] : []
+  ].join(" ");
+}
 var LEAD = "teammates.chief-of-staff";
 var templatesIn = (ctx) => readTemplates(ctx);
 var createMixin = (kinds) => defineMixin({
@@ -1784,7 +1823,9 @@ var createMixin = (kinds) => defineMixin({
     how: { context: (_input, ctx) => `The kinds of artifact, and how to write each:
 ${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}
 
-${forMaker(templatesIn(ctx))}`.trim() },
+${forMaker(templatesIn(ctx))}
+
+${here(read(ctx), String(ctx.session?.identity.id))}`.trim() },
     default: ["tools", "templates", "voice"]
   }
 });

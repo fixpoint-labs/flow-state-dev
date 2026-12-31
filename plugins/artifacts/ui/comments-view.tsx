@@ -16,6 +16,8 @@ interface Writing {
   readonly place?: Place;
   readonly text: string;
 }
+/** What Maker did is on screen this long after, in milliseconds, at the latest. */
+const SETTLED = 5_000;
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
 /** Everything about the comments on `artifact` that its screen needs. */
@@ -23,7 +25,16 @@ export function useComments(artifact: Artifact, version: Version, sending: boole
   const act = useAct();
   const takes = artifact.kind === "document" && !artifact.sample;
   const { talk, refresh } = useTalk(artifact.id, takes);
-  const working = useWorking().has(artifact.id) || sending;
+  const running = useWorking().has(artifact.chat ?? "") || sending;
+  /** Maker just took them on, or just finished, and what is read here may be from before that. */
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (running) return setSettling(true);
+    refresh();
+    const timer = setTimeout(() => setSettling(false), SETTLED);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
   const [writing, setWriting] = useState<Writing>();
   const newest = latest(artifact);
   const isNewest = version === newest;
@@ -34,7 +45,8 @@ export function useComments(artifact: Artifact, version: Version, sending: boole
     }, done);
   return {
     takes,
-    working,
+    working: running,
+    settling,
     writing,
     setWriting,
     refresh,
@@ -52,8 +64,9 @@ export type Comments = ReturnType<typeof useComments>;
 
 const short = (text: string, most = 90) => (text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, "")}…` : text);
 
-export function CommentsPanel({ comments, content, drawn }: { comments: Comments; content: string; drawn: RefObject<HTMLElement | null> }) {
-  const { answered, drop, isNewest, keep, marks, setWriting, undo, waiting, working, writing } = comments;
+/** `children` stand under the comments that wait, to send them. */
+export function CommentsPanel({ comments, content, drawn, onPick, children }: { comments: Comments; content: string; drawn: RefObject<HTMLElement | null>; onPick: () => void; children: ReactNode }) {
+  const { settling, answered, drop, isNewest, keep, marks, setWriting, undo, waiting, working, writing } = comments;
   const [active, setActive] = useState<string>();
   const panel = useRef<HTMLElement>(null);
   const shown = isNewest ? waiting : [];
@@ -66,13 +79,13 @@ export function CommentsPanel({ comments, content, drawn }: { comments: Comments
   ];
   const show = useMarks(drawn, spots, writing?.id ?? active, (id) => {
     setActive(id);
+    onPick();
     panel.current?.querySelector(`[data-about="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   });
   const pick = (id: string) => {
     setActive(id);
     show(id);
   };
-  if (shown.length + answered.length + unasked.length === 0 && writing === undefined) return null;
 
   const change = ({ mark, at }: { mark: Mark; at: number }, elsewhere = false) => (
     <div key={at} className="af-diff">
@@ -126,7 +139,9 @@ export function CommentsPanel({ comments, content, drawn }: { comments: Comments
 
   return (
     <section ref={panel} className="af-comments" aria-label="Comments">
-      <h3>Comments</h3>
+      {shown.length + answered.length + unasked.length === 0 && writing === undefined ? (
+        <p className="af-quiet">{isNewest ? "Select words in the document and press Comment. Your comments wait here until you send them, all at once." : "Nothing was commented on in this version."}</p>
+      ) : null}
       <ul>
         {/* What waits for the user comes first. */}
         {answered.filter(asks).map(reply)}
@@ -153,13 +168,14 @@ export function CommentsPanel({ comments, content, drawn }: { comments: Comments
               <>
                 {one.quote === "" ? null : about(one)}
                 <p>{one.text}</p>
-                <Waits one={one} working={working} onEdit={() => setWriting(one)} onDrop={() => void drop(one.id)} />
+                <Waits one={one} working={working || settling} onEdit={() => setWriting(one)} onDrop={() => void drop(one.id)} />
               </>,
             )
           ),
         )}
         {writing === undefined || shown.some((one) => one.id === writing.id) ? null : <li>{writer}</li>}
       </ul>
+      {children}
     </section>
   );
 }
