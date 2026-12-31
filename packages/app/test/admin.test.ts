@@ -976,7 +976,7 @@ describe("plugins from the page", () => {
     expect(existsSync(folder)).toBe(true);
 
     const shown = await op.change("turnPluginOn", { scope: "folder", name: "release-notes" });
-    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], hash });
+    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], workingRootFiles: [], hash });
     expect(await readEnables(folderScope())).toEqual({});
     // Its files changed since it was shown: the hash named is no longer the tree's.
     box.plant(folder, { "notes/extra.md": "added by hand\n" });
@@ -1124,6 +1124,10 @@ describe("a plugin with plugin dependencies, from the page", () => {
     const listed = (await op.plugins()).plugins;
     expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ stopsLoading: ["notes-extra"] });
     expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ removeOffers: ["tally"] });
+    // And each row's version, the plugins it needs, and the enable it is held to, for the Plugins screen to show.
+    expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ version: "2.1.3", enabled: { hash: output.dependencies[0]!.hash, source: "npm:tally@2.1.3" } });
+    expect(listed.find((plugin) => plugin.name === "tally")?.needs).toBeUndefined();
+    expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ needs: ["tally", "base"], enabled: { hash: output.hash } });
     expect((await op.change("removePlugin", { scope: "folder", name: "notes-extra", alsoRemove: ["tally"] })).status).toBe("completed");
     expect(existsSync(join(folderScope(), "plugins/tally"))).toBe(false);
     expect(await readEnables(folderScope())).toEqual({});

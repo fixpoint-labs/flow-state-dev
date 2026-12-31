@@ -15,6 +15,7 @@ import { createWorkforceClient, workerUsageView } from "@flow-state-dev/workforc
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { openSettingsSection } from "../../lib/workstation-screens.mts";
 import { itemsOf, sleep, startWorkstation } from "../../workstation-lab/lab.mts";
 import { standIns, type Call } from "../providers.mts";
 
@@ -144,7 +145,7 @@ await goal("model-providers › it counts tokens for each key", { model: "stand-
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 1600 }, deviceScaleFactor: 2 })).newPage();
-    await page.goto(`${two.origin}/?screen=settings`);
+    await openSettingsSection(page, two.origin, "Accounts");
     await page.locator("[data-key-usage]").first().waitFor({ timeout: 60_000 });
     /** What Settings says beside one key, by its variable. */
     const beside = async (name: string) => (await page.locator("li", { has: page.getByText(name, { exact: true }) }).locator("[data-key-usage]").allInnerTexts()).join(" | ");

@@ -116,6 +116,8 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
   return {
     id: "codex",
     label: "Codex",
+    // Its hooks can't yet put a warning beside what it reads (FIX-3453).
+    readsUnchecked: true,
     ...(own === undefined ? {} : { access: own }),
     ...(defaultModel === undefined || defaultModel === "" ? {} : { defaultModel }),
     agent: (feeds) => {

@@ -6,8 +6,9 @@
  * It logs every call (`GOAL_GH_LOG`), one JSON line each.
  *
  * - `gh pr list --repo R --head B --state open …`: the open pull request on
- *   branch B, as `[{ number, url, baseRefName, isCrossRepository }]` (its
- *   `base`, default `main`, never from a fork); a landing asks this before it opens one.
+ *   branch B, as `[{ number, url, baseRefName, isCrossRepository, headRefOid }]` (its
+ *   `base`, default `main`, never from a fork; its branch's tip in the remote, `GOAL_GH_REMOTE`);
+ *   a landing asks this before it opens one.
  * - `gh pr create --repo R --head owner:B …`: opens one on branch B, numbered
  *   `next` (default 7), open, written back to the state, and prints its link.
  * - `gh api repos/{owner}/{repo}/pulls?head=…`: the branch listing a run's end
@@ -22,6 +23,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 const args = process.argv.slice(2);
 const stateFile = process.env.GOAL_GH_STATE;
 const log = process.env.GOAL_GH_LOG;
@@ -42,10 +44,11 @@ const open = Object.entries(state.prs).filter(([, pr]) => pr.state === "open");
 
 if (args[0] === "pr" && args[1] === "list") {
   const branch = flag("--head");
+  const tip = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: process.env.GOAL_GH_REMOTE, encoding: "utf8" }).stdout?.trim();
   answer(
     open
       .filter(([, pr]) => pr.branch === branch)
-      .map(([n, pr]) => ({ number: Number(n), url: url(n), baseRefName: pr.base ?? "main", isCrossRepository: false })),
+      .map(([n, pr]) => ({ number: Number(n), url: url(n), baseRefName: pr.base ?? "main", isCrossRepository: false, ...(tip ? { headRefOid: tip } : {}) })),
   );
 }
 if (args[0] === "pr" && args[1] === "create") {

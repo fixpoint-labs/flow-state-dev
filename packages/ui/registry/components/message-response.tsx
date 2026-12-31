@@ -13,7 +13,7 @@
  * resolves one, so `./inbox/x` stays under the prefix an app is served at.
  */
 import type { ComponentProps } from "react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
@@ -60,12 +60,27 @@ function sameDraw(prev: MessageResponseProps, next: MessageResponseProps): boole
 }
 
 /**
+ * A key that changes when `text` is replaced and stays while it only grows.
+ * Streamdown redraws a paragraph only when its place in the text moved, so
+ * other words of the same length would stay hidden without a new mount.
+ */
+function useReplacedKey(children: MessageResponseProps["children"]): number {
+  const text = typeof children === "string" ? children : "";
+  const [last, setLast] = useState({ text, key: 0 });
+  if (last.text === text) return last.key;
+  const key = text.startsWith(last.text) ? last.key : last.key + 1;
+  setLast({ text, key });
+  return key;
+}
+
+/**
  * Streamdown with the registry's plugins and spacing. Re-renders when its text
  * or any other prop changes, but not for its rehype plugins alone.
  */
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (
     <Streamdown
+      key={useReplacedKey(props.children)}
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         // Streamdown's inline code has a fixed corner; this one follows --radius-sm.

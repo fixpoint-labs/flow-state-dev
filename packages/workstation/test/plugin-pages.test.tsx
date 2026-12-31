@@ -91,6 +91,17 @@ const press = async (name: string) => fireEvent.click(await screen.findByRole("b
 const address = () => Object.fromEntries(new URLSearchParams(window.location.search));
 
 describe("a plugin's page", () => {
+  it("is the one tab filled in on the rail while it is open, though the list beside it still shows", async () => {
+    setUiFills([PAGE]);
+    renderApp();
+    await screen.findByLabelText("Message Lead");
+    const filled = async () => [...(await rail()).querySelectorAll("[data-rail-sidebar], [data-rail-page]")].filter((el) => el.classList.contains("bg-foreground")).map((el) => el.getAttribute("aria-label"));
+    expect(await filled()).toEqual(["Direct Reports"]);
+    await pickTab("Contracts");
+    expect(await filled()).toEqual(["Contracts"]);
+    expect(within(await rail()).getByRole("button", { name: "Direct Reports" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("opens from its tab in the conversation's place, and picking a teammate brings the conversation back", async () => {
     setUiFills([PAGE]);
     renderApp();

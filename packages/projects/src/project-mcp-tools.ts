@@ -37,6 +37,8 @@ import type { HarnessCallbackContext } from "@flow-state-dev/core/harness";
 import {
   createMcpManager,
   redactSecrets,
+  type CreateMcpManagerOptions,
+  type MCPCallToolOptions,
   type MCPCatalogTool,
   type MCPClient,
   type MCPServerConfig
@@ -152,7 +154,7 @@ export function projectMcpTools(
     }
     if (plan.configs.length === 0) return {};
 
-    const connection = await connectProjectMcp(servers, plan, options._createClient);
+    const connection = await connectProjectMcp(servers, plan, options);
     for (const { name, reason } of connection.failed) {
       say(`This run goes without MCP server "${name}": FSD couldn't connect to it (${reason}).`);
     }
@@ -253,7 +255,8 @@ export async function planProjectMcp(
 
 /** One connected tool: the catalog entry, and a call whose failure is scrubbed of the address and keys. */
 export interface ProjectMcpTool extends MCPCatalogTool {
-  call(args: Record<string, unknown>, options: { signal?: AbortSignal }): Promise<unknown>;
+  /** With the reading block's `ctx`, the answer is checked as outside text; a relay to a coding run passes none. */
+  call(args: Record<string, unknown>, options: MCPCallToolOptions): Promise<unknown>;
 }
 
 /** A plan's connections: the servers that connected, those that didn't and why, and one close for all. */
@@ -272,9 +275,9 @@ export interface ProjectMcpConnection {
 export async function connectProjectMcp(
   servers: ProjectMcpServers,
   plan: ProjectMcpPlan,
-  createClient?: (config: MCPServerConfig) => Promise<MCPClient>
+  { outsideText, _createClient }: Pick<CreateMcpManagerOptions, "outsideText" | "_createClient"> = {}
 ): Promise<ProjectMcpConnection> {
-  const manager = createMcpManager({ servers: [...plan.configs], ...(createClient === undefined ? {} : { _createClient: createClient }) });
+  const manager = createMcpManager({ servers: [...plan.configs], outsideText, ...(_createClient === undefined ? {} : { _createClient }) });
   await manager.getTools();
   const connected: Array<{ name: string; tools: ProjectMcpTool[] }> = [];
   const failed: Array<{ name: string; reason: string }> = [];
@@ -289,8 +292,8 @@ export async function connectProjectMcp(
       tools: server.tools.map((tool) => ({
         ...tool,
         // A failed call's message reaches the run and its session: the address and keys are taken out first.
-        call: (args, { signal }) =>
-          manager.callTool(tool.name, args, signal === undefined ? {} : { signal }).catch((error: unknown) => {
+        call: (args, options) =>
+          manager.callTool(tool.name, args, options).catch((error: unknown) => {
             const message = scrub(errorText(error), hidden);
             // Keep a FlowError's code and retry mark: a timed-out call may have written, and must not be retried.
             throw error instanceof FlowError

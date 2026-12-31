@@ -24,6 +24,7 @@
  * task's failure or cancel ends the subscriptions its session made, and a
  * thread's closing ends the ones on it (ER-7 as amended by #4675).
  */
+import type { utility } from "@flow-state-dev/core";
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
@@ -74,6 +75,12 @@ export interface SubscriptionProvider {
   refuses?(thread: string, kinds: readonly string[] | undefined): string | undefined;
   /** The app's own screens on this provider, declared once: its custom functions, and the model `interest` asks. */
   readonly screens?: SubscriptionScreens;
+  // FIX-3452.
+  /**
+   * The check on what an event says: a delivery likely trying to misuse its reader arrives with a warning,
+   * and one that couldn't be checked says so. Nothing is held. Absent, no delivery is checked.
+   */
+  readonly outsideText?: utility.OutsideTextCheck;
   // FIX-2536.
   /**
    * Fetch what happened on `thread` since the cursor, as the running request's

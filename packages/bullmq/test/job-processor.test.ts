@@ -169,6 +169,37 @@ describe("createFlowJobProcessor — terminal publish semantics", () => {
     expect(publisher.publishTerminal).toHaveBeenCalledWith(result);
   });
 
+  // A retry runs the turn from its start, so a tool that sent a mail or took a payment would do it again.
+  it("fails outright, with the result's own terminal, once the run called a tool", async () => {
+    const { bridge, publisher } = makeBridge();
+    const result = { error: { message: "boom", retryable: true } };
+    runActionMock.mockImplementation(async (options) => {
+      options.onItem?.({ type: "tool_output" } as never, "added");
+      return result as never;
+    });
+
+    await expect(
+      createFlowJobProcessor(makeDeps(bridge))(makeJob({ attemptsMade: 0 }))
+    ).rejects.toMatchObject({ name: "UnrecoverableError", message: "boom" });
+
+    expect(publisher.publishTerminal).toHaveBeenCalledTimes(1);
+    expect(publisher.publishTerminal).toHaveBeenCalledWith(result);
+  });
+
+  it("fails outright when runAction throws after the run called a tool", async () => {
+    const { bridge, publisher } = makeBridge();
+    runActionMock.mockImplementation(async (options) => {
+      options.onItem?.({ type: "tool_output" } as never, "added");
+      throw new Error("store went away");
+    });
+
+    await expect(
+      createFlowJobProcessor(makeDeps(bridge))(makeJob({ attemptsMade: 0 }))
+    ).rejects.toMatchObject({ name: "UnrecoverableError", message: "store went away" });
+
+    expect(publisher.publishTerminal).toHaveBeenCalledTimes(1);
+  });
+
   it("skips terminal publish when runAction throws on a non-final attempt", async () => {
     const { bridge, publisher } = makeBridge();
     runActionMock.mockRejectedValue(new Error("redis blip"));
