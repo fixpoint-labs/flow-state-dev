@@ -164,7 +164,8 @@ stays on this machine, or your current branch. A task in your current branch wor
 folder itself, on the branch you have checked out, and its commits land there. One such task runs at a
 time, and none starts over uncommitted changes. You can edit files while it works; it commits only its
 own. Switch branches and it stops, and says so. The task's card names the place. The folder's defaults
-are in Settings → Coding (*Where a coding task works*, *Where its work goes*).
+are in Settings → Coding (*Where a coding task works*, and *When a task finishes*, which shows only while
+tasks work in a worktree). A task you ask for in its own worktree still follows the hidden one.
 
 **A task's popup is one sheet, for every task.** From the top: what was asked, where it works and
 where its work goes, then what its last finished run came back with (its words, the checks,

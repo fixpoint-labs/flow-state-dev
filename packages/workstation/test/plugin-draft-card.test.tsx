@@ -122,7 +122,7 @@ describe("the draft card", () => {
     expect(approval.querySelector('[data-file="workers/clock/WORKER.md"] pre')?.textContent).toContain("+name: Clock");
     // The same draft, on the Plugins screen: the preview the slot now holds.
     const link = within(await card()).getByRole("link", { name: /Plugins screen/ }) as HTMLAnchorElement;
-    expect(new URL(link.href).searchParams.get("screen")).toBe("settings");
+    expect(new URL(link.href).searchParams.get("screen")).toBe("plugins");
     expect(new URL(link.href).searchParams.get("plugins")).toBe("preview");
   });
 

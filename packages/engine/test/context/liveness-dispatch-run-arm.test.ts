@@ -33,6 +33,7 @@ const CALLER = {
   tenantId: undefined,
   orgId: DEFAULT_ORG_ID,
   sessionId: "sess_talk",
+  requestId: "req_talk",
   lineageId: "lin_1"
 };
 
