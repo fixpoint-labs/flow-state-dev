@@ -1638,7 +1638,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .passthrough(),
     outputSchema: z.union([
       // A cancel names the dependents it took along; a kept message says what didn't follow it (`note`).
-      z.object({ ok: z.literal(true), cancelled: z.array(z.string()).optional(), note: z.string().optional() }),
+      // A discard of a row under an old status says so, and names the open tasks left waiting on it (`stranded`).
+      z.object({
+        ok: z.literal(true),
+        cancelled: z.array(z.string()).optional(),
+        note: z.string().optional(),
+        discarded: z.literal(true).optional(),
+        stranded: z.array(z.string()).optional(),
+      }),
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
     execute: async (input, ctx) => {
@@ -1705,7 +1712,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         if (!callerReaches(ctx, current)) return taskNotFoundError(input.id);
         const discarded = await collection.discard(input.id);
         if (discarded.outcome === "declined") return declinedWriteToolError(input.id, discarded, STATUS_CLAUSE);
-        return { ok: true as const };
+        // No cascade: that would read the old row as ended. The open tasks that named it, as a
+        // dependency or as their parent, stay as they are, so the caller is told which.
+        const stranded = collection
+          .list()
+          .filter((task) => !isTerminalStatus(task.status) && (task.deps?.includes(input.id) === true || task.parent === input.id))
+          .map((task) => task.id);
+        return { ok: true as const, discarded: true as const, ...(stranded.length > 0 ? { stranded } : {}) };
       }
       if (input.status === "cancelled") {
         try {

@@ -57,8 +57,9 @@ function refusingOldStatusWrites(store: ResourceCollectionRef<JsonObject>): Reso
 }
 
 /** A board holding one row from before the rename, with a pull-request wait on it, and one current row. */
-async function boardWithAnOldTask(owner: Record<string, unknown> = {}): Promise<TaskCollectionRef> {
+async function boardWithAnOldTask(owner: Record<string, unknown> = {}, seeded: JsonObject[] = []): Promise<TaskCollectionRef> {
   const store = createFakeResourceCollection();
+  for (const task of seeded) await store.create(String(task.id), task);
   await store.create("old", {
     id: "old",
     goal: "old",
@@ -109,7 +110,7 @@ describe("updateTask's cancel of a row under an old status", () => {
 
     const result = await runForTest(publicUpdate(board), { id: "old", status: "cancelled" }, ctx);
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, discarded: true });
     expect(board.get("old")).toBeUndefined();
     expect(board.list().map((task) => task.id)).toEqual(["live"]);
     expect(board.get("live")?.status).toBe("queued");
@@ -134,6 +135,18 @@ describe("updateTask's cancel of a row under an old status", () => {
     expect(board.get("live")?.status).toBe("cancelled");
   });
 
+  // No cascade: the old row never ended. The open tasks left waiting on it are named instead, for the person to cancel.
+  it("names the open tasks that depend on the discarded row, and leaves them as they are", async () => {
+    const after = { id: "after", goal: "after", status: "queued", deps: ["old"], attempts: 0, createdAt: 2_000, updatedAt: 2_000, revision: 1 };
+    const board = await boardWithAnOldTask({}, [after]);
+    const { ctx } = buildDelegationCtx({ self: false });
+
+    const result = await runForTest(publicUpdate(board), { id: "old", status: "cancelled" }, ctx);
+
+    expect(result).toEqual({ ok: true, discarded: true, stranded: ["after"] });
+    expect(board.get("after")?.status).toBe("queued");
+  });
+
   // A delete reaches only the row's own caller: another user in its org, or another org, is
   // answered as if there were no such task, and the row stays.
   describe("on a row filed by alice in org acme", () => {
@@ -142,7 +155,7 @@ describe("updateTask's cancel of a row under an old status", () => {
     it("is discarded for alice", async () => {
       const board = await boardWithAnOldTask(alices);
       const result = await runForTest(publicUpdate(board), { id: "old", status: "cancelled" }, callerCtx({ userId: "alice", orgId: "acme" }));
-      expect(result).toEqual({ ok: true });
+      expect(result).toEqual({ ok: true, discarded: true });
       expect(board.get("old")).toBeUndefined();
     });
 
