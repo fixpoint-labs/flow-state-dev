@@ -125,7 +125,7 @@ function memoryScheduleIndex(): ScheduleIndex & { entries: Map<string, ScheduleI
  * `followPullRequest` writes it: that package needs this one, so its follower can't be used here.
  * Its own tests hold the two to the same stored subscription (`packages/github/test/follow.test.ts`).
  */
-export const standInFollower = (installation: WorkerInstallation): PullRequestFollower =>
+const standInFollower = (installation: WorkerInstallation): PullRequestFollower =>
   Object.assign(
     async (ctx: BlockContext, pr: Parameters<PullRequestFollower>[1], run?: Parameters<PullRequestFollower>[2]) => {
       if (pr.state === "closed" || pr.state === "merged") return;

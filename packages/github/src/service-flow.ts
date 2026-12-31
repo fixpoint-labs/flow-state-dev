@@ -23,7 +23,7 @@ import { GITHUB_PROVIDER, normalizeGitHubEvent } from "./normalize";
 import type { GitHubSubscriptionProvider } from "./provider";
 
 /** The flow kind GitHub's service flow takes unless told otherwise. */
-export const GITHUB_SERVICE_FLOW = "github-service";
+const GITHUB_SERVICE_FLOW = "github-service";
 
 /** What {@link githubServiceFlow} is built with. */
 export interface GitHubServiceFlowOptions {

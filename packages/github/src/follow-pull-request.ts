@@ -29,7 +29,7 @@ import { installationPolling, pollingOn } from "@flow-state-dev/workforce/intern
 import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */
-export const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
+const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
 
 /** What {@link followPullRequest} is built with. */
 export interface FollowPullRequestOptions {
