@@ -90,6 +90,16 @@ export interface FilesRunSource {
 }
 
 /**
+ * The run gets an empty directory of its own and nothing else: no repository,
+ * no branch and no kept files. What it leaves there stays for later runs to
+ * read, until such directories pile up and the oldest go: whoever asked for
+ * the run copies what has to last.
+ */
+export interface FolderRunSource {
+  kind: "folder";
+}
+
+/**
  * The source will not give this run any files, and says why.
  *
  * Not an error: an answer. A host handed one refuses to provision, naming the
@@ -104,7 +114,7 @@ export interface RunSourceRefusal {
 }
 
 /** Everything a run source can answer. */
-export type RunSourceAnswer = RepoRunSource | FilesRunSource | RunSourceRefusal;
+export type RunSourceAnswer = RepoRunSource | FilesRunSource | FolderRunSource | RunSourceRefusal;
 
 // BP-031.
 /**

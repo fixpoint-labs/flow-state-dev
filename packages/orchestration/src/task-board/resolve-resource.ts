@@ -6,6 +6,7 @@
  * (`mixin.ts`). Keeping the lookup + not-registered error in one spot means
  * the "how did the resource fail to resolve" message never drifts between them.
  */
+import { heldSessionReach } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import {
   getOrCreateTaskCollection,
@@ -41,11 +42,17 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
      * running session's own.
      */
     session?: string;
+    /** `session` is the one a claim's dispatch carried, not one the run named (`heldSessionReach`). */
+    held?: boolean;
   }
 ): Promise<TaskCollectionRef<TInput, TOutput>> {
   // Another session's registry is looked up by the same accessor key, `get` and `list`; it has no `acrossSessions`.
   const resources =
-    opts.session === undefined ? ctx.resources : (ctx.resources.at({ session: opts.session }) as BlockContext["resources"]);
+    opts.session === undefined
+      ? ctx.resources
+      : opts.held === true
+        ? heldSessionReach(ctx).at({ session: opts.session })
+        : (ctx.resources.at({ session: opts.session }) as BlockContext["resources"]);
   const collection = resolveResourceCollection({ resources }, opts.resourceKey);
   if (collection === undefined) {
     throw new Error(

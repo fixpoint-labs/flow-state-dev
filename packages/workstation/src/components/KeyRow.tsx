@@ -9,6 +9,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { titleOf } from "../lib/roster";
+import { SEARCH_KEYS } from "../lib/search-keys";
 import { cn } from "../lib/utils";
 import { field, plain, primary } from "./TeammateForms";
 
@@ -26,6 +27,7 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
   CODEX_API_KEY: "Codex",
   CURSOR_API_KEY: "Cursor",
   GITHUB_TOKEN: "GitHub",
+  ...SEARCH_KEYS,
 };
 /**
  * Set key `name` in the folder's key file, or remove it with `null`, through the app kit's keys

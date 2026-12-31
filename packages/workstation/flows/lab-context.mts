@@ -11,7 +11,7 @@
  */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { describeModelRoute, type ModelRouteOptions } from "@flow-state-dev/core/models";
-import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/workforce";
+import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
 import { z } from "zod";
 import { APP_CONTEXT_FLOW } from "./lab-context-ref.mts";
 

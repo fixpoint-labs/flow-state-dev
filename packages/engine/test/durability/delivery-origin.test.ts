@@ -21,6 +21,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, dispatcher, handler } from "@flow-state-dev/core";
+import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import {
   createFlowRegistry,
@@ -98,10 +99,21 @@ const relay = dispatcher({
   payload: (input) => ({ note: input.note })
 });
 
+/** An entry that starts a run for a record whose text came from outside: a message, a filed task. */
+const relayOutside = handler({
+  name: "relay-outside",
+  inputSchema: z.object({ outside: z.boolean() }),
+  outputSchema: z.object({}),
+  execute: async ({ outside }, ctx) => {
+    await dispatchThroughSeam(ctx, { type: "internal", action: "work", session: { key: "passed-on" }, payload: { note: "hi" }, from: "relay-outside", ...(outside ? { outside: true } : {}) });
+    return {};
+  }
+});
+
 const svc = defineFlow({
   kind: "svc",
   actions: { ask: deliver },
-  internal: { actions: { deliver, route, relay: { block: relay }, work: { block: work }, probe: { block: probe } } }
+  internal: { actions: { deliver, route, relay: { block: relay }, relayOutside: { block: relayOutside }, work: { block: work }, probe: { block: probe } } }
 })();
 
 async function boot() {
@@ -221,6 +233,22 @@ describe("a webhook delivery's origin", () => {
       await until(() => worked.length === 1);
       expect(await originOf(parent.requestId)).toBe("webhook");
       expect(await originOf(worked[0]!)).toBe("webhook");
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("starts at a run dispatched for a record that came from outside, which no delivery started", async () => {
+    const { host, originOf, dispose } = await boot();
+    try {
+      for (const outside of [true, false]) {
+        worked.length = 0;
+        const parent = dispatchInternalAs(host, { flowKind: "svc", entry: "relayOutside", input: { outside }, as: { userId: "alice", orgId: ORG }, sessionId: "s-poll", metadata: {} });
+        await parent.finished;
+        await until(() => worked.length === 1);
+        expect(await originOf(parent.requestId)).toBeUndefined();
+        expect(await originOf(worked[0]!)).toBe(outside ? "outside" : undefined);
+      }
     } finally {
       await dispose();
     }
