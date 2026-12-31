@@ -171,7 +171,7 @@ describe("giveSkill from a conversation", () => {
         // otto's skill drawer: its own copies, in the agent flow's bucket.
         Object.entries(await lab.stored("", true))
           .filter(([key]) => key.endsWith("triage-bugs/SKILL.md"))
-          .map(([, row]) => (row.state as { description?: string }).description);
+          .map(([, entry]) => (entry.state as { description?: string }).description);
       expect(await held(), "otto's turn seeded its copy").toEqual([triage.description]);
 
       const asked = await lab.say(otto, "Change the triage skill.");

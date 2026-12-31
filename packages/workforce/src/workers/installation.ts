@@ -968,10 +968,10 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const registersSkill = (name: string): boolean =>
     skillCatalog.has(name) || [...standard.values()].some((manifest) => (manifest.skills ?? []).some((skill) => skill.name === name));
 
-  /** The skills `row` names that neither its file (for a copy) nor the catalog holds: the ones only the user's own can answer. */
-  const unregistered = (id: string, row: WorkerResourceState): string[] => {
-    const file = copiedFile(id, row);
-    return row.skills.filter((name) => !skillCatalog.has(name) && !(file?.skills ?? []).some((skill) => skill.name === name));
+  /** The skills `entry` names that neither its file (for a copy) nor the catalog holds: the ones only the user's own can answer. */
+  const unregistered = (id: string, entry: WorkerResourceState): string[] => {
+    const file = copiedFile(id, entry);
+    return entry.skills.filter((name) => !skillCatalog.has(name) && !(file?.skills ?? []).some((skill) => skill.name === name));
   };
 
   const ownSkills = async (ctx: WorkerTurnContext, names: readonly string[]): Promise<OwnSkill[]> => {
