@@ -119,7 +119,7 @@ describe("the Plugins screen", () => {
   });
 
   it("makes every change in the batch on Review and restart's one Approve", async () => {
-    const stand = server({ settings: settings(FOLDER), turnPluginOff: { ok: true }, turnPluginOn: { ok: true, hash: "eeee4444", files: ["package.json"] } });
+    const stand = server({ settings: settings(FOLDER), turnPluginOff: { ok: true }, turnPluginOn: { ok: true, hash: "eeee4444", files: ["package.json"], workingRootFiles: [] } });
     drawn(stand);
     fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
     // Turning one on shows its tree first: the approval enables it by that hash.
@@ -182,6 +182,7 @@ describe("the Plugins screen", () => {
       name: "decision-log",
       version: "0.3.0",
       files: ["kit/index.ts", "package.json"],
+      workingRootFiles: [],
       hash: "4b9e1c7a99",
       source: "pack decision-log-0.3.0.fsd-plugin",
       libraries: [{ name: "better-sqlite3", version: "11.0.0", installScript: true }],
@@ -207,7 +208,7 @@ describe("the Plugins screen", () => {
   });
 
   it("shows the changes waiting in the install's approval, and makes exactly what it shows", async () => {
-    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" });
+    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" });
     drawn(stand);
     // Remove waits in the bar; the install's approval lists it before the install, and its Approve makes both.
     fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
@@ -219,7 +220,7 @@ describe("the Plugins screen", () => {
   });
 
   it("forgets a previewed install when the dialog closes, so a reopen shows none and a later review makes none", async () => {
-    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" }, { turnPluginOff: { ok: true } });
+    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" }, { turnPluginOff: { ok: true } });
     drawn(stand);
     const { approval } = await pickPack("standup-0.1.0.fsd-plugin");
     fireEvent.click(within(approval).getByRole("button", { name: "Discard" }));
@@ -261,7 +262,7 @@ describe("the Plugins screen", () => {
     it(`opened with plugins=preview${strict ? " under StrictMode" : ""}, opens the install dialog at the staged preview and takes the request off the address`, async () => {
       window.history.replaceState(null, "", "/?screen=plugins&plugins=preview");
       try {
-        const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true } });
+        const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true } });
         drawn(stand, { strict });
         const dialog = await screen.findByRole("dialog", { name: "Install a plugin" }, LOAD);
         expect(await within(dialog).findByText(/Install standup 0\.1\.0/, undefined, LOAD)).toBeTruthy();
