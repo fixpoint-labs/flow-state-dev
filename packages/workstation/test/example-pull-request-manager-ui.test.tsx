@@ -1,12 +1,14 @@
 /** The `pull-request-manager` plugin's page and list, built as Workstation builds them, over the real host and a stand-in GitHub. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { execFileSync } from "node:child_process";
 import { useState } from "react";
+import { viewRef } from "@flow-state-dev/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
-import { claim, fakeGitHub, type FakePull, FINE, JOIN, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
+import { checks, claim, fakeGitHub, type FakePull, FINE, JOIN, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
 
 const SLUG = "pull-request-manager";
 // The shared host names no models beside the team's. Here Settings has one more.
@@ -28,18 +30,20 @@ const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEv
 const list = () => screen.getByRole("navigation", { name: "Pull requests" });
 const main = () => screen.getByRole("main");
 /** The page and the list beside it, as Workstation draws them: what is open is the address's. */
-async function draw(pulls: FakePull[], script: Parameters<typeof reviewers>[0] = { find: () => [] }): Promise<{ app: OpenedPlugin; calls: ReturnType<typeof reviewers>["calls"]; world: ReturnType<typeof fakeGitHub> }> {
+async function draw(pulls: FakePull[], script: Parameters<typeof reviewers>[0] = { find: () => [] }): Promise<{ app: OpenedPlugin; calls: ReturnType<typeof reviewers>["calls"]; world: ReturnType<typeof fakeGitHub>; opened: unknown[] }> {
   const world = fakeGitHub(pulls);
   const { resolver, calls } = reviewers(script);
   const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx"), loadScreen<Record<string, unknown>>(SLUG, "main-list.tsx")]);
+  const opened: unknown[] = [];
   function Opened() {
     const [item, setItem] = useState<string>();
+    const openTask = (task: unknown) => opened.push(task);
     const openPage = (_page: string, next?: string) => setItem(next);
     return (
       <>
         <List page={{ key: SLUG, item }} openPage={openPage} />
         <main>
-          <Page item={item} openPage={openPage} />
+          <Page item={item} openPage={openPage} openTask={openTask} />
         </main>
       </>
     );
@@ -49,7 +53,7 @@ async function draw(pulls: FakePull[], script: Parameters<typeof reviewers>[0] =
       <Opened />
     </FlowProvider>,
   );
-  return { app, calls, world };
+  return { app, calls, world, opened };
 }
 const setUp = async () => {
   fireEvent.change(await screen.findByLabelText("GitHub repository", undefined, SLOW), { target: { value: "acme/shop" } });
@@ -128,6 +132,38 @@ describe("pull-request-manager screens", () => {
     expect(await within(main()).findByText("Ready to merge", undefined, SLOW)).toBeTruthy();
     expect(await within(main()).findByRole("button", { name: "Open again" }, SLOW)).toBeTruthy();
   }, 40_000);
+
+  it("has a coder fix a finding on the pull request itself, one at a time, only in its own project", async () => {
+    const { app, opened } = await draw([JOIN, { ...FINE, node: { isCrossRepository: true, ...checks("FAILURE", { FAILURE: 1 }, ["lint"]) } }], { find: () => [claim()] });
+    await setUp();
+    const open = async (name: RegExp) => fireEvent.click(await within(main()).findByRole("button", { name }, SLOW));
+    await open(/^feat: join a team/);
+    await open(/^Review$/);
+    // The folder that is open came from somewhere else.
+    expect(await within(main()).findByText(/open the folder of Acme\/shop/, undefined, SLOW)).toBeTruthy();
+    expect(within(main()).queryByRole("button", { name: "Fix this" })).toBeNull();
+
+    const { folder } = (await app.client().view(viewRef("lab-context", "context"), {} as never)).value as { folder: string };
+    execFileSync("git", ["-C", folder, "remote", "add", "origin", "https://github.com/acme/shop.git"]);
+    press("All pull requests", main());
+    await open(/^feat: join a team/);
+    expect(await within(main()).findByText("work-12", undefined, SLOW)).toBeTruthy();
+    await open(/^Fix this$/);
+    const task = await within(main()).findByRole("button", { name: "Open the task" }, SLOW);
+    fireEvent.click(task);
+    const { sessionId, taskId } = opened[0] as { sessionId: string; taskId: string };
+    const board = (await app.client().view(viewRef("harnesses", "codingBoard"), { sessionId } as never)).value as { id: string; goal: string; destination: unknown }[];
+    expect(board).toHaveLength(1);
+    expect(board[0]).toMatchObject({ id: taskId, title: "Pull request #12: fix a must-fix finding", destination: { workIn: "worktree", landOn: "pull-request", pullRequest: 12 } });
+    // No GitHub to push to here, so it ends without one, and can be tried again.
+    expect(await within(main()).findByText(/didn’t finish. Its task says why/, undefined, SLOW)).toBeTruthy();
+    await waitFor(() => expect(within(main()).getByRole<HTMLButtonElement>("button", { name: "Fix this" }).disabled).toBe(false));
+
+    press("All pull requests", main());
+    await open(/^fix: one receipt/);
+    expect(await within(main()).findByText(/comes from a fork, where a coder here can’t push/, undefined, SLOW)).toBeTruthy();
+    expect(within(main()).queryByRole("button", { name: "Fix this" })).toBeNull();
+  }, 60_000);
 
   it("says when a review is of an older version, and gives a failure its real reason", async () => {
     const pull = { ...JOIN };

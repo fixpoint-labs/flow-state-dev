@@ -279,6 +279,9 @@
   padding-left: 18px;
   list-style: disc;
 }
+.prm-stands li .wsp-btn {
+  margin-left: var(--s2);
+}
 .prm-look,
 .prm-coverage {
   font-size: 13px;

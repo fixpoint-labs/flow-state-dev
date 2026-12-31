@@ -12,10 +12,11 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Claim, type Finding, inOrder, isRunning, joined, keepDismissed, KINDS, MOST, repositoryIn, rowsOf, type Run, severityOf, withClaims } from "../ui/rules";
 import { fileText, placeOf, readingOf, seen, type Shown, wantWhole } from "./change";
-import { openPull, openPulls, repositoryNamed, repositoryOf, textsOf, Unread } from "./github";
+import { checksTask, findingsTask } from "./fix";
+import { failuresOf, openPull, openPulls, pushable, repositoryNamed, repositoryOf, textsOf, Unread } from "./github";
 import { only, reachable, teamModel } from "./models";
 import { type About, checkInput, checksSchema, checkTask, claimsSchema, reviewInput as filesInput, reviewTask, sortedSchema, sortTask } from "./readers";
-import { boardSchema, changeAdded, changeDesk, changeReviewed, changeRun, isReading, keepList, readAdded, readBoard, readDesk, readReviewed, resources, reviewedSchema } from "./store";
+import { addFix, boardSchema, changeAdded, changeDesk, changeReviewed, changeRun, fixesSchema, isReading, keepList, readAdded, readBoard, readDesk, readFixes, readReviewed, resources, reviewedSchema } from "./store";
 
 const doneSchema = z.object({ refused: z.string().optional() });
 const number = z.number().int().positive();
@@ -482,6 +483,44 @@ const settle = handler({
     return {};
   },
 });
+
+// --- A fix ----------------------------------------------------------------------------------------
+
+/** The task for a coder. The page files it, so that it is the user's own: this only words it. */
+const fix = handler({
+  name: "fix",
+  inputSchema: z.object({ n: number, /** The findings of review `run` to fix. Without them, the checks that fail. */ run: z.string().max(60).optional(), ids: z.array(z.string().max(60)).max(MOST.findings).default([]) }),
+  outputSchema: doneSchema.extend({ title: z.string(), goal: z.string() }),
+  resources,
+  execute: async ({ n, run, ids }, ctx) => {
+    const no = (refused: string) => ({ title: "", goal: "", refused });
+    const { repository } = readDesk(ctx);
+    if (repository === null) return no("Choose a repository first.");
+    try {
+      const { head } = await pushable(repository, n);
+      if (run === undefined) {
+        const failures = await failuresOf(repository, head);
+        return failures.length === 0 ? no("No check fails on the newest version. One that was cancelled only has to run again on GitHub.") : checksTask(repository, n, newMark(), failures);
+      }
+      const all = (await readReviewed(ctx, repository, n))?.runs.find((one) => one.id === run)?.findings ?? [];
+      const open = all.filter((one) => ids.includes(one.id) && one.settled === null);
+      return open.length === 0 ? no("That finding isn’t open any more.") : findingsTask(repository, n, newMark(), open);
+    } catch (error) {
+      return no(reasonOf(error));
+    }
+  },
+});
+const handed = handler({
+  name: "handed",
+  inputSchema: z.object({ n: number, repository: z.string().max(200), task: z.string().min(1).max(200), session: z.string().min(1).max(300), coder: z.string().max(200), ids: z.array(z.string().max(60)).max(MOST.findings) }),
+  outputSchema: doneSchema,
+  resources,
+  execute: async ({ n, repository, ...one }, ctx) => {
+    await addFix(ctx, repository, n, { ...one, at: Date.now() });
+    return {};
+  },
+});
+
 const team = handler({ name: "team", inputSchema: z.object({}), outputSchema: z.object({ model: z.string().nullable() }), execute: (_input, ctx) => ({ model: teamModel(ctx) }) });
 
 // --- What the screens read ------------------------------------------------------------------------
@@ -511,17 +550,31 @@ const pull = defineView({
     },
   }),
 });
+const fixes = defineView({
+  scope: "user",
+  description: "What was given to a coder for one pull request, oldest first.",
+  block: handler({
+    name: "fixes",
+    inputSchema: z.object({ n: number }),
+    outputSchema: fixesSchema,
+    resources,
+    execute: async ({ n }, ctx) => {
+      const { repository } = readDesk(ctx);
+      return repository === null ? [] : readFixes(ctx, repository, n);
+    },
+  }),
+});
 const waiting = defineView({
   scope: "user",
   description: "How many pull requests are ready to merge.",
   block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: async (_input, ctx) => rowsOf(await boardNow(ctx)).filter((row) => row.stands.state === "ready").length }),
 });
 
-const actions = { refresh, find, choose, setKind, look, review, stop, settle, team };
+const actions = { refresh, find, choose, setKind, look, review, stop, settle, fix, handed, team };
 export const createFlow = () =>
   defineFlow({
     kind: "pull-request-manager",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { board, pull, waiting },
+    views: { board, pull, fixes, waiting },
     schedules: { static: { refresh: { cron: "*/15 * * * *", input: {}, block: refresh, description: "Reads the open pull requests again, so the count on the tab is right." } } },
   })({ id: "pull-request-manager" });

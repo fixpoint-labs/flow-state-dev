@@ -89,12 +89,17 @@ type List = z.infer<typeof listSchema>;
 const addedSchema = z.object({ kinds: z.record(z.object({ kind: z.enum(KINDS), by: z.enum(["you", "model"]) })), reviews: z.record(summarySchema) });
 type Added = z.infer<typeof addedSchema>;
 
+/** What was given to a coder, for one pull request, oldest first. */
+export const fixesSchema = z.array(z.object({ /** The coder's task, and the conversation it is in. */ task: z.string(), session: z.string(), coder: z.string(), at: z.number(), /** The findings it is about. None: the failing checks. */ ids: names }));
+type Fixes = { readonly fixes: z.infer<typeof fixesSchema> };
+
 const shared = { scope: "user", flowIsolation: false } as const;
 export const resources = {
   pullRequestDesk: defineResource({ ...shared, stateSchema: deskSchema, default: { repository: null, reading: null, trouble: null } as Desk }),
   pullRequestLists: defineResourceCollection({ ...shared, pattern: "pull-request-lists/*", stateSchema: listSchema }),
   pullRequestAdded: defineResourceCollection({ ...shared, pattern: "pull-request-added/*", stateSchema: addedSchema }),
   pullRequestReviews: defineResourceCollection({ ...shared, pattern: "pull-request-reviews/*", stateSchema: reviewedSchema }),
+  pullRequestFixes: defineResourceCollection({ ...shared, pattern: "pull-request-fixes/*", stateSchema: z.object({ fixes: fixesSchema }) }),
 } as const;
 
 interface Ref<T> {
@@ -105,7 +110,7 @@ interface Many<T> {
   create(key: string, state: T): Promise<Ref<T>>;
 }
 // The context a block gets isn't typed by the resources it declares, so the cast is here once.
-const stored = (ctx: BlockContext) => ctx.resources as unknown as { pullRequestDesk: Ref<Desk>; pullRequestLists: Many<List>; pullRequestAdded: Many<Added>; pullRequestReviews: Many<Reviewed> };
+const stored = (ctx: BlockContext) => ctx.resources as unknown as { pullRequestDesk: Ref<Desk>; pullRequestLists: Many<List>; pullRequestAdded: Many<Added>; pullRequestReviews: Many<Reviewed>; pullRequestFixes: Many<Fixes> };
 /** Change `ref` in one step: two windows and several models can write at once, and the write alone gives up after three tries. */
 const update = <T, R>(ref: Ref<T>, next: (now: T) => { state: T; result: R }): Promise<R> => retryOnConflict(() => updateStateWith(ref as never, next as never)) as Promise<R>;
 /** The same for a record that may not be there yet. */
@@ -165,3 +170,7 @@ export const changeRun = (ctx: BlockContext, repository: string, n: number, titl
     const changed = runs.map((run) => (run.id === id ? next(run) : run));
     return { runs: changed, result: changed.find((run) => run.id === id) };
   });
+
+export const readFixes = async (ctx: BlockContext, repository: string, n: number): Promise<Fixes["fixes"]> => (await stored(ctx).pullRequestFixes.getOptional(keyOf(repository, n)))?.state.fixes ?? [];
+export const addFix = (ctx: BlockContext, repository: string, n: number, fix: Fixes["fixes"][number]): Promise<null> =>
+  upsert(stored(ctx).pullRequestFixes, keyOf(repository, n), { fixes: [] } as Fixes, ({ fixes }) => ({ state: { fixes: [...fixes.filter((one) => one.task !== fix.task), fix].slice(-30) }, result: null }));

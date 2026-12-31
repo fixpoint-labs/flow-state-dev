@@ -8,7 +8,7 @@ import { PullPage } from "./pull-page";
 import { SAMPLE_BOARD, sampleReviewed } from "./sample";
 import "./pull-request-manager.css";
 
-export default function MainPage({ item, openPage }: WorkstationLinks & { readonly item?: string }) {
+export default function MainPage({ item, openPage, openTask }: WorkstationLinks & { readonly item?: string }) {
   const read = useBoard();
   const now = useNow();
   const [sample, setSample] = useState(false);
@@ -24,7 +24,7 @@ export default function MainPage({ item, openPage }: WorkstationLinks & { readon
     return (
       <Screen accent="amber" className="prm-root prm-page">
         <SampleNote onRemove={() => (setSample(false), setSampleOpen(undefined))}>A made-up project. Open number 214 to see two models compared.</SampleNote>
-        {sampleOpen === undefined ? <Overview board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} /> : <PullPage n={sampleOpen} board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} sample={sampleReviewed(sampleOpen)} />}
+        {sampleOpen === undefined ? <Overview board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} /> : <PullPage n={sampleOpen} board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} openTask={openTask} sample={sampleReviewed(sampleOpen)} />}
       </Screen>
     );
   const chosen = () => {
@@ -65,7 +65,7 @@ export default function MainPage({ item, openPage }: WorkstationLinks & { readon
           ) : null}
           {choosing && n === undefined ? <Choose label="Use this repository" now={board.repository} onDone={chosen} onCancel={() => setChoosing(false)} /> : null}
           {board.trouble !== null ? <Problem>{board.trouble.said}</Problem> : problem === undefined ? null : <Problem>{problem}</Problem>}
-          {n === undefined ? <Overview key={board.repository} board={board} now={now} onOpen={open} /> : <PullPage key={`${board.repository} ${n}`} n={n} board={board} now={now} onOpen={open} />}
+          {n === undefined ? <Overview key={board.repository} board={board} now={now} onOpen={open} /> : <PullPage key={`${board.repository} ${n}`} n={n} board={board} now={now} onOpen={open} openTask={openTask} />}
         </>
       )}
     </Screen>
@@ -88,7 +88,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
         GitHub repository
         <input className="wsp-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
       </label>
-      <p className="prm-quiet">Read with the GitHub sign-in this Workstation already has. Nothing is written to GitHub.</p>
+      <p className="prm-quiet">Read with the GitHub sign-in this Workstation already has. Reading writes nothing there. Only <strong>Fix this</strong> does, when you press it.</p>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="prm-buttons">
         <Button type="submit" look="primary" disabled={busy || value.trim() === ""}>

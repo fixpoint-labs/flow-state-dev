@@ -1,7 +1,8 @@
 /** One pull request: what is outstanding, what to look at closely, and its reviews. */
 import { useEffect, useRef, useState } from "react";
-import { Button, Loading, Problem } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useLook, useReviewed } from "./api";
+import { FixButton, FixerProvider, FixLine, useFixer } from "./fix";
 import { NewReview } from "./new-review";
 import { type Board, isRunning, type Item, type Kind, KINDS, linkTo, type Reviewed, type Row, rowsOf } from "./rules";
 import { RunView } from "./run-view";
@@ -12,11 +13,22 @@ interface Props {
   readonly board: Board;
   readonly now: number;
   readonly onOpen: (n?: number) => void;
+  readonly openTask: WorkstationLinks["openTask"];
   /** In the sample: its reviews, and nothing that needs the server. */
   readonly sample?: Reviewed | null;
 }
-export function PullPage({ n, board, now, onOpen, sample }: Props) {
-  const row = rowsOf(board).find((one) => one.pull.n === n);
+export function PullPage(props: Props) {
+  const row = rowsOf(props.board).find((one) => one.pull.n === props.n);
+  return props.sample === undefined && row !== undefined ? <Fixable {...props} row={row} /> : <Page {...props} row={row} />;
+}
+function Fixable(props: Props & { readonly row: Row }) {
+  return (
+    <FixerProvider value={useFixer(props.row.pull, props.board.repository!)}>
+      <Page {...props} />
+    </FixerProvider>
+  );
+}
+function Page({ n, row, board, now, onOpen, openTask, sample }: Props & { readonly row: Row | undefined }) {
   const top = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     top.current?.focus({ preventScroll: true });
@@ -39,14 +51,14 @@ export function PullPage({ n, board, now, onOpen, sample }: Props) {
           </a>
         </p>
       ) : (
-        <Facts row={row} board={board} now={now} onOpen={onOpen} live={sample === undefined} />
+        <Facts row={row} board={board} now={now} onOpen={onOpen} openTask={openTask} live={sample === undefined} />
       )}
       {sample !== undefined ? sample === null ? <p className="prm-empty">Not reviewed in this sample. Number 214 is.</p> : <Reviews n={n} row={row} board={board} reviewed={sample} live={false} /> : <Live n={n} row={row} board={board} />}
     </>
   );
 }
 
-function Facts({ row: { pull, stands }, board, now, onOpen, live }: { row: Row; board: Board; now: number; onOpen: (n: number) => void; live: boolean }) {
+function Facts({ row: { pull, stands, review }, board, now, onOpen, openTask, live }: { row: Row; board: Board; now: number; onOpen: (n: number) => void; openTask: Props["openTask"]; live: boolean }) {
   const { act, busy, problem } = useAct();
   const repository = board.repository!;
   const entry = (one: Item) => (
@@ -62,6 +74,7 @@ function Facts({ row: { pull, stands }, board, now, onOpen, live }: { row: Row; 
           {one.text}
         </a>
       )}
+      {one.id === "checks" ? <FixButton what="checks" /> : null}
     </li>
   );
   const HOW: Partial<Record<typeof pull.kindBy, string>> = { title: "from its title", label: "from its label", files: "from its files", branch: "from its branch", model: "sorted by a model", you: "your choice" };
@@ -113,6 +126,7 @@ function Facts({ row: { pull, stands }, board, now, onOpen, live }: { row: Row; 
             {pull.whose === "outside" ? `It comes from outside your team${pull.first ? ", and is the author’s first here" : ""}.` : ""}
           </p>
         )}
+        <FixLine wanted={pull.failed > 0 || (review !== undefined && review.must + review.should + review.minor > 0)} branch={pull.branch} openTask={openTask} />
       </section>
       {live ? <Look n={pull.n} head={pull.head} /> : null}
     </>

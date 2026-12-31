@@ -1,8 +1,8 @@
 {
   "name": "pull-request-manager",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
-  "description": "Shows which pull requests can be merged and what the others still need, and has several models review one so you can compare what each found.",
+  "description": "Shows which pull requests can be merged and what the others still need, has several models review one so you can compare what each found, and gives what is wrong to a coder to fix.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"

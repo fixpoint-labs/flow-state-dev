@@ -17,6 +17,11 @@ export interface FakePull {
   /** Files as GitHub's REST API lists them, for more than new ones. */
   readonly listed?: readonly Record<string, unknown>[];
   head?: string;
+  /** The repository its branch is in, and whether it is open. */
+  readonly from?: string;
+  readonly state?: string;
+  /** Its checks as GitHub's REST API lists them. The log of one with a job is `log`. */
+  readonly ran?: readonly { readonly name: string; readonly conclusion: string; readonly job?: number; readonly log?: string }[];
 }
 const nodes = <T>(all: readonly T[]) => ({ nodes: all });
 const count = (states: Readonly<Record<string, number>>) => Object.entries(states).map(([state, n]) => ({ state, count: n }));
@@ -61,6 +66,11 @@ export function fakeGitHub(pulls: FakePull[]) {
       return Response.json({ data: { viewer: { login: "mira" }, repository: { defaultBranchRef: { name: "main" }, pullRequests: { totalCount: world.pulls.length, pageInfo: { hasNextPage: from + page.length < world.pulls.length, endCursor: String(from + page.length) }, nodes: page.map(nodeOf) } } }, ...(world.errors === undefined ? {} : { errors: world.errors }) });
     }
     if (url.pathname.toLowerCase() === "/repos/acme/shop") return Response.json({ full_name: "Acme/shop" });
+    const job = /\/actions\/jobs\/(\d+)\/logs$/.exec(url.pathname)?.[1];
+    if (job !== undefined) return new Response(world.pulls.flatMap((each) => each.ran ?? []).find((each) => each.job === Number(job))?.log ?? "", { status: 200 });
+    const version = /\/commits\/(\w+)\/(check-runs|status)$/.exec(url.pathname);
+    if (version?.[2] === "status") return Response.json({ statuses: [] });
+    if (version !== null) return Response.json({ check_runs: (world.pulls.find((each) => headOf(each) === version[1])?.ran ?? []).map(({ name, conclusion, job: id }) => ({ name, conclusion, details_url: id === undefined ? null : `https://github.com/Acme/shop/actions/runs/1/job/${id}`, output: null })) });
     const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)(\/files)?$/.exec(url.pathname);
     const pull = world.pulls.find((each) => each.n === Number(one?.[1]));
     if (one === null || pull === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
@@ -69,7 +79,7 @@ export function fakeGitHub(pulls: FakePull[]) {
       return { filename, status: "added", sha: "s", changes: lines.length, additions: lines.length, deletions: 0, patch: `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}` };
     });
     if (one[2] !== undefined) return Response.json(listed);
-    return Response.json({ title: pull.title, body: pull.body ?? null, user: { login: "mira" }, head: { sha: headOf(pull) }, changed_files: listed.length });
+    return Response.json({ title: pull.title, body: pull.body ?? null, user: { login: "mira" }, state: pull.state ?? "open", head: { sha: headOf(pull), repo: { full_name: pull.from ?? "Acme/shop" } }, changed_files: listed.length });
   });
   return world;
 }

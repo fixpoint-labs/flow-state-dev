@@ -278,6 +278,35 @@ export function summaryOf(run: Run): Summary {
 /** The review that speaks for a pull request: the last that got to its end, or the last of all when none did. */
 export const speaking = (runs: readonly Run[]): Run | undefined => [...runs].reverse().find((run) => run.state === "done") ?? runs.at(-1);
 
+// --- Fixes ----------------------------------------------------------------------------------------
+
+/** What was given to a coder. */
+export interface Fix {
+  readonly task: string;
+  readonly session: string;
+  readonly coder: string;
+  readonly at: number;
+  /** The findings it is about. None: the failing checks. */
+  readonly ids: readonly string[];
+}
+/** What Workstation's coding board says of a task. */
+export interface FixTask {
+  readonly id: string;
+  readonly status: string;
+  readonly asks: readonly unknown[];
+  /** The pull requests it waits on to be merged: its work is on them. */
+  readonly pullRequests: readonly unknown[];
+  readonly landed: { readonly kind: string } | null;
+}
+export type FixState = "working" | "asks" | "pushed" | "nothing" | "failed" | "gone";
+export function fixState(task: FixTask | undefined): FixState {
+  if (task === undefined) return "gone";
+  if (task.landed !== null || task.pullRequests.length > 0) return "pushed";
+  if (task.status === "done") return "nothing";
+  if (task.status === "failed" || task.status === "errored" || task.status === "cancelled") return "failed";
+  return task.asks.length > 0 ? "asks" : "working";
+}
+
 // --- Where it stands ------------------------------------------------------------------------------
 
 export const STATES = ["ready", "needs", "waiting", "draft"] as const;

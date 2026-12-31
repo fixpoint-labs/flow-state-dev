@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Announce, Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
+import { FixButton, FixNote } from "./fix";
 import { compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
 import { count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
 
@@ -19,6 +20,7 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
   const { act, busy, problem } = useAct();
   const going = isRunning(run);
   const open = run.findings.filter((one) => one.settled === null).length;
+  const must = run.findings.filter((one) => one.settled === null && severityOf(one) === "must").map((one) => one.id);
   const send = (action: string, input: Record<string, unknown>) => void act(action, { n, run: run.id, ...input }).then(onChanged);
   return (
     <div className="prm-run">
@@ -59,7 +61,7 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
           </h4>
           <ul className="prm-findings">
             {group.findings.map((finding) => (
-              <Card key={finding.id} finding={finding} run={run} repository={repository} busy={busy || !live} onSettle={(as) => send("settle", { id: finding.id, as })} />
+              <Card key={finding.id} finding={finding} run={run} repository={repository} busy={busy || !live} fixable={live && !going && head !== undefined} onSettle={(as) => send("settle", { id: finding.id, as })} />
             ))}
           </ul>
         </section>
@@ -79,7 +81,12 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
           </ul>
         </details>
       )}
-      {open > 0 && !going ? <Copy label="Copy the open findings as Markdown" text={() => reviewMarkdown(reviewed, run)} /> : null}
+      {open > 0 && !going ? (
+        <div className="prm-buttons">
+          {live && head !== undefined && must.length > 1 ? <FixButton label={`Fix the ${must.length} must-fix findings`} what={{ run: run.id, ids: must }} /> : null}
+          <Copy label="Copy the open findings as Markdown" text={() => reviewMarkdown(reviewed, run)} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -111,7 +118,7 @@ function Tally({ run }: { run: Run }) {
   );
 }
 
-function Card({ finding, run, repository, busy, onSettle }: { finding: Finding; run: Run; repository: string; busy: boolean; onSettle: (as: "fixed" | "dismissed" | null) => void }) {
+function Card({ finding, run, repository, busy, fixable, onSettle }: { finding: Finding; run: Run; repository: string; busy: boolean; fixable: boolean; onSettle: (as: "fixed" | "dismissed" | null) => void }) {
   const lead = leading(finding);
   const others = finding.said.filter((one) => one !== lead);
   const severity = severityOf(finding);
@@ -126,7 +133,7 @@ function Card({ finding, run, repository, busy, onSettle }: { finding: Finding; 
           {TOPIC_WORDS[lead.topic]}
         </span>
         {isDisputed(finding) ? <span className="prm-tag">Disputed</span> : null}
-        {done ? <span className="prm-tag">{finding.settled!.as === "fixed" ? "Fixed" : "Not a problem"}</span> : null}
+        {done ? <span className="prm-tag">{finding.settled!.as === "fixed" ? "Fixed" : "Not a problem"}</span> : <FixNote id={finding.id} />}
       </header>
       <h5>{lead.title}</h5>
       <a href={lineLink(repository, run.head, finding.path, finding.line)} target="_blank" rel="noreferrer">
@@ -160,6 +167,7 @@ function Card({ finding, run, repository, busy, onSettle }: { finding: Finding; 
           </Button>
         ) : (
           <>
+            {fixable ? <FixButton what={{ run: run.id, ids: [finding.id] }} /> : null}
             <Button disabled={busy} onClick={() => onSettle("fixed")}>
               Fixed
             </Button>

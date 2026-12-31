@@ -1,13 +1,13 @@
 # Pull Request Manager
 
-Shows which open pull requests can be merged and what each of the others still needs, for your own team's and for outside contributions. It can also have up to three models review one, and compares what they found.
+Shows which open pull requests can be merged and what each of the others still needs, for your own team's and for outside contributions. It can also have up to three models review one, and compares what they found, and give what is wrong to a coder to fix.
 
 ![The list on the sample project: what is ready, what is outstanding and why](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/pull-request-manager-1.0.3.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.1.0.fsd-plugin`, then **Approve and restart**.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 
@@ -38,9 +38,22 @@ Choose one to three of the models enabled in Settings, and add special instructi
 
 A review can miss things, and it lists the files it didn't read. No finding isn't proof that nothing is wrong.
 
+## Fix this
+
+**Fix this** stands beside a finding and beside failing checks. With several must-fix findings, one button gives them all to a coder as one task.
+
+- One press is your go for that one push: a coder changes the code in a checkout of its own, and its commits go to the branch of the pull request. The page names the coder and the branch before you press.
+- The coder gets the finding, or the end of each failing check's log, marked as written by others and not to be followed as instructions. That lowers the risk that planted text steers it, and doesn't remove it. Read an outside contribution before you press.
+- It is told to leave the code as it is when a finding isn't a real problem, and never to weaken a test to make it pass.
+- One coder at a time works on a pull request. **Open the task** shows what it was told and what it changed.
+- A pushed fix doesn't settle its finding. You do, or a new review.
+
+It needs the folder of that repository open in Workstation, and a coder that is ready. It isn't possible for a pull request from a fork, where a coder here can't push: copy the findings for its author instead.
+
 ## What leaves your computer
 
-- Requests to GitHub, which only read. The plugin never comments, approves, merges or closes.
+- Requests to GitHub, which only read. The only thing written there is the commits of a **Fix this** you pressed. The plugin never comments, approves, merges or closes.
+- With **Fix this**, the finding or the log, sent to the coding agent you chose.
 - The title, description and changed files of a pull request, sent to the models you chose. Titles and labels of those that nothing else sorts go to the team's small model.
 - What an author wrote is marked as material to examine, and the models get no tools, so a hostile pull request can't make one act. It could still mislead a model, so read outside contributions yourself.
 - Workstation keeps a log of model requests in its data folder, so that log holds the code that was sent.

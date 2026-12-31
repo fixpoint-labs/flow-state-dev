@@ -6,6 +6,7 @@ import { mapLimit } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { kindOf, MOST, type Pull, repositoryIn, touchesOf, type Whose } from "../ui/rules";
 import type { Changed } from "./change";
+import { endOf, type Failure } from "./fix";
 
 /** GitHub can't be read, in words for the user. */
 export class Unread extends Error {}
@@ -16,7 +17,7 @@ const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN
 const API = "https://api.github.com";
 let token: string | undefined;
 
-async function call(path: string, body?: unknown): Promise<unknown> {
+async function call(path: string, body?: unknown, as: "json" | "text" = "json"): Promise<unknown> {
   // Kept while it works: asking `gh` starts a program.
   token ??= readOperatorGitHubToken().token;
   if (token === undefined) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
@@ -30,7 +31,7 @@ async function call(path: string, body?: unknown): Promise<unknown> {
   } catch {
     throw new Unread("GitHub didn’t answer. Check the connection and try again.");
   }
-  if (answer.ok) return answer.json();
+  if (answer.ok) return as === "json" ? answer.json() : answer.text();
   const said = await answer.json().then((json: { message?: unknown }) => (typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : ""), () => "");
   if (answer.status === 401) {
     token = undefined;
@@ -263,7 +264,8 @@ interface One {
   readonly title: string;
   readonly body: string | null;
   readonly user: { readonly login: string } | null;
-  readonly head: { readonly sha: string };
+  readonly head: { readonly sha: string; readonly repo?: { readonly full_name: string } | null };
+  readonly state?: string;
   readonly changed_files: number;
 }
 /** Pull request `n` with every file it changes, all of one version. */
@@ -292,3 +294,36 @@ const rest = (path: string) =>
   call(path).catch((error: unknown) => {
     throw error instanceof TooMuch ? new Unread(error.message) : error;
   });
+
+// --- For a coder ----------------------------------------------------------------------------------
+
+/** Why a coder here can't push to pull request `n`, or its newest version. Asked of GitHub at the press: the list may be old. */
+export async function pushable(repository: string, n: number): Promise<{ head: string }> {
+  const one = (await rest(`/repos/${repository}/pulls/${n}`)) as One;
+  if (one.state !== "open") throw new Unread("This pull request isn’t open any more.");
+  if (one.head.repo?.full_name.toLowerCase() !== repository.toLowerCase()) throw new Unread("It comes from a fork, where a coder here can’t push.");
+  return { head: one.head.sha };
+}
+interface Check {
+  readonly name: string;
+  readonly conclusion: string | null;
+  readonly details_url: string | null;
+  readonly output?: { readonly title: string | null; readonly summary: string | null } | null;
+}
+/** Checks that say the change is wrong. One that was cancelled says nothing about it. */
+const BROKEN = new Set(["failure", "timed_out", "startup_failure"]);
+/** The checks that fail on version `head`, up to five, each with what it says of why. */
+export async function failuresOf(repository: string, head: string): Promise<Failure[]> {
+  const at = `/repos/${repository}/commits/${head}`;
+  const [{ check_runs: runs }, { statuses }] = (await Promise.all([rest(`${at}/check-runs?filter=latest&per_page=100`), rest(`${at}/status?per_page=100`)])) as [{ check_runs: readonly Check[] }, { statuses: readonly { context: string; state: string; description: string | null }[] }];
+  const broken = runs.filter((run) => BROKEN.has(run.conclusion ?? "")).slice(0, 5);
+  const most = Math.floor(12_000 / Math.max(1, broken.length));
+  const told = await mapLimit(broken, 3, async ({ name, details_url: link, output }): Promise<Failure> => {
+    const own = [output?.title, output?.summary].filter(Boolean).join("\n").slice(0, 2_000);
+    const job = /\/actions\/runs\/\d+\/job\/(\d+)/.exec(link ?? "")?.[1];
+    // A log can be gone, or kept from this sign-in. The coder can still run the check.
+    const log = job === undefined ? "" : await call(`/repos/${repository}/actions/jobs/${job}/logs`, undefined, "text").then((text) => endOf(text as string, most), () => "");
+    return { name: name.slice(0, 200), said: [own, log].filter(Boolean).join("\n") };
+  });
+  return [...told, ...statuses.filter((one) => one.state === "failure" || one.state === "error").slice(0, 5).map((one) => ({ name: one.context.slice(0, 200), said: (one.description ?? "").slice(0, 500) }))].slice(0, 5);
+}
