@@ -43,7 +43,7 @@ function wrong(schema: Json, value: unknown, root: Json, at = "$"): string | und
 }
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-export const SAM = { id: id(1), name: "Sam Rivera" };
+const SAM = { id: id(1), name: "Sam Rivera" };
 export const KIM = { id: id(2), name: "Kim Osei" };
 const TEAM = { id: id(3), name: "Engineering", key: "ENG" };
 
