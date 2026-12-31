@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useClient, useView } from "@flow-state-dev/react";
 import { Button, errorText, Loading, messageTeammate, Problem, Screen, useRun, useTeam, Welcome } from "@flow-state-dev/workstation/plugin-ui";
 import { inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
-import { DID, OUTCOME, useShown, type Change } from "./api";
+import { DID, OUTCOME, useShown, type Change, type Shown } from "./api";
 import { PluginIcon } from "./icon";
 import "./linear.css";
 
@@ -23,6 +23,7 @@ export default function MainPage({ openTeammate }: { openTeammate: (workerId: st
               <Account />
               <Waiting />
               <Ask openTeammate={openTeammate} />
+              <Asking unasked={value.unasked} refresh={refresh} />
             </>
           ) : (
             <AddKey />
@@ -38,7 +39,7 @@ function AddKey() {
   return (
     <Welcome
       icon={<PluginIcon size={64} />}
-      title="Ask for anything in Linear, and approve every change"
+      title="Ask for anything in Linear, and approve its changes"
       actions={null}
       body={
         <ol className="lin-steps">
@@ -111,10 +112,43 @@ function Ask({ openTeammate }: { openTeammate: (workerId: string) => void }) {
         <Button look="quiet" type="button" disabled={busy} onClick={() => void ask("What's assigned to me in Linear, most urgent first?")}>
           What's assigned to me?
         </Button>
-        <span className="lin-soft">It shows you each change before it makes it.</span>
+        <span className="lin-soft">It asks you before a change, as set below.</span>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
+  );
+}
+
+const KINDS = { CreateIssue: "Creating an issue", UpdateIssue: "Changing an issue: its status, assignee or anything else on it", PostComment: "Commenting on an issue" } as const;
+
+/** Which kinds of change wait for a yes. Kept with the plugin's record, so it applies at once and no file in the folder can switch it. */
+function Asking({ unasked, refresh }: { unasked: Shown["unasked"]; refresh: () => void }) {
+  const run = useRun("linear");
+  const [setting, setSetting] = useState<{ tool: Change["tool"]; ask: boolean }>();
+  const [problem, setProblem] = useState<string>();
+  // Shown as ticked until the record says so itself, here or from another window.
+  const kept = unasked.join();
+  useEffect(() => setSetting(undefined), [kept]);
+  const set = async (tool: Change["tool"], ask: boolean) => {
+    setSetting({ tool, ask });
+    setProblem(undefined);
+    await run("setAsking", { tool, ask }).then(refresh, (error: unknown) => {
+      setProblem(errorText(error));
+      setSetting(undefined);
+    });
+  };
+  return (
+    <fieldset className="lin-asking">
+      <legend>Ask me before</legend>
+      {(Object.keys(KINDS) as Change["tool"][]).map((tool) => (
+        <label key={tool}>
+          <input type="checkbox" checked={setting?.tool === tool ? setting.ask : !unasked.includes(tool)} onChange={(event) => void set(tool, event.target.checked)} />
+          {KINDS[tool]}
+        </label>
+      ))}
+      {unasked.length === 0 ? null : <p className="lin-soft">What isn't ticked is done at once, for anyone the tools were given to. Something written in an issue could then lead to a change you didn't ask for. Each one is listed below.</p>}
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+    </fieldset>
   );
 }
 
@@ -183,7 +217,7 @@ function Changes({ changes }: { changes: readonly Change[] }) {
     <section aria-labelledby="lin-changes">
       <h2 id="lin-changes">Changes made from here</h2>
       {changes.length === 0 ? (
-        <p className="lin-soft">None yet. Each change you approve is listed here.</p>
+        <p className="lin-soft">None yet. Each change is listed here, asked about or not.</p>
       ) : (
         <ul className="lin-list">
           {changes.map((change) => (
@@ -203,6 +237,7 @@ function Changes({ changes }: { changes: readonly Change[] }) {
               {OUTCOME[change.outcome] === undefined ? null : <p className="lin-outcome">{OUTCOME[change.outcome]}</p>}
               <p className="lin-soft lin-meta">
                 {when(change.at)}
+                {change.approved ? "" : ", without asking"}
                 {change.by === null ? "" : `, ${nameOf(change.by)}`}
               </p>
             </li>

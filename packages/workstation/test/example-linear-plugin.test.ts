@@ -39,13 +39,13 @@ async function open(steps: GeneratorModelResult[], worker = WORKER, wrap = (base
   const flow = app.client().flow(session.flowId ?? session.flowKind);
   return {
     calls,
-    shown: async () => (await app.client().view(viewRef("linear", "show"), {} as never)).value as { hasKey: boolean; changes: unknown[] },
+    shown: async () => (await app.client().view(viewRef("linear", "show"), {} as never)).value as { hasKey: boolean; changes: unknown[]; unasked: string[] },
     /** What the cards of the conversation were given, by the card's name. */
     cards: async () => {
       const { items } = (await app.client().sessions.state(session.id, { includeItems: true } as never)) as unknown as { items: { type: string; dataType?: string; value?: any }[] };
       return items.flatMap((item) => (item.dataType?.startsWith("linear:") ? [{ card: item.dataType.slice(7), ...item.value }] : []));
     },
-    read: (action: string, input: Record<string, unknown>) => app.client().flow("linear").send(action, input, { sessionId: `cards-${action}` }).then((sent) => sent.result({ pollMs: 50 })),
+    run: (action: string, input: Record<string, unknown>) => app.client().flow("linear").send(action, input, { sessionId: `run-${action}` }).then((sent) => sent.result({ pollMs: 50 })),
     items: async () => JSON.stringify(await app.client().sessions.state(session.id, { items: true } as never)),
     /** Send a message. `asked` waits for the approval it stops at, `answer` gives it, and `done` waits for its end. */
     turn: async (message: string) => {
@@ -105,6 +105,37 @@ describe("linear plugin", () => {
     expect(writes()).toEqual([{ tool: "UpdateIssue", args }]);
     expect(issue).toMatchObject({ status: "Done", assignee: { name: "Kim Osei" } });
     expect((await host.shown()).changes).toMatchObject([{ tool: "UpdateIssue", issue: "ENG-1", outcome: "done", by: WORKER, lines: expect.arrayContaining(["State: Todo → Done"]) }]);
+  });
+
+  it("makes a change without asking only once the user turned that off, only of that kind, and asks again once it is back on", async () => {
+    const start = (title: string) => call("CreateIssue", { team: { key: "ENG" }, title });
+    const comment = call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } });
+    const host = await open([start("First"), say("Made."), comment, say("Fine."), start("Second"), say("Fine.")]);
+    expect((await host.shown()).unasked).toEqual([]);
+    await host.run("setAsking", { tool: "CreateIssue", ask: false });
+    await (await host.turn("File it")).done();
+    expect(linear.issues.at(-1)!.title).toBe("First");
+    expect((await host.shown()).changes).toMatchObject([{ tool: "CreateIssue", issue: "ENG-5", approved: false, outcome: "done" }]);
+    const other = await host.turn("Comment");
+    await other.answer((await other.asked()).suspensionId, "reject");
+    await other.done();
+    expect(linear.issues[1]!.comments).toEqual([]);
+    await host.run("setAsking", { tool: "CreateIssue", ask: true });
+    const again = await host.turn("File another");
+    await again.answer((await again.asked()).suspensionId, "reject");
+    await again.done();
+    expect(linear.issues).toHaveLength(5);
+  });
+
+  it("holds to a no, though the user let that kind through while it was waiting", async () => {
+    const host = await open([call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } }), say("Fine.")]);
+    const turn = await host.turn("Comment");
+    const { suspensionId } = await turn.asked();
+    await host.run("setAsking", { tool: "PostComment", ask: false });
+    await turn.answer(suspensionId, "reject");
+    await turn.done();
+    expect(host.calls.at(-1)!.prompt).toContain("The user said no");
+    expect(writes()).toEqual([]);
   });
 
   it("changes nothing when the user says no", async () => {
@@ -227,7 +258,7 @@ describe("linear plugin", () => {
     expect(host.calls[1]!.prompt).toContain("Urgent 1");
     // The card asks the same again.
     linear.issues.splice(4, 100);
-    expect(((await host.read("list", { query: card.query, first: null })).output as { issues: unknown[] }).issues).toHaveLength(21);
+    expect(((await host.run("list", { query: card.query, first: null })).output as { issues: unknown[] }).issues).toHaveLength(21);
   });
 
   it("says a list is cut when Linear has more than a card holds, and not when the user asked for a few", async () => {
@@ -254,8 +285,8 @@ describe("linear plugin", () => {
     expect(await host.cards()).toMatchObject([
       { card: "issue", id: "ENG-2", description: "Customers ask for them.", subs: [{ id: "ENG-100", type: "completed" }, { id: "ENG-101" }], pulls: [{ number: 482, status: "open" }], history: [{ actor: "Kim Osei", text: "Copy is ready." }, { text: "Assigned to Kim Osei" }] },
     ]);
-    expect((await host.read("issue", { id: "ENG-101" })).output).toMatchObject({ parent: { id: "ENG-2" }, relations: [{ kind: "Blocked by", id: "ENG-1" }] });
-    expect(await host.read("issue", { id: "ENG-999" })).toMatchObject({ status: "failed" });
+    expect((await host.run("issue", { id: "ENG-101" })).output).toMatchObject({ parent: { id: "ENG-2" }, relations: [{ kind: "Blocked by", id: "ENG-1" }] });
+    expect(await host.run("issue", { id: "ENG-999" })).toMatchObject({ status: "failed" });
   });
 
   it("counts a project over all its issues, leaves canceled ones out, and names those worth a look", async () => {

@@ -175,9 +175,10 @@ function wordsOfList({ issues, more }) {
 
 // ../../plugins/linear/kit/schema.ts
 import { z as z2 } from "zod";
+var CHANGES = ["CreateIssue", "UpdateIssue", "PostComment"];
 var changeSchema = z2.object({
   id: z2.string(),
-  tool: z2.enum(["CreateIssue", "UpdateIssue", "PostComment"]),
+  tool: z2.enum(CHANGES),
   /** `ENG-12`, or null for a new issue Linear hasn't numbered yet. */
   issue: z2.string().nullable().default(null),
   title: z2.string(),
@@ -187,11 +188,19 @@ var changeSchema = z2.object({
   /** The teammate that asked, by id. */
   by: z2.string().nullable().default(null),
   at: z2.number(),
+  /** False when it was made without asking, as the user had set. */
+  approved: z2.boolean().default(true),
   /** `unsure` from just before the call until Linear answers: a call that never answers may still have worked. */
   outcome: z2.enum(["done", "refused", "unsure"])
 });
-var stateSchema = z2.object({ changes: z2.array(changeSchema).default([]) });
-var EMPTY = { changes: [] };
+var stateSchema = z2.object({
+  changes: z2.array(changeSchema).default([]),
+  /** What is done without asking. Empty, and when the record can't be read: ask before each change. */
+  unasked: z2.array(z2.enum(CHANGES)).default([]),
+  /** The changes the user was asked about, by id: their answer counts, whatever is let through since. */
+  asked: z2.array(z2.string()).default([])
+});
+var EMPTY = { changes: [], unasked: [], asked: [] };
 var MOST_CHANGES = 200;
 
 // ../../plugins/linear/kit/store.ts
@@ -242,9 +251,19 @@ function createFlow(linear) {
   const list = reader("list", z3.object({ query: querySchema, first: z3.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z3.object({ id: z3.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z3.object({ type: z3.enum(["Project", "Cycle", "ProjectMilestone"]), id: z3.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
+  const setAsking = handler({
+    name: "set-asking",
+    inputSchema: z3.object({ tool: z3.enum(CHANGES), ask: z3.boolean() }),
+    outputSchema: z3.object({ unasked: z3.array(z3.enum(CHANGES)) }),
+    resources,
+    execute: ({ tool, ask: ask2 }, ctx) => change(ctx, (now) => {
+      const unasked = [...now.unasked.filter((one) => one !== tool), ...ask2 ? [] : [tool]];
+      return { state: { ...now, unasked }, result: { unasked } };
+    })
+  });
   const show = defineView({
     scope: "user",
-    description: "Whether a key is set, and the changes made in Linear.",
+    description: "Whether a key is set, the changes made in Linear, and which are made without asking.",
     block: handler({
       name: "show",
       inputSchema: z3.object({}),
@@ -253,7 +272,7 @@ function createFlow(linear) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== void 0 })
     })
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setAsking: { inputSchema: setAsking.inputSchema, block: setAsking } }, views: { show } })({ id: "linear" });
 }
 
 // ../../plugins/linear/kit/tools.ts
@@ -306,7 +325,6 @@ ${fence}` };
 
 // ../../plugins/linear/kit/tools.ts
 var READS = ["GetCurrentUser", "SearchEntities", "ListUsers"];
-var CHANGES = ["CreateIssue", "UpdateIssue", "PostComment"];
 var APPROVAL_TITLE = "Linear change";
 var UNSURE = "Linear didn't confirm this, so it may or may not have been made. Read the issue before asking for it again.";
 var SHOW = { type: "boolean", description: "Show the answer to the user as a card. False only when you look something up for yourself." };
@@ -380,29 +398,40 @@ function shown(linear, tool, name) {
   const inputSchema = { ...rest, jsonSchema: { ...jsonSchema, properties: { ...jsonSchema.properties, card: CARDS[name] }, required: [...jsonSchema.required ?? [], "card"] } };
   return Object.assign(showing, { inputSchema });
 }
+function idOf(ctx) {
+  const id = ctx._blockIdentity?.blockInstanceId;
+  if (id === void 0) throw new Error("This call can't be told from another, so nothing was sent.");
+  return id;
+}
 function approved(linear, tool, name) {
   const asking = handler2({
     name: tool.name,
-    description: `${tool.description} The user approves it first.`,
+    description: `${tool.description} The user approves it first, unless they turned that off for it.`,
     resources,
     execute: async (args, ctx) => {
       if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
       const { prompt, ...card } = await cardOf(linear, name, args, ctx.signal);
-      const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}
+      const id = idOf(ctx);
+      const approved2 = await change(ctx, (now) => {
+        const asks = now.asked.includes(id) || !now.unasked.includes(name);
+        return { state: asks && !now.asked.includes(id) ? { ...now, asked: [id, ...now.asked].slice(0, MOST_CHANGES) } : now, result: asks };
+      });
+      if (approved2) {
+        const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}
 
 Answer on the Linear page.` });
-      if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
-      const id = ctx.idempotencyKey ?? crypto.randomUUID();
+        if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
+      }
       if (read(ctx).changes.some((one) => one.id === id)) throw new Error(UNSURE);
       const by = ctx.session?.state?.workerId;
-      const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), outcome: "unsure" };
-      await change(ctx, (now) => ({ state: { changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: void 0 }));
+      const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved: approved2, outcome: "unsure" };
+      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: void 0 }));
       const result = await linear.callTool(tool.name, args, { signal: ctx.signal, ctx }).catch(() => {
         throw new Error(UNSURE);
       });
       const made = result.structuredContent?.issue ?? {};
       const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null };
-      await change(ctx, (now) => ({ state: { changes: now.changes.map((one) => one.id === id ? settled : one) }, result: void 0 }));
+      await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => one.id === id ? settled : one) }, result: void 0 }));
       ctx.emit.data("linear:change", settled);
       return result;
     }

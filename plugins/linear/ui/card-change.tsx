@@ -11,6 +11,7 @@ export default function ChangeCard({ item }: WorkstationCardProps<Change>) {
       <p>
         {problem === undefined ? DID[change.tool] : "Not confirmed:"} {change.issue === null ? null : <InLinear url={change.url}>{change.issue}</InLinear>} {change.title}
         {change.lines.length === 0 ? null : <span className="lin-soft"> · {change.lines.join(" · ")}</span>}
+        {change.approved ? null : <span className="lin-soft"> · without asking</span>}
       </p>
       {problem === undefined ? <StatusMark type="completed" /> : <span className="lin-outcome">{problem}</span>}
     </Screen>

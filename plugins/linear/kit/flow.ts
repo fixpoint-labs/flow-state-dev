@@ -1,12 +1,12 @@
-/** The plugin's flow: what its page reads (`show`), and what the page and the cards ask Linear for. It only reads. */
+/** The plugin's flow: what its page reads (`show`), and what the page and the cards ask Linear for. None of it changes Linear. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { MCPManager } from "@flow-state-dev/tools/mcp";
 import { z } from "zod";
 import type { Args } from "./card";
 import { issueOf, listOf, MOST_LISTED, progressOf, querySchema } from "./cards";
 import { connect } from "./connection";
-import { stateSchema } from "./schema";
-import { read, resources } from "./store";
+import { CHANGES, stateSchema } from "./schema";
+import { change, read, resources } from "./store";
 
 export function createFlow(linear: MCPManager | undefined) {
   const check = handler({
@@ -39,9 +39,20 @@ export function createFlow(linear: MCPManager | undefined) {
   const list = reader("list", z.object({ query: querySchema, first: z.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z.object({ id: z.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z.object({ type: z.enum(["Project", "Cycle", "ProjectMilestone"]), id: z.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
+  const setAsking = handler({
+    name: "set-asking",
+    inputSchema: z.object({ tool: z.enum(CHANGES), ask: z.boolean() }),
+    outputSchema: z.object({ unasked: z.array(z.enum(CHANGES)) }),
+    resources,
+    execute: ({ tool, ask }, ctx) =>
+      change(ctx, (now) => {
+        const unasked = [...now.unasked.filter((one) => one !== tool), ...(ask ? [] : [tool])];
+        return { state: { ...now, unasked }, result: { unasked } };
+      }),
+  });
   const show = defineView({
     scope: "user",
-    description: "Whether a key is set, and the changes made in Linear.",
+    description: "Whether a key is set, the changes made in Linear, and which are made without asking.",
     block: handler({
       name: "show",
       inputSchema: z.object({}),
@@ -50,5 +61,5 @@ export function createFlow(linear: MCPManager | undefined) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== undefined }),
     }),
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setAsking: { inputSchema: setAsking.inputSchema, block: setAsking } }, views: { show } })({ id: "linear" });
 }

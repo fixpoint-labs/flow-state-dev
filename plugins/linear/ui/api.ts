@@ -10,11 +10,13 @@ export interface Change {
   readonly lines: readonly string[];
   readonly by: string | null;
   readonly at: number;
+  readonly approved: boolean;
   readonly outcome: "done" | "refused" | "unsure";
 }
 export interface Shown {
   readonly hasKey: boolean;
   readonly changes: readonly Change[];
+  readonly unasked: readonly Change["tool"][];
 }
 
 export const DID = { CreateIssue: "Created", UpdateIssue: "Changed", PostComment: "Commented on" } as const;

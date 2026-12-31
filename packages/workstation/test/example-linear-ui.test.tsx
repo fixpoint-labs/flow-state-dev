@@ -69,6 +69,17 @@ describe("linear page", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
+  it("asks before every kind of change until one is unticked, and keeps that", async () => {
+    await show(KEY);
+    const box = (name: RegExp) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    await screen.findByRole("group", { name: "Ask me before" }, { timeout: 5_000 });
+    expect(screen.getAllByRole("checkbox").map((one) => (one as HTMLInputElement).checked)).toEqual([true, true, true]);
+    fireEvent.click(box(/Commenting/));
+    await vi.waitFor(() => expect(box(/Commenting/).checked).toBe(false), { timeout: 5_000 });
+    expect(await screen.findByText(/could then lead to a change you didn't ask for/, undefined, { timeout: 5_000 })).toBeTruthy(); // Kept on the server.
+    expect(box(/Creating/).checked && box(/Changing/).checked).toBe(true);
+  });
+
   it("says so when Linear doesn't accept the key, and tries again on request", async () => {
     linear.set.refuse = true;
     await show(KEY);
@@ -138,7 +149,7 @@ describe("linear cards", () => {
   });
 
   it("never calls a change made that Linear didn't confirm", async () => {
-    await draw("change", { id: "1", tool: "UpdateIssue", issue: "ENG-1", title: "Checkout fails", url: null, lines: ["State: Todo → Done"], by: null, at: 1, outcome: "unsure" });
+    await draw("change", { id: "1", tool: "UpdateIssue", issue: "ENG-1", title: "Checkout fails", url: null, lines: ["State: Todo → Done"], by: null, at: 1, approved: true, outcome: "unsure" });
     expect(document.body.textContent).toContain("Linear didn't confirm this");
     expect(document.body.textContent).not.toContain("Changed");
   });

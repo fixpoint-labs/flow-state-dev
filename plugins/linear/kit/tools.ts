@@ -1,4 +1,4 @@
-/** Linear's own MCP tools for issues. An answer can be shown as a card. A change is shown to the user first, and recorded. */
+/** Linear's own MCP tools for issues. An answer can be shown as a card. A change is shown to the user first, unless they turned that off, and recorded. */
 import { handler, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { getMcpToolMeta, type MCPManager } from "@flow-state-dev/tools/mcp";
@@ -6,12 +6,11 @@ import { isUserTurn } from "@flow-state-dev/workforce";
 import { cardOf, type Args } from "./card";
 import { entriesOf, GROUPS, isHolder, issueOf, listCardSchema, listOf, MOST_LISTED, progressOf, querySchema, wordsOfList } from "./cards";
 import { connect, outsideText } from "./connection";
-import { MOST_CHANGES, type Change } from "./schema";
+import { CHANGES, MOST_CHANGES, type Change } from "./schema";
 import { change, read, resources } from "./store";
 
 /** Of Linear's 168 tools, whose descriptions fill about 590,000 characters. Deleting is left out. */
 const READS = ["GetCurrentUser", "SearchEntities", "ListUsers"];
-const CHANGES = ["CreateIssue", "UpdateIssue", "PostComment"];
 
 /** The heading of every approval, which the page finds them by. */
 const APPROVAL_TITLE = "Linear change";
@@ -95,33 +94,50 @@ function shown(linear: MCPManager, tool: GeneratorTool, name: string) {
   return Object.assign(showing, { inputSchema }) as unknown as GeneratorTool;
 }
 
-/** `tool`, run only once the user has seen what it will send and approved it. */
+/**
+ * The same each time this one call runs, and another for each other call. `ctx.idempotencyKey` is that for a
+ * step, but isn't set for a tool, so it is read from where the call stands in its request.
+ */
+function idOf(ctx: BlockContext): string {
+  const id = ctx._blockIdentity?.blockInstanceId;
+  if (id === undefined) throw new Error("This call can't be told from another, so nothing was sent.");
+  return id;
+}
+
+/** `tool`, run only once the user has seen what it will send and approved it, or let every change of its kind through. */
 function approved(linear: MCPManager, tool: GeneratorTool, name: Change["tool"]) {
   const asking = handler({
     name: tool.name,
-    description: `${tool.description} The user approves it first.`,
+    description: `${tool.description} The user approves it first, unless they turned that off for it.`,
     resources,
     execute: async (args: Args, ctx) => {
       // Linear also takes a comment on a document, a project or a pull request, which the card couldn't name.
       if (args.target !== undefined && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
       const { prompt, ...card } = await cardOf(linear, name, args, ctx.signal);
-      // A task's card has no buttons for an approval; the Linear page has them.
-      const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}\n\nAnswer on the Linear page.` });
-      if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
+      const id = idOf(ctx);
+      // This runs again from the top once the user answers: one that was asked about still waits for that answer.
+      const approved = await change(ctx, (now) => {
+        const asks = now.asked.includes(id) || !now.unasked.includes(name);
+        return { state: asks && !now.asked.includes(id) ? { ...now, asked: [id, ...now.asked].slice(0, MOST_CHANGES) } : now, result: asks };
+      });
+      if (approved) {
+        // A task's card has no buttons for an approval; the Linear page has them.
+        const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}\n\nAnswer on the Linear page.` });
+        if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
+      }
 
-      const id = ctx.idempotencyKey ?? crypto.randomUUID();
       // Sent before, and Workstation stopped before Linear answered: never sent twice.
       if (read(ctx).changes.some((one) => one.id === id)) throw new Error(UNSURE);
       const by = (ctx.session?.state as { workerId?: unknown } | undefined)?.workerId;
-      const entry: Change = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), outcome: "unsure" };
-      await change(ctx, (now) => ({ state: { changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: undefined }));
+      const entry: Change = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
+      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: undefined }));
       const result = (await linear.callTool(tool.name, args, { signal: ctx.signal, ctx }).catch(() => {
         throw new Error(UNSURE);
       })) as Args;
       // Linear's answer numbers a new issue.
       const made = (result.structuredContent?.issue ?? {}) as Partial<Record<"identifier" | "url", string>>;
       const settled: Change = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null };
-      await change(ctx, (now) => ({ state: { changes: now.changes.map((one) => (one.id === id ? settled : one)) }, result: undefined }));
+      await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => (one.id === id ? settled : one)) }, result: undefined }));
       ctx.emit.data("linear:change", settled);
       return result;
     },
@@ -134,6 +150,6 @@ export const linearTools = (linear: MCPManager) => async () => {
   return (await linear.getTools()).flatMap((tool) => {
     const name = getMcpToolMeta(tool)!.mcp.originalName;
     if (name in CARDS) return [shown(linear, tool, name)];
-    return READS.includes(name) ? [tool] : CHANGES.includes(name) ? [approved(linear, tool, name as Change["tool"])] : [];
+    return READS.includes(name) ? [tool] : (CHANGES as readonly string[]).includes(name) ? [approved(linear, tool, name as Change["tool"])] : [];
   });
 };
