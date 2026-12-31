@@ -5,8 +5,9 @@ import { createModelResolver } from "@flow-state-dev/core/models";
 import { type Changed, fileText, placeOf, readingOf, rowsIn } from "../../../plugins/pull-request-manager/kit/change";
 import { endOf } from "../../../plugins/pull-request-manager/kit/fix";
 import { pinned } from "../../../plugins/pull-request-manager/kit/account";
-import { type Board, compared, type Finding, fixState, isDue, joined, keepDismissed, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withChecks, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
-import { reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
+import { type Board, compared, type Draft, type Finding, fixState, isDue, joined, keepKnown, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withChecks, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
+import { commentMarkdown, reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
+import { spotOf } from "../../../plugins/pull-request-manager/kit/post";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
 import { checks, claim, fakeGitHub, FINE, JOIN, madeUpKeys, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
 
@@ -124,8 +125,10 @@ describe("how findings of several models are put side by side", () => {
   it("keeps closed what the user said is no problem, and not what was called fixed", () => {
     const old = withClaims([], [said(SOL, 2)], id)[0]!;
     const again = withClaims([], [said(SONNET, 30)], id);
-    expect(keepDismissed(again, [{ ...old, settled: { as: "dismissed", at: 1 } }])[0]!.settled).toEqual({ as: "dismissed", at: 1 });
-    expect(keepDismissed(again, [{ ...old, settled: { as: "fixed", at: 1 } }])[0]!.settled).toBeNull();
+    expect(keepKnown(again, [{ ...old, settled: { as: "dismissed", at: 1 } }])[0]!.settled).toEqual({ as: "dismissed", at: 1 });
+    expect(keepKnown(again, [{ ...old, settled: { as: "fixed", at: 1 } }])[0]!.settled).toBeNull();
+    // One already on GitHub isn't posted a second time after the next review.
+    expect(keepKnown(again, [{ ...old, posted: { at: 1, url: "u" } }])[0]!.posted?.url).toBe("u");
   });
 
   it("copies a review without calling anybody or carrying tags", () => {
@@ -133,6 +136,36 @@ describe("how findings of several models are put side by side", () => {
     const text = reviewMarkdown({ repository: "Acme/shop", n: 12, title: "x" }, { models: [SOL], head: "abcdef0123", read: 1, unread: [], findings: [finding!] } as unknown as Run);
     expect(text).not.toMatch(/@everyone|<img/);
     expect(text).toContain("````\n```\ncode\n````");
+  });
+
+  it("marks a comment for GitHub, names the model that disagrees, and leaves plain code readable", () => {
+    const [finding] = withClaims([], [said(SOL, 2, { title: "Ask @everyone", why: "`Map<string, @x>` isn't <b>checked</b>." })], id);
+    const text = commentMarkdown({ ...finding!, votes: [{ model: SONNET!, says: "disagrees", why: "It is." }] });
+    expect(text).toMatch(/^\*\*Flow State Station review\*\* · Must fix · Security/);
+    expect(text).toContain("`Map<string, @\u200bx>` isn't &lt;b>checked&lt;/b>.");
+    expect(text).toContain("Found by GPT-6 Sol, an AI model.");
+    expect(text).toContain("Claude Sonnet 5.6 disagrees: It is.");
+    expect(text).not.toContain("@everyone");
+  });
+});
+
+describe("where a finding stands on GitHub", () => {
+  const PATCH = "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -20,2 +20,3 @@\n twenty\n+three\n+last";
+  const at = (quote: string, line: number, newer = false) => spotOf(PATCH, { quote, line }, newer);
+  it("takes the line of the new file, and the old one for lines taken out", () => {
+    expect(at("TWO", 2)).toEqual({ line: 2, side: "RIGHT" });
+    expect(at("two", 2)).toEqual({ line: 2, side: "LEFT" });
+    expect(at("two\nTWO\nthree", 2)).toEqual({ line: 3, side: "RIGHT", start_line: 2, start_side: "RIGHT" });
+    expect(at("three\nlast", 21)).toEqual({ line: 22, side: "RIGHT", start_line: 21, start_side: "RIGHT" });
+  });
+  it("gives none outside the change, across two of its parts, or where a newer version leaves a doubt", () => {
+    expect(at("four", 4)).toBeNull();
+    expect(at("three\ntwenty", 3)).toBeNull();
+    expect(spotOf(undefined, { quote: "TWO", line: 2 }, false)).toBeNull();
+    // Moved: found again by its words, if they are there once.
+    expect(at("last", 5)).toBeNull();
+    expect(at("last", 5, true)).toEqual({ line: 22, side: "RIGHT" });
+    expect(at("three", 3, true)).toBeNull();
   });
 });
 
@@ -441,6 +474,65 @@ describe("the packed plugin", () => {
     expect((await run(app, "fix", { n: 12 })).refused).toContain("No check fails");
     expect(endOf(`${"x".repeat(50)}\nthe reason`, 10)).toBe("…the reason");
   });
+
+  it("posts the chosen findings as one review that only comments, exactly as shown, and only once", async () => {
+    const world = fakeGitHub([JOIN]);
+    const { app } = await open({ find: () => [claim(), claim({ topic: "bug", severity: "should", title: "Says ok too early", quote: "return { ok: true, id };", line: 3 }), claim({ topic: "tests", severity: "minor", title: "No test", quote: "export async function join(id) {", line: 1 })] });
+    await review(app, "r1", [SOL]);
+    const ids = (await runsOf(app))[0]!.findings.map((one) => one.id);
+    const two = { n: 12, run: "r1", ids: ids.slice(0, 2) };
+    const shown = (await run(app, "draft", two)) as unknown as Draft;
+    expect(shown).toMatchObject({ as: "mira", comments: [{ path: "src/join.ts", from: 2, to: 2, before: false }, { from: 3 }] });
+    expect(shown.body).toContain("## Flow State Station review");
+    expect(world.posted).toEqual([]);
+
+    // Another version than the one shown: nothing goes.
+    world.pulls[0] = { ...JOIN, head: "newer" };
+    expect((await run(app, "send", { ...two, key: shown.key })).refused).toContain("changed since you looked");
+    expect(world.posted).toEqual([]);
+    world.pulls[0] = JOIN;
+    const both = await Promise.all([run(app, "send", { ...two, key: shown.key }), run(app, "send", { ...two, key: shown.key })]);
+    expect(both.filter((one) => one.refused === undefined)).toHaveLength(1);
+    expect(world.posted).toHaveLength(1);
+    const [{ to, body }] = world.posted as [(typeof world.posted)[number]];
+    expect([to, body.event, body.body]).toEqual(["reviews", "COMMENT", shown.body]);
+    expect(body.comments!.map((one) => one.body)).toEqual(shown.comments.map((one) => one.body));
+    expect((await runsOf(app))[0]!.findings.map((one) => one.posted?.url.endsWith("#posted-1") ?? false)).toEqual([true, true, false]);
+    expect((await run(app, "draft", two)).refused).toContain("on GitHub already");
+
+    // One by itself is a comment on its line.
+    const last = { n: 12, run: "r1", ids: [ids[2]!] };
+    const alone = (await run(app, "draft", last)) as unknown as Draft;
+    expect(alone.body).toBe("");
+    await run(app, "send", { ...last, key: alone.key });
+    expect(world.posted[1]).toMatchObject({ to: "comments", body: { path: "src/join.ts", line: 1, side: "RIGHT", body: alone.comments[0]!.body } });
+  }, 30_000);
+
+  it("puts a finding with no line in the change in the review's text, and says what GitHub said", async () => {
+    const world = fakeGitHub([JOIN]);
+    const { app } = await open({ find: () => [claim()] });
+    await review(app, "r1", [SOL]);
+    const one = { n: 12, run: "r1", ids: (await runsOf(app))[0]!.findings.map((each) => each.id) };
+    world.pulls[0] = { ...JOIN, head: "newer", files: { "src/other.ts": "x" } };
+    const shown = (await run(app, "draft", one)) as unknown as Draft;
+    expect(shown.comments).toEqual([]);
+    expect(shown.body).toContain("The pull request has changed since.");
+    expect(shown.body).toContain("https://github.com/Acme/shop/blob/head12/src/join.ts#L2");
+    const send = () => run(app, "send", { ...one, key: shown.key });
+    world.refuses = { status: 422, body: { message: "Unprocessable", errors: ["User can only have one pending review per pull request"] } };
+    expect((await send()).refused).toMatch(/nothing was posted.*one pending review/);
+    world.refuses = { status: 403, body: { message: "Resource not accessible" } };
+    expect((await send()).refused).toContain("may not comment there");
+    // It may have arrived.
+    for (const refuses of ["no answer", { status: 502 }] as const) {
+      world.refuses = refuses;
+      expect((await send()).refused).toContain("isn’t certain");
+    }
+    expect((await runsOf(app))[0]!.findings[0]!.posted).toBeUndefined();
+    world.refuses = undefined;
+    expect((await send()).refused).toBeUndefined();
+    expect(world.posted[0]).toMatchObject({ to: "reviews", body: { event: "COMMENT", comments: [] } });
+  }, 30_000);
 
   it("offers no coder for a fork or a closed one, by what GitHub says at the press", async () => {
     const world = fakeGitHub([JOIN]);

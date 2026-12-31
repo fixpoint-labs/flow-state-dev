@@ -10,11 +10,12 @@ import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Claim, type Finding, inOrder, isRunning, keepDismissed, KINDS, MOST, repositoryIn, rowsOf, type Run, severityOf, withChecks, withClaims } from "../ui/rules";
+import { canPost, type Claim, type Draft, type Finding, inOrder, isRunning, keepKnown, KINDS, MOST, repositoryIn, rowsOf, type Run, severityOf, withChecks, withClaims } from "../ui/rules";
 import { fileText, placeOf, readingOf, seen, type Shown, wantWhole } from "./change";
 import { checksTask, findingsTask } from "./fix";
-import { failuresOf, openPull, openPulls, pushable, repositoryNamed, repositoryOf, textsOf, Unread } from "./github";
+import { failuresOf, openPull, openPulls, post, pushable, repositoryNamed, repositoryOf, signedInAs, textsOf, Unread } from "./github";
 import { only, reachable, teamModel } from "./models";
+import { draftOf } from "./post";
 import { type About, checkInput, checksSchema, checkTask, claimsSchema, reviewInput as filesInput, reviewTask, sortedSchema, sortTask } from "./readers";
 import { addFix, boardSchema, changeAdded, changeDesk, changeReviewed, changeRun, fixesSchema, isReading, keepList, readAdded, readBoard, readDesk, readFixes, readReviewed, resources, reviewedSchema } from "./store";
 
@@ -325,7 +326,7 @@ const merge = handler({
     const before = ((await readReviewed(ctx as never, job.repository, job.n))?.runs ?? []).filter((one) => one.id !== run).flatMap((one) => one.findings).reverse();
     let findings: Finding[] = [];
     for (const model of job.models) findings = withClaims(findings, job.claims.get(model) ?? [], newId);
-    findings = inOrder(keepDismissed(findings, before)).slice(0, MOST.findings);
+    findings = inOrder(keepKnown(findings, before)).slice(0, MOST.findings);
     const worth = findings.filter((one) => one.settled === null && severityOf(one) !== "minor");
     const checks: Check[] = [];
     for (const model of job.models.filter((id) => job.claims.has(id))) {
@@ -482,6 +483,63 @@ const settle = handler({
   },
 });
 
+// --- Posting on GitHub ----------------------------------------------------------------------------
+
+const postInput = z.object({ n: number, run: z.string().max(60), /** The findings the user chose. */ ids: z.array(z.string().max(60)).min(1).max(MOST.findings) });
+type PostInput = z.infer<typeof postInput>;
+/** What the chosen findings are on GitHub as the pull request is now. */
+const drafted = async (ctx: BlockContext, { n, run, ids }: PostInput) => {
+  const { repository } = readDesk(ctx);
+  const own = repository === null ? null : await readReviewed(ctx, repository, n);
+  const from = own?.runs.find((one) => one.id === run);
+  if (repository === null || own === null || from === undefined) throw new Unread("That review isn’t here any more.");
+  const chosen = from.findings.filter((one) => ids.includes(one.id) && canPost(one));
+  if (chosen.length < new Set(ids).size) throw new Unread("One of these findings is settled or on GitHub already. Choose again.");
+  const draft = draftOf(repository, from, chosen, await openPull(repository, n));
+  if (draft.long) throw new Unread("That is more than GitHub takes in one review. Choose fewer findings.");
+  return { repository, title: own.title, draft };
+};
+const draft = handler({
+  name: "draft",
+  description: "What would be posted on the pull request, word for word. Nothing is posted.",
+  inputSchema: postInput,
+  outputSchema: doneSchema.extend({ as: z.string().nullable(), key: z.string(), body: z.string(), comments: z.array(z.object({ path: z.string(), from: z.number(), to: z.number(), before: z.boolean(), body: z.string() })) }),
+  resources,
+  execute: async (input, ctx): Promise<Omit<Draft, "comments"> & { comments: Draft["comments"][number][]; refused?: string }> => {
+    try {
+      const [{ draft }, as] = await Promise.all([drafted(ctx, input), signedInAs()]);
+      return { as, key: draft.key, body: draft.body, comments: [...draft.comments] };
+    } catch (error) {
+      return { as: null, key: "", body: "", comments: [], refused: reasonOf(error) };
+    }
+  },
+});
+/** The pull requests something is being posted on, so that two presses post once. */
+const posting = new Set<string>();
+const send = handler({
+  name: "send",
+  description: "Post on the pull request what the user has seen: the draft with this key.",
+  inputSchema: postInput.extend({ key: z.string().min(1).max(100) }),
+  outputSchema: doneSchema.extend({ url: z.string().optional() }),
+  resources,
+  execute: async (input, ctx) => {
+    const on = `${readDesk(ctx).repository} ${input.n}`;
+    if (posting.has(on)) return { refused: "Something is being posted on this pull request already." };
+    posting.add(on);
+    try {
+      const { repository, title, draft } = await drafted(ctx, input);
+      if (draft.key !== input.key) return { refused: "The pull request changed since you looked, so nothing was posted. Look at it again." };
+      const url = await post(repository, input.n, draft);
+      await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => (input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one)) }));
+      return { url };
+    } catch (error) {
+      return { refused: reasonOf(error) };
+    } finally {
+      posting.delete(on);
+    }
+  },
+});
+
 // --- A fix ----------------------------------------------------------------------------------------
 
 /** The task for a coder. The page files it, so that it is the user's own: this only words it. */
@@ -591,7 +649,7 @@ const needsYou = defineView({
   }),
 });
 
-const actions = { refresh, find, choose, setKind, look, review, stop, settle, fix, handed, team };
+const actions = { refresh, find, choose, setKind, look, review, stop, settle, draft, send, fix, handed, team };
 export const createFlow = () =>
   defineFlow({
     kind: "pull-request-manager",

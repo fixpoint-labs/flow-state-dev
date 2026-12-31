@@ -248,6 +248,13 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.prm-finding header {
+  align-self: stretch;
+}
+.prm-finding header a,
+.prm-posting a {
+  text-decoration: underline;
+}
 .prm-tag {
   padding: 1px 8px;
   border-radius: 999px;
@@ -429,6 +436,34 @@
   border-left: 2px solid var(--line2);
   font-size: 13px;
   color: var(--ink2);
+}
+
+.prm-tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Posting on GitHub */
+.prm-post,
+.prm-posting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.prm-posting {
+  width: 100%;
+  box-sizing: border-box;
+  border-color: var(--line3);
+}
+.prm-posting h5:focus {
+  outline: none;
 }
 
 /* The list beside the page */

@@ -1,13 +1,13 @@
 # Pull Request Manager
 
-Shows which open pull requests can be merged and what each of the others still needs, for your own team's and for outside contributions. It can also have up to three models review one, and compares what they found, and give what is wrong to a coder to fix.
+Shows which open pull requests can be merged and what each of the others still needs, for your own team's and for outside contributions. It can also have up to three models review one, compare what they found, post the findings you pick on GitHub, and give what is wrong to a coder to fix.
 
 ![The list on the sample project: what is ready, what is outstanding and why](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.4.0.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.5.0.fsd-plugin`, then **Approve and restart**.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 
@@ -35,9 +35,21 @@ Choose one to three of the models enabled in Settings, and add special instructi
 - A must-fix finding holds the pull request up until you press **Fixed** or **Not a problem**. What you call no problem stays closed in later reviews.
 - When the pull request changes after a review, the page says so.
 - **Reviewed here**, above the list and in the left sidebar, has every pull request that was reviewed, the newest review first. Each opens with its review first. Merged and closed ones stay there.
-- **Copy** gives Markdown that you can paste on GitHub.
+- **Copy** gives Markdown that you can paste anywhere.
 
 A review can miss things, and it lists the files it didn't read. No finding isn't proof that nothing is wrong.
+
+## Post on GitHub
+
+Tick the findings you want and press **See the review first**, or press **Post on GitHub** on one finding. You see the exact text, the lines it goes on and the name it goes under. Nothing is posted until you press **Post on GitHub** there.
+
+- Several findings go as one review, each as a comment on its lines. One finding goes as a single comment.
+- It only comments. It never approves or asks for changes, so it also works on your own pull requests.
+- Each comment starts with **Flow State Station review**, and names the AI models that found it and any that disagree.
+- Disputed findings start unticked. Settled ones, and ones already on GitHub, can't be posted.
+- GitHub takes comments only on lines the pull request shows as changed, or right beside them. A finding elsewhere goes in the review's own text, with its file and line.
+- If the pull request changes after you looked, nothing is posted and you are asked to look again.
+- On GitHub each comment is an unresolved conversation, so the pull request counts as outstanding here until those are resolved.
 
 ## Fix this
 
@@ -49,7 +61,7 @@ A review can miss things, and it lists the files it didn't read. No finding isn'
 - One coder at a time works on a pull request. **Open the task** shows what it was told and what it changed.
 - A pushed fix doesn't settle its finding. You do, or a new review.
 
-It needs the folder of that repository open in Workstation, and a coder that is ready. It isn't possible for a pull request from a fork, where a coder here can't push: copy the findings for its author instead.
+It needs the folder of that repository open in Workstation, and a coder that is ready. It isn't possible for a pull request from a fork, where a coder here can't push: post the findings for its author instead.
 
 ## Ask Chief of Staff
 
@@ -59,7 +71,7 @@ Chief of Staff can only ask. It can't review, fix or merge from here. For outsid
 
 ## What leaves your computer
 
-- Requests to GitHub, which only read. The only thing written there is the commits of a **Fix this** you pressed. The plugin never comments, approves, merges or closes.
+- Requests to GitHub. They only read, but for two things you press: the comments of **Post on GitHub**, and the commits of a **Fix this**. The plugin never approves, merges or closes.
 - With **Fix this**, the finding or the log, sent to the coding agent you chose.
 - The title, description and changed files of a pull request, sent to the models you chose. Titles and labels of those that nothing else sorts go to the team's small model.
 - What an author wrote is marked as material to examine, and the models get no tools, so a hostile pull request can't make one act. It could still mislead a model, so read outside contributions yourself.

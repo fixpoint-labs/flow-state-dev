@@ -83,7 +83,7 @@ export function useFixer(pull: Pull, repository: string): Fixer | undefined {
   };
   return {
     why: pull.fork
-      ? "It comes from a fork, where a coder here can’t push. Copy what was found for its author instead."
+      ? "It comes from a fork, where a coder here can’t push. Post what was found on GitHub for its author instead."
       : own?.toLowerCase() !== repository.toLowerCase()
         ? `To have a coder fix things here, open the folder of ${repository} in Workstation.`
         : coder === undefined

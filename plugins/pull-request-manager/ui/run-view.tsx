@@ -1,9 +1,10 @@
 /** One review: how far it is, what each model found, and the findings by who found them. */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Announce, Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct } from "./api";
 import { FixButton, FixNote } from "./fix";
-import { compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
+import { Posting } from "./post";
+import { canPost, compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
 import { count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
 
 interface Props {
@@ -21,6 +22,20 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
   const going = isRunning(run);
   const open = run.findings.filter((one) => one.settled === null).length;
   const must = run.findings.filter((one) => one.settled === null && severityOf(one) === "must").map((one) => one.id);
+  const canSend = live && !going;
+  const free = run.findings.filter(canPost);
+  /** What the user ticked or unticked. A disputed finding starts unticked. */
+  const [ticks, setTicks] = useState<Readonly<Record<string, boolean>>>({});
+  const isTicked = (one: Finding) => ticks[one.id] ?? !isDisputed(one);
+  const ticked = free.filter(isTicked);
+  /** What is being posted, and where that is shown: over the findings, or in the card of one. */
+  const [posting, setPosting] = useState<{ readonly ids: readonly string[]; readonly card: string | null }>();
+  const panel = (card: string | null) => (posting === undefined || posting.card !== card ? null : <Posting key={posting.ids.join()} n={n} run={run.id} ids={posting.ids} onClose={() => setPosting(undefined)} onPosted={onChanged} />);
+  const tick = (next: Readonly<Record<string, boolean>>) => {
+    setTicks({ ...ticks, ...next });
+    // It shows what was ticked before.
+    if (posting?.card === null) setPosting(undefined);
+  };
   const send = (action: string, input: Record<string, unknown>) => void act(action, { n, run: run.id, ...input }).then(onChanged);
   return (
     <div className="prm-run">
@@ -54,6 +69,22 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {run.models.length > 1 && run.findings.length > 0 ? <Tally run={run} /> : null}
       {run.state === "done" && run.findings.length === 0 ? <p className="prm-empty">{run.trouble.length === 0 ? "No finding" : "No finding in the parts that were answered"}. That isn’t proof that nothing is wrong.</p> : null}
+      {canSend && free.length > 1 ? (
+        <div className="prm-post">
+          <p>
+            <strong>Post on GitHub.</strong> {ticked.length} of {count(free.length, "finding")} ticked, to go as one review.{free.some(isDisputed) ? " Disputed ones start unticked." : ""}
+          </p>
+          <div className="prm-buttons">
+            <Button look="primary" disabled={ticked.length === 0} onClick={() => setPosting({ ids: ticked.map((one) => one.id), card: null })}>
+              See the review first
+            </Button>
+            <Button look="quiet" onClick={() => tick(Object.fromEntries(free.map((one) => [one.id, ticked.length < free.length])))}>
+              {ticked.length < free.length ? "Tick all" : "Untick all"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {panel(null)}
       {compared(run).map((group) => (
         <section key={group.key} aria-label={foundBy(group.models, run.models)}>
           <h4>
@@ -61,7 +92,9 @@ export function RunView({ run, reviewed, head, repository, n, live, onChanged }:
           </h4>
           <ul className="prm-findings">
             {group.findings.map((finding) => (
-              <Card key={finding.id} finding={finding} run={run} repository={repository} busy={busy || !live} fixable={live && !going && head !== undefined} onSettle={(as) => send("settle", { id: finding.id, as })} />
+              <Card key={finding.id} finding={finding} run={run} repository={repository} busy={busy || !live} fixable={live && !going && head !== undefined} onSettle={(as) => send("settle", { id: finding.id, as })} ticked={canSend && free.length > 1 && canPost(finding) ? isTicked(finding) : undefined} onTick={(on) => tick({ [finding.id]: on })} onPost={going ? undefined : () => setPosting({ ids: [finding.id], card: finding.id })}>
+                {panel(finding.id)}
+              </Card>
             ))}
           </ul>
         </section>
@@ -118,7 +151,21 @@ function Tally({ run }: { run: Run }) {
   );
 }
 
-function Card({ finding, run, repository, busy, fixable, onSettle }: { finding: Finding; run: Run; repository: string; busy: boolean; fixable: boolean; onSettle: (as: "fixed" | "dismissed" | null) => void }) {
+interface CardProps {
+  readonly finding: Finding;
+  readonly run: Run;
+  readonly repository: string;
+  readonly busy: boolean;
+  readonly fixable: boolean;
+  readonly onSettle: (as: "fixed" | "dismissed" | null) => void;
+  /** Whether it goes with the others. Undefined: there is nothing to choose. */
+  readonly ticked: boolean | undefined;
+  readonly onTick: (on: boolean) => void;
+  readonly onPost: (() => void) | undefined;
+  /** What would be posted, while the user looks at it. */
+  readonly children: ReactNode;
+}
+function Card({ finding, run, repository, busy, fixable, onSettle, ticked, onTick, onPost, children }: CardProps) {
   const lead = leading(finding);
   const others = finding.said.filter((one) => one !== lead);
   const severity = severityOf(finding);
@@ -134,6 +181,17 @@ function Card({ finding, run, repository, busy, fixable, onSettle }: { finding: 
         </span>
         {isDisputed(finding) ? <span className="prm-tag">Disputed</span> : null}
         {done ? <span className="prm-tag">{finding.settled!.as === "fixed" ? "Fixed" : "Not a problem"}</span> : <FixNote id={finding.id} />}
+        {finding.posted === undefined ? null : (
+          <a className="prm-tag" href={finding.posted.url} target="_blank" rel="noreferrer">
+            On GitHub
+          </a>
+        )}
+        {ticked === undefined ? null : (
+          <label className="prm-tick">
+            <input type="checkbox" checked={ticked} onChange={(event) => onTick(event.target.checked)} aria-label={`Post “${lead.title}”`} />
+            Post
+          </label>
+        )}
       </header>
       <h5>{lead.title}</h5>
       <a href={lineLink(repository, run.head, finding.path, finding.line)} target="_blank" rel="noreferrer">
@@ -174,10 +232,16 @@ function Card({ finding, run, repository, busy, fixable, onSettle }: { finding: 
             <Button disabled={busy} onClick={() => onSettle("dismissed")}>
               Not a problem
             </Button>
+            {onPost !== undefined && finding.posted === undefined ? (
+              <Button disabled={busy} onClick={onPost}>
+                Post on GitHub
+              </Button>
+            ) : null}
           </>
         )}
         <Copy label="Copy" text={() => findingMarkdown(finding, repository, run.head)} />
       </div>
+      {children}
     </li>
   );
 }

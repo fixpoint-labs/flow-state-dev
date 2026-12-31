@@ -1,5 +1,5 @@
 /** Small wordings the screens share, and a review as Markdown. */
-import { compared, type Finding, isDisputed, type Kind, leading, lineLink, linkTo, type Pull, type Reviewed, type Run, type Severity, severityOf, type State, type Summary, type Topic, type Vote, type Whose } from "./rules";
+import { compared, type Finding, type Kind, leading, lineLink, linkTo, type Pull, type Reviewed, type Run, type Severity, severityOf, type State, type Summary, type Topic, type Vote, type Whose } from "./rules";
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const STATE_WORDS: Record<State, string> = { ready: "Ready to merge", needs: "Outstanding", waiting: "Waiting", draft: "Drafts" };
@@ -60,7 +60,10 @@ export const foundBy = (models: readonly string[], all: readonly string[]) =>
 // --- Markdown -------------------------------------------------------------------------------------
 
 /** A model's words, for a page that others read: no tags, and nobody is called by an `@`. */
-const safe = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/@(?=[\w-])/g, "@\u200b").replace(/([[\]])/g, "\\$1");
+const quiet = (text: string) => text.replace(/@(?=[\w-])/g, "@\u200b");
+const bare = (text: string) => quiet(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
+/** Code between two backticks is shown as it is, so nothing in it is written out. Only where it is plain which are pairs. */
+const safe = (text: string) => (/``|\\`/.test(text) || text.split("`").length % 2 === 0 ? bare(text) : text.split("`").map((part, at) => (at % 2 === 0 ? bare(part) : quiet(part))).join("`"));
 const fence = (text: string) => {
   const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((one) => one[0].length + 1)));
   return `${ticks}\n${text}\n${ticks}`;
@@ -69,12 +72,30 @@ export function findingMarkdown(finding: Finding, repository: string, head: stri
   const { title, why, fix, topic } = leading(finding);
   return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${safe(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix === "" ? "" : `Suggested: ${safe(fix)}`].filter(Boolean).join("\n\n");
 }
+const doubts = (finding: Finding) => finding.votes.filter((vote) => vote.says === "disagrees").map((vote) => `${modelName(vote.model)} disagrees: ${safe(vote.why)}`);
+
+/** What others on GitHub know a review from here by. */
+const MARK = "Flow State Station review";
+/** A finding as a comment on its line. */
+export function commentMarkdown(finding: Finding): string {
+  const { title, why, fix, topic } = leading(finding);
+  const by = finding.said.map((one) => one.model);
+  return [`**${MARK}** · ${SEVERITY_WORDS[severityOf(finding)]} · ${TOPIC_WORDS[topic]}`, `**${safe(title)}**`, safe(why), fix === "" ? "" : `Suggested: ${safe(fix)}`, `Found by ${modelNames(by)}, ${by.length === 1 ? "an AI model" : "AI models"}.`, ...doubts(finding)].filter(Boolean).join("\n\n");
+}
+/** The review's own text. `loose`: the findings no line of the change can carry. */
+export function postMarkdown(run: Run, repository: string, chosen: number, loose: readonly Finding[], changed: boolean): string {
+  return [
+    `## ${MARK}`,
+    `${count(chosen, "finding")} by ${modelNames(run.models)}, ${run.models.length === 1 ? "an AI model" : "AI models"}, from reading ${run.head.slice(0, 7)}.${changed ? " The pull request has changed since." : ""}`,
+    ...loose.map((one) => [findingMarkdown(one, repository, run.head), ...doubts(one)].join("\n\n")),
+  ].join("\n\n");
+}
 /** The findings still open, for a comment on the pull request. */
 export function reviewMarkdown({ repository, n, title }: Pick<Reviewed, "repository" | "n" | "title">, run: Run): string {
   const parts = compared(run).map((group) => ({ ...group, findings: group.findings.filter((one) => one.settled === null) })).filter((group) => group.findings.length > 0);
   return [
     `## Review of [#${n}](${linkTo(repository, n)}): ${safe(title)}`,
     `Read by ${modelNames(run.models)} at ${run.head.slice(0, 7)}. ${count(run.read, "file")} read${run.unread.length === 0 ? "" : `, ${run.unread.length} not read`}.`,
-    ...(parts.length === 0 ? ["Nothing open."] : parts.flatMap((group) => [...(run.models.length > 1 ? [`### ${foundBy(group.models, run.models)}`] : []), ...group.findings.map((one) => `${findingMarkdown(one, repository, run.head)}${isDisputed(one) ? `\n\n_${modelNames(one.votes.filter((vote) => vote.says === "disagrees").map((vote) => vote.model))} disagrees: ${safe(one.votes.find((vote) => vote.says === "disagrees")!.why)}_` : ""}`)])),
+    ...(parts.length === 0 ? ["Nothing open."] : parts.flatMap((group) => [...(run.models.length > 1 ? [`### ${foundBy(group.models, run.models)}`] : []), ...group.findings.map((one) => [findingMarkdown(one, repository, run.head), ...doubts(one)].join("\n\n"))])),
   ].join("\n\n");
 }

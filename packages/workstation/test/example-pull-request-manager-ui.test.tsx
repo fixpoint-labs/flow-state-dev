@@ -170,6 +170,39 @@ describe("pull-request-manager screens", () => {
     expect(within(main()).queryByRole("button", { name: "Fix this" })).toBeNull();
   }, 60_000);
 
+  it("shows what goes to GitHub before it goes, and posts what is ticked", async () => {
+    const { world } = await draw([JOIN], {
+      find: (model) => (model === SOL ? [claim(), claim({ topic: "tests", title: "No test", severity: "should", quote: "return { ok: true, id };", line: 3 })] : [claim()]),
+      check: () => ({ says: "disagrees", why: "There is one." }),
+    });
+    await setUp();
+    fireEvent.click(await within(main()).findByRole("button", { name: /^feat: join a team/ }, SLOW));
+    fireEvent.click(await within(main()).findByRole("checkbox", { name: /^Claude Sonnet 5.6/ }, SLOW));
+    press("Review with 2 models", main());
+    const box = (name: string) => within(main()).getByRole<HTMLInputElement>("checkbox", { name: `Post “${name}”` });
+    await within(main()).findByRole("checkbox", { name: "Post “No test”" }, SLOW);
+    // What another model doubts goes only if the user says so.
+    expect([box("Anyone can join").checked, box("No test").checked]).toEqual([true, false]);
+    press("Tick all", main());
+    press("See the review first", main());
+    const panel = await within(main()).findByRole("region", { name: "Post on GitHub" }, SLOW);
+    expect(document.activeElement).toBe(within(panel).getByRole("heading"));
+    expect(await within(panel).findByText(/One review with 2 comments on the code, on pull request #12, as mira/, undefined, SLOW)).toBeTruthy();
+    // A changed choice closes what was shown for the old one.
+    fireEvent.click(box("No test"));
+    expect(within(main()).queryByRole("region", { name: "Post on GitHub" })).toBeNull();
+    fireEvent.click(box("No test"));
+    press("See the review first", main());
+    const again = await within(main()).findByRole("region", { name: "Post on GitHub" }, SLOW);
+    const shown = (await within(again).findAllByText(/Flow State Station review/, undefined, SLOW)).map((one) => one.textContent);
+    expect(world.posted).toEqual([]);
+    press("Post on GitHub", again);
+    expect((await within(again).findByRole("link", { name: "See it on GitHub" }, SLOW)).getAttribute("href")).toContain("#posted-1");
+    expect([world.posted[0]!.body.body, ...world.posted[0]!.body.comments!.map((one) => one.body)]).toEqual(shown);
+    await waitFor(() => expect(within(main()).getAllByRole("link", { name: "On GitHub" })).toHaveLength(2), SLOW);
+    expect(within(main()).queryByRole("checkbox", { name: /^Post “/ })).toBeNull();
+  }, 60_000);
+
   it("lists what was reviewed, opens it at its review, and keeps it once it is merged", async () => {
     const { world } = await draw([JOIN, FINE], { find: () => [claim()] });
     await setUp();

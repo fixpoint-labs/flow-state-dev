@@ -1,6 +1,7 @@
 /** What the Pull Request Manager tests stand in for: GitHub's API, and models that review a change. */
 import { vi } from "vitest";
 import { modelKey } from "@flow-state-dev/core/helpers";
+import { rowsIn } from "../../../plugins/pull-request-manager/kit/change";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 
 export const [SOL, SONNET] = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
@@ -23,6 +24,7 @@ export interface FakePull {
   /** Its checks as GitHub's REST API lists them. The log of one with a job is `log`. */
   readonly ran?: readonly { readonly name: string; readonly conclusion: string; readonly job?: number; readonly log?: string }[];
 }
+interface Spot { path: string; line: number; side: string; start_line?: number; body: string }
 const nodes = <T>(all: readonly T[]) => ({ nodes: all });
 const count = (states: Readonly<Record<string, number>>) => Object.entries(states).map(([state, n]) => ({ state, count: n }));
 /** The checks of a pull request as the list has them. */
@@ -48,6 +50,9 @@ export function fakeGitHub(pulls: FakePull[]) {
     most: 100,
     /** GitHub gives no more than the first hundred comments. */
     deaf: false,
+    /** What was posted, and what GitHub answers instead of taking it. */
+    posted: [] as { to: string; body: { body: string; event?: string; comments?: Spot[] } & Partial<Spot> }[],
+    refuses: undefined as { status: number; body?: unknown } | "no answer" | undefined,
     asked: [] as { method: string; path: string; authorization: string | null; query?: string; first?: number }[],
   };
   vi.stubEnv("GITHUB_TOKEN", "a-made-up-token");
@@ -66,18 +71,30 @@ export function fakeGitHub(pulls: FakePull[]) {
       return Response.json({ data: { viewer: { login: "mira" }, repository: { defaultBranchRef: { name: "main" }, pullRequests: { totalCount: world.pulls.length, pageInfo: { hasNextPage: from + page.length < world.pulls.length, endCursor: String(from + page.length) }, nodes: page.map(nodeOf) } } }, ...(world.errors === undefined ? {} : { errors: world.errors }) });
     }
     if (url.pathname.toLowerCase() === "/repos/acme/shop") return Response.json({ full_name: "Acme/shop" });
+    if (url.pathname === "/user") return Response.json({ login: "mira" });
     const job = /\/actions\/jobs\/(\d+)\/logs$/.exec(url.pathname)?.[1];
     if (job !== undefined) return new Response(world.pulls.flatMap((each) => each.ran ?? []).find((each) => each.job === Number(job))?.log ?? "", { status: 200 });
     const version = /\/commits\/(\w+)\/(check-runs|status)$/.exec(url.pathname);
     if (version?.[2] === "status") return Response.json({ statuses: [] });
     if (version !== null) return Response.json({ check_runs: (world.pulls.find((each) => headOf(each) === version[1])?.ran ?? []).map(({ name, conclusion, job: id }) => ({ name, conclusion, details_url: id === undefined ? null : `https://github.com/Acme/shop/actions/runs/1/job/${id}`, output: null })) });
-    const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)(\/files)?$/.exec(url.pathname);
+    const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)(\/files|\/comments|\/reviews)?$/.exec(url.pathname);
     const pull = world.pulls.find((each) => each.n === Number(one?.[1]));
     if (one === null || pull === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
     const listed = pull.listed ?? Object.entries(pull.files ?? {}).map(([filename, text]) => {
       const lines = text.split("\n");
       return { filename, status: "added", sha: "s", changes: lines.length, additions: lines.length, deletions: 0, patch: `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join("\n")}` };
     });
+    if (one[2] === "/comments" || one[2] === "/reviews") {
+      if (world.refuses === "no answer") throw new TypeError("fetch failed");
+      if (world.refuses !== undefined) return Response.json(world.refuses.body ?? {}, world.refuses);
+      const body = JSON.parse(String(init!.body)) as (typeof world.posted)[number]["body"];
+      // As GitHub does, it takes comments only on lines of the patch.
+      const spots = one[2] === "/comments" ? [body as Spot] : body.comments!;
+      const wrong = spots.some((spot) => ![spot.line, spot.start_line ?? spot.line].every((line) => rowsIn(String(listed.find((file) => file.filename === spot.path)?.patch ?? "")).some((shown) => (spot.side === "LEFT" ? shown.mark !== "+" && shown.old === line : shown.mark !== "-" && shown.line === line))));
+      if (wrong) return Response.json({ message: "Validation Failed", errors: ["Line could not be resolved"] }, { status: 422 });
+      world.posted.push({ to: one[2].slice(1), body });
+      return Response.json({ html_url: `https://github.com/Acme/shop/pull/${pull.n}#posted-${world.posted.length}` });
+    }
     if (one[2] !== undefined) return Response.json(listed);
     return Response.json({ title: pull.title, body: pull.body ?? null, user: { login: "mira" }, state: pull.state ?? "open", head: { sha: headOf(pull), repo: { full_name: pull.from ?? "Acme/shop" } }, changed_files: listed.length });
   });

@@ -1,4 +1,4 @@
-/** What the plugin needs from GitHub, read with the sign-in Workstation already has. It only ever reads. */
+/** What the plugin needs from GitHub, read with the sign-in Workstation already has. It writes one thing: the comments the user has seen and sent. */
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
@@ -15,9 +15,11 @@ class TooMuch extends Error {}
 
 const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 const API = "https://api.github.com";
+/** A post that got no answer may still have arrived. */
+const UNSURE = "GitHub didn’t answer, so it isn’t certain whether this was posted. Look at the pull request on GitHub before you post it again.";
 let token: string | undefined;
 
-async function call(path: string, body?: unknown, as: "json" | "text" = "json"): Promise<unknown> {
+async function call(path: string, body?: unknown, as: "json" | "text" = "json", posts = false): Promise<unknown> {
   // Kept while it works: asking `gh` starts a program.
   token ??= readOperatorGitHubToken().token;
   if (token === undefined) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
@@ -29,15 +31,22 @@ async function call(path: string, body?: unknown, as: "json" | "text" = "json"):
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     });
   } catch {
+    if (posts) throw new Unread(UNSURE);
     throw new Unread("GitHub didn’t answer. Check the connection and try again.");
   }
   if (answer.ok) return as === "json" ? answer.json() : answer.text();
-  const said = await answer.json().then((json: { message?: unknown }) => (typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : ""), () => "");
+  const said = await answer.json().then(({ message, errors }: { message?: unknown; errors?: unknown }) => {
+    // Why a comment wasn't taken stands in the errors, as text or in an object.
+    const why = posts && Array.isArray(errors) ? errors.map((one: unknown) => (typeof one === "string" ? one : (one as { message?: unknown } | null)?.message)).filter((one) => typeof one === "string") : [];
+    return typeof message === "string" ? ` GitHub says: ${[message, ...why].join(". ").slice(0, 300)}` : "";
+  }).catch(() => "");
   if (answer.status === 401) {
     token = undefined;
     throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer.status === 429 || (answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after")))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
+  if (posts && answer.status >= 500) throw new Unread(UNSURE);
+  if (posts) throw new Unread(answer.status === 403 || answer.status === 404 ? `The sign-in Workstation has may not comment there.${said}` : `GitHub didn’t take it, so nothing was posted.${said}`);
   if (answer.status === 403) throw new Unread(`The sign-in Workstation has may not read this.${said}`);
   if (answer.status === 404) throw new Unread("GitHub doesn’t show that to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   if (answer.status >= 502 && answer.status <= 504) throw new TooMuch("GitHub took too long to answer. Try again in a moment.");
@@ -294,6 +303,14 @@ const rest = (path: string) =>
   call(path).catch((error: unknown) => {
     throw error instanceof TooMuch ? new Unread(error.message) : error;
   });
+
+// --- The user's comments --------------------------------------------------------------------------
+
+/** Whose sign-in it is. A token that isn't a person's may not ask. */
+export const signedInAs = (): Promise<string | null> => call("/user").then((user) => (user as { login: string }).login, () => null);
+/** Post on pull request `n`, and give the address of what was posted. */
+export const post = async (repository: string, n: number, { to, payload }: { readonly to: "comments" | "reviews"; readonly payload: unknown }): Promise<string> =>
+  ((await call(`/repos/${repository}/pulls/${n}/${to}`, payload, "json", true)) as { html_url: string }).html_url;
 
 // --- For a coder ----------------------------------------------------------------------------------
 

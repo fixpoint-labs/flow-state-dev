@@ -15,6 +15,9 @@ interface Row {
   readonly mark: "+" | "-" | " ";
   /** Its line in the new file. A line that was taken out has the one that follows it. */
   readonly line: number;
+  /** The same in the old file, and which hunk of the patch it is in: 0 for text between hunks. */
+  readonly old: number;
+  readonly hunk: number;
   readonly text: string;
 }
 export interface Shown {
@@ -30,20 +33,21 @@ export const seen = (text: string) => text.replace(UNSEEN, (one) => `\\u{${one.c
 export function rowsIn(patch: string, whole?: string): Row[] {
   const rest = whole?.replace(/\n$/, "").split("\n");
   const rows: Row[] = [];
-  let next = 1;
+  let [next, old, hunks] = [1, 1, 0];
   const fill = (until: number) => {
-    for (; rest !== undefined && next < until; next += 1) rows.push({ mark: " ", line: next, text: seen(rest[next - 1] ?? "") });
+    for (; rest !== undefined && next < until; next += 1) rows.push({ mark: " ", line: next, old: 0, hunk: 0, text: seen(rest[next - 1] ?? "") });
   };
   for (const text of patch.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
     if (hunk !== null) {
       // With no line on the new side, git names the line before the place.
-      const start = Number(hunk[1]) + (hunk[2] === "0" ? 1 : 0);
+      const start = Number(hunk[2]) + (hunk[3] === "0" ? 1 : 0);
       fill(start);
-      next = start;
-    } else if (text.startsWith("+")) rows.push({ mark: "+", line: next++, text: seen(text.slice(1)) });
-    else if (text.startsWith("-")) rows.push({ mark: "-", line: next, text: seen(text.slice(1)) });
-    else if (!text.startsWith("\\") && text !== "") rows.push({ mark: " ", line: next++, text: seen(text.slice(1)) });
+      [next, old] = [start, Number(hunk[1])];
+      hunks += 1;
+    } else if (text.startsWith("+")) rows.push({ mark: "+", line: next++, old, hunk: hunks, text: seen(text.slice(1)) });
+    else if (text.startsWith("-")) rows.push({ mark: "-", line: next, old: old++, hunk: hunks, text: seen(text.slice(1)) });
+    else if (!text.startsWith("\\") && text !== "") rows.push({ mark: " ", line: next++, old: old++, hunk: hunks, text: seen(text.slice(1)) });
   }
   fill((rest?.length ?? 0) + 1);
   return rows;

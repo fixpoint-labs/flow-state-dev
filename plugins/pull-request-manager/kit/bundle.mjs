@@ -18,6 +18,8 @@ function repositoryIn(text) {
   const found = REPOSITORY.exec(text.trim());
   return found === null || /^\.+$/.test(found[2]) ? void 0 : `${found[1]}/${found[2]}`;
 }
+var GITHUB = "https://github.com";
+var lineLink = (repository, sha, path, line2) => [GITHUB, repository, "blob", sha, `${path.split("/").map(encodeURIComponent).join("/")}#L${line2}`].join("/");
 var PREFIX = {
   feat: "feature",
   feature: "feature",
@@ -112,6 +114,7 @@ var severityOf = (finding) => SEVERITIES[Math.min(...finding.said.map((one) => S
 var isSecurity = (finding) => finding.said.some((one) => one.topic === "security");
 var leading = (finding) => finding.said.find((one) => one.severity === severityOf(finding));
 var isDisputed = (finding) => finding.votes.some((vote) => vote.says === "disagrees");
+var canPost = (finding) => finding.settled === null && finding.posted === void 0;
 var isRunning = (run) => run?.state === "reading" || run?.state === "checking";
 var last = (text) => text.split("\n").length - 1;
 var overlaps = (a, b) => a.path === b.path && a.line <= b.line + last(b.quote) && b.line <= a.line + last(a.quote);
@@ -150,10 +153,12 @@ function withChecks(findings, went, checks, model, alone) {
   return { findings: all, went: to };
 }
 var plain = (quote) => quote.replace(/\s+/g, " ").trim();
-function keepDismissed(findings, before) {
+function keepKnown(findings, before) {
   return findings.map((one) => {
-    const known = before.find((old) => old.settled?.as === "dismissed" && old.path === one.path && plain(old.quote) === plain(one.quote) && old.said.some((a) => one.said.some((b) => a.topic === b.topic)));
-    return known === void 0 || one.settled !== null ? one : { ...one, settled: known.settled };
+    const known = before.filter((old) => old.path === one.path && plain(old.quote) === plain(one.quote) && old.said.some((a) => one.said.some((b) => a.topic === b.topic)));
+    const settled = one.settled ?? known.find((old) => old.settled?.as === "dismissed")?.settled ?? null;
+    const posted = known.find((old) => old.posted !== void 0)?.posted;
+    return { ...one, settled, ...posted === void 0 ? {} : { posted } };
   });
 }
 var inOrder = (findings) => [...findings].sort(
@@ -210,19 +215,20 @@ var seen = (text) => text.replace(UNSEEN, (one) => `\\u{${one.codePointAt(0).toS
 function rowsIn(patch, whole) {
   const rest2 = whole?.replace(/\n$/, "").split("\n");
   const rows = [];
-  let next = 1;
+  let [next, old, hunks] = [1, 1, 0];
   const fill = (until) => {
-    for (; rest2 !== void 0 && next < until; next += 1) rows.push({ mark: " ", line: next, text: seen(rest2[next - 1] ?? "") });
+    for (; rest2 !== void 0 && next < until; next += 1) rows.push({ mark: " ", line: next, old: 0, hunk: 0, text: seen(rest2[next - 1] ?? "") });
   };
   for (const text of patch.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(text);
     if (hunk !== null) {
-      const start = Number(hunk[1]) + (hunk[2] === "0" ? 1 : 0);
+      const start = Number(hunk[2]) + (hunk[3] === "0" ? 1 : 0);
       fill(start);
-      next = start;
-    } else if (text.startsWith("+")) rows.push({ mark: "+", line: next++, text: seen(text.slice(1)) });
-    else if (text.startsWith("-")) rows.push({ mark: "-", line: next, text: seen(text.slice(1)) });
-    else if (!text.startsWith("\\") && text !== "") rows.push({ mark: " ", line: next++, text: seen(text.slice(1)) });
+      [next, old] = [start, Number(hunk[1])];
+      hunks += 1;
+    } else if (text.startsWith("+")) rows.push({ mark: "+", line: next++, old, hunk: hunks, text: seen(text.slice(1)) });
+    else if (text.startsWith("-")) rows.push({ mark: "-", line: next, old: old++, hunk: hunks, text: seen(text.slice(1)) });
+    else if (!text.startsWith("\\") && text !== "") rows.push({ mark: " ", line: next++, old: old++, hunk: hunks, text: seen(text.slice(1)) });
   }
   fill((rest2?.length ?? 0) + 1);
   return rows;
@@ -357,8 +363,9 @@ var TooMuch = class extends Error {
 };
 var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 var API = "https://api.github.com";
+var UNSURE = "GitHub didn\u2019t answer, so it isn\u2019t certain whether this was posted. Look at the pull request on GitHub before you post it again.";
 var token;
-async function call(path, body, as = "json") {
+async function call(path, body, as = "json", posts = false) {
   token ??= readOperatorGitHubToken().token;
   if (token === void 0) throw new Unread(`Workstation has no GitHub sign-in. ${SIGN_IN}`);
   let answer2;
@@ -369,15 +376,21 @@ async function call(path, body, as = "json") {
       ...body === void 0 ? {} : { method: "POST", body: JSON.stringify(body) }
     });
   } catch {
+    if (posts) throw new Unread(UNSURE);
     throw new Unread("GitHub didn\u2019t answer. Check the connection and try again.");
   }
   if (answer2.ok) return as === "json" ? answer2.json() : answer2.text();
-  const said = await answer2.json().then((json) => typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : "", () => "");
+  const said = await answer2.json().then(({ message, errors }) => {
+    const why = posts && Array.isArray(errors) ? errors.map((one) => typeof one === "string" ? one : one?.message).filter((one) => typeof one === "string") : [];
+    return typeof message === "string" ? ` GitHub says: ${[message, ...why].join(". ").slice(0, 300)}` : "";
+  }).catch(() => "");
   if (answer2.status === 401) {
     token = void 0;
     throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer2.status === 429 || answer2.status === 403 && (answer2.headers.get("x-ratelimit-remaining") === "0" || answer2.headers.has("retry-after"))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
+  if (posts && answer2.status >= 500) throw new Unread(UNSURE);
+  if (posts) throw new Unread(answer2.status === 403 || answer2.status === 404 ? `The sign-in Workstation has may not comment there.${said}` : `GitHub didn\u2019t take it, so nothing was posted.${said}`);
   if (answer2.status === 403) throw new Unread(`The sign-in Workstation has may not read this.${said}`);
   if (answer2.status === 404) throw new Unread("GitHub doesn\u2019t show that to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   if (answer2.status >= 502 && answer2.status <= 504) throw new TooMuch("GitHub took too long to answer. Try again in a moment.");
@@ -550,6 +563,8 @@ async function textsOf(repository, files) {
 var rest = (path) => call(path).catch((error) => {
   throw error instanceof TooMuch ? new Unread(error.message) : error;
 });
+var signedInAs = () => call("/user").then((user) => user.login, () => null);
+var post = async (repository, n, { to, payload }) => (await call(`/repos/${repository}/pulls/${n}/${to}`, payload, "json", true)).html_url;
 async function pushable(repository, n) {
   const one = await rest(`/repos/${repository}/pulls/${n}`);
   if (one.state !== "open") throw new Unread("This pull request isn\u2019t open any more.");
@@ -613,6 +628,80 @@ function only(ctx, id, via, onFail) {
   }
   const step = model.generateStep?.bind(model);
   return { modelId: model.modelId, generate: (options) => heard(() => model.generate(options)), ...step === void 0 ? {} : { generateStep: (options) => heard(() => step(options)) } };
+}
+
+// ../../plugins/pull-request-manager/kit/post.ts
+import { createHash } from "node:crypto";
+
+// ../../plugins/pull-request-manager/ui/words.ts
+var count = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+var SEVERITY_WORDS = { must: "Must fix", should: "Should fix", minor: "Minor" };
+var TOPIC_WORDS = { bug: "Bug", security: "Security", tests: "Tests", design: "Design", docs: "Docs" };
+function modelName(id) {
+  const name = id.split(/[/:]/).at(-1).replace(/(\d)-(?=\d)/g, "$1.");
+  return name.split("-").map((part) => part === "gpt" ? "GPT" : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`).join(" ").replace(/^GPT /, "GPT-");
+}
+var modelNames = (ids) => {
+  const all = ids.map(modelName);
+  return all.length < 2 ? all[0] ?? "" : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+};
+var quiet = (text) => text.replace(/@(?=[\w-])/g, "@\u200B");
+var bare = (text) => quiet(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
+var safe = (text) => /``|\\`/.test(text) || text.split("`").length % 2 === 0 ? bare(text) : text.split("`").map((part, at) => at % 2 === 0 ? bare(part) : quiet(part)).join("`");
+var fence = (text) => {
+  const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((one) => one[0].length + 1)));
+  return `${ticks}
+${text}
+${ticks}`;
+};
+function findingMarkdown(finding, repository, head) {
+  const { title, why, fix: fix2, topic } = leading(finding);
+  return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${safe(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix2 === "" ? "" : `Suggested: ${safe(fix2)}`].filter(Boolean).join("\n\n");
+}
+var doubts = (finding) => finding.votes.filter((vote) => vote.says === "disagrees").map((vote) => `${modelName(vote.model)} disagrees: ${safe(vote.why)}`);
+var MARK = "Flow State Station review";
+function commentMarkdown(finding) {
+  const { title, why, fix: fix2, topic } = leading(finding);
+  const by = finding.said.map((one) => one.model);
+  return [`**${MARK}** \xB7 ${SEVERITY_WORDS[severityOf(finding)]} \xB7 ${TOPIC_WORDS[topic]}`, `**${safe(title)}**`, safe(why), fix2 === "" ? "" : `Suggested: ${safe(fix2)}`, `Found by ${modelNames(by)}, ${by.length === 1 ? "an AI model" : "AI models"}.`, ...doubts(finding)].filter(Boolean).join("\n\n");
+}
+function postMarkdown(run, repository, chosen, loose, changed) {
+  return [
+    `## ${MARK}`,
+    `${count(chosen, "finding")} by ${modelNames(run.models)}, ${run.models.length === 1 ? "an AI model" : "AI models"}, from reading ${run.head.slice(0, 7)}.${changed ? " The pull request has changed since." : ""}`,
+    ...loose.map((one) => [findingMarkdown(one, repository, run.head), ...doubts(one)].join("\n\n"))
+  ].join("\n\n");
+}
+
+// ../../plugins/pull-request-manager/kit/post.ts
+function spotOf(patch, { quote, line: line2 }, newer) {
+  const rows = rowsIn(patch ?? "").filter((row) => row.text.trim() !== "");
+  const wanted = quote.split("\n").filter((text) => text.trim() !== "");
+  const is = (text, by) => text === wanted[by] || quote.length >= 900 && by === wanted.length - 1 && text?.startsWith(wanted[by]) === true;
+  const starts = rows.flatMap((row, at) => (newer || row.line === line2) && wanted.every((_text, by) => is(rows[at + by]?.text, by)) ? [at] : []);
+  if (wanted.length === 0 || starts.length === 0 || newer && starts.length > 1) return null;
+  const found = rows.slice(starts[0], starts[0] + wanted.length);
+  if (found.some((row) => row.hunk !== found[0].hunk)) return null;
+  const kept = found.filter((row) => row.mark !== "-").map((row) => row.line);
+  const [side, lines] = kept.length > 0 ? ["RIGHT", kept] : ["LEFT", found.map((row) => row.old)];
+  const [from, to] = [lines[0], lines.at(-1)];
+  return { line: to, side, ...from < to ? { start_line: from, start_side: side } : {} };
+}
+function draftOf(repository, run, chosen, now) {
+  const newer = now.head !== run.head;
+  const placed = chosen.map((finding) => ({ finding, spot: spotOf(now.files.find((file) => file.filename === finding.path)?.patch, finding, newer) }));
+  const comments = placed.flatMap(({ finding, spot }) => spot === null ? [] : [{ path: finding.path, body: commentMarkdown(finding), ...spot }]);
+  const alone = chosen.length === 1 && comments.length === 1;
+  const body = alone ? "" : postMarkdown(run, repository, chosen.length, placed.filter(({ spot }) => spot === null).map(({ finding }) => finding), newer);
+  const payload = alone ? { commit_id: now.head, ...comments[0] } : { commit_id: now.head, event: "COMMENT", body, comments };
+  return {
+    to: alone ? "comments" : "reviews",
+    payload,
+    key: createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
+    body,
+    comments: comments.map((one) => ({ path: one.path, from: one.start_line ?? one.line, to: one.line, before: one.side === "LEFT", body: one.body })),
+    long: body.length > 6e4
+  };
 }
 
 // ../../plugins/pull-request-manager/kit/readers.ts
@@ -748,7 +837,9 @@ var findingSchema = z2.object({
   quote: z2.string(),
   said: z2.array(z2.object({ model: z2.string(), severity: z2.enum(SEVERITIES), topic: z2.enum(TOPICS), title: z2.string(), why: z2.string(), fix: z2.string() })),
   votes: z2.array(z2.object({ model: z2.string(), says: z2.enum(["agrees", "disagrees", "unsure"]), why: z2.string() })),
-  settled: z2.object({ as: z2.enum(["fixed", "dismissed"]), at: z2.number() }).nullable()
+  settled: z2.object({ as: z2.enum(["fixed", "dismissed"]), at: z2.number() }).nullable(),
+  // Findings from before 1.5.0 have none.
+  posted: z2.object({ at: z2.number(), url: z2.string() }).optional()
 });
 var runSchema = z2.object({
   id: z2.string(),
@@ -1124,7 +1215,7 @@ var merge = handler({
     const before = ((await readReviewed(ctx, job.repository, job.n))?.runs ?? []).filter((one) => one.id !== run).flatMap((one) => one.findings).reverse();
     let findings = [];
     for (const model of job.models) findings = withClaims(findings, job.claims.get(model) ?? [], newId);
-    findings = inOrder(keepDismissed(findings, before)).slice(0, MOST.findings);
+    findings = inOrder(keepKnown(findings, before)).slice(0, MOST.findings);
     const worth = findings.filter((one) => one.settled === null && severityOf(one) !== "minor");
     const checks = [];
     for (const model of job.models.filter((id) => job.claims.has(id))) {
@@ -1132,11 +1223,11 @@ var merge = handler({
       let size = 0;
       let ids = [];
       const seen2 = /* @__PURE__ */ new Set();
-      const send = () => ids.length > 0 && checks.push({ run, model, ids, at: checks.length });
+      const send2 = () => ids.length > 0 && checks.push({ run, model, ids, at: checks.length });
       for (const one of [...others].sort((a, b) => a.path.localeCompare(b.path))) {
         const more = seen2.has(one.path) ? 0 : fileText(fileAt(job, one.path)).length;
         if (ids.length > 0 && size + more > MOST.part) {
-          send();
+          send2();
           [size, ids] = [0, []];
           seen2.clear();
         }
@@ -1144,7 +1235,7 @@ var merge = handler({
         size += more;
         ids.push(one.id);
       }
-      send();
+      send2();
     }
     await change(ctx, run, (now) => ({ ...now, findings, state: checks.length > 0 ? "checking" : now.state, total: now.total + checks.length }));
     return checks;
@@ -1269,6 +1360,62 @@ var settle = handler({
     return {};
   }
 });
+var postInput = z3.object({
+  n: number,
+  run: z3.string().max(60),
+  /** The findings the user chose. */
+  ids: z3.array(z3.string().max(60)).min(1).max(MOST.findings)
+});
+var drafted = async (ctx, { n, run, ids }) => {
+  const { repository } = readDesk(ctx);
+  const own2 = repository === null ? null : await readReviewed(ctx, repository, n);
+  const from = own2?.runs.find((one) => one.id === run);
+  if (repository === null || own2 === null || from === void 0) throw new Unread("That review isn\u2019t here any more.");
+  const chosen = from.findings.filter((one) => ids.includes(one.id) && canPost(one));
+  if (chosen.length < new Set(ids).size) throw new Unread("One of these findings is settled or on GitHub already. Choose again.");
+  const draft2 = draftOf(repository, from, chosen, await openPull(repository, n));
+  if (draft2.long) throw new Unread("That is more than GitHub takes in one review. Choose fewer findings.");
+  return { repository, title: own2.title, draft: draft2 };
+};
+var draft = handler({
+  name: "draft",
+  description: "What would be posted on the pull request, word for word. Nothing is posted.",
+  inputSchema: postInput,
+  outputSchema: doneSchema.extend({ as: z3.string().nullable(), key: z3.string(), body: z3.string(), comments: z3.array(z3.object({ path: z3.string(), from: z3.number(), to: z3.number(), before: z3.boolean(), body: z3.string() })) }),
+  resources,
+  execute: async (input, ctx) => {
+    try {
+      const [{ draft: draft2 }, as] = await Promise.all([drafted(ctx, input), signedInAs()]);
+      return { as, key: draft2.key, body: draft2.body, comments: [...draft2.comments] };
+    } catch (error) {
+      return { as: null, key: "", body: "", comments: [], refused: reasonOf(error) };
+    }
+  }
+});
+var posting = /* @__PURE__ */ new Set();
+var send = handler({
+  name: "send",
+  description: "Post on the pull request what the user has seen: the draft with this key.",
+  inputSchema: postInput.extend({ key: z3.string().min(1).max(100) }),
+  outputSchema: doneSchema.extend({ url: z3.string().optional() }),
+  resources,
+  execute: async (input, ctx) => {
+    const on = `${readDesk(ctx).repository} ${input.n}`;
+    if (posting.has(on)) return { refused: "Something is being posted on this pull request already." };
+    posting.add(on);
+    try {
+      const { repository, title, draft: draft2 } = await drafted(ctx, input);
+      if (draft2.key !== input.key) return { refused: "The pull request changed since you looked, so nothing was posted. Look at it again." };
+      const url = await post(repository, input.n, draft2);
+      await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one) }));
+      return { url };
+    } catch (error) {
+      return { refused: reasonOf(error) };
+    } finally {
+      posting.delete(on);
+    }
+  }
+});
 var fix = handler({
   name: "fix",
   inputSchema: z3.object({
@@ -1373,7 +1520,7 @@ var needsYou = defineView({
     }))
   })
 });
-var actions = { refresh, find, choose, setKind, look, review, stop, settle, fix, handed, team };
+var actions = { refresh, find, choose, setKind, look, review, stop, settle, draft, send, fix, handed, team };
 var createFlow = () => defineFlow({
   kind: "pull-request-manager",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),

@@ -156,6 +156,8 @@ export interface Finding {
   readonly votes: readonly Vote[];
   /** Only the user closes a finding. */
   readonly settled: { readonly as: "fixed" | "dismissed"; readonly at: number } | null;
+  /** Where the user posted it on GitHub. */
+  readonly posted?: { readonly at: number; readonly url: string };
 }
 export interface Run {
   readonly id: string;
@@ -191,6 +193,8 @@ export const isSecurity = (finding: Finding) => finding.said.some((one) => one.t
 /** The words shown first: those of the model that takes it most seriously. */
 export const leading = (finding: Finding): Said => finding.said.find((one) => one.severity === severityOf(finding))!;
 export const isDisputed = (finding: Finding) => finding.votes.some((vote) => vote.says === "disagrees");
+/** Open, and not on GitHub yet. */
+export const canPost = (finding: Finding) => finding.settled === null && finding.posted === undefined;
 export const isRunning = (run: Run | undefined) => run?.state === "reading" || run?.state === "checking";
 const last = (text: string) => text.split("\n").length - 1;
 const overlaps = (a: Pick<Finding, "path" | "line" | "quote">, b: Pick<Finding, "path" | "line" | "quote">) => a.path === b.path && a.line <= b.line + last(b.quote) && b.line <= a.line + last(a.quote);
@@ -244,11 +248,13 @@ export function withChecks(findings: readonly Finding[], went: ReadonlyMap<strin
   return { findings: all, went: to };
 }
 const plain = (quote: string) => quote.replace(/\s+/g, " ").trim();
-/** Findings of a new review that the user already said are no problem stay closed. */
-export function keepDismissed(findings: readonly Finding[], before: readonly Finding[]): Finding[] {
+/** Findings of a new review that the user already said are no problem stay closed, and those already on GitHub aren't posted twice. */
+export function keepKnown(findings: readonly Finding[], before: readonly Finding[]): Finding[] {
   return findings.map((one) => {
-    const known = before.find((old) => old.settled?.as === "dismissed" && old.path === one.path && plain(old.quote) === plain(one.quote) && old.said.some((a) => one.said.some((b) => a.topic === b.topic)));
-    return known === undefined || one.settled !== null ? one : { ...one, settled: known.settled };
+    const known = before.filter((old) => old.path === one.path && plain(old.quote) === plain(one.quote) && old.said.some((a) => one.said.some((b) => a.topic === b.topic)));
+    const settled = one.settled ?? known.find((old) => old.settled?.as === "dismissed")?.settled ?? null;
+    const posted = known.find((old) => old.posted !== undefined)?.posted;
+    return { ...one, settled, ...(posted === undefined ? {} : { posted }) };
   });
 }
 /** Most serious first, those the models agree on before the disputed ones, then by place. */
@@ -302,6 +308,20 @@ export function summaryOf(run: Run, title?: string): Summary {
 }
 /** The review that speaks for a pull request: the last that got to its end, or the last of all when none did. */
 export const speaking = (runs: readonly Run[]): Run | undefined => [...runs].reverse().find((run) => run.state === "done") ?? runs.at(-1);
+
+// --- Posting on GitHub ----------------------------------------------------------------------------
+
+/** What would be posted, word for word. */
+export interface Draft {
+  /** The name it is posted under, when GitHub tells. */
+  readonly as: string | null;
+  /** Stands for this very text and these places: what is posted has to have the same. */
+  readonly key: string;
+  /** The review's own text. Empty: a single comment on a line. */
+  readonly body: string;
+  /** Comments on lines of the change. `before`: lines it takes out. */
+  readonly comments: readonly { readonly path: string; readonly from: number; readonly to: number; readonly before: boolean; readonly body: string }[];
+}
 
 // --- Fixes ----------------------------------------------------------------------------------------
 
