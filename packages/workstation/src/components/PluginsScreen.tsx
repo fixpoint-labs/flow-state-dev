@@ -1,6 +1,6 @@
 /**
  * The Plugins screen, in the conversation's place (`?screen=plugins`): every plugin the app kit's
- * settings view lists, under *This folder* and *Your own*, each with what it adds (the rail tabs and
+ * settings view lists, under its category (*Connectors* first), each with what it adds (the rail tabs and
  * pages its kit filled at this start, the teammates it came with), whether it is on, and what needs
  * a look. Picking one opens its panel beside the list: its switch, what it adds, the plugins it
  * needs and those that need it, its own settings and its enable.
@@ -15,7 +15,7 @@ import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
-import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
+import { PLUGIN_CATEGORIES, PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
@@ -54,6 +54,14 @@ export function standingOf(listed: Listed): Standing {
 
 /** A plugin's id in the list: a name can be in both scopes. */
 const idOf = (listed: { scope: string; name: string }) => `${listed.scope}/${listed.name}`;
+
+/** `plugins` under their categories, in the categories' own order, the ones that name none last. A category with none is left out. */
+function groupsOf(plugins: readonly Listed[]) {
+  return [...Object.entries(PLUGIN_CATEGORIES), ["other", "Other"] as const].flatMap(([category, title]) => {
+    const rows = plugins.filter((listed) => (listed.category ?? "other") === category);
+    return rows.length === 0 ? [] : [{ category, title, rows }];
+  });
+}
 
 /** What a change waiting for approval does, as the bar and a row say it. */
 const changeWords = (change: PluginChange) => (change.kind === "install" ? `${change.version} is installed` : change.kind === "off" ? "turns off" : change.kind === "on" ? "turns on" : "is removed");
@@ -155,6 +163,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const words = query.trim().toLowerCase();
   const matches = (listed: Listed) =>
     (filter === "all" || standingOf(listed) === filter) && (words === "" || [listed.name, titleOf(listed.name), listed.description ?? ""].some((text) => text.toLowerCase().includes(words)));
+  const groups = groupsOf(plugins.filter(matches));
   const open = plugins.find((listed) => idOf(listed) === selected);
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
 
@@ -202,48 +211,42 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                 <p data-plugin-empty="" className="text-sm text-text-3">
                   No plugins installed yet.
                 </p>
+              ) : groups.length === 0 ? (
+                <p className="text-sm text-text-3">None match.</p>
               ) : (
-                (["folder", "user"] as const).map((scope) => {
-                  const inScope = plugins.filter((listed) => listed.scope === scope);
-                  const rows = inScope.filter(matches);
-                  if (inScope.length === 0) return null;
-                  return (
-                    <section key={scope} aria-label={scope === "folder" ? "This folder" : "Your own"} className="mb-5">
-                      <h2 className="mb-2 flex items-baseline gap-2 text-xs font-medium tracking-wide text-text-2 uppercase">
-                        {scope === "folder" ? "This folder" : "Your own"}
-                        <span className="font-mono text-text-3">{inScope.length}</span>
-                        {open === undefined ? <span className="tracking-normal text-text-3 normal-case">{scope === "folder" ? "Saved with this folder" : "Follows you to every folder"}</span> : null}
-                      </h2>
-                      {rows.length === 0 ? (
-                        <p className="text-xs text-text-3">None match.</p>
-                      ) : open === undefined ? (
-                        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
-                          {rows.map((listed) => (
-                            <PluginRow
-                              key={idOf(listed)}
-                              listed={listed}
-                              adds={[...addsOf(listed.name).map((add) => ({ label: add.kind === "page" ? "Page" : "Rail tab", detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
-                              neededBy={listed.stopsLoading ?? []}
-                              waiting={queuedFor(listed)}
-                              busy={busy}
-                              onOpen={() => setSelected(idOf(listed))}
-                              onFlip={() => flip(listed)}
-                              onTurnOn={() => void turnOn(listed, true)}
-                              onRemove={(withOthers) => remove(listed, withOthers)}
-                              onExport={() => void busyWhile(() => steps.exportPlugin(listed))}
-                            />
-                          ))}
-                        </ul>
-                      ) : (
-                        <ul className="flex flex-col gap-0.5">
-                          {rows.map((listed) => (
-                            <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
-                          ))}
-                        </ul>
-                      )}
-                    </section>
-                  );
-                })
+                groups.map(({ category, title, rows }) => (
+                  <section key={category} aria-label={title} data-plugin-category={category} className="mb-5">
+                    <h2 className="mb-2 flex items-baseline gap-2 text-xs font-medium tracking-wide text-text-2 uppercase">
+                      {title}
+                      <span className="font-mono text-text-3">{rows.length}</span>
+                    </h2>
+                    {open === undefined ? (
+                      <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+                        {rows.map((listed) => (
+                          <PluginRow
+                            key={idOf(listed)}
+                            listed={listed}
+                            adds={[...addsOf(listed.name).map((add) => ({ label: add.kind === "page" ? "Page" : "Rail tab", detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
+                            neededBy={listed.stopsLoading ?? []}
+                            waiting={queuedFor(listed)}
+                            busy={busy}
+                            onOpen={() => setSelected(idOf(listed))}
+                            onFlip={() => flip(listed)}
+                            onTurnOn={() => void turnOn(listed, true)}
+                            onRemove={(withOthers) => remove(listed, withOthers)}
+                            onExport={() => void busyWhile(() => steps.exportPlugin(listed))}
+                          />
+                        ))}
+                      </ul>
+                    ) : (
+                      <ul className="flex flex-col gap-0.5">
+                        {rows.map((listed) => (
+                          <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                ))
               )}
             </div>
           </div>
@@ -385,8 +388,8 @@ function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain"
   );
 }
 
-/** The `name · version` line under a plugin's title. */
-const idLine = (listed: Listed) => [listed.name, listed.version].filter(Boolean).join(" · ");
+/** The `name · version` line under a plugin's title; one of your own, which follows you to every folder, says so. */
+const idLine = (listed: Listed) => [listed.name, listed.version, listed.scope === "user" ? "your own" : undefined].filter(Boolean).join(" · ");
 
 /** What its problem says, when its standing is `look` or `untrusted`. */
 function lookWords(listed: Listed): string {

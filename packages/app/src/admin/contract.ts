@@ -124,6 +124,25 @@ export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
  */
 const pluginKey = z.object({ name: z.string(), title: z.string().optional(), sentTo: z.string().optional() });
 
+/**
+ * What a plugin is for, as its `package.json` → `flowState.category` says it: each category's id and the
+ * heading a page groups its plugins under, in the order a page lists them. `connectors` is for a plugin
+ * that brings an outside service's own tools (its MCP server) into the app.
+ */
+export const PLUGIN_CATEGORIES = Object.freeze({
+  connectors: "Connectors",
+  productivity: "Productivity",
+  creative: "Creative",
+  development: "Development",
+  diagnostics: "Diagnostics",
+});
+
+/** A plugin category's id. */
+export type PluginCategory = keyof typeof PLUGIN_CATEGORIES;
+
+/** The categories' ids, for a schema. */
+export const pluginCategory = z.enum(Object.keys(PLUGIN_CATEGORIES) as [PluginCategory, ...PluginCategory[]]);
+
 /** A key a plugin takes. */
 export type PluginKey = Readonly<z.infer<typeof pluginKey>>;
 
@@ -171,6 +190,8 @@ const listedPlugin = z.object({
   developer: z.literal(true).optional(),
   /** Its `package.json` version. Absent: it is `untrusted`, or its manifest doesn't read. */
   version: z.string().optional(),
+  /** Its category. Absent: it names none, is `untrusted`, or its manifest doesn't read. */
+  category: pluginCategory.optional(),
   /** Its `package.json` description, once `ready`. Absent: none. */
   description: z.string().optional(),
   /** The keys it takes, once `ready`: each is set through the keys route, as the app's own are. Absent: none. */

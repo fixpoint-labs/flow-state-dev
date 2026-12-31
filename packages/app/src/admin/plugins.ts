@@ -135,7 +135,7 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
       ...plugin,
       ...(stopsLoading.length === 0 ? {} : { stopsLoading }),
       ...(offers.length === 0 ? {} : { removeOffers: offers }),
-      ...(self?.manifest === undefined ? {} : { version: self.manifest.version }),
+      ...(self?.manifest === undefined ? {} : { version: self.manifest.version, ...(self.manifest.flowState.category === undefined ? {} : { category: self.manifest.flowState.category }) }),
       ...(needs.length === 0 ? {} : { needs }),
       ...(enabled === undefined ? {} : { enabled }),
     };
