@@ -1,5 +1,5 @@
 /** Working on a long artifact without writing it out again: reading it in parts, finding a place in it, and replacing text in it. Pure rules. */
-import { Refused } from "../ui/rules";
+import { onlyPlace, Refused } from "../ui/rules";
 
 /** The most characters read at once, the most places found at once, and how much is shown on each side of one. */
 export const PARTS = { read: 60_000, places: 20, around: 200, line: 1_500 } as const;
@@ -57,10 +57,7 @@ export function withChanges(text: string, changes: readonly Change[]): string {
   return changes.reduce((now, change, index) => {
     const which = changes.length === 1 ? "The text to find" : `The text to find in change ${index + 1}`;
     const find = change.find.replace(/\r\n?/g, "\n");
-    if (find === "") throw new Refused(`${which} is empty.`);
-    const start = now.indexOf(find);
-    if (start < 0) throw new Refused(`${which} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
-    if (now.indexOf(find, start + 1) >= 0) throw new Refused(`${which} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+    const start = onlyPlace(now, find, which);
     return now.slice(0, start) + change.replace.replace(/\r\n?/g, "\n") + now.slice(start + find.length);
   }, text);
 }

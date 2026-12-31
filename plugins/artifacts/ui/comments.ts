@@ -7,7 +7,7 @@
  */
 import { shared } from "./compare";
 import { linesOf, parse, plain } from "./markdown";
-import { oneLine, partCalled, Refused, type Place } from "./rules";
+import { oneLine, onlyPlace, partCalled, Refused, type Place } from "./rules";
 
 export type Outcome = "changed" | "unchanged" | "needs_info";
 export interface Comment {
@@ -112,10 +112,7 @@ export function traced(text: string, changes: readonly Asked[], sent: readonly C
   changes.forEach((change, index) => {
     const nth = index + 1;
     const [find, put] = [change.find, change.replace].map((one) => one.replace(/\r\n?/g, "\n")) as [string, string];
-    if (find === "") throw new Refused(`The text to find in change ${nth} is empty.`);
-    const at = now.indexOf(find);
-    if (at < 0) throw new Refused(`The text to find in change ${nth} isn't in it. Copy it exactly as it stands there, with its spaces and line breaks. Nothing was changed.`);
-    if (now.indexOf(find, at + 1) >= 0) throw new Refused(`The text to find in change ${nth} is in it more than once. Take in more of what stands around it, so it fits one place only. Nothing was changed.`);
+    const at = onlyPlace(now, find, `The text to find in change ${nth}`);
     const end = at + find.length;
     const met = made.find((one) => one.at < end && one.at + one.after.length > at);
     if (met !== undefined) throw new Refused(`Change ${nth} is on text that change ${met.nth} already changed. Give one change with all of it, and name every comment it is for. Nothing was changed.`);
