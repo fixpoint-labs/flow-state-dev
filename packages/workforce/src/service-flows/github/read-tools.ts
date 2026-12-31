@@ -177,7 +177,7 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
       const page = answer.data?.repository?.pullRequest?.reviewThreads;
       if (!res.ok || page === undefined || page === null) {
         const why = answer.errors?.map((e) => e.message).join("; ") || answer.message || `GitHub answered ${res.status}`;
-        throw new Error(`Couldn't read ${repository}#${number}'s review threads: ${why}`);
+        throw new Error(`Couldn't read ${repository}#${number}'s review conversations: ${why}`);
       }
       const conversations = page.nodes.map((t) => ({
         resolved: t.isResolved,
@@ -186,7 +186,7 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
         line: t.line ?? null,
         comments: t.comments.nodes.map((c) => ({ author: c.author?.login ?? null, body: c.body, createdAt: c.createdAt, url: c.url })),
       }));
-      const note = await warned(ctx, `GitHub ${repository}#${number} review threads`, conversations.flatMap((t) => t.comments.map((c) => c.body)).join("\n"));
+      const note = await warned(ctx, `GitHub ${repository}#${number} review conversations`, conversations.flatMap((t) => t.comments.map((c) => c.body)).join("\n"));
       return { ...(note === undefined ? {} : { warning: note }), conversations, nextPage: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null };
     },
   });
